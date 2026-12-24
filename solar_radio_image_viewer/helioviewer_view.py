@@ -55,12 +55,16 @@ BAR_LEAST = 70  # px, the shortest scale bar
 RINGS_FROM = 2.5  # the 2 and 3 R☉ rings go on when the field is wider than this, in R☉
 RINGS = (2, 3)  # R☉
 AR_LABELS_FROM = 120  # px, the limb's radius on screen from which region numbers are readable
+FLARE_RING = (5, 14)  # px, the radius of the ring round a flare: the least (on a tiny Sun) and the usual
+HALO = 150  # how dark (of 255) the edge round the overlays' text is
 LIMB_TOLERANCE = 0.02  # the limb drawn may be this far off the disk in the image
+LIMB_BLUR = 2  # px, and this much more: a corona's brightest ring is a little above the limb, and the check steps by pixels
 LIMB_LEAST = 60  # px, the smallest limb worth measuring
 LIMB_ROOM = 8  # px, the least between the limb and the image's edge for a measurement
 LEAST_DRAG = 8  # px, a region any smaller is a slip
 OVERLAYS = ("limb", "axes", "events", "radio")
 NO_COORDINATES = "No coordinate frame for these frames"
+NO_POINTER = "Point at the image to read its coordinates"
 OVERLAY_NAMES = {"limb": "Limb", "axes": "Axes", "events": "Events", "radio": "Radio map"}
 SETTINGS = ("SolarViewer", "SolarViewer")
 SETTINGS_KEY = "helioviewer/overlays/{}"
@@ -234,6 +238,11 @@ def arcsec_text(value: float) -> str:
     """``−500″``, ``0″``, ``12 000″``."""
     n = int(round(value))
     return ("−" if n < 0 else "") + group_digits(abs(n)) + "″"
+
+
+def scale_text(value: float) -> str:
+    """``2.06``, ``0.6``, ``56``: arcsec per pixel."""
+    return f"{value:.3g}" if value < 10 else f"{value:.0f}"
 
 
 def signed_arcsec(value: float) -> str:
@@ -430,6 +439,56 @@ def _mono(font: QFont, size=FONT_META) -> QFont:
     return font
 
 
+class _Labels:
+    """The overlays' text on ``frame``: with a dark edge, so that it reads on
+    a bright region and on the grey of a difference, and no label over
+    another (nor over what ``taken`` holds)."""
+
+    def __init__(self, painter, frame):
+        self.painter = painter
+        self.frame = frame
+        self.metrics = QFontMetricsF(painter.font())
+        self.taken: List[QRectF] = []
+
+    def width(self, text) -> float:
+        return self.metrics.horizontalAdvance(text)
+
+    def around(self, at: QPointF, text, gap: float, lift: float = 4) -> List[QPointF]:
+        """Where ``text`` may go beside the point ``at``, ``gap`` px off it: at
+        its right, at its left, then under and over it."""
+        left, right = at.x() - gap - self.width(text), at.x() + gap
+        middle = at.x() - self.width(text) / 2
+        up, down = at.y() - lift, at.y() + lift + self.metrics.ascent()
+        return [
+            QPointF(right, up), QPointF(left, up), QPointF(right, down), QPointF(left, down),
+            QPointF(middle, at.y() + gap + self.metrics.ascent()), QPointF(middle, at.y() - gap),
+        ]
+
+    def draw(self, text, colour, places: Sequence[QPointF], needed=False):
+        """``text`` at the first of ``places`` (each the start of its base
+        line) where it is in view and over no other label. With no such
+        place it is left out, but for a ``needed`` one: that goes to the
+        first in view."""
+        in_view = [at for at in places if self.frame.contains(self._box(at, text))]
+        free = [at for at in in_view if not any(self._box(at, text).intersects(other) for other in self.taken)]
+        for at in (free or (in_view if needed else []))[:1]:
+            self.taken.append(self._box(at, text))
+            self.write(text, colour, at)
+
+    def write(self, text, colour, at: QPointF):
+        """``text`` there, whatever is under it."""
+        edge = QColor(Qt.black)
+        edge.setAlpha(HALO)
+        self.painter.setPen(edge)
+        for dx, dy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+            self.painter.drawText(QPointF(at.x() + dx, at.y() + dy), text)
+        self.painter.setPen(QColor(colour))
+        self.painter.drawText(at, text)
+
+    def _box(self, at, text) -> QRectF:
+        return QRectF(at.x(), at.y() - self.metrics.ascent(), self.width(text), self.metrics.height())
+
+
 def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None, font: Optional[QFont] = None):
     """Draw the overlays over the image: ``painter`` in device coordinates,
     ``canvas`` placing the image on it, ``clip`` the part of the device in
@@ -445,43 +504,44 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.setClipRect(frame)
     painter.setFont(_mono(font or painter.font()))
     show = scene.show
+    labels = _Labels(painter, frame)
+    if show.get("axes", True):  # (first: the other labels keep off its numbers)
+        _draw_ruler(painter, g, canvas, frame, palette, labels)
+        _draw_scale_bar(painter, g, canvas, frame, palette, labels)
+        _draw_north(painter, frame, palette, labels)
     if show.get("limb", True):
-        _draw_limb(painter, g, canvas, palette)
+        _draw_limb(painter, g, canvas, palette, labels)
     # HEK positions and the radio image's field are the Earth's view: on a
     # frame from elsewhere (Solar Orbiter, STEREO) they would land on the
     # wrong place, so they stay off
     if show.get("events", True) and scene.markers and scene.earth_view:
-        _draw_events(painter, scene, canvas, palette)
+        _draw_events(painter, scene, canvas, palette, labels)
     if show.get("radio", True) and scene.radio_field and scene.earth_view:
-        _draw_radio_field(painter, scene, canvas, palette)
-    if show.get("axes", True):
-        _draw_ruler(painter, g, canvas, frame, palette)
-        _draw_scale_bar(painter, g, canvas, frame, palette)
-        _draw_north(painter, frame, palette)
+        _draw_radio_field(painter, scene, canvas, frame, palette, labels)
     painter.restore()
 
 
-def _draw_limb(painter, g, canvas, palette):
+def _draw_limb(painter, g, canvas, palette, labels):
     cx, cy, r = g.limb()
     centre = canvas.point(cx, cy)
     painter.setBrush(Qt.NoBrush)
     painter.setPen(_pen(palette["text_faint"]))
     painter.drawEllipse(centre, r * canvas.scale, r * canvas.scale)
     if g.fov_rsun > RINGS_FROM:
-        painter.setPen(_pen(palette["text_faint"], style=Qt.DashLine))
-        for n in RINGS:
+        for n in reversed(RINGS):  # (from the widest: on a tiny Sun only that one has room for its label)
             radius = n * r * canvas.scale
-            painter.drawEllipse(centre, radius, radius)
-            text = f"{n} R☉"
-            painter.setPen(_pen(palette["text_dim"]))
-            painter.drawText(QPointF(centre.x() + 4, centre.y() - radius - 3), text)
             painter.setPen(_pen(palette["text_faint"], style=Qt.DashLine))
+            painter.drawEllipse(centre, radius, radius)
+            labels.draw(f"{n} R☉", palette["text_dim"], [QPointF(centre.x() + 4, centre.y() - radius - 3)])
 
 
-def _draw_events(painter, scene, canvas, palette):
+def _draw_events(painter, scene, canvas, palette, labels):
     g = scene.geometry
-    small_disk = g.limb()[2] * canvas.scale < AR_LABELS_FROM
+    limb = g.limb()[2] * canvas.scale
+    small_disk = limb < AR_LABELS_FROM
+    ring = max(FLARE_RING[0], min(FLARE_RING[1], limb / 3))
     rsun_true = RSUN_ARCSEC * scene.earth_scale
+    flares, regions = [], []
     for marker in scene.markers:
         if not marker.active(scene.observed) or (small_disk and marker.kind == "AR"):
             continue
@@ -492,20 +552,29 @@ def _draw_events(painter, scene, canvas, palette):
         if not g.contains(px, py):
             continue
         at = canvas.point(px, py)
+        edge = QColor(Qt.black)
+        edge.setAlpha(HALO)
         if marker.kind == "FL":
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(_pen(palette["warning"], 1.5))
-            painter.drawEllipse(at, 14, 14)
-            painter.drawText(QPointF(at.x() + 17, at.y() - 4), marker.label)
+            for colour, width in ((edge, 3.5), (palette["warning"], 1.5)):  # (the brightest place of the image is under it)
+                painter.setPen(_pen(colour, width))
+                painter.drawEllipse(at, ring, ring)
+            labels.taken.append(QRectF(at.x() - ring, at.y() - ring, 2 * ring, 2 * ring))
+            flares.append((at, marker.label))
         else:
-            painter.setPen(_pen(palette["text_faint"]))
-            painter.setBrush(QBrush(QColor(palette["text_faint"])))
-            painter.drawEllipse(at, 2, 2)
-            painter.setPen(_pen(palette["text_strong"]))
-            painter.drawText(QPointF(at.x() + 5, at.y() - 4), marker.label)
+            for colour, width in ((edge, 3), (palette["text_faint"], 1)):
+                painter.setPen(_pen(colour, width))
+                painter.setBrush(QBrush(QColor(colour)))
+                painter.drawEllipse(at, 2, 2)
+            regions.append((at, marker.label))
+    # The labels once every ring is known: none is written over a flare
+    for at, label in regions:
+        labels.draw(label, palette["text_strong"], labels.around(at, label, 5) + labels.around(at, label, 2 * ring + 4), needed=True)
+    for at, label in flares:
+        labels.draw(label, palette["warning"], labels.around(at, label, ring + 3), needed=True)
 
 
-def _draw_radio_field(painter, scene, canvas, palette):
+def _draw_radio_field(painter, scene, canvas, frame, palette, labels):
     x1, y1, x2, y2 = scene.radio_field
     left, top = scene.pixel_from_earth(min(x1, x2), max(y1, y2))
     right, bottom = scene.pixel_from_earth(max(x1, x2), min(y1, y2))
@@ -513,21 +582,27 @@ def _draw_radio_field(painter, scene, canvas, palette):
     painter.setBrush(Qt.NoBrush)
     painter.setPen(_pen(palette["highlight"], style=Qt.DashLine))
     painter.drawRect(box)
-    painter.setPen(_pen(palette["highlight"]))
-    metrics = QFontMetricsF(painter.font())
-    y = box.top() - 4 if box.top() - metrics.height() > 0 else box.top() + metrics.ascent() + 3
-    painter.drawText(QPointF(box.left() + 2, y), scene.radio_label)
+    seen = box.intersected(frame)
+    if seen.isEmpty() or box.contains(frame):
+        return  # (no side of it is in view)
+    # At a corner in view: over the box, in its top, under it, in its bottom; or beside a small one
+    ascent, width = labels.metrics.ascent(), labels.width(scene.radio_label)
+    lines = (seen.top() - 4, seen.top() + ascent + 3, seen.bottom() + ascent + 3, seen.bottom() - 4)
+    corners = [QPointF(x, y) for y in lines for x in (seen.left() + 2, seen.right() - width - 2)]
+    middle = seen.center().y() + ascent / 2
+    beside = [QPointF(seen.left() - width - 6, middle), QPointF(seen.right() + 6, middle)]
+    labels.draw(scene.radio_label, palette["highlight"], corners + beside)
 
 
-def _draw_ruler(painter, g, canvas, frame, palette):
+def _draw_ruler(painter, g, canvas, frame, palette, labels):
     """Ticks in true arcsec along the frame's left and bottom edges."""
-    metrics = QFontMetricsF(painter.font())
+    metrics = labels.metrics
     # The true arcsec in view
     x_left, y_top = g.true_of_pixel((frame.left() - canvas.dx) / canvas.scale, (frame.top() - canvas.dy) / canvas.scale)
     x_right, y_bottom = g.true_of_pixel((frame.right() - canvas.dx) / canvas.scale, (frame.bottom() - canvas.dy) / canvas.scale)
     step = tick_step(x_right - x_left, frame.width())
     bar_room = _scale_bar_room(painter, g, canvas, frame)  # the scale bar's corner
-    tick, text = _pen(palette["text_faint"]), _pen(palette["text_dim"])
+    tick, text = _pen(palette["text_faint"]), palette["text_dim"]
     # Bottom edge: Solar X
     value = math.ceil(x_left / step) * step
     while value <= x_right:
@@ -538,8 +613,7 @@ def _draw_ruler(painter, g, canvas, frame, palette):
         label = arcsec_text(value)
         box = QRectF(x - 40, frame.bottom() - 8 - metrics.height(), 80, metrics.height())
         if not box.intersects(bar_room) and box.left() >= frame.left() - 20 and box.right() <= frame.right() + 20:
-            painter.setPen(text)
-            painter.drawText(box, Qt.AlignHCenter | Qt.AlignVCenter, label)
+            labels.draw(label, text, [QPointF(x - labels.width(label) / 2, box.top() + metrics.ascent())])
         value += step
     # Left edge: Solar Y
     value = math.ceil(y_bottom / step) * step
@@ -550,8 +624,7 @@ def _draw_ruler(painter, g, canvas, frame, palette):
         painter.drawLine(QPointF(frame.left(), y), QPointF(frame.left() + 6, y))
         box = QRectF(frame.left() + 9, y - metrics.height() / 2, 80, metrics.height())
         if not box.intersects(bar_room) and box.top() > frame.top() + 2:
-            painter.setPen(text)
-            painter.drawText(box, Qt.AlignLeft | Qt.AlignVCenter, arcsec_text(value))
+            labels.draw(arcsec_text(value), text, [QPointF(box.left(), box.top() + metrics.ascent())])
         value += step
 
 
@@ -572,7 +645,7 @@ def _scale_bar_room(painter, g, canvas, frame):
     return QRectF(frame.left(), frame.bottom() - 44, width, 44)
 
 
-def _draw_scale_bar(painter, g, canvas, frame, palette):
+def _draw_scale_bar(painter, g, canvas, frame, palette, labels):
     """``500″ = 363 Mm`` at the bottom left."""
     length, px, label = _scale_bar(g, canvas)
     if px > frame.width() - 24:
@@ -582,11 +655,10 @@ def _draw_scale_bar(painter, g, canvas, frame, palette):
     painter.drawLine(QPointF(x, y), QPointF(x + px, y))
     painter.drawLine(QPointF(x, y - 3), QPointF(x, y + 3))
     painter.drawLine(QPointF(x + px, y - 3), QPointF(x + px, y + 3))
-    painter.setPen(_pen(palette["text_dim"]))
-    painter.drawText(QPointF(x, y - 6), label)
+    labels.draw(label, palette["text_dim"], [QPointF(x, y - 6)])
 
 
-def _draw_north(painter, frame, palette):
+def _draw_north(painter, frame, palette, labels):
     """An arrow and N at the top centre: solar north is up."""
     x = frame.center().x()
     top = frame.top()
@@ -594,8 +666,7 @@ def _draw_north(painter, frame, palette):
     painter.drawLine(QPointF(x, top + 22), QPointF(x, top + 8))
     painter.drawLine(QPointF(x - 3, top + 12), QPointF(x, top + 8))
     painter.drawLine(QPointF(x + 3, top + 12), QPointF(x, top + 8))
-    painter.setPen(_pen(palette["text_dim"]))
-    painter.drawText(QPointF(x + 5, top + 19), "N")
+    labels.draw("N", palette["text_dim"], [QPointF(x + 5, top + 19)])
 
 
 # ---------------------------------------------------------------- the limb check
@@ -691,7 +762,7 @@ class FrameView(ImageZoomView):
         self._box.setZValue(2)
         self._box.hide()
         self.scene().addItem(self._box)
-        themed(self, self._style_box)
+        self._style_box(palette_for("dark"))  # (on the image's black in either theme, as the overlays)
         themed(self, lambda _palette: self.viewport().update())
 
     # -- settings
@@ -1050,18 +1121,19 @@ class OverlayToggles(QWidget):
 
 class Readout(QFrame):
     """The line under the well: Solar X/Y, distance from disk centre in solar
-    radii and the observer, in monospace; the frame's scale and field at the
-    right. While reframing, the region's size and corners and the "Load this
-    region" link; a note when the limb drawn misses the disk."""
+    radii and the observer, in monospace; the frame's scale and width at the
+    right, in true arcsec too. While reframing, the region's size and corners
+    and the "Load this region" link; a note when the limb drawn misses the
+    disk."""
 
     def __init__(self, view: FrameView, parent=None):
         super().__init__(parent)
         self.setObjectName("Pinned")
         self.view = view
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 6, 14, 6)
+        layout.setContentsMargins(14, 2, 14, 2)
         layout.setSpacing(SPACE_S)
-        self.coords = QLabel("—")
+        self.coords = QLabel(NO_POINTER)
         self.coords.setObjectName("Mono")
         self.coords.setMinimumWidth(self.coords.fontMetrics().horizontalAdvance("Solar X −0000″  Y −0000″ · 0.00 R☉"))
         layout.addWidget(self.coords)
@@ -1070,13 +1142,15 @@ class Readout(QFrame):
         self.note.hide()
         layout.addWidget(self.note)
         self.load_region = link_button("Load this region", view.request_region)
+        self.load_region.setToolTip("Download the same frames again, of the box alone and at full detail")
+        self.load_region.ensurePolished()
+        layout.addStrut(self.load_region.sizeHint().height())  # (the image over the line does not move when the link comes)
         self.load_region.hide()
         layout.addWidget(self.load_region)
         layout.addStretch()
         self.aside = QLabel("")
         self.aside.setObjectName("DetailMono")
         self.aside.setProperty("muted", "true")
-        self.aside.setToolTip("The request's scale and field, in Helioviewer's arcsec (the Sun 959.63 arcsec across its radius)")
         layout.addWidget(self.aside)
         view.pointer.connect(self.show_pointer)
         view.region_changed.connect(self.show_region)
@@ -1084,13 +1158,24 @@ class Readout(QFrame):
         view.limb_checked.connect(self.show_limb_check)
         view.limb_unknown.connect(self.note.hide)
         view.frame_changed.connect(self.show_frame)
-        self._pointer_text = "—"
+        self._pointer_text = NO_POINTER
+        self._image_shown = True
+
+    def set_image_shown(self, shown: bool):
+        """With a message in the image's place there is nothing to point at."""
+        if shown != self._image_shown:
+            self._image_shown = shown
+            self._pointer_text = self._blank()
+            if not self.view.reframing:
+                self.coords.setText(self._pointer_text)
 
     def _blank(self) -> str:
-        """What the coordinates say with no geometry: nothing, or why."""
+        """What stands in the coordinates' place without any to tell."""
+        if not self._image_shown:
+            return ""
         if self.view.frame is not None and not self.view.coordinates_known:
             return NO_COORDINATES
-        return "—"
+        return NO_POINTER
 
     def show_frame(self):
         """The aside follows the frame shown."""
@@ -1101,17 +1186,22 @@ class Readout(QFrame):
             if not self.view.reframing:
                 self.coords.setText(self._pointer_text)
             return
-        scale = f"{g.image_scale:.3g}".rstrip("0").rstrip(".") if g.image_scale < 10 else f"{g.image_scale:.0f}"
-        self.aside.setText(f"{scale}″/px · {arcsec_text(g.fov)}")
+        self.aside.setText(f"{scale_text(g.true_scale)}″/px · {arcsec_text(g.fov_true)}")
+        self.aside.setToolTip(
+            f"The frame's scale and width in arcsec{' as seen from ' + self.view.observer if self.view.observer else ''}.\n"
+            f"Helioviewer was asked for {scale_text(g.image_scale)}″/px and {arcsec_text(g.fov)}: in its arcsec the Sun's radius is always 959.63″"
+        )
 
     def show_pointer(self, pointer):
-        self._pointer_text = readout_text(pointer, self.view.observer) if self.view.frame_geometry is not None else self._blank()
+        known = self.view.frame_geometry is not None and self._image_shown
+        self._pointer_text = readout_text(pointer, self.view.observer) if known else self._blank()
         if not self.view.reframing:
             self.coords.setText(self._pointer_text)
 
     def show_region(self, region):
         if not self.view.reframing:
             return
+        self.aside.hide()  # (its room is for the region's)
         self.load_region.show()
         self.load_region.setEnabled(region is not None)
         if region is None:
@@ -1121,12 +1211,13 @@ class Readout(QFrame):
 
     def _reframe_ended(self):
         self.load_region.hide()
+        self.aside.show()
         self.coords.setText(self._pointer_text)
 
     def show_limb_check(self, measured, expected):
-        off = abs(measured - expected) / expected if expected else 0.0
-        if off > LIMB_TOLERANCE:
-            self.note.setText(f"Limb drawn {off * 100:.0f} % off the disk in this image")
+        off = abs(measured - expected)
+        if off > LIMB_TOLERANCE * expected + LIMB_BLUR:
+            self.note.setText(f"Limb drawn {off / expected * 100:.0f} % off the disk in this image")
             self.note.setToolTip(
                 f"The disk's edge in the image is at {measured:.0f} px from centre, the limb drawn at {expected:.0f} px: "
                 "Helioviewer's scale for this image may be off."
