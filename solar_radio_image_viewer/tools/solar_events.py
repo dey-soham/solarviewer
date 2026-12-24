@@ -106,19 +106,24 @@ class SolarEventsMixin:
             QMessageBox.critical(self, "Error", error_message)
 
     def radio_field(self):
-        """The image's field ``(x1, y1, x2, y2)`` in arcsec, for a solar
+        """The image's field ``(x1, y1, x2, y2)`` in arcsec, the lowest and
+        the highest Solar X and Y of its corners, for a solar
         (helioprojective) image; None for any other, or without a sky frame."""
         from ..core import compare_sync
 
         data = getattr(self, "current_image_data", None)
         if data is None or compare_sync.frame_kind(self) != "solar":
             return None
-        height, width = data.shape[:2]
-        one = compare_sync.to_world(self, -0.5, -0.5)
-        other = compare_sync.to_world(self, width - 0.5, height - 0.5)
-        if one is None or other is None:
+        width, height = data.shape[:2]  # (indexed [x, y])
+        corners = [
+            compare_sync.to_world(self, x, y) for x in (-0.5, width - 0.5) for y in (-0.5, height - 0.5)
+        ]
+        if None in corners:
             return None
-        return one[0] * 3600, one[1] * 3600, other[0] * 3600, other[1] * 3600
+        # (a helioprojective longitude comes in 0 to 360°)
+        xs = [((lon + 180) % 360 - 180) * 3600 for lon, _lat in corners]
+        ys = [lat * 3600 for _lon, lat in corners]
+        return min(xs), min(ys), max(xs), max(ys)
 
     def open_helioviewer_with_time(self):
         """Open the Helioviewer browser on the image's time: its images half
