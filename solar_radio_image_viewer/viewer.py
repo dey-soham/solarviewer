@@ -722,21 +722,23 @@ class SolarRadioImageTab(
                 return None
             if main_window:
                 self.show_status_message(f"Could not show {name}")
+            advice = ""
             if isinstance(e, ImageNotShown):
-                message = f"{name} cannot be shown.\n\n{e}"
+                reason = f"{name} cannot be shown. {e}"
             elif isinstance(e, ImageUnreadable):
-                message = (
-                    f"{name} could not be read.\n\nCheck that it is a FITS file "
-                    "or a CASA image, and that it is complete (not still being "
-                    "copied or downloaded)."
+                reason = f"{name} could not be read."
+                advice = (
+                    "Check that it is a FITS file or a CASA image, and that it is "
+                    "complete (not still being copied or downloaded)."
                 )
             else:
-                message = (
-                    f"Something went wrong loading or drawing {name}:\n\n{e}\n\n"
-                    "The details below, and the log (View > Log console), "
-                    "say more."
-                )
-            show_error(self, "Could not show the image", message, traceback.format_exc())
+                reason = f"Something went wrong loading or drawing {name}: {e}"
+                advice = "The details below, and the log (View > Log console), say more."
+            if self.batch_refused is not None:
+                self.batch_refused.append((reason, traceback.format_exc()))
+            else:
+                message = "\n\n".join(filter(None, (reason, advice)))
+                show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
 
     def _show_no_image(self, for_now=False):
@@ -1322,7 +1324,7 @@ class SolarRadioImageViewerApp(
         screen)."""
         super().__init__()
 
-        self._fast_preview = fast_preview
+        self.fast_preview = fast_preview  # images open with Fast load on
         self._start_paths = [start] if isinstance(start, str) else list(start or [])
         on_stage = on_stage or (lambda text, percent: None)
 
@@ -1395,11 +1397,7 @@ class SolarRadioImageViewerApp(
         self._set_hand_cursor_recursive(self)
 
         on_stage("Building the first tab…", 81)
-        first_tab = self.add_new_tab("Tab 1", on_stage)  # (the pane of the first page)
-
-        # Apply fast preview flag from CLI
-        if self._fast_preview and hasattr(first_tab, "downsample_toggle"):
-            first_tab.downsample_toggle.setChecked(True)
+        self.add_new_tab("Tab 1", on_stage)
 
     def open_start_image(self):
         """Open the paths given to the constructor. Only now: a load says what
@@ -1513,6 +1511,7 @@ class SolarRadioImageViewerApp(
         self.tabs.append(page)
         self.tab_widget.addTab(page, name)
         self.tab_widget.setCurrentWidget(page)
+        pane.downsample_toggle.setChecked(self.fast_preview)
 
         # Refresh icons to match current theme
         page.refresh_icons()

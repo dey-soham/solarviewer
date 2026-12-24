@@ -48,6 +48,7 @@ class LoadingMixin:
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
+    batch_refused = None  # then: takes (why it does not open, details), said with the others'
 
     def shown_name(self, imagename=None):
         """The name to give ``imagename`` (the tab's image): a helioprojective,

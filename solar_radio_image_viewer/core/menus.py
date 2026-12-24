@@ -6,7 +6,7 @@ import logging
 import os
 
 from PyQt5.QtCore import QEvent, QObject, Qt
-from PyQt5.QtWidgets import QAction, QApplication, QWidget
+from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
@@ -24,6 +24,11 @@ from ..ui.styles import (
 from .file_navigation import what_to_open
 
 logger = logging.getLogger(__name__)
+
+# Opened at once, more files than this are asked about first. Of those that
+# do not open, this many are said in the window: it has to fit the screen
+MANY_FILES = 12
+SAID_AT_ONCE = 6
 
 
 def tab_step(key, modifiers):
@@ -348,26 +353,52 @@ class MenusMixin:
         """Open each of ``paths`` (dropped on the window, or named on the
         command line) where it belongs, as ``open_path``, but the first image
         in the current tab only if that is empty, and the others each in a
-        tab of its own. Cancel leaves the rest unopened. Where there was
-        nothing to open is said at the end, in one window."""
+        tab of its own. Many are asked about first. Cancel leaves the rest
+        unopened. What did not open is said at the end, in one window."""
         total = len(paths)
-        refused = []
-        with busy(f"Opening {total} files…" if total > 1 else "Opening the file…", self):
+        every = total <= MANY_FILES or self._ask_about_many(total)
+        if every is None:
+            return
+        refused = []  # why each that did not open did not, and its details
+        with busy(f"Opening {total} files…" if every and total > 1 else "Opening the file…", self):
             for number, path in enumerate(paths, 1):
                 kind, found = self._look_into(path)
                 if kind == IMAGE:
-                    opened = self._open_in_own_tab(found, (number, total) if total > 1 else None)
+                    several = ((number, total), refused) if every and total > 1 else (None, None)
+                    opened = self._open_in_own_tab(found, *several)
                 elif kind == SPECTRUM or found is None:
                     opened = self._open_no_image(kind, found)
                 else:
-                    refused.append(found)
+                    refused.append((found, None))
                     opened = False
                 if opened is None:  # the user cancelled: the rest too
-                    if total > number:
+                    if every and total > number:
                         self.statusBar().showMessage(f"Cancelled: {total - number} more not opened", 8000)
+                    break
+                if opened and not every:
                     break
         if refused:
             self._say_unopened(refused, total)
+
+    def _ask_about_many(self, count):
+        """Whether to open all of ``count`` files (True), or the first image
+        alone (False); None if the user cancelled."""
+        title = f"Open {count} files?"
+        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
+        box.setInformativeText(
+            "Each image opens in a tab of its own and stays in memory. With the first "
+            "one open, the keys ] and [ step through the others in its folder."
+        )
+        every = box.addButton(f"Open all {count}", QMessageBox.ActionRole)
+        first = box.addButton("Open the first", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(first)
+        for button in (every, first):  # (a box as narrow as its text would cut theirs)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
+        box.exec_()
+        chosen = box.clickedButton()
+        return True if chosen is every else False if chosen is first else None
 
     def _look_into(self, path):
         """What opening ``path`` means (file_navigation.what_to_open): reads
@@ -389,29 +420,38 @@ class MenusMixin:
         if found is None:
             self.statusBar().showMessage("Cancelled")
             return None
-        self._say_unopened([found])
+        self._say_unopened([(found, None)])
         return False
 
-    def _say_unopened(self, reasons, total=1):
-        """Why there was nothing to open in some of the ``total`` paths."""
-        title = "Nothing to open" if total == 1 else f"Could not open {len(reasons)} of {total} files"
+    def _say_unopened(self, refused, total=1):
+        """Why some of the ``total`` paths did not open: ``refused`` has the
+        reason of each, and its details or None."""
+        title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+        reasons = [reason for reason, _ in refused]
         self.statusBar().showMessage(reasons[0] if total == 1 else title)
-        show_error(self, title, "\n\n".join(reasons))
+        message = "\n\n".join(reasons[:SAID_AT_ONCE])
+        if len(reasons) > SAID_AT_ONCE:
+            message += f"\n\nThe details list all {len(reasons)}."
+            in_details = refused
+        else:
+            in_details = [(reason, details) for reason, details in refused if details]
+        show_error(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
 
-    def _open_in_own_tab(self, path, position):
+    def _open_in_own_tab(self, path, position, refused):
         """Open the image ``path`` in the current tab if that is empty, else
-        in a new one, which goes again if the image does not load.
-        ``position``: (n, of) where it is one of several."""
+        in a new one, which goes again if the image does not load. Where it
+        is one of several: ``position`` (n, of), and ``refused``, the list
+        that takes why it does not open."""
         before = self.tab_widget.currentPage()
         tab = self.tab_widget.currentWidget()
         added = tab is None or bool(tab.imagename)
         if added:
             tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
-        tab.batch_position = position
+        tab.batch_position, tab.batch_refused = position, refused
         try:
             shown = tab.open_image_path(path)
         finally:
-            tab.batch_position = None
+            tab.batch_position = tab.batch_refused = None
         if added and not shown and tab.page in self.tabs:
             self.close_tab(self.tabs.index(tab.page))
             if before in self.tabs:

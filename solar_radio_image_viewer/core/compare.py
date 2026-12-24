@@ -1047,6 +1047,7 @@ class ImagePage(QWidget):
 
         pane = SolarRadioImageTab(self, "")
         self.add_pane(pane, slot)
+        pane.downsample_toggle.setChecked(self.window().fast_preview)
         pane.refresh_icons()
         return pane
 
