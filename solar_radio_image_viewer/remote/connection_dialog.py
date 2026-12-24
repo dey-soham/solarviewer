@@ -1187,13 +1187,18 @@ class ConnectionDialog(SnugDialog):
         try:
             with open(self.PROFILES_FILE, "r") as f:
                 data = json.load(f)
-            for entry in data:
+        except (OSError, ValueError) as e:
+            logger.warning(f"Saved servers not read: {e}")
+            return
+        for entry in data if isinstance(data, list) else ():
+            try:
                 profile = ConnectionProfile(**{k: v for k, v in entry.items() if k in fields})
-                if profile.auth_type == "key" and not profile.key_path:
-                    profile.auth_type = "agent"  # (it used the agent or default keys)
-                self._profiles.append(profile)
-        except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            self._profiles = []
+            except (TypeError, AttributeError) as e:  # (the others are still good)
+                logger.warning(f"Passing over a saved server that is not one: {e}")
+                continue
+            if profile.auth_type == "key" and not profile.key_path:
+                profile.auth_type = "agent"  # (it used the agent or default keys)
+            self._profiles.append(profile)
 
     def _save_profiles(self):
         """Save connection profiles to disk (never their passwords)."""
