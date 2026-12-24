@@ -1306,6 +1306,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
+        self.tab_widget.renamed.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")

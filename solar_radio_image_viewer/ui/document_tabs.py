@@ -49,6 +49,8 @@ class DocumentTabBar(QTabBar):
     double-click renames one. Each tab knows its image's name and caption
     (``describe``) and shows what tells it from the others."""
 
+    renamed = pyqtSignal(int)  # by the user
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("DocumentTabs")
@@ -68,6 +70,7 @@ class DocumentTabBar(QTabBar):
             )
             if ok:
                 self.rename(index, new_text.strip())
+                self.renamed.emit(index)
         super().mouseDoubleClickEvent(event)
 
     # ------------------------------------------------------------ names
@@ -138,6 +141,7 @@ class DocumentTabs(QStackedWidget):
     """The pages, one per image tab, under the tab strip."""
 
     tabCloseRequested = pyqtSignal(int)
+    renamed = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -161,6 +165,7 @@ class DocumentTabs(QStackedWidget):
 
         self._bar.currentChanged.connect(self._show_current)
         self._bar.tabCloseRequested.connect(self.tabCloseRequested)
+        self._bar.renamed.connect(self.renamed)
 
     def _show_current(self, index):
         if 0 <= index < self.count():
