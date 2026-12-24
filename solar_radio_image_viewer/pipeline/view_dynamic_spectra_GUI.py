@@ -97,9 +97,11 @@ from ..ui.geometry import fit_to_screen
 class _ControlScroll(QScrollArea):
     """``blocks`` of controls, one under the other, scrolling up and down
     only: as wide as they need, ``least`` px at the least. The scroll bar
-    stands in their right margin, so nothing moves when it comes."""
+    stands in their right margin, so nothing moves when it comes. While
+    there is something to scroll, the wheel scrolls, whatever it is over."""
 
     SIDE = 14  # px left and right of the blocks
+    TURNED = (QComboBox, QSpinBox, QDoubleSpinBox, QSlider)  # what the wheel gives another value
 
     def __init__(self, blocks, least):
         super().__init__()
@@ -118,6 +120,11 @@ class _ControlScroll(QScrollArea):
         layout.addStretch()
         self.setWidget(body)
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
+        for control in body.findChildren(QWidget):
+            if isinstance(control, self.TURNED):
+                control.installEventFilter(self)
+                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
+                    control.setFocusPolicy(Qt.StrongFocus)
 
     def _bar_width(self):
         bar = self.verticalScrollBar()
@@ -130,6 +137,10 @@ class _ControlScroll(QScrollArea):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
             # (the blocks may need another width)
             self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
+        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self._bar_width():
+            # (what comes under the cursor would take another value)
+            QtWidgets.QApplication.sendEvent(self.verticalScrollBar(), event)
+            return True
         return super().eventFilter(watched, event)
 
 
