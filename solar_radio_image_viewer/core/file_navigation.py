@@ -94,8 +94,9 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``dir_entry``, ``figure``, ``_file_pos_label``,
-    ``_first_file_btn``, ``_last_file_btn``, ``_next_file_btn``,
+    ``_cached_imagename``, ``contour_layers``, ``dir_entry``, ``figure``,
+    ``_file_pos_label``, ``_first_file_btn``, ``invalidate_contours``,
+    ``_last_file_btn``, ``_next_file_btn``,
     ``on_visualization_changed``, ``_open_dialogs``, ``_prev_file_btn``,
     ``_load_target_size``, ``_reset_hpc_state``, ``_server_image``,
     ``show_status_message``, ``stokes_combo``, ``threshold_entry``,
@@ -519,6 +520,8 @@ class FileNavigationMixin:
         """Read the image shown again: its file may have changed."""
         if not self.copy_is_current():
             return
+        self._cached_imagename = None  # (its header anew too)
+        self.invalidate_contours()
         shown = self.on_visualization_changed()
         if shown and self._server_image is not None and self._server_connection() is None:
             self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
