@@ -61,7 +61,7 @@ class SunGridSettingsDialog(QDialog):
             "or one that turns with the Sun (Carrington)"
         )
         self.spacing_combo = _choice(
-            [("Automatic", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
+            [("Auto", "By how large the disk is on screen", "auto"), *((f"{n}°", "", n) for n in SPACINGS)],
             style["spacing"],
         )
         self.spacing_combo.setToolTip("Between one line and the next, in longitude and in latitude")
@@ -113,7 +113,7 @@ class ScaleBarSettingsDialog(QDialog):
         style = {**DEFAULT_SCALE_BAR_STYLE, **(style or {})}
         self.unit_combo = _choice(
             (
-                ("Automatic", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
+                ("Auto", "Solar radii in a wide view, minutes and seconds of arc in a close one", "auto"),
                 ("Minutes and seconds of arc", "", ARC),
                 ("Solar radii", "", RADII),
                 ("Megametres", "At the Sun's distance", MEGAMETRES),
@@ -126,7 +126,8 @@ class ScaleBarSettingsDialog(QDialog):
             style["corner"],
         )
         self.corner_combo.setToolTip("The corner of the view it stands in, beside the beam or a legend that is there")
-        self.color_combo = color_combo(COLORS, style["color"])
+        self.color_combo = color_combo(("auto", *COLORS), style["color"])
+        self.color_combo.setItemData(0, "Black or white, whichever stands out where the bar is", Qt.ToolTipRole)
         self.compass_checkbox = QCheckBox("Compass")
         self.compass_checkbox.setToolTip(
             "Show which way north and east are: the sky's, and with them the Sun's north (☉),\n"

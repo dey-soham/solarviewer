@@ -78,11 +78,12 @@ DEFAULT_SUN_GRID_STYLE = {
     "limb": True,
 }
 
-# "unit": "auto", or one of sun_artists.ARC, RADII and MEGAMETRES
+# "unit": "auto", or one of sun_artists.ARC, RADII and MEGAMETRES; "color":
+# "auto" for black or white, by what it stands on
 DEFAULT_SCALE_BAR_STYLE = {
     "unit": "auto",
     "corner": "lower right",
-    "color": "white",
+    "color": "auto",
     "compass": True,
 }
 

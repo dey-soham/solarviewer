@@ -429,7 +429,8 @@ class PanelsMixin:
     def _display_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(14, 16, 14, 16)
+        # (all of it fits a 900 px high window that shows four panes)
+        layout.setContentsMargins(14, 16, 14, 6)
         layout.setSpacing(20)
         layout.addWidget(self._overlays_block())
         layout.addWidget(self._intensity_block())
@@ -485,7 +486,7 @@ class PanelsMixin:
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setHorizontalSpacing(20)
-        grid.setVerticalSpacing(2)
+        grid.setVerticalSpacing(0)
 
         self.show_beam_checkbox = QCheckBox("Beam")
         self.show_beam_checkbox.setChecked(True)
@@ -494,12 +495,14 @@ class PanelsMixin:
         self.show_beam_checkbox.stateChanged.connect(self.on_checkbox_changed)
         self.beam_settings_button = _settings_button("Beam settings: its colours and width", self.show_beam_settings)
 
-        self.show_grid_checkbox = QCheckBox("Grid")
+        self.show_grid_checkbox = QCheckBox("Coordinate grid")
         self.show_grid_checkbox.setChecked(False)
         self.show_grid_checkbox.setObjectName("Switch")
         self.show_grid_checkbox.setToolTip("Lines of equal coordinate over the image")
         self.show_grid_checkbox.stateChanged.connect(self.on_checkbox_changed)
-        self.grid_settings_button = _settings_button("Grid settings: its colour and lines", self.show_grid_settings)
+        self.grid_settings_button = _settings_button(
+            "Coordinate grid settings: its colour and lines", self.show_grid_settings
+        )
 
         self.show_solar_disk_checkbox = QCheckBox("Solar disk")
         self.show_solar_disk_checkbox.setObjectName("Switch")

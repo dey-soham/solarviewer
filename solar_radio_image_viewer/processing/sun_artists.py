@@ -16,7 +16,7 @@ import math
 import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.collections import LineCollection
-from matplotlib.colors import to_rgb
+from matplotlib.colors import to_rgba
 from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse
 from matplotlib.patheffects import withStroke
@@ -32,10 +32,37 @@ GRID_ZORDER = 1.5
 BAR_ZORDER = 6
 
 
+def _over(colors, ground):
+    """``colors`` (..., 4) laid over the ``ground`` (..., 3)."""
+    alpha = colors[..., 3:]
+    return colors[..., :3] * alpha + ground * (1 - alpha)
+
+
 def outline_of(color):
     """Black or white, whichever a line in ``color`` stands out against."""
-    red, green, blue = to_rgb(color)
-    return "black" if 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.4 else "white"
+    return "black" if np.dot(to_rgba(color)[:3], (0.2126, 0.7152, 0.0722)) > 0.4 else "white"
+
+
+def ground_at(ax, points):
+    """The colours (n, 3) of what is under the ``points`` (n, 2) of ``ax``,
+    in its own coordinates: its images, and the plot's ground where they are
+    not or have no value."""
+    ground = np.ones((len(points), 3))
+    for behind in (ax.get_figure(root=False).get_facecolor(), ax.get_facecolor()):
+        ground = _over(np.array(to_rgba(behind)), ground)
+    for image in ax.images:
+        values = image.get_array()
+        left, right, bottom, top = image.get_extent()  # (origin "lower")
+        column = np.floor((points[:, 0] - left) / (right - left) * values.shape[1])
+        row = np.floor((points[:, 1] - bottom) / (top - bottom) * values.shape[0])
+        on = (column >= 0) & (column < values.shape[1]) & (row >= 0) & (row < values.shape[0])
+        there = values[row[on].astype(int), column[on].astype(int)]
+        if values.ndim == 2:
+            there = image.to_rgba(there)
+        elif there.dtype == np.uint8:
+            there = there / 255
+        ground[on] = _over(there, ground[on]) if there.shape[1] == 4 else there
+    return ground
 
 
 def _halo(color, width, alpha=0.55):
@@ -260,12 +287,18 @@ class ScaleBar(_OnScreen):
         self._corner = style["corner"]
         self._with_compass = style["compass"]
         self._color = style["color"]
-        self._text = dict(color=self._color, fontsize=LABEL_PT + 1, path_effects=_halo(self._color, 1.8))
 
-    def _line(self, renderer, xs, ys, width, **more):
+    def _ink(self, box):
+        """The colour to draw in, over the ``box`` on screen."""
+        if self._color != "auto":
+            return self._color
+        xs, ys = np.meshgrid(np.linspace(box.x0, box.x1, 7), np.linspace(box.y0, box.y1, 7))
+        points = self.axes.transData.inverted().transform(np.column_stack([xs.ravel(), ys.ravel()]))
+        return outline_of(np.clip(ground_at(self.axes, points).mean(axis=0), 0, 1))
+
+    def _line(self, renderer, xs, ys, ink, width, **more):
         self._draw_line(
-            renderer, xs, ys, color=self._color, linewidth=width, path_effects=_halo(self._color, width + 1.4),
-            **more,
+            renderer, xs, ys, color=ink, linewidth=width, path_effects=_halo(ink, width + 1.4), **more
         )
 
     def _obstacles(self, renderer):
@@ -309,7 +342,7 @@ class ScaleBar(_OnScreen):
         if not self._with_compass:
             return []
         ax = self.axes
-        length = min(renderer.points_to_pixels(20.0), 0.1 * min(ax.bbox.width, ax.bbox.height))
+        length = min(renderer.points_to_pixels(20.0), 0.07 * min(ax.bbox.width, ax.bbox.height))
         middle = sum(ax.get_xlim()) / 2, sum(ax.get_ylim()) / 2
         needles = [("N", length), ("E", length)]
         directions = list(self._compass(*middle))
@@ -348,13 +381,15 @@ class ScaleBar(_OnScreen):
         gap = 3 * pt
         height = 2 * pt + gap + text_height + (gap + compass_height if needles else 0)
         x, y = self._place(renderer, width, height)
+        ink = self._ink(Bbox.from_bounds(x, y, width, height))
+        text = dict(color=ink, fontsize=LABEL_PT + 1, path_effects=_halo(ink, 1.8))
         right = self._corner.endswith("right")
         middle = x + width - max(length, text_width) / 2 if right else x + max(length, text_width) / 2
         self._line(
-            renderer, [middle - length / 2, middle + length / 2], [y + pt, y + pt], 2.0,
+            renderer, [middle - length / 2, middle + length / 2], [y + pt, y + pt], ink, 2.0,
             solid_capstyle="butt",
         )
-        self._draw_text(renderer, words, middle, y + 2 * pt + gap, ha="center", va="bottom", **self._text)
+        self._draw_text(renderer, words, middle, y + 2 * pt + gap, ha="center", va="bottom", **text)
         if not needles:
             return
         start = np.array([
@@ -364,10 +399,10 @@ class ScaleBar(_OnScreen):
         for (name, _way, _size), tip, at in zip(needles, tips, names):
             thin = name == "☉"
             self._line(
-                renderer, *zip(start, start + tip), 0.9 if thin else 1.4,
+                renderer, *zip(start, start + tip), ink, 0.9 if thin else 1.4,
                 linestyle=(0, (3, 1.5)) if thin else "-",
             )
-            self._draw_text(renderer, name, *(start + at), ha="center", va="center", **self._text)
+            self._draw_text(renderer, name, *(start + at), ha="center", va="center", **text)
 
 
 def draw_scale_bar(ax, degrees, compass, style, radius=None, axis=None):

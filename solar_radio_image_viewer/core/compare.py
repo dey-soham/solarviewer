@@ -278,9 +278,19 @@ def _tool_button(action):
     return button
 
 
+# The overlays that go from pane to pane with the display: their switches and
+# their styles. (Contours do not: they are of images of their own.)
+SHARED_OVERLAYS = ("beam", "grid", "solar_disk", "sun_grid", "scale_bar")
+
+
 def overlay_box(pane, name):
     """``pane``'s own switch for the overlay ``name`` ("solar_disk", "grid")."""
     return getattr(pane, f"show_{name}_checkbox")
+
+
+def overlay_style(pane, name):
+    """``pane``'s own style (a dictionary) of the overlay ``name``."""
+    return getattr(pane, f"{name}_style")
 
 
 def pane_name(pane):
@@ -452,6 +462,8 @@ class ComparePanel(QWidget):
         for name, tip in (
             ("solar_disk", "Draw the solar disk on every pane"),
             ("grid", "Draw the coordinate grid on every pane"),
+            ("sun_grid", "Draw the Sun's longitudes and latitudes on every pane"),
+            ("scale_bar", "Draw a scale bar and a compass on every pane"),
         ):
             switch = QCheckBox()
             switch.setObjectName("Switch")
@@ -468,7 +480,9 @@ class ComparePanel(QWidget):
             (self.full_axes_switch, "Axes"),
             (self.colorbar_switch, "Colorbar"),
             (self.overlay_switches["solar_disk"], "Solar disk"),
-            (self.overlay_switches["grid"], "Grid"),
+            (self.overlay_switches["grid"], "Coordinate grid"),
+            (self.overlay_switches["sun_grid"], "Sun grid"),
+            (self.overlay_switches["scale_bar"], "Scale bar"),
         )):
             switch.setText(label)
             switches.addWidget(toggle_row(switch), index // 2, index % 2)
@@ -991,11 +1005,12 @@ class ImagePage(QWidget):
         else:
             self.slots[slot] = pane
             self._place_panes()
-        # The overlays every pane draws, the new one draws too
+        # The overlays every pane draws, the new one draws too, and alike
         for name in self._compare_panel.overlay_switches:
             box = overlay_box(pane, name)
             others = [p for p in self.panes if p is not pane]
             if others and all(overlay_box(p, name).isChecked() for p in others):
+                overlay_style(pane, name).update(overlay_style(self._active, name))
                 box.setChecked(True)
             box.toggled.connect(lambda _on: self._compare_panel.refresh_overlays())
         if self._active is None:
@@ -1274,8 +1289,8 @@ class ImagePage(QWidget):
 
     def apply_display_to_all(self):
         """Give every pane the active pane's colormap, stretch, gamma and
-        overlay switches (not its contours, which are images of their
-        own), and its range where the Stokes product and unit match."""
+        overlays (SHARED_OVERLAYS), and its range where the Stokes product
+        and unit match."""
         source = self._active
         if source is None:
             return
@@ -1287,14 +1302,10 @@ class ImagePage(QWidget):
             vmin, vmax = float(source.vmin_entry.text()), float(source.vmax_entry.text())
         except ValueError:
             vmin = vmax = None
-        overlays = [
-            box.isChecked()
-            for box in (
-                source.show_beam_checkbox,
-                source.show_grid_checkbox,
-                source.show_solar_disk_checkbox,
-            )
-        ]
+        overlays = {
+            name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
+            for name in SHARED_OVERLAYS
+        }
         others = [pane for pane in self.panes if pane is not source]
         with busy("Applying the display to the panes…", self) as task:
             for index, pane in enumerate(others):
@@ -1312,11 +1323,6 @@ class ImagePage(QWidget):
 
     def _take_display(self, pane, cmap, stretch, gamma, unit, vmin, vmax, overlays):
         """``pane`` shows the display given, and draws again."""
-        boxes = (
-            pane.show_beam_checkbox,
-            pane.show_grid_checkbox,
-            pane.show_solar_disk_checkbox,
-        )
         controls = (
             pane.cmap_combo,
             pane.stretch_combo,
@@ -1324,7 +1330,7 @@ class ImagePage(QWidget):
             pane.gamma_entry,
             pane.vmin_entry,
             pane.vmax_entry,
-            *boxes,
+            *(overlay_box(pane, name) for name in overlays),
         )
         for control in controls:
             control.blockSignals(True)
@@ -1339,8 +1345,9 @@ class ImagePage(QWidget):
             if vmin is not None and pane.range_key() == unit:
                 pane.show_range(vmin, vmax)
                 pane.show_range_preset(None)
-            for box, on in zip(boxes, overlays):
-                box.setChecked(on)
+            for name, (on, style) in overlays.items():
+                overlay_box(pane, name).setChecked(on)
+                overlay_style(pane, name).update(style)
         finally:
             for control in controls:
                 control.blockSignals(False)
