@@ -36,7 +36,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import SPACE_L, SPACE_M, SPACE_S, STATUS_DOT, theme_manager
+from .styles import SPACE_L, SPACE_M, SPACE_S, STATUS_DOT, set_tone, theme_manager
 
 
 def dialog_layout(dialog):
@@ -303,16 +303,30 @@ class PathEdit(QLineEdit):
     does: the name at its end whole, "…" among the folders before it (a
     plain line edit shows the end, cut in mid-letter); its tooltip is then
     the whole path. ``restore`` puts back the path it was last given
-    (``setText``), in place of what was typed since."""
+    (``setText``), in place of what was typed since; ``refuse`` outlines what
+    was typed as wrong, until it is typed in again or gets another path."""
 
     _given = ""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.textEdited.connect(self._plain)
 
     def setText(self, text):
         self._given = text
         super().setText(text)
+        self._plain()
 
     def restore(self):
         super().setText(self._given)
+        self._plain()
+
+    def refuse(self):
+        set_tone(self, "error")
+
+    def _plain(self):
+        if self.property("tone"):
+            set_tone(self, None)
 
     def _shortened(self):
         """(the text as it fits, where it goes), or None when the whole
