@@ -781,7 +781,7 @@ def get_stylesheet(palette, is_dark=True):
         border: none;
         border-radius: {RADIUS}px;
     }}
-    QFrame#RecentRow:hover {{
+    QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
         background-color: {p['surface']};
     }}
     QFrame#RecentRow QLabel {{
@@ -1351,6 +1351,9 @@ def get_stylesheet(palette, is_dark=True):
     QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus, QComboBox:focus,
     QDateEdit:focus, QTimeEdit:focus, QDateTimeEdit:focus {{
         border-color: {p['highlight']};
+    }}
+    QLineEdit[tone="error"], QLineEdit[tone="error"]:hover, QLineEdit[tone="error"]:focus {{
+        border-color: {p['error']};
     }}
     QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QComboBox:disabled,
     QDateEdit:disabled, QTimeEdit:disabled, QDateTimeEdit:disabled {{
@@ -1953,7 +1956,8 @@ def themed(widget, style):
 
 def set_tone(widget, tone):
     """Colour ``widget`` (a label or StatusButton) by ``tone``: "success",
-    "warning", "error", or None for the plain colour."""
+    "warning", "error", or None for the plain colour. An "error" outlines a
+    line edit whose text is wrong."""
     widget.setProperty("tone", tone)
     widget.style().unpolish(widget)
     widget.style().polish(widget)

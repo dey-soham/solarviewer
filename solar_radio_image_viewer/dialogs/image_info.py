@@ -1,220 +1,101 @@
-from PyQt5.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QLineEdit,
-    QPlainTextEdit,
-    QWidget,
-    QTabWidget,
-    QTableWidget,
-    QTableWidgetItem,
-    QHeaderView,
-)
+"""
+The Image metadata window: what an image file says of itself.
+"""
+
 import os
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QTimer
+from PyQt5.QtWidgets import (
+    QApplication,
+    QDialog,
+    QLineEdit,
+    QStackedWidget,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
-from ..ui.styles import SPACE_S, set_hand_cursor
-
-
+from ..processing.metadata import SECTIONS, format_metadata_text
 from ..ui.geometry import fit_to_screen
+from ..ui.header_table import HeaderTable, ValuesTable
+from ..ui.styles import SPACE_S, set_hand_cursor
+from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note
 
 
 class ImageInfoDialog(QDialog):
-    """Professional metadata display dialog with organized sections."""
+    """``metadata`` (from get_image_metadata) of the file ``imagename``: a tab
+    for each of its sections and one for the whole header, with a filter.
+    ``note`` is a line under the file's name."""
 
-    def __init__(self, parent=None, info_text="", metadata=None, imagename=None):
+    _last_tab = None
+
+    def __init__(self, parent, metadata, imagename, note=""):
         super().__init__(parent)
-        self.setWindowTitle("Image metadata")
-        self.setMinimumSize(700, 600)
-        fit_to_screen(self, 700, 600)
-        self.metadata = metadata
-        self.info_text = info_text
         self.imagename = imagename
+        self._text = format_metadata_text(metadata, imagename)
+        name = os.path.basename(imagename.rstrip("/"))
+        self.setWindowTitle(f"{name} — Metadata")
+        self.setMinimumSize(560, 420)
 
-        self.setup_ui()
-        set_hand_cursor(self)
-
-    def setup_ui(self):
         layout = dialog_layout(self)
+        title = ElidedLabel(name, "DetailName")
+        title.setToolTip(imagename)
+        layout.addWidget(title)
+        if note:
+            layout.addWidget(ElidedLabel(note, "Meta"))
 
-        # Source Info
-        if hasattr(self, "imagename") and self.imagename:
-            # The file's name as a plain line (a pill read as a button)
-            layout.addWidget(ElidedLabel(os.path.basename(self.imagename), "DetailName"))
+        tabs = QTabWidget()
+        for section, section_title in SECTIONS:
+            if section in metadata:
+                tabs.addTab(self._page(ValuesTable(metadata[section])), section_title)
+        tabs.addTab(self._header_page(metadata["raw_header"]), "Header")
+        tabs.setTabToolTip(tabs.count() - 1, "Every line of the image's FITS header, as the file has it")
+        # The tab looked at last, in the window before
+        titles = [tabs.tabText(i) for i in range(tabs.count())]
+        if ImageInfoDialog._last_tab in titles:
+            tabs.setCurrentIndex(titles.index(ImageInfoDialog._last_tab))
+        tabs.currentChanged.connect(lambda i: setattr(ImageInfoDialog, "_last_tab", tabs.tabText(i)))
+        layout.addWidget(tabs, 1)
 
-        # Check if we have structured metadata (dict) or plain text
-        if isinstance(self.metadata, dict) and self.metadata:
-            self._create_structured_view(layout)
-        elif self.info_text:
-            # Handle legacy plain text or formatted text
-            if isinstance(self.info_text, dict):
-                self.metadata = self.info_text
-                self._create_structured_view(layout)
-            else:
-                self._create_text_view(layout, self.info_text)
-        else:
-            self._create_text_view(layout, "No metadata available")
-
-        # Button row
-
-        box, _ = button_bar(
-            secondary=("Close", self.accept),
-            extras=[("Copy to clipboard", self._copy_to_clipboard)],
-        )
+        box, buttons = button_bar(secondary=("Close", self.close), extras=[("Copy", self._copy)])
+        self.copy_button = buttons["Copy"]
+        self.copy_button.setToolTip("Copy all of it as text: the path, what each tab says and the header")
         layout.addWidget(box)
+        # (the window's own timer: it may be closed before)
+        self._copied = QTimer(self)
+        self._copied.setSingleShot(True)
+        self._copied.timeout.connect(lambda: self.copy_button.setText("Copy"))
+        set_hand_cursor(self)
+        fit_to_screen(self, 760, 620)
 
-    def _create_structured_view(self, parent_layout):
-        """Create tabbed view for structured metadata."""
-        tab_widget = QTabWidget()
-
-        section_info = [
-            ("observation", "Observation", "Observation details"),
-            ("spectral", "Spectral", "Frequency and wavelength information"),
-            ("beam", "Beam", "Synthesized beam properties"),
-            ("image", "Image", "Image dimensions and coordinates"),
-            ("processing", "Processing", "Data processing information"),
-        ]
-
-        for section_key, title, tooltip in section_info:
-            if section_key in self.metadata and self.metadata[section_key]:
-                tab = self._create_section_table(self.metadata[section_key])
-                tab_widget.addTab(tab, title)
-                tab_widget.setTabToolTip(tab_widget.count() - 1, tooltip)
-
-        # Add raw header tab if available
-        if "raw_header" in self.metadata and self.metadata["raw_header"]:
-            raw_tab = self._create_raw_header_view(self.metadata["raw_header"])
-            tab_widget.addTab(raw_tab, "All")
-            tab_widget.setTabToolTip(
-                tab_widget.count() - 1, "Complete FITS header information"
-            )
-
-        parent_layout.addWidget(tab_widget)
-
-    def _create_section_table(self, section_data):
-        """Create a styled table for a metadata section."""
-        table = QTableWidget()
-        table.setColumnCount(2)
-        table.setHorizontalHeaderLabels(["Property", "Value"])
-        table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        table.setShowGrid(False)
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setAlternatingRowColors(True)
-
-        # Populate table
-        table.setRowCount(len(section_data))
-        for row, (key, value) in enumerate(section_data.items()):
-            key_item = QTableWidgetItem(str(key))
-            value_item = QTableWidgetItem(str(value))
-            table.setItem(row, 0, key_item)
-            table.setItem(row, 1, value_item)
-
-        # Adjust row heights
-        table.resizeRowsToContents()
-
-        return table
-
-    def _create_raw_header_view(self, raw_header):
-        """Create a searchable view for raw header data."""
-        widget = QWidget()
-        layout = QVBoxLayout(widget)
+    def _page(self, *widgets):
+        """A tab with ``widgets`` one under the other."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
         layout.setContentsMargins(0, SPACE_S, 0, 0)
+        for widget in widgets:
+            layout.addWidget(widget)
+        return page
 
-        # Search box (its placeholder names it)
-        search_edit = QLineEdit()
-        search_edit.setPlaceholderText("Filter headers…")
-        layout.addWidget(search_edit)
+    def _header_page(self, header):
+        """The header under a filter."""
+        self._filter = QLineEdit()
+        self._filter.setPlaceholderText("Filter keywords, values and comments…")
+        self._filter.setToolTip("Only the lines of the header that hold this text")
+        self._filter.setClearButtonEnabled(True)
+        self._filter.textChanged.connect(self._show_matching)
+        self._header = HeaderTable(header)
+        self._nothing = empty_note("")
+        self._pages = QStackedWidget()
+        self._pages.addWidget(self._header)
+        self._pages.addWidget(self._nothing)
+        return self._page(self._filter, self._pages)
 
-        # Table
-        table = QTableWidget()
-        table.setColumnCount(2)
-        table.setHorizontalHeaderLabels(["Keyword", "Value"])
-        table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        table.setShowGrid(False)
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.NoEditTriggers)
-        table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setAlternatingRowColors(True)
+    def _show_matching(self, text):
+        self._nothing.setText(f"No line of the header has “{text}”")
+        self._pages.setCurrentIndex(0 if self._header.show_matching(text) else 1)
 
-        # Store data for filtering
-        self._raw_header_data = list(raw_header.items())
-        self._raw_table = table
-
-        # Populate table
-        self._populate_raw_table("")
-
-        # Connect search
-        search_edit.textChanged.connect(self._filter_raw_header)
-
-        layout.addWidget(table)
-        return widget
-
-    def _populate_raw_table(self, filter_text):
-        """Populate raw header table with optional filtering."""
-        filter_text = filter_text.lower()
-        filtered_data = [
-            (k, v)
-            for k, v in self._raw_header_data
-            if filter_text in k.lower() or filter_text in str(v).lower()
-        ]
-
-        self._raw_table.setRowCount(len(filtered_data))
-        for row, (key, value) in enumerate(filtered_data):
-            key_item = QTableWidgetItem(str(key))
-            value_item = QTableWidgetItem(str(value))
-
-            font = key_item.font()
-            font.setFamily("monospace")
-            key_item.setFont(font)
-            value_item.setFont(font)
-
-            self._raw_table.setItem(row, 0, key_item)
-            self._raw_table.setItem(row, 1, value_item)
-
-        self._raw_table.resizeRowsToContents()
-
-    def _filter_raw_header(self, text):
-        """Filter raw header table based on search text."""
-        self._populate_raw_table(text)
-
-    def _create_text_view(self, parent_layout, text):
-        """Create simple text view for plain text metadata."""
-        text_area = QPlainTextEdit()
-        text_area.setReadOnly(True)
-        text_area.setPlainText(text)
-
-        # Use monospace font for better alignment
-        font = text_area.font()
-        font.setFamily("monospace")
-        text_area.setFont(font)
-
-        parent_layout.addWidget(text_area)
-
-    def _copy_to_clipboard(self):
-        """Copy metadata to clipboard as text."""
-        from PyQt5.QtWidgets import QApplication
-
-        clipboard = QApplication.clipboard()
-
-        if self.metadata:
-            # Format structured metadata as text
-            from ..processing.metadata import format_metadata_text
-
-            text = format_metadata_text(self.metadata)
-        else:
-            text = self.info_text
-
-        clipboard.setText(text)
-
-        # Show confirmation (brief)
-        if hasattr(self, "parentWidget") and self.parentWidget():
-            pass  # Could show status message
-
-
+    def _copy(self):
+        QApplication.clipboard().setText(self._text)
+        self.copy_button.setText("Copied")
+        self._copied.start(1500)

@@ -1,588 +1,434 @@
 """
-Image metadata extraction (FITS headers / CASA image info) and formatting.
+What a file says of its image, for the Image metadata window: its header in
+plain words, sorted into sections, and the header itself.
+
+Both kinds of image are read through a FITS header: a FITS file's own, or
+the one CASA writes of its image.
 """
 
-import numpy as np
+import logging
+import math
+import re
+from typing import NamedTuple
 
-from .dependencies import ASTROPY_AVAILABLE, CASA_AVAILABLE, IA, u
+from .dependencies import IA
 from .fits_io import is_fits, readable_image_path
-from .maps import beam_arcsec
+from .image_meta import fits_header
+from .stokes import fits_stokes_labels, unit_name
+
+logger = logging.getLogger(__name__)
+
+# The sections, in the order they are shown, with their titles
+SECTIONS = (
+    ("observation", "Observation"),
+    ("spectral", "Spectral"),
+    ("beam", "Beam"),
+    ("image", "Image"),
+    ("processing", "Processing"),
+)
+
+_SPEED_OF_LIGHT = 299792458.0  # m/s
+
+# The names of the axes that are not the sky's, by how their CTYPE starts,
+# and what one step along them is called
+_OTHER_AXES = {
+    "FREQ": ("Frequency", "channel"),
+    "VELO": ("Velocity", "channel"),
+    "VRAD": ("Velocity", "channel"),
+    "VOPT": ("Velocity", "channel"),
+    "WAVE": ("Wavelength", "channel"),
+    "STOKES": ("Stokes", "plane"),
+    "TIME": ("Time", "time"),
+}
+
+_DATA_TYPES = {
+    8: "8-bit integer",
+    16: "16-bit integer",
+    32: "32-bit integer",
+    64: "64-bit integer",
+    -32: "32-bit floating point",
+    -64: "64-bit floating point",
+}
+
+_CARD = 72  # characters of a line of HISTORY
+_HISTORY_SHOWN = 1500  # characters (a CASA image can have thousands of lines)
 
 
 def get_image_metadata(imagename):
-    """
-    Extract structured metadata from a FITS or CASA image file.
+    """What the header of ``imagename``, a FITS file or a CASA image, says of
+    it: {section: {name: text}} of the SECTIONS it says something of, and
+    under "raw_header" the header itself (an astropy ``Header``).
 
-    Returns a dictionary with organized metadata categories:
-    - observation: Date, telescope, observer, object
-    - spectral: Frequency, bandwidth, spectral system
-    - beam: Major/minor axis, position angle
-    - image: Dimensions, pixel scale, reference position, units
-    - processing: Origin software, version, weighting, history
-
-    Also returns a formatted text representation for display.
+    Raises what reading the file raises.
     """
-    metadata = {
-        "observation": {},
-        "spectral": {},
-        "beam": {},
-        "image": {},
-        "processing": {},
-        "raw_header": {},
+    header = fits_header(imagename) if is_fits(imagename) else _casa_header(imagename)
+    axes = _axes(header)
+    told = {
+        "observation": _observation(header),
+        "spectral": _spectral(header, axes),
+        "beam": _beam(header),
+        "image": _image(header, axes),
+        "processing": _processing(header),
     }
-
-    def format_frequency(freq_hz):
-        """Format frequency in appropriate units."""
-        if freq_hz is None:
-            return None
-        freq_hz = float(freq_hz)
-        if freq_hz >= 1e9:
-            return f"{freq_hz / 1e9:.4f} GHz"
-        elif freq_hz >= 1e6:
-            return f"{freq_hz / 1e6:.3f} MHz"
-        elif freq_hz >= 1e3:
-            return f"{freq_hz / 1e3:.2f} kHz"
-        else:
-            return f"{freq_hz:.2f} Hz"
-
-    def format_angle_arcsec(angle_deg):
-        """Format angle from degrees to arcsec/arcmin as appropriate."""
-        if angle_deg is None:
-            return None
-        angle_arcsec = abs(float(angle_deg)) * 3600
-        if angle_arcsec >= 60:
-            return f"{angle_arcsec / 60:.3f} arcmin"
-        else:
-            return f"{angle_arcsec:.3f} arcsec"
-
-    def format_ra_hms(ra_deg):
-        """Format RA in hours:minutes:seconds."""
-        if ra_deg is None:
-            return None
-        try:
-            if ASTROPY_AVAILABLE:
-                from astropy.coordinates import SkyCoord
-
-                coord = SkyCoord(ra=float(ra_deg) * u.degree, dec=0 * u.degree)
-                return coord.ra.to_string(unit=u.hour, sep=":", precision=2)
-            else:
-                # Manual conversion
-                ra_hours = float(ra_deg) / 15.0
-                h = int(ra_hours)
-                m = int((ra_hours - h) * 60)
-                s = ((ra_hours - h) * 60 - m) * 60
-                return f"{h:02d}:{m:02d}:{s:05.2f}"
-        except Exception:
-            return f"{ra_deg:.6f}°"
-
-    def format_dec_dms(dec_deg):
-        """Format Dec in degrees:arcmin:arcsec."""
-        if dec_deg is None:
-            return None
-        try:
-            if ASTROPY_AVAILABLE:
-                from astropy.coordinates import SkyCoord
-
-                coord = SkyCoord(ra=0 * u.degree, dec=float(dec_deg) * u.degree)
-                return coord.dec.to_string(sep=":", precision=2)
-            else:
-                # Manual conversion
-                sign = "+" if dec_deg >= 0 else "-"
-                dec_deg = abs(float(dec_deg))
-                d = int(dec_deg)
-                m = int((dec_deg - d) * 60)
-                s = ((dec_deg - d) * 60 - m) * 60
-                return f"{sign}{d:02d}:{m:02d}:{s:05.2f}"
-        except Exception:
-            return f"{dec_deg:.6f}°"
-
-    def format_datetime(date_str):
-        """Format observation date/time nicely."""
-        if not date_str:
-            return None
-        try:
-            from datetime import datetime
-
-            # Handle various date formats
-            date_str = str(date_str).strip()
-            # Try ISO format with fractional seconds
-            if "." in date_str:
-                # Handle fractional seconds by truncating
-                base, frac = date_str.rsplit(".", 1)
-                # Limit fractional seconds to 6 digits for microseconds
-                frac = frac[:6].ljust(6, "0")
-                date_str = f"{base}.{frac}"
-                dt = datetime.strptime(date_str, "%Y-%m-%dT%H:%M:%S.%f")
-            else:
-                dt = datetime.strptime(date_str, "%Y-%m-%dT%H:%M:%S")
-            return dt.strftime("%Y-%m-%d %H:%M:%S UTC")
-        except Exception:
-            return str(date_str)
-
-    fits_file = is_fits(imagename)
-
-    try:
-        if fits_file and ASTROPY_AVAILABLE:
-            # Use astropy for FITS files
-            from astropy.io import fits
-
-            with fits.open(readable_image_path(imagename)) as hdul:
-                header = hdul[0].header
-
-                # Store raw header for reference
-                for key in header.keys():
-                    if key and key not in ("", "COMMENT", "HISTORY"):
-                        try:
-                            metadata["raw_header"][key] = str(header[key])
-                        except Exception:
-                            pass
-
-                # Observation info
-                metadata["observation"]["Date/Time"] = format_datetime(
-                    header.get("DATE-OBS")
-                )
-                metadata["observation"]["Telescope"] = header.get(
-                    "TELESCOP", header.get("INSTRUME")
-                )
-                metadata["observation"]["Observer"] = header.get("OBSERVER")
-                metadata["observation"]["Object"] = header.get("OBJECT")
-                metadata["observation"]["Origin"] = header.get("ORIGIN")
-
-                # Spectral info
-                freq_hz = None
-                for key in ["CRVAL3", "CRVAL4", "RESTFRQ", "FREQ"]:
-                    if key in header:
-                        try:
-                            val = float(header[key])
-                            if val > 1e6:  # Likely Hz
-                                freq_hz = val
-                                break
-                        except Exception:
-                            pass
-                if freq_hz:
-                    metadata["spectral"]["Frequency"] = format_frequency(freq_hz)
-                    metadata["spectral"]["Frequency (Hz)"] = f"{freq_hz:.0f}"
-                    # Wavelength
-                    c = 299792458  # m/s
-                    wavelength_m = c / freq_hz
-                    if wavelength_m >= 1:
-                        metadata["spectral"]["Wavelength"] = f"{wavelength_m:.2f} m"
-                    elif wavelength_m >= 0.01:
-                        metadata["spectral"][
-                            "Wavelength"
-                        ] = f"{wavelength_m * 100:.2f} cm"
-                    else:
-                        metadata["spectral"][
-                            "Wavelength"
-                        ] = f"{wavelength_m * 1000:.3f} mm"
-
-                metadata["spectral"]["Spectral system"] = header.get("SPECSYS")
-
-                # Beam info
-                if "BMAJ" in header and "BMIN" in header:
-                    bmaj_arcsec = float(header["BMAJ"]) * 3600
-                    bmin_arcsec = float(header["BMIN"]) * 3600
-
-                    # Smart beam axis formatting
-                    def smart_beam_format(arcsec_val):
-                        if arcsec_val >= 60:
-                            return f"{arcsec_val / 60:.2f}'"
-                        else:
-                            return f'{arcsec_val:.2f}"'
-
-                    metadata["beam"]["Major axis"] = smart_beam_format(bmaj_arcsec)
-                    metadata["beam"]["Minor axis"] = smart_beam_format(bmin_arcsec)
-                    metadata["beam"][
-                        "Beam area"
-                    ] = f"{np.pi * bmaj_arcsec * bmin_arcsec / (4 * np.log(2)):.2f} arcsec²"
-                    if "BPA" in header:
-                        metadata["beam"][
-                            "Position angle"
-                        ] = f"{float(header['BPA']):.1f}°"
-
-                # Image properties
-                naxis1 = header.get("NAXIS1", 0)
-                naxis2 = header.get("NAXIS2", 0)
-                metadata["image"]["Dimensions"] = f"{naxis1} × {naxis2} pixels"
-
-                if "CDELT1" in header and "CDELT2" in header:
-                    # Check CUNIT to determine if CDELT is in degrees or arcsec
-                    cunit1 = header.get("CUNIT1", "deg").strip().lower()
-                    cunit2 = header.get("CUNIT2", "deg").strip().lower()
-
-                    cdelt1 = abs(float(header["CDELT1"]))
-                    cdelt2 = abs(float(header["CDELT2"]))
-
-                    # Convert to arcsec based on the actual unit
-                    if cunit1 in ("arcsec", "arcseconds"):
-                        cdelt1_arcsec = cdelt1
-                    elif cunit1 in ("arcmin", "arcminutes"):
-                        cdelt1_arcsec = cdelt1 * 60
-                    else:  # deg or unrecognized → assume degrees
-                        cdelt1_arcsec = cdelt1 * 3600
-
-                    if cunit2 in ("arcsec", "arcseconds"):
-                        cdelt2_arcsec = cdelt2
-                    elif cunit2 in ("arcmin", "arcminutes"):
-                        cdelt2_arcsec = cdelt2 * 60
-                    else:
-                        cdelt2_arcsec = cdelt2 * 3600
-
-                    # Smart pixel scale formatting
-                    def smart_angle_format(arcsec_val):
-                        """Format angle in appropriate units."""
-                        if arcsec_val >= 3600:
-                            return f"{arcsec_val / 3600:.3f}°"
-                        elif arcsec_val >= 60:
-                            return f"{arcsec_val / 60:.3f}'"
-                        else:
-                            return f'{arcsec_val:.3f}"'
-
-                    ps1 = smart_angle_format(cdelt1_arcsec)
-                    ps2 = smart_angle_format(cdelt2_arcsec)
-                    metadata["image"]["Pixel scale"] = f"{ps1} × {ps2} /pixel"
-
-                    # Smart FOV formatting
-                    fov1_arcsec = cdelt1_arcsec * naxis1
-                    fov2_arcsec = cdelt2_arcsec * naxis2
-                    fov1 = smart_angle_format(fov1_arcsec)
-                    fov2 = smart_angle_format(fov2_arcsec)
-                    metadata["image"]["Field of view"] = f"{fov1} × {fov2}"
-
-                metadata["image"][
-                    "Coordinate type"
-                ] = f"{header.get('CTYPE1', 'N/A')}, {header.get('CTYPE2', 'N/A')}"
-
-                if "CRVAL1" in header and "CRVAL2" in header:
-                    ra_deg = float(header["CRVAL1"])
-                    dec_deg = float(header["CRVAL2"])
-                    ctype1 = str(header.get("CTYPE1", "")).upper()
-                    if "HPLN" in ctype1 or "SOLAR" in ctype1:
-                        cunit1 = str(header.get("CUNIT1", "")).lower()
-                        scale = 3600.0 if "deg" in cunit1 else 1.0
-                        metadata["image"]["Reference X"] = f'{ra_deg * scale:.2f}"'
-                        metadata["image"]["Reference Y"] = f'{dec_deg * scale:.2f}"'
-                    else:
-                        metadata["image"]["Reference RA"] = format_ra_hms(ra_deg)
-                        metadata["image"]["Reference Dec"] = format_dec_dms(dec_deg)
-
-                metadata["image"]["Units"] = header.get("BUNIT")
-                metadata["image"]["Data type"] = f"BITPIX={header.get('BITPIX', 'N/A')}"
-                metadata["image"]["Equinox"] = header.get("EQUINOX")
-
-                # Processing info
-                if header.get("ORIGIN"):
-                    metadata["processing"]["Software"] = header.get("ORIGIN")
-
-                # WSClean specific
-                if "WSCVERSI" in header:
-                    metadata["processing"]["WSClean version"] = header.get("WSCVERSI")
-                if "WSCWEIGH" in header:
-                    metadata["processing"]["Weighting"] = header.get("WSCWEIGH")
-
-                # History
-                history_cards = [str(h) for h in header.get("HISTORY", [])]
-                if history_cards:
-                    # Combine and summarize history
-                    history_text = " ".join(history_cards)
-                    if len(history_text) > 500:
-                        history_text = history_text[:500] + "..."
-                    metadata["processing"]["History"] = history_text
-
-        elif CASA_AVAILABLE:
-            # Use CASA tools for CASA images or FITS without astropy
-            ia_tool = IA()
-            ia_tool.open(readable_image_path(imagename))
-
-            try:
-                summary = ia_tool.summary(list=False, verbose=True)
-                shape = ia_tool.shape()
-                csys = ia_tool.coordsys()
-
-                # Parse summary messages to extract useful fields
-                # Messages are multi-line strings that need to be split first
-                if "messages" in summary:
-                    for msg_block in summary["messages"]:
-                        # Split the message block into individual lines
-                        lines = str(msg_block).split("\n")
-                        for line in lines:
-                            line = line.strip()
-                            if not line or line.startswith("-"):
-                                continue
-
-                            # Skip table header lines
-                            if (
-                                line.startswith("Axis")
-                                or line.startswith("0 ")
-                                or line.startswith("1 ")
-                                or line.startswith("2 ")
-                                or line.startswith("3 ")
-                            ):
-                                continue
-
-                            # Parse key: value pairs
-                            if ":" in line:
-                                key, _, value = line.partition(":")
-                                key = key.strip()
-                                value = value.strip()
-
-                                # Skip empty values or very long values or coordinate values
-                                if not value or len(value) > 150:
-                                    continue
-
-                                # Skip if value looks like a coordinate table entry
-                                if value.startswith("[") and "ITRF" in value:
-                                    metadata["observation"][
-                                        "Telescope position"
-                                    ] = value
-                                    metadata["raw_header"][key] = value
-                                    continue
-
-                                # Always add to raw_header for "All Headers" view
-                                metadata["raw_header"][key] = value
-
-                                # Also map to appropriate organized sections
-                                if key in ["Object name", "OBJECT"]:
-                                    metadata["observation"]["Object"] = value
-                                elif key == "Image name":
-                                    # Just the filename, not the full path
-                                    metadata["observation"]["Image name"] = (
-                                        value.split("/")[-1] if "/" in value else value
-                                    )
-                                elif key == "Image type":
-                                    metadata["image"]["Image type"] = value
-                                elif key == "Image quantity":
-                                    metadata["image"]["Quantity"] = value
-                                elif key == "Image units":
-                                    metadata["image"]["Units"] = value
-                                elif key in [
-                                    "Spectral  reference",
-                                    "Spectral reference",
-                                ]:
-                                    metadata["spectral"]["Reference frame"] = value
-                                elif key in ["Velocity  type", "Velocity type"]:
-                                    metadata["spectral"]["Velocity type"] = value
-                                elif key in ["Direction reference"]:
-                                    metadata["image"]["Direction reference"] = value
-                                elif key == "Telescope":
-                                    if not metadata["observation"].get("Telescope"):
-                                        metadata["observation"]["Telescope"] = value
-                                elif key == "Observer":
-                                    if not metadata["observation"].get("Observer"):
-                                        metadata["observation"]["Observer"] = value
-                                elif key == "Date observation":
-                                    if not metadata["observation"].get("Date/Time"):
-                                        metadata["observation"]["Date/Time"] = (
-                                            format_datetime(
-                                                value.replace("/", "-", 2).replace(
-                                                    "/", "T", 1
-                                                )
-                                            )
-                                        )
-                                elif key == "Restoring Beam":
-                                    metadata["beam"]["Restoring beam"] = value
-                                elif key in ["Pixel mask(s)", "Region(s)"]:
-                                    if value and value != "None":
-                                        metadata["processing"][key] = value
-
-                # Image dimensions
-                if len(shape) >= 2:
-                    metadata["image"]["Dimensions"] = f"{shape[0]} × {shape[1]} pixels"
-
-                # Coordinate info
-                try:
-                    refval = csys.referencevalue()["numeric"]
-                    axis_names = list(csys.names())
-                    _is_solar = "SOLAR-X" in axis_names or "SOLAR-Y" in axis_names
-                    if len(refval) >= 2:
-                        if _is_solar:
-                            # SOLAR-X/Y: values are in arcsec
-                            metadata["image"]["Reference X"] = f'{refval[0]:.2f}"'
-                            metadata["image"]["Reference Y"] = f'{refval[1]:.2f}"'
-                        else:
-                            ra_deg = refval[0] * 180 / np.pi
-                            dec_deg = refval[1] * 180 / np.pi
-                            metadata["image"]["Reference RA"] = format_ra_hms(ra_deg)
-                            metadata["image"]["Reference Dec"] = format_dec_dms(dec_deg)
-                except Exception:
-                    pass
-
-                # Pixel scale
-                try:
-                    increment = csys.increment()["numeric"]
-                    if len(increment) >= 2:
-                        if _is_solar:
-                            cdelt1_arcsec = abs(increment[0])  # already arcsec
-                            cdelt2_arcsec = abs(increment[1])
-                        else:
-                            cdelt1_arcsec = abs(increment[0]) * 180 / np.pi * 3600
-                            cdelt2_arcsec = abs(increment[1]) * 180 / np.pi * 3600
-                        metadata["image"][
-                            "Pixel scale"
-                        ] = f"{cdelt1_arcsec:.3f} × {cdelt2_arcsec:.3f} arcsec/pixel"
-                except Exception:
-                    pass
-
-                # Frequency
-                try:
-                    units = csys.units()
-                    refval = csys.referencevalue()["numeric"]
-                    for i, unit in enumerate(units):
-                        if unit == "Hz" and i < len(refval):
-                            freq_hz = refval[i]
-                            metadata["spectral"]["Frequency"] = format_frequency(
-                                freq_hz
-                            )
-                            break
-                except Exception:
-                    pass
-
-                # Beam info
-                try:
-                    beam = ia_tool.restoringbeam()
-                    if beam and "major" in beam:
-                        major, minor = beam_arcsec(beam)
-                        metadata["beam"]["Major axis"] = f"{major:.2f} arcsec"
-                        metadata["beam"]["Minor axis"] = f"{minor:.2f} arcsec"
-                        if "positionangle" in beam:
-                            metadata["beam"][
-                                "Position angle"
-                            ] = f"{beam['positionangle']['value']:.1f}°"
-                except Exception:
-                    pass
-
-                try:
-                    bunit = ia_tool.brightnessunit()
-                    if bunit:
-                        metadata["image"]["Units"] = bunit
-                except Exception:
-                    pass
-
-                # Extract all keywords from miscinfo and store important ones
-                try:
-                    miscinfo = ia_tool.miscinfo()
-
-                    # Store miscinfo keys as raw headers (only simple values, not nested structures)
-                    for key, value in miscinfo.items():
-                        # Skip None, empty, dicts, lists, and overly long values
-                        if value is None:
-                            continue
-                        if isinstance(value, (dict, list, tuple)):
-                            continue
-                        value_str = str(value).strip()
-                        if not value_str or len(value_str) > 200:
-                            continue
-                        # Skip if value contains newlines (multi-line output)
-                        if "\n" in value_str:
-                            continue
-                        metadata["raw_header"][key] = value_str
-
-                    # Observation section
-                    telescope_keys = ["TELESCOP", "INSTRUME", "ANTENNA"]
-                    for key in telescope_keys:
-                        if key in miscinfo and miscinfo[key]:
-                            metadata["observation"]["Telescope"] = miscinfo[key]
-                            break
-
-                    datetime_keys = ["DATE-OBS", "DATEOBS", "DATE_OBS", "OBSDATE"]
-                    for key in datetime_keys:
-                        if key in miscinfo and miscinfo[key]:
-                            metadata["observation"]["Date/Time"] = format_datetime(
-                                miscinfo[key]
-                            )
-                            break
-
-                    if "OBSERVER" in miscinfo and miscinfo["OBSERVER"]:
-                        metadata["observation"]["Observer"] = miscinfo["OBSERVER"]
-
-                    object_keys = ["OBJECT", "SRCNAME", "TARGET"]
-                    for key in object_keys:
-                        if key in miscinfo and miscinfo[key]:
-                            metadata["observation"]["Object"] = miscinfo[key]
-                            break
-
-                    if "ORIGIN" in miscinfo and miscinfo["ORIGIN"]:
-                        metadata["observation"]["Origin"] = miscinfo["ORIGIN"]
-
-                    # Processing section - capture software info
-                    if "ORIGIN" in miscinfo and miscinfo["ORIGIN"]:
-                        metadata["processing"]["Software"] = miscinfo["ORIGIN"]
-
-                    # WSClean specific keywords
-                    wsclean_keys = {
-                        "WSCVERSI": "WSClean version",
-                        "WSCWEIGH": "Weighting",
-                        "WSCNWLAY": "W-layers",
-                        "WSCCHANS": "Channels",
-                    }
-                    for key, display_name in wsclean_keys.items():
-                        if key in miscinfo and miscinfo[key]:
-                            metadata["processing"][display_name] = miscinfo[key]
-
-                    # CASA/tclean specific keywords
-                    casa_keys = {
-                        "IMAGER": "Imager",
-                        "IMAGETYP": "Image type",
-                        "PROJECT": "Project",
-                    }
-                    for key, display_name in casa_keys.items():
-                        if key in miscinfo and miscinfo[key]:
-                            metadata["processing"][display_name] = miscinfo[key]
-
-                except Exception:
-                    pass
-
-            finally:
-                ia_tool.close()
-        else:
-            metadata["observation"]["Error"] = "No FITS/CASA tools available"
-
-    except Exception as e:
-        metadata["observation"]["Error"] = f"Failed to read metadata: {str(e)}"
-
-    # Clean up None values and empty sections
-    for section in list(metadata.keys()):
-        if section == "raw_header":
-            continue
-        metadata[section] = {
-            k: v for k, v in metadata[section].items() if v is not None
-        }
-        if not metadata[section]:
-            del metadata[section]
-
+    metadata = {}
+    for section, _title in SECTIONS:
+        rows = {name: str(text).strip() for name, text in told[section].items() if text is not None}
+        rows = {name: text for name, text in rows.items() if text}
+        if rows:
+            metadata[section] = rows
+    metadata["raw_header"] = header
     return metadata
 
 
-def format_metadata_text(metadata):
-    """
-    Format metadata dictionary as readable text.
+def format_metadata_text(metadata, name=""):
+    """``metadata`` (from get_image_metadata) as text: ``name``, the
+    sections, then the header as the file has it."""
+    lines = [name] if name else []
+    for section, title in SECTIONS:
+        if section in metadata:
+            lines += ["", title]
+            lines += [f"  {key}: {text}" for key, text in metadata[section].items()]
+    lines += ["", "Header"]
+    lines += [line.rstrip() for line in metadata["raw_header"].tostring(sep="\n", padding=False).split("\n")]
+    return "\n".join(lines).strip() + "\n"
 
-    Parameters:
-        metadata: Dictionary from get_image_metadata()
 
-    Returns:
-        Formatted text string
-    """
-    lines = []
+# --------------------------------------------------------------- the header
+def _casa_header(path):
+    """The FITS header of the CASA image at ``path``, as CASA writes it."""
+    from astropy.io import fits
 
-    section_titles = {
-        "observation": "📅 Observation",
-        "spectral": "📡 Spectral Properties",
-        "beam": "🎯 Beam Properties",
-        "image": "🖼️ Image Properties",
-        "processing": "⚙️ Processing",
+    # DATE and ORIGIN tell of this header, written a moment ago, and not of
+    # the image; and CASA loses a character where it folds a line of history
+    leave = {"DATE", "ORIGIN", "HISTORY"}
+    ia_tool = IA()
+    ia_tool.open(readable_image_path(path))
+    try:
+        double = ia_tool.pixeltype() != "float"
+        text = _header_of_its_like(ia_tool) if double else ia_tool.fitsheader(retstr=True)
+        size = ia_tool.shape()
+        if "beams" in ia_tool.restoringbeam():
+            leave |= {"BMAJ", "BMIN", "BPA"}  # (one for each plane: this is an older one)
+        history = [str(line) for line in ia_tool.history(list=False)]
+    finally:
+        ia_tool.close()
+    header = fits.Header([card for card in fits.Header.fromstring(text).cards if card.keyword not in leave])
+    if double:
+        header["BITPIX"] = -64
+        for axis, length in enumerate(size, 1):
+            header[f"NAXIS{axis}"] = int(length)
+    header.extend(
+        (("HISTORY", line[at : at + _CARD]) for line in history for at in range(0, max(1, len(line)), _CARD)),
+        end=True,
+    )
+    return header
+
+
+def _header_of_its_like(ia_tool):
+    """The FITS header of an image of one pixel with the coordinates of the
+    one open in ``ia_tool``: CASA writes none of an image in double precision."""
+    like = IA()
+    like.fromshape(outfile="", shape=[1] * len(ia_tool.shape()), csys=ia_tool.coordsys().torecord(), log=False)
+    try:
+        return like.fitsheader(retstr=True)
+    finally:
+        like.close()
+
+
+class _Axis(NamedTuple):
+    number: int  # as in the header's keywords
+    kind: str  # the start of its CTYPE ("RA", "FREQ", "STOKES"), "" without one
+    size: int
+    first: float  # its value at the first pixel
+    step: float  # from one pixel to the next
+    unit: str
+
+    @property
+    def last(self):
+        return self.first + (self.size - 1) * self.step
+
+
+def _axes(header):
+    """The axes of the image whose header is ``header``, in its order."""
+    axes = []
+    count = int(header.get("NAXIS", 0))
+    for i in range(1, count + 1):
+        if f"CD{i}_{i}" in header:
+            # A matrix, which may turn the image: the length of a step
+            step = math.hypot(*(_number(header, f"CD{j}_{i}") for j in range(1, count + 1)))
+        else:
+            step = _number(header, f"CDELT{i}", 1.0)
+        first = _number(header, f"CRVAL{i}") + (1 - _number(header, f"CRPIX{i}", 1.0)) * step
+        unit = str(header.get(f"CUNIT{i}", "")).strip()
+        axes.append(_Axis(i, _kind(header, i), int(header.get(f"NAXIS{i}", 0)), first, step, unit))
+    return axes
+
+
+def _kind(header, i):
+    """What lies along axis ``i``, from its CTYPE: "FREQ" of "FREQ-LSR",
+    "RA" of "RA---SIN", "SOLAR" of "solar-x", "" of none."""
+    return re.match("[A-Z]*", str(header.get(f"CTYPE{i}", "")).strip().upper()).group()
+
+
+def _sky(axes):
+    """The two axes of the image drawn: those that are no other's."""
+    return [axis for axis in axes if axis.kind not in _OTHER_AXES][:2]
+
+
+# ------------------------------------------------------------- the sections
+def _observation(header):
+    exposure = _number(header, "EXPTIME")
+    return {
+        "Date/Time": _date_text(header),
+        "Exposure": f"{exposure:g} s" if exposure else None,
+        "Telescope": header.get("TELESCOP"),
+        "Instrument": header.get("INSTRUME"),
+        "Observer": header.get("OBSERVER"),
+        "Object": header.get("OBJECT"),
     }
 
-    for section, title in section_titles.items():
-        if section in metadata and metadata[section]:
-            lines.append(f"\n{title}")
-            lines.append("─" * 40)
-            for key, value in metadata[section].items():
-                # Handle long values
-                if len(str(value)) > 60:
-                    lines.append(f"  {key}:")
-                    lines.append(f"    {value}")
-                else:
-                    lines.append(f"  {key}: {value}")
 
-    return "\n".join(lines)
+def _date_text(header):
+    """When the image was observed, "2023-03-10 13:25:00.3 UTC", or None."""
+    when = next((str(header[key]).strip() for key in ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS") if header.get(key)), "")
+    if not when or when.startswith("1858-11-17"):  # (day 0 of CASA's dates: it has none)
+        return None
+    found = re.fullmatch(r"(\d{4}-\d\d-\d\d)(?:[T ]([\d:]+)(\.\d+)?Z?)?", when)
+    if not found:
+        return when
+    day, clock, fraction = found.groups()
+    if not clock:  # (SOHO keeps the two apart)
+        clock = str(header.get("TIME-OBS") or "").strip()
+    if not clock:
+        return day
+    if fraction and fraction.strip(".0"):
+        clock += fraction.rstrip("0")
+    return f"{day} {clock} {str(header.get('TIMESYS') or 'UTC').strip()}"
+
+
+def _spectral(header, axes):
+    rows = {}
+    channels = next((axis for axis in axes if axis.kind == "FREQ"), None)
+    if channels is not None:
+        scale = _in(channels.unit or "Hz", "Hz")
+        first, last = channels.first * scale, channels.last * scale
+    else:
+        first = last = _frequency_keyword(header)
+    wavelength = _number(header, "WAVELNTH")
+    if first > 0 and last > 0:
+        rows["Frequency"] = _range_text(_frequency_text, first, last)
+        if first == last:
+            rows["Frequency (Hz)"] = f"{first:.0f}"
+        rows["Wavelength"] = _range_text(_wavelength_text, _SPEED_OF_LIGHT / first, _SPEED_OF_LIGHT / last)
+    elif wavelength:
+        # (an image in the ultraviolet or visible: in angstroms unless it says)
+        rows["Wavelength"] = f"{wavelength * _in(header.get('WAVEUNIT') or 'angstrom', 'angstrom'):g} Å"
+    if channels is not None and channels.step:
+        width = _frequency_text(abs(channels.step) * scale)
+        if channels.size > 1:
+            rows["Channels"] = f"{channels.size}, {width} apart"
+        else:
+            rows["Channel width"] = width
+    rows["Spectral system"] = header.get("SPECSYS")
+    return rows
+
+
+def _frequency_keyword(header):
+    """The frequency in Hz that a header without a frequency axis gives, or 0.0."""
+    for i in range(header.get("NAXIS", 0) + 1, 10):
+        if _kind(header, i) == "FREQ":  # (the axis of the cube the plane was cut from)
+            return _number(header, f"CRVAL{i}") * _in(header.get(f"CUNIT{i}") or "Hz", "Hz")
+    if _number(header, "FREQ"):
+        return _number(header, "FREQ") * _in(header.get("FREQUNIT") or "Hz", "Hz")
+    return _number(header, "RESTFRQ") or _number(header, "RESTFREQ")
+
+
+def _beam(header):
+    if header.get("CASAMBM") and "BMAJ" not in header:
+        return {"Beams": "One for each plane"}
+    major, minor = _number(header, "BMAJ") * 3600, _number(header, "BMIN") * 3600
+    if not (major and minor):
+        return {}
+    area = math.pi * major * minor / (4 * math.log(2))
+    return {
+        "Major axis": _angle_text(major),
+        "Minor axis": _angle_text(minor),
+        "Position angle": f"{_number(header, 'BPA'):.1f}°" if "BPA" in header else None,
+        "Beam area": f"{area:,.2f} arcsec²",
+    }
+
+
+def _image(header, axes):
+    sky = _sky(axes)
+    others = [axis for axis in axes if axis not in sky]
+    rows = {}
+    if sky:
+        size = " × ".join(str(axis.size) for axis in sky) + " pixels"
+        planes = [f"{axis.size} {_steps_called(axis)}" for axis in others if axis.size > 1]
+        rows["Dimensions"] = " · ".join([size, *planes])
+    for axis in others:
+        name = f"{_OTHER_AXES[axis.kind][0]} axis" if axis.kind in _OTHER_AXES else f"Axis {axis.number}"
+        rows[name] = _axis_text(axis, header)
+    if len(sky) == 2 and all(axis.kind for axis in sky):
+        rows.update(_field(header, sky))
+    rows["Quantity"] = header.get("BTYPE")
+    rows["Units"] = unit_name(header.get("BUNIT"))
+    rows["Data type"] = _DATA_TYPES.get(header.get("BITPIX"))
+    return rows
+
+
+def _field(header, sky):
+    """What the header says of the sky, along the two axes ``sky``."""
+    solar = sky[0].kind in ("HPLN", "SOLAR")
+    # (degrees unless it says, as FITS has it; the first helioprojective
+    # images, "solar_x", were in arcseconds)
+    to_arcsec = [_in(axis.unit or ("arcsec" if axis.kind == "SOLAR" else "deg"), "arcsec") for axis in sky]
+    steps = [abs(axis.step) * scale for axis, scale in zip(sky, to_arcsec)]
+    reference = [_number(header, f"CRVAL{axis.number}") * scale for axis, scale in zip(sky, to_arcsec)]
+    rows = {
+        "Pixel scale": f"{_pair_text(*steps)} per pixel",
+        "Field of view": _pair_text(*(step * axis.size for step, axis in zip(steps, sky))),
+        "Coordinate type": ", ".join(str(header.get(f"CTYPE{axis.number}", "")).strip() for axis in sky),
+    }
+    if solar:
+        rows["Reference X"], rows["Reference Y"] = (f"{value:.2f} arcsec" for value in reference)
+    else:
+        if sky[0].kind == "RA":
+            rows["Reference RA"], rows["Reference Dec"] = _sky_position(*(value / 3600 for value in reference))
+        rows["Frame"] = header.get("RADESYS")
+        rows["Equinox"] = header.get("EQUINOX")
+    return rows
+
+
+def _processing(header):
+    return {
+        "Origin": header.get("ORIGIN"),
+        "WSClean version": header.get("WSCVERSI"),
+        "Weighting": header.get("WSCWEIGH"),
+        "Imager": header.get("IMAGER"),
+        "Image type": header.get("IMAGETYP"),
+        "Project": header.get("PROJECT"),
+        "History": _history(header),
+    }
+
+
+def _history(header):
+    """The header's HISTORY as the lines written: one longer than a card
+    goes on in the next, after a ">" if CASA wrote it."""
+    text = ""
+    for card in header.get("HISTORY", ()):
+        card = str(card)
+        if text and not text.endswith("\n") and card.startswith(">"):
+            card = card[1:]
+        # (a card that is full but for a blank ended in one)
+        text += card.ljust(_CARD) if len(card) >= _CARD - 1 else f"{card}\n"
+    text = text.strip()
+    if len(text) > _HISTORY_SHOWN:
+        text = f"{text[:_HISTORY_SHOWN].rstrip()}…\nThe rest is in the header"
+    return text
+
+
+# --------------------------------------------------------- values as written
+def _number(header, keyword, default=0.0):
+    """The number ``header`` gives for ``keyword``; ``default`` for none, and
+    for what is no number (a header can hold anything)."""
+    try:
+        value = float(header.get(keyword, default))
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) else default
+
+
+def _in(unit, other):
+    """What a value in ``unit`` is multiplied by to be in ``other``; 1.0 for
+    a unit that is none."""
+    from astropy import units as u
+
+    try:
+        return u.Unit(str(unit).strip()).to(u.Unit(other))
+    except (TypeError, ValueError):
+        logger.info("Unit %r of a header is not known; taken as %s", unit, other)
+        return 1.0
+
+
+def _frequency_text(hz):
+    if hz >= 1e9:
+        return f"{hz / 1e9:.4f} GHz"
+    if hz >= 1e6:
+        return f"{hz / 1e6:.3f} MHz"
+    if hz >= 1e3:
+        return f"{hz / 1e3:.2f} kHz"
+    return f"{hz:.2f} Hz"
+
+
+def _wavelength_text(metres):
+    if metres >= 1:
+        return f"{metres:.2f} m"
+    if metres >= 0.01:
+        return f"{metres * 100:.2f} cm"
+    return f"{metres * 1000:.3f} mm"
+
+
+def _angle_text(arcsec):
+    if arcsec >= 3600:
+        return f"{arcsec / 3600:.3f}°"
+    if arcsec >= 60:
+        return f"{arcsec / 60:.3f} arcmin"
+    return f"{arcsec:.3f} arcsec"
+
+
+def _pair_text(first, second):
+    """Two angles as "a × b", the unit once when it is the same."""
+    first, second = _angle_text(first), _angle_text(second)
+    number, _, unit = first.partition(" ")
+    if unit and second.endswith(f" {unit}"):
+        first = number
+    return f"{first} × {second}"
+
+
+def _range_text(text, first, last):
+    """From ``first`` to ``last``, each as ``text(value)`` writes it, the
+    unit once when it is the same."""
+    if first == last:
+        return text(first)
+    start, end = text(first), text(last)
+    number, _, unit = start.partition(" ")
+    return f"{number if end.endswith(f' {unit}') else start} to {end}"
+
+
+def _steps_called(axis):
+    """"channels", or what the steps along ``axis`` are."""
+    if axis.kind == "STOKES":
+        return "Stokes planes"
+    name = _OTHER_AXES[axis.kind][1] if axis.kind in _OTHER_AXES else "plane"
+    return name if axis.size == 1 else f"{name}s"
+
+
+def _axis_text(axis, header):
+    """What lies along ``axis``, not one of the sky's: "I, Q, U, V", or
+    "5 channels, 100.000 to 140.000 MHz, 10.000 MHz apart"."""
+    if axis.kind == "STOKES":
+        return ", ".join(fits_stokes_labels(header))
+    told = [f"{axis.size} {_steps_called(axis)}"]
+    if axis.kind == "FREQ":
+        scale = _in(axis.unit or "Hz", "Hz")
+        step = _frequency_text(abs(axis.step) * scale)
+        if axis.size > 1:
+            told.append(_range_text(_frequency_text, axis.first * scale, axis.last * scale))
+        if axis.step:
+            told.append(f"{step} {'apart' if axis.size > 1 else 'wide'}")
+    elif axis.size > 1 and axis.unit:
+        if axis.kind != "TIME":  # (seconds since a day long gone say nothing)
+            told.append(f"{axis.first:g} to {axis.last:g} {axis.unit}")
+        told.append(f"{abs(axis.step):g} {axis.unit} apart")
+    return ", ".join(told)
+
+
+def _sky_position(ra, dec):
+    """``ra`` and ``dec``, in degrees, as (hours, degrees) with colons."""
+    from astropy.coordinates import Angle
+
+    return (
+        Angle(ra, "deg").wrap_at("360d").to_string(unit="hour", sep=":", precision=2, pad=True),
+        Angle(dec, "deg").to_string(sep=":", precision=2, pad=True, alwayssign=True),
+    )

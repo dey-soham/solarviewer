@@ -93,6 +93,9 @@ class ToolLink(QObject):
     def _accept(self):
         while self.server.hasPendingConnections():
             socket = self.server.nextPendingConnection()
+            # Made by Qt and held by its own handlers alone, it would go in
+            # Python's next garbage collection, before the tool says hello
+            socket.setParent(self)
             socket.readyRead.connect(lambda socket=socket: self._read(socket))
             socket.disconnected.connect(lambda socket=socket: self._gone(socket))
             socket.disconnected.connect(socket.deleteLater)

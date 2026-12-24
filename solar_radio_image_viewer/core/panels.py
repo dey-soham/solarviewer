@@ -41,6 +41,7 @@ from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
+from ..ui.open_image import path_from_text
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import StretchCombo
 from ..ui.icons import launcher_icon, themed_icon
@@ -60,6 +61,8 @@ from .loading import BEAM_TIP
 from .presets import AUTO_RANGES
 
 logger = logging.getLogger(__name__)
+
+STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 
 # The display ranges with a button: modes of presets.AUTO_RANGES
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
@@ -311,11 +314,16 @@ class PanelsMixin:
         """Open the path typed or pasted into the file field."""
         import os
 
-        path = os.path.expanduser(self.dir_entry.text().strip().strip("'\""))
-        if path and os.path.exists(path):
-            self.open_path(path)
-        elif path:
+        path = path_from_text(self.dir_entry.text())
+        if not path:
+            return
+        opened = False
+        if os.path.exists(path):
+            opened = self.open_path(path)
+        else:
             self.show_status_message(f"No such file or image: {path}")
+        if opened is False and path_from_text(self.dir_entry.text()) == path:
+            self.dir_entry.refuse()  # (not where the image shown is named again)
 
     # ---------------------------------------------------------- inspector
     def create_inspector(self):
@@ -401,7 +409,9 @@ class PanelsMixin:
         if not loaded:
             self.tb_btn.clear()
             self.hpc_btn.clear()
-        when = f" around {_clock(time)} UT" if time else ""
+            for button in (self.tb_btn, self.hpc_btn, self.noaa_events_btn, self.helioviewer_btn):
+                button.setEnabled(False)  # (loading an image enables them)
+        when = f" around {_clock(time)} UT" if time else "" if loaded else " of an image, once one is open"
         self.noaa_events_btn.setToolTip(
             f"Solar activity{when} — NOAA events, active regions, CMEs"
         )
@@ -465,6 +475,9 @@ class PanelsMixin:
         self.image_summary_meta.setText(size)
         for name, value in self.image_summary_values.items():
             value.setText(readable_number(found[name]) if found else "—")
+        if not found:
+            self.image_info_label.setText(STATS_TO_COME)
+            self.image_stats_table.hide()
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
@@ -854,7 +867,7 @@ class PanelsMixin:
 
         # The whole image: its statistics appear with the image
         block, block_layout, self.image_unit_label = _block("Image", "")
-        self.image_info_label = QLabel("Loads with the image")
+        self.image_info_label = QLabel(STATS_TO_COME)
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
         block_layout.addWidget(self.image_info_label)

@@ -182,12 +182,14 @@ class FigureToolbarMixin:
         return action
 
     @staticmethod
-    def _nav_button(tip, slot, marks=None):
+    def _nav_button(name, slot, marks=None):
+        """One of the file buttons; its tooltip comes with the file list
+        (_update_nav_buttons)."""
         button = QToolButton()
         button.setAutoRaise(True)
         button.setFixedWidth(NAV_WIDTH)
         button.setIconSize(QSize(NAV_ICON, NAV_ICON))
-        button.setToolTip(tip)
+        button.setAccessibleName(name)
         button.clicked.connect(slot)
         if marks is not None:
             themed(button, lambda palette: button.setIcon(_nav_icon(marks, palette)))
@@ -273,10 +275,10 @@ class FigureToolbarMixin:
         nav = QHBoxLayout()
         nav.setSpacing(0)
         self._first_file_btn = self._nav_button(
-            "Go to first file", self._on_first_file, NAV_MARKS["first"]
+            "First file in the folder", self._on_first_file, NAV_MARKS["first"]
         )
         self._prev_file_btn = self._nav_button(
-            "Previous file in directory ([)", self._on_prev_file, NAV_MARKS["prev"]
+            "Previous file in the folder", self._on_prev_file, NAV_MARKS["prev"]
         )
         self._file_pos_label = QLabel("—/—")
         self._file_pos_label.setObjectName("Meta")
@@ -287,25 +289,19 @@ class FigureToolbarMixin:
             self._file_pos_label.fontMetrics().horizontalAdvance("00/000") + 8
         )
         self._next_file_btn = self._nav_button(
-            "Next file in directory (])", self._on_next_file, NAV_MARKS["next"]
+            "Next file in the folder", self._on_next_file, NAV_MARKS["next"]
         )
         self._last_file_btn = self._nav_button(
-            "Go to last file", self._on_last_file, NAV_MARKS["last"]
+            "Last file in the folder", self._on_last_file, NAV_MARKS["last"]
         )
-        self._filter_btn = self._nav_button("Set file filter pattern", self._show_filter_dialog)
-        self._filter_btn.setIcon(QIcon(themed_icon("filter.svg")))
-        self._playlist_btn = self._nav_button("File list: all the files in this directory", self._show_playlist_dialog)
-        themed(
-            self._playlist_btn,
-            lambda _palette: self._playlist_btn.setIcon(launcher_icon("fd_list.svg", NAV_ICON)),
-        )
-        for button in (
-            self._first_file_btn,
-            self._prev_file_btn,
-            self._next_file_btn,
-            self._last_file_btn,
-        ):
-            button.setEnabled(False)
+        self._filter_btn = self._nav_button("File filter", self._show_filter_dialog)
+        self._playlist_btn = self._nav_button("File list", self._show_playlist_dialog)
+        for button, icon in ((self._filter_btn, "filter.svg"), (self._playlist_btn, "fd_list.svg")):
+            themed(
+                button,
+                lambda _palette, button=button, icon=icon: button.setIcon(launcher_icon(icon, NAV_ICON)),
+            )
+        self._update_nav_buttons()
         for widget in (
             self._first_file_btn,
             self._prev_file_btn,

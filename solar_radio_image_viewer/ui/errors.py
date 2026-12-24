@@ -11,6 +11,9 @@ def word_details_button(box):
     setDetailedText: Qt writes "Show Details..." back on every press."""
     for button in box.buttons():
         if box.buttonRole(button) == QMessageBox.ActionRole:
+            # Qt made this button: held by its own handler alone, both would
+            # go in Python's next garbage collection, and a press then crash
+            box.details_button = button
             button.setText("Show details…")
             button.clicked.connect(
                 lambda: button.setText(

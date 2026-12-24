@@ -53,6 +53,7 @@ class LevelsHistogram(QWidget):
         self._vmax = 1.0
         self._drag = None  # "min" or "max" while a marker is dragged
         self._values = None  # the sample of the image's values
+        self._nothing = "No image"  # what is said in place of the bars
         self._bulk = (0.0, 1.0)  # the values' 0.1-99.9 percentiles
         self._bars = None  # the drawn bars, recoloured as the range moves
         self._markers = ()  # the two range lines, moved as it does
@@ -97,6 +98,7 @@ class LevelsHistogram(QWidget):
             except (TypeError, ValueError):
                 pass
         self._values = None
+        self._nothing = "No image"
         if data is not None:
             values = np.asarray(data).ravel()
             if values.size > SAMPLE:
@@ -104,6 +106,8 @@ class LevelsHistogram(QWidget):
             values = values[np.isfinite(values)]
             if values.size >= 2 and np.nanmax(values) > np.nanmin(values):
                 self._values = values
+            else:
+                self._nothing = "Every pixel has the same value" if values.size else "Every pixel is blank"
         if self._values is None:
             self._counts = self._edges = None
             self._draw()
@@ -168,7 +172,7 @@ class LevelsHistogram(QWidget):
         if self._counts is None:
             ax.axhline(0.02, color=palette["outline"], linewidth=1)
             ax.text(
-                0.5, 0.55, "No image", ha="center", va="center",
+                0.5, 0.55, self._nothing, ha="center", va="center",
                 color=palette["text_secondary"], fontsize=8, transform=ax.transAxes,
             )
             ax.set_xlim(0, 1)

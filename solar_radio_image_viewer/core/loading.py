@@ -42,8 +42,8 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``_is_already_hpc``, ``_tb_original_imagename``, ``_tb_temp_file``,
-    ``contour_layers``, ``current_roi``, ``downsample_toggle``,
+    ``_cached_imagename``, ``_is_already_hpc``, ``_tb_original_imagename``,
+    ``_tb_temp_file``, ``contour_layers``, ``current_roi``, ``downsample_toggle``,
     ``give_up_measuring``, ``helioviewer_btn``, ``hpc_btn``, ``imagename``,
     ``measured_points``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
@@ -52,6 +52,7 @@ class LoadingMixin:
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
+    batch_refused = None  # then: takes (why it does not open, details), said with the others'
 
     def source_path(self, imagename=None):
         """The file the user opened: ``imagename`` (the tab's image), or the
@@ -192,7 +193,13 @@ class LoadingMixin:
         return read
 
     def load_data(
-        self, imagename, stokes, threshold, auto_adjust_rms=False, fallback_stokes=None
+        self,
+        imagename,
+        stokes,
+        threshold,
+        auto_adjust_rms=False,
+        fallback_stokes=None,
+        on_read=None,
     ):
         """Read the ``stokes`` product of ``imagename`` and make it the tab's
         image; returns the product shown.
@@ -201,15 +208,19 @@ class LoadingMixin:
         a plane ``stokes`` needs shows that product instead, after a warning,
         and the Stokes choices are limited to those the image offers.
 
+        ``on_read`` is called once the image is read, before anything of the
+        tab changes (a new image: the tab takes its name then).
+
         Raises Cancelled if the user cancels the read, StokesUnavailable or
         ImageUnreadable if it fails; the tab is unchanged then.
         """
         target_size = self._load_target_size()
+        rms_box = tuple(self.current_rms_box)
         read = self._read_image(
             imagename,
             stokes,
             threshold,
-            tuple(self.current_rms_box),
+            rms_box,
             target_size,
             fallback_stokes,
             new_image=auto_adjust_rms,
@@ -218,20 +229,23 @@ class LoadingMixin:
             auto_adjust_rms
             and read.pix is not None
             and uses_rms(read.stokes)
-            and default_rms_box(read.pix.shape) != list(self.current_rms_box)
+            and tuple(default_rms_box(read.pix.shape)) != rms_box
         ):
             # A new image's ratios are measured against its own RMS box, not
             # the previous image's
-            self.current_rms_box = default_rms_box(read.pix.shape)
-            if read.rms_box != tuple(self.current_rms_box):  # read ahead
+            rms_box = tuple(default_rms_box(read.pix.shape))
+            if read.rms_box != rms_box:  # read ahead
                 read = self._read_image(
                     imagename,
                     read.stokes,
                     threshold,
-                    tuple(self.current_rms_box),
+                    rms_box,
                     target_size,
                     None,
                 )._replace(available=read.available)
+        if on_read is not None:
+            on_read()
+        self.current_rms_box = list(rms_box)
         if fallback_stokes is not None:
             self._offer_available_stokes(read.available, stokes, read.stokes)
 
@@ -239,6 +253,7 @@ class LoadingMixin:
         self._loaded_sun_limit = self.sun_limit()
         pix = read.pix
         self.current_image_data = pix
+        self._cached_imagename = None  # (its header anew too: a file may be rewritten)
         if read.csys_record is not None:
             self.current_wcs = coordsys_from_record(read.csys_record)
             self._no_coordsys_for = None
@@ -308,8 +323,7 @@ class LoadingMixin:
                             "Convert to brightness temperature (K)"
                         )
                     else:
-                        self.tb_btn.setText("FLUX")
-                        self.tb_btn.setToolTip("Convert to flux (Jy/beam) view")
+                        self.tb_btn.clear()  # (neither of its units)
 
                     # Reset TB mode when loading new image (not when loading TB temp)
                     if (
@@ -389,10 +403,7 @@ class LoadingMixin:
                                 "Convert to brightness temperature (K)"
                             )
                         else:
-                            self.tb_btn.setText("TB")
-                            self.tb_btn.setToolTip(
-                                "Convert to brightness temperature (K)"
-                            )
+                            self.tb_btn.clear()  # (neither of its units)
 
                         if (
                             not hasattr(self, "_tb_original_imagename")
@@ -433,6 +444,11 @@ class LoadingMixin:
             self._current_bunit = ""
             if hasattr(self, "tb_btn"):
                 self.tb_btn.setEnabled(False)
+
+        if self.current_wcs is None and hasattr(self, "hpc_btn"):
+            # No coordinates: no sky frame to name, nor to convert to
+            self.hpc_btn.clear()
+            self.hpc_btn.setEnabled(False)
 
         # Without a beam its switch is greyed, but stays as the user left it:
         # the next image may have one

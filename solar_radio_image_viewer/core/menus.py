@@ -6,13 +6,29 @@ import logging
 import os
 
 from PyQt5.QtCore import QEvent, QObject, Qt
-from PyQt5.QtWidgets import QAction, QApplication, QWidget
+from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
+from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.busy import busy
+from ..ui.errors import show_error
+from ..ui.recent_files import (
+    clear_recent_images,
+    forget_image,
+    last_image_folder,
+    recent_images,
+    told_apart,
+)
 from ..ui.styles import (
     theme_manager,
 )
+from .file_navigation import what_to_open
 
 logger = logging.getLogger(__name__)
+
+# Opened at once, more files than this are asked about first. Of those that
+# do not open, this many are said in the window: it has to fit the screen
+MANY_FILES = 12
+SAID_AT_ONCE = 6
 
 
 def tab_step(key, modifiers):
@@ -55,11 +71,12 @@ class MenusMixin:
     ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``disconnect_remote``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
+    ``open_spectrum``,
     ``save_sub_image``, ``save_tb_map_as_fits``, ``show_about_dialog``,
     ``setup_annotate_menu``,
     ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
@@ -68,7 +85,7 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
     ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
-    ``toggle_theme``
+    ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -122,6 +139,7 @@ class MenusMixin:
                      "Open a dynamic spectrum FITS file in the dynamic spectrum viewer")
         self.recent_menu = menu.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
 
         menu.addSeparator()
         self._action(menu, "New tab", self.handle_add_tab, "Open a new image tab", "Ctrl+N")
@@ -285,7 +303,6 @@ class MenusMixin:
         from PyQt5.QtWidgets import QFileDialog
 
         from ..ui.open_image import SPECTRUM_FILTER
-        from ..ui.recent_files import last_image_folder
 
         path, _ = QFileDialog.getOpenFileName(
             self, "Open dynamic spectrum", last_image_folder(), SPECTRUM_FILTER
@@ -295,14 +312,14 @@ class MenusMixin:
 
     def _fill_recent_menu(self):
         """File > Open Recent: the images opened lately, newest first."""
-        from ..ui.recent_files import clear_recent_images, recent_images
-
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
-        for path in paths:
-            name = os.path.basename(path.rstrip("/")) or path
-            action = menu.addAction(name)
+        width = 60 * menu.fontMetrics().averageCharWidth()
+        for path, (name, folder) in zip(paths, told_apart(paths)):
+            name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
+            text = f"{name} — {folder}" if folder else name
+            action = menu.addAction(text.replace("&", "&&"))
             action.setToolTip(path)
             action.setStatusTip(path)
             action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
@@ -310,7 +327,9 @@ class MenusMixin:
             menu.addAction("No recent images").setEnabled(False)
             return
         menu.addSeparator()
-        menu.addAction("Clear list").triggered.connect(clear_recent_images)
+        clear = menu.addAction("Clear list")
+        clear.setToolTip("Forget these files; the files themselves stay")
+        clear.triggered.connect(clear_recent_images)
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open Recent)."""
@@ -318,23 +337,126 @@ class MenusMixin:
 
     def open_path(self, path, tab=None):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
-        the Dynamic Spectrum Viewer, an image in ``tab``, else in the current
-        tab (in a new one if that shows an image from a server). Every way
-        of opening a file comes through here. Returns whether it loaded
-        (None if the user cancelled), as ``open_image_path``."""
-        from ..processing.fits_io import SPECTRUM, fits_kind
-
-        # Reads the file's headers, however slow the disk or long the file
-        name = os.path.basename(path.rstrip("/"))
-        try:
-            kind = run_in_thread(self, f"Opening {name}…", fits_kind, path)
-        except Cancelled:
-            self.statusBar().showMessage("Cancelled")
-            return None
-        if kind == SPECTRUM:
-            return self.open_spectrum(path)
+        the Dynamic Spectrum Viewer, an image, or the first one of a folder,
+        in ``tab``, else in the current tab (in a new one if that shows an
+        image from a server). Every way of opening a file comes through here
+        or ``open_paths``. Returns whether it loaded (None if the user
+        cancelled), as ``open_image_path``."""
+        kind, found = self._look_into(path)
+        if kind != IMAGE:
+            return self._open_no_image(kind, found, tab.batch_refused if tab is not None else None)
         if tab is None:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False):
-                tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
-        return tab.open_image_path(path)
+                tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
+        return tab.open_image_path(found)
+
+    def open_paths(self, paths):
+        """Open each of ``paths`` (dropped on the window, or named on the
+        command line) where it belongs, as ``open_path``, but the first image
+        in the current tab only if that is empty, and the others each in a
+        tab of its own. Many are asked about first. Cancel leaves the rest
+        unopened. What did not open is said at the end, in one window."""
+        total = len(paths)
+        every = total <= MANY_FILES or self._ask_about_many(total)
+        if every is None:
+            return
+        refused = []  # why each that did not open did not, and its details
+        with busy(f"Opening {total} files…" if every and total > 1 else "Opening the file…", self):
+            for number, path in enumerate(paths, 1):
+                kind, found = self._look_into(path)
+                if kind == IMAGE:
+                    several = ((number, total), refused) if every and total > 1 else (None, None)
+                    opened = self._open_in_own_tab(found, *several)
+                else:
+                    opened = self._open_no_image(kind, found, refused)
+                if opened is None:  # the user cancelled: the rest too
+                    if every and total > number:
+                        self.statusBar().showMessage(f"Cancelled: {total - number} more not opened", 8000)
+                    break
+                if opened and not every:
+                    break
+        if refused:
+            self.say_unopened(refused, total)
+
+    def _ask_about_many(self, count):
+        """Whether to open all of ``count`` files (True), or the first image
+        alone (False); None if the user cancelled."""
+        title = f"Open {count} files?"
+        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
+        box.setInformativeText(
+            "Each image opens in a tab of its own and stays in memory. With the first "
+            "one open, the keys ] and [ step through the others in its folder."
+        )
+        every = box.addButton(f"Open all {count}", QMessageBox.ActionRole)
+        first = box.addButton("Open the first", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(first)
+        for button in (every, first):  # (a box as narrow as its text would cut theirs)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
+        box.exec_()
+        chosen = box.clickedButton()
+        return True if chosen is every else False if chosen is first else None
+
+    def _look_into(self, path):
+        """What opening ``path`` means (file_navigation.what_to_open): reads
+        its headers, however slow the disk. (None, None) if the user
+        cancelled."""
+        name = os.path.basename(path.rstrip("/")) or path
+        try:
+            kind, found = run_in_thread(self, f"Opening {name}…", what_to_open, path)
+        except Cancelled:
+            return None, None
+        if kind is None:
+            forget_image(path)
+        return kind, found
+
+    def _open_no_image(self, kind, found, refused=None):
+        """The rest of ``open_path`` for what _look_into found no image in.
+        Of one of several, ``refused`` takes why there is nothing to open."""
+        if kind == SPECTRUM:
+            return self.open_spectrum(found)
+        if found is None:
+            self.statusBar().showMessage("Cancelled")
+            return None
+        if refused is None:
+            self.say_unopened([(found, None)])
+        else:
+            refused.append((found, None))
+        return False
+
+    def say_unopened(self, refused, total=1):
+        """Why some of the ``total`` paths did not open: ``refused`` has the
+        reason of each, and its details or None."""
+        title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+        reasons = [reason for reason, _ in refused]
+        self.statusBar().showMessage(reasons[0] if total == 1 else title)
+        message = "\n\n".join(reasons[:SAID_AT_ONCE])
+        if len(reasons) > SAID_AT_ONCE:
+            message += f"\n\nThe details list all {len(reasons)}."
+            in_details = refused
+        else:
+            in_details = [(reason, details) for reason, details in refused if details]
+        show_error(self, title, message, "\n\n".join("\n".join(filter(None, item)) for item in in_details))
+
+    def _open_in_own_tab(self, path, position, refused):
+        """Open the image ``path`` in the current tab if that is empty, else
+        in a new one, which goes again if the image does not load. Where it
+        is one of several: ``position`` (n, of), and ``refused``, the list
+        that takes why it does not open."""
+        before = self.tab_widget.currentPage()
+        tab = self.tab_widget.currentWidget()
+        added = tab is None or bool(tab.imagename)
+        if added:
+            tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
+        tab.batch_position, tab.batch_refused = position, refused
+        try:
+            shown = tab.open_image_path(path)
+        finally:
+            tab.batch_position = tab.batch_refused = None
+        if added and not shown and tab.page in self.tabs:
+            self.close_tab(self.tabs.index(tab.page))
+            if before in self.tabs:
+                self.tab_widget.setCurrentWidget(before)
+        return shown

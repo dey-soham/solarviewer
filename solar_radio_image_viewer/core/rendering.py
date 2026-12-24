@@ -1203,7 +1203,7 @@ class RenderingMixin:
                     cmap=cmap,
                     norm=norm,
                     interpolation=interpolation,
-                    aspect="auto",
+                    aspect="equal",
                 )
                 self.image_plot = im
                 ax.set_xlabel("Pixel X")
@@ -1216,7 +1216,7 @@ class RenderingMixin:
                 cmap=cmap,
                 norm=norm,
                 interpolation=interpolation,
-                aspect="auto",
+                aspect="equal",
             )
             self.image_plot = im
             ax.set_xlabel("Pixel X")

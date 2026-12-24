@@ -137,6 +137,23 @@ def world_degrees(csys, x, y):
     return [float(v) * unit for v, unit in zip(world, axis_degrees(csys))]
 
 
+def _summary(ia_tool):
+    """``ia.summary()``. CASA fails at it for an image with a beam for each
+    plane but no rest frequency (it lists a velocity with each beam): what
+    the viewer needs of it is put together here."""
+    try:
+        return ia_tool.summary(list=False)
+    except RuntimeError:
+        return {"axisnames": ia_tool.coordsys().names(), "shape": ia_tool.shape()}
+
+
+def _beam_shown(ia_tool):
+    """``ia.restoringbeam()``; of an image with a beam for each plane, as the
+    cubes of tclean have, that of the first channel: the one shown."""
+    beam = ia_tool.restoringbeam()
+    return ia_tool.restoringbeam(channel=0, polarization=0) if "beams" in beam else beam
+
+
 class CasaInfo:
     """What ``ia.open`` of an image reports: summary, coordsys, beam, units."""
 
@@ -147,12 +164,12 @@ class CasaInfo:
         self.brightness_unit = brightness_unit
 
     @classmethod
-    def from_image_tool(cls, ia_tool, summary=None):
+    def from_image_tool(cls, ia_tool):
         """Collect the info from an open ``casatools.image``."""
         return cls(
-            summary if summary is not None else ia_tool.summary(),
+            _summary(ia_tool),
             ia_tool.coordsys().torecord(),
-            ia_tool.restoringbeam(),
+            _beam_shown(ia_tool),
             ia_tool.brightnessunit(),
         )
 

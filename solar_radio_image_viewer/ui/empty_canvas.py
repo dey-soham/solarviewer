@@ -13,6 +13,7 @@ import time
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QRadialGradient
 from PyQt5.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -23,9 +24,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .recent_files import recent_images
+from .open_image import path_from_text
+from .recent_files import ask_disk, recent_images, told_apart
 from .styles import theme_manager
-from .widgets import kicker, link_button
+from .widgets import ElidedLabel, kicker, link_button
 
 HEADLINE = "Drop a FITS or CASA image anywhere on this canvas."
 NOTE = (
@@ -75,34 +77,37 @@ def _size(path):
         total /= 1024
 
 
-def _kind(path):
-    if os.path.isdir(path):
-        return "CASA image"
-    return "FITS"
+def _facts(path):
+    """What a recent file's row says of it: when, and its kind and size."""
+    kind = "CASA image" if os.path.isdir(path) else "FITS"
+    return _when(path), " · ".join(part for part in (kind, _size(path)) if part)
 
 
 class _RecentRow(QFrame):
-    """One recent file: its name and date, then its kind and size."""
+    """One recent file: its name and date, then its folder where another of
+    the same name is listed (``folder``), its kind and size."""
 
     clicked = pyqtSignal(str)
 
-    def __init__(self, path, parent=None):
+    def __init__(self, path, name, folder, date, kind_and_size, parent=None):
         super().__init__(parent)
         self.setObjectName("RecentRow")
         self.path = path
         self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.TabFocus)
+        self.setAccessibleName(f"Open {path}")
         self.setToolTip(path)
         grid = QGridLayout(self)
         grid.setContentsMargins(10, 7, 10, 7)
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(2)
-        name = QLabel(os.path.basename(path.rstrip("/\\")) or path)
-        name.setObjectName("Mono")
-        date = QLabel(_when(path))
+        name = ElidedLabel(name, role="Mono")
+        name.setToolTip(path)
+        date = QLabel(date)
         date.setObjectName("Meta")
         date.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        meta = QLabel(" · ".join(part for part in (_kind(path), _size(path)) if part))
-        meta.setObjectName("Meta")
+        meta = ElidedLabel(" · ".join(part for part in (folder, kind_and_size) if part), role="Meta")
+        meta.setToolTip(path)
         grid.addWidget(name, 0, 0)
         grid.addWidget(date, 0, 1)
         grid.addWidget(meta, 1, 0, 1, 2)
@@ -112,6 +117,12 @@ class _RecentRow(QFrame):
         if event.button() == Qt.LeftButton and self.rect().contains(event.pos()):
             self.clicked.emit(self.path)
         super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.clicked.emit(self.path)
+        else:
+            super().keyPressEvent(event)
 
 
 class EmptyCanvas(QWidget):
@@ -144,7 +155,7 @@ class EmptyCanvas(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(60, 40, 60, 40)
         outer.setSpacing(48)
-        outer.addStretch(1)
+        outer.addStretch()  # (only what the columns, at their widest, leave)
 
         # The words and the buttons
         words = QWidget()
@@ -169,7 +180,7 @@ class EmptyCanvas(QWidget):
         self.open_button.setToolTip(open_tip)
         self.open_button.clicked.connect(self.openRequested)
         self.paste_button = QPushButton("Paste path")
-        self.paste_button.setToolTip("Open the path on the clipboard")
+        self.paste_button.setToolTip("Open the path on the clipboard, or the file copied in a file manager")
         self.paste_button.clicked.connect(self._paste_path)
         buttons.addWidget(self.open_button)
         buttons.addWidget(self.paste_button)
@@ -190,8 +201,8 @@ class EmptyCanvas(QWidget):
         self._recent_layout = QVBoxLayout(self.recent)
         self._recent_layout.setContentsMargins(0, 0, 0, 0)
         self._recent_layout.setSpacing(2)
-        outer.addWidget(self.recent, 3)
-        outer.addStretch(1)
+        outer.addWidget(self.recent, 4)
+        outer.addStretch()
         self.refresh()
 
     def refresh(self):
@@ -212,8 +223,10 @@ class EmptyCanvas(QWidget):
         heading = kicker("Recent")
         heading.setContentsMargins(10, 0, 10, 6)
         layout.addWidget(heading)
-        for path in paths[:RECENT_SHOWN]:
-            row = _RecentRow(path)
+        shown = paths[:RECENT_SHOWN]
+        facts = ask_disk(_facts, shown)
+        for path, names in zip(shown, told_apart(shown)):
+            row = _RecentRow(path, *names, *facts.get(path, ("", "")))
             row.clicked.connect(self.pathRequested)
             layout.addWidget(row)
         more = link_button("All recent files →", self.allRecentRequested)
@@ -227,13 +240,20 @@ class EmptyCanvas(QWidget):
         layout.addStretch()
 
     def _paste_path(self):
-        from PyQt5.QtWidgets import QApplication
-
-        text = (QApplication.clipboard().text() or "").strip().strip("'\"")
-        if text and os.path.exists(os.path.expanduser(text)):
-            self.pathRequested.emit(os.path.expanduser(text))
-        else:
-            self.openRequested.emit()
+        """Open what is on the clipboard: files copied in a file manager, or
+        a path as text; the first of several. The status bar says if there
+        is nothing to open."""
+        copied = QApplication.clipboard().mimeData()
+        paths = [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
+        paths += [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
+        if paths and os.path.exists(paths[0]):
+            self.pathRequested.emit(paths[0])
+            return
+        window = self.window()
+        if hasattr(window, "statusBar"):
+            window.statusBar().showMessage(
+                f"No such file or image: {paths[0][:200]}" if paths else "There is no path on the clipboard"
+            )
 
     def paintEvent(self, event):
         """The ground: a soft glow left of centre fading into the window."""
