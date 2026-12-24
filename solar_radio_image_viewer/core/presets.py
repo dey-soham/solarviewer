@@ -372,17 +372,21 @@ class PresetsMixin:
             return 1.0
 
     def range_by(self, mode):
-        """(vmin, vmax) of what is drawn, by a compute_range mode, and the
-        noise it was worked out from: that in the RMS box, as for all else
-        in σ, or None where the range does not rest on it or no box has any
-        (a range of σ then takes the spread of the whole image)."""
+        """(vmin, vmax) of what is drawn, by a compute_range mode, and what
+        else is to be said of it. One in σ takes the noise in the RMS box,
+        as all else in σ, or without any there the spread of the whole
+        image; one with nothing between its ends is the whole range."""
         data = self.display_data()
-        box = noise_box(data, self.current_rms_box)[0] if mode == "median_rms" else None
-        noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
-        if not noise:
-            return (*compute_range(data, mode), None)
-        median = float(np.nanmedian(data))
-        return median - 3 * noise, median + 3 * noise, noise
+        if mode == "median_rms":
+            box = noise_box(data, self.current_rms_box)[0]
+            noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
+            if noise:
+                median = float(np.nanmedian(data))
+                return median - 3 * noise, median + 3 * noise, f"σ = {readable_number(noise)} in the RMS box"
+        vmin, vmax = compute_range(data, mode)
+        if vmax <= vmin and mode != "minmax":
+            return *compute_range(data, "minmax"), "the whole range, as nearly every pixel has the same value"
+        return vmin, vmax, "σ of the whole image: the RMS box has no noise in it" if mode == "median_rms" else ""
 
     def range_words(self, vmin, vmax):
         """A display range as the status bar says it."""
@@ -397,7 +401,7 @@ class PresetsMixin:
 
         # (also part of a load, so nothing here may stop short of the plot)
         with busy("Setting the display range…", self):
-            vmin, vmax, noise = self.range_by(mode)
+            vmin, vmax, note = self.range_by(mode)
             # (the plot takes what the boxes show: the range clamped to the data)
             vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             self.show_range_preset(mode)
@@ -406,11 +410,7 @@ class PresetsMixin:
             )
         if mode in AUTO_RANGES:
             said = f"Range {AUTO_RANGES[mode].name}: {self.range_words(vmin, vmax)}"
-            if noise:
-                said += f" (σ = {readable_number(noise)} in the RMS box)"
-            elif mode == "median_rms":
-                said += " (σ of the whole image: the RMS box has no noise in it)"
-            self.show_status_message(said)
+            self.show_status_message(f"{said} ({note})" if note else said)
 
     def apply_instrument_preset(self, instrument, variant=None, vrange=None):
         """Apply an ``INSTRUMENTS`` preset (colormap, stretch, gamma, range);
@@ -426,7 +426,7 @@ class PresetsMixin:
         self.set_background_subtraction(preset.background, redraw=False)
         self.set_radial_filter(preset.radial, redraw=False)
         if vrange is None:
-            vmin, vmax = compute_range(self.display_data(), preset.range)
+            vmin, vmax, _note = self.range_by(preset.range)
             self.set_range(vmin, vmax)
         else:
             vmin, vmax = vrange
