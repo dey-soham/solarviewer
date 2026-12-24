@@ -19,6 +19,7 @@ from .fits_io import (
     repacking,
 )
 from .image_meta import header_frequency
+from .regions import region_pixels
 from .stokes import (
     FITS_STOKES_CODES,
     fits_stokes_axis,
@@ -105,48 +106,22 @@ def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius):
     fits.writeto(outfile, values.T, header, overwrite=True)
 
 
-def _region_mask(shape, corners, angle, nx, ny):
-    """The pixels whose middles are in a region ("rect" or "ellipse" in the
-    box ``corners``, turned ``angle`` degrees anticlockwise), as the box
-    (xlow, xhigh, ylow, yhigh; the high ends excluded) that holds them and a
-    mask [y, x] of it."""
-    x1, y1, x2, y2 = corners
-    cx, cy, half_w, half_h = (x1 + x2) / 2, (y1 + y2) / 2, (x2 - x1) / 2, (y2 - y1) / 2
-    cos_t, sin_t = np.cos(np.radians(angle)), np.sin(np.radians(angle))
-    if shape == "ellipse":
-        reach = np.hypot(half_w * cos_t, half_h * sin_t), np.hypot(half_w * sin_t, half_h * cos_t)
-    else:
-        reach = (
-            half_w * abs(cos_t) + half_h * abs(sin_t),
-            half_w * abs(sin_t) + half_h * abs(cos_t),
-        )
-    xlow, ylow = (max(0, int(np.ceil(c - r))) for c, r in zip((cx, cy), reach))
-    xhigh, yhigh = (min(n, int(np.floor(c + r)) + 1) for c, r, n in zip((cx, cy), reach, (nx, ny)))
-    ys, xs = np.ogrid[ylow:yhigh, xlow:xhigh]
-    along = (xs - cx) * cos_t + (ys - cy) * sin_t
-    across = (ys - cy) * cos_t - (xs - cx) * sin_t
-    if shape == "ellipse":
-        inside = (along / half_w) ** 2 + (across / half_h) ** 2 <= 1
-    else:
-        inside = (np.abs(along) <= half_w) & (np.abs(across) <= half_h)
-    return (xlow, xhigh, ylow, yhigh), inside
-
-
 def cut_region(imagename, outfile, box, region=None):
     """Write the pixels of the image in ``box`` (xlow, xhigh, ylow, yhigh;
     the high ends excluded), in all its planes, to the FITS file
     ``outfile``. Or those in ``region`` (shape, corners, angle: see
-    ``_region_mask``), the others of the box that holds it blank."""
+    regions.region_pixels), the others of the box that holds it blank."""
     from astropy.io import fits
 
     with fits.open(fits_image_path(imagename), memmap=True) as hdul:
         header, data = hdul[0].header.copy(), hdul[0].data
         if region is not None:
-            box, inside = _region_mask(*region, nx=data.shape[-1], ny=data.shape[-2])
+            held = region_pixels(*region, size=(data.shape[-1], data.shape[-2]))
+            if held is None:
+                raise ValueError("The region holds no pixel of the image")
+            box, inside = held[0], held[1].T  # (as the file has its pixels: [y, x])
         xlow, xhigh, ylow, yhigh = box
         part = np.array(data[..., ylow:yhigh, xlow:xhigh])
-    if not part.size:
-        raise ValueError("The region holds no pixel of the image")
     if region is not None and not inside.all():
         if not np.issubdtype(part.dtype, np.floating):
             part = part.astype(np.float32)  # (an integer cannot be blank)
