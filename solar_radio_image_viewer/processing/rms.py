@@ -73,7 +73,7 @@ def noise_box(data, rms_box):
         return list(rms_box), ""
     name, band = max(_edge_bands(data.shape), key=lambda item: _measured(data, item[1]))
     if _measured(data, band) >= MIN_BOX_PIXELS:
-        return band, f"the set box is blank, measured in the {name}"
+        return band, f"the set box has too few measured pixels: measured in the {name}"
     return None, "no measured pixels near the edges"
 
 

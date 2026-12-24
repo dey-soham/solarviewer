@@ -255,9 +255,6 @@ class LoadingMixin:
             # a band along the bottom, inset from the sides
             if auto_adjust_rms:
                 self.current_rms_box = default_rms_box(pix.shape)
-                for layer in self.contour_layers:
-                    if layer["source"] == "same":
-                        layer["rms_box"] = tuple(self.current_rms_box)
 
             # For HPC/SOLAR-X or HPLN images, disk center is at world (0,0)
             _is_hpc = self._is_already_hpc()

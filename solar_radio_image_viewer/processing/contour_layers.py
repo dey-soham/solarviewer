@@ -13,6 +13,8 @@ import uuid
 import numpy as np
 
 from .image_meta import casa_info, fits_header
+from .regions import statistics
+from .rms import noise_box
 
 logger = logging.getLogger(__name__)
 
@@ -184,17 +186,16 @@ def merge_contour_layers(old_layers, new_layers):
 
 
 def box_rms(contour_data, rms_box):
-    """RMS of ``contour_data`` in ``rms_box`` (the std of all of it if the
-    box can't be used): the noise that sigma levels are multiples of."""
-    try:
-        region = contour_data[rms_box[0] : rms_box[1], rms_box[2] : rms_box[3]]
-        region = region[np.isfinite(region)]
-        rms = np.sqrt(np.mean(region**2)) if region.size else 0.0
+    """The noise that sigma levels are multiples of: the RMS of
+    ``contour_data`` in ``rms_box``, or where the image's own statistics
+    measure it when that box is blank (processing/rms.py); the standard
+    deviation of all of it when there is no noise in either."""
+    box, _note = noise_box(contour_data, rms_box)
+    if box is not None:
+        rms = statistics(contour_data[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
         if rms > 0:
             return rms
-        logger.warning("The RMS box has no signal, using std")
-    except Exception as e:
-        logger.warning(f"Could not calculate RMS from box, using std: {e}")
+    logger.warning("The RMS box has no signal, using the standard deviation")
     return np.nanstd(contour_data)
 
 

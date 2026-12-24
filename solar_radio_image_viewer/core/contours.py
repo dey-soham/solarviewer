@@ -39,11 +39,13 @@ from ..processing.contour_mapping import (
     view_kept,
 )
 from ..processing.contour_layers import (
+    box_rms,
     contour_layer_name,
     contour_levels,
     legend_handles,
     merge_contour_layers,
 )
+from ..processing.image_data import default_rms_box, downsample_factor
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -70,8 +72,9 @@ class ContoursMixin:
     ``_build_display_wcs``, ``_cached_csys``, ``_cached_fits_flag``,
     ``_cached_fits_header``, ``_cached_summary``, ``_cached_wcs_obj``,
     ``contour_layers``, ``_contour_conversions``, ``contour_options``,
-    ``current_image_data``, ``_get_coordinate_system_from_image``,
-    ``imagename``, ``on_checkbox_changed``, ``_open_dialogs``, ``parent``,
+    ``current_image_data``, ``current_rms_box``,
+    ``_get_coordinate_system_from_image``, ``imagename``,
+    ``_load_target_size``, ``on_checkbox_changed``, ``_open_dialogs``, ``parent``,
     ``show_contours_checkbox``,
     ``show_status_message``, ``_temp_file_id``, ``_overlay_rows``, ``window``
     """
@@ -318,43 +321,6 @@ class ContoursMixin:
         """Load one layer; ``step`` follows its name in what the wait says.
         Raises Cancelled if the user cancels."""
         try:
-            if layer["source"] == "external":
-                h, w = self._get_image_dimensions(layer["external_image"])
-            else:
-                h, w = self._get_image_dimensions(self.imagename)
-
-            if h > 0 and w > 0:
-                layer["dim_h"] = h
-                layer["dim_w"] = w
-                # use default region logic
-                rms_x1 = int(w * 0.05)
-                rms_y1 = int(h * 0.05)
-                rms_x2 = int(w * 0.95)
-                rms_y2 = int(h * 0.20)
-                rms_box = (rms_x1, rms_x2, rms_y1, rms_y2)
-
-                # Ensure valid region
-                if rms_x2 < rms_x1 or rms_y2 < rms_y1:
-                    logger.warning("Invalid RMS region. Using default RMS region.")
-                    rms_box = (30, 200, 30, 130)
-            else:
-                logger.warning("Invalid image dimensions. Using default RMS region.")
-                rms_box = (30, 200, 30, 130)
-
-            # Calculate target size for fast load mode (must match load_data)
-            target_size = 0  # 0 = no downsampling
-            if (
-                hasattr(self, "downsample_toggle")
-                and self.downsample_toggle.isChecked()
-            ):
-                target_size = 800  # Smart downsampling to ~800px max dimension
-                rms_box = (40, 400, 40, 160)
-
-            if not layer.get("use_default_rms_region", True):
-                rms_box = layer.get("rms_box", rms_box)
-            else:
-                layer["rms_box"] = rms_box
-
             self._validate_contour_stokes(layer)
 
             layer["contour_data"] = None
@@ -373,13 +339,14 @@ class ContoursMixin:
                     image_to_load = None
 
             if image_to_load:
+                layer["dim_h"], layer["dim_w"] = self._get_image_dimensions(image_to_load)
                 contour_data, contour_csys = self._load_contour_stokes(
                     f"Reading contours of {contour_layer_name(layer)}{step}…",
                     image_to_load,
                     layer["stokes"],
                     layer.get("threshold", 5.0),
-                    rms_box,
-                    target_size,
+                    self._layer_rms_box(layer),
+                    self._load_target_size(),
                 )
                 layer["contour_data"] = contour_data
                 layer["contour_wcs"] = contour_csys
@@ -404,6 +371,21 @@ class ContoursMixin:
             layer["contour_data"] = None
         if layer["contour_data"] is None:
             layer["loaded_path"] = LOAD_FAILED
+
+    def _layer_rms_box(self, layer):
+        """The box the noise of ``layer`` is measured in, in the pixels read
+        of its image (in Fast load every n-th): the image's RMS box for the
+        contours of the image itself, for those of another image the box that
+        one would open with; unless the layer has a box of its own (in the
+        pixels of the image shown, or of that other image)."""
+        own = None if layer.get("use_default_rms_region", True) else layer["rms_box"]
+        if layer["source"] == "same":
+            return tuple(own or self.current_rms_box)
+        size = (layer["dim_w"], layer["dim_h"])
+        factor = downsample_factor(size, self._load_target_size())
+        if own:
+            return tuple(round(v / factor) for v in own)
+        return tuple(default_rms_box([-(-n // factor) for n in size]))
 
     def _validate_contour_stokes(self, layer):
         """Fall back to an available Stokes if the requested one isn't in the source image."""
@@ -612,9 +594,10 @@ class ContoursMixin:
                 return []
             abs_max = np.nanmax(np.abs(contour_data))
 
-            pos_levels, neg_levels = self._compute_contour_levels(
-                layer, contour_data, abs_max
-            )
+            rms = None
+            if layer["level_type"] == "sigma":
+                rms = box_rms(contour_data, self._layer_rms_box(layer))
+            pos_levels, neg_levels = contour_levels(layer, contour_data, abs_max, rms)
 
             transform = None
             if not is_same_image and image_wcs_obj is not None:
@@ -801,10 +784,6 @@ class ContoursMixin:
                 self.show_status_message(f"Error getting metadata: {e}")
                 return None
         return fits_flag, header, csys, summary
-
-    def _compute_contour_levels(self, layer, contour_data, abs_max):
-        """Positive/negative contour levels for the layer's level_type."""
-        return contour_levels(layer, contour_data, abs_max)
 
     def _contour_transform(
         self, layer, contour_data, fits_flag, header, csys, summary, image_wcs_obj

@@ -395,14 +395,12 @@ def layer_file(layer, frame_idx, image_path):
 
 
 def _with_rms_box(layer, data):
-    """``layer`` with its RMS box for ``data`` (rows = y): the main viewer's
-    default box (5-95 % across, 5-20 % up) unless one was chosen."""
+    """``layer`` with its RMS box for ``data`` (rows = y): the box an image
+    opens with in the main viewer unless one was chosen."""
     if layer.get("level_type") == "sigma" and layer.get("use_default_rms_region", True):
-        rows, cols = data.shape
-        layer = dict(
-            layer,
-            rms_box=(int(cols * 0.05), int(cols * 0.95), int(rows * 0.05), int(rows * 0.20)),
-        )
+        from ..processing.image_data import default_rms_box
+
+        layer = dict(layer, rms_box=tuple(default_rms_box(data.shape[::-1])))
     return layer
 
 

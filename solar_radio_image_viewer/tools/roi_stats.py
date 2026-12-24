@@ -313,19 +313,20 @@ class RegionLayer(CanvasOverlay):
     contrast with the image. With the Rectangle or Ellipse tool, the
     selected region is drawn stronger, faintly filled, with handles to
     resize it and a round one to turn it; with the other tools every region
-    looks the same.
+    looks the same. The RMS box is on it, dashed, while its window is open.
     """
 
     def __init__(self, tab):
         super().__init__(tab)
         self.preview = None  # (shape, corners) of a region being drawn
         self.edited = None  # (region, corners, angle) of a region being moved, resized or turned
+        self.rms_box = None  # (x1, x2, y1, y2) while its window is open
         tab.canvas.region_layer = self  # (the canvas's other overlays raise it)
 
     def paintEvent(self, event):
         tab = self._tab
         ax = tab._nav_axes()
-        if ax is None or not (tab.regions or self.preview):
+        if ax is None or not (tab.regions or self.preview or self.rms_box):
             return
         clip = self.axes_rect()
         line, halo = (QColor(c) for c in contrast_colors(tab))
@@ -359,7 +360,25 @@ class RegionLayer(CanvasOverlay):
             self.draw_handles(painter, corners, angle, line, halo)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True)
+        if self.rms_box is not None:
+            self._draw_rms_box(painter, line, halo)
         painter.end()
+
+    def _draw_rms_box(self, painter, line, halo):
+        """The RMS box round its pixels, with its name."""
+        x1, x2, y1, y2 = (v - 0.5 for v in self.rms_box)
+        box = QRectF(*self.to_widget([(x1, y1), (x2, y2)])).normalized()
+        painter.setBrush(Qt.NoBrush)
+        for colour, width in ((halo, 3.2), (line, 1.4)):
+            painter.setPen(QPen(colour, width, Qt.CustomDashLine, Qt.FlatCap))
+            pen = painter.pen()
+            pen.setDashPattern([5 / width, 4 / width])  # (the same dashes, whatever the width)
+            painter.setPen(pen)
+            painter.drawRect(box)
+        name = QPainterPath()
+        name.addText(box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), self.font(), "RMS box")
+        painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.fillPath(name, line)
 
     def _outline(self, painter, points, line, halo, strong):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
@@ -390,7 +409,7 @@ class RoiStatsMixin:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
     ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
-    ``region_mode``, ``_region_layer``, ``region_links_dot``,
+    ``region_mode``, ``_region_layer``, ``region_links_dot``, ``_rms_dialog``,
     ``_region_uses``, ``regions``, ``selected_region``,
     ``show_status_message``, ``stats_table``
     """
@@ -841,6 +860,8 @@ class RoiStatsMixin:
         self.delete_region_btn.setVisible(delete)
         self.region_links_dot.setVisible(delete and clear)
         self.clear_regions_btn.setVisible(clear)
+        if self._rms_dialog is not None:  # (it can take the selected region's box)
+            self._rms_dialog.show_region()
 
     def region_tool_changed(self):
         """Another tool: the regions are drawn (and offered for editing)

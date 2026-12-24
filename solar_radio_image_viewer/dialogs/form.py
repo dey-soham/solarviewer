@@ -9,7 +9,7 @@ import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout
+from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
 from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import kicker
@@ -80,6 +80,26 @@ def color_combo(colors, current=None):
     combo.setCurrentIndex(max(combo.findData(current), 0))
     follow_swatches(combo)
     return combo
+
+
+# A box of pixels (x1, x2, y1, y2), as its fields are named and explained
+BOX_NAMES = ("X from", "X to", "Y from", "Y to")
+BOX_NOTE = "Pixels are counted from 0; “to” is the first one after the box."
+
+
+def box_spins(changed):
+    """The four fields of a box of pixels, in the order of BOX_NAMES;
+    ``changed`` is called when one was set (not at every digit)."""
+    spins = []
+    for name in BOX_NAMES:
+        spin = QSpinBox()
+        spin.setRange(0, 100_000)
+        spin.setKeyboardTracking(False)
+        spin.setAccessibleName(name)
+        spin.setToolTip(BOX_NOTE)
+        spin.valueChanged.connect(changed)
+        spins.append(spin)
+    return spins
 
 
 def canvas_ground(canvas):
