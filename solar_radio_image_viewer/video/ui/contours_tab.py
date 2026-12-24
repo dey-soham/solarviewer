@@ -14,7 +14,6 @@ from PyQt5.QtWidgets import (
     QWidget,
     QListWidget,
     QAbstractItemView,
-    QDialogButtonBox,
 )
 from ...processing.contour_layers import (
     MAX_CONTOUR_LAYERS,
@@ -134,14 +133,6 @@ class ContoursTabMixin:
                     (lambda start: self._pick_remote("folder", start)) if self.remote else None
                 ),
             )
-        box = dialog.findChild(QDialogButtonBox)
-        if box is not None:
-            # Modal here: its Apply / Close (custom buttons) are OK / Cancel
-            labels = {QDialogButtonBox.AcceptRole: "OK", QDialogButtonBox.RejectRole: "Cancel"}
-            for button in box.buttons():
-                text = labels.get(box.buttonRole(button))
-                if text:
-                    button.setText(text)
         if dialog.exec_() == QDialog.Accepted:
             self._set_contour_layers(dialog.get_layers(), dialog.get_options())
 

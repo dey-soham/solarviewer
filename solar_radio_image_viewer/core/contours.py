@@ -18,17 +18,15 @@ import logging
 import os
 
 import numpy as np
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import QDialogButtonBox, QMessageBox
 
+from ..dialogs.form import readable_number, settings_applied
 from ..processing.casa_tasks import (
     HPC_MODULE,
     CasaTask,
     CasaTaskError,
     read_contour_stokes,
 )
-from ..processing.dependencies import IA
-from ..processing.fits_io import is_fits, readable_image_path
+from ..processing.fits_io import is_fits
 from ..processing.contour_mapping import (
     PixelToPixel,
     check_mapping,
@@ -42,20 +40,18 @@ from ..processing.contour_layers import (
     box_rms,
     contour_layer_name,
     contour_levels,
+    forget_loaded,
     legend_handles,
     merge_contour_layers,
 )
 from ..processing.image_data import default_rms_box, downsample_factor
-from ..processing.image_meta import casa_info, coordsys_from_record, fits_header
+from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
+from ..processing.stokes import get_available_stokes, missing_planes
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.widgets import button_bar
 from .exports import wait_for_task
 
 logger = logging.getLogger(__name__)
-
-# The ``loaded_path`` of a layer whose last load failed
-LOAD_FAILED = False
 
 
 class ContoursMixin:
@@ -74,21 +70,35 @@ class ContoursMixin:
     ``contour_layers``, ``_contour_conversions``, ``contour_options``,
     ``current_image_data``, ``current_rms_box``,
     ``_get_coordinate_system_from_image``, ``imagename``,
-    ``_load_target_size``, ``on_checkbox_changed``, ``_open_dialogs``, ``parent``,
-    ``show_contours_checkbox``,
-    ``show_status_message``, ``_temp_file_id``, ``_overlay_rows``, ``window``
+    ``_load_target_size``, ``on_checkbox_changed``, ``_overlay_rows``,
+    ``settings_window``, ``settings_windows``, ``show_contours_checkbox``,
+    ``show_status_message``, ``_temp_file_id``, ``window``
     """
 
     _contours_drawing = False  # draw_contours is running
     _contours_loading = False  # layers are being loaded, waiting in an event loop
+    _contour_notes = ()  # what to say of the contours as they are drawn
+
+    def contour_note(self):
+        """Which contours are not on the image, or not where they belong,
+        and why: for whoever has the last word after a drawing. "" if all is
+        well."""
+        return " · ".join(self._contour_notes) if self.show_contours_checkbox.isChecked() else ""
+
+    def _not_drawn(self, layer, why):
+        """``layer`` is not drawn; returns the signs it was drawn in: none."""
+        self._note_contours(f"Contours of {contour_layer_name(layer)} not drawn: {why}")
+        return []
+
+    def _note_contours(self, message):
+        logger.warning(message)
+        self._contour_notes = [*self._contour_notes, message]
 
     def invalidate_contours(self):
         """Forget all layers' loaded contour data (e.g. the base image changed),
         so they are loaded again when next drawn."""
         for layer in self.contour_layers:
-            layer["contour_data"] = None
-            layer["contour_wcs"] = None
-            layer["loaded_path"] = None
+            forget_loaded(layer)
 
     def prepare_contours(self):
         """Load the enabled layers that have no data, off the GUI thread, so
@@ -158,148 +168,32 @@ class ContoursMixin:
             return False
 
     def show_contour_settings(self):
-        """Show non-modal contour settings dialog."""
+        """The contour settings, beside the image."""
         from ..dialogs import ContourSettingsDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_contour_settings_dialog")
-            and self._contour_settings_dialog is not None
-        ):
-            try:
-                if self._contour_settings_dialog.isVisible():
-                    self._contour_settings_dialog.raise_()
-                    self._contour_settings_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._contour_settings_dialog = None
-
-        dialog = ContourSettingsDialog(self, self.contour_layers, self.contour_options)
-        self._contour_settings_dialog = dialog
-
-        # Store reference to viewer
-        viewer = self
-
-        def on_apply():
-            """Apply settings without closing dialog."""
-            try:
-                from PyQt5 import sip
-
-                if sip.isdeleted(dialog):
-                    return
-
-                if not viewer:
-                    # This case should be rare as viewer is 'self'
-                    try:
-                        dialog.close()
-                    except RuntimeError:
-                        pass
-                    return
-
-                before = viewer.contour_layers, viewer.contour_options
-                viewer.contour_layers = merge_contour_layers(
-                    viewer.contour_layers, dialog.get_layers()
-                )
-                viewer.contour_options = dialog.get_options()
-                if viewer.show_contours_checkbox.isChecked():
-                    # Layers whose source settings changed have no data and are
-                    # loaded first; the others keep theirs
-                    apply_btn.setEnabled(False)
-                    try:
-                        if not viewer.prepare_contours():
-                            viewer.contour_layers, viewer.contour_options = before
-                            viewer.show_status_message("Cancelled")
-                            return
-                        viewer.on_visualization_changed(reload_data=False)
-                    finally:
-                        if not sip.isdeleted(apply_btn):
-                            apply_btn.setEnabled(True)
-
-                    # Update dialog with captured dimensions
-                    if hasattr(dialog, "update_layer_dimensions") and not sip.isdeleted(
-                        dialog
-                    ):
-                        dialog.update_layer_dimensions(viewer.contour_layers)
-
-                viewer.show_status_message("Contour settings applied")
-            except RuntimeError:
-                # Dialog or a child widget was likely deleted during processing
-                pass
-            except Exception as e:
-                if viewer:
-                    viewer.show_status_message(f"Error applying settings: {e}")
-
-        def on_close():
-            dialog.close()
-
-        def on_dialog_destroyed():
-            if hasattr(viewer, "_contour_settings_dialog"):
-                viewer._contour_settings_dialog = None
-
-        # Replace the standard button box with Apply/Close
-        # The dialog already has a button box, so we need to modify it
-        button_box = dialog.findChild(QDialogButtonBox)
-        if button_box:
-            bar, buttons = button_bar(primary=("Apply", on_apply), secondary=("Close", on_close))
-            apply_btn = buttons["Apply"]
-            button_box.parentWidget().layout().replaceWidget(button_box, bar)
-            button_box.deleteLater()
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(on_dialog_destroyed)
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
+        self.settings_window(
+            "contours",
+            lambda: ContourSettingsDialog(
+                self, self.contour_layers, self.contour_options, apply=self._apply_contour_settings
+            ),
         )
-        self._open_dialogs.append(dialog)
 
-        dialog.show()
-
-    def _get_image_dimensions(self, imagepath):
-        """
-        Get dimensions (height, width) of an image file (FITS or CASA).
-
-        Parameters
-        ----------
-        imagepath : str
-            Path to the image file or directory
-
-        Returns
-        -------
-        tuple
-            (height, width) in pixels, or (0, 0) on failure
-        """
-        imagepath = readable_image_path(imagepath)
-        height, width = 0, 0
-        if not imagepath or not os.path.exists(imagepath):
-            return height, width
-
-        try:
-            if os.path.isdir(imagepath):  # CASA image
-                ia_tool = IA()
-                ia_tool.open(imagepath)
-                shape = ia_tool.shape()
-                ia_tool.close()
-                # CASA shape is usually [width, height, stokes, freq]
-                if len(shape) >= 2:
-                    width, height = shape[0], shape[1]
-            else:  # FITS file
-                from astropy.io import fits
-
-                # Use headers to be fast, avoid loading full data
-                header = fits.getheader(imagepath)
-                # NAXIS1 is width (x), NAXIS2 is height (y)
-                width = header.get("NAXIS1", 0)
-                height = header.get("NAXIS2", 0)
-        except Exception as e:
-            logger.error(f"Could not get image dimensions for {imagepath}: {e}")
-
-        return height, width
+    def _apply_contour_settings(self):
+        """Take the contour settings and draw them. A layer whose source
+        changed is read first; if the user cancels, all is as it was."""
+        dialog = self.settings_windows["contours"]
+        before = self.contour_layers, self.contour_options
+        self.contour_layers = merge_contour_layers(self.contour_layers, dialog.get_layers())
+        self.contour_options = dialog.get_options()
+        if self.show_contours_checkbox.isChecked():
+            if not self.prepare_contours():
+                self.contour_layers, self.contour_options = before
+                self.show_status_message("Cancelled")
+                return
+            self.on_visualization_changed(reload_data=False)
+        self.show_status_message(
+            self.contour_note() or settings_applied("Contours", "Contour settings", self.show_contours_checkbox)
+        )
 
     def load_contour_data(self, layer=None):
         """Load the contour data of ``layer``, or of every enabled layer."""
@@ -318,106 +212,49 @@ class ContoursMixin:
             self._contours_loading = False
 
     def _load_contour_layer(self, layer, step=""):
-        """Load one layer; ``step`` follows its name in what the wait says.
-        Raises Cancelled if the user cancels."""
+        """Read the plane ``layer`` draws; ``step`` follows its name in what
+        the wait says. Where there is none, its ``why_not`` says why. Raises
+        Cancelled if the user cancels."""
+        forget_loaded(layer)
         try:
-            self._validate_contour_stokes(layer)
-
-            layer["contour_data"] = None
-            layer["contour_wcs"] = None
-            layer["loaded_path"] = None
-            if layer["source"] == "same":
-                image_to_load = self.imagename or None
-            else:
-                external_image = layer["external_image"]
-                if external_image and os.path.exists(external_image):
-                    image_to_load = self._resolve_contour_image(external_image, step)
-                else:
-                    logger.error(
-                        "load_contour_data: external image not found or empty"
-                    )
-                    image_to_load = None
-
-            if image_to_load:
-                layer["dim_h"], layer["dim_w"] = self._get_image_dimensions(image_to_load)
-                contour_data, contour_csys = self._load_contour_stokes(
-                    f"Reading contours of {contour_layer_name(layer)}{step}…",
-                    image_to_load,
-                    layer["stokes"],
-                    layer.get("threshold", 5.0),
-                    self._layer_rms_box(layer),
-                    self._load_target_size(),
-                )
-                layer["contour_data"] = contour_data
-                layer["contour_wcs"] = contour_csys
-                layer["loaded_path"] = image_to_load
-
-            if self.window():
-                if layer["contour_data"] is not None:
-                    self.show_status_message(
-                        f"Contour data loaded: {contour_layer_name(layer)}"
-                    )
-                else:
-                    self.show_status_message(
-                        f"Failed to load contour data: {contour_layer_name(layer)}"
-                    )
+            path = self.imagename if layer["source"] == "same" else layer["external_image"]
+            if not path:
+                raise ValueError("no image is chosen for it")
+            if not os.path.exists(path):
+                raise ValueError(f"{os.path.basename(path.rstrip('/'))} is not there any more")
+            available = get_available_stokes(path)
+            if missing_planes(layer["stokes"], available):
+                raise ValueError(f"its image has only Stokes {', '.join(available)}")
+            if layer["source"] != "same":
+                path = self._resolve_contour_image(path, step)
+            data, csys = self._load_contour_stokes(
+                f"Reading contours of {contour_layer_name(layer)}{step}…",
+                path,
+                layer["stokes"],
+                layer.get("threshold", 5.0),
+                self._layer_rms_box(layer, path),
+                self._load_target_size(),
+            )
+            layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
         except Cancelled:
             raise
         except Exception as e:
-            logger.error(f"Error loading contour data: {e}")
-            self.show_status_message(
-                f"Error loading contour data ({contour_layer_name(layer)}): {e}"
-            )
-            layer["contour_data"] = None
-        if layer["contour_data"] is None:
-            layer["loaded_path"] = LOAD_FAILED
+            layer["why_not"] = str(e) or type(e).__name__
 
-    def _layer_rms_box(self, layer):
+    def _layer_rms_box(self, layer, path):
         """The box the noise of ``layer`` is measured in, in the pixels read
-        of its image (in Fast load every n-th): the image's RMS box for the
+        of its file ``path`` (in Fast load every n-th): the image's RMS box for the
         contours of the image itself, for those of another image the box that
         one would open with; unless the layer has a box of its own (in the
         pixels of the image shown, or of that other image)."""
         own = None if layer.get("use_default_rms_region", True) else layer["rms_box"]
         if layer["source"] == "same":
             return tuple(own or self.current_rms_box)
-        size = (layer["dim_w"], layer["dim_h"])
+        size = sky_shape(path)
         factor = downsample_factor(size, self._load_target_size())
         if own:
             return tuple(round(v / factor) for v in own)
         return tuple(default_rms_box([-(-n // factor) for n in size]))
-
-    def _validate_contour_stokes(self, layer):
-        """Fall back to an available Stokes if the requested one isn't in the source image."""
-        # Validate contour Stokes before loading
-        contour_stokes = layer.get("stokes", "I")
-        source_image = None
-
-        if layer["source"] == "same":
-            source_image = self.imagename
-        else:
-            source_image = layer.get("external_image")
-
-        if source_image:
-            from ..processing.stokes import get_available_stokes, missing_planes
-
-            available_stokes = get_available_stokes(source_image)
-
-            missing_stokes = missing_planes(contour_stokes, available_stokes)
-            if missing_stokes:
-                # Show warning dialog and switch to Stokes I
-                QMessageBox.warning(
-                    self,
-                    "Contour Stokes unavailable",
-                    f"The contour Stokes parameter '{contour_stokes}' of "
-                    f"'{contour_layer_name(layer)}' requires "
-                    f"polarization data ({', '.join(missing_stokes)}) that is not available "
-                    f"in the source image.\n\n"
-                    f"Available Stokes: {', '.join(available_stokes)}\n\n"
-                    f"Switching contour to Stokes I.",
-                )
-                layer["stokes"] = "I"
-                contour_stokes = "I"
 
     def _resolve_contour_image(self, external_image, step=""):
         """Path of the contour image to load, converting its coordinate system
@@ -529,6 +366,7 @@ class ContoursMixin:
         layers = [layer for layer in self.contour_layers if layer.get("enabled", True)]
 
         handles = []
+        self._contour_notes = []
         self._contours_drawing = True
         try:
             with busy("Drawing contours…", self) as task:
@@ -552,77 +390,61 @@ class ContoursMixin:
                 framealpha=0.6,
             )
             legend.set_zorder(10)
+        if self._contour_notes:
+            self.show_status_message(self.contour_note())
 
     def _draw_contour_layer(self, ax, layer, step=""):
         """Draw one layer; returns the signs ("pos"/"neg") it drew. ``step``
         follows its name if it has to be loaded first."""
-        name = contour_layer_name(layer)
         if layer.get("contour_data") is None:
             if self._contours_loading:
                 return []  # (a redraw in the wait: the draw after it has them)
             # (one that failed before would only fail again, blocking the window)
-            if layer.get("loaded_path") is not LOAD_FAILED:
+            if not layer.get("why_not"):
                 self._load_contour_layer(layer, step)
-
         if layer.get("contour_data") is None:
-            logger.error(f"draw_contours: no contour data for {name}")
-            return []
-
+            return self._not_drawn(layer, layer.get("why_not"))
         if layer.get("contour_wcs") is None:
-            logger.error(f"draw_contours: no coordinate system for {name}")
-            return []
+            return self._not_drawn(layer, "its image has no coordinates")
 
         # OPTIMIZATION: Fast path for same-image contours
         # When contour source is the current image, skip expensive metadata loading
         # since the data is already aligned
         is_same_image = layer["source"] == "same"
 
-        metadata = self._contour_source_metadata(layer, is_same_image)
-        if metadata is None:
-            return []
-        fits_flag, header, csys, summary = metadata
-
         try:
+            fits_flag, header, csys, summary = self._contour_source_metadata(layer, is_same_image)
             image_wcs_obj = getattr(self, "_cached_wcs_obj", None)
 
             contour_data = layer["contour_data"]
             if not np.isfinite(contour_data).any():
                 # (a ratio or an angle with nothing above its threshold)
-                self.show_status_message(
-                    f"No contours of {name}: it has no pixel above its threshold"
-                )
-                return []
+                return self._not_drawn(layer, "it has no pixel above its threshold")
             abs_max = np.nanmax(np.abs(contour_data))
 
             rms = None
             if layer["level_type"] == "sigma":
-                rms = box_rms(contour_data, self._layer_rms_box(layer))
+                rms = box_rms(contour_data, self._layer_rms_box(layer, layer["loaded_path"]))
             pos_levels, neg_levels = contour_levels(layer, contour_data, abs_max, rms)
+            low, high = np.nanmin(contour_data), np.nanmax(contour_data)
+            if not [level for level in pos_levels + neg_levels if low < level < high]:
+                return self._not_drawn(
+                    layer, f"none of its levels is among its values, {readable_number(low)} to {readable_number(high)}"
+                )
 
             transform = None
             if not is_same_image and image_wcs_obj is not None:
                 transform = self._contour_transform(
                     layer, contour_data, fits_flag, header, csys, summary, image_wcs_obj
                 )
-                if transform is False:
-                    return []
-
             if transform is None:
-                drawn = self._draw_aligned_contours(
-                    ax, layer, contour_data, pos_levels, neg_levels
-                )
-            else:
-                drawn = self._draw_transformed_contours(
-                    ax, layer, contour_data, transform, pos_levels, neg_levels
-                )
-
-            return drawn
-
+                return self._draw_aligned_contours(ax, layer, contour_data, pos_levels, neg_levels)
+            return self._draw_transformed_contours(
+                ax, layer, contour_data, transform, pos_levels, neg_levels
+            )
         except Exception as e:
-            logger.exception(f"Error drawing contours ({name}): {e}")
-            if self.window():
-                self.show_status_message(f"Error drawing contours ({name}): {str(e)}")
-            return []
+            logger.exception(f"Error drawing contours ({contour_layer_name(layer)}): {e}")
+            return self._not_drawn(layer, e)
 
     def _draw_aligned_contours(self, ax, layer, contour_data, pos_levels, neg_levels):
         """Draw contours whose pixel grid is the base image's.
@@ -701,15 +523,8 @@ class ContoursMixin:
             & (vertices[:, 1] <= height - 0.5)
         )
         if len(vertices) and not inside.any():
-            QMessageBox.warning(
-                self,
-                "No coordinate overlap",
-                f"None of the contours of '{contour_layer_name(layer)}' fall on "
-                "the base image.\n\n"
-                "This typically happens when the base image and contour image "
-                "are from different observation times, causing them to point at "
-                "different sky coordinates.\n\n"
-                "Please ensure both images are from the same or similar observation time.",
+            return self._not_drawn(
+                layer, "none falls on this image. Are the two of the same part of the sky, at about the same time?"
             )
         return drawn
 
@@ -741,16 +556,12 @@ class ContoursMixin:
 
         except Exception as e:
             logger.error(f"Error drawing {label} contours: {e}, levels: {levels}")
-            self.show_status_message(
-                f"Error drawing {label} contours: {e}, levels: {levels}"
-            )
+            self._note_contours(f"The {label} contours of {contour_layer_name(layer)} not drawn: {e}")
             return None
 
     def _contour_source_metadata(self, layer, is_same_image):
-        """FITS header / CASA coordsys of the layer's contour source image.
-
-        Returns (fits_flag, header, csys, summary), or None if it can't be read.
-        """
+        """FITS header / CASA coordsys of the layer's contour source image:
+        (fits_flag, header, csys, summary)."""
         fits_flag = False
         header = None
         csys = None
@@ -775,14 +586,9 @@ class ContoursMixin:
                     logger.error(f"Error getting contour FITS header: {e}")
                     header = {}
 
-            try:
-                info = casa_info(contour_imagename)
-                csys = info.coordsys()
-                summary = info.summary
-            except Exception as e:
-                logger.error(f"Error getting metadata: {e}")
-                self.show_status_message(f"Error getting metadata: {e}")
-                return None
+            info = casa_info(contour_imagename)
+            csys = info.coordsys()
+            summary = info.summary
         return fits_flag, header, csys, summary
 
     def _contour_transform(
@@ -791,8 +597,8 @@ class ContoursMixin:
         """Mapping from contour-image pixels to base-image pixels.
 
         None if the two share a pixel grid (contours can be drawn as they are),
-        False if the contour image's coordinates can't be mapped onto the base
-        image (the reason has been shown), else a matplotlib Transform.
+        else a matplotlib Transform. Raises ValueError if the contour image's
+        coordinates can't be mapped onto the base image.
         """
         try:
             contour_wcs = self._build_display_wcs(
@@ -802,11 +608,7 @@ class ContoursMixin:
             contour_wcs = None
             logger.error(f"Could not read the contour image's coordinates: {e}")
         if contour_wcs is None:
-            self.show_status_message(
-                f"Contours not drawn ({contour_layer_name(layer)}): "
-                "could not read the contour image's coordinates"
-            )
-            return False
+            raise ValueError("the coordinates of its image could not be read")
 
         if same_pixel_grid(contour_wcs, image_wcs_obj) and (
             contour_data.shape == self.current_image_data.shape
@@ -830,15 +632,10 @@ class ContoursMixin:
             try:
                 check_mapping(mapping, contour_data.shape)
             except Exception as e2:
-                logger.error(f"Cannot map contour coordinates onto the image: {e2}")
-                self.show_status_message(
-                    f"Contours not drawn ({contour_layer_name(layer)}): cannot map "
-                    f"their coordinates onto the image ({e2})"
-                )
-                return False
+                raise ValueError(f"their coordinates cannot be mapped onto the image ({e2})") from e2
             # Drawn, but not where they would be with both observers known
             logger.warning(f"Contours mapped without observer information: {e}")
-            self.show_status_message(
+            self._note_contours(
                 f"Contours of {contour_layer_name(layer)} placed without the "
                 "observation times and observer positions, which could not be "
                 "used: they may be offset"

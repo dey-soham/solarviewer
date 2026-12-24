@@ -5,6 +5,7 @@ Whole-image statistics and the RMS box settings dialog.
 import numpy as np
 
 from ..dialogs.form import readable_number
+from ..processing.contour_layers import forget_loaded
 from ..processing.regions import STATISTICS, statistics
 from ..processing.rms import noise_box
 from ..processing.stokes import uses_rms
@@ -109,4 +110,4 @@ class ImageStatsMixin:
                 and layer.get("use_default_rms_region", True)
                 and uses_rms(layer["stokes"])
             ):
-                layer.update(contour_data=None, contour_wcs=None, loaded_path=None)
+                forget_loaded(layer)

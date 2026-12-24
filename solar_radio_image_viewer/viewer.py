@@ -81,7 +81,7 @@ from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
 from .ui.busy import busy
-from .processing.contour_layers import default_contour_options, new_contour_layer
+from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.prefetch import image_prefetcher
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
@@ -441,8 +441,9 @@ class SolarRadioImageTab(
 
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why the kept range was
-        not kept if it was not, and that the image is blank if it is."""
-        notes = (getattr(self, "_range_note", ""), self.blank_product_note())
+        not kept if it was not, that the image is blank if it is, and what
+        is the matter with its contours."""
+        notes = (getattr(self, "_range_note", ""), self.blank_product_note(), self.contour_note())
         return " · ".join([message, *filter(None, notes)])
 
     def blank_product_note(self):
@@ -519,7 +520,7 @@ class SolarRadioImageTab(
             return  # not drawn yet: ``done`` waits for that
         done, self._plot_done = getattr(self, "_plot_done", None), None
         if done:
-            self.show_status_message(done)
+            self.show_status_message(" · ".join(filter(None, (done, self.contour_note()))))
 
     def plot_data(self):
         self.on_visualization_changed()
@@ -694,7 +695,7 @@ class SolarRadioImageTab(
                     self.show_status_message(self.with_range_note(f"Loaded {img_name}"))
                 else:
                     self.show_status_message(
-                        self.blank_product_note() or dropped or "Display updated"
+                        self.blank_product_note() or dropped or self.contour_note() or "Display updated"
                     )
             if dir_load:
                 # After the caller has rescanned the directory
@@ -868,7 +869,7 @@ class SolarRadioImageTab(
             layer for layer in self.contour_layers if uses_rms(layer.get("stokes", "I"))
         ]
         for layer in stale:
-            layer["contour_data"] = layer["contour_wcs"] = layer["loaded_path"] = None
+            forget_loaded(layer)
         shown = getattr(self, "_range_stokes", None) or self.stokes_combo.currentText()
         redraw = stale and self.show_contours_checkbox.isChecked()
         if (uses_rms(shown) or redraw) and not self.on_visualization_changed():
