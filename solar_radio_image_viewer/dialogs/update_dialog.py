@@ -2,6 +2,7 @@ import logging
 from ..ui.activity import ActivityLabel
 from ..ui.app import SETTINGS
 from ..ui.busy import begin_busy, end_busy
+from ..ui.errors import ask, message_box, show_error
 from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
 from .form import field_label, form_block
 from ..ui.styles import SPACE_S, set_tone
@@ -88,7 +89,7 @@ class UpdateDialog(QDialog):
         info_grid.addWidget(self.how_label, 1, 1)
 
         # Latest Version
-        self.latest_ver_label = QLabel("Checking…")
+        self.latest_ver_label = QLabel()
         self.latest_name = field_label("Latest version")
         info_grid.addWidget(self.latest_name, 2, 0)
         info_grid.addWidget(self.latest_ver_label, 2, 1)
@@ -160,22 +161,47 @@ class UpdateDialog(QDialog):
         box, buttons = button_bar(
             primary=("Update now", self.start_update),
             secondary=("Close", self.reject),
-            extras=[("Skip this version", self.skip_version), ("Restart now", self.restart)],
+            extras=[
+                ("Skip this version", self.skip_version),
+                ("Try again", self.check),
+                ("Restart now", self.restart),
+            ],
         )
+        self.button_box = box
         self.close_btn = buttons["Close"]
         self.update_btn = buttons["Update now"]
+        self.update_btn.setToolTip("Install the new version, with the command above")
         self.skip_btn = buttons["Skip this version"]
         self.skip_btn.setToolTip("Do not announce this one at startup again; a later one is announced")
+        self.retry_btn = buttons["Try again"]
+        self.retry_btn.setToolTip("Ask for the latest version once more")
         self.restart_btn = buttons["Restart now"]
         self.restart_btn.setToolTip("Close SolarViewer and start it again, as it was started")
-        # (out of the box until there is an update: a box shows its buttons again
-        # each time it lays them out)
-        self.button_box = box
-        for button in (self.update_btn, self.skip_btn, self.restart_btn):
-            box.removeButton(button)
         layout.addWidget(box)
+        self.check()
 
-        # Start check
+    def _offer(self, main=None, *others):
+        """The buttons beside Close: ``main``, the one Enter presses, and
+        ``others`` at the left. (Those not offered are out of the box, which
+        shows its buttons again each time it lays them out.)"""
+        for button in (self.update_btn, self.skip_btn, self.retry_btn, self.restart_btn):
+            self.button_box.removeButton(button)
+            button.hide()
+        for button in others:
+            self.button_box.addButton(button, QDialogButtonBox.ResetRole)
+            button.show()
+        if main is not None:
+            main.setObjectName("PrimaryButton")
+            self.button_box.addButton(main, QDialogButtonBox.AcceptRole)
+            main.show()
+            main.setDefault(True)
+
+    def check(self):
+        """Ask what is the latest version, in the background."""
+        self._offer()
+        self.latest_ver_label.setText("Checking…")
+        self.status_label.setToolTip("")
+        set_tone(self.status_label, None)
         self.status.start("Checking for a new version…")
         self.check_thread = UpdateCheckThread()
         self.check_thread.update_checked.connect(self.on_check_finished)
@@ -206,11 +232,13 @@ class UpdateDialog(QDialog):
             self.status_label.setToolTip(update.error)
             set_tone(self.status_label, "error")
             self.latest_ver_label.setText("Unknown")
+            self._offer(self.retry_btn)
         elif not update.available:
             self.latest_ver_label.setText(update.latest or "Unknown")
             self.status_label.setText(update.message)
             set_tone(self.status_label, "success" if update.latest else "warning")
-            if install.blocked and install.by_hand:
+            if install.blocked and install.by_hand and not update.latest:
+                # (what kept it from being compared; up to date, it is no matter)
                 self._show_by_hand(install.by_hand)
         else:
             self.latest_ver_label.setText(update.latest)
@@ -226,10 +254,7 @@ class UpdateDialog(QDialog):
                 self.status_label.setText(update.message)
                 set_tone(self.status_label, "success")
                 self._show_command("Update now runs:", install.command_text())
-                self.button_box.addButton(self.update_btn, QDialogButtonBox.AcceptRole)
-                self.update_btn.setDefault(True)
-                self.update_btn.setEnabled(True)
-            self.button_box.addButton(self.skip_btn, QDialogButtonBox.ResetRole)
+            self._offer(None if blocked else self.update_btn, self.skip_btn)
             self.skip_btn.setEnabled(self.settings.value(updates.SKIPPED, "") != update.latest)
         self._fit()
 
@@ -237,11 +262,10 @@ class UpdateDialog(QDialog):
         """As tall as its text needs at the width it has. (adjustSize() goes
         by the width the text would like, and a wrapped command or path is
         then cut short.)"""
-        for label in self.findChildren(QLabel):
-            label.ensurePolished()  # (one just shown still has the font it was made with)
-        layout = self.layout()
-        layout.activate()
-        self.resize(self.width(), layout.totalHeightForWidth(self.width()))
+        for widget in self.findChildren(QWidget):
+            widget.ensurePolished()  # (a label just shown still has the font it was made with)
+            widget.updateGeometry()  # (what changed inside a block is news to the window's layout)
+        self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
 
     def _show_notes(self, update):
         """What is new, or that the notes do not say; always the way to read more."""
@@ -294,15 +318,13 @@ class UpdateDialog(QDialog):
         commands = self.install.commands()
         if not commands:
             return
-        reply = QMessageBox.question(
+        if not ask(
             self,
-            "Confirm update",
-            "SolarViewer will be updated with:\n\n"
-            f"{self.install.command_text()}\n\n"
-            "It needs a restart afterwards. Continue?",
-            QMessageBox.Yes | QMessageBox.No,
-        )
-        if reply != QMessageBox.Yes:
+            "Update SolarViewer?",
+            f"This runs:\n\n{self.install.command_text()}\n\n"
+            "The new version is used once SolarViewer starts again.",
+            "Update now",
+        ):
             return
 
         self._before = updates.state(self.install)
@@ -355,7 +377,9 @@ class UpdateDialog(QDialog):
                     self.pip_line.fontMetrics().elidedText(lines[-1], Qt.ElideMiddle, width)
                 )
                 self.pip_line.setToolTip(lines[-1])
-                self.pip_line.show()
+                if self.pip_line.isHidden():
+                    self.pip_line.show()
+                    self._fit()
 
     def eventFilter(self, watched, event):
         # Closing the main window quits, which would hold it frozen until pip
@@ -424,24 +448,16 @@ class UpdateDialog(QDialog):
         set_tone(self.status_label, "success")
         self.command_block.hide()
         self.current_ver_label.setText(f"{__version__} (running until the restart)")
-        for button in (self.update_btn, self.skip_btn):
-            self.button_box.removeButton(button)
-            button.hide()
+        self._offer(self.restart_btn)
         self.updated.emit()
         if quitting:
             # The window goes with the quit: the outcome is said before it does
-            QMessageBox.information(
-                self,
-                "Update successful",
-                f"{text}\n\nStart SolarViewer again to use it.",
-            )
+            message_box(
+                self, QMessageBox.Information, "SolarViewer is updated", f"{text} It is used from the next start on."
+            ).exec_()
             self.accept()
             return
         self.status_label.setText(f"{text} Restart SolarViewer to use it.")
-        self.button_box.addButton(self.restart_btn, QDialogButtonBox.AcceptRole)
-        self.restart_btn.setObjectName("PrimaryButton")
-        self.restart_btn.setDefault(True)
-        self.restart_btn.show()
         self._fit()
 
     def _on_update_error(self, error):
@@ -454,17 +470,13 @@ class UpdateDialog(QDialog):
             self._update_failed(f"Could not start {program}.")
 
     def _update_failed(self, reason):
-        self.status.stop(f"Update failed. {reason}")
+        self.status.stop(f"SolarViewer was not updated. {reason}")
         set_tone(self.status_label, "error")
-        QMessageBox.critical(
-            self,
-            "Update failed",
-            f"SolarViewer was not updated.\n\n{reason}\n\nThe installer's output is in the log (View > Log Console).",
-        )
         self.update_btn.setEnabled(True)
         self.update_btn.setText("Update now")
         self.skip_btn.setEnabled(self.settings.value(updates.SKIPPED, "") != self.update.latest)
         self._fit()
+        show_error(self, "SolarViewer was not updated", reason, "".join(self._output).strip())
 
     def restart(self):
         """Close SolarViewer and start it again as it was started."""
