@@ -219,8 +219,8 @@ class MenusMixin:
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them."""
         menu = menubar.addMenu("&Tools")
-        self._action(menu, "Solar phase center shift…", self.show_phase_shift_dialog,
-                     "Move an image, or a folder of images, to the true solar center", "Ctrl+P")
+        self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
+                     "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
         self._action(menu, "Transform coordinates…", self.show_coordinate_transformation_dialog,
                      "Convert images between RA/Dec and helioprojective coordinates")
         self._action(menu, "Convert units…", self.show_unit_conversion_dialog,
