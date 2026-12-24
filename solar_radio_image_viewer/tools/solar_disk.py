@@ -27,7 +27,8 @@ class SolarDiskMixin:
     ``_cached_csys``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``canvas``, ``current_image_data``, ``current_wcs``,
     ``_get_wcs_object``, ``imagename``, ``_is_already_hpc``, ``_nav_axes``,
-    ``_refresh_metadata_cache``, ``settings_window``, ``settings_windows``,
+    ``radial_filter``, ``_refresh_metadata_cache``, ``schedule_plot``,
+    ``settings_window``, ``settings_windows``,
     ``show_solar_disk_checkbox``, ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``solar_disk_style``
@@ -127,6 +128,8 @@ class SolarDiskMixin:
         if ax is not None:
             self._draw_solar_disk(ax)
             self.canvas.draw_idle()
+            if self.radial_filter != "off":
+                self.schedule_plot()  # (its rings are around the disk's centre)
         if not (self.show_solar_disk_checkbox.isChecked() and self.solar_disk_auto_compute and self._solar_disk_guess):
             self.show_status_message(
                 settings_applied("Solar disk", "Solar disk settings", self.show_solar_disk_checkbox)
