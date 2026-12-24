@@ -151,6 +151,15 @@ def is_fits(path):
     return name.endswith(FITS_EXTENSIONS) and not is_casa_image(path)
 
 
+def image_stem(path):
+    """The name of the image ``path`` without its extension: "sun" for
+    sun.fits, sun.fits.gz and sun.image. The dots of a name such as
+    sun_110.74MHz are no extension, nor is the .residual of sun.residual,
+    which lies beside sun.image."""
+    name = os.path.basename(str(path).rstrip("/\\"))
+    return re.sub(r"\.(fits|fts|fit)(\.gz|\.fz)?$|\.(image|im)$", "", name, flags=re.I) or name
+
+
 IMAGE = "image"
 SPECTRUM = "spectrum"
 

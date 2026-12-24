@@ -86,6 +86,8 @@ def call_function(module, name, *args, **kwargs):
 def reason(error):
     """Why something failed, in words for the user: what ``error`` says, if
     it is one raised to say so."""
+    if isinstance(getattr(error, "reason", None), str):
+        return error.reason  # (a CasaTaskError's: that of the error in its process)
     if isinstance(error, OSError) and error.strerror:
         return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
     if isinstance(error, (ValueError, RuntimeError, OSError)) and str(error):

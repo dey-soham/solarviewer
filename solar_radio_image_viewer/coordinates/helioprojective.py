@@ -323,6 +323,7 @@ def convert_and_save_hpc(
     overwrite=True,
     temp_suffix="",
     sun_radius_arcmin=60,
+    rms_box=(0, 200, 0, 130),
 ):
     """
     Convert one Stokes product of an image to helioprojective coordinates and
@@ -354,6 +355,9 @@ def convert_and_save_hpc(
         How far from the Sun's centre, in arcminutes, a ratio (Lfrac, Vfrac...)
         or the polarization angle is given; blank further out. 0 gives it over
         the whole image. Default is 60.
+    rms_box : tuple, optional
+        The box (x1, x2, y1, y2) of pixels its RMS, that the threshold counts
+        in, is measured in.
     """
     with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}") as image:
         solar, _, _ = convert_to_hpc(
@@ -364,6 +368,7 @@ def convert_and_save_hpc(
             long=long,
             height=height,
             observatory=observatory,
+            rms_box=rms_box,
             sun_radius_arcmin=sun_radius_arcmin,
         )
     fits.writeto(output_fits_file, solar.data, solar.fits_header, overwrite=overwrite)

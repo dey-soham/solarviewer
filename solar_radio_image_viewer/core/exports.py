@@ -1,26 +1,57 @@
 """
-Main-window export actions (FITS, CASA image, sub-image, regions, HPC).
+Saving what the current tab shows: its figure, its image as a FITS file or a
+CASA image, its region.
+
+The image is saved as it is shown: its file, or the copy of it in K or in
+Solar XY (tools/converted_view.py), with every Stokes plane it has. Only the
+helioprojective FITS is of the product shown alone. The dialogs start beside
+the file the user opened, with a name made from its.
 """
 
+import gzip
 import os
 import shutil
 import tempfile
 import threading
+from contextlib import contextmanager
+from typing import NamedTuple
 
+import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
-from ..processing.casa_tasks import (
-    HPC_MODULE,
-    CasaTask,
-    write_sub_image,
-    write_tb_map_from,
-)
-from ..processing.fits_io import is_fits
+from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
+from ..processing.fits_io import image_stem, is_casa_image, is_fits
+from ..processing.image_meta import fits_header
+from ..processing.image_parts import cut_region, write_shown
+from ..processing.maps import convert_unit
+from ..processing.stokes import get_available_stokes, unit_name
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 
 COPY_CHUNK = 1024 * 1024
+
+
+class FileKind(NamedTuple):
+    """A kind of file to save."""
+
+    name: str  # in the dialog's list of kinds
+    extensions: tuple  # a name typed without one of them gets the first
+
+
+FITS = FileKind("FITS files", (".fits", ".fit", ".fts", ".fits.gz"))
+CASA_IMAGE = FileKind("CASA images", (".image", ".im"))
+CASA_REGION = FileKind("CASA regions", (".crtf",))
+FIGURES = (
+    FileKind("PNG files", (".png",)),
+    FileKind("PDF files", (".pdf",)),
+    FileKind("SVG files", (".svg",)),
+)
+FIGURE_DPI = 300
+
+# What the sky frame or unit an image is converted to adds to its name
+CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
 
 
 class _Stopped(Exception):
@@ -36,9 +67,11 @@ def _partial(path):
     folder beside it, so the name is nobody else's and moving it into place
     is a rename. A cancelled or failed export leaves what was at ``path``
     alone, and :func:`_discard` removes the folder."""
-    folder = tempfile.mkdtemp(
-        prefix=".solarviewer_export_", dir=os.path.dirname(os.path.abspath(path))
-    )
+    beside = os.path.dirname(os.path.abspath(path))
+    try:
+        folder = tempfile.mkdtemp(prefix=".solarviewer_export_", dir=beside)
+    except OSError as e:  # (it names the folder that could not be made)
+        raise OSError(e.errno, e.strerror, beside) from e
     return os.path.join(folder, _name(path))
 
 
@@ -86,8 +119,11 @@ def _put_in_place(parent, partial, path):
 
 
 def _copy_file(source, partial, stop):
-    """As shutil.copy2, stopping between chunks once ``stop`` is set."""
-    with open(source, "rb") as reader, open(partial, "wb") as writer:
+    """As shutil.copy2, stopping between chunks once ``stop`` is set. The
+    copy is gzipped if its name says so (.gz), whether the source is or not."""
+    zipped = [path.lower().endswith(".gz") for path in (source, partial)]
+    read, write = (gzip.open if gz and zipped[0] != zipped[1] else open for gz in zipped)
+    with read(source, "rb") as reader, write(partial, "wb") as writer:
         while chunk := reader.read(COPY_CHUNK):
             if stop.is_set():
                 raise _Stopped()
@@ -105,11 +141,6 @@ def _copy_image(source, partial, stop):
         shutil.copy2(src, dst)
 
     shutil.copytree(source, partial, copy_function=copy)
-
-
-def _write_fits(hdul, partial, _stop):
-    """Write ``hdul``; astropy has no way to stop half-way."""
-    hdul.writeto(partial)
 
 
 def _stoppable(parent, label, path, job, *args):
@@ -152,26 +183,32 @@ def wait_for_task(parent, label, job):
         raise
 
 
-def _casa_export(parent, label, task, output_arg, output, **kwargs):
-    """The CASA ``task`` writes ``output``, named by its argument ``output_arg``."""
-    partial = _partial(output)
-    kwargs[output_arg] = partial
+@contextmanager
+def _written(parent, path):
+    """Where to write the export of ``path``; it goes in place once written."""
+    partial = _partial(path)
     try:
-        wait_for_task(parent, label, CasaTask(task, None, kwargs))
-        _put_in_place(parent, partial, output)
+        yield partial
+        _put_in_place(parent, partial, path)
     finally:
         _discard(partial)
 
 
+def _casa_export(parent, label, task, output_arg, output, **kwargs):
+    """The CASA ``task`` writes ``output``, named by its argument ``output_arg``."""
+    with _written(parent, output) as partial:
+        kwargs[output_arg] = partial
+        wait_for_task(parent, label, CasaTask(task, None, kwargs))
+
+
 def _reproject(parent, label, task, source, output, **kwargs):
-    """The function ``task`` of coordinates.helioprojective writes ``output``.
-    Returns whether it did."""
+    """The function ``task`` of coordinates.helioprojective writes ``output``."""
     kwargs.update(
         input_fits_file=os.path.abspath(source),
         output_fits_file=os.path.abspath(output),
         overwrite=True,
     )
-    return wait_for_task(parent, label, CasaTask(task, None, kwargs, HPC_MODULE))
+    wait_for_task(parent, label, CasaTask(task, None, kwargs, HPC_MODULE))
 
 
 def _crtf_box(xlow, xhigh, ylow, yhigh):
@@ -180,10 +217,15 @@ def _crtf_box(xlow, xhigh, ylow, yhigh):
     return f"box[[{xlow}pix, {ylow}pix], [{xhigh - 1}pix, {yhigh - 1}pix]]"
 
 
+def _is_box(region):
+    """Whether ``region`` (a pane's, None: only its ROI) is an upright box."""
+    return region is None or (region.shape == "rect" and not region.angle)
+
+
 def _crtf_line(tab):
-    """The CRTF line of ``tab``'s region, in the file's own pixels."""
+    """The CRTF line of ``tab``'s region, in the pixels of the image shown."""
     region = tab.selected_region
-    if region is None or (region.shape == "rect" and not region.angle):
+    if _is_box(region):
         return _crtf_box(*tab.roi_at_full_resolution())
     factor = getattr(tab, "_downsample", 1) or 1  # (Fast mode shows fewer)
     if region.shape == "rect":
@@ -198,21 +240,68 @@ def _crtf_line(tab):
     )
 
 
+def _crtf_on_the_sky(tab):
+    """The CRTF line of ``tab``'s region in RA/Dec, for an image shown in
+    another sky frame than its file: the pixels are not the file's."""
+    from astropy.wcs import WCS
+
+    from ..processing.sky_view import other_frame, unit_scales, wcs_kind
+
+    region = tab.selected_region
+    if region is not None:
+        outline = region.outline()
+    else:
+        x1, x2, y1, y2 = tab.current_roi
+        outline = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+    xs, ys = np.array(outline).T * (getattr(tab, "_downsample", 1) or 1)
+    header = fits_header(tab.imagename)
+    wcs = WCS(header).celestial
+    lon, lat = (
+        np.asarray(values) * scale
+        for values, scale in zip(wcs.pixel_to_world_values(xs, ys), unit_scales(wcs))
+    )
+    if wcs_kind(wcs) == "solar":
+        lon, lat = other_frame(lon, lat, "solar", header)
+    points = ", ".join(f"[{ra:.7f}deg, {dec:.7f}deg]" for ra, dec in zip(lon, lat))
+    return f"poly[{points}], coord=J2000"
+
+
+def _export_name(tab, frame, unit):
+    """The name, without extension, of ``tab``'s image converted to the sky
+    ``frame`` and the ``unit`` (None: as in its file)."""
+    return image_stem(tab.source_path()) + CONVERTED.get(frame, "") + CONVERTED.get(unit, "")
+
+
+def _has_other_planes(tab):
+    """Whether ``tab``'s image has more Stokes planes than the one shown."""
+    return len(get_available_stokes(tab.imagename)) > 1
+
+
+def _all_planes(tab):
+    """What to say of an export of ``tab``'s whole image, if that is more
+    than the user sees."""
+    return "It holds all the Stokes planes, not only what is shown." if _has_other_planes(tab) else ""
+
+
 def _export_failed(parent, what, error):
     """Say that saving ``what`` failed (called while handling ``error``)."""
     import traceback
 
+    advice = (
+        "\n\nCheck that the folder exists, that you can write to it, and that the disk is not full."
+        if isinstance(error, OSError)
+        else ""
+    )
     show_error(
         parent,
         "Export failed",
-        f"Could not save {what}: {error}\n\nCheck that the folder exists, that "
-        "you can write to it, and that the disk is not full.",
+        f"Could not save {what}.\n\n{reason(error)}{advice}",
         traceback.format_exc(),
     )
 
 
 class ExportsMixin:
-    """Export the current tab's image/regions in various formats.
+    """Save what the current tab shows, in various formats.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
 
@@ -221,566 +310,336 @@ class ExportsMixin:
     ``statusBar``, ``tab_widget``
     """
 
-    def export_data(self):
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image to export")
-            return
+    def _tab_to_export(self):
+        """The current tab, or None if it has no image, having said so."""
+        tab = self.tab_widget.currentWidget()
+        if tab is None or tab.current_image_data is None or not tab.imagename:
+            QMessageBox.warning(self, "No image", "Open an image first.")
+            return None
+        return tab
 
+    def _tab_with_region(self):
+        """The current tab, or None if no region is drawn on it, having said so."""
+        tab = self._tab_to_export()
+        if tab is not None and not tab.current_roi:
+            QMessageBox.warning(
+                self, "No region", "Draw a region first, with the Rectangle or Ellipse tool"
+            )
+            return None
+        return tab
+
+    def _ask_where(self, tab, title, name, *kinds, also=()):
+        """Ask where to save an export of ``tab``'s image: beside its file and
+        called ``name``, unless the user says otherwise. Returns the path, or
+        None. A name without an extension of ``kinds`` (or ``also``) gets
+        that of the kind chosen."""
+        filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
             self,
-            "Export figure",
-            "",
-            "PNG files (*.png);;PDF files (*.pdf);;All files (*)",
+            title,
+            os.path.join(tab.source_folder(), name),
+            ";;".join([*filters, "All files (*)"]),
         )
-        if path:
-            # (savefig would add .png itself, whatever the type chosen)
-            if not os.path.splitext(path)[1]:
-                path += ".pdf" if "*.pdf" in chosen else ".png"
-            try:
-                # The figure is the window's: it cannot be drawn on another thread
-                with busy(f"Saving {_name(path)}…", self):
-                    current_tab.figure.savefig(path, dpi=300, bbox_inches="tight")
-            except Exception as e:
-                _export_failed(self, "the figure", e)
-                return
-            QMessageBox.information(self, "Exported", f"Figure saved to {path}")
-
-    def export_as_fits(self):
-        """Export current image data as FITS file with all metadata preserved."""
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data to export")
-            return
-
-        try:
-            import os
-
-            from astropy.io import fits
-
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export as FITS", "", "FITS files (*.fits);;All files (*)"
+        if not path:
+            return None
+        typed = path
+        if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
+            # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
+            path += next(
+                (kind.extensions[0] for kind in kinds if f"*{kind.extensions[0]}" in chosen),
+                kinds[0].extensions[0],
             )
-            if not path:
-                return
+        if os.path.realpath(path) == os.path.realpath(tab.source_path()):
+            QMessageBox.warning(
+                self, "Same file", f"{_name(path)} is the image itself. Choose another name."
+            )
+            return None
+        if os.path.isdir(path) and not is_casa_image(path):
+            QMessageBox.warning(
+                self, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
+            )
+            return None
+        # The dialog has asked about a file of the name typed, not about a
+        # CASA image, which is a folder
+        if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
+            answer = QMessageBox.question(
+                self,
+                "Replace it?",
+                f"{_name(path)} is there already. Replace it?",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            if answer != QMessageBox.Yes:
+                return None
+        return path
 
-            # Check if source is a CASA image (directory)
-            if hasattr(current_tab, "imagename") and current_tab.imagename:
-                source_image = current_tab.imagename
-            else:
-                source_image = None
-
-            # If source is a CASA image directory, use casatask exportfits
-            if source_image and os.path.isdir(source_image):
-                try:
-                    # Every Stokes plane, in a separate process
-                    _casa_export(
-                        self,
-                        f"Exporting {_name(source_image)} to FITS…",
-                        "exportfits",
-                        "fitsimage",
-                        path,
-                        imagename=os.path.abspath(source_image),
-                        overwrite=True,
-                        stokeslast=True,
-                    )
-
-                    QMessageBox.information(
-                        self, "Exported", f"CASA image exported to {path}"
-                    )
-                    return
-                except Cancelled:
-                    raise
-                except Exception as e:
-                    _export_failed(self, "the CASA image", e)
-                    return
-
-            # For FITS files, copy the original with all data and metadata
-            if source_image and (
-                is_fits(source_image)
-            ):
-                try:
-                    # If saving to a different location, copy the original file
-                    if os.path.abspath(source_image) != os.path.abspath(path):
-                        _stoppable(
-                            self,
-                            f"Copying {_name(source_image)}…",
-                            path,
-                            _copy_file,
-                            source_image,
-                        )
-                        QMessageBox.information(
-                            self, "Exported", f"FITS file exported to {path}"
-                        )
-                    else:
-                        QMessageBox.warning(
-                            self,
-                            "Same file",
-                            "Source and destination are the same file.",
-                        )
-                    return
-                except Cancelled:
-                    raise
-                except Exception:
-                    # Fall back to creating from current data if copy fails
-                    pass
-
-            # Fallback: create FITS from current_image_data with header
-            if (getattr(current_tab, "_downsample", 1) or 1) > 1:
-                # The header describes the file's pixels, not a preview's
-                raise RuntimeError("the image shown is a Fast load preview")
-            data = current_tab.current_image_data.T  # FITS is [y, x]
-
-            # Get the original header if available
-            original_header = None
-            if hasattr(current_tab, "current_header") and current_tab.current_header:
-                original_header = current_tab.current_header
-
-            # Create HDU with data
-            if original_header:
-                # Convert dict to FITS Header if needed
-                if isinstance(original_header, dict):
-                    header = fits.Header()
-                    for key, value in original_header.items():
-                        # Skip problematic keys and ensure valid FITS keywords
-                        if key in ["SIMPLE", "BITPIX", "NAXIS", "EXTEND", ""]:
-                            continue
-                        if key.startswith("NAXIS"):
-                            continue
-                        try:
-                            # Handle COMMENT and HISTORY specially
-                            if key in ["COMMENT", "HISTORY"]:
-                                if isinstance(value, list):
-                                    for v in value:
-                                        header[key] = str(v)
-                                else:
-                                    header[key] = str(value)
-                            else:
-                                header[key] = value
-                        except (ValueError, KeyError):
-                            # Skip keys that can't be added
-                            pass
-                    hdu = fits.PrimaryHDU(data, header=header)
-                else:
-                    # Already a FITS header
-                    hdu = fits.PrimaryHDU(data, header=original_header)
-            else:
-                # No header available, create basic HDU
-                hdu = fits.PrimaryHDU(data)
-
-            # Add HISTORY entry
-            hdu.header.add_history("Exported with SolarViewer")
-
-            hdul = fits.HDUList([hdu])
-            _stoppable(self, f"Writing {_name(path)}…", path, _write_fits, hdul)
-            QMessageBox.information(self, "Exported", f"Data saved to {path}")
+    @contextmanager
+    def _saving(self, what):
+        """While ``what`` is saved: say so if that fails, or is cancelled."""
+        try:
+            yield
         except Cancelled:
             self.statusBar().showMessage("Export cancelled")
-        except ImportError:
-            QMessageBox.warning(
-                self,
-                "Missing dependency",
-                "Astropy is required for FITS export. Please install it.",
-            )
         except Exception as e:
-            _export_failed(self, "the FITS file", e)
+            _export_failed(self, what, e)
+
+    def _saved(self, what, path, *notes):
+        """Say that ``what`` is saved, and what the user may not expect of it."""
+        QMessageBox.information(
+            self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
+        )
+
+    # ------------------------------------------------------------ the figure
+    def export_data(self):
+        """File > Export figure: the plot as it looks, as a picture."""
+        tab = self._tab_to_export()
+        if tab is None:
+            return
+        product = tab.stokes_combo.currentText().replace("/", "_")
+        name = _export_name(tab, *tab.converted_to()) + (f"_{product}" if product != "I" else "")
+        others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
+        path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
+        if path is None:
+            return
+        with self._saving("the figure"):
+            # The figure is the window's: it cannot be drawn on another thread
+            with busy(f"Saving {_name(path)}…", self):
+                tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+            self._saved("Figure", path)
+
+    # ------------------------------------------------------------- the image
+    def export_as_fits(self):
+        """File > Export image as > FITS: the image as it is shown."""
+        tab = self._tab_to_export()
+        if tab is None:
+            return
+        name = _export_name(tab, *tab.converted_to())
+        if is_fits(tab.source_path()) and tab.imagename == tab.source_path():
+            name += "_copy"  # (its own name is taken)
+        path = self._ask_where(tab, "Export as FITS", f"{name}.fits", FITS)
+        if path is None:
+            return
+        with self._saving("the FITS file"):
+            self._write_fits(tab, path)
+            self._saved("FITS file", path, _all_planes(tab))
+
+    def _write_fits(self, tab, path):
+        """``tab``'s image as it is shown, all of it, as the FITS file ``path``."""
+        name = tab.shown_name()
+        if is_casa_image(tab.imagename):
+            _casa_export(
+                self,
+                f"Exporting {name} to FITS…",
+                "exportfits",
+                "fitsimage",
+                path,
+                imagename=os.path.abspath(tab.imagename),
+                overwrite=True,
+                stokeslast=True,
+            )
+        else:
+            _stoppable(self, f"Copying {name}…", path, _copy_file, tab.imagename)
 
     def export_as_casa_image(self):
-        """Export/convert current image to CASA image format."""
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data to export")
+        """File > Export image as > CASA image: the image in the unit it is
+        shown in. In RA/Dec: CASA has no Solar X/Y for images, and would take
+        an image in it to be near RA 0, Dec 0."""
+        tab = self._tab_to_export()
+        if tab is None:
             return
-
-        try:
-            # Get source image path
-            if hasattr(current_tab, "imagename") and current_tab.imagename:
-                source_image = current_tab.imagename
+        frame, unit = tab.converted_to()
+        from_solar = tab.native_view[0] == "solar"
+        name = _export_name(tab, "radec" if from_solar else None, unit)
+        if is_casa_image(tab.source_path()) and unit is None and not from_solar:
+            name += "_copy"  # (its own name is taken)
+        path = self._ask_where(tab, "Export as CASA image", f"{name}.image", CASA_IMAGE)
+        if path is None:
+            return
+        note = ""
+        if frame == "solar" or (from_solar and frame is None):
+            note = "It is in RA/Dec: a CASA image cannot be in Solar X/Y."
+        with self._saving("the CASA image"), tempfile.TemporaryDirectory(
+            prefix="solarviewer_export_"
+        ) as folder:
+            source, label = tab.imagename, f"Importing {tab.shown_name()} as a CASA image"
+            converted = os.path.join(folder, "converted.fits")
+            if from_solar and frame is None:
+                _reproject(
+                    self,
+                    f"Reprojecting {tab.shown_name()} to RA/Dec (step 1 of 2)…",
+                    "convert_hpc_to_radec",
+                    source,
+                    converted,
+                )
+                source, label = converted, f"{label} (step 2 of 2)"
+            elif frame == "solar":
+                # The file is in RA/Dec: not there and back again
+                source = tab.source_path()
+                if unit is not None:
+                    run_in_background(
+                        self,
+                        f"Converting {tab.shown_name()} (step 1 of 2)…",
+                        convert_unit,
+                        source,
+                        converted,
+                        "K" if unit == "k" else "Jy/beam",
+                    )
+                    source, label = converted, f"{label} (step 2 of 2)"
+            if is_casa_image(source):
+                _stoppable(self, f"Copying {tab.shown_name()}…", path, _copy_image, source)
             else:
-                QMessageBox.warning(self, "No source", "No source image file available")
-                return
-
-            # Suggest a default output name based on source
-            default_name = os.path.splitext(_name(source_image))[0] + ".image"
-
-            # Ask user for output path and name
-            output_image, _ = QFileDialog.getSaveFileName(
-                self,
-                "Export as CASA Image",
-                default_name,
-                "CASA image (*.image);;All files (*)",
-            )
-            if not output_image:
-                return
-
-            # Ensure it has .image extension
-            if not output_image.endswith(".image"):
-                output_image += ".image"
-
-            # Check if output already exists
-            if os.path.exists(output_image):
-                reply = QMessageBox.question(
+                _casa_export(
                     self,
-                    "Overwrite?",
-                    f"'{output_image}' already exists. Do you want to overwrite it?",
-                    QMessageBox.Yes | QMessageBox.No,
+                    f"{label}…",
+                    "importfits",
+                    "imagename",
+                    path,
+                    fitsimage=os.path.abspath(source),
+                    overwrite=True,
                 )
-                if reply == QMessageBox.No:
-                    return
-
-            # If source is already a CASA image, copy it
-            if os.path.isdir(source_image):
-                _stoppable(
-                    self,
-                    f"Copying {_name(source_image)}…",
-                    output_image,
-                    _copy_image,
-                    source_image,
-                )
-                QMessageBox.information(
-                    self, "Exported", f"CASA image exported to {output_image}"
-                )
-                return
-
-            # If source is a FITS file, use importfits via subprocess
-            if is_fits(source_image):
-                # Check coordinate system
-                import tempfile
-
-                fits_to_import = source_image
-                is_hpc_converted = False
-
-                try:
-                    from astropy.io import fits as afits
-
-                    with afits.open(source_image) as hdul:
-                        header = hdul[0].header
-                        ctype1 = header.get("CTYPE1", "").upper()
-                        ctype2 = header.get("CTYPE2", "").upper()
-
-                        # Check for helioprojective coordinates
-                        if (
-                            "HPLN" in ctype1
-                            or "HPLN" in ctype2
-                            or "HPLT" in ctype1
-                            or "HPLT" in ctype2
-                        ):
-                            # Convert HPC to RA/Dec first
-                            is_hpc_converted = True
-
-                        # Check for other unsupported coordinate systems
-                        elif not (
-                            "RA" in ctype1 or "DEC" in ctype2 or "GLON" not in ctype1
-                        ):
-                            # Block galactic, ecliptic, and other non-celestial coordinates
-                            unsupported_types = []
-                            if "GLON" in ctype1 or "GLAT" in ctype2:
-                                unsupported_types.append("Galactic")
-                            elif "ELON" in ctype1 or "ELAT" in ctype2:
-                                unsupported_types.append("Ecliptic")
-                            elif "SLON" in ctype1 or "SLAT" in ctype2:
-                                unsupported_types.append("Supergalactic")
-                            else:
-                                unsupported_types.append(f"{ctype1}/{ctype2}")
-
-                            if unsupported_types:
-                                QMessageBox.warning(
-                                    self,
-                                    "Unsupported coordinates",
-                                    f"This FITS file uses {', '.join(unsupported_types)} coordinates.\n\n"
-                                    "Only RA/Dec (celestial) and helioprojective (Solar-X/Y) "
-                                    "coordinate systems are supported for CASA export.",
-                                )
-                                return
-                except Exception:
-                    pass  # If we can't check, proceed anyway
-
-                name = _name(source_image)
-                import_label = f"Importing {name} as a CASA image…"
-                try:
-                    if is_hpc_converted:
-                        fits_to_import = os.path.join(
-                            tempfile.gettempdir(),
-                            f"solarviewer_radec_export_{os.getpid()}.fits",
-                        )
-                        success = _reproject(
-                            self,
-                            f"Reprojecting {name} to RA/Dec (step 1 of 2)…",
-                            "convert_hpc_to_radec",
-                            source_image,
-                            fits_to_import,
-                        )
-                        if not success:
-                            QMessageBox.warning(
-                                self,
-                                "Conversion failed",
-                                "Failed to convert helioprojective coordinates to RA/Dec.",
-                            )
-                            return
-                        import_label = f"Importing {name} as a CASA image (step 2 of 2)…"
-
-                    # Run importfits in a separate process
-                    _casa_export(
-                        self,
-                        import_label,
-                        "importfits",
-                        "imagename",
-                        output_image,
-                        fitsimage=os.path.abspath(fits_to_import),
-                        overwrite=True,
-                    )
-                finally:
-                    # Clean up temp file if we created one
-                    if is_hpc_converted:
-                        _remove(fits_to_import)
-
-                if is_hpc_converted:
-                    QMessageBox.information(
-                        self,
-                        "Exported",
-                        f"CASA image exported to:\n{output_image}\n\n"
-                        "Note: Helioprojective coordinates were converted to RA/Dec.",
-                    )
-                else:
-                    QMessageBox.information(
-                        self,
-                        "Exported",
-                        f"FITS converted to CASA image: {output_image}",
-                    )
-                return
-
-            QMessageBox.warning(
-                self, "Unsupported", "Source must be a FITS file or CASA image"
-            )
-
-        except Cancelled:
-            self.statusBar().showMessage("Export cancelled")
-        except Exception as e:
-            _export_failed(self, "the CASA image", e)
+            self._saved("CASA image", path, note, _all_planes(tab))
 
     def save_tb_map_as_fits(self):
-        """Save brightness temperature map as FITS file"""
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data loaded")
+        """File > Export image as > Brightness temperature FITS: the image in
+        K, whether it is shown so or not."""
+        tab = self._tab_to_export()
+        if tab is None:
             return
-
-        if not hasattr(current_tab, "imagename") or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image file loaded")
-            return
-
-        # Check if TB conversion is available (units must be Jy/beam)
-        bunit = getattr(current_tab, "_current_bunit", "").lower()
-        if "k" in bunit:
-            # Already in temperature units
-            QMessageBox.information(
-                self,
-                "Already TB",
-                "Current image is already in temperature units (K).\n"
-                "Use File → Export image as → FITS… to save it.",
-            )
-            return
-
-        if not ("jy" in bunit and "beam" in bunit):
+        frame, unit = tab.converted_to()
+        shown = tab._view_kind()[1]
+        if shown is None:
             QMessageBox.warning(
                 self,
-                "Invalid units",
-                f"TB conversion requires Jy/beam units.\n"
-                f"Current units: {bunit or 'unknown'}",
+                "Not in Jy/beam",
+                "Only an image in Jy/beam can be converted to brightness temperature. This one "
+                f"{'is in ' + unit_name(tab._current_bunit) if tab._current_bunit else 'names no unit'}.",
             )
             return
-
-        try:
-            # Get save path
-            default_name = _name(current_tab.imagename)
-            if is_fits(default_name):
-                default_name = default_name.rsplit(".", 1)[0] + "_TB.fits"
+        name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None)
+        if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
+            name += "_copy"
+        path = self._ask_where(tab, "Export as brightness temperature FITS", f"{name}.fits", FITS)
+        if path is None:
+            return
+        with self._saving("the brightness temperature map"):
+            if shown == "k":
+                self._write_fits(tab, path)
             else:
-                default_name = default_name + "_TB.fits"
-
-            path, _ = QFileDialog.getSaveFileName(
-                self,
-                "Save TB Map as FITS",
-                default_name,
-                "FITS files (*.fits);;All files (*)",
-            )
-
-            if not path:
-                return
-
-            # Generate and save TB map
-            partial = _partial(path)
-            try:
-                error = run_in_background(
-                    self,
-                    f"Writing {_name(path)}…",
-                    write_tb_map_from,
-                    current_tab.imagename,
-                    partial,
-                    current_tab.current_image_data,
-                )
-                if error is None:
-                    _put_in_place(self, partial, path)
-            finally:
-                _discard(partial)  # and the map's own temporary file
-
-            if error is not None:
-                show_error(
-                    self,
-                    "Brightness temperature conversion failed",
-                    "The map was not saved. Check that the image has a beam and try again.",
-                    str(error),
-                )
-            else:
-                QMessageBox.information(self, "Saved", f"TB map saved to:\n{path}")
-
-        except Cancelled:
-            self.statusBar().showMessage("Export cancelled")
-        except Exception as e:
-            _export_failed(self, "the brightness temperature map", e)
-
-    def save_sub_image(self):
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or not current_tab.current_roi:
-            QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
-            return
-
-        if not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image loaded")
-            return
-
-        output_dir, _ = QFileDialog.getSaveFileName(
-            self, "Save sub-image as", "", "CASA image (*);;All files (*)"
-        )
-
-        if output_dir:
-            if not isinstance(current_tab.current_roi, tuple):
-                QMessageBox.information(
-                    self,
-                    "Not implemented",
-                    "Subimage for polygon/circle ROI not implemented yet",
-                )
-                return
-
-            existed = os.path.exists(output_dir)
-            try:
-                # In the file's own pixels (Fast mode shows fewer)
-                xlow, xhigh, ylow, yhigh = current_tab.roi_at_full_resolution()
-                region_dict = _crtf_box(xlow, xhigh, ylow, yhigh)
-
-                run_in_background(
-                    self,
-                    f"Writing {_name(output_dir)}…",
-                    write_sub_image,
-                    current_tab.imagename,
-                    output_dir,
-                    region_dict,
-                )
-                QMessageBox.information(
-                    self, "Success", f"Subimage saved to {output_dir}"
-                )
-            except Cancelled:
-                if not existed:
-                    _remove(output_dir)  # what the stopped job had written
-                self.statusBar().showMessage("Export cancelled")
-            except Exception as e:
-                _export_failed(self, "the sub-image", e)
-
-    def export_casa_region(self):
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or not current_tab.current_roi:
-            QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
-            return
-
-        path, _ = QFileDialog.getSaveFileName(
-            self, "Export region", "", "CASA region (*.crtf);;All files (*)"
-        )
-
-        if path:
-            try:
-                with open(path, "w") as f:
-                    f.write("#CRTFv0\n")
-                    f.write(_crtf_line(current_tab) + "\n")
-
-                QMessageBox.information(self, "Success", f"Region saved to {path}")
-            except Exception as e:
-                _export_failed(self, "the region", e)
+                with _written(self, path) as partial:
+                    run_in_background(
+                        self,
+                        f"Converting {tab.shown_name()} to brightness temperature…",
+                        convert_unit,
+                        tab.imagename,
+                        partial,
+                        "K",
+                    )
+            self._saved("Brightness temperature map", path, _all_planes(tab))
 
     def export_as_hpc_fits(self):
-        """Export the current image as a helioprojective FITS file"""
-        current_tab = self.tab_widget.currentWidget()
-        if not current_tab or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image loaded to export")
+        """File > Export image as > Helioprojective FITS: the Stokes product
+        shown, in Solar X/Y whether it is shown so or not."""
+        tab = self._tab_to_export()
+        if tab is None:
             return
-
-        # Check if the image is already in helioprojective coordinates
-        if current_tab._is_already_hpc():
-            QMessageBox.information(
-                self,
-                "Already in helioprojective",
-                "This image is already in helioprojective (Solar-X/Y) coordinates.\n\n"
-                "No conversion is needed. You can save it directly using File → Export image as → FITS…",
-            )
+        product = tab.stokes_combo.currentText()
+        name = _export_name(tab, "solar" if tab.native_view[0] != "solar" else None, tab.converted_to()[1])
+        if product != "I" or tab.native_view[0] == "solar":
+            name += f"_{product.replace('/', '_')}"
+        path = self._ask_where(tab, "Export as helioprojective FITS", f"{name}.fits", FITS)
+        if path is None:
             return
-
-        try:
-            # Get the output filename from user
-            path, _ = QFileDialog.getSaveFileName(
-                self,
-                "Export as helioprojective FITS",
-                "",
-                "FITS files (*.fits);;All files (*)",
-            )
-
-            if path:
-                # Get current Stokes parameter and threshold
-                stokes = (
-                    current_tab.stokes_combo.currentText()
-                    if current_tab.stokes_combo
-                    else "I"
-                )
-                try:
-                    threshold = float(current_tab.threshold_entry.text())
-                except (ValueError, AttributeError):
-                    threshold = 10.0
-
-                partial = _partial(path)
-                try:
-                    success = _reproject(
+        # A ratio, or the angle, as it is on screen
+        threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
+        rms_box = tab.roi_at_full_resolution(tab.current_rms_box)
+        with self._saving("the helioprojective FITS file"):
+            with _written(self, path) as partial:
+                if tab._view_kind()[0] == "solar":
+                    run_in_background(
                         self,
-                        f"Reprojecting {_name(current_tab.imagename)} to helioprojective coordinates…",
-                        "convert_and_save_hpc",
-                        current_tab.imagename,
+                        f"Writing {_name(path)}…",
+                        write_shown,
+                        tab.imagename,
                         partial,
-                        Stokes=stokes,
-                        thres=threshold,
-                        # (a ratio, as it is on screen)
-                        sun_radius_arcmin=current_tab.sun_limit(),
-                    )
-                    if success:
-                        _put_in_place(self, partial, path)
-                finally:
-                    _discard(partial)
-
-                if success:
-                    QMessageBox.information(
-                        self,
-                        "Success",
-                        f"Image exported as helioprojective FITS to:\n{path}",
-                    )
-                    self.statusBar().showMessage(
-                        f"Exported helioprojective FITS to {path}"
+                        product,
+                        threshold,
+                        rms_box,
+                        sun_radius,
                     )
                 else:
-                    QMessageBox.critical(
+                    _reproject(
                         self,
-                        "Export failed",
-                        "Failed to export image as helioprojective FITS",
+                        f"Reprojecting {tab.shown_name()} to helioprojective coordinates…",
+                        "convert_and_save_hpc",
+                        tab.imagename,
+                        partial,
+                        Stokes=product,
+                        thres=threshold,
+                        rms_box=rms_box,
+                        sun_radius_arcmin=sun_radius,
                     )
-                    self.statusBar().showMessage("Export failed")
+            others = _has_other_planes(tab)
+            self._saved(
+                "Helioprojective FITS file",
+                path,
+                f"It holds what is shown ({product}), not the other Stokes planes." if others else "",
+            )
 
-        except Cancelled:
-            self.statusBar().showMessage("Export cancelled")
-        except Exception as e:
-            _export_failed(self, "the helioprojective FITS file", e)
-            self.statusBar().showMessage("Export error")
+    # ------------------------------------------------------------ the region
+    def save_sub_image(self):
+        """Image > Export region as sub-image: the image's pixels in the
+        region, in all its planes."""
+        tab = self._tab_with_region()
+        if tab is None:
+            return
+        region = tab.selected_region
+        as_fits = is_fits(tab.imagename)
+        kinds = [FITS, CASA_IMAGE] if as_fits else [CASA_IMAGE, FITS]
+        if tab._view_kind()[0] == "solar":
+            kinds.remove(CASA_IMAGE)  # (see export_as_casa_image)
+        name = _export_name(tab, *tab.converted_to()) + "_region" + kinds[0].extensions[0]
+        path = self._ask_where(tab, "Export region as sub-image", name, *kinds)
+        if path is None:
+            return
+        with self._saving("the sub-image"):
+            with _written(self, path) as partial:
+                if as_fits and is_fits(path):
+                    factor = getattr(tab, "_downsample", 1) or 1
+                    job = (
+                        cut_region,
+                        tab.imagename,
+                        partial,
+                        tab.roi_at_full_resolution(),
+                        None
+                        if _is_box(region)
+                        else (region.shape, tuple(v * factor for v in region.corners), region.angle),
+                    )
+                else:
+                    job = (write_sub_image, tab.imagename, partial, _crtf_line(tab))
+                run_in_background(self, f"Writing {_name(path)}…", *job)
+            self._saved(
+                "Sub-image",
+                path,
+                "" if _is_box(region) else "Its pixels outside the region are blank.",
+                _all_planes(tab),
+            )
+
+    def export_casa_region(self):
+        """Image > Export region as CASA region."""
+        tab = self._tab_with_region()
+        if tab is None:
+            return
+        name = f"{image_stem(tab.source_path())}_region.crtf"
+        path = self._ask_where(tab, "Export region as CASA region", name, CASA_REGION)
+        if path is None:
+            return
+        on_the_sky = tab.converted_to()[0] is not None
+        with self._saving("the region"):
+            line = _crtf_on_the_sky(tab) if on_the_sky else _crtf_line(tab)
+            with open(path, "w") as f:
+                f.write(f"#CRTFv0\n{line}\n")
+            self._saved(
+                "Region",
+                path,
+                f"It is in {'RA/Dec' if on_the_sky else 'pixels of the image'}.",
+            )

@@ -79,7 +79,7 @@ class ConvertedViewMixin:
     ``_converted`` (the temporary copies there are of the file opened, by
     their sky frame and unit), ``_converted_from`` (that file), ``_factor``
     (what its values were multiplied by for the copies in the other unit),
-    ``_native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
+    ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
     ``contour_layers``, ``current_image_data``, ``current_rms_box``,
     ``imagename``, ``invalidate_contours``, ``_is_remote_mode``,
@@ -106,11 +106,11 @@ class ConvertedViewMixin:
     def converted_to(self):
         """(sky frame, unit) the image shown was converted to: "radec" or
         "solar", "jy" or "k", each None where it is shown as the file is."""
-        if self.source_path() == self.imagename or self._native_view is None:
+        if self.source_path() == self.imagename or self.native_view is None:
             return None, None
         return tuple(
             shown if shown != native else None
-            for shown, native in zip(self._view_kind(), self._native_view)
+            for shown, native in zip(self._view_kind(), self.native_view)
         )
 
     def launch_helioprojective_viewer(self):
@@ -139,7 +139,7 @@ class ConvertedViewMixin:
         to = view[0] if view[0] != shown[0] else view[1]
         source, before = self.source_path(), self.imagename
         looks = Kept(self._shown_display(), True), list(self.current_rms_box)
-        back = view == self._native_view
+        back = view == self.native_view
         error = None
         with busy("Loading the original image…" if back else CONVERTING[to], self) as task:
             try:
@@ -174,7 +174,7 @@ class ConvertedViewMixin:
         shown converted is converted from it again."""
         if self.source_path() != self.imagename:
             view = self._view_kind()
-            to = view[0] if view[0] != self._native_view[0] else view[1]
+            to = view[0] if view[0] != self.native_view[0] else view[1]
             try:
                 self._copy_in(view, self.source_path(), again=True)
             except Cancelled:
@@ -192,7 +192,7 @@ class ConvertedViewMixin:
         by for those in ``view``."""
         if view[1] == shown[1]:
             return 1
-        return self._factor if view[1] != self._native_view[1] else 1 / self._factor
+        return self._factor if view[1] != self.native_view[1] else 1 / self._factor
 
     def _load_view(self, path, factor, keep):
         """Load ``path``, the image shown converted, its values ``factor``
@@ -231,7 +231,7 @@ class ConvertedViewMixin:
         """A copy of the file ``source`` in ``view``, its sky frame and unit:
         turned first, from the file, and then given its unit. So a view has
         the same pixels whichever were shown before it."""
-        frame, unit = self._native_view
+        frame, unit = self.native_view
         self._converted_from = source
         path = source
         if view[0] != frame:
@@ -246,7 +246,7 @@ class ConvertedViewMixin:
         frame or its unit."""
         if view in self._converted and not again:
             return self._converted[view]
-        names = [FILE_NAMES[part] for part, own in zip(view, self._native_view) if part != own]
+        names = [FILE_NAMES[part] for part, own in zip(view, self.native_view) if part != own]
         name = "_".join([f"solarviewer_{names[0]}_temp_{self._temp_file_id}", *names[1:]])
         copy = os.path.join(tempfile.gettempdir(), f"{name}.fits")
         partial = copy + ".part"
@@ -268,7 +268,7 @@ class ConvertedViewMixin:
     def _drop_copies(self, view=None):
         """Remove the temporary copies of the file opened, but for the one in
         ``view``, and the one in its frame that was made from."""
-        keep = (view, (view[0], self._native_view[1])) if view and self._native_view else ()
+        keep = (view, (view[0], self.native_view[1])) if view and self.native_view else ()
         for key in [key for key in self._converted if key not in keep]:
             _remove(self._converted.pop(key))
 
@@ -288,7 +288,7 @@ class ConvertedViewMixin:
         self._converted_from = None
         # The frame and unit the new image is in itself, noted when it is
         # shown (viewer's _update_visualization)
-        self._native_view = None
+        self.native_view = None
 
     def _is_already_hpc(self):
         """Whether the image shown is in helioprojective coordinates (Solar X/Y)."""

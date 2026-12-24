@@ -60,7 +60,9 @@ tempfile.tempdir = os.getcwd()  # (after the imports: caches stay where they are
 try:
     result = getattr(module, request["task"])(**request["kwargs"])
 except Exception as e:
-    print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}"}))
+    from solar_radio_image_viewer.processing.workers import reason
+
+    print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}", "reason": reason(e)}))
     sys.exit(1)
 try:
     print(json.dumps({"ok": True, "result": result}))
@@ -70,7 +72,10 @@ except (TypeError, ValueError):
 
 
 class CasaTaskError(RuntimeError):
-    """A CASA task failed, or its process did."""
+    """A CASA task failed, or its process did. ``reason`` is what its error
+    said, if it had one (see workers.reason)."""
+
+    reason = None
 
 
 class CasaTask:
@@ -131,7 +136,9 @@ class CasaTask:
                 f"{self.task} failed: {detail or f'exit code {process.returncode}'}"
             )
         if not reply["ok"]:
-            raise CasaTaskError(f"{self.task} failed: {reply['error']}")
+            error = CasaTaskError(f"{self.task} failed: {reply['error']}")
+            error.reason = reply.get("reason")
+            raise error
         return reply["result"]
 
     def stop(self):
@@ -166,26 +173,24 @@ def run_casa_task(task, timeout=None, **kwargs):
 
 
 def write_sub_image(imagename, outfile, region):
-    """Write the part of ``imagename`` in ``region`` to the CASA image ``outfile``."""
+    """Write the part of ``imagename`` in ``region`` (a line of CASA region
+    text) to ``outfile``, a CASA image or, so named, a FITS file: the box
+    round it, blank outside the region."""
     from .dependencies import IA
-    from .fits_io import readable_image_path
+    from .fits_io import is_fits, readable_image_path
 
+    as_fits = is_fits(outfile)
     ia_tool = IA()
     ia_tool.open(readable_image_path(imagename))
     try:
-        ia_tool.subimage(outfile=outfile, region=region).done()
+        part = ia_tool.subimage(outfile="" if as_fits else outfile, region=region)
+        try:
+            if as_fits:
+                part.tofits(outfile, overwrite=True, stokeslast=True)
+        finally:
+            part.done()
     finally:
         ia_tool.close()
-
-
-def write_tb_map_from(imagename, outfile, flux_data):
-    """Write the brightness temperature map of ``flux_data`` to ``outfile``
-    (see generate_tb_map). Returns None, or the error message: the map is not
-    sent back."""
-    from .maps import generate_tb_map
-
-    tb_data, result = generate_tb_map(imagename, outfile=outfile, flux_data=flux_data)
-    return result if tb_data is None else None
 
 
 def read_contour_stokes(imagename, stokes, threshold, rms_box, target_size, sun_radius=None):

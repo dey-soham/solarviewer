@@ -660,8 +660,8 @@ SECTIONS = (
         Heading("A figure"),
         Bullets((
             Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, at 300 dpi, as PNG or PDF. For an SVG, "
-                 "choose **All files (*)** and type a name ending in .svg.", "File → Export figure…"),
+                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG.",
+                 "File → Export figure…"),
             "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
             "is chosen ([[measuring]]).",
             "With several images in the tab, it saves the active pane alone ([[comparing]]).",
@@ -669,28 +669,28 @@ SECTIONS = (
             "first with {View → Switch to light mode|Ctrl+D}.",
         )),
         Heading("The image's data"),
-        Para("{File → Export image as} writes the image as a new file (for a folder of images, see "
-             "[[tools-menu]]):"),
+        Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
+             "from unless you choose another folder (for a folder of images, see [[tools-menu]]):"),
         Bullets((
-            "{File → Export image as → FITS…|Ctrl+Shift+F}: the image file as FITS, with every Stokes "
+            "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
             "on, the converted image is saved.",
-            "{File → Export image as → CASA image…}: a CASA image (a folder ending in .image). "
-            "This needs CASA.",
+            "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
+            ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
-            "Solar Y, solar north up, of the Stokes product shown. The image must say when it was "
-            "observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
+            "Solar Y, solar north up, of the Stokes product shown alone. The image must say when it "
+            "was observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
             "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
-            "from its beam and frequency.",
+            "from its beam and frequency, with every Stokes plane.",
         )),
-        Tip("In the FITS and region exports, type the name's ending (.fits, .crtf) yourself: the name "
-            "is kept as it is typed."),
         Heading("A region"),
         Bullets((
-            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the pixels of the selected region (a "
-            "crop of the image) as a new CASA image (of an ellipse, the box round it).",
+            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
+            "region, in every Stokes plane, as FITS or as a CASA image. Round an ellipse or a turned "
+            "box the pixels are blank.",
             "{Image → Export region as CASA region…|Ctrl+R}: the region as a CASA region file (.crtf), "
-            "for CASA tasks such as imstat.",
+            "for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is saved in "
+            "RA/Dec, to use on the image itself.",
             "Both are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
         )),

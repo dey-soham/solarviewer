@@ -212,7 +212,7 @@ class SolarRadioImageTab(
 
         # The views of the image in another sky frame or unit than its file
         # (tools/converted_view.py)
-        self._native_view = None  # The file's own (frame, unit)
+        self.native_view = None  # The file's own (frame, unit)
         self._converted = {}  # The temporary copies in others, by (frame, unit)
         self._converted_from = None  # The file they are copies of
         self._factor = 1.0  # What those in the other unit multiplied it by
@@ -660,8 +660,8 @@ class SolarRadioImageTab(
                 # What Reset goes back to, and what a file step converts again
                 if held is None or self._converting is None:
                     self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
-                if self._native_view is None and self.current_image_data is not None:
-                    self._native_view = self._view_kind()
+                if self.native_view is None and self.current_image_data is not None:
+                    self.native_view = self._view_kind()
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range("minmax")
             else:

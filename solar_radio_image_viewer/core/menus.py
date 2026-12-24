@@ -147,16 +147,17 @@ class MenusMixin:
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"])
+                     "Save the plot, as it looks, as a picture (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"])
         export = menu.addMenu("Export image as")
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image's data as a FITS file", "Ctrl+Shift+F")
+                     "Save the image as it is shown (in K, in Solar X/Y…), with all its Stokes planes",
+                     "Ctrl+Shift+F")
         self._action(export, "CASA image…", self.export_as_casa_image,
-                     "Save the image's data as a CASA image")
+                     "Save the image as a CASA image, with all its Stokes planes, in RA/Dec")
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H")
+                     "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)", "Ctrl+H")
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
-                     "Convert the image to brightness temperature (K) and save it as FITS")
+                     "Save the image in brightness temperature (K), with all its Stokes planes")
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
@@ -211,9 +212,9 @@ class MenusMixin:
 
         menu.addSeparator()
         self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the selected region as a new CASA image", "Ctrl+Shift+S")
+                     "Save the image's part in the selected region as FITS or a CASA image", "Ctrl+Shift+S")
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the selected region as a CASA region file", "Ctrl+R")
+                     "Save the outline of the selected region as a CASA region file", "Ctrl+R")
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them."""
