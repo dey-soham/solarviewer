@@ -413,8 +413,9 @@ class LogTableWidget(QTableView):
         self.horizontalScrollBar().setValue(h_val)
 
     def keyboardSearch(self, text):
-        # (Qt would go to the next row whose first cell starts with it)
-        if text.isprintable():
+        # (Qt would go to the next row whose first cell starts with it. The
+        # space bar is no search: nearly every line has a space)
+        if text.isprintable() and text.strip():
             self.typed.emit(text)
 
 
@@ -642,7 +643,11 @@ class MessageDelegate(CellDelegate):
         """Paint cell using QTextDocument for proper HTML rendering."""
         painter.save()
         cell = paint_empty_cell(option, index, painter, self)
-        text = index.data().expandtabs()
+        # A line can be endless: what is far beyond the right edge is left out
+        room, seen = cell.widget.viewport().width() - option.rect.left(), 1000
+        while seen * cell.fontMetrics.horizontalAdvance(" ") < room:
+            seen *= 2
+        text = index.data().expandtabs()[:seen]
         if text:
             # When selected, plain text in the selection's colour for readability
             selected = option.state & QStyle.State_Selected
@@ -1241,7 +1246,7 @@ class PipelineLoggerGUI(QMainWindow):
     def _note(self):
         """What stands in the place of the rows when there are none."""
         if self.log_model.logs:
-            return f"No line passes the filters. Clear them to see all {counted(len(self.log_model.logs))}"
+            return f"No line passes the filters. Clear them to see {counted(len(self.log_model.logs))}"
         if self._path is None:
             # (while the first one is read, the pill says so)
             return "" if self._loader else "Open a log file to see its lines, or drop one here"
@@ -1513,6 +1518,8 @@ class PipelineLoggerGUI(QMainWindow):
                 self._change(self.log_model.set_logs, entries)
             else:
                 self.log_model.set_logs(entries)
+                self.log_table.scrollToTop()  # (from where the log before stood)
+                self.log_table.horizontalScrollBar().setValue(0)
                 self._follows = True
                 if self.log_model.tail:
                     self._go_to_end()
@@ -1596,7 +1603,8 @@ class PipelineLoggerGUI(QMainWindow):
             stop.set()
             self.status_bar.showMessage(f"Cancelled: {filename} is incomplete", 5000)
         except Exception as e:
-            show_error(self, f"Could not write {os.path.basename(filename)}", why_not(e), f"{filename}\n{e!r}")
+            why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e)
+            show_error(self, f"Could not write {os.path.basename(filename)}", why, f"{filename}\n{e!r}")
 
     def _logs_to_export(self):
         """The whole log or, as the user chooses while the filters hide some
