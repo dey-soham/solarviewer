@@ -16,6 +16,7 @@ from matplotlib import rcParams
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
+    QLineEdit,
     QMainWindow,
     QWidget,
     QAction,
@@ -917,7 +918,9 @@ class SolarRadioImageTab(
         allowed = self.gamma_slider.value() / 20 if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
         if allowed != gamma:
             self.gamma_entry.setText(f"{allowed:g}")
-            self.show_status_message(f"Gamma is a number from 0.05 to 3 (not “{typed}”): it is {allowed:g}")
+            self.show_status_message(
+                f"Gamma is a number from 0.05 to 3{f' (not “{typed}”)' if typed else ''}: it is {allowed:g}"
+            )
         self.gamma_slider.blockSignals(True)
         self.gamma_slider.setValue(round(allowed * 20))
         self.gamma_slider.blockSignals(False)
@@ -1557,7 +1560,8 @@ class SolarRadioImageViewerApp(
             or event.key() == Qt.Key_Enter
         ):
             current_tab = self.tab_widget.currentWidget()
-            if current_tab:
+            # (Enter in a field is that field's: it says itself what came of it)
+            if current_tab and not isinstance(QApplication.focusWidget(), QLineEdit):
                 current_tab.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again

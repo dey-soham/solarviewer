@@ -63,6 +63,9 @@ logger = logging.getLogger(__name__)
 
 # The display ranges with a button: modes of presets.AUTO_RANGES
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
+# The largest number a range can have: near that of single precision, which
+# pixels are in, their colours overflow
+LARGEST = 1e37
 
 
 def _fit_rows(table):
@@ -693,17 +696,17 @@ class PanelsMixin:
         shown = getattr(self, "_last_norm_params", None)
         for index, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             try:
-                ok = math.isfinite(float(entry.text()))
+                value = float(entry.text())
             except ValueError:
-                ok = False
-            if ok:
+                value = math.nan
+            if abs(value) <= LARGEST:  # (not so for NaN)
                 continue
             if self.current_image_data is None or shown is None:
                 return
             typed = entry.text().strip()
             self.show_range(shown[0], shown[1])
             self.show_status_message(
-                f"{name} must be a number" + (f" (not \"{typed}\")" if typed else "") + ": the range is unchanged"
+                f"{name} must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
             )
             return
         self.show_range_preset(None)
