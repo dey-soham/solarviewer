@@ -28,6 +28,12 @@ CELL = QSize(34, 30)  # a day's cell
 YEARS_PER_PAGE = 12
 
 
+def _today():
+    """The day in UTC, as every time here: in the archives' zone it can be
+    another than this computer's."""
+    return datetime.utcnow().date()
+
+
 def _color(name, alpha=None):
     color = QColor(theme_manager.palette[name])
     if alpha is not None:
@@ -75,8 +81,9 @@ def calendar_icon(size=16):
 
 class CalendarGrid(QWidget):
     """The painted grid: the days of a month, the months of a year or a
-    page of years. Days after ``latest`` cannot be picked (no data yet);
-    the days from ``band`` to the chosen one are shaded (the window)."""
+    page of years. Days after ``latest`` cannot be picked (no data yet; one
+    that the field holds is outlined); the days from ``band`` to the chosen
+    one are shaded (the window)."""
 
     picked = pyqtSignal(object)  # a date, in the days view
     title_changed = pyqtSignal()
@@ -88,9 +95,8 @@ class CalendarGrid(QWidget):
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.StrongFocus)
         self.mode = self.DAYS
-        self.selected = date.today()
+        self.selected = self.latest = _today()
         self.shown = self.selected.replace(day=1)  # the month on screen
-        self.latest = date.today()
         self.band = None
         self._hover = None
         self.first_weekday = 0  # Monday
@@ -125,19 +131,20 @@ class CalendarGrid(QWidget):
             year += sign
         else:
             year += sign * YEARS_PER_PAGE
-        year = min(max(year, FIRST_YEAR), self.latest.year)
-        self.shown = date(year, month, 1)
+        # (from a day in the future, back to the last month there is)
+        self.shown = min(date(max(year, FIRST_YEAR), month, 1), self.latest.replace(day=1))
         self.update()
         self.title_changed.emit()
 
     def can_step(self, sign):
         if self.mode == self.DAYS:
-            target = (self.shown.year * 12 + self.shown.month - 1) + sign
-            return FIRST_YEAR * 12 <= target <= self.latest.year * 12 + self.latest.month - 1
-        if self.mode == self.MONTHS:
-            return FIRST_YEAR <= self.shown.year + sign <= self.latest.year
-        first = self._first_year() + sign * YEARS_PER_PAGE
-        return first + YEARS_PER_PAGE > FIRST_YEAR and first <= self.latest.year
+            first, target = FIRST_YEAR * 12, self.shown.year * 12 + self.shown.month - 1 + sign
+            last = self.latest.year * 12 + self.latest.month - 1
+        elif self.mode == self.MONTHS:
+            first, target, last = FIRST_YEAR, self.shown.year + sign, self.latest.year
+        else:
+            first, target, last = FIRST_YEAR, self._first_year() + sign * YEARS_PER_PAGE, self.latest.year
+        return target >= first if sign < 0 else target <= last
 
     def zoom_out(self):
         """Days → months → years (the title was clicked)."""
@@ -225,7 +232,8 @@ class CalendarGrid(QWidget):
             day = date(year, month, min(self.selected.day, calendar.monthrange(year, month)[1]))
         else:
             return super().keyPressEvent(event)
-        if self._enabled(day):
+        day = min(day, self.latest)  # (from a day in the future, back to the last one)
+        if day != self.selected and self._enabled(day):
             self.set_date(day)
             self.picked.emit(day)
 
@@ -255,7 +263,7 @@ class CalendarGrid(QWidget):
             name = calendar.day_abbr[(self.first_weekday + i) % 7][:2]
             painter.drawText(QRect(i * w, 0, w, h), Qt.AlignCenter, name)
         painter.setFont(font)
-        today = date.today()
+        today = _today()
         # The window's band and the outline of its other end are off for now
         # (the user found them confusing); uncomment these lines to bring them back
         # low, high = sorted((self.band, self.selected)) if self.band else (None, None)
@@ -272,10 +280,15 @@ class CalendarGrid(QWidget):
                 # painter.fillRect(band, _band())
             selected = day == self.selected
             # end = self.band is not None and day == self.band
+            usable = self._enabled(day)
             painter.setPen(Qt.NoPen)
-            if selected:
+            if selected and usable:
                 painter.setBrush(_chosen()[0])
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
+            elif selected:  # typed, and in the future
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(_color("disabled"), 1))
+                painter.drawRoundedRect(inner.adjusted(0.5, 0.5, -0.5, -0.5), RADIUS, RADIUS)
             elif day == self._hover:
                 painter.setBrush(_color("highlight", 0.18))
                 painter.drawRoundedRect(inner, RADIUS, RADIUS)
@@ -287,10 +300,10 @@ class CalendarGrid(QWidget):
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(_color("highlight"))
                 painter.drawEllipse(QRectF(inner.center().x() - 1.5, inner.bottom() - 5, 3, 3))
-            if selected:
-                color = _chosen()[1]
-            elif not self._enabled(day):
+            if not usable:
                 color = _color("disabled")
+            elif selected:
+                color = _chosen()[1]
             elif not in_month:
                 color = _color("text_secondary")
             else:
@@ -373,13 +386,17 @@ class TimeEdit(QLineEdit):
 
 class DateTimePopup(QFrame):
     """The popup under a field: a month header, the grid, the time and
-    Now / Done. Emits ``changed`` with each pick."""
+    Now / Done. Emits ``changed`` with each pick. ``now`` is another button
+    in the place of Now: its text, its tooltip and a function giving the time
+    it picks."""
 
     changed = pyqtSignal(object)  # a datetime
 
-    def __init__(self, parent=None, with_time=True):
+    def __init__(self, parent=None, with_time=True, now=None):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.with_time = with_time
+        now_text, now_tip, self.now = now or (
+            ("Now", "The current time, UTC", datetime.utcnow) if with_time else ("Today", "Today, UTC", datetime.utcnow))
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setObjectName("PickerPopup")
         layout = QVBoxLayout(self)
@@ -424,10 +441,10 @@ class DateTimePopup(QFrame):
         utc.setObjectName("Meta")
         foot.addWidget(utc)
         foot.addStretch()
-        self.now_button = QPushButton("Now" if with_time else "Today")
+        self.now_button = QPushButton(now_text)
         self.now_button.setObjectName("LinkButton")
         self.now_button.setCursor(Qt.PointingHandCursor)
-        self.now_button.setToolTip("The current time, UTC" if with_time else "Today, UTC")
+        self.now_button.setToolTip(now_tip)
         for widget in (label, self.time_edit, utc):
             widget.setVisible(with_time)
         self.done_button = QPushButton("Done")
@@ -449,9 +466,10 @@ class DateTimePopup(QFrame):
 
     def set_value(self, value, band=None):
         """Show ``value`` (a datetime), the window's other end ``band``."""
-        self.grid.latest = datetime.utcnow().date()
+        self.grid.latest = _today()
         self.grid.band = band.date() if band is not None else None
-        self.grid.set_date(min(value.date(), self.grid.latest))
+        # (a day there are days round: the grid shows them too)
+        self.grid.set_date(min(max(value.date(), date(2, 1, 1)), date(9998, 12, 31)))
         self.time_edit.set_value(value.time())
         self._update_head()
 
@@ -470,9 +488,11 @@ class DateTimePopup(QFrame):
             self.changed.emit(value)
 
     def _now(self):
-        now = datetime.utcnow().replace(microsecond=0)
-        self.set_value(now, None if self.grid.band is None else datetime.combine(self.grid.band, time()))
+        """That is the whole choice, date and time: the popup has done its part."""
+        self.set_value(self.now().replace(microsecond=0),
+                       None if self.grid.band is None else datetime.combine(self.grid.band, time()))
         self._emit()
+        self.close()
 
     def _update_head(self):
         mode = self.grid.mode
@@ -520,9 +540,10 @@ class _Picker(QObject):
     """Keeps a field's calendar button: opens the popup, writes the picks
     into the field and redraws the icon when the theme changes."""
 
-    def __init__(self, field, on_change, band, fmt=TIME_FORMAT):
+    def __init__(self, field, on_change, band, fmt, now):
         super().__init__(field)
         self.fmt = fmt
+        self.now = now
         self.with_time = "%H" in fmt
         self.field = field
         self.on_change = on_change
@@ -545,7 +566,7 @@ class _Picker(QObject):
 
     def open(self):
         if self.popup is None:
-            self.popup = DateTimePopup(self.field, with_time=self.with_time)
+            self.popup = DateTimePopup(self.field, with_time=self.with_time, now=self.now)
             self.popup.changed.connect(self._picked)
         try:
             value = datetime.strptime(self.field.text().strip(), self.fmt)
@@ -558,14 +579,16 @@ class _Picker(QObject):
         text = value.strftime(self.fmt)
         if text != self.field.text():
             self.field.setText(text)
+            self.field.setCursorPosition(0)  # (a narrow field shows its beginning)
             self.on_change(text)
 
 
-def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT):
+def attach_date_picker(field, on_change, band=None, fmt=TIME_FORMAT, now=None):
     """Give ``field`` (a QLineEdit of ``fmt`` text, a date and time unless
     ``fmt`` has no hours: then a date, picked with one click) a calendar
     button.
     Each pick sets its text and calls ``on_change(text)``, as typing calls
     a textEdited slot. ``band()`` returns the other end of the window (a
-    datetime or None), shaded in the calendar."""
-    return _Picker(field, on_change, band, fmt)
+    datetime or None), shaded in the calendar; ``now`` replaces the button
+    Now (see DateTimePopup)."""
+    return _Picker(field, on_change, band, fmt, now)
