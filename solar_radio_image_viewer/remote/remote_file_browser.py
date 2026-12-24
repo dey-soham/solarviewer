@@ -958,7 +958,7 @@ class RemoteFileBrowser(QDialog):
         row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
         self.transfer = TransferLine()
-        row.addWidget(self.transfer, 1)
+        row.addWidget(self.transfer, 1, Qt.AlignVCenter)
         self.stop_button = QPushButton("Stop")
         self.stop_button.setToolTip("Give up fetching this file")
         self.stop_button.setAutoDefault(False)
