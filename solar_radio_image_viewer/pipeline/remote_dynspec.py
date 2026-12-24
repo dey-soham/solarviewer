@@ -528,8 +528,8 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             if x not in fixes:
                 fixes.append(x)
     if not fixes:
-        fixes.append("Give the path of a Singularity/Apptainer .sif with python-casacore "
-                     "(or set SOLARVIEWER_SIF on the server)")
+        fixes.append("Give the path of a Singularity or Apptainer image (.sif) with python-casacore, "
+                     "or set SOLARVIEWER_SIF on the server")
     raise RuntimeUnavailable(
         "No python with a working casacore was found on the server",
         details="\n".join(details), fixes=fixes)
@@ -548,14 +548,15 @@ class SlurmOptions:
 
 
 def list_partitions(conn):
-    """[(name, time limit, state)] from sinfo; [] where there is no Slurm."""
+    """[(name, time limit, state, whether it is the cluster's default)] from
+    sinfo; [] where there is no Slurm, None where Slurm gives no answer."""
     try:
-        rc, out = _run(conn, "sinfo -h -o '%P|%l|%a' 2>/dev/null", timeout=30)
+        rc, out = _run(conn, "command -v sinfo >/dev/null || exit 127; sinfo -h -o '%P|%l|%a' 2>/dev/null", timeout=30)
     except (TimeoutError, RemoteError):
-        return []
-    result, seen = [], set()
+        return None
     if rc != 0:
-        return []
+        return [] if rc == 127 else None
+    result, seen = [], set()
     for line in _text(out).splitlines():
         parts = line.strip().split("|")
         if len(parts) != 3 or not parts[0]:
@@ -563,7 +564,7 @@ def list_partitions(conn):
         name = parts[0].rstrip("*")
         if name not in seen:
             seen.add(name)
-            result.append((name, parts[1], parts[2]))
+            result.append((name, parts[1], parts[2], parts[0].endswith("*")))
     return result
 
 

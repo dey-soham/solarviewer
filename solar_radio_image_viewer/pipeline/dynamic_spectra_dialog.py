@@ -1028,6 +1028,8 @@ def validate_params(p, summary=None):
             err("time_limit", "The Slurm time limit must be more than zero.")
         if p.get("ncpu", 0) < 1:
             err("ncpu", "Choose how many CPUs to request from Slurm.")
+        if not re.match(r"[\w.,-]*$", p.get("partition", ""), re.A):  # (as remote_dynspec.submit takes them)
+            err("partition", f"\"{p['partition']}\" is not the name of a Slurm partition.")
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
     return out
@@ -1316,7 +1318,7 @@ class _ServerScan(QThread):
             try:
                 self.stage.emit("partitions", remote.list_partitions(conn))
             except Exception:
-                self.stage.emit("partitions", [])
+                self.stage.emit("partitions", None)  # (not known: the size of the data decides)
 
 
 class LocalRunner(QThread):
@@ -1950,7 +1952,7 @@ class DynamicSpectraDialog(QDialog):
         sg.addWidget(QLabel("Slurm partition"), 2, 0)
         self.partition_combo = QComboBox()
         self.partition_combo.setEditable(True)
-        self.partition_combo.addItem(self.CLUSTER_DEFAULT, "")
+        self._reset_partitions()
         sg.addWidget(self.partition_combo, 2, 1)
         sg.addWidget(QLabel("Slurm memory"), 3, 0)
         self.mem_spin = QSpinBox()
@@ -2044,7 +2046,7 @@ class DynamicSpectraDialog(QDialog):
             "uvmax": self.uvmax_spin, "startfreq": self.startfreq_spin,
             "endfreq": self.endfreq_spin, "tstart": self.tstart_edit,
             "tend": self.tend_edit, "chanavg": self.chanavg_spin,
-            "chunkmb": self.chunk_spin, "time_limit": self.time_edit,
+            "chunkmb": self.chunk_spin, "time_limit": self.time_edit, "partition": self.partition_combo,
             "ncpu": self.ncpu_spin, "download_dir": self.download_edit,
         }
         order = [  # as drawn: each page down its left column, then its right one
@@ -2233,7 +2235,7 @@ class DynamicSpectraDialog(QDialog):
         limit = str(_get("slurm_limit", ""))
         self.time_edit.setText(limit if _TIME_LIMIT.match(limit) else "")
         self._pref_run_on = _get("run_on", "local")
-        self._pref_partition = _get("slurm_partition", "")
+        self._pref_partition = str(_get("slurm_partition", ""))  # chosen once its server has listed it
         self._plan_changed()  # (what the resolution chosen leaves to set)
 
     def _save_settings(self):
@@ -2253,7 +2255,7 @@ class DynamicSpectraDialog(QDialog):
         _put("download_dir", self.download_edit.text())
         _put("slurm_mem", self.mem_spin.value())
         _put("slurm_limit", self.time_edit.text().strip())
-        _put("slurm_partition", self._partition())
+        _put("slurm_partition", self._partition() or self._pref_partition)
         _put("run_on", "server" if self._is_server() else "local")
         _put("last_data_server" if self._is_server() else "last_data_local", self.data_edit.text())
 
@@ -2509,6 +2511,8 @@ class DynamicSpectraDialog(QDialog):
         self._runtime = None
         self._partitions = None
         self._partitions_asked = False
+        self._pref_partition = self._partition() or self._pref_partition
+        self._reset_partitions()
         self._server_home = ""
         self._hide_resume()
         container = _get(self._host_key() or "container/-", "")
@@ -2848,16 +2852,27 @@ class DynamicSpectraDialog(QDialog):
             "subband": "Nothing to set: all the channels of a subband are averaged into one.",
         }[channels])
 
-    def _fill_partitions(self, partitions):
-        current = self._pref_partition or self._partition()
+    def _reset_partitions(self):
         self.partition_combo.blockSignals(True)
         self.partition_combo.clear()
         self.partition_combo.addItem(self.CLUSTER_DEFAULT, "")
-        for name, limit, state in partitions:
+        self.partition_combo.blockSignals(False)
+
+    def _fill_partitions(self, partitions):
+        typed = self._partition()  # (before the server had answered)
+        self._reset_partitions()
+        self.partition_combo.blockSignals(True)
+        for name, limit, state, default in partitions or []:
             allows = f"up to {limit}" if time_limit_seconds(limit) else "no time limit"
+            if default:
+                self.partition_combo.setItemText(0, f"{self.CLUSTER_DEFAULT}: {name} ({allows})")
             self.partition_combo.addItem(f"{name} ({allows}{'' if state == 'up' else ', ' + state})", name)
-        i = self.partition_combo.findData(current)
+        i = self.partition_combo.findData(typed or self._pref_partition)
         self.partition_combo.setCurrentIndex(max(0, i))
+        if typed and i < 0:
+            self.partition_combo.setEditText(typed)
+        elif i >= 0:
+            self._pref_partition = ""  # (the field has it; one this server lacks is kept for the other)
         self.partition_combo.blockSignals(False)
         self._plan_changed()
 
@@ -2990,19 +3005,30 @@ class DynamicSpectraDialog(QDialog):
             )
         self._show_limit()
 
+    def _most_time(self):
+        """The longest time (s) the partition chosen allows, None if not known."""
+        chosen = self._partition()
+        for name, limit, _, default in self._partitions or []:
+            if name == chosen or (default and not chosen):
+                return time_limit_seconds(limit)
+        return None
+
     def _auto_limit(self):
         """The time limit of a Slurm job when none is typed: room over the
         estimate, within what the partition allows."""
-        limits = {name: time_limit_seconds(limit) for name, limit, _ in self._partitions or []}
         est = self._recommendation[2] if self._recommendation else 0
-        return suggest_time_limit(est or DEFAULT_LIMIT_S / 3, limits.get(self._partition()))
+        return suggest_time_limit(est or DEFAULT_LIMIT_S / 3, self._most_time())
 
     def _show_limit(self, *_):
         auto = self._auto_limit()
         self.time_edit.setPlaceholderText(f"Auto ({auto})")
-        typed = time_limit_seconds(self.time_edit.text())
-        short = self._recommendation and typed is not None and typed < time_limit_seconds(auto)
-        self.limit_hint.setText(f"Less than Auto, which the estimate asks for ({auto})." if short else "")
+        typed, most = time_limit_seconds(self.time_edit.text()), self._most_time()
+        said = ""
+        if typed is not None and most and typed > most:
+            said = f"The partition allows {format_duration(most)} at most: the job would not start."
+        elif typed is not None and self._recommendation and typed < time_limit_seconds(auto):
+            said = f"Less than Auto, which the estimate asks for ({auto})."
+        self.limit_hint.setText(said)
 
     def _mode(self):
         return "slurm" if self.slurm_btn.isChecked() else "direct"
@@ -3149,6 +3175,7 @@ class DynamicSpectraDialog(QDialog):
             "saveplot": self.plot_check.isChecked(),
             "overwrite": self.overwrite_check.isChecked(),
             "mode": self._mode() if server else "local",
+            "partition": self._partition(),
             "time_limit": self.time_edit.text().strip() or self._auto_limit(),
             "download": self.download_check.isChecked(),
             "download_dir": self.download_edit.text().strip(),
@@ -3377,7 +3404,7 @@ class DynamicSpectraDialog(QDialog):
         slurm = None
         if p["mode"] == "slurm":
             slurm = remote.SlurmOptions(
-                partition=self._partition() or None, cpus=p["ncpu"],
+                partition=p["partition"] or None, cpus=p["ncpu"],
                 mem_gb=self.mem_spin.value() or None, time_limit=p["time_limit"], extra=[],
             )
         self._submitting = True
