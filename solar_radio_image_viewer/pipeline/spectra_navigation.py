@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QTimer
 
 from ..ui.errors import show_error
-from .spectra_common import _size_text, read_rows, set_usable, utc
+from .spectra_common import _size_text, clock, read_rows, set_usable, utc
 logger = logging.getLogger(__name__)
 
 # A time as typed: "07:45", "07:45:30.5", "2024-02-28 07:45", "02-28 07:45",
@@ -426,9 +426,7 @@ class SpectraNavigationMixin:
         """UTC of the file's sample ``index`` as shown, and as typed in the
         range boxes (which read back give that sample again)."""
         digits = self._time_digits() if digits is None else digits
-        when = utc(np.round(self._full_time_axis[index], digits))
-        text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
-        return f"{when:%m-%d} {text}" if self._runs_on() else text
+        return clock(self._full_time_axis[index], digits, self._runs_on())
 
     def _span_text(self, first, last):
         """The times of two samples, to the second: "13:00:00 – 13:14:59";

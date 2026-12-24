@@ -90,16 +90,19 @@ def name_frequencies(axis, factor=1.0, logarithmic=False):
 def name_times(ax):
     """The times along ``ax``, in UTC with their date below."""
     low, high = ax.get_xlim()
-    first, last = (utc((x - DAY0) * 86400) for x in (low, high))
+    first, last = (utc((x - DAY0) * 86400, 3) for x in (low, high))
     seconds = (high - low) * 86400
-    text = "%H:%M:%S.%f" if seconds < 5 else "%H:%M:%S" if seconds < 900 else "%H:%M"
+    digits = int(np.clip(np.ceil(1 - np.log10(seconds)), 1, 6)) if seconds < 5 else 0
+    text = "%H:%M:%S.%f" if digits else "%H:%M:%S" if seconds < 900 else "%H:%M"
     date = f"{first:%Y-%m-%d}"
     if last.date() != first.date():
         text = "%m-%d " + text
         date += f" – {last:%Y-%m-%d}"
-    cut = -4 if text.endswith("%f") else None  # (hundredths)
+    cut = digits - 6 if 0 < digits < 6 else None  # (of the six of %f)
     ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=6))
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: mdates.num2date(x).strftime(text)[:cut]))
+    ax.xaxis.set_major_formatter(
+        FuncFormatter(lambda x, _: utc((x - DAY0) * 86400, digits).strftime(text)[:cut])
+    )
     ax.set_xlabel(f"UTC · {date}")
 
 

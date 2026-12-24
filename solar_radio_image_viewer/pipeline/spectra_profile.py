@@ -29,7 +29,7 @@ from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import FONT_META, themed
 from ..ui.widgets import button_bar, dialog_layout, segmented
-from .spectra_common import utc, value_texts, write_replacing
+from .spectra_common import clock, digits_apart, utc, value_texts, write_replacing
 from .spectra_icons import icon
 from .spectrum_canvas import FrequencyAxisItem, TimeAxisItem, tick_font
 
@@ -103,7 +103,7 @@ def profiles_at(canvas, ti, fi):
     their axes; and the ranges of time and frequency in view."""
     data, times, freqs = canvas._data, canvas._time_axis, canvas._freq_axis
     when, frequency = canvas._sample_labels(ti, fi)
-    dated = when if times is None else f"{utc(times[ti]).isoformat(sep=' ', timespec='milliseconds')} UTC"
+    dated = when if times is None else f"{utc(times[ti], 3).isoformat(sep=' ', timespec='milliseconds')} UTC"
     viewer = canvas.main_window
     shared = {"values_name": viewer._values_name(), "source": os.path.basename(viewer.current_filename)}
 
@@ -135,9 +135,9 @@ def write_csv(path, profile):
             out.write("time_utc,time_mjd,intensity\n")
             # (digits enough to tell the samples apart)
             fine = len(p.x) > 1 and np.median(np.diff(p.x)) < 2e-3
-            unit, digits = ("microseconds", 12) if fine else ("milliseconds", 9)
+            unit, second, day = ("microseconds", 6, 12) if fine else ("milliseconds", 3, 9)
             for t, v in zip(p.x, p.values):
-                out.write(f"{utc(t).isoformat(timespec=unit)},{t / 86400:.{digits}f},{v:.6g}\n")
+                out.write(f"{utc(t, second).isoformat(timespec=unit)},{t / 86400:.{day}f},{v:.6g}\n")
             return
         name = "frequency_mhz" if p.has_axis else "sample" if p.along_time else "channel"
         out.write(f"{name},intensity\n")
@@ -251,7 +251,7 @@ class ProfilePlot(pg.PlotWidget):
         bottom = self.getAxis("bottom")
         if p.along_time:
             bottom.numbered = not p.has_axis
-            first, last = utc(low), utc(high)
+            first, last = utc(low, 3), utc(high, 3)
             days = f"{first:%Y-%m-%d}" + (f" – {last:%Y-%m-%d}" if last.date() != first.date() else "")
             bottom.setLabel(f"UTC · {days}" if p.has_axis else "Sample")
         else:
@@ -295,7 +295,7 @@ class ProfilePlot(pg.PlotWidget):
         if not p.has_axis:
             return f"{'sample' if p.along_time else 'channel'} {i}"
         if p.along_time:
-            return f"{utc(x):%H:%M:%S.%f}"[:-4]
+            return clock(x, digits_apart(p.x))
         return f"{x * 1000:.6g} kHz" if p.kilohertz else f"{x:.3f} MHz"
 
     def _hide_readout(self):

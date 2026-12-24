@@ -16,9 +16,26 @@ from PyQt5.QtWidgets import QWidget
 logger = logging.getLogger(__name__)
 
 
-def utc(seconds):
-    """MJD ``seconds`` (as the times are kept) as a datetime in UTC."""
-    return datetime(1858, 11, 17) + timedelta(seconds=float(seconds))
+def utc(seconds, digits=6):
+    """MJD ``seconds`` (as the times are kept) as a datetime in UTC, rounded
+    to ``digits`` after the point: they are good to a microsecond only, and
+    written to fewer digits 38.5999995 would read 38.59."""
+    return datetime(1858, 11, 17) + timedelta(seconds=round(float(seconds), digits))
+
+
+def clock(seconds, digits=2, dated=False):
+    """MJD ``seconds`` as the time of day, "13:00:50.25", with ``digits``
+    after the point; ``dated``: its day before it."""
+    when = utc(seconds, digits)
+    text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
+    return f"{when:%m-%d} {text}" if dated else text
+
+
+def digits_apart(times):
+    """How many digits of a second (two at the least) tell ``times`` (in
+    seconds) apart."""
+    step = np.median(np.abs(np.diff(times[:1000]))) if times is not None and len(times) > 1 else 1.0
+    return int(np.clip(np.ceil(-np.log10(step) - 1e-3), 2, 6)) if step > 0 else 2
 
 
 def set_usable(control, reason=""):

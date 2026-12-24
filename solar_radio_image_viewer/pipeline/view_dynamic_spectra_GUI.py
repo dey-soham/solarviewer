@@ -70,7 +70,18 @@ from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
-from .spectra_common import PERCENTILES, _channel_medians, drift_rate, listed, rebin, set_tip, set_usable, utc
+from .spectra_common import (
+    PERCENTILES,
+    _channel_medians,
+    clock,
+    digits_apart,
+    drift_rate,
+    listed,
+    rebin,
+    set_tip,
+    set_usable,
+    utc,
+)
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_navigation import SpectraNavigationMixin
@@ -1554,7 +1565,7 @@ class MainWindow(
         self.canvas.mark_time(t)
         self._set_image_time(t, f)
         self.statusBar().showMessage(
-            f"Image at {utc(t):%H:%M:%S} is held: click elsewhere for another time, Esc to let go", 6000
+            f"Image at {clock(t, 0)} is held: click elsewhere for another time, Esc to let go", 6000
         )
 
     def _set_image_time(self, t, f):
@@ -1564,7 +1575,7 @@ class MainWindow(
     def _show_image_time(self):
         """The Image button: the time it asks for, in the accent when held."""
         button, held = self.imageAtTimeBtn, self._image_time_pinned
-        when = f"{utc(self._image_time[0]):%H:%M:%S}" if self._image_time and self.link.connected else ""
+        when = clock(self._image_time[0], 0) if self._image_time and self.link.connected else ""
         button.setText(f"Image at {when}" if when else "Image at cursor")
         set_tip(
             button,
@@ -2362,8 +2373,7 @@ class MainWindow(
     def sendTimeToViewer(self, t, f=float("nan")):
         """Ask SolarViewer (which launched this) for its image nearest time
         ``t`` (MJD seconds) and, of those, frequency ``f`` (MHz)."""
-        when = utc(t)
-        message = {"show_time": when.isoformat()}
+        message = {"show_time": utc(t).isoformat()}
         if np.isfinite(f):
             message["freq_mhz"] = f
         if not self.link.send(message):
@@ -2373,7 +2383,7 @@ class MainWindow(
             return
         at = f", {f:.2f} MHz" if np.isfinite(f) else ""
         self.statusBar().showMessage(
-            f"Asked SolarViewer for its image nearest {when:%H:%M:%S}{at}", 5000
+            f"Asked SolarViewer for its image nearest {clock(t, 0)}{at}", 5000
         )
 
     def _on_link_message(self, message):
@@ -2414,18 +2424,19 @@ class MainWindow(
         df, rate = d["df"], d["rate"]
         span = f"{df * 1000:.3g} kHz" if abs(df) < 0.1 else f"{df:.2f} MHz"
         drift = f"{rate * 1000:.3g} kHz/s" if abs(rate) < 0.01 else f"{rate:.3f} MHz/s"
+        digits = digits_apart(self._time_axis)
         shown = {
-            "Start": f"{utc(t1):%H:%M:%S.%f}"[:-4] + f"  {frequency_text(f1, 2)}",
-            "End": f"{utc(t2):%H:%M:%S.%f}"[:-4] + f"  {frequency_text(f2, 2)}",
-            "Δt": f"{d['dt']:.2f} s", "Δf": span, "Drift": drift,
+            "Start": f"{clock(t1, digits)}  {frequency_text(f1, 2)}",
+            "End": f"{clock(t2, digits)}  {frequency_text(f2, 2)}",
+            "Δt": f"{d['dt']:.{digits}f} s", "Δf": span, "Drift": drift,
             "Fundamental": speed(d["v_f"]), "Harmonic": speed(d["v_h"]),
         }
         for name, text in shown.items():
             self.driftValues[name].setText(text)
         self._drift_text = "\n".join((
             f"Drift rate in {os.path.basename(self.current_filename)}",
-            f"Start\t{utc(t1).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
-            f"End\t{utc(t2).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f2)}",
+            f"Start\t{utc(t1, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
+            f"End\t{utc(t2, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f2)}",
             f"Drift\t{drift}",
             f"Speed, fundamental (Newkirk)\t{speed(d['v_f'])}",
             f"Speed, harmonic (Newkirk)\t{speed(d['v_h'])}",

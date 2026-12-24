@@ -56,7 +56,7 @@ def _even_step(axis):
 
 def _fits_time(seconds):
     """MJD ``seconds`` as FITS writes a date and time."""
-    return utc(seconds).isoformat(timespec="milliseconds")
+    return utc(seconds, 3).isoformat(timespec="milliseconds")
 
 
 class SpectraSavingMixin:

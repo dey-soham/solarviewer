@@ -8,7 +8,6 @@ import contextlib
 import logging
 import warnings
 import numpy as np
-from datetime import timedelta
 from PyQt5.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -21,7 +20,7 @@ from ..ui.busy import busy
 from ..ui.styles import FONT_META, MONO_FAMILY, palette_for as get_palette
 import pyqtgraph as pg
 
-from .spectra_common import PERCENTILES, _channel_medians, utc, value_texts
+from .spectra_common import PERCENTILES, _channel_medians, clock, digits_apart, utc, value_texts
 logger = logging.getLogger(__name__)
 
 
@@ -269,8 +268,10 @@ class TimeAxisItem(pg.AxisItem):
     def tickStrings(self, values, scale, spacing):
         if self.numbered:
             return [f"{v:g}" for v in values]
+        # (parts of a second with as many digits as the ticks need)
+        digits = 0 if spacing >= 1 else min(6, int(np.ceil(-np.log10(spacing) - 1e-9)))
         try:
-            times = [utc(v) for v in values]
+            times = [utc(v, digits) for v in values]
         except (OverflowError, ValueError):
             return [f"{v:.0f}" for v in values]
         if spacing >= 86400:
@@ -279,11 +280,7 @@ class TimeAxisItem(pg.AxisItem):
         day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
         if spacing >= 1:
             return [t.strftime(day + ("%H:%M" if spacing >= 60 else "%H:%M:%S")) for t in times]
-        # (parts of a second, as many digits as they need, rounded: a time
-        # is good to a microsecond)
-        cut = 6 - min(6, int(np.ceil(-np.log10(spacing) - 1e-9)))
-        half = timedelta(microseconds=5 * 10 ** (cut - 1)) if cut else timedelta(0)
-        return [(t + half).strftime(day + "%H:%M:%S.%f")[: -cut or None] for t in times]
+        return [t.strftime(day + "%H:%M:%S.%f")[: digits - 6 or None] for t in times]
 
 
 class FrequencyAxisItem(pg.AxisItem):
@@ -983,10 +980,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._time_axis is None:
             return f"sample {ti}", freq_label
         try:
-            when = utc(self._time_axis[ti])
-            time_label = when.strftime("%H:%M:%S.%f")[:-4]
-            if self._crosses_days():
-                time_label = f"{when:%m-%d} {time_label}"
+            time_label = clock(self._time_axis[ti], digits_apart(self._time_axis), self._crosses_days())
         except (OverflowError, ValueError):
             time_label = f"{self._time_axis[ti]:.2f}"
         return time_label, freq_label
@@ -1034,7 +1028,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._date_text = "Sample"
         if self._time_axis is not None and len(self._time_axis):
             try:
-                first, last = (utc(self._time_axis[i]) for i in (0, -1))
+                first, last = (utc(self._time_axis[i], 3) for i in (0, -1))
                 self._date_text = f"UTC · {first:%Y-%m-%d}"
                 if last.date() != first.date():
                     self._date_text += f" – {last:%Y-%m-%d}"

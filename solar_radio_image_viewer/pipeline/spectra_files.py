@@ -64,11 +64,12 @@ _STOKES = {
 }
 
 
-def plane_name(header, number):
-    """What plane ``number`` of a cube is: the Stokes parameter its third
-    axis gives, else its number, from 1."""
-    if "STOKES" in str(header.get("CTYPE3", "")).upper():
-        code = header.get("CRVAL3", 1) + (number + 1 - header.get("CRPIX3", 1)) * header.get("CDELT3", 1)
+def plane_name(header, axis, number):
+    """What plane ``number`` along FITS axis ``axis`` of a cube is: the
+    Stokes parameter the axis gives, else its number, from 1."""
+    if "STOKES" in str(header.get(f"CTYPE{axis}", "")).upper():
+        first, step = header.get(f"CRVAL{axis}", 1), header.get(f"CDELT{axis}", 1)
+        code = first + (number + 1 - header.get(f"CRPIX{axis}", 1)) * step
         if code in _STOKES:
             return f"Stokes {_STOKES[code]}"
     return f"Plane {number + 1}"
@@ -260,10 +261,11 @@ class SpectraFilesMixin:
                 images.append((i, hdu.name or f"HDU {i}", data))
                 continue
             shape = hdu.shape if getattr(hdu, "is_image", False) else ()
-            planes = [n for n in shape[:-2] if n > 1]
-            for number in range(planes[0] if len(planes) == 1 else 0):
+            stacked = [axis for axis, n in enumerate(shape[:-2]) if n > 1]
+            for number in range(shape[stacked[0]] if len(stacked) == 1 else 0):
                 plane = Plane(i, number)
-                images.append((plane, plane_name(hdu.header, number), self._image_data(hdu, plane)))
+                name = plane_name(hdu.header, len(shape) - stacked[0], number)
+                images.append((plane, name, self._image_data(hdu, plane)))
         return images
 
     def _header_of(self, index, hdul=None):
