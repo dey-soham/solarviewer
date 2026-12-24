@@ -52,6 +52,8 @@ class PreviewMixin:
     def _on_plan_status(self, request_id, text, done, total):
         if request_id != self._plan_request:
             return
+        if not self.frames_table.rowCount():  # (the images are chosen, but not listed yet)
+            self.frames_summary_label.setText(text)
         if self._scanning:
             self.files_found_label.start(text)
         else:
