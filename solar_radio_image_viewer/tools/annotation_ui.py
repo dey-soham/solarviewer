@@ -9,9 +9,10 @@ The annotations themselves are drawn by Matplotlib with the image
 ``tools/annotations.py``.
 """
 
-from PyQt5.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
+    QBoxLayout,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -202,7 +203,8 @@ class AnnotationBar(QFrame):
     """The Annotate tool's strip, at the top left corner of the image while
     the tool is on: what a press on the image draws (text, an arrow, a
     rectangle, an ellipse), the colour, and what can be done with the
-    selected annotation (its properties, delete it)."""
+    selected annotation (its properties, delete it). Over a small pane of a
+    compare page it is in two rows."""
 
     tool_chosen = pyqtSignal(str)
     color_chosen = pyqtSignal(str)
@@ -227,9 +229,15 @@ class AnnotationBar(QFrame):
         self.setObjectName("CanvasTools")
         self.setCursor(Qt.ArrowCursor)
         self._color = COLORS[0]
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
-        layout.setSpacing(2)
+        canvas.installEventFilter(self)
+        self._rows = QBoxLayout(QBoxLayout.LeftToRight, self)
+        self._rows.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
+        self._rows.setSpacing(2)
+        tools, actions = QHBoxLayout(), QHBoxLayout()
+        self._between = vrule(16)
+        self._rows.addLayout(tools)
+        self._rows.addWidget(self._between)
+        self._rows.addLayout(actions)
 
         self.tool_buttons = {}
         for name in TOOL_NAMES:
@@ -238,8 +246,7 @@ class AnnotationBar(QFrame):
             button.setAutoExclusive(True)
             button.clicked.connect(lambda _on, name=name: self.tool_chosen.emit(name))
             self.tool_buttons[name] = button
-            layout.addWidget(button)
-        layout.addWidget(vrule(16))
+            tools.addWidget(button)
 
         self.color_button = QToolButton()
         self.color_button.setFocusPolicy(Qt.NoFocus)
@@ -247,21 +254,24 @@ class AnnotationBar(QFrame):
         self.color_button.setIconSize(QSize(ICON_PX, ICON_PX))
         self.color_button.setPopupMode(QToolButton.InstantPopup)
         self.color_button.setMenu(self._color_menu())
-        layout.addWidget(self.color_button)
+        actions.addWidget(self.color_button)
         self.properties_button = self._button(
             "properties", "Properties of the selected annotation (or double-click it)"
         )
         self.properties_button.clicked.connect(self.properties_asked)
-        layout.addWidget(self.properties_button)
+        actions.addWidget(self.properties_button)
         self.delete_button = self._button("delete", "Delete the selected annotation (Delete)")
         self.delete_button.clicked.connect(self.delete_asked)
-        layout.addWidget(self.delete_button)
-        layout.addWidget(vrule(16))
+        actions.addWidget(self.delete_button)
+        actions.addWidget(vrule(16))
 
         self.more_button = self._button("more", "Solar radius circles, undo, delete all")
         self.more_button.setPopupMode(QToolButton.InstantPopup)
         self.more_button.setMenu(self._more_menu())
-        layout.addWidget(self.more_button)
+        actions.addWidget(self.more_button)
+        for row in (tools, actions):
+            row.setSpacing(2)
+            row.addStretch()  # (the shorter of two rows keeps to the left)
 
         themed(self, lambda palette: self._show_color(palette))
         self.set_selected(False)
@@ -347,10 +357,21 @@ class AnnotationBar(QFrame):
         self.clear_action.setEnabled(any_annotations)
 
     def place(self):
-        """At the top left corner of the canvas, over everything on it."""
-        self.adjustSize()
+        """At the top left corner of the canvas, over everything on it: in
+        one row, or in two if that is wider than the canvas."""
+        for direction in (QBoxLayout.LeftToRight, QBoxLayout.TopToBottom):
+            self._rows.setDirection(direction)
+            self._between.setVisible(direction == QBoxLayout.LeftToRight)
+            self.adjustSize()
+            if self.width() + 2 * self.MARGIN <= self.parentWidget().width():
+                break
         self.move(self.MARGIN, self.MARGIN)
         self.raise_()
+
+    def eventFilter(self, canvas, event):
+        if event.type() == QEvent.Resize and self.isVisible():
+            self.place()
+        return False
 
     # A press on the strip between its buttons is not one on the image
     def mousePressEvent(self, event):
@@ -521,27 +542,31 @@ class AnnotationProperties(QDialog):
 
     def _page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        layout = QVBoxLayout()
         layout.setSpacing(12)
+        outer.addLayout(layout)
+        outer.addStretch()  # (the window is as tall as the tallest page)
         return page, layout
 
     def _text_page(self):
         page, layout = self._page()
-        grid = form_block(layout)
+        longest = "Background"
+        grid = form_block(layout, longest=longest)
         grid.addWidget(field_label("Text"), 0, 0)
         self.text_edit = QLineEdit()
         self.text_edit.textEdited.connect(self._changed)
         grid.addWidget(self.text_edit, 0, 1)
 
-        grid = form_block(layout, "Position (pixels)", pairs=2)
+        grid = form_block(layout, "Position (pixels)", pairs=2, longest=longest)
         self.text_x, self.text_y = _position(), _position()
         for column, (name, box) in enumerate((("X", self.text_x), ("Y", self.text_y))):
             grid.addWidget(field_label(name), 0, 2 * column)
             grid.addWidget(box, 0, 2 * column + 1)
             box.valueChanged.connect(self._changed)
 
-        grid = form_block(layout, "Style", pairs=2)
+        grid = form_block(layout, "Style", pairs=2, longest=longest)
         self.text_color = color_combo(COLORS)
         self.text_size = QSpinBox()
         self.text_size.setRange(6, 72)
