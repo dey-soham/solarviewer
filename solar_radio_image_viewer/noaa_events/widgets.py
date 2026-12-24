@@ -146,9 +146,18 @@ class ClickableLabel(QLabel):
     def __init__(self, *args):
         super().__init__(*args)
         self.loading = None
+        self._pressed = False
+
+    def mousePressEvent(self, event):
+        self._pressed = event.button() == Qt.LeftButton  # the right one opens a menu
+
+    def mouseDoubleClickEvent(self, event):
+        """Nothing more: the first of its two clicks has been heard."""
 
     def mouseReleaseEvent(self, event):
-        self.clicked.emit()
+        if self._pressed and self.rect().contains(event.pos()):
+            self.clicked.emit()
+        self._pressed = False
 
     def start_loading(self, text):
         self.clear()

@@ -15,6 +15,7 @@ import logging
 try:
     from PyQt5.QtWidgets import (
         QAbstractItemView,
+        QApplication,
         QButtonGroup,
         QMainWindow,
         QShortcut,
@@ -745,6 +746,8 @@ class NOAAEventsViewer(
         self.cme_table.itemSelectionChanged.connect(self._cme_chosen)
         self.cme_table.clicked.connect(self._cme_clicked)
         self.cme_table.doubleClicked.connect(lambda index: self._open_cme_page(index.row()))
+        self._page_opening = QTimer(self)  # a double-click on Open is two clicks as well, and one page
+        self._page_opening.setSingleShot(True)
         layout.addWidget(self.cme_table, 1)
 
         self.cme_info_label = QLabel()
@@ -783,7 +786,8 @@ class NOAAEventsViewer(
 
     def _open_cme_page(self, row):
         page = self.cme_table.item(row, PAGE_COLUMN).data(Qt.UserRole)
-        if page:
+        if page and not self._page_opening.isActive():
+            self._page_opening.start(QApplication.doubleClickInterval())
             QDesktopServices.openUrl(QUrl(page))
 
     def _clear_time(self):

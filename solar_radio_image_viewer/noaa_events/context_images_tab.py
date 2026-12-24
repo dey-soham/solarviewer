@@ -393,10 +393,6 @@ class ImageLabel(ClickableLabel):
         self.setMargin(0)
         super().setPixmap(pixmap)
 
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:  # the right one opens the menu
-            super().mouseReleaseEvent(event)
-
 
 class ImageTile(QWidget):
     """An image and, under it, its title and time. They share a line where
