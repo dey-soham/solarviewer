@@ -236,9 +236,11 @@ def _escape(text):
 
 def _breakable(html):
     """``html`` with a line allowed to break after each _ . - of its text
-    (not inside its tags): a long file name in a summary value wraps
-    instead of running out of the column, cut."""
-    return re.sub(r"(<[^>]*>)|([_.-])", lambda m: m.group(1) or m.group(2) + "​", html)
+    (not inside its tags, nor at the point of a number): a long file name
+    wraps instead of running out of the column, cut."""
+    return re.sub(
+        r"(<[^>]*>)|([_-]|\.(?!\d))", lambda m: m.group(1) or m.group(2) + "\u200b", html
+    )
 
 
 def _short_home(path):
@@ -694,18 +696,21 @@ class BatchWindow(QDialog):
         return [path for path in files if os.path.abspath(path) not in made]
 
     def _made_before(self, files):
-        """Those of ``files`` that an earlier run made of others of them, when
-        it saves into the folder it reads (and with any choice of Stokes)."""
+        """Those of ``files`` that an earlier run made of others of them: with
+        the names it gives (and any choice of Stokes), in the folder it saves
+        to or beside the image, where Phase shift saves that of one image."""
         if self.output_pattern_edit is None or self._output_problem():
             return set()
         there = {os.path.abspath(path) for path in files}
-        folders = {os.path.dirname(path) for path in there}
+        names = {os.path.basename(path) for path in there}
         made = set()
-        for path in files:
-            output = os.path.abspath(self.output_for(path))
-            if os.path.dirname(output) in folders:
-                outputs = {output, *(with_plane(output, s) for s in STANDARD_STOKES)}
-                made |= (outputs - {os.path.abspath(path)}) & there
+        for path in there:
+            folder, name = os.path.split(os.path.abspath(self.output_for(path)))
+            if name == os.path.basename(path):
+                continue  # (the image's own name: nothing to tell the two by)
+            given = {name, *(with_plane(name, s) for s in STANDARD_STOKES)} & names
+            for place in (folder, os.path.dirname(path)):
+                made |= {os.path.join(place, name) for name in given} & there
         return made
 
     def _start_scan(self, key):
@@ -1087,10 +1092,8 @@ class BatchWindow(QDialog):
         self.files_box.setVisible(bool(files))
         if files:
             self.files_head.setText(info.get("files_head", "Images"))
-            # long names may break after _ . - only
             self._file_names = [
-                re.sub(r"([_.-])", "\\1\u200b", _escape(os.path.basename(f.rstrip("/\\"))))
-                for f in files[:FILES_LISTED]
+                _breakable(_escape(os.path.basename(f.rstrip("/\\")))) for f in files[:FILES_LISTED]
             ]
             self._files_total = len(files)
             self._fit_files()
