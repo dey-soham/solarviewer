@@ -229,9 +229,14 @@ def _variant_from_filename(fname, candidates, default, patterns=("{}",)):
 
 
 def is_coronagraph(header, filename):
-    """Whether an image is a coronagraph's (LASCO, COR), the images the
-    radial filter is made for."""
-    instrument, variant = detect_instrument(header, filename) or ("", "")
+    """Whether an image is a coronagraph's, the images the radial filter is
+    made for."""
+    return of_coronagraph(detect_instrument(header, filename))
+
+
+def of_coronagraph(match):
+    """Whether what ``detect_instrument`` found is a coronagraph (LASCO, COR)."""
+    instrument, variant = match or ("", "")
     return instrument == "LASCO" or (
         instrument == "STEREO" and str(variant).upper().startswith("COR")
     )

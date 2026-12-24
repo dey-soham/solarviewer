@@ -73,7 +73,7 @@ class PreviewMixin:
         self._facts = plan.facts
         self._offer_products(plan.facts)
         self._offer_conversions(plan.facts)
-        self._offer_coronagraph_rows(plan.coronagraph, any(one.background for one in plan.facts))
+        self._offer_for_instrument(plan.instrument, any(one.background for one in plan.facts))
         self._follow_region_choices()
 
     def _offer_video(self, problem=""):

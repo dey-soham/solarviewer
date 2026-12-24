@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
 )
 import matplotlib.pyplot as plt
 
-from ...core.presets import get_preset, resolve_cmap
+from ...core.presets import get_preset, of_coronagraph, resolve_cmap
 from ...processing.colormaps import ensure_solar_colormaps
 from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
@@ -87,18 +87,15 @@ class DisplayTabMixin:
         self.gamma_spinbox.setValue(1.0)
         form.addRow(hint("Gamma"), self.gamma_spinbox)
 
-        presets = []
-        for text, instrument, variant in (("AIA 171 Å", "AIA", 171), ("HMI", "HMI", None)):
-            button = QPushButton(text)
-            button.setToolTip(
-                f"The main window's {text} preset: its colormap and stretch, and its\n"
-                "range, worked out for the frame shown, for all frames"
-            )
-            button.clicked.connect(
-                lambda _=False, i=instrument, v=variant: self.apply_instrument_preset(i, v)
-            )
-            presets.append(button)
-        form.addRow(hint("Preset"), controls_row(*presets, stretch=True))
+        self._instrument = None  # the images', as core.presets.detect_instrument tells it
+        self.preset_button = QPushButton()
+        self.preset_button.setToolTip(
+            "The colormap, the stretch and the range the main window draws these images\n"
+            "with: the range worked out for the frame shown, for all frames"
+        )
+        self.preset_button.clicked.connect(lambda: self.apply_instrument_preset(*self._instrument))
+        self._preset_row = controls_row(self.preset_button, stretch=True)
+        form.addRow(hint("Preset"), self._preset_row)
 
         self.difference_combo = QComboBox()
         for text, mode in (
@@ -130,7 +127,7 @@ class DisplayTabMixin:
         )
         form.addRow(hint("Background"), self.background_check)
         self._visualization_form = form
-        self._offer_coronagraph_rows()
+        self._offer_for_instrument()
 
         self.colorbar_check = QCheckBox("Show colorbar")
         self.colorbar_check.setChecked(True)
@@ -291,11 +288,16 @@ class DisplayTabMixin:
                 own or "Used by the Auto modes",
             )
 
-    def _offer_coronagraph_rows(self, coronagraph=False, background=False):
-        """Show the radial filter for coronagraph images and the background for
-        images that carry one, and each while it is on."""
+    def _offer_for_instrument(self, instrument=None, background=False):
+        """Show the preset of the images' ``instrument``, if there is one; the
+        radial filter for a coronagraph's and the background for images that
+        carry one, and each of these while it is on."""
         form = self._visualization_form
-        form.show_row(self.radial_combo, coronagraph or self.radial_combo.currentIndex() > 0)
+        self._instrument = instrument
+        if instrument:
+            self.preset_button.setText(get_preset(*instrument).label)
+        form.show_row(self._preset_row, bool(instrument))
+        form.show_row(self.radial_combo, of_coronagraph(instrument) or self.radial_combo.currentIndex() > 0)
         form.show_row(self.background_check, background or self.background_check.isChecked())
 
     def _offer_conversions(self, facts):
