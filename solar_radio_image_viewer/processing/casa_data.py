@@ -16,9 +16,9 @@ kept for a note after the start (``start_note``).
 Nothing of what CASA does is changed: its own functions run, wrapped. With a
 casaconfig laid out differently nothing is reported, and it runs as ever.
 
-Preferences can turn the look off (``LOOK_FOR_NEWER``, applied by the
-package's ``__init__`` in every process), for SolarViewer only: CASA's own
-configuration is left alone.
+Preferences can turn the look off (``LOOK_FOR_NEWER``, heard as the
+application is made, before CASA loads; see the package's ``configure_casa``),
+for SolarViewer only: CASA's own configuration is left alone.
 """
 
 import functools

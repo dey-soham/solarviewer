@@ -20,6 +20,8 @@ from PyQt5.QtCore import QSettings, Qt, qInstallMessageHandler
 from PyQt5.QtGui import QColor, QPalette
 from PyQt5.QtWidgets import QApplication
 
+from .. import NO_CASA_LOOK, configure_casa
+from ..processing.casa_data import LOOK_FOR_NEWER
 from .activity import start_indicator
 from .styles import theme_manager
 
@@ -262,6 +264,9 @@ def create_app(theme=None, argv=None):
             qInstallMessageHandler(_quiet_wayland)
         app.setStyle("Fusion")
         app.setDesktopFileName(DESKTOP_FILE_NAME)
+        if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
+            os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
+            configure_casa()
     theme_manager._current_theme = theme or saved_theme()
     theme_manager.initialize_fonts()
     apply_theme(app)
@@ -306,6 +311,7 @@ def start_again_at_exit():
     # The command as it was typed: sys.argv loses a "python -m"
     command = [sys.executable] + sys.orig_argv[1:]
     QSettings(*SETTINGS).sync()  # (exec does not wait for QSettings to write)
+    os.environ.pop(NO_CASA_LOOK, None)  # (which may have changed)
     QApplication.instance().aboutToQuit.connect(lambda: os.execv(command[0], command))
 
 

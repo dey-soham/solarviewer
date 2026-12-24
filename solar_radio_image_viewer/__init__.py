@@ -5,7 +5,12 @@ import os as _os
 _os.environ.setdefault("CASA_LOGLEVEL", "ERROR")
 
 
-def _configure_casa():
+# In the environment where CASA is not to look for newer data of its own
+# (a preference, read by ui.app; its processes hear of it this way)
+NO_CASA_LOOK = "SOLARVIEWER_NO_CASA_LOOK"
+
+
+def configure_casa():
     """What casatools reads from casaconfig's configuration when it is first
     imported, as SolarViewer wants it. Scripts run in a subprocess import this
     package for the same reason.
@@ -23,16 +28,11 @@ def _configure_casa():
     except Exception:
         return  # CASA not installed, or its configuration failed to load
     casa_config.logfile = _os.devnull
-
-    from PyQt5.QtCore import QSettings
-
-    from .processing.casa_data import LOOK_FOR_NEWER
-
-    if not QSettings("SolarViewer", "SolarViewer").value(LOOK_FOR_NEWER, True, type=bool):
+    if NO_CASA_LOOK in _os.environ:
         casa_config.data_auto_update = casa_config.measures_auto_update = False
 
 
-_configure_casa()
+configure_casa()
 
 # Import version directly
 from .version import __version__ as __version__  # re-exported
