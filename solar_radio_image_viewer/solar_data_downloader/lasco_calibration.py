@@ -42,6 +42,7 @@ import tempfile
 import time
 import urllib.request
 import warnings
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -97,6 +98,25 @@ _ipv4_preferred = None
 
 class CalibrationError(Exception):
     """The image cannot be calibrated (wrong detector, no data...)."""
+
+
+UNFINISHED = ".unfinished"  # ends the name of a file while it is written
+
+
+@contextmanager
+def whole_file(path, overwrite=True):
+    """A name to write to in place of ``path``, which gets the file once it
+    is complete: a download can be stopped at any moment, and half an
+    image would be taken for a finished one."""
+    if not overwrite and os.path.exists(path):
+        raise FileExistsError(f"{path} exists")
+    unfinished = path + UNFINISHED
+    try:
+        yield unfinished
+        os.replace(unfinished, path)
+    finally:
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
 
 
 # ------------------------------------------------------------ small helpers
@@ -713,7 +733,8 @@ def calibrate_file(
         bmeta["BUNIT"] = (MSB_UNIT, "Mean solar brightness")
         bmeta["COMMENT"] = "F corona and stray light: NRL monthly minimum backgrounds, calibrated like the image"
         hdus.append(fits.ImageHDU(bkg, bmeta, name="BACKGROUND"))
-    fits.HDUList(hdus).writeto(out, overwrite=overwrite)
+    with whole_file(out, overwrite) as unfinished:
+        fits.HDUList(hdus).writeto(unfinished, overwrite=True)
     return out
 
 

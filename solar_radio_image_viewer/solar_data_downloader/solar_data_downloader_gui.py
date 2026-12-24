@@ -372,7 +372,8 @@ TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 # Runs one downloader function in a separate process: argv[1] is the folder
-# holding the package, argv[2] the JSON request from _download_request
+# holding the package, argv[2] the JSON request from _download_request. Its
+# last line is what came of it: the files, or why there are none
 _DOWNLOAD_SCRIPT = """
 import json, sys
 sys.path.insert(0, sys.argv[1])
@@ -381,15 +382,28 @@ from solar_radio_image_viewer.solar_data_downloader import solar_data_downloader
 request = json.loads(sys.argv[2])
 try:
     files = getattr(sdd, request["function"])(**request["kwargs"])
-    sys.stdout.flush()
-    dry_run = request["kwargs"].get("dry_run")
-    print("DOWNLOADED_FILES:" + json.dumps(files if dry_run else (files or [])))
-    sys.stdout.flush()
-except Exception:
-    import traceback
-    traceback.print_exc()
+    print("DOWNLOADED_FILES:" + json.dumps(files), flush=True)
+except Exception as e:
+    if isinstance(e, sdd.ArchiveError):
+        reason = str(e)
+    else:
+        import traceback
+        traceback.print_exc()
+        reason = f"{type(e).__name__}: {e}"
+    print("DOWNLOAD_FAILED:" + json.dumps(reason), flush=True)
     sys.exit(1)
 """
+
+
+def _result_line(line):
+    """("files" or "failure", what it says) of a last line of
+    _DOWNLOAD_SCRIPT, (None, None) for any other line."""
+    import json
+
+    for start, kind in (("DOWNLOADED_FILES:", "files"), ("DOWNLOAD_FAILED:", "failure")):
+        if line.startswith(start):
+            return kind, json.loads(line[len(start):])
+    return None, None
 
 
 class DownloadWorker(QThread):
@@ -441,21 +455,21 @@ class DownloadWorker(QThread):
             for stream, name in ((process.stdout, "out"), (process.stderr, "err")):
                 threading.Thread(target=pump, args=(stream, name), daemon=True).start()
 
-            files = []
+            files, failure = [], None
             stdout_buffer = ""
             stderr_buffer = ""
             last_progress_update = time.time()
             last_stderr = ""
 
             def stdout_line(line):
-                nonlocal files
+                nonlocal files, failure
                 if line:
                     print(line, flush=True)  # the terminal sees everything
-                if line.startswith("DOWNLOADED_FILES:"):
-                    try:
-                        files = json.loads(line.replace("DOWNLOADED_FILES:", "").strip())
-                    except json.JSONDecodeError:
-                        pass
+                kind, said = _result_line(line)
+                if kind == "files":
+                    files = said
+                elif kind == "failure":
+                    failure = said
                 elif "NO DATA FOUND" in line:
                     self.progress.emit("No data found for this query")
                 elif line and not set(line) <= set("=-"):
@@ -515,8 +529,9 @@ class DownloadWorker(QThread):
                 stdout_line(stdout_buffer.strip())
 
             if process.returncode != 0:
-                last_stderr = stderr_buffer.strip() or last_stderr
-                self.error.emit(f"Download failed: {last_stderr}" if last_stderr else "Download failed.")
+                if failure is None and process.returncode < 0:  # out of memory, mostly
+                    failure = f"The download was ended by the system ({signal.Signals(-process.returncode).name})"
+                self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
                 return
 
             self.progress.emit(f"Download complete: {len(files)} files")
@@ -566,6 +581,7 @@ class ArchiveCount(QThread):
         self.params = params
         self.process = None
         self.stopped = False
+        self.failure = ""  # why the archive did not answer, where that is known
 
     def stop(self):
         self.stopped = True
@@ -589,8 +605,11 @@ class ArchiveCount(QThread):
                 self.process.kill()
             out, _ = self.process.communicate(timeout=COUNT_TIMEOUT_S)
             for line in out.decode("utf-8", errors="replace").splitlines():
-                if line.startswith("DOWNLOADED_FILES:"):
-                    times = json.loads(line[len("DOWNLOADED_FILES:"):])
+                kind, said = _result_line(line)
+                if kind == "files":
+                    times = said
+                elif kind == "failure":
+                    self.failure = said
         except Exception:  # a timeout, or the process could not start
             if self.process is not None and self.process.poll() is None:
                 self.process.kill()
