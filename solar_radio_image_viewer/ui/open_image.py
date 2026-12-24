@@ -7,11 +7,11 @@ Dynamic Spectrum Viewer.
 import os
 
 from PyQt5.QtCore import QUrl
-from PyQt5.QtWidgets import QDialog, QFileDialog, QHeaderView, QListView, QTreeView
+from PyQt5.QtWidgets import QDialog, QFileDialog, QHeaderView, QLabel, QListView, QToolButton, QTreeView
 
 from ..processing.fits_io import is_casa_image
 from .busy import busy
-from .geometry import move_alone
+from .geometry import fit_to_screen, move_alone
 
 _PATTERNS = "*.fits *.fts *.fit *.fits.gz *.fts.gz *.fit.gz *.fz"
 FITS_PATTERNS = f"{_PATTERNS} {_PATTERNS.upper()}"  # (the system's dialog minds the case)
@@ -40,6 +40,16 @@ class _ImageDialog(QFileDialog):
         self.setOption(QFileDialog.DontUseNativeDialog, True)
         # "Images and dynamic spectra", without its fourteen patterns
         self.setOption(QFileDialog.HideNameFilterDetails, True)
+        # It opens files: a slip of a key in it renames and deletes none
+        self.setOption(QFileDialog.ReadOnly, True)
+        self.findChild(QToolButton, "newFolderButton").hide()
+        self.findChild(QToolButton, "toParentButton").setToolTip("The folder this one is in")
+        hint = QLabel("A CASA image is a folder: select it and press Open, or double-click it.")
+        hint.setObjectName("Hint")
+        self.layout().addWidget(hint, self.layout().rowCount(), 0, 1, -1)
+        # Room to tell long names apart
+        self.setMinimumSize(560, 400)
+        fit_to_screen(self, 1000, 620)
         self.casa_image = ""
         for view in (
             self.findChild(QListView, "listView"),
