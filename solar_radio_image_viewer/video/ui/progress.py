@@ -120,16 +120,21 @@ class Job(QThread):
 Outcome = namedtuple("Outcome", "result error cancelled")
 
 
-def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…"):
+def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…", wait=True):
     """Run ``work(progress, cancelled)`` on a thread behind a modal WorkDialog
     and wait for it to end, the window drawing; an Outcome. ``progress`` as
     for Job (a text of "" leaves the text as it is); ``work`` looks at
     ``cancelled()`` as often as it can, as the dialog stays until it returns
-    or raises. Nothing in ``work`` may touch a widget or QPixmap."""
+    or raises. Without ``wait`` (a server can take half a minute not to
+    answer) Cancel closes the dialog at once, and ``work``, which then writes
+    nothing any more, ends alone. Nothing in ``work`` may touch a widget or
+    QPixmap."""
     dialog = WorkDialog(title, text, parent, cancelling_text)
     state = {"result": None, "error": None, "cancelled": False}
 
     def show(new_text, done, total):
+        if state["cancelled"]:
+            return  # (the dialog may be gone)
         if new_text:
             dialog.set_text(new_text)
         dialog.set_progress(done, total)
@@ -140,10 +145,13 @@ def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…"):
     job.failed.connect(lambda error: state.update(error=error))
     job.finished.connect(dialog.finish)
     dialog.cancel_requested.connect(lambda: state.update(cancelled=True))
+    if not wait:
+        dialog.cancel_requested.connect(dialog.finish)
     QTimer.singleShot(0, job.start)  # (finish must come after exec_)
     dialog.exec_()
-    if not dialog._finished:  # SolarViewer is quitting, which ends its dialogs: no half-written file is left
+    if not dialog._finished:  # SolarViewer is quitting, which ends its dialogs
         state["cancelled"] = True
-        job.wait(QUIT_WAIT_MS)
+        if wait:
+            job.wait(QUIT_WAIT_MS)  # no half-written file is left
     dialog.deleteLater()
     return Outcome(state["result"], state["error"], state["cancelled"])
