@@ -742,6 +742,7 @@ class FrameView(ImageZoomView):
     reframe_ended = pyqtSignal()  # Reframe mode left, by a request or Esc
     limb_checked = pyqtSignal(float, float)  # measured, expected radius (px) on the first ready frame
     limb_unknown = pyqtSignal()  # a new load: nothing is measured yet
+    frame_step = pyqtSignal(int)  # Left (-1) or Right (1) pressed on the whole image
 
     def __init__(self, parent=None, settings: Optional[QSettings] = None):
         super().__init__(parent)
@@ -1083,6 +1084,9 @@ class FrameView(ImageZoomView):
         if event.key() == Qt.Key_Escape and self.reframing:
             self.cancel_reframe()
             event.accept()
+            return
+        if self._fitted and event.key() in (Qt.Key_Left, Qt.Key_Right) and event.modifiers() == Qt.NoModifier:
+            self.frame_step.emit(1 if event.key() == Qt.Key_Right else -1)  # (zoomed in, they pan)
             return
         super().keyPressEvent(event)
 

@@ -566,6 +566,20 @@ class SourceTree(QTreeWidget):
             super().mouseDoubleClickEvent(event)
 
 
+class Ground(QWidget):
+    """The window behind its controls: a click on it gives the keys to
+    ``heir``. (As a focus proxy, that would take the Tab that comes round to
+    the window's first control too.)"""
+
+    def __init__(self):
+        super().__init__()
+        self.heir = None
+        self.setFocusPolicy(Qt.ClickFocus)
+
+    def focusInEvent(self, event):
+        self.heir.setFocus(event.reason())
+
+
 class SourceDelegate(QStyledItemDelegate):
     """Group rows in the strong text, the second and third columns muted, an
     instrument without images of the day dimmed: by role, so a theme change
@@ -678,7 +692,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     # ------------------------------------------------------------ building
 
     def _build_ui(self):
-        central = QWidget()
+        central = Ground()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -701,9 +715,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.source_line = source_note(HELIOVIEWER_NOTE)
         self.source_line.setContentsMargins(SPACE_L, SPACE_XS, SPACE_L, SPACE_S)
         layout.addWidget(self.source_line)
-        # The band takes the keys nothing else uses, so ] and [ step frames
-        central.setFocusPolicy(Qt.ClickFocus)
-        central.setFocusProxy(self.band)
+        # The band takes the keys nothing else uses, from the start: Space plays
+        central.heir = self.band
+        self.band.setFocus()
 
     def _build_header(self):
         top = QFrame()
@@ -751,6 +765,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.step_label.setObjectName("Hint")
         row.addWidget(self.step_label)
         self.step_group, self.step_buttons = self._choice(STEPS, "One frame per step, the archive's image nearest each; Every image keeps them all")
+        self.step_group.buttonClicked.connect(lambda button: self._ask_for_load(f"Step: {STEPS[self.step_group.id(button)][0]}"))
         row.addWidget(segmented(self.step_buttons))
         row.addStretch()
         column.addLayout(row)
@@ -1042,6 +1057,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
         self.view.zoom_changed.connect(lambda _scale: self._zoom_changed())
         self.view.frame_changed.connect(self._show_tools)
+        self.view.frame_step.connect(self.band.step_frame)
         self.view.reframe_requested.connect(self._reframe_requested)
         self.view.reframe_ended.connect(self._reframe_ended)
         self.view.set_radio_field(self.radio_fov, self._radio_label())
@@ -1068,9 +1084,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         buttons = []
         for attribute, kind, tip, slot in (
             ("first_btn", "first", "First frame (Shift+[, Home)", self.first_frame),
-            ("prev_btn", "previous", "Previous frame ([)", self.prev_frame),
+            ("prev_btn", "previous", "Previous frame ([, or Left on the image)", self.prev_frame),
             ("play_btn", "play", "Play (P, Space)", self.toggle_play),
-            ("next_btn", "next", "Next frame (])", self.next_frame),
+            ("next_btn", "next", "Next frame (], or Right on the image)", self.next_frame),
             ("last_btn", "last", "Last frame (Shift+], End)", self.last_frame),
         ):
             button = QPushButton()
@@ -1495,16 +1511,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         value = QDateTime.fromString(field.text().strip() + " UTC", TIME_QT_FORMAT + " t")
         return value.toUTC() if value.isValid() else value
 
-    def _take_typed(self) -> bool:
+    def _take_typed(self) -> Optional[str]:
         """What the user typed into Start and End since they were last
         filled. One field alone is a time a span can go around; when it
         crosses the other end, that end moves along and the range keeps its
-        length. False when nothing readable changed."""
+        length: the text returned says so. None when nothing readable changed."""
         fields = (self.start_edit, self.end_edit)
         now = self._fields()
         changed = [field for field, when, was in zip(fields, now, self._filled) if when is not None and when != was]
         if not changed:
-            return False
+            return None
+        note = ""
         start, end = now
         one = changed[0] if len(changed) == 1 else None
         self._typed = one if one is not None and self._typed in (None, one) else BOTH
@@ -1518,7 +1535,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
                 pass
             else:
                 moved = "End" if one is self.start_edit else "Start"
-                self.say(f"{moved} moved along: the range is still {cadence_text(self._length.total_seconds())} long")
+                note = f"{moved} moved along: the range is still {cadence_text(self._length.total_seconds())} long"
         for field, when in zip(fields, (start, end)):
             if when is not None:
                 field.setText(when.strftime(TIME_FORMAT))  # as it was understood
@@ -1528,14 +1545,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
                 self._length = end - start
             if self._focus is not None and not start <= self._focus <= end:
                 self._focus = None  # the time of interest is no longer in the range
-        return True
+        return note
 
     def _fields_committed(self):
         """Start or End was typed into or picked: the span is the user's own."""
-        if not self._take_typed():
+        note = self._take_typed()
+        if note is None:
             return
         self._check_choice(self.span_group, SPANS, CUSTOM)
+        if note:
+            self.say(note)
         self._range_changed()
+        self._ask_for_range(note)
 
     def _span_toggled(self, button, checked):
         """A span chosen (by a click or by the code) fills Start and End about the time."""
@@ -1550,6 +1571,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if SPANS[self.span_group.id(button)][2] == CUSTOM:
             self.start_edit.setFocus()
             self.start_edit.selectAll()
+        else:
+            self._ask_for_range()
+
+    def _ask_for_range(self, text=""):
+        """The range just chosen (or ``text``, about it) takes a Load."""
+        start, end = self._fields()
+        if start is not None and end is not None and not range_problem(start, end):
+            self._ask_for_load(text or span_text(start, end))
 
     def _centre(self) -> Optional[datetime]:
         """The time a span goes around: the one time just typed, else the
@@ -1597,8 +1626,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         except OverflowError:
             self.say(f"There is no date {'before' if direction < 0 else 'after'} {(start if direction < 0 else end):%Y-%m-%d}")
             return
-        if self.frames:  # (they are the range's before)
-            self.say(f"{span_text(start + move, end + move)} · press Load")
+        self._ask_for_range()
 
     def from_image(self):
         when = pane_time(self.opener())
@@ -1607,7 +1635,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.say("The image open in SolarViewer has no observation time" if there else "No image is open in SolarViewer")
             return
         self.set_time(when)
-        self.say(f"Time taken from the image: {when:%Y-%m-%d %H:%M:%S} UTC")
+        text = f"Time taken from the image: {when:%Y-%m-%d %H:%M:%S} UTC"
+        self.say(text)
+        self._ask_for_range(text)
 
     def go_to_nearest(self):
         """The range had no image: it moves to the archive's nearest one, and loads."""
@@ -1847,8 +1877,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             far = source.observatory in catalog.FAR_OBSERVATORIES
             self._offer(self.fov_buttons[-1], f"The radio image's field is as seen from the Earth: {source.name} sees the Sun from elsewhere" if far else "")
             self._fov_for_source(source)
-            if self.overlay is not None and self.overlay[0].source_id == source.source_id:
-                self.remove_overlay()
+        self._ask_for_load(self.selected_name())
+        if not is_lwa and self.overlay is not None and self.overlay[0].source_id == source.source_id:
+            self.remove_overlay()
         if not self.frames and not self.loading and self.planner is None:
             self._show_empty()  # (it names the instrument)
 
@@ -1891,11 +1922,21 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.fov_hint.setVisible(bool(hint))
 
     def _ask_for_load(self, text):
-        """``text`` and what it needs to take effect, when the images shown
-        were loaded without it: Helioviewer draws the field and the layers."""
-        loaded = self.loaded
-        if loaded is not None and self.frames and (self.request_field() != loaded.field or self.layers(loaded.source) != loaded.layers):
+        """``text``, what was just chosen, and that it takes a Load, when
+        the images shown are not those a Load would bring now."""
+        if self.frames and not self._asked_is_shown():
             self.say(f"{text} · press Load")
+
+    def _asked_is_shown(self) -> bool:
+        source, loaded = self.selected_source(), self.loaded
+        if source is None or self._fields() != self._range_shown:
+            return False
+        if self.lwa_mode:
+            return (source, self.step_seconds()) == (self._lwa_request[0], self._lwa_request[4])
+        return (
+            loaded is not None and isinstance(source, catalog.Source)
+            and (self.layers(source), self.request_field(), self.step_seconds()) == (loaded.layers, loaded.field, loaded.step_s)
+        )
 
     def _radio_label(self) -> str:
         if self.target.mark is not None:

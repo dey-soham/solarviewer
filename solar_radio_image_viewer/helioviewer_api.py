@@ -23,6 +23,7 @@ import logging
 import math
 import os
 import re
+import threading
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -645,7 +646,7 @@ def fits_for(frame, name: str, whole: bool = False, folder: Optional[Path] = Non
     check()
     solar_map = fits_from_jp2(jp2, header, 0 if whole else None)
     path.parent.mkdir(parents=True, exist_ok=True)
-    partial = path.with_name(f".{os.getpid():x}.{path.name}.part")
+    partial = path.with_name(f".{os.getpid():x}.{threading.get_ident():x}.{path.name}.part")  # (a cancelled fetch can be at it still)
     try:
         solar_map.save(str(partial), filetype="fits", overwrite=True)
         partial.replace(path)
