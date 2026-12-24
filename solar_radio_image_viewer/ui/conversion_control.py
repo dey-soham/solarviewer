@@ -28,6 +28,7 @@ class ConversionControl(QWidget):
         tooltip while the conversion is unavailable."""
         super().__init__(parent)
         self._actions = actions
+        self._available = True
         self._text = ""
         self._index = None  # the state on (None: no image); the clicked
         # button is checked by the group before the control sees the click
@@ -55,20 +56,23 @@ class ConversionControl(QWidget):
         self._group.setExclusive(True)
 
     def clear(self):
-        """No image: nothing on."""
+        """No image, or one in neither: nothing on."""
         self._show(None)
 
     def current_label(self):
-        """The state on ("Solar XY"), or "" with no image."""
+        """The state on ("Solar XY"), or "" with none on."""
         return self._buttons[self._index].text() if self._index is not None else ""
 
     def setEnabled(self, enabled):
-        """Unavailable: dimmed (the stylesheet's disabled colours; an
-        opacity effect of its own would undo the header's), and the
-        tooltip says why."""
+        """Unavailable: nothing on (the image is in neither), dimmed (the
+        stylesheet's disabled colours; an opacity effect of its own would
+        undo the header's), and the tooltip says why."""
+        self._available = bool(enabled)  # (isEnabled() is the window's as well)
         super().setEnabled(enabled)
         for button in self._buttons:
             button.setToolTip(self._tip if enabled else self._reason)
+        if not enabled:
+            self.clear()
 
     def _chosen(self, index):
         """A segment clicked (and so checked by the group): the one on
@@ -82,7 +86,7 @@ class ConversionControl(QWidget):
     def setText(self, text):
         self._text = text
         index = self._actions.get(text)
-        if index is not None:
+        if index is not None and self._available:
             self._show(index)
 
     def text(self):

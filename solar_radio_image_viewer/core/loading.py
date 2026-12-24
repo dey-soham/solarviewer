@@ -321,12 +321,13 @@ class LoadingMixin:
 
                 # Update HPC button based on coordinate system
                 if hasattr(self, "hpc_btn"):
-                    self.hpc_btn.setEnabled(True)
                     ctype1 = self.current_header.get("CTYPE1", "").upper()
                     ctype2 = self.current_header.get("CTYPE2", "").upper()
                     is_hpc = (
                         "HPLN" in ctype1 or "HPLT" in ctype2 or "SOLAR" in ctype1
                     )
+                    # (nothing to convert without a sky frame)
+                    self.hpc_btn.setEnabled(is_hpc or "RA" in ctype1 or "DEC" in ctype2)
 
                     if is_hpc:
                         self.hpc_btn.setText("RA/DEC")
@@ -402,11 +403,11 @@ class LoadingMixin:
 
                     # Update HPC button based on coordinate system
                     if hasattr(self, "hpc_btn"):
-                        self.hpc_btn.setEnabled(True)
                         is_hpc = (
                             "SOLAR-X" in dimension_names
                             or "HPLN-TAN" in dimension_names
                         )
+                        self.hpc_btn.setEnabled(is_hpc or "RIGHT ASCENSION" in dimension_names)
 
                         if is_hpc:
                             self.hpc_btn.setText("RA/DEC")
