@@ -179,10 +179,8 @@ INSTRUMENTS = {
     "LASCO": Instrument(
         "SOHO/LASCO",
         {
-            # Coronagraph images are shown as the departure from a smooth
-            # background in units of the local spread (FNRGF): the corona
-            # falls off 15-fold across the field, more than a stretch can
-            # show, and the streamer belt would otherwise swamp the rays
+            # The corona falls off 15-fold across the field: what its fall
+            # hides is for the radial filter, which the user turns on
             d: Preset(f"SOHO LASCO {d}", "p1_99", "sqrt", f"soholasco{d[1]}", "afmhot")
             for d in ("C2", "C3")
         },
