@@ -131,12 +131,12 @@ class ShortcutsDialog(QDialog):
 
     def show_matching(self, text):
         """Show the shortcuts ``text`` is a key of ("r", "ctrl+s"), else
-        those with all its words in their keys or in what they do, else
-        (as for "mouse") in their group's title too."""
+        those with all its words in their keys or in what they do, and the
+        groups titled so ("mouse"), else those with them in the two."""
         text = text.lower().strip()
         words = text.split()
         ways = [
-            lambda title, row, keys: all(word in row for word in words),
+            lambda title, row, keys: all(word in row for word in words) or set(words) <= set(title.split()),
             lambda title, row, keys: all(word in f"{title} {row}" for word in words),
         ]
         if len(text) == 1 or "+" in text:

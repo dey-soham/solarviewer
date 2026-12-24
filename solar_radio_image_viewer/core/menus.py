@@ -83,9 +83,9 @@ class MenusMixin:
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
-    ``save_sub_image``, ``save_tb_map_as_fits``, ``show_about_dialog``,
-    ``setup_annotate_menu``,
-    ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
+    ``save_sub_image``, ``save_tb_map_as_fits``, ``setup_annotate_menu``,
+    ``show_about_dialog``, ``show_cache_manager``,
+    ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
@@ -202,8 +202,8 @@ class MenusMixin:
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
 
         menu.addSeparator()
-        self._action(menu, "New tab", self.handle_add_tab, "Open a new image tab", "Ctrl+N")
-        self._action(menu, "Close tab", self.close_current_tab, "Close the current tab", "Ctrl+W")
+        self._action(menu, "New tab", self.handle_add_tab, "An empty tab, for another image", "Ctrl+N")
+        self._action(menu, "Close tab", self.close_current_tab, "Close this tab and what it shows", "Ctrl+W")
 
         menu.addSeparator()
         remote = menu.addMenu("Remote server")
@@ -250,15 +250,17 @@ class MenusMixin:
         menu = menubar.addMenu("&View")
         self.theme_action = self._action(
             menu, "Switch to light mode", self.toggle_theme,
-            "Toggle between dark and light themes", "Ctrl+D")
+            "Change the theme of SolarViewer and of the windows opened from it", "Ctrl+D")
         self.fullscreen_action = self._action(
-            menu, "Toggle fullscreen", self._toggle_fullscreen, "Toggle fullscreen mode", "F11")
+            menu, "Toggle fullscreen", self._toggle_fullscreen,
+            "Give this window the whole screen, or take it back", "F11")
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
         menu.addSeparator()
         self.log_console_action = self._action(
-            menu, "Log console", self.show_log_console, "Show the application's log", "Ctrl+L")
+            menu, "Log console", self.show_log_console,
+            "What SolarViewer prints and logs, as it comes, and where its log file is", "Ctrl+L")
 
         self._update_theme_action_text()
         theme_manager.register_callback(self._on_theme_changed)
@@ -324,14 +326,14 @@ class MenusMixin:
         self._action(menu, "Solar activity viewer", self.show_noaa_events_viewer,
                      "Flares, active regions and other solar activity of a day")
         self._action(menu, "Helioviewer browser", self.open_helioviewer_browser,
-                     "Browse solar images from Helioviewer")
+                     "Solar images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         menu.addSeparator()
         self._action(menu, "Dynamic spectrum viewer",
                      lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer"),
-                     "View and clean dynamic spectra FITS files")
+                     "Look at dynamic spectra (FITS files), clean them and measure bursts")
         self._action(menu, "Create dynamic spectra…",
                      lambda: self._launch_pipeline_tool("create_dynamic_spectra"),
-                     "Create dynamic spectra FITS from MS files")
+                     "Make a dynamic spectrum (FITS) from Measurement Sets, here or on a server")
         self._action(menu, "Calibration table visualizer",
                      lambda: self._launch_pipeline_tool("caltable_visualizer"),
                      "Visualize bandpass, selfcal, and crossphase calibration tables")
@@ -343,12 +345,12 @@ class MenusMixin:
         """Help: shortcuts, updates, about."""
         menu = menubar.addMenu("&Help")
         self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
-                     "Show keyboard shortcuts", "F1")
+                     "Every key and mouse gesture of this window, with a field to find one", "F1")
         self._action(menu, "Check for updates…", self.show_update_dialog,
-                     "Check for application updates")
+                     "See whether there is a newer version, and install it")
         menu.addSeparator()
         self._action(menu, "About SolarViewer", self.show_about_dialog,
-                     "Show information about this application")
+                     "Its version, what it runs on, and where to report a problem")
 
     def open_image(self):
         """Open a FITS file or CASA image in the current tab (File menu)."""
