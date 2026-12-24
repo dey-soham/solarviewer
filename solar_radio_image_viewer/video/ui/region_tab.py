@@ -29,19 +29,15 @@ class RegionTabMixin:
         self.region_enabled.toggled.connect(self._follow_region_choices)
         form.addRow(self.region_enabled)
 
-        def pixel(value, tip):
+        def pixel(value):
             box = QSpinBox()
             box.setRange(0, 100000)
             box.setValue(value)
             box.setKeyboardTracking(False)
-            box.setToolTip(tip)
             return box
 
-        for axis, sides in (("x", ("left", "right")), ("y", ("bottom", "top"))):
-            low, high = (
-                pixel(value, f"The {side} pixel shown, of the image in the video's coordinates (from 0)")
-                for value, side in zip((0, 1000), sides)
-            )
+        for axis in ("x", "y"):
+            low, high = pixel(0), pixel(1000)
             setattr(self, f"{axis}_min_spinbox", low)
             setattr(self, f"{axis}_max_spinbox", high)
             form.addRow(
@@ -118,8 +114,16 @@ class RegionTabMixin:
     def _follow_region_choices(self, *_):
         """Enable what a region uses, with tooltips that say why it is off."""
         region = self.region_enabled.isChecked()
-        for box in (self.x_min_spinbox, self.x_max_spinbox, self.y_min_spinbox, self.y_max_spinbox):
-            box.setEnabled(region)
+        for box, side in (
+            (self.x_min_spinbox, "left"), (self.x_max_spinbox, "right"),
+            (self.y_min_spinbox, "bottom"), (self.y_max_spinbox, "top"),
+        ):
+            enable_with_reason(
+                box,
+                region,
+                f"The {side} pixel shown, of the image in the video's coordinates (from 0)",
+                "The whole image is shown: tick Show only a part of the image to choose one",
+            )
         enable_with_reason(
             self.track_rotation_check,
             region and self._on_solar_xy(),

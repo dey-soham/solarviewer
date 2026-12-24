@@ -192,11 +192,6 @@ class VideoCreationDialog(
         settings_panel = QWidget()
         splitter.addWidget(settings_panel)
         self.preview_panel = PreviewPanel()
-        splitter.addWidget(self.preview_panel)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        settings_panel.setMinimumWidth(600)
-        splitter.setSizes([640, 680])
         self.preview_panel.slider.valueChanged.connect(self._on_preview_slider)
         self.preview_panel.play_button.toggled.connect(self._toggle_play)
         self.preview_panel.render_all_button.clicked.connect(self._render_all_frames)
@@ -262,6 +257,12 @@ class VideoCreationDialog(
         self.create_btn.setShortcut("Ctrl+Return")
         self.create_btn.setEnabled(False)
         main_layout.addWidget(box)
+
+        splitter.addWidget(self.preview_panel)  # (last: Tab comes to it after the settings)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        settings_panel.setMinimumWidth(600)
+        splitter.setSizes([640, 680])
 
         self._watch_settings()
 

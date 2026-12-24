@@ -304,6 +304,9 @@ class OverlaysTabMixin:
         """One row per curve: source, quantity, area and a remove button."""
         from ...remote.browser_parts import icon
 
+        # (rows are made anew also from one of them: the keyboard stays there)
+        focused = self._curve_grid.indexOf(self.focusWidget())
+        place = self._curve_grid.getItemPosition(focused)[:2] if focused >= 0 else None
         while self._curve_grid.count():
             widget = self._curve_grid.takeAt(0).widget()
             if widget is not None:
@@ -366,6 +369,15 @@ class OverlaysTabMixin:
             remove.clicked.connect(lambda *_, row=row: self._remove_curve(row))
             for column, widget in enumerate((source, quantity, area, remove)):
                 self._curve_grid.addWidget(widget, row, column)
+        order = [self.line_plot_check]
+        order += [self._curve_grid.itemAt(i).widget() for i in range(self._curve_grid.count())]
+        for before, after in zip(order, [*order[1:], self.add_curve_btn]):
+            QWidget.setTabOrder(before, after)
+        if place and self.line_plot_curves:
+            row = min(place[0], len(self.line_plot_curves) - 1)
+            widget = self._curve_grid.itemAtPosition(row, place[1]).widget()
+            widget.show()  # (now, not with the next event: one hidden takes no focus)
+            widget.setFocus()
         self._curve_grid.setColumnStretch(0, 2)
         self._curve_grid.setColumnStretch(1, 1)
         self._curve_grid.setColumnStretch(2, 2)

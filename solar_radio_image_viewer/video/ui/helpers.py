@@ -49,6 +49,7 @@ def hint(text):
 def tab_page():
     """A tab's scrolling page: (its scroll area, the layout to fill)."""
     scroll = QScrollArea()
+    scroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes from control to control)
     scroll.setWidgetResizable(True)
     content = QWidget()
     layout = QVBoxLayout(content)
