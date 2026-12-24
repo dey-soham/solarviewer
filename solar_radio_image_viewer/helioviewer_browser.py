@@ -5,7 +5,9 @@ coordinate frame over them and a time band under them.
 
 The window is a companion to the radio image it was opened from: it opens on
 that image's UTC time, marks it on the band, boxes its field on the frames,
-and can hand a frame back to the viewer. Every time shown is the archive's
+and can hand a frame back to the viewer. It belongs to the SolarViewer main
+window, not to that image: closing the image's tab, or the Solar activity
+window it was opened from, leaves it open. Every time shown is the archive's
 own observed time, never the time asked for. Nothing here opens a message
 box: what is running is one line in the header, beside Cancel.
 
@@ -17,11 +19,15 @@ import dataclasses
 import logging
 import math
 import threading
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from functools import partial
+from time import monotonic
 from typing import List, Optional, Tuple
 
+from PyQt5 import sip
 from PyQt5.QtCore import QDate, QDateTime, QPointF, QRectF, QSettings, QSize, QThread, QTime, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
@@ -51,8 +57,9 @@ from PyQt5.QtWidgets import (
 from . import helioviewer_api as hv
 from . import helioviewer_catalog as catalog
 from . import helioviewer_lwa as lwa
+from . import helioviewer_use as use
 from . import helioviewer_view as hvw
-from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, plan_frames
+from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
 from .helioviewer_export import HelioviewerExportMixin, difference_image
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_timeline import EventsFetch, FrameBand, HelioAxis, Playback, offset_text
@@ -62,6 +69,7 @@ from .noaa_events.widgets import ElidedLabel, set_source_note, source_note
 from .ui.activity import ActivityLabel
 from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
+from .ui.download_parts import CloseWithViewer
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
 from .ui.icons import themed_icon, transport_icon
@@ -93,6 +101,7 @@ NOTE_MS = 5000  # how long a note holds the activity line
 LINK_NOTE_MS = 15000  # a note with a link ("Show in folder") stays longer
 DIFF_CACHE = 48  # difference pixmaps kept, by (frame, mode, base)
 PNG_BYTES_PER_PIXEL = 1.2  # about what a screenshot takes on the wire
+WIDTH_STEP = 100  # px between the widths frames are asked at
 FAR_S = 3600  # an image this far from the time asked for is said to be far
 DEFAULT_INSTRUMENT = "AIA 171"
 OVERLAY_OPACITY = 60  # % when a second layer is added
@@ -108,11 +117,22 @@ LWA_NOTE = (
 )
 KEY = "helioviewer/browser/{}"
 LWA_ORIGIN = "ovro-lwa"  # Frame.origin of the movie's frames: no Helioviewer geometry, link or archive image
+# Why a control is off for them
+NO_DIFFERENCE = (
+    "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
+    "so a difference would show the switch, not the Sun"
+)
+NO_REGION = "Not for OVRO-LWA: its frames come whole, with no coordinates to pick a region by"
+NO_LINK = "Not from Helioviewer: the movie's frames have no view there"
 NARROW_WIDTH = 1100  # under this the band does without its flare lane
 ICON_BUTTON_LEAST = 18 + 2 * SPACE_XS + 4  # px: an icon button never squeezed under its icon
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
 _active_threads: List[QThread] = []
+# The browsers open (one without a SolarViewer window has nothing else to hold
+# it), each with when it opened, from what and on what
+_open_windows = {}
+DOUBLE_CLICK_S = 1  # two askings this close are one
 
 
 def _park(thread):
@@ -243,8 +263,10 @@ def range_problem(start: datetime, end: datetime) -> str:
     if end <= start:
         return "The end must be after the start"
     if end - start > MOST_RANGE:
-        length = offset_text((end - start).total_seconds())[1:]
-        return f"A range can be {MOST_RANGE.total_seconds() / 3600:g} hours at most: this one is {length}"
+        hours = (end - start).total_seconds() / 3600
+        # (up to a tenth of an hour: rounded, a range just too long would read as one that is not)
+        length = f"{math.ceil(hours * 10) / 10:g} h" if hours < 72 else f"{hours / 24:.0f} d"
+        return f"A range can be {MOST_RANGE.total_seconds() / 3600:g} h at most: this one is {length}"
     return ""
 
 
@@ -270,23 +292,27 @@ class Target:
     end: Optional[datetime] = None
 
 
-def open_helioviewer(parent=None, at=None, span=None, fov=None, mark=None, instrument=None, movie_day=None, mark_tip="", start=None, end=None):
-    """Open the browser on ``at`` (a naive UTC datetime), ``span`` seconds each
-    side, or on the range ``start`` to ``end``, boxing ``fov`` and marking
-    ``mark``; with a time or a range the images load at once. Returns the
-    window, shown; it frees its frames when closed."""
+def open_helioviewer(opener=None, at=None, span=None, fov=None, mark=None, instrument=None, movie_day=None, mark_tip="", start=None, end=None):
+    """Open the browser from ``opener`` (an image pane, the main window, Solar
+    activity) on ``at`` (a naive UTC datetime), ``span`` seconds each side, or
+    on the range ``start`` to ``end``, boxing ``fov`` and marking ``mark``;
+    with a time or a range the images load at once. Returns the window, shown;
+    it stays open when the opener closes, and frees its frames when closed. A
+    double click on the opener's button opens one window, not two."""
     target = Target(at=at, span=span, fov=fov, mark=mark, instrument=instrument, movie_day=movie_day, mark_tip=mark_tip, start=start, end=end)
-    browser = HelioviewerBrowser(parent, target)
+    for browser, (when, was, asked) in _open_windows.items():
+        if monotonic() - when < DOUBLE_CLICK_S and asked == target and was() is opener:
+            return browser
+    browser = HelioviewerBrowser(opener, dataclasses.replace(target))
     browser.setAttribute(Qt.WA_DeleteOnClose)
     browser.show()
+    _open_windows[browser] = (monotonic(), weakref.ref(opener) if opener is not None else lambda: None, target)
     return browser
 
 
-def pane_time(parent) -> Optional[datetime]:
+def pane_time(opener) -> Optional[datetime]:
     """The observation time of the image pane the browser was opened from, or None."""
-    from . import helioviewer_use as use
-
-    pane = use.pane_of(parent)
+    pane = use.pane_of(opener)
     reader = getattr(pane, "_observation_datetime", None)
     if reader is None:
         return None
@@ -309,7 +335,7 @@ def fetch_sources() -> Tuple[List[catalog.Source], str]:
         return catalog.catalogue(hv.data_sources()), ""
     except Exception as e:
         logger.warning("Could not fetch the instruments from Helioviewer: %s", e)
-        return catalog.fallback_catalogue(), str(e) or "No answer"
+        return catalog.fallback_catalogue(), hv.plain_error(e)
 
 
 class SourcesThread(QThread):
@@ -324,14 +350,31 @@ class _Cancelled(Exception):
     pass
 
 
+@dataclass
+class Request:
+    """What a load asks Helioviewer for, as the controls stood when it
+    began: they may have moved on when the answer comes."""
+
+    source: catalog.Source
+    start: datetime
+    end: datetime
+    step_s: Optional[int]
+    view: View
+    layers: str  # the instrument's, and the second layer's over it
+    field: Tuple[float, float, float, Optional[float]]  # what ``request_field`` said
+    overlay: Optional[Tuple[catalog.Source, int]] = None
+    region: Optional[hvw.Region] = None  # the reframed field, None for a preset's
+    at: Optional[datetime] = None  # the time of interest in the range
+
+
 class PlanThread(QThread):
     """Finds the frames of a load (``plan_frames``), off the GUI thread."""
 
-    done = pyqtSignal(object, str)  # the plan, or None and why
+    done = pyqtSignal(object, object)  # the plan and None, or None and the exception
 
-    def __init__(self, source, start, end, step_s, view, parent=None):
+    def __init__(self, request: Request, parent=None):
         super().__init__(parent)
-        self.source, self.start_time, self.end_time, self.step_s, self.view = source, start, end, step_s, view
+        self.request = request
         self._stop = threading.Event()
 
     def cancel(self):
@@ -342,20 +385,26 @@ class PlanThread(QThread):
             raise _Cancelled()
 
     def run(self):
+        request = self.request
         try:
-            plan = plan_frames(self.source, self.start_time, self.end_time, self.step_s, self.view, check=self._check)
+            plan = plan_frames(request.source, request.start, request.end, request.step_s, request.view, check=self._check)
         except _Cancelled:
             return
         except Exception as e:
-            logger.warning("Could not plan the frames of %s: %s", self.source.name, e)
-            self.done.emit(None, str(e) or "Helioviewer did not answer")
+            logger.warning("Could not plan the frames of %s: %s", request.source.name, e)
+            if not self._stop.is_set():
+                self.done.emit(None, e)
             return
         if not self._stop.is_set():
-            self.done.emit(plan, "")
+            self.done.emit(plan, None)
 
 
 class RetryPlan(Plan):
     """A plan whose downloads are only the frames that failed or were never fetched."""
+
+    @classmethod
+    def of(cls, plan: Plan) -> "RetryPlan":
+        return cls(**{each.name: getattr(plan, each.name) for each in dataclasses.fields(Plan)})
 
     def order(self, at=None):
         return [frame for frame in super().order(at) if frame.state in (FAILED, PLANNED)]
@@ -383,6 +432,7 @@ def lwa_frames(plan: lwa.Plan, view_name: str) -> Tuple[List[Frame], dict]:
                 image_scale=1.0,
                 width=plan.side or 600,
                 height=plan.side or 600,
+                state=LOADING,
                 origin=LWA_ORIGIN,
             )
         )
@@ -525,12 +575,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     """Images of a time range: the header picks its Start and End (a span
     fills them about a time) and the step, the list the instrument, Load
     finds the frames and downloads them, nearest the time of interest first;
-    the band seeks, the footer plays, compares, reframes, zooms and exports."""
+    the band seeks, the footer plays, compares, reframes, zooms and exports.
+    ``opener`` is the widget it was opened from; the window is owned by the
+    main window that widget is in, and closes with that one only."""
 
     time_chosen = pyqtSignal(object)  # the user chose a time on the band (a datetime)
 
-    def __init__(self, parent=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
-        super().__init__(parent)
+    def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
+        super().__init__(use.main_window(opener) if opener is not None else None)
+        self._opener = weakref.ref(opener) if opener is not None else None
+        if self.parent() is not None:
+            CloseWithViewer(self, self.parent())  # (Qt closes no child window with its parent's)
         self.setWindowTitle("Helioviewer browser")
         self.target = target or Target()
         self.settings = settings if settings is not None else QSettings(*SETTINGS)
@@ -538,18 +593,23 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.sources: List[catalog.Source] = []
         self.instruments_problem = ""
         self.plan: Optional[Plan] = None
+        self.loaded: Optional[Request] = None  # what ``plan`` answers
         self.frames: List[Frame] = []
+        self.loaded_text, self.loaded_tone = "", None  # the summary of the frames, before how many came
         self.frame_notes = {}  # index -> what the stamp says after the time (OVRO-LWA's movie)
         self.current: Optional[int] = None
         self.loading = False
         self.lwa_mode = False  # the frames shown are OVRO-LWA's
         self.lwa_notes: List[str] = []
+        self._lwa_known = False  # the frames of the movie load under way are known, and shown
+        self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
         self.region: Optional[hvw.Region] = None  # the reframed field, None for the full one
         self.overlay: Optional[Tuple[catalog.Source, int]] = None  # the composite's second layer and its opacity
         self.radio_fov = self.target.fov
         self.events_rows = None
         self.diff_mode_name = "None"
         self.diff_base_index = 0
+        self._base_time: Optional[datetime] = None  # what "Set base here" chose, for the loads to come too
         self._diff_cache: "OrderedDict[tuple, QPixmap]" = OrderedDict()
         self._compact = False
         self._footer_compact = 0  # which footer labels are short (_footer_short)
@@ -583,6 +643,20 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._restore_settings()
         self._apply_target()
         self.load_instruments()
+
+    def opener(self):
+        """The widget the browser was opened from: an image pane, the main
+        window, Solar activity. Once that has gone, the main window (whose
+        current image then counts), or None for a browser without one."""
+        widget = self._opener() if self._opener is not None else None
+        if widget is not None and not sip.isdeleted(widget):
+            return widget
+        return self.parent()
+
+    def _gone(self) -> bool:
+        """Whether the window is closed, or was destroyed without a close: a
+        thread's answer then has nobody to go to."""
+        return self._closing or sip.isdeleted(self)
 
     # ------------------------------------------------------------ building
 
@@ -677,7 +751,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.note_link = link_button("")
         self.note_link.hide()
         line.addWidget(self.note_link)
-        self.retry_link = link_button("Retry", self.load)
+        self.retry_link = link_button("Retry", lambda: self._summary_slot())  # the summary's own link
         self.retry_link.hide()
         line.addWidget(self.retry_link)
         self.cancel_btn = QPushButton("Cancel")
@@ -695,6 +769,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._note_timer.setSingleShot(True)
         self._note_timer.timeout.connect(self._note_over)
         self._note_link_slot = None
+        self._summary_slot = None
         return top
 
     def _time_field(self, name, tip):
@@ -835,6 +910,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.fov_group.addButton(button, i)
             self.fov_buttons.append(button)
         self.fov_buttons[0].setChecked(True)
+        self._preset = 0  # the one that counts when no region is asked for
+        self.fov_group.buttonClicked.connect(self._preset_clicked)
         self.fov_buttons[-1].setVisible(self.radio_fov is not None)
         self.fov_row = segmented(self.fov_buttons)
         layout.addWidget(self.fov_row)
@@ -891,7 +968,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         column.addWidget(self.message_activity, 0, Qt.AlignCenter)
         links = QHBoxLayout()
         links.addStretch()
-        self.details_link = link_button("Show details…", self._show_frame_error)
+        self.details_link = link_button("Show details…", self._show_details)
         self.details_link.hide()
         links.addWidget(self.details_link)
         self.frame_retry_link = link_button("Retry", self.retry_failed)
@@ -914,6 +991,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.addWidget(self.band)
 
         self.view.zoom_changed.connect(lambda _scale: self._zoom_changed())
+        self.view.frame_changed.connect(self._show_tools)
         self.view.reframe_requested.connect(self._reframe_requested)
         self.view.reframe_ended.connect(self._reframe_ended)
         self.view.set_radio_field(self.radio_fov, self._radio_label())
@@ -942,7 +1020,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             button.setMinimumWidth(ICON_BUTTON_LEAST)
             button.setToolTip(tip)
             button.clicked.connect(slot)
-            button.setEnabled(False)
             setattr(self, attribute, button)
             self.transport_buttons.append((button, kind))
             buttons.append(button)
@@ -956,7 +1033,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         for fps in FPS_CHOICES:
             button = QPushButton(str(fps))
             button.setCheckable(True)
-            button.setToolTip(f"{fps} frames a second (> and < change the speed)")
+            button.setToolTip(f"{fps} frame{'s' if fps != 1 else ''} a second (> and < change the speed)")
             self.fps_group.addButton(button, fps)
             self.fps_buttons.append(button)
         self.fps_group.buttonClicked.connect(lambda button: self.playback.set_fps(self.fps_group.id(button)))
@@ -978,7 +1055,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.diff_buttons.append(button)
         self.diff_buttons[0].setChecked(True)
         self.diff_buttons[0].setToolTip("The frames as they are (D cycles the modes)")
-        self.diff_buttons[1].setToolTip("Each frame minus the one before it")
+        self.diff_buttons[1].setToolTip("Each frame minus the image before it")
         self.diff_buttons[2].setToolTip("Each frame minus a base frame")
         self.diff_buttons[3].setToolTip("Each frame minus the one nearest the radio image's time")
         self.diff_buttons[3].setVisible(self.target.mark is not None)
@@ -1008,7 +1085,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         cluster = []
         for icon, tip, slot in (("zoom_in.png", "Zoom in (+)", self.zoom_in),):
             cluster.append(self._zoom_button(icon, tip, slot))
-        self.zoom_label = QLabel("—")
+        self.zoom_label = QLabel("")
         self.zoom_label.setObjectName("Meta")
         self.zoom_label.setAlignment(Qt.AlignCenter)
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
@@ -1016,11 +1093,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         cluster.append(self.zoom_label)
         cluster.append(self._zoom_button("zoom_out.png", "Zoom out (-)", self.zoom_out))
         cluster.append(self._zoom_button("reset.png", "Fit the frame to the window (R)", self.fit))
-        layout.addWidget(segmented(cluster))
+        self.zoom_row = segmented(cluster)
+        keep = self.zoom_row.sizePolicy()
+        keep.setRetainSizeWhenHidden(True)  # (its place is counted from the start: _fit_labels)
+        self.zoom_row.setSizePolicy(keep)
+        layout.addWidget(self.zoom_row)
 
         self.save_btn = QPushButton("Save frame")
         self.save_btn.setProperty("labels", ("Save frame", "Save"))
-        self.save_btn.setToolTip("Save the frame shown as a PNG, with a JSON record of what it is (Ctrl+S)")
+        self.save_btn.setToolTip("Save the frame as shown, or without the overlays and the difference, as a PNG with a JSON record of what it is (Ctrl+S)")
         self.save_btn.clicked.connect(self.save_current_frame)
         layout.addWidget(self.save_btn)
         self.export_btn = QPushButton("Export…")
@@ -1029,7 +1110,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.addWidget(self.export_btn)
         self.use_btn = QPushButton("Use in viewer")
         self.use_btn.setProperty("labels", ("Use in viewer", "Use"))
-        self.use_btn.setToolTip("The frame shown as a FITS file in SolarViewer")
+        self.use_btn.setToolTip(
+            "The archive's image of this time as a FITS file, in SolarViewer or saved: the instrument's whole field, "
+            "without the region, the second layer or the difference shown here"
+        )
         self.use_btn.setMenu(self.use_in_viewer_menu())
         layout.addWidget(self.use_btn)
         self.link_btn = QPushButton("Copy Helioviewer link")
@@ -1037,8 +1121,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.link_btn.setToolTip("The same view on helioviewer.org, to the clipboard")
         self.link_btn.clicked.connect(self.copy_helioviewer_link)
         layout.addWidget(self.link_btn)
-        for button in (self.save_btn, self.export_btn, self.use_btn, self.link_btn):
-            button.setEnabled(False)  # (until there are frames: _enable_transport)
+        self._refresh_controls()
+        self._show_tools()
         return bar
 
     def _zoom_button(self, icon, tip, slot):
@@ -1074,7 +1158,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             ("<", lambda: self.playback.step_fps(-1)),
             (",", lambda: self.playback.step_fps(-1)),
             ("D", self.cycle_diff_mode),
-            ("G", self.reframe_btn.toggle),
+            ("G", self._toggle_reframe),
             ("Ctrl+S", self.save_current_frame),
             ("Ctrl+E", lambda: self.export_animation()),
             ("Ctrl+L", self.load),
@@ -1204,7 +1288,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._show_jobs()
 
     def _show_jobs(self):
-        """The latest job is the one shown, and the one Cancel stops."""
+        """The latest job is the one shown, and the one Cancel stops; with
+        none, the summary and what can be done about it."""
         running = bool(self._jobs)
         self.cancel_btn.setVisible(running)
         self.load_btn.setEnabled("plan" not in self._jobs)
@@ -1218,7 +1303,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.activity_line.stop()
             self.activity_line.hide()
             self.note_link.hide()
-        self.summary_label.setVisible(self.activity_line.isHidden())
+        self._show_summary()
+
+    def _show_summary(self):
+        shown = self.activity_line.isHidden()
+        self.summary_label.setVisible(shown)
+        self.retry_link.setVisible(shown and self._summary_slot is not None)
 
     def cancel_latest_job(self):
         if not self._jobs:
@@ -1245,7 +1335,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         else:
             self.note_link.hide()
         self._note_timer.start(LINK_NOTE_MS if link else NOTE_MS)
-        self.summary_label.hide()
+        self._show_summary()
 
     def _note_over(self):
         if self._note_link_slot is not None:
@@ -1256,12 +1346,36 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self._note_link_slot = None
         self._show_jobs()
 
-    def set_summary(self, text, tone=None, retry=False):
-        """The line under the time: what is loaded, or what went wrong (``tone`` error or warning)."""
+    def set_summary(self, text, tone=None, link=None, tip=""):
+        """The line under the time: what is loaded, or what went wrong
+        (``tone`` error or warning); ``link`` is ``(label, callable)`` for
+        what to do about it, ``tip`` what the tooltip adds."""
         self.summary_label.setText(text)
-        self.summary_label.setToolTip(text)
+        self.summary_label.setToolTip(f"{text}\n{tip}" if tip else text)
         set_tone(self.summary_label, tone)
-        self.retry_link.setVisible(retry)
+        label, self._summary_slot = link or ("", None)
+        self.retry_link.setText(label)
+        self._show_summary()
+
+    def _summarise(self):
+        """The summary of what is loaded, after how much of it is missing."""
+        text, tone, link = self.loaded_text, self.loaded_tone, None
+        wanted = [frame for frame in self.frames if frame.duplicate_of is None]
+        failed = [frame.error for frame in wanted if frame.state == FAILED]
+        ready = sum(frame.state == READY for frame in wanted)
+        if not text:
+            text = "Pick an instrument and a time range, then press Load."
+        elif not self.loading and ready < len(wanted):
+            each = "frames" if self.lwa_mode else "images"
+            if ready + len(failed) < len(wanted):  # it was cancelled
+                short = f"{ready} of {len(wanted)} {each} are in" + (f", {len(failed)} failed" if failed else "")
+                link = ("Load the rest", self.retry_failed)
+            else:
+                many = f"{len(failed)} of {len(wanted)}" if ready else f"All {len(wanted)}"
+                short = f"{many} {each} failed: {max(set(failed), key=failed.count)}"
+                tone, link = "warning" if ready else "error", ("Retry", self.retry_failed)
+            text = f"{short} · {text}"
+        self.set_summary(text, tone, link)
 
     # ------------------------------------------------------------ the range
 
@@ -1433,7 +1547,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.say(f"There is no date {'before' if direction < 0 else 'after'} {(start if direction < 0 else end):%Y-%m-%d}")
 
     def from_image(self):
-        when = pane_time(self.parent())
+        when = pane_time(self.opener())
         if when is None:
             self.say("The image open in SolarViewer has no observation time")
             return
@@ -1477,7 +1591,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.sources_thread.start()
 
     def _on_sources(self, thread, sources, problem):
-        if self._closing or thread is not self.sources_thread:
+        if self._gone() or thread is not self.sources_thread:
             return
         _park(thread)
         self._clear_helioviewer_items()
@@ -1645,17 +1759,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         is_lwa = not isinstance(source, catalog.Source)
         self.settings.setValue(KEY.format("instrument"), self.selected_name())
         self.fov_row.setEnabled(not is_lwa)
-        self.fov_hint.setText("The movie has its own field" if is_lwa else "")
-        self.fov_hint.setVisible(is_lwa)
-        for button in self.diff_buttons:
-            button.setEnabled(not is_lwa)
-        self.diff_row.setToolTip(
-            "Not for OVRO-LWA: its frames switch between original and refraction corrected images, "
-            "so a difference would show the switch, not the Sun" if is_lwa else ""
-        )
-        self.reframe_btn.setEnabled(not is_lwa)
-        if is_lwa and self.diff_mode_name != "None":
-            self.set_diff_mode("None")
+        self._refresh_fov_hint()
         if not is_lwa:
             self._fov_for_source(source)
             if self.overlay is not None and self.overlay[0].source_id == source.source_id:
@@ -1669,8 +1773,43 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if self.overlay is not None:
             wanted = max(wanted, self.overlay[0].fov)
         choices = [(i, arcsec) for i, (_label, arcsec) in enumerate(catalog.FOV_PRESETS)]
-        best = min(choices, key=lambda pair: abs(math.log(pair[1] / wanted)))
-        self.fov_buttons[best[0]].setChecked(True)
+        self._preset = min(choices, key=lambda pair: abs(math.log(pair[1] / wanted)))[0]
+        self._set_region(self.region)
+
+    def _preset_clicked(self, button):
+        """A preset takes the place of a reframed region."""
+        self._preset = self.fov_group.id(button)
+        self._set_region(None)
+        self._ask_for_load(f"Field of view: {button.text()}")
+
+    def _set_region(self, region):
+        """The next load asks for ``region`` (a reframed one: no preset is
+        lit, and the line under them says so), or for the preset's field."""
+        self.region = region
+        self.fov_group.setExclusive(False)
+        for i, button in enumerate(self.fov_buttons):
+            button.setChecked(region is None and i == self._preset)
+        self.fov_group.setExclusive(True)
+        self._refresh_fov_hint()
+        self.full_field_link.setVisible(region is not None)
+        self._fit_labels()
+
+    def _refresh_fov_hint(self):
+        """What the presets do not say of the field."""
+        hint = ""
+        if self.selected_source() is not None and not isinstance(self.selected_source(), catalog.Source):
+            hint = "The movie has its own field"
+        elif self.region is not None:
+            hint = f"The region you drew: {self.region.size_text()}"
+        self.fov_hint.setText(hint)
+        self.fov_hint.setVisible(bool(hint))
+
+    def _ask_for_load(self, text):
+        """``text`` and what it needs to take effect, when the images shown
+        were loaded without it: Helioviewer draws the field and the layers."""
+        loaded = self.loaded
+        if loaded is not None and self.frames and (self.request_field() != loaded.field or self.layers(loaded.source) != loaded.layers):
+            self.say(f"{text} · press Load")
 
     def _radio_label(self) -> str:
         if self.target.mark is not None:
@@ -1683,17 +1822,23 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         reframed region."""
         if self.region is not None:
             return self.region.width, self.region.x0, self.region.y0, self.region.height
-        chosen = self.fov_group.checkedId()
-        if chosen == len(catalog.FOV_PRESETS) and self.radio_fov is not None:
-            x1, y1, x2, y2 = self.radio_fov
+        if self._preset == len(catalog.FOV_PRESETS) and self.radio_fov is not None:
+            x1, y1, x2, y2 = (value / self._radio_correction() for value in self.radio_fov)
             return max(abs(x2 - x1), abs(y2 - y1)), (x1 + x2) / 2, (y1 + y2) / 2, None
-        return catalog.FOV_PRESETS[chosen][1], 0.0, 0.0, None
+        return catalog.FOV_PRESETS[self._preset][1], 0.0, 0.0, None
+
+    def _radio_correction(self) -> float:
+        """True arcsec per Helioviewer's arcsec for the radio image: it was taken from the Earth."""
+        when = self.target.mark[1] if self.target.mark is not None else self.target.at
+        return hv.earth_correction(when) if when is not None else 1.0
 
     def frame_width(self) -> int:
         """The pixels a frame is asked at: the well's width (the view's
-        viewport is not laid out until the first frame shows), 256 to 1200."""
+        viewport is not laid out until the first frame shows), 256 to 1200,
+        in steps of ``WIDTH_STEP``: a window a little wider or narrower finds
+        its frames in the cache."""
         width_px = self.well.width() - 2 if self.well.width() > 2 else (self.view.viewport().width() or 1024)
-        return max(256, min(width_px, MOST_WIDTH))
+        return max(256, min(math.ceil(width_px / WIDTH_STEP) * WIDTH_STEP, MOST_WIDTH))
 
     def request_view(self) -> View:
         """The view of the next load: the field across the well's width (at most 1200 px)."""
@@ -1718,16 +1863,21 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]} % · press Load")
 
     def remove_overlay(self):
-        self.overlay = None
+        """The next load is of the instrument alone."""
+        if self.overlay is None:
+            return
+        name, self.overlay = self.overlay[0].name, None
         self.overlay_chip.hide()
         primary = self.selected_source()
         if isinstance(primary, catalog.Source):
             self._fov_for_source(primary)
+        self._ask_for_load(f"{name} is no longer laid over")
 
     def _opacity_changed(self, value):
         self.opacity_label.setText(f"{value} %")
         if self.overlay is not None:
             self.overlay = (self.overlay[0], int(value))
+            self._ask_for_load(f"{self.overlay[0].name} at {value} %")
 
     def layers(self, source: catalog.Source) -> str:
         """The request's layer string: the instrument, and the second layer over it."""
@@ -1755,83 +1905,109 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
         at = self._focus if self._focus is not None and start <= self._focus <= end else None
         self._stop_everything()
-        self._load_at = at
-        self.retry_link.hide()
         if isinstance(source, catalog.Source):
             self._load_helioviewer(source, at, start, end)
         else:
-            self._load_lwa(source, start, end)
+            movie_day, self.target.movie_day = self.target.movie_day, None
+            self._load_lwa(source, at, start, end, self.step_seconds(), movie_day)
 
     def _stop_everything(self):
-        """A new load: whatever was running for the last one stops."""
+        """A new load: whatever was running for the last one stops. Its
+        frames stay as they are until the new ones are known: a load that
+        fails or is cancelled takes nothing away."""
         self.playback.pause()
-        if self.planner is not None:
-            self.planner.cancel()
-            _park(self.planner)
-            self.planner = None
+        self._drop_planner()
         if self.loader.busy:
             self.loader.cancel()
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
-        if self.events_thread is not None:
-            _park(self.events_thread)
-            self.events_thread = None
+        self._drop_events_fetch()
         self.end_job("frames")
         self.end_job("plan")
         self.loading = False
-        self._diff_cache.clear()
+        self._summarise()  # (an earlier failure is not said of this load)
 
-    def _load_helioviewer(self, source, at, start, end):
-        self.lwa_mode = False
-        view = self.request_view()
-        self.begin_job("plan", f"Finding {source.name} images…", self._cancel_plan)
-        self.set_summary(f"{source.name} · {span_text(start, end)}")
-        planner = PlanThread(source, start, end, self.step_seconds(), view)
-        planner.done.connect(lambda plan, error, t=planner: self._on_planned(t, source, at, plan, error))
-        self.planner = planner
-        planner.start()
-
-    def _cancel_plan(self):
+    def _drop_planner(self):
         if self.planner is not None:
             self.planner.cancel()
             _park(self.planner)
             self.planner = None
+
+    def _load_helioviewer(self, source, at, start, end):
+        """Ask for the list of the range's images, on a thread."""
+        request = Request(
+            source, start, end, self.step_seconds(), self.request_view(), self.layers(source), self.request_field(),
+            overlay=self.overlay, region=self.region, at=at,
+        )
+        finding = f"Finding {source.name} images…"
+        self.begin_job("plan", finding, self._cancel_plan)
+        if not self.frames:
+            self._show_message("", spinner=finding)
+        planner = PlanThread(request)
+        planner.done.connect(lambda plan, error, t=planner: self._on_planned(t, plan, error))
+        self.planner = planner
+        planner.start()
+
+    def _cancel_plan(self):
+        self._drop_planner()
+        self._load_given_up()
         self.say("Cancelled")
 
-    def _on_planned(self, thread, source, at, plan, error):
-        if self._closing or thread is not self.planner:
+    def _load_given_up(self):
+        """A load that brought no list of images, or was cancelled before:
+        back to what is shown, or to the prompt when that is nothing."""
+        self._set_region(self.loaded.region if self.loaded is not None else None)
+        if not self.frames:
+            self._show_empty()
+        elif self._flares_missing():
+            self._fetch_events(self.plan.start, self.plan.end)
+
+    def _on_planned(self, thread, plan, error):
+        if self._gone() or thread is not self.planner:
             return
         _park(thread)  # it is still ending its run: kept until then, never destroyed running
         self.planner = None
         self.end_job("plan")
         if plan is None:
-            # The one failure that stops everything: the summary says so in the
-            # error tone with Retry, the well keeps the details, and the app's
-            # error dialog names it once
-            text = f"Helioviewer did not answer: the list of {source.name} images could not be fetched. Check the connection and try again."
-            self.set_summary("Helioviewer did not answer", tone="error", retry=True)
-            self._show_message(text, details=error, retry=True)
-            self._enable_transport(False)
-            self.plan = None  # Retry plans again rather than downloading an older plan's frames
-            show_error(self, "Helioviewer did not answer", text, error)
+            self._plan_failed(thread.request.source.name, error)
+        else:
+            self._take_plan(thread.request, plan)
+
+    def _plan_failed(self, name, error):
+        """No list of images: what went wrong and what to do about it, in the
+        summary and, with nothing else to show, in the well."""
+        plain, advice, raw = hv.plain_error(error), hv.advice(error), str(error)
+        more = raw != plain  # (some errors are said in full already)
+        retry, tip = ("Retry", self.load), f"{advice}\n{raw}" if more else advice
+        if self.frames:
+            self.set_summary(f"{plain}: the {name} images were not loaded, those shown are the last ones", "error", retry, tip)
+            if self._flares_missing():
+                self.band.set_events_note(f"The flares were not fetched: {plain}")
             return
-        layers = self.layers(source)
+        self.plan = self.loaded = None
+        self.set_summary(plain, "error", retry, tip)
+        self._show_message(
+            f"{plain}: the list of {name} images could not be fetched. {advice}",
+            details=(plain, raw) if more else None, retry="Retry",
+        )
+
+    def _take_plan(self, request, plan):
+        """The plan's frames take the place of the ones shown, and download."""
+        source = request.source
         for frame in plan.frames:
-            frame.layers = layers
-        self.plan = plan
-        self.frames = plan.frames
-        self.frame_notes = {}
-        self.lwa_notes = []
-        self.current = None
-        self.diff_base_index = 0
-        self.view.reset_limb_check()
+            frame.layers = request.layers
+        self.lwa_mode = False
+        self._leave_lwa_look()
+        self.plan, self.loaded = plan, request
+        self._take_frames(plan.frames)
+        self._set_region(request.region)
         self.view.set_observer(source.observatory)
         self.toggles.set_earth_view(self.view.earth_view, source.observatory_name)
         self.caption_name.setText(f"{source.name} · {source.observatory_name}")
-        self.caption_name.setToolTip(f"Overlay: {self.overlay[0].name} at {self.overlay[1]} %, the archive's image nearest each time" if self.overlay else "")
+        over = request.overlay
+        self.caption_name.setToolTip(f"Overlay: {over[0].name} at {over[1]} %, the archive's image nearest each time" if over else "")
         set_source_note(self.source_line, HELIOVIEWER_NOTE)
-        self._leave_lwa_look()
         self.band.set_plan(plan)
         self._load_goes(plan.start, plan.end)
         self._fetch_events(plan.start, plan.end)
@@ -1839,43 +2015,62 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             # Where the nearest image is, and a way to it
             where = outside_note(plan.start, plan.end, plan.nearest_outside)
             parts = [f"No {source.name} images between {span_text(plan.start, plan.end)}", where, plan.message]
-            self.set_summary(" · ".join(part for part in parts if part), tone="warning")
-            self._enable_transport(False)
+            self.loaded_text, self.loaded_tone = " · ".join(part for part in parts if part), "warning"
+            self._summarise()
+            self.loader.release()
             self._show_message(
                 f"Helioviewer has no {source.name} images in this range." + (f" {where}." if where else ""),
                 go_to=plan.nearest_outside if where else None,
             )
             return
         # With no time of interest in the range, the frames show from the first
+        at = request.at
         nearest = plan.nearest(at) if at is not None else plan.frames[0]
         summary = plan_summary(source.name, plan, self.loader.memory_bytes)
         far = far_note(at, nearest.observed) if at is not None else ""
-        self.set_summary(f"{summary} · {far}" if far else summary, tone="warning" if far else None)
-        self._enable_transport(True)
-        self.loading = True
-        self.begin_job("frames", f"Downloading 0 of {len(plan.downloads)}", self.cancel_loading)
-        self.loader.start(plan, at=at)
+        self.loaded_text, self.loaded_tone = f"{summary} · {far}" if far else summary, "warning" if far else None
+        self._download(plan)
         self.band.set_current(nearest.index)
         if self.current is None:
             self.show_frame(nearest.index)
-        self.full_field_link.setVisible(self.region is not None)
-        self._fit_labels()
+
+    def _take_frames(self, frames, notes=None):
+        """``frames`` are the ones shown from now on, none of them yet."""
+        self.frames = frames
+        self.frame_notes = notes or {}
+        self.current = None
+        self._diff_cache.clear()
+        self.view.reset_limb_check()
+        self.view.set_frame(None)
+        for label in (self.caption_time, self.caption_offset, self.caption_count):
+            label.setText("")
+            label.setToolTip("")
+        self._find_base()
+        self._refresh_controls()
+
+    def _download(self, plan):
+        """Download what ``plan`` orders, nearest the time of interest first."""
+        self.loading = True
+        self._summarise()
+        self.begin_job("frames", f"Downloading 0 of {len(plan.order())}", self.cancel_loading)
+        self.loader.start(plan, at=self.loaded.at)
 
     def retry_failed(self):
-        """Download again the frames that failed."""
-        if self.plan is None or self.lwa_mode:
+        """Fetch what the last load did not bring: the list of images, the
+        frames that failed or were never asked for, and the flares."""
+        if self.lwa_mode:
+            self._stop_everything()
+            self._load_lwa(*self._lwa_request)
+            return
+        if self.plan is None:
             self.load()
             return
-        plan = self.plan
-        retry = RetryPlan(source=plan.source, start=plan.start, end=plan.end, step_s=plan.step_s, view=plan.view, frames=plan.frames, message=plan.message, by_closest=plan.by_closest, scale_correction=plan.scale_correction, closest=plan.closest, nearest_outside=plan.nearest_outside)
-        for frame in plan.frames:
-            if frame.state == FAILED:
-                frame.state, frame.error = PLANNED, ""
-        if not retry.downloads:
+        if self._flares_missing():
+            self._fetch_events(self.plan.start, self.plan.end)
+        retry = RetryPlan.of(self.plan)
+        if not retry.order():
             return
-        self.loading = True
-        self.begin_job("frames", f"Downloading 0 of {len(retry.downloads)}", self.cancel_loading)
-        self.loader.start(retry, at=self._load_at)
+        self._download(retry)
         self.band.refresh()
         if self.current is not None:
             self.show_frame(self.current)
@@ -1885,13 +2080,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
-            self._lwa_over(cancelled=True)
+            if self._lwa_known:
+                self._lwa_over(cancelled=True)
+            else:
+                self.loading = False
+                self._load_given_up()
+                self.say("Cancelled")
             return
         if self.loader.busy:
             self.loader.cancel()  # its finished(True) says the rest
 
     def _on_frame_ready(self, frame):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.band.refresh()
         if self.current is None:
@@ -1900,21 +2100,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.show_frame(frame.index if frame.index == self.current else self.current)
 
     def _reference_of(self, index) -> Optional[int]:
-        """The frame ``index`` is compared with in the difference mode on, or None."""
+        """The frame subtracted from frame ``index`` in the difference mode
+        on: the base, or the frame before that has another image (one that
+        failed is passed over); None when there is nothing to subtract."""
         mode = self.diff_mode()
         if mode == "None" or index is None:
             return None
-        return self.diff_base_index if mode == "Base" else index - 1
+        if mode == "Running":
+            return frame_before(self.frames, index, lambda frame: frame.state in (READY, LOADING))
+        same = self.frames[index].observed == self.frames[self.diff_base_index].observed
+        return None if same else self.diff_base_index
 
     def _on_frame_failed(self, frame):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.band.refresh()
         if frame.index == self.current:
             self.show_frame(frame.index)
 
     def _on_progress(self, done, failed, total):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         text = f"Downloading {done + failed} of {total}"
         if failed:
@@ -1922,9 +2127,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.update_job("frames", text)
 
     def _on_finished(self, cancelled):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.loading = False
+        self._summarise()
+        self._find_base()  # (the base may be among those that did not come)
         self.end_job("frames")
         ready = sum(1 for frame in self.frames if frame.state == READY and frame.duplicate_of is None)
         failed = sum(1 for frame in self.frames if frame.state == FAILED and frame.duplicate_of is None)
@@ -1947,16 +2154,27 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     # ------------------------------------------------------------ events and GOES
 
+    def _flares_missing(self) -> bool:
+        """Whether the range shown is without its flares, and nobody is fetching them."""
+        return self.plan is not None and self.events_rows is None and self.events_thread is None
+
+    def _drop_events_fetch(self):
+        if self.events_thread is not None:
+            self.events_thread.cancel()
+            _park(self.events_thread)
+            self.events_thread = None
+
     def _fetch_events(self, start, end):
         self.events_rows = None
         self.view.set_events([])
+        self.band.set_events_note("Finding flares…")
         thread = EventsFetch(start, end)  # no parent: it may outlive the window, parked until it ends
         thread.done.connect(lambda rows, error, t=thread: self._events_came(t, rows, error))
         self.events_thread = thread
         thread.start()
 
     def _events_came(self, thread, rows, error):
-        if self._closing or thread is not self.events_thread:
+        if self._gone() or thread is not self.events_thread:
             return
         _park(thread)
         self.events_thread = None
@@ -1984,37 +2202,20 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     # ------------------------------------------------------------ OVRO-LWA
 
-    def _load_lwa(self, entry, start, end):
-        """OVRO-LWA's frames between ``start`` and ``end`` (or all of the
-        opener's movie day), at their own times, by a thread of its own."""
-        movie_day, self.target.movie_day = self.target.movie_day, None
-        self.lwa_mode = True
-        self.plan = None
-        self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
-        self.frames = []
-        self.frame_notes = {}
-        self.lwa_notes = []
-        self.current = None
-        self.band.set_frames([])
-        self.band.set_goes({})
-        self.band.set_events_note("")
-        self.view.set_events([])
-        self.view.set_frame(None)
-        self._enable_transport(False)
-        self.caption_name.setText(f"{entry[0]} · {lwa.OBSERVATORY}")
-        self.caption_name.setToolTip("")
-        set_source_note(self.source_line, LWA_NOTE)
-        self._enter_lwa_look()
-        self.set_summary(f"{entry[0]} · {span_text(start, end)}")
+    def _load_lwa(self, entry, at, start, end, step, movie_day=None):
+        """OVRO-LWA's frames between ``start`` and ``end`` (or all of
+        ``movie_day``'s movie), at their own times, by a thread of its own."""
+        request = (entry, at, start, end, step, movie_day)
+        asking = "Asking OVRO-LWA for the movie…"
         self.loading = True
-        self.begin_job("frames", "Asking OVRO-LWA for the movie…", self.cancel_loading)
-        self._show_message("", spinner="Asking OVRO-LWA for the movie…")
-        step = self.step_seconds()
-        side = self.frame_width()
-        loader = lwa.LwaMovieLoader(lwa.view_of(entry), start, end, interval=step or lwa.LEAST_CADENCE, side=side, movie_day=movie_day)
+        self._lwa_known = False
+        self.begin_job("frames", asking, self.cancel_loading)
+        if not self.frames:
+            self._show_message("", spinner=asking)
+        loader = lwa.LwaMovieLoader(lwa.view_of(entry), start, end, interval=step or lwa.LEAST_CADENCE, side=self.frame_width(), movie_day=movie_day)
         self.lwa_loader = loader
         loader.stage.connect(lambda text, done, total, l=loader: self._on_lwa_stage(l, text, done, total))
-        loader.planned.connect(lambda plan, l=loader: self._on_lwa_planned(l, entry, plan))
+        loader.planned.connect(lambda plan, l=loader: self._on_lwa_planned(l, request, plan))
         loader.range_found.connect(lambda first, last, l=loader: self._on_lwa_range(l, first, last))
         loader.frame_ready.connect(lambda idx, image, l=loader: self._on_lwa_frame(l, idx, image))
         loader.failed.connect(lambda text, l=loader: self._on_lwa_failed(l, text))
@@ -2029,19 +2230,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.view.overlays[name] = False
         self.view.set_coordinates_known(False)
         self.view.set_observer("")
-        self.link_btn.setEnabled(False)
-        self.link_btn.setToolTip("Not from Helioviewer: the movie's frames have no view there")
+        self._refresh_controls()
 
     def _leave_lwa_look(self):
         self.toggles.setEnabled(True)
         for name in hvw.OVERLAYS:
             self.view.overlays[name] = self.toggles.switches[name].isChecked()
         self.view.set_coordinates_known(True)
-        self.link_btn.setEnabled(bool(self.frames))
-        self.link_btn.setToolTip("The same view on helioviewer.org, to the clipboard")
+        self._refresh_controls()
 
     def _current_lwa(self, loader):
-        return not self._closing and loader is self.lwa_loader
+        return not self._gone() and loader is self.lwa_loader
 
     def _on_lwa_stage(self, loader, text, done, total):
         if not self._current_lwa(loader):
@@ -2053,32 +2252,44 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if not self.frames:
             self.message_activity.start(text)
 
-    def _on_lwa_planned(self, loader, entry, plan):
-        """The frames to come, at their own times: the band knows them all."""
+    def _on_lwa_planned(self, loader, request, plan):
+        """The frames to come, at their own times, take the place of the ones
+        shown: the band knows them all."""
         if not self._current_lwa(loader):
             return
-        self.frames, self.frame_notes = lwa_frames(plan, lwa.view_of(entry))
-        self.lwa_notes = list(plan.notes)
+        entry, at = request[:2]
+        self._lwa_known, self._lwa_request = True, request
+        self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
+        self.plan = self.loaded = None
+        self.lwa_mode = True
+        self._enter_lwa_look()
+        self._take_frames(*lwa_frames(plan, lwa.view_of(entry)))
+        self.set_diff_mode("None")
+        self._set_region(None)
+        self.caption_name.setText(f"{entry[0]} · {lwa.OBSERVATORY}")
+        self.caption_name.setToolTip("")
+        set_source_note(self.source_line, LWA_NOTE)
+        self.band.set_goes({})
+        self.band.set_events_note("")
+        self.view.set_events([])
         self.band.set_frames(self.frames)
-        parts = [entry[0]]
-        if self.frames:
-            parts.append(span_text(self.frames[0].observed, self.frames[-1].observed))
-            parts.append(f"{len(self.frames)} frame{'s' if len(self.frames) != 1 else ''} at their own times")
+        count = len(self.frames)
+        parts = [entry[0], span_text(self.frames[0].observed, self.frames[-1].observed)]
+        parts.append(f"{count} frame{'s' if count != 1 else ''} at their own times")
         if plan.clip:
             parts.append("Times not confirmed: the movie's frames do not match its frame list")
-        parts += self.lwa_notes
-        self.set_summary(" · ".join(parts), tone="warning" if plan.clip else None)
-        self._enable_transport(bool(self.frames))
-        if self.frames:
-            at = self._load_at or self.frames[0].observed
-            nearest = min(self.frames, key=lambda f: abs((f.observed - at).total_seconds()))
-            self.band.set_current(nearest.index)
-            if self.current is None:
-                self.show_frame(nearest.index)
+        self.lwa_notes = list(plan.notes)
+        self.loaded_text, self.loaded_tone = " · ".join(parts + self.lwa_notes), "warning" if plan.clip else None
+        self._summarise()
+        when = at or self.frames[0].observed
+        nearest = min(self.frames, key=lambda f: abs((f.observed - when).total_seconds()))
+        self.band.set_current(nearest.index)
+        if self.current is None:
+            self.show_frame(nearest.index)
 
     def _on_lwa_range(self, loader, first, last):
-        """One day's movie: Start and End become its first and last frames
-        (so the next Load asks for what is shown), the band its range."""
+        """One day's movie: Start and End become its first and last frames,
+        so the next Load asks for what is shown."""
         if not self._current_lwa(loader):
             return
         start = first.replace(microsecond=0)
@@ -2087,7 +2298,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self._check_choice(self.span_group, SPANS, CUSTOM)
             self.set_range(start, end, focus=self._focus)
             self._remember(start, end)
-        self.band.set_range(first, last)
 
     def _on_lwa_frame(self, loader, index, image):
         if not self._current_lwa(loader) or not 0 <= index < len(self.frames):
@@ -2106,7 +2316,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         self.lwa_loader = None
         _park(loader)
-        self._lwa_over(cancelled=False, error=text)
+        if self._lwa_known:
+            self._lwa_over(cancelled=False, error=text)
+            return
+        self.loading = False
+        self.end_job("frames")
+        kept = " The frames shown are the last ones." if self.frames else ""
+        self.set_summary(text + kept, "error", ("Retry", self.load))
+        if not self.frames:
+            self._show_message(text, retry="Retry")
+        elif self._flares_missing():
+            self._fetch_events(self.plan.start, self.plan.end)
 
     def _on_lwa_done(self, loader):
         if not self._current_lwa(loader):
@@ -2116,21 +2336,20 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._lwa_over(cancelled=False)
 
     def _lwa_over(self, cancelled, error=""):
+        """No more of the movie's frames come: what is in stays."""
         self.loading = False
+        for frame in self.frames:
+            if frame.state != READY:
+                frame.state = PLANNED
+        self._summarise()
         self.end_job("frames")
         ready = sum(1 for frame in self.frames if frame.state == READY)
         if error:
-            self.set_summary(error, tone="error", retry=True)
-            self.say(error)
-            if not ready:
-                self._show_message(error)
+            self.set_summary(f"{ready} of {len(self.frames)} frames are in. {error}", "error", ("Retry", self.retry_failed))
         elif cancelled:
             self.say(f"Cancelled · {ready} frame{'s' if ready != 1 else ''} kept")
         else:
             self.say(f"Loaded {ready} of {len(self.frames)} OVRO-LWA frames")
-        for frame in self.frames:
-            if frame.state != READY:
-                frame.state = PLANNED
         self.band.refresh()
         if self.current is not None:
             self.show_frame(self.current)
@@ -2170,24 +2389,31 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         pixmap = self._pixmap_of(frame)
         state = self.band.original(index).state
         if pixmap is None:
-            rereading = state == READY and not self.lwa_mode and self.loader.rereading(frame)
-            if state == FAILED:
-                self._show_message("This frame could not be downloaded", details=self.band.original(index).error, retry=not self.loading)
-            elif (state == LOADING or rereading) and self.view.frame is not None:
-                pass  # the frame before stays until this one comes
-            elif state == LOADING or rereading:
-                self._show_message("", spinner="Decoding this frame…" if self.lwa_mode else "Downloading this frame…" if state == LOADING else "Reading this frame…")
-            else:
-                self._show_message("Not downloaded", retry=not self.loading)
+            self._show_missing(frame, state)
             return
-        shown, note = self._with_difference(index, frame, pixmap)
+        shown, note = self._with_difference(index, pixmap)
         if shown is None:
-            self._show_message(note)
-            return
-        self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown))
+            if note or self.view.frame is None:
+                self._show_message(note)
+            return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
+        self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
         self.message_activity.stop()
         self.well.setCurrentWidget(self.view)
         self._zoom_changed()
+
+    def _show_missing(self, frame, state):
+        """Why frame ``frame`` has no picture, in its place."""
+        if state == FAILED:
+            error = self.band.original(frame.index).error
+            self._show_message(f"This frame could not be downloaded: {error}.", retry="" if self.loading else "Retry")
+        elif state == LOADING:
+            self._show_message("", spinner="Decoding this frame…" if self.lwa_mode else "Downloading this frame…")
+        elif state == READY and not self.lwa_mode and self.loader.rereading(frame):
+            if self.view.frame is None:
+                self._show_message("", spinner="Reading this frame…")
+            # (else the frame before stays for the moment this one takes from disk)
+        else:
+            self._show_message("This frame was not downloaded.", retry="" if self.loading else "Load the rest")
 
     def _show_caption(self, frame):
         self.caption_time.setText(f"{frame.observed:%H:%M:%S} UTC")
@@ -2206,6 +2432,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
         if frame.wanted != frame.observed:
             lines.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
+        subtracted = self._reference_of(frame.index)
+        if subtracted is not None:
+            lines.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
         if self.lwa_mode:
             lines.append(self.frame_notes.get(frame.index, ""))
             return "\n".join(line for line in lines if line)
@@ -2214,10 +2443,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         lines.append(frame.url)
         return "\n".join(lines)
 
-    def _show_message(self, text, spinner=None, details=None, retry=False, go_to=None):
+    def _show_message(self, text, spinner=None, details=None, retry="", go_to=None):
         """The well's message page: ``text``, a spinner with ``spinner``'s
-        text, Show details… for ``details``, Retry, and a way to the image
-        at ``go_to`` (the nearest one, when the range has none)."""
+        text, Show details… for ``details`` (a title and the error in full),
+        a link named ``retry`` that fetches what is missing, and a way to
+        the image at ``go_to`` (the nearest one, when the range has none)."""
         self._go_to = go_to
         self.go_link.setVisible(go_to is not None)
         self.message_label.setText(text)
@@ -2228,31 +2458,48 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         else:
             self.message_activity.stop()
             self.message_activity.hide()
-        self._frame_error = details or ""
+        self._details = details
         self.details_link.setVisible(bool(details))
+        self.frame_retry_link.setText(retry)
         self.frame_retry_link.setVisible(bool(retry))
         self.well.setCurrentWidget(self.message)
 
     def _show_empty(self):
+        """Nothing is loaded: what a Load would bring, and how."""
         start, end = self._fields()
         valid = start is not None and end is not None and not range_problem(start, end)
         when = f" from {span_text(start, end)}" if valid else ""
         self._show_message(f"Choose an instrument and press Load for images{when}.")
-        if not self.summary_label.text():
-            self.set_summary("Pick an instrument and a time range, then press Load.")
+        self.loaded_text, self.loaded_tone = "", None
+        self._summarise()
 
-    def _show_frame_error(self):
-        """Show details…: the error's text, in the app's error dialog (asked for, so not in the way)."""
-        show_error(self, "Helioviewer did not answer", "This is what the request came back with.", self._frame_error)
+    def _show_details(self):
+        """Show details…: the error in full, in the app's error dialog (asked for, so not in the way)."""
+        title, raw = self._details
+        show_error(self, title, "This is what the request came back with.", raw)
 
-    def _enable_transport(self, on):
-        """The frame controls, and what saves or passes on a frame, with
-        frames to show (the Helioviewer link not for OVRO-LWA's)."""
+    def _refresh_controls(self):
+        """What the footer offers, by the frames shown: with none there is
+        nothing to play, compare or save, and OVRO-LWA's cannot be compared,
+        reframed or linked to. A control that is off says why."""
+        nothing = "" if self.frames else "Load images first"
+        movie = self.lwa_mode and not nothing
         for button, _kind in self.transport_buttons:
-            button.setEnabled(on)
+            self._offer(button, nothing)
         for button in (self.save_btn, self.export_btn, self.use_btn):
-            button.setEnabled(on)
-        self.link_btn.setEnabled(on and not self.lwa_mode)
+            self._offer(button, nothing)
+        for button in self.diff_buttons:
+            self._offer(button, NO_DIFFERENCE if movie else nothing)
+        self._offer(self.reframe_btn, NO_REGION if movie else nothing)
+        self._offer(self.link_btn, NO_LINK if movie else nothing)
+
+    @staticmethod
+    def _offer(button, why_not):
+        """``button`` works, or is off with ``why_not`` as its tooltip."""
+        if button.isEnabled():
+            button.setProperty("tip", button.toolTip())
+        button.setEnabled(not why_not)
+        button.setToolTip(why_not or button.property("tip"))
 
     def _cursor_set(self, when):
         self.time_chosen.emit(when)
@@ -2261,21 +2508,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def set_diff_mode(self, mode):
         if mode not in DIFF_MODES or mode == self.diff_mode_name:
-            self._refresh_diff_hint()
             return
         if self.lwa_mode and mode != "None":
             return
         self.diff_mode_name = mode
         self.diff_buttons[DIFF_MODES.index(mode)].setChecked(True)
-        if mode == "Base = radio time" and self.target.mark is not None and self.frames:
-            when = self.target.mark[1]
-            self.diff_base_index = min(self.frames, key=lambda f: abs((f.observed - when).total_seconds())).index
-        self._refresh_diff_hint()
+        self._find_base()
         if self.current is not None:
             self.show_frame(self.current)
 
     def cycle_diff_mode(self):
-        if self.lwa_mode:
+        if not self.diff_buttons[0].isEnabled():
+            self.say(self.diff_buttons[0].toolTip())
             return
         modes = [mode for i, mode in enumerate(DIFF_MODES) if not self.diff_buttons[i].isHidden()]
         self.set_diff_mode(modes[(modes.index(self.diff_mode_name) + 1) % len(modes)])
@@ -2283,10 +2527,27 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def set_base_here(self):
         if self.current is None:
             return
-        self.diff_base_index = self.current
-        self._diff_cache.clear()
-        self._refresh_diff_hint()
+        if not self._ready(self.current):
+            self.say("This frame has no image to subtract from the others")
+            return
+        self._base_time = self.frames[self.current].observed
+        self._find_base()
         self.show_frame(self.current)
+
+    def _find_base(self):
+        """The base among the frames that have an image or are to get one:
+        the one nearest the radio image's time, or the time last set by "Set
+        base here" when the range holds it, else the first."""
+        when = self._base_time
+        if self.diff_mode_name == "Base = radio time":
+            when = self.target.mark[1]
+        elif when is not None and self.frames and not self.frames[0].observed <= when <= self.frames[-1].observed:
+            when = None
+        there = [frame for frame in self.frames if frame.state in (READY, LOADING)] or self.frames
+        self.diff_base_index = there[0].index if there else 0
+        if when is not None and there:
+            self.diff_base_index = min(there, key=lambda f: abs((f.observed - when).total_seconds())).index
+        self._refresh_diff_hint()
 
     def _refresh_diff_hint(self):
         base = self.diff_mode_name in ("Base", "Base = radio time")
@@ -2305,25 +2566,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def diff_base(self) -> int:
         return self.diff_base_index
 
-    def _with_difference(self, index, frame, pixmap):
-        """``(pixmap to show, note)``: the difference against the base or the
-        frame before in the mode on, memoised; None and why when there is nothing to subtract."""
+    def _with_difference(self, index, pixmap):
+        """``(pixmap to show, note)``: the difference from the frame
+        ``_reference_of`` gives, memoised; None and why there is none yet."""
         mode = self.diff_mode()
         if mode == "None":
             return pixmap, ""
-        ref_index = self.diff_base_index if mode == "Base" else index - 1
-        if ref_index < 0 or ref_index == index:
-            return None, "No earlier frame to subtract" if mode == "Running" else "This is the base frame"
-        key = (index, mode, ref_index)
+        ref_index = self._reference_of(index)
+        if ref_index is None:
+            return None, "This is the base frame: every other is shown minus it." if mode == "Base" else "There is no earlier image to subtract."
+        key = (self.band.original(index).index, mode, ref_index)
         held = self._diff_cache.get(key)
         if held is not None:
             self._diff_cache.move_to_end(key)
             return held, ""
-        if not 0 <= ref_index < len(self.frames):
-            return None, "No base frame"
-        reference = self._pixmap_of(self.frames[ref_index])
+        subtracted = self.frames[ref_index]
+        reference = self._pixmap_of(subtracted)
         if reference is None:
-            return None, "The frame to subtract has not come yet"
+            if self.band.original(ref_index).state == READY:
+                return None, ""
+            return None, f"The image of {subtracted.observed:%H:%M:%S} UTC, to subtract from this one, has not come yet."
         image = difference_image(pixmap.toImage(), reference.toImage())
         if image is None:
             return pixmap, ""
@@ -2378,13 +2640,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.view.fit()
 
     def _zoom_changed(self):
-        self.zoom_label.setText(self.view.zoom_text() if self.view.frame is not None else "—")
+        self.zoom_label.setText(self.view.zoom_text())
+
+    def _show_tools(self):
+        """The zoom and the line under the well are there with a frame to
+        zoom and to read off."""
+        shown = self.view.frame is not None
+        self.zoom_row.setVisible(shown)
+        self.readout.setVisible(shown)
+
+    def _toggle_reframe(self):
+        if self.reframe_btn.isEnabled():
+            self.reframe_btn.toggle()
+        else:
+            self.say(self.reframe_btn.toolTip())
 
     def _reframe_toggled(self, on):
         if on:
-            if self.view.frame is None or self.lwa_mode:
+            if self.view.frame_geometry is None:
                 self.reframe_btn.setChecked(False)
-                self.say("Load a frame first, then drag a box on it")
+                self.say("Wait for a frame, then drag a box on it")
                 return
             self.playback.pause()
             self.view.start_reframe()
@@ -2392,7 +2667,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.view.cancel_reframe()
 
     def _reframe_requested(self, region):
-        self.region = region
+        self._set_region(region)
         self.load()
 
     def _reframe_ended(self):
@@ -2400,9 +2675,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.reframe_btn.setChecked(False)
 
     def back_to_full_field(self):
-        self.region = None
-        self.full_field_link.hide()
-        self._fit_labels()
+        self._set_region(None)
         self.load()
 
     def _escape(self):
@@ -2463,6 +2736,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def frames_are_helioviewer(self):
         return not self.lwa_mode
+
+    def original_side(self) -> Optional[int]:
+        """How many pixels across the archive's own images are, by the first one's record."""
+        record = self.plan.closest if self.plan is not None else None
+        return max(record.width or 0, record.height or 0) or None if record is not None else None
 
     # ------------------------------------------------------------ the window
 
@@ -2551,13 +2829,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._closing = True
         self.playback.pause()
         self._note_timer.stop()
-        if self.planner is not None:
-            self.planner.cancel()
-            _park(self.planner)
+        self._drop_planner()
         if self.lwa_loader is not None:
             self._abandon_lwa(self.lwa_loader)
             self.lwa_loader = None
-        _park(self.events_thread)
+        self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
         self.settings.setValue(KEY.format("splitter"), self.splitter.sizes())
@@ -2568,6 +2844,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._diff_cache.clear()
         if self.testAttribute(Qt.WA_DeleteOnClose):
             theme_manager.unregister_owner(self)
+        QTimer.singleShot(0, partial(_open_windows.pop, self, None))  # (not while Qt is closing it)
         event.accept()
 
 

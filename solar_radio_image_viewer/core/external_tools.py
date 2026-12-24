@@ -12,7 +12,6 @@ from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
-from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import message_box, show_error, show_warning
 from ..ui.styles import theme_manager
@@ -89,24 +88,17 @@ class ExternalToolsMixin:
         return when
 
     def open_helioviewer_browser(self):
-        """Open the Helioviewer browser, on the current image's time when it has one."""
-        from .. import helioviewer_api as hv
-
+        """Open the Helioviewer browser: on the current image as its own
+        button does, or with no image on the last range used."""
+        pane = self.tab_widget.currentWidget()
+        if getattr(pane, "current_image_data", None) is not None:
+            pane.open_helioviewer_with_time()
+            return
         try:
-            if not run_in_thread(self, "Checking the connection to Helioviewer…", hv.helioviewer_reachable):
-                QMessageBox.warning(
-                    self,
-                    "Connection error",
-                    "Could not connect to the Helioviewer API.\nPlease check your internet connection and try again.",
-                )
-                return
-
             with busy("Opening the Helioviewer browser…", self):
                 from ..helioviewer_browser import open_helioviewer
 
-                open_helioviewer(self, at=self._get_current_tab_datetime())
-        except Cancelled:
-            self.statusBar().showMessage("Cancelled")
+                open_helioviewer(self)
         except Exception:
             show_error(
                 self,

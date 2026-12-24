@@ -14,6 +14,7 @@ it, ``EventsFetch`` brings the flares. All times are naive UTC datetimes.
 
 import logging
 import math
+import threading
 from datetime import datetime, time, timedelta, timezone
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QThread, QTimer, QVariantAnimation, pyqtSignal
@@ -23,7 +24,6 @@ from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
 from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, TICK_ROOM, DayAxis, flare_size
-from .ui.activity import track_thread
 from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_S, SPACE_XS, theme_manager, themed
 from .ui.widgets import link_button
 
@@ -209,9 +209,11 @@ def flare_lane(rows):
 
 class FrameBand(QWidget):
     """The frames of a load along a UTC ruler. Lanes: Frames always, Your
-    image when a mark is set, X-ray when the flares have come. It owns the
-    time column; the browser reads the frame shown through ``current`` and
-    ``current_changed``, and the user's choices through ``cursor_set``."""
+    image when a mark is set, X-ray with the flares, or with what stands in
+    their place (that they are being asked for, or why there are none). It
+    owns the time column; the browser reads the frame shown through
+    ``current`` and ``current_changed``, and the user's choices through
+    ``cursor_set``."""
 
     RULER, LANE = 20, 16
     current_changed = pyqtSignal(int)  # the frame to show
@@ -230,7 +232,7 @@ class FrameBand(QWidget):
         self.mark = None  # (label, datetime, tooltip): the radio image's time
         self.flares = []  # (start, peak, end, label, tip) datetimes
         self._events = None  # the event rows once fetched; None before, or after a failure
-        self._events_note = ""  # why there is no flare lane
+        self._events_note = ""  # what the flare lane says in their place
         self._compact = False
         self._press = None  # the x a drag started from
         self._drag = None
@@ -260,7 +262,7 @@ class FrameBand(QWidget):
         names = ["Frames"]
         if self.mark is not None:
             names.append("Your image")
-        if self._events is not None and not self._compact:
+        if (self._events is not None or self._events_note) and not self._compact:
             names.append("X-ray")
         return names
 
@@ -326,7 +328,7 @@ class FrameBand(QWidget):
         self._set_height()
 
     def set_events_note(self, text):
-        """No flare lane, and ``text`` (why) as the gutter's tooltip."""
+        """``text`` in place of the flares; "" for no lane."""
         self._events = None
         self.flares = []
         self._events_note = text
@@ -374,6 +376,10 @@ class FrameBand(QWidget):
 
     def is_ready(self, index):
         return self.original(index).state == READY
+
+    def coming(self):
+        """Whether any frame is still being downloaded."""
+        return any(frame.state == LOADING for frame in self.frames)
 
     def nearest(self, hours, ready_only=True):
         """The frame nearest ``hours``: a ready one, or with none ready any
@@ -663,7 +669,8 @@ class FrameBand(QWidget):
         if not self.flares:
             painter.setFont(self._font(FONT_SMALL))
             painter.setPen(QColor(palette["text_secondary"]))
-            painter.drawText(QRectF(left, y, right - left, height), Qt.AlignCenter, NO_FLARES)
+            text = painter.fontMetrics().elidedText(self._events_note or NO_FLARES, Qt.ElideRight, int(right - left))
+            painter.drawText(QRectF(left, y, right - left, height), Qt.AlignCenter, text)
             return
         spots = []  # (x0, x1, label)
         for start, peak, end, label, _tip in self.flares:
@@ -880,6 +887,8 @@ class FrameBand(QWidget):
                     x = self.axis.x_of(self.axis.hours_of(self.mark[1]), self)
                     if abs(pos.x() - max(left, min(self.axis.x_of(self.axis.end, self), x))) <= self.LANE:
                         return self.mark[2]
+                elif self._events_note:
+                    return self._events_note
                 else:
                     for start, _peak, end, _label, tip in self.flares:
                         x0 = self.axis.x_of(self.axis.hours_of(start), self) - 3
@@ -897,7 +906,8 @@ class FrameBand(QWidget):
 
 class Playback(QObject):
     """Steps a band's frames at ``fps``, over the ready ones only, round and
-    round; a click or key on the band pauses it."""
+    round (with none ready yet it waits for the first to come); a click or
+    key on the band pauses it."""
 
     FPS = (1, 2, 4, 8, 16)
     changed = pyqtSignal(bool)  # playing, or not
@@ -933,7 +943,7 @@ class Playback(QObject):
         self.set_fps(self.FPS[index])
 
     def play(self):
-        if self.playing or self.band.next_ready(self.band.current) is None:
+        if self.playing or (self.band.next_ready(self.band.current) is None and not self.band.coming()):
             return
         self._timer.start()
         self.changed.emit(True)
@@ -955,49 +965,45 @@ class Playback(QObject):
         band = self.band
         index = band.next_ready(band.current, 1, wrap=True)
         if index is None:
-            self.pause()
+            if not band.coming():
+                self.pause()
             return
         wrapped = band.current is not None and index <= band.current
         band.set_current(index, glide_ms=0 if wrapped else self.interval)
 
 
+class _Cancelled(Exception):
+    pass
+
+
 class EventsFetch(QThread):
     """Brings the flares and active regions of a range from Helioviewer."""
 
-    done = pyqtSignal(object, str)  # rows, why there are none ("" when they came)
+    done = pyqtSignal(object, str)  # rows, why there are none ("" when they came); not once cancelled
 
     def __init__(self, start, end, parent=None):
         super().__init__(parent)
         self.start_time, self.end_time = start, end
         self.rows = []
         self.error = ""
+        self._stop = threading.Event()
 
     def cancel(self):
-        """Nothing to stop short: one request, bounded by its timeout."""
+        """Stop before the next request: a day's flares take 25 of them, each
+        in the way of a frame's."""
+        self._stop.set()
+
+    def _check(self):
+        if self._stop.is_set():
+            raise _Cancelled()
 
     def run(self):
         try:
-            self.rows = hv.events(self.start_time, self.end_time)
+            self.rows = hv.events(self.start_time, self.end_time, check=self._check)
+        except _Cancelled:
+            return
         except Exception as e:
             logger.warning("No events from Helioviewer for %s–%s: %s", self.start_time, self.end_time, e)
-            self.error = str(e) or "Helioviewer did not answer"
-        self.done.emit(self.rows, self.error)
-
-
-def fetch_events(band, start, end, parent=None, label="Finding flares…"):
-    """Fetch the range's events off-thread and put the flares on ``band``, or
-    its note when they cannot be had; ``label`` is shown meanwhile (None for
-    none). Returns the thread, for the window to abandon on close."""
-    thread = EventsFetch(start, end, parent)
-
-    def finish(rows, error):
-        if error:
-            band.set_events_note(f"The flares could not be fetched: {error}")
-        else:
-            band.set_events(rows)
-
-    thread.done.connect(finish)
-    if label:
-        track_thread(thread, label, parent)
-    thread.start()
-    return thread
+            self.error = hv.plain_error(e, "The events could not be read")
+        if not self._stop.is_set():
+            self.done.emit(self.rows, self.error)

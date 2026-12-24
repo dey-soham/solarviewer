@@ -40,7 +40,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .helioviewer_api import RSUN_ARCSEC
+from .helioviewer_api import RSUN_ARCSEC, earth_correction
+from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .ui.styles import FONT_META, MONO_FAMILY, SPACE_S, palette_for, themed
 from .ui.widgets import kicker, link_button
@@ -71,9 +72,6 @@ OBSERVERS = {  # the short name of an observatory, as the readout says it
     "MLSO": "Mauna Loa",
 }
 SSW = "sswlatestevents"
-# Observatories far from the Earth's line of sight: HEK positions and the
-# radio image's field, both Earth-view, cannot be drawn on their frames
-FAR_OBSERVERS = ("SOLO", "STEREO_A", "STEREO_B")
 # Synodic differential rotation (Howard et al. 1990), degrees a day: how an
 # active region reported at midnight has moved by the frame's time
 ROTATION = (14.713 - 0.9856, -2.396, -1.787)
@@ -190,10 +188,15 @@ class Region:
     height: float
     corners_true: Tuple[float, float, float, float]
 
+    def size_text(self) -> str:
+        """``586″ × 412″``, across and up."""
+        x1, y1, x2, y2 = self.corners_true
+        return f"{arcsec_text(x2 - x1)} × {arcsec_text(y2 - y1)}"
+
     def text(self) -> str:
         x1, y1, x2, y2 = self.corners_true
         return (
-            f"Region {arcsec_text(x2 - x1)} × {arcsec_text(y2 - y1)} · "
+            f"Region {self.size_text()} · "
             f"X {signed_arcsec(x1)} to {signed_arcsec(x2)} · Y {signed_arcsec(y1)} to {signed_arcsec(y2)}"
         )
 
@@ -401,6 +404,17 @@ class Scene:
     show: dict = field(default_factory=lambda: {name: True for name in OVERLAYS})
     earth_view: bool = True  # False for an observer elsewhere: the events and the radio field are not drawn
 
+    def pixel_from_earth(self, x: float, y: float) -> Tuple[float, float]:
+        """The pixel of a position in true arcsec as seen from the Earth,
+        what the events and the radio field are in, whoever took the frame
+        (SOHO, nearer the Sun, sees it 1 % larger)."""
+        return self.geometry.pixel_of_normalised(x / self.earth_scale, y / self.earth_scale)
+
+    @property
+    def earth_scale(self) -> float:
+        """The scale correction of an observer on the Earth at the frame's time."""
+        return earth_correction(self.observed) if self.observed is not None else self.geometry.scale_correction
+
 
 def _pen(colour, width=1.0, style=Qt.SolidLine):
     pen = QPen(QColor(colour), width)
@@ -467,14 +481,14 @@ def _draw_limb(painter, g, canvas, palette):
 def _draw_events(painter, scene, canvas, palette):
     g = scene.geometry
     small_disk = g.limb()[2] * canvas.scale < AR_LABELS_FROM
-    rsun_true = RSUN_ARCSEC * g.scale_correction
+    rsun_true = RSUN_ARCSEC * scene.earth_scale
     for marker in scene.markers:
         if not marker.active(scene.observed) or (small_disk and marker.kind == "AR"):
             continue
         where = marker.position(scene.observed, rsun_true)
         if where is None:
             continue  # rotated past the limb
-        px, py = g.pixel_of_true(*where)
+        px, py = scene.pixel_from_earth(*where)
         if not g.contains(px, py):
             continue
         at = canvas.point(px, py)
@@ -492,11 +506,9 @@ def _draw_events(painter, scene, canvas, palette):
 
 
 def _draw_radio_field(painter, scene, canvas, palette):
-    g = scene.geometry
     x1, y1, x2, y2 = scene.radio_field
-    sc = g.scale_correction
-    left, top = g.pixel_of_normalised(min(x1, x2) / sc, max(y1, y2) / sc)
-    right, bottom = g.pixel_of_normalised(max(x1, x2) / sc, min(y1, y2) / sc)
+    left, top = scene.pixel_from_earth(min(x1, x2), max(y1, y2))
+    right, bottom = scene.pixel_from_earth(max(x1, x2), min(y1, y2))
     box = canvas.rect(left, top, right - left, bottom - top)
     painter.setBrush(Qt.NoBrush)
     painter.setPen(_pen(palette["highlight"], style=Qt.DashLine))
@@ -653,6 +665,7 @@ class FrameView(ImageZoomView):
     reframe_requested = pyqtSignal(object)  # Region: load this region
     reframe_ended = pyqtSignal()  # Reframe mode left, by a request or Esc
     limb_checked = pyqtSignal(float, float)  # measured, expected radius (px) on the first ready frame
+    limb_unknown = pyqtSignal()  # a new load: nothing is measured yet
 
     def __init__(self, parent=None, settings: Optional[QSettings] = None):
         super().__init__(parent)
@@ -705,9 +718,10 @@ class FrameView(ImageZoomView):
         """The current frame's ``Geometry`` (the widget's own ``geometry()`` is its place on screen)."""
         return self._geometry
 
-    def set_frame(self, frame):
+    def set_frame(self, frame, difference=False):
         """Show ``frame``'s pixmap (None clears the well): the picture's
-        pixmap changes, nothing else is rebuilt."""
+        pixmap changes, nothing else is rebuilt. A ``difference`` has no
+        limb to measure."""
         self._frame = frame
         pixmap = frame.pixmap if frame is not None else None
         if pixmap is None or pixmap.isNull():
@@ -725,7 +739,7 @@ class FrameView(ImageZoomView):
                 self.fit()
         self.viewport().update()
         self.frame_changed.emit()
-        if not self._limb_checked and self._geometry is not None:
+        if not self._limb_checked and self._geometry is not None and not difference:
             self._limb_checked = True
             QTimer.singleShot(0, lambda: self._check_limb(pixmap, self._geometry))
 
@@ -745,7 +759,7 @@ class FrameView(ImageZoomView):
         """Who saw the image, for the readout ("SDO", "Solar Orbiter"); from
         far off the Earth's line of sight the Earth-view overlays stay off."""
         self.observer = observer_name(observatory)
-        self.earth_view = (observatory or "") not in FAR_OBSERVERS
+        self.earth_view = (observatory or "") not in FAR_OBSERVATORIES
         self.viewport().update()
 
     def set_coordinates_known(self, known: bool):
@@ -758,6 +772,7 @@ class FrameView(ImageZoomView):
     def reset_limb_check(self):
         """The next frame shown is checked again (a new load)."""
         self._limb_checked = False
+        self.limb_unknown.emit()
 
     def overlay_scene(self) -> Optional[Scene]:
         """What the overlays describe now, for the export's painter."""
@@ -1067,6 +1082,7 @@ class Readout(QFrame):
         view.region_changed.connect(self.show_region)
         view.reframe_ended.connect(self._reframe_ended)
         view.limb_checked.connect(self.show_limb_check)
+        view.limb_unknown.connect(self.note.hide)
         view.frame_changed.connect(self.show_frame)
         self._pointer_text = "—"
 
