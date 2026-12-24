@@ -779,29 +779,34 @@ SECTIONS = (
                  "({File → Open dynamic spectrum…}, {File → Open image…}, {File → Open recent}, a "
                  "drop) goes to it too.", "Apps → Dynamic spectrum viewer"),
             "In the viewer, its {ds:File → Open FITS…|Ctrl+O} and {ds:File → Open from server…|Ctrl+Shift+O} "
-            "open a spectrum, or drop a file on the window.",
+            "open a spectrum, or drop a file on the window. If the file holds several (the planes of "
+            "a Stokes cube, the noise), {ds:View → Data shown} chooses among them.",
         )),
         Heading("Move through time"),
         Bullets((
             "In the time bar, **All** shows the whole file, **Pages** a page of a set length at a time "
             "(`[` and `]` turn the pages), and **Range** the data between two times (`Ctrl+T`).",
-            "The overview strip shows the whole file, the part shown outlined: click or drag on it to "
-            "move; in **Pages** and **Range**, drag an edge of the outline to change the length.",
+            "The overview strip shows the whole file, the part in view outlined: click or drag on it "
+            "to move, or drag an edge of the outline to show more or less.",
             "The viewer's {ds:View → Go to time…|Ctrl+G} puts the cursor in the **Go to time** box at "
             "the right of the time bar: type a time (UTC) and press `Enter`.",
-            "`+` and `-` zoom and `R` shows everything again; the viewer's {ds:View → Frequency axis} "
-            "lays the frequencies on a **Linear** or a **Logarithmic** axis (**Automatic** at first).",
+            "`+` and `-` zoom and `R` shows everything again. The wheel zooms at the cursor, over an "
+            "axis along that one only, and the middle button moves the spectrum with any tool.",
+            "The viewer's {ds:View → Frequency axis} lays the frequencies on a **Linear** or a "
+            "**Logarithmic** axis (**Automatic** at first).",
         )),
         Heading("Tools"),
         Bullets((
-            "**Pan**: drag to move, scroll to zoom. **Mask**: drag a box to blank it. **Keep**: drag a "
-            "box the automatic flagging must leave alone.",
+            "**Pan** (`Esc`): drag to move, scroll to zoom. **Mask** (`M`): drag a box to blank it. "
+            "**Keep** (`K`): drag a box the automatic flagging must leave alone.",
             "To remove a mask or a Keep box, click it with the **Mask** or **Keep** tool and press "
             "`Delete` (the viewer's {ds:Edit → Delete region}); `Esc` deselects it.",
-            "**Profile**: click for the light curve at that frequency or the spectrum at that time; "
-            "its window's **Save CSV…** saves the values.",
-            "**Drift**: click a burst's start, then its end, for its drift rate and the speed of its "
-            "source in the Newkirk model (the **Drift** block of the side panel).",
+            "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
+            "time. Their window follows the next clicks, until **Follow clicks** is switched off; "
+            "**Save CSV…** saves the values, **Save plot…** a picture.",
+            "**Drift** (`D`): click a burst's start, then its end, for its drift rate and the speed of "
+            "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
+            "takes them as text).",
             "**Image at cursor** (it shows the time, as **Image at 10:42:05**) shows, in SolarViewer's "
             "current tab, the image of that tab's folder nearest that time (and frequency). It needs "
             "the viewer opened from SolarViewer and an image of the series open there. A click on "
@@ -811,14 +816,16 @@ SECTIONS = (
         Bullets((
             "The side panel's **Display** sets the colormap, scale and limits. **Clean** has three "
             "steps: **Masks** (the boxes drawn, extended to all times if you wish), **RFI flagging** "
-            "(automatic flagging: **Auto-flag page**, with its **Settings…**) and **Background** "
-            "(each channel's median divided out or subtracted).",
-            "The viewer's {ds:Tools → Compare original vs cleaned|Ctrl+Shift+C} shows both side by "
+            "(its switch turns the automatic flags on, **Settings…** says what to look for) and "
+            "**Background** (each channel's median divided out or subtracted).",
+            "The viewer's {ds:Edit → Compare original vs cleaned|Ctrl+Shift+C} shows both side by "
             "side, and its {ds:Edit → Undo|Ctrl+Z} undoes the last change to the masks or Keep boxes "
-            "({ds:Edit → Redo|Ctrl+Y} does it again).",
-            "The viewer's {ds:File → Save FITS…|Ctrl+S} saves the cleaned spectrum. The masks are kept "
-            "for each file, and come back when it is opened again; {ds:File → Save masks…} and "
-            "{ds:File → Load masks…} carry them to another file.",
+            "({ds:Edit → Redo|Ctrl+Y} does it again). {ds:Edit → Revert to original} takes all the "
+            "cleaning off.",
+            "The viewer's {ds:File → Save FITS…|Ctrl+S} saves the cleaned spectrum, and its "
+            "{ds:File → Export figure…|Ctrl+E} the part in view as a figure. The masks and Keep boxes "
+            "are kept for each file, and come back when it is opened again; {ds:File → Save masks…} "
+            "and {ds:File → Load masks…} carry them to another file.",
         )),
     ), "other"),
     Section("create-spectra", "Other windows", "Create dynamic spectra", (
