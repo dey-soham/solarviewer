@@ -176,15 +176,10 @@ class VideoCreationDialog(
         # Initialize range mode controls (for default "Auto per Frame")
         self.toggle_range_mode(self.range_mode_combo.currentIndex())
 
-        # Opened from the main window showing a converted (HPC or RA/Dec)
-        # copy of an image: the image itself, in the coordinates shown
+        # The main window may show the image converted: in the coordinates shown
         if current_file and parent is not None:
             original, coordinates = viewer_image(parent)
-            if original and current_file == getattr(
-                parent.tab_widget.currentWidget(), "imagename", None
-            ):
-                current_file = original
-                self.current_file = original
+            if original == current_file:
                 self.coordinates_combo.setCurrentIndex(
                     self.coordinates_combo.findData(coordinates)
                 )

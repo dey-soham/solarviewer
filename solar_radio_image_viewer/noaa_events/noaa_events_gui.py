@@ -1128,7 +1128,7 @@ class NOAAEventsViewer(
             extracted_date = None
             image_time = None
             when = None  # the image's time, if the pane can tell
-            imagename = getattr(current_tab, "imagename", None)
+            imagename = current_tab.source_path()
 
             # As the menu reads it, from the file the tab is on: its
             # current_header is the last file's until a load has ended

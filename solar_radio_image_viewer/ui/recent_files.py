@@ -27,10 +27,20 @@ def recent_images():
     return [path for path in _stored() if os.path.exists(path)]
 
 
+def in_own_cache(path):
+    """Whether ``path`` is a file the application keeps for itself (one
+    downloaded from a server or from Helioviewer), which nobody would look
+    for or save beside."""
+    root = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.abspath(path).startswith(os.path.join(root, "solarviewer") + os.sep)
+
+
 def remember_image(path):
     """Put the local image ``path`` (FITS file or CASA image folder) first in
     the recent list, and remember its folder."""
     path = os.path.abspath(path.rstrip("/\\") or path)
+    if in_own_cache(path):
+        return
     # (files gone since are dropped first, so they do not take up the slots)
     paths = [path] + [p for p in _stored() if p != path and os.path.exists(p)]
     settings = _settings()

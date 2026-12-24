@@ -17,7 +17,7 @@ from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
-from ..ui.recent_files import forget_image, last_image_folder, remember_image
+from ..ui.recent_files import forget_image, remember_image
 from ..ui.styles import SPACE_S, set_hand_cursor
 from ..ui.widgets import dialog_layout
 
@@ -80,11 +80,12 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``dir_entry``, ``figure``, ``_file_pos_label``,
-    ``_first_file_btn``, ``_last_file_btn``, ``_next_file_btn``,
-    ``on_visualization_changed``, ``_open_dialogs``, ``_prev_file_btn``,
-    ``_load_target_size``, ``_reset_hpc_state``,
-    ``show_status_message``, ``stokes_combo``, ``threshold_entry``,
+    ``contour_layers``, ``converted_to``, ``dir_entry``, ``figure``,
+    ``_file_pos_label``, ``_first_file_btn``, ``_last_file_btn``,
+    ``_next_file_btn``, ``on_visualization_changed``, ``_open_dialogs``,
+    ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
+    ``show_status_message``, ``show_view``, ``source_folder``,
+    ``source_path``, ``stokes_combo``, ``threshold_entry``,
     ``update_tab_name_from_path``, ``window``
     """
 
@@ -114,11 +115,7 @@ class FileNavigationMixin:
                 self._select_remote_file(main_window)
                 return
 
-        # The current image's folder, else that of the last image opened
-        start_dir = last_image_folder()
-        if self.imagename and not self._is_remote_mode:
-            start_dir = os.path.dirname(self.imagename.rstrip("/"))
-        path = choose_image(self, directory=start_dir)
+        path = choose_image(self, directory=self.source_folder())
         if path:
             self.open_path(path)
 
@@ -283,7 +280,7 @@ class FileNavigationMixin:
 
         # The folder holding the image (a CASA image is a folder, and a path
         # to one may end in a slash)
-        imagename = self.imagename.rstrip("/")
+        imagename = self.source_path().rstrip("/")
         self._file_base_dir = os.path.dirname(imagename)
         default_pattern = _own_pattern(imagename)
 
@@ -319,7 +316,7 @@ class FileNavigationMixin:
             self._scanning_folder = False
 
         # Find current file index
-        current_path = os.path.abspath(self.imagename)
+        current_path = os.path.abspath(imagename)
         self._file_list_index = -1
         for i, path in enumerate(self._file_list):
             if os.path.abspath(path) == current_path:
@@ -879,7 +876,7 @@ except Exception:
         # sky frame and unit it was converted to, and with the range lock
         # on the display (read here: a converted image is loaded twice, as
         # the file is and then converted)
-        frame, unit, unit_first = self._converted_view()
+        frame, unit = self.converted_to()
         self._step_view = self._view_shown(turned=frame is not None)
         self._step_display = self._shown_display() if self.range_locked else None
         # The file as it is stays unseen when a converted view follows it
@@ -901,8 +898,7 @@ except Exception:
                 self.figure.clear()
                 shown = self.on_visualization_changed(dir_load=True)
                 self.update_tab_name_from_path(new_path)
-            if shown:
-                self._convert_as_before(frame, unit, unit_first)
+            converted = not shown or self.show_view(frame, unit, quiet=True)
         finally:
             view, self._step_view = self._step_view, None
             self._step_display = None
@@ -916,57 +912,9 @@ except Exception:
         if unconverted and shown:
             self._settle_marks(view)
         self._update_nav_buttons()
-        if shown:
+        if shown and converted:  # (else it says why not)
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
         return shown
-
-    def _converted_view(self):
-        """(sky frame, unit, unit first) the image shown was converted to
-        with the RA/Dec | Solar XY and Jy/beam | K controls: "radec" or
-        "solar", "jy" or "k", each None where it is shown as the file is;
-        and, converted both ways, whether the unit was converted first."""
-        native = getattr(self, "_native_view", None)
-        if native is None or self.current_image_data is None:
-            return None, None, False
-        kind, scale = self._view_kind()
-        frame = kind if kind and native[0] and kind != native[0] else None
-        unit = scale if scale and native[1] and scale != native[1] else None
-        # (the unit's conversion is shown itself when it came last)
-        unit_first = bool(frame and unit) and self.imagename != getattr(self, "_tb_temp_file", None)
-        return frame, unit, unit_first
-
-    def _convert_as_before(self, frame, unit, unit_first=False):
-        """The image just loaded, converted to the sky frame and unit the
-        one before it was shown in (``_converted_view``), as the controls
-        would, and in the order they did: each control then goes back the
-        way it went for the image before. A conversion that fails says so
-        in the status bar, and the other is not tried; one cancelled
-        leaves the image as the file is, and the next step then converts
-        nothing."""
-        conversions = [(self._to_frame, frame), (self._to_unit, unit)]
-        if unit_first:
-            conversions.reverse()
-        for convert, wanted in conversions:
-            if wanted and not convert(wanted):
-                return
-
-    def _to_frame(self, frame):
-        """Show the image in the sky frame ``frame``; whether it is."""
-        kind = self._view_kind()[0]
-        if kind and kind != frame and self.hpc_btn.isEnabled():
-            quiet, self._quiet_conversion = getattr(self, "_quiet_conversion", False), True
-            try:
-                self.launch_helioprojective_viewer()
-            finally:
-                self._quiet_conversion = quiet
-        return self._view_kind()[0] == frame
-
-    def _to_unit(self, unit):
-        """Show the image in ``unit`` ("jy" or "k"); whether it is."""
-        scale = self._view_kind()[1]
-        if scale and scale != unit and self.tb_btn.isEnabled():
-            self._toggle_tb_mode()
-        return self._view_kind()[1] == unit
 
     def _step_file(self, start, step, done="Loaded"):
         """Load the first image from ``start`` on, ``step`` places at a time:
@@ -1068,9 +1016,7 @@ except Exception:
                 self._file_list = [e.path for e in filtered]
 
                 # Find current file in filtered list
-                current_basename = (
-                    os.path.basename(self.imagename) if self.imagename else ""
-                )
+                current_basename = self.shown_name()
                 self._file_list_index = -1
                 for i, e in enumerate(filtered):
                     if e.name == current_basename:

@@ -70,7 +70,7 @@ def header_frequency(header):
             first = float(header[f"CRVAL{axis}"]) + (
                 1 - float(header.get(f"CRPIX{axis}", 1.0))
             ) * float(header.get(f"CDELT{axis}", 0.0))
-            frequency = (first * u.Unit(header.get(f"CUNIT{axis}") or "Hz")).to_value(u.Hz)
+            frequency = float(u.Unit(header.get(f"CUNIT{axis}") or "Hz").to(u.Hz, first))
         except (KeyError, TypeError, ValueError):
             continue
         if frequency > 0:

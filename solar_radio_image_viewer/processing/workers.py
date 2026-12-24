@@ -81,3 +81,13 @@ def call_function(module, name, *args, **kwargs):
     import importlib
 
     return getattr(importlib.import_module(module), name)(*args, **kwargs)
+
+
+def reason(error):
+    """Why something failed, in words for the user: what ``error`` says, if
+    it is one raised to say so."""
+    if isinstance(error, OSError) and error.strerror:
+        return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
+    if isinstance(error, (ValueError, RuntimeError, OSError)) and str(error):
+        return str(error)
+    return f"{type(error).__name__}: {error}"

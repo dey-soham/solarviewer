@@ -83,20 +83,12 @@ def is_image(path):
 
 def viewer_image(main_window):
     """(image file, coordinates) shown in the main window's current tab: the
-    original file and "hpc" / "radec" when it shows a converted copy of it
-    (its HPC / RA-Dec button), else (its file, "native")."""
+    file opened and "hpc" / "radec" when it is shown converted to those (its
+    RA/Dec | Solar XY control), else (that file, "native")."""
     tab_widget = getattr(main_window, "tab_widget", None)
     tab = tab_widget.currentWidget() if tab_widget is not None else None
-    name = getattr(tab, "imagename", None)
-    if not name:
+    if not getattr(tab, "imagename", None):
         return None, "native"
-    if name == getattr(tab, "_hpc_temp_file", None) and getattr(
-        tab, "_original_imagename", None
-    ):
-        return tab._original_imagename, "hpc"
-    if name == getattr(tab, "_radec_temp_file", None) and getattr(
-        tab, "_hpc_original_imagename", None
-    ):
-        return tab._hpc_original_imagename, "radec"
-    return name, "native"
+    frame, _unit = tab.converted_to()
+    return tab.source_path(), {"solar": "hpc", "radec": "radec", None: "native"}[frame]
 

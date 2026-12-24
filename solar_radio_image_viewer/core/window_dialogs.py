@@ -4,14 +4,11 @@ Create Video, the solar events viewer, metadata and the log.
 """
 
 import logging
-import os
 import traceback
 
-from PyQt5.QtWidgets import (
-    QMessageBox,
-    QDialog,
-)
 from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QMessageBox
+
 from ..processing.metadata import get_image_metadata
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -32,6 +29,24 @@ class WindowDialogsMixin:
     ``_open_dialogs``, ``tab_widget``
     """
 
+    def _show_and_keep(self, dialog):
+        """Show ``dialog``, a window of its own, and keep it until it is closed."""
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.destroyed.connect(
+            lambda: (
+                self._open_dialogs.remove(dialog)
+                if dialog in self._open_dialogs
+                else None
+            )
+        )
+        self._open_dialogs.append(dialog)
+        dialog.show()
+
+    def _current_file(self):
+        """The image file open in the current tab, or None."""
+        current_tab = self.tab_widget.currentWidget()
+        return current_tab.source_path() if current_tab else None
+
     def show_log_console(self):
         """Show the embedded log console dialog."""
         try:
@@ -51,16 +66,7 @@ class WindowDialogsMixin:
         from ..dialogs import BatchProcessDialog
 
         dialog = BatchProcessDialog(self)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-        dialog.show()
+        self._show_and_keep(dialog)
 
     def show_metadata(self):
         current_tab = self.tab_widget.currentWidget()
@@ -69,28 +75,27 @@ class WindowDialogsMixin:
             return
 
         try:
-            name = os.path.basename(current_tab.imagename.rstrip("/"))
             metadata = run_in_background(
                 self,
-                f"Reading the metadata of {name}…",
+                f"Reading the metadata of {current_tab.shown_name()}…",
                 get_image_metadata,
-                current_tab.imagename,
+                current_tab.source_path(),
             )
             from ..dialogs import ImageInfoDialog
 
+            # (what is shown may be the file converted)
+            views = [
+                {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}[view]
+                for view in current_tab.converted_to()
+                if view
+            ]
             dialog = ImageInfoDialog(
-                self, metadata=metadata, imagename=current_tab.imagename
+                self,
+                metadata=metadata,
+                imagename=current_tab.source_path().rstrip("/"),
+                note=f"Shown converted to {' and '.join(views)}: this is the file itself" if views else "",
             )
-            dialog.setAttribute(Qt.WA_DeleteOnClose)
-            dialog.destroyed.connect(
-                lambda: (
-                    self._open_dialogs.remove(dialog)
-                    if dialog in self._open_dialogs
-                    else None
-                )
-            )
-            self._open_dialogs.append(dialog)
-            dialog.show()
+            self._show_and_keep(dialog)
         except Cancelled:
             self.statusBar().showMessage("Cancelled")
         except Exception as e:
@@ -103,56 +108,18 @@ class WindowDialogsMixin:
 
     def show_phase_shift_dialog(self, batch_mode=False):
         """Show the dialog for shifting solar center to phase center"""
-        current_tab = self.tab_widget.currentWidget()
-
-        # Get current image name if available
-        imagename = None
-        if current_tab and hasattr(current_tab, "imagename") and current_tab.imagename:
-            imagename = current_tab.imagename
-
-        # Import and show the dialog
         from ..dialogs import PhaseShiftDialog
 
-        dialog = PhaseShiftDialog(self, imagename, batch_mode=batch_mode)
-
-        # Store tab reference for callback
-        tab_ref = current_tab
-
-        def on_finished(result):
-            try:
-                # Check if tab still exists and refresh if accepted
-                if result == QDialog.Accepted and tab_ref:
-                    if tab_ref in self.all_panes():
-                        if tab_ref.imagename:
-                            tab_ref.on_visualization_changed()
-            except RuntimeError:
-                pass  # Tab was deleted, ignore
-
-        dialog.finished.connect(on_finished)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-        dialog.show()
+        self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode))
 
     def show_create_video_dialog(self):
         """Show the dialog for creating videos from FITS files"""
         try:
-            # Get current image name if available
-            current_tab = self.tab_widget.currentWidget()
-            current_file = current_tab.imagename if current_tab else None
-
-            # Import and show dialog
             with busy("Opening Create video…", self):
                 from ..video.dialog import VideoCreationDialog
 
                 # Store reference to prevent garbage collection
-                self._video_dialog = VideoCreationDialog(self, current_file)
+                self._video_dialog = VideoCreationDialog(self, self._current_file())
                 self._video_dialog.show()
         except Exception:
             logger.exception("Could not open Create video")
@@ -181,16 +148,7 @@ class WindowDialogsMixin:
             from ..dialogs import UnitConversionDialog
 
             dialog = UnitConversionDialog(self)
-            dialog.setAttribute(Qt.WA_DeleteOnClose)
-            dialog.destroyed.connect(
-                lambda: (
-                    self._open_dialogs.remove(dialog)
-                    if dialog in self._open_dialogs
-                    else None
-                )
-            )
-            self._open_dialogs.append(dialog)
-            dialog.show()
+            self._show_and_keep(dialog)
         except Exception:
             logger.exception("Could not open Convert units")
             show_error(self, "Could not open Convert units", OPEN_FAILED, traceback.format_exc())
@@ -201,16 +159,7 @@ class WindowDialogsMixin:
             from ..dialogs import FormatConversionDialog
 
             dialog = FormatConversionDialog(self)
-            dialog.setAttribute(Qt.WA_DeleteOnClose)
-            dialog.destroyed.connect(
-                lambda: (
-                    self._open_dialogs.remove(dialog)
-                    if dialog in self._open_dialogs
-                    else None
-                )
-            )
-            self._open_dialogs.append(dialog)
-            dialog.show()
+            self._show_and_keep(dialog)
         except Exception:
             logger.exception("Could not open Convert image format")
             show_error(self, "Could not open Convert image format", OPEN_FAILED, traceback.format_exc())
@@ -218,24 +167,10 @@ class WindowDialogsMixin:
     def show_coordinate_transformation_dialog(self):
         """Show the dialog for batch coordinate transformation"""
         try:
-            # Get current image name if available
-            current_tab = self.tab_widget.currentWidget()
-            current_file = current_tab.imagename if current_tab else None
-
-            # Import and show dialog
             from ..dialogs import CoordinateTransformationDialog
 
-            dialog = CoordinateTransformationDialog(self, current_file)
-            dialog.setAttribute(Qt.WA_DeleteOnClose)
-            dialog.destroyed.connect(
-                lambda: (
-                    self._open_dialogs.remove(dialog)
-                    if dialog in self._open_dialogs
-                    else None
-                )
-            )
-            self._open_dialogs.append(dialog)
-            dialog.show()
+            dialog = CoordinateTransformationDialog(self, self._current_file())
+            self._show_and_keep(dialog)
         except Exception:
             logger.exception("Could not open Transform coordinates")
             show_error(self, "Could not open Transform coordinates", OPEN_FAILED, traceback.format_exc())

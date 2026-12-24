@@ -177,7 +177,7 @@ class RemoteSourceMixin:
             return None
         if not self._use_server(connection, folder):
             return False
-        name = os.path.basename(getattr(tab, "imagename", "") or "")
+        name = tab.shown_name()
         if name:
             self.input_pattern_edit.setText("*" + os.path.splitext(name)[1])
             self.reference_image = posixpath.join(folder, name)

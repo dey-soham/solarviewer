@@ -447,7 +447,8 @@ def extract_telescope_position(metadata_dict):
         y = float(coords[1].replace("m", "").strip())
         z = float(coords[2].replace("m", "").strip())
         if abs(x) < 1e6 and abs(y) < 1e6 and abs(z) < 1e6:
-            logger.warning(f"Invalid telescope position format: {telescope_position}")
+            # (LOFAR's images have a station's place in the array here)
+            logger.info(f"Not a position on the Earth: {telescope_position}")
             if observatory.upper() == "LOFAR":
                 logger.info("Observatory matched with LOFAR")
                 lat = "52:55:53.90"

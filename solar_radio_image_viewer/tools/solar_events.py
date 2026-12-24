@@ -22,7 +22,8 @@ class SolarEventsMixin:
 
     Host attributes/methods used:
 
-    ``current_header``, ``imagename``, ``parent``, ``show_status_message``
+    ``current_header``, ``imagename``, ``parent``, ``shown_name``,
+    ``show_status_message``, ``source_path``
     """
 
     def _observation_datetime(self):
@@ -32,7 +33,7 @@ class SolarEventsMixin:
         its file name; a plain date if the source gives no time."""
         from ..video.creator import observation_time
 
-        imagename = getattr(self, "imagename", None)
+        imagename = self.source_path()
         if not imagename:
             return None
         header = None
@@ -57,13 +58,6 @@ class SolarEventsMixin:
                 from PyQt5.QtWidgets import QMessageBox
 
                 QMessageBox.information(self, "Info", "No image is currently loaded.")
-                return
-
-            # Check if splash image
-            if self.imagename.endswith("splash.fits"):
-                from PyQt5.QtWidgets import QMessageBox
-
-                QMessageBox.information(self, "Info", "Please load an image first.")
                 return
 
             with busy("Reading the observation date…", self):
@@ -123,8 +117,6 @@ class SolarEventsMixin:
     def open_helioviewer_with_time(self):
         """Open the Helioviewer browser on the image's time: its images half
         an hour each side, the image's field boxed and its time marked."""
-        import os
-
         from PyQt5.QtWidgets import QMessageBox
 
         from .. import helioviewer_api as hv
@@ -154,14 +146,13 @@ class SolarEventsMixin:
                     self.show_status_message(f"Opening the Helioviewer browser around {when:%Y-%m-%d %H:%M:%S} UTC")
                 else:
                     self.show_status_message("The image has no observation time: the browser opens on the last range used")
-                name = getattr(self, "imagename", None) or ""
                 open_helioviewer(
                     self,
                     at=when,
                     span=HELIOVIEWER_SPAN_S if when is not None else None,
                     fov=self.radio_field(),
                     mark=mark,
-                    mark_tip=os.path.basename(name),
+                    mark_tip=self.shown_name(),
                 )
         except Exception as e:
             logger.error("Could not open the Helioviewer browser: %s", e, exc_info=True)

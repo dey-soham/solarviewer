@@ -23,7 +23,8 @@ from ..ui.geometry import fit_to_screen
 class ImageInfoDialog(QDialog):
     """Professional metadata display dialog with organized sections."""
 
-    def __init__(self, parent=None, info_text="", metadata=None, imagename=None):
+    def __init__(self, parent=None, info_text="", metadata=None, imagename=None, note=""):
+        """``note`` is a line under the name of the image."""
         super().__init__(parent)
         self.setWindowTitle("Image metadata")
         self.setMinimumSize(700, 600)
@@ -31,6 +32,7 @@ class ImageInfoDialog(QDialog):
         self.metadata = metadata
         self.info_text = info_text
         self.imagename = imagename
+        self.note = note
 
         self.setup_ui()
         set_hand_cursor(self)
@@ -42,6 +44,8 @@ class ImageInfoDialog(QDialog):
         if hasattr(self, "imagename") and self.imagename:
             # The file's name as a plain line (a pill read as a button)
             layout.addWidget(ElidedLabel(os.path.basename(self.imagename), "DetailName"))
+        if self.note:
+            layout.addWidget(ElidedLabel(self.note, "Meta"))
 
         # Check if we have structured metadata (dict) or plain text
         if isinstance(self.metadata, dict) and self.metadata:
