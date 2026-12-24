@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -82,6 +82,7 @@ _MJD_EPOCH = datetime(1858, 11, 17)
 _TERMINAL = ("DONE", "FAILED", "CANCELLED")
 SCAN_CLOCK_AFTER_S = 3  # a scan shows how long it has been going after this long
 LONG_RUN_S = 20  # from this long, a run tells how fast this computer reads
+SUBMIT_WAIT_MS = 90000  # how long a close waits for the server to answer about a job just started
 # How long "Opening the viewer…" lasts: the viewer gives no sign when it is up,
 # and its window takes this long at worst
 VIEWER_START_MS = 4000
@@ -1437,6 +1438,7 @@ class DynamicSpectraDialog(QDialog):
         self._note = None  # (text, tone) an action wants shown under the progress line
         self._seed_elapsed = False
         self._submitting = False
+        self._submit_task = None  # the thread that starts a job on the server
         self._stopping = False
         self._stop_requested = False
         self._stop_unconfirmed = None  # why Stop could not be confirmed (str), else None
@@ -3212,7 +3214,7 @@ class DynamicSpectraDialog(QDialog):
                     pass
             return handle
 
-        task = _Task(submit)
+        self._submit_task = task = _Task(submit)
         task.result.connect(lambda h, t=token: self._submitted(t, h))
         task.failed.connect(lambda e, t=token: self._start_failed(t, self._submit_error(e)))
         task.start()
@@ -4090,16 +4092,36 @@ class DynamicSpectraDialog(QDialog):
                 runner = self._runner
                 self._begin_local_stop()
                 return self._waited_for(runner, "Stopping the run…", 6000)
-        elif self._state == STARTING:
-            # a submit in flight is stopped by its own thread (the token), and
-            # kept in the saved list until it is
-            self._run_token += 1
+        elif self._state == STARTING and not self._submitting:
+            self._run_token += 1  # (the check of the output is dropped: nothing runs yet)
         elif self._state == DOWNLOADING and self._fetch is not None:
             fetch = self._fetch
             self._begin_download_stop()
             return self._waited_for(fetch, "Stopping the download…", 3000)
         # a server job is left running; it is in the saved list for next time
-        return True
+        return self._start_settled()
+
+    def _start_settled(self):
+        """Whether a job that was on its way to the server is there or not:
+        the window is a program of its own, and if it ended before the server
+        answered, a job that did start would run on with nobody knowing."""
+        task = self._submit_task
+        if task is None or not task.isRunning():
+            return True
+        starting = self._state == STARTING  # (else Cancel was pressed, and the thread stops the job)
+        label = "Waiting for the server to start the job…" if starting else "Stopping the job on the server…"
+        if not self._waited_for(task, label, SUBMIT_WAIT_MS):
+            return False
+        if task.isRunning():
+            reply = QMessageBox.question(
+                self, "No answer from the server",
+                "The server has not said whether the job started. If it did, it runs on, and this "
+                "window will not know of it next time. Close anyway?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            return reply == QMessageBox.Yes
+        QCoreApplication.sendPostedEvents()  # (the thread's answer may still be on its way to the window)
+        return self._state == REMOTE or not starting  # (why a start failed is told in the window)
 
     def _waited_for(self, thread, label, ms):
         """Whether ``thread`` was waited for, the window alive meanwhile. Not
