@@ -73,7 +73,9 @@ ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dyn
 
 MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency channels when it averages
 MANY_MS = 16  # from this many subbands, "auto" is one channel per subband
-# (both mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS; a test compares them)
+MAX_CELLS = 6 * 1024 ** 3 // 20  # times x channels of the largest spectrum the engine makes
+# (these mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS / MAX_ARRAY_BYTES per
+# BYTES_PER_CELL; a test compares them)
 # The products a spectrum can be made of, besides Stokes I (the mean of the first
 # or the last pair of LINEAR or CIRCULAR); as make_dynamic_spectra.POL_CHOICES
 LINEAR, CIRCULAR, STOKES = ("XX", "YY", "XY", "YX"), ("RR", "LL", "RL", "LR"), ("Q", "U", "V")
@@ -1059,8 +1061,17 @@ def validate_params(p, summary=None):
             err("ncpu", "Choose how many CPUs to request from Slurm.")
         if not re.match(r"[\w.,-]*$", p.get("partition", ""), re.A):  # (as remote_dynspec.submit takes them)
             err("partition", f"\"{p['partition']}\" is not the name of a Slurm partition.")
+        asked, most = time_limit_seconds(p.get("time_limit")), p.get("most_time")
+        if asked and most and asked > most:
+            warn("time_limit", f"The partition allows {format_duration(most)} at most: the job may never start.")
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
+    if summary and all(level != "error" for _, _, level in out):  # (before a wait in the queue, not after it)
+        channels = auto_freq_plan(summary, p.get("freqres", "auto"), p.get("chanavg"), fstart, fend)[0] or 0
+        times = time_bins(summary, p) or 0
+        if times * channels > MAX_CELLS:
+            err("binwidth", f"The spectrum would be too large: {times:,} times × {channels:,} channels. "
+                            "Make the time bin longer, or average the channels.")
     return out
 
 
@@ -3014,7 +3025,8 @@ class DynamicSpectraDialog(QDialog):
         kind = self._run_kind()
         spin = self.ncpu_spin
         spin.blockSignals(True)
-        spin.setRange(1 if kind == "slurm" else 0, DIRECT_SERVER_CPUS if kind == "direct" else 4096)
+        spin.setRange(1 if kind == "slurm" else 0,
+                      {"local": local_cpu_count(), "direct": DIRECT_SERVER_CPUS, "slurm": 4096}[kind])
         spin.setSpecialValueText({
             "local": f"Auto (all {local_cpu_count()})", "direct": f"Auto (up to {DIRECT_SERVER_CPUS})", "slurm": "",
         }[kind])
@@ -3077,7 +3089,7 @@ class DynamicSpectraDialog(QDialog):
         typed, most = time_limit_seconds(self.time_edit.text()), self._most_time()
         said = ""
         if typed is not None and most and typed > most:
-            said = f"The partition allows {format_duration(most)} at most: the job would not start."
+            said = f"The partition allows {format_duration(most)} at most: the job may never start."
         elif typed is not None and self._recommendation and typed < time_limit_seconds(auto):
             said = f"Less than Auto, which the estimate asks for ({auto})."
         self.limit_hint.setText(said)
@@ -3226,6 +3238,7 @@ class DynamicSpectraDialog(QDialog):
             "mode": self._mode() if server else "local",
             "partition": self._partition(),
             "time_limit": self.time_edit.text().strip() or self._auto_limit(),
+            "most_time": self._most_time(),
             "download": self.download_check.isChecked(),
             "download_dir": self.download_edit.text().strip(),
         }
