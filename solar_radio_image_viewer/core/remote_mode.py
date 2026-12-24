@@ -31,6 +31,10 @@ logger = logging.getLogger(__name__)
 RECONNECT_WAITS = (10, 20, 40, 80, 160, 300)
 
 
+# What the status bar's button says it does with no server
+NOT_CONNECTED = "Connect to a server, to open the images on it (Ctrl+Shift+R)"
+
+
 def _wait_text(seconds):
     return f"{seconds} s" if seconds < 120 else f"{seconds // 60} min"
 
@@ -500,7 +504,7 @@ class RemoteModeMixin:
 
         button = self.remote_status_btn
         text, tip = {
-            "": ("Not connected", "Connect to a server, to open the images on it (Ctrl+Shift+R)"),
+            "": ("Not connected", NOT_CONNECTED),
             "connected": (server, f"Connected to {server}. Click to disconnect"),
             "lost": (
                 "Connection lost",
@@ -911,6 +915,8 @@ class RemoteModeMixin:
             self._show_connection_state()
 
         thread.done.connect(on_done)
+        if self._reconnect_failures:
+            self.statusBar().clearMessage()  # (when the next try would be: now)
         self._reconnect_thread = thread
         thread.task = track_thread(thread, f"Reconnecting to {server}…", self)
         self._show_connection_state()

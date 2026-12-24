@@ -76,6 +76,7 @@ from .core.help import HelpMixin
 from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
+from .core.remote_mode import NOT_CONNECTED
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
@@ -1322,7 +1323,7 @@ class SolarRadioImageViewerApp(
         # its dot green while connected and red while not
         self.remote_status_btn = StatusDotButton("Not connected")
         self.remote_status_btn.setCursor(Qt.PointingHandCursor)
-        self.remote_status_btn.setToolTip("Click to connect to a remote server")
+        self.remote_status_btn.setToolTip(NOT_CONNECTED)
         self.remote_status_btn.clicked.connect(self._on_remote_status_clicked)
         self.statusBar().addPermanentWidget(self.remote_status_btn)
 
