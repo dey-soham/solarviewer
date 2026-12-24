@@ -18,7 +18,7 @@ from PyQt5.QtCore import Qt
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, coordsys_from_record, fits_header
+from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.prefetch import image_prefetcher
 from ..processing.image_data import (
     default_rms_box,
@@ -50,10 +50,10 @@ class LoadingMixin:
 
     batch_position = None  # (n, of) while this tab opens one of several images
 
-    def shown_name(self, imagename=None):
-        """The name to give ``imagename`` (the tab's image): a helioprojective,
-        RA/Dec or brightness temperature view is a temporary file, which goes
-        by the image it was made from."""
+    def source_path(self, imagename=None):
+        """The file the user opened: ``imagename`` (the tab's image), or the
+        one that a helioprojective, RA/Dec or brightness temperature view of
+        it was made from."""
         path = imagename or self.imagename
         for temp, original in (
             ("_tb_temp_file", "_tb_original_imagename"),
@@ -62,7 +62,12 @@ class LoadingMixin:
         ):
             if path == getattr(self, temp, None) and getattr(self, original, None):
                 path = getattr(self, original)
-        return os.path.basename(path.rstrip("/"))
+        return path
+
+    def shown_name(self, imagename=None):
+        """The name to give ``imagename`` (the tab's image): that of the file
+        the user opened, also for a view of it in another frame or unit."""
+        return os.path.basename(self.source_path(imagename).rstrip("/"))
 
     def load_label(self, imagename=None):
         """What the load of ``imagename`` (the tab's image) says it is doing."""
@@ -74,12 +79,7 @@ class LoadingMixin:
     def _full_resolution(self, imagename, target_size):
         """(the [x, y] sky shape of the file, the downsample factor of the
         plane shown), from the image's cached metadata."""
-        from ..processing.image_meta import sky_axes
-
-        summary = casa_info(imagename).summary
-        x_idx, y_idx = sky_axes(summary["axisnames"])
-        shape = [int(n) for n in summary["shape"]]
-        full = (shape[x_idx], shape[y_idx])
+        full = sky_shape(imagename)
         return full, downsample_factor(full, target_size)
 
     def roi_at_full_resolution(self, roi=None):
@@ -117,9 +117,11 @@ class LoadingMixin:
         keys += [(a, ("x1", "y1", "x2", "y2")) for a in self.arrow_annotations]
         keys += self.measured_points()
         marks = [(item, dict(item)) for item, _keys in keys]
+        disk = self.solar_disk_center
 
         def restore():
             self.current_rms_box = rms_box
+            self.solar_disk_center = disk
             for region, box in corners:
                 region.corners = box
             for layer, box in layers:
@@ -131,6 +133,8 @@ class LoadingMixin:
             self.forget_annotation_history()  # (in the pixels there were)
             self.give_up_measuring()
             self.current_rms_box = [round(v * ratio) for v in rms_box]
+            if disk is not None:
+                self.solar_disk_center = tuple(v * ratio for v in disk)
             for region, box in corners:
                 region.corners = tuple(v * ratio for v in box)
             for layer, box in layers:
@@ -256,22 +260,8 @@ class LoadingMixin:
             if auto_adjust_rms:
                 self.current_rms_box = default_rms_box(pix.shape)
 
-            # For HPC/SOLAR-X or HPLN images, disk center is at world (0,0)
-            _is_hpc = self._is_already_hpc()
-            if _is_hpc and self.current_wcs:
-                try:
-                    # Use CASA coordsys to find pixel of world (0,0)
-                    # Use reference values for non-spatial axes (freq, Stokes)
-                    ref_world = list(self.current_wcs.referencevalue()["numeric"])
-                    ref_world[0] = 0.0  # SOLAR-X / HPLN = 0
-                    ref_world[1] = 0.0  # SOLAR-Y / HPLT = 0
-                    pix_origin = self.current_wcs.topixel(ref_world)["numeric"]
-                    cx, cy = float(pix_origin[0]), float(pix_origin[1])
-                    self.solar_disk_center = (cx, cy)
-                except Exception:
-                    self.solar_disk_center = (nx // 2, ny // 2)
-            else:
-                self.solar_disk_center = (nx // 2, ny // 2)
+            if self.solar_disk_auto_compute:
+                self.solar_disk_center = None  # (found anew when it is drawn)
 
             # Make sure RMS box is within image bounds
             if self.current_rms_box[1] > nx:

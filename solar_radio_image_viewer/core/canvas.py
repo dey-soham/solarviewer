@@ -241,10 +241,6 @@ class CanvasMixin:
         self._region_press_at = None
         self.imagename = None
 
-        self.solar_disk_center = None
-        self.solar_disk_diameter_arcmin = 32.0
-        self.solar_disk_auto_compute = True
-
         self.canvas.mpl_connect("motion_notify_event", self.on_mouse_move)
         self.canvas.mpl_connect("scroll_event", self._on_mouse_scroll)
         self.canvas.mpl_connect("button_press_event", self._on_mouse_press)

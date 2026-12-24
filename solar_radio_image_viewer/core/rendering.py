@@ -690,7 +690,7 @@ class RenderingMixin:
 
         self._draw_beam(ax)
 
-        self._draw_solar_disk(ax, data)
+        self._draw_solar_disk(ax)
 
         # Draw shape, text, and arrow annotations
         from ..shape_annotations import draw_annotations
@@ -907,8 +907,9 @@ class RenderingMixin:
             self._marks_carried = view
 
     def _move_marks(self, move):
-        """The regions, annotations and measured lines where ``move`` (a
-        marks_map) puts them, turned and sized as the pixels under them are.
+        """The regions, annotations, measured lines and the solar disk where
+        ``move`` (a marks_map) puts them, turned and sized as the pixels
+        under them are.
         One that cannot be placed stays as it is."""
         self.forget_annotation_history()
         regions = list(getattr(self, "regions", []))
@@ -958,6 +959,10 @@ class RenderingMixin:
                 shape["angle"] = angle
 
         texts = list(getattr(self, "text_annotations", []))
+        disk = None
+        if self.solar_disk_center is not None and not self.solar_disk_auto_compute:
+            disk = dict(zip("xy", self.solar_disk_center))  # (placed by the user)
+            texts.append(disk)
         lines = list(getattr(self, "arrow_annotations", []))
         lines += [line for line, _names in self.measured_points()]
         points = (
@@ -970,6 +975,8 @@ class RenderingMixin:
             for (mark, kx, ky), x, y in zip(points, xs, ys):
                 if np.isfinite(x) and np.isfinite(y):
                     mark[kx], mark[ky] = float(x), float(y)
+        if disk is not None:
+            self.solar_disk_center = disk["x"], disk["y"]
 
     def _settle_marks(self, view):
         """A step through converted images ended on the file as it is (its
@@ -995,22 +1002,18 @@ class RenderingMixin:
 
     def _get_wcs_object(self, fits_flag, header, csys, summary):
         """Build (and cache per current_wcs) a 2D astropy WCS for plotting."""
-        # Cache the WCS object if current_wcs hasn't changed.
-        wcs_obj = None
-        if self.current_wcs:
-            # (the object itself: an id can come round again once it is freed)
-            if getattr(self, "_cached_wcs_of", None) is not self.current_wcs:
+        # (the object itself: an id can come round again once it is freed)
+        if getattr(self, "_cached_wcs_of", None) is not self.current_wcs:
+            self._cached_wcs_obj, self._cached_wcs_of = None, self.current_wcs
+            if self.current_wcs:
                 try:
                     self._cached_wcs_obj = self._build_display_wcs(
                         self.current_wcs, fits_flag, header, csys, summary
                     )
-                    self._cached_wcs_of = self.current_wcs
                 except Exception as e:
                     logger.error(f"Error creating WCS: {e}")
                     self.show_status_message(f"Error creating WCS: {e}")
-                    self._cached_wcs_obj = None
-            wcs_obj = self._cached_wcs_obj
-        return wcs_obj
+        return getattr(self, "_cached_wcs_obj", None)
 
     def _build_display_wcs(self, csys_tool, fits_flag, header, csys, summary):
         """2D astropy WCS for an image's pixel grid, from its CASA coordsys
