@@ -956,8 +956,8 @@ SECTIONS = (
             "The tabs: **Events**, **Radio spectra** (the day's spectra from many observatories, on "
             "the same time axis), **Context images**, **CMEs**, and **Regions and indices**.",
             "A click on a row of **Events** or **CMEs** moves the cursor to it, and **Open**, at the end "
-            "of a CME's row, shows its page in the browser. In **Radio spectra**, **Sources…** chooses "
-            "the lanes, and a double-click opens one large.",
+            "of a CME's row, or `Enter` shows its page in the browser. In **Radio spectra**, "
+            "**Sources…** chooses the lanes, and a double-click opens one large.",
             "{File → Manage cache…} in the main window clears what was fetched.",
         )),
     ), "other"),

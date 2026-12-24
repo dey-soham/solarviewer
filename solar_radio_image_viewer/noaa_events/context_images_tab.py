@@ -933,8 +933,8 @@ class ContextImagesTabMixin:
     def _cached_thumbnail(self, img):
         """A file that cannot be read is no thumbnail: it is fetched again."""
         cached = _noaa_cache.load_thumbnail(self.shown_date, thumbnail_key(img))
-        if cached is None and not img.key:
-            # Saved before the time was part of the name: of this image, if the day was over
+        if cached is None and not img.key and self.images_when is None:
+            # Saved before the time was part of the name: of this image of noon, if the day was over
             cached = _noaa_cache.load_thumbnail(self.shown_date, img.title)
             if cached is not None and saved_early(cached, self.shown_date):
                 cached = None

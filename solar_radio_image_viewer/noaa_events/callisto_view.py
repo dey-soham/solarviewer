@@ -23,6 +23,7 @@ from ..ui.styles import SPACE_S
 from ..ui.widgets import button_bar, dialog_layout, link_button
 
 from .cache import _noaa_cache
+from .noaa_events import MANY_STATIONS
 from .radio_spectra_tab import hhmm
 from .widgets import ImageZoomView
 from .workers import Stopped, StoppableThread
@@ -255,6 +256,7 @@ class CallistoView(QDialog):
         self.setWindowTitle(f"e-CALLISTO · {day} · {burst[2].split(' · ')[0]} at {hhmm(burst[0])}")
         self.stations.clear()
         self.stations.addItems(burst_stations(burst[3]))
+        self.stations.setEnabled(self.stations.count() > 0)
         self.fetch()
 
     def _leave_worker(self):
@@ -276,7 +278,7 @@ class CallistoView(QDialog):
         self._leave_worker()
         station = self.stations.currentText()
         if not station:
-            self._show_image(None, "The list names no station for this burst")
+            self._show_image(None, MANY_STATIONS)
             return
         self._show_image(None)
         worker = self.worker = CallistoSpectrumWorker(self.day, self.burst[0], self.burst[1], station)

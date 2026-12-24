@@ -8,16 +8,14 @@ Data sources:
 - arm_ar_summary: Recent flare activity per region
 """
 
-import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import List, Optional, Dict, Any
 
-from .archives import NotCovered, may_reuse
+from .archives import NotCovered, fetch_list
 
-logger = logging.getLogger(__name__)
-
+SOLARMONITOR_META = "https://solarmonitor.org/data/{day:%Y/%m/%d}/meta/"
 SRS_MARK = "Regions with Sunspots"  # the heading of the list, there with regions in it or not
 RISK_LEVELS = ("—", "Quiet", "Low", "Moderate", "High", "Very high")  # of a flare from a region, the least first
 
@@ -124,6 +122,13 @@ class ActiveRegion:
         return f"{z_desc}, {p_desc} penumbra, {d_desc} distribution"
 
 
+class RegionList(list):
+    """The regions of a date. ``forecast_failed``: the flare forecast could not
+    be fetched with them, so their chances are not known here."""
+
+    forecast_failed = False
+
+
 def fetch_srs_data(event_date: date) -> Optional[str]:
     """
     Fetch Solar Region Summary data from solarmonitor.org.
@@ -134,27 +139,9 @@ def fetch_srs_data(event_date: date) -> Optional[str]:
     Returns:
         Raw text content, "" if there is no such file, or None if fetch failed
     """
-    year = event_date.strftime("%Y")
-    month = event_date.strftime("%m")
-    day = event_date.strftime("%d")
-
     # SRS filename format: MMDDSRS.txt (e.g., 0609SRS.txt)
-    srs_filename = f"{month}{day}SRS.txt"
-
-    url = f"https://solarmonitor.org/data/{year}/{month}/{day}/meta/{srs_filename}"
-
-    try:
-        from ..utils import get_global_session
-
-        session = get_global_session()
-        response = session.get(url, use_cache=may_reuse(event_date))
-        return response.text
-    except Exception as e:
-        if hasattr(e, "response") and e.response is not None:
-            if e.response.status_code == 404:
-                return ""
-        logger.warning("The region summary of %s could not be fetched: %s", event_date, e)
-        return None
+    url = f"{SOLARMONITOR_META.format(day=event_date)}{event_date:%m%d}SRS.txt"
+    return fetch_list(url, event_date, lambda text: SRS_MARK in text)
 
 
 def fetch_forecast_data(event_date: date) -> Optional[str]:
@@ -165,24 +152,9 @@ def fetch_forecast_data(event_date: date) -> Optional[str]:
         event_date: The date to fetch data for
 
     Returns:
-        Raw text content or None if fetch failed
+        Raw text content, "" if there is no such file, or None if fetch failed
     """
-    year = event_date.strftime("%Y")
-    month = event_date.strftime("%m")
-    day = event_date.strftime("%d")
-    date_str = event_date.strftime("%Y%m%d")
-
-    url = f"https://solarmonitor.org/data/{year}/{month}/{day}/meta/arm_forecast_{date_str}.txt"
-
-    try:
-        from ..utils import get_global_session
-
-        session = get_global_session()
-        response = session.get(url, use_cache=may_reuse(event_date))
-        return response.text
-    except Exception as e:
-        logger.warning("The flare forecast of %s could not be fetched: %s", event_date, e)
-        return None
+    return fetch_list(f"{SOLARMONITOR_META.format(day=event_date)}arm_forecast_{event_date:%Y%m%d}.txt", event_date)
 
 
 def parse_srs_data(raw_text: str) -> List[ActiveRegion]:
@@ -303,23 +275,24 @@ def fetch_and_parse_active_regions(event_date: date) -> Optional[List[ActiveRegi
         event_date: The date to fetch data for
 
     Returns:
-        List of ActiveRegion objects with probabilities, a ``NotCovered`` if
-        there is no summary of the date, or None if fetch failed
+        ``RegionList`` of ActiveRegion objects with probabilities, a
+        ``NotCovered`` if there is no summary of the date, or None if fetch failed
     """
     # Fetch SRS data
     srs_text = fetch_srs_data(event_date)
     if srs_text == "":
         return NotCovered("SolarMonitor has no region summary for this date")
-    if srs_text is None or SRS_MARK not in srs_text:  # (a web page sent in its place)
+    if srs_text is None:
         return None
 
     # Parse regions
-    regions = parse_srs_data(srs_text)
+    regions = RegionList(parse_srs_data(srs_text))
     if not regions:
-        return []
+        return regions
 
     # Fetch and merge forecast data
     forecast_text = fetch_forecast_data(event_date)
+    regions.forecast_failed = forecast_text is None
     if forecast_text:
         forecasts = parse_forecast_data(forecast_text)
 

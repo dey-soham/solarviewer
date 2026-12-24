@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime, date, timedelta
 from typing import List, Optional, Dict
 
-from .archives import NotCovered, may_reuse
+from .archives import NotCovered, fetch_list
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +25,7 @@ CDAW_URL = (
     "https://cdaw.gsfc.nasa.gov/CME_list/UNIVERSAL_ver2/"
     "{year}_{month:02d}/univ{year}_{month:02d}.html"
 )
+CDAW_MARK = "CME"  # in the title and the notes of each page of the catalogue
 
 
 @dataclass
@@ -72,6 +73,13 @@ class CMEEvent:
         return "—"
 
 
+class CMEList(list):
+    """The CMEs around a date. ``missing``: the month next to the date's whose
+    page could not be had, as "2003-05", so that its days are not in here."""
+
+    missing = ""
+
+
 def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]]:
     """
     Fetch CME data from NASA DONKI API.
@@ -88,18 +96,15 @@ def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]
 
     url = f"https://kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/CME?startDate={start_date}&endDate={end_date}"
 
-    try:
-        from ..utils import get_global_session
+    text = fetch_list(url, event_date, _is_json_list)
+    return None if text is None else json.loads(text or "[]")
 
-        session = get_global_session()
-        response = session.get(url, use_cache=may_reuse(event_date))
-        return json.loads(response.text)
-    except Exception as e:
-        if hasattr(e, "response") and e.response is not None:
-            if e.response.status_code == 404:
-                return []
-        logger.warning("DONKI's CMEs around %s could not be fetched: %s", event_date, e)
-        return None
+
+def _is_json_list(text: str) -> bool:
+    try:
+        return isinstance(json.loads(text), list)
+    except ValueError:
+        return False
 
 
 def _cme_start(cme: Dict) -> Optional[datetime]:
@@ -246,29 +251,28 @@ def parse_cdaw_page(html: str, page_url: str = "") -> List[CMEEvent]:
 
 
 def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEEvent]]:
-    """The CMEs around ``event_date`` from the CDAW catalogue, newest first,
-    or None if the page of its month could not be had: that of the month next
-    to it says nothing of the date. A page appears some months after the fact."""
-    from ..utils import get_global_session
-
+    """The CMEs around ``event_date`` from the CDAW catalogue, newest first.
+    None if the page of its month could not be had, a ``NotCovered`` if there
+    is none: that of the month next to it says nothing of the date. A page
+    appears some months after the fact."""
     first = event_date - timedelta(days=days_range)
     last = event_date + timedelta(days=days_range)
     months = {(day.year, day.month) for day in (first, last)}
-    session = get_global_session()
-    events = []
+    events, missing = [], ""
     for year, month in sorted(months):
         url = CDAW_URL.format(year=year, month=month)
-        try:
-            response = session.get(url)
-            response.raise_for_status()
-        except Exception as e:
-            logger.warning("CDAW's page %s could not be fetched: %s", url, e)
-            if (year, month) == (event_date.year, event_date.month):
-                return None
-            continue
-        events += parse_cdaw_page(response.text, url)
-    events = [e for e in events if first <= e.start_time.date() <= last]
+        page = fetch_list(url, event_date, lambda text: CDAW_MARK in text)
+        if page:
+            events += parse_cdaw_page(page, url)
+        elif (year, month) == (event_date.year, event_date.month):
+            return None if page is None else NotCovered(f"The CDAW catalogue has no page for {event_date:%Y-%m}")
+        elif page is None:
+            missing = f"{year}-{month:02d}"
+    events = CMEList(e for e in events if first <= e.start_time.date() <= last)
+    if missing and not events:
+        return None  # not a week without CMEs
     events.sort(key=lambda e: e.start_time, reverse=True)
+    events.missing = missing
     return events
 
 

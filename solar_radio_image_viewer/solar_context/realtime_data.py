@@ -12,11 +12,11 @@ Note: For dates older than 30 days, data may not be available from SWPC.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, date, timedelta
 from typing import Optional, Dict, List, Tuple
 
-from .archives import may_reuse, utc_today
+from .archives import fetch_list, utc_today
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +107,16 @@ class SolarConditions:
     is_historical: bool  # True if data is from archive, False if current
     data_source: str  # Description of data source
     solar_wind: Optional[SolarWindData] = None  # Only for current date
+    failed: List[str] = field(default_factory=list)  # the fields above whose file could not be had
+
+    def fill_from(self, saved: "SolarConditions") -> bool:
+        """Take what could not be had this time from the conditions ``saved``
+        earlier. Whether they had any of it."""
+        found = [name for name in self.failed if getattr(saved, name) is not None]
+        for name in found:
+            setattr(self, name, getattr(saved, name))
+        self.failed = [name for name in self.failed if name not in found]
+        return bool(found)
 
     @property
     def summary(self) -> str:
@@ -141,19 +151,6 @@ def storm_words(kp: float) -> str:
     if level:
         return f"G{level} ({G_NAMES[level]})"
     return {4: "Active, below G1", 3: "Unsettled, below G1"}.get(round(kp), "Quiet")
-
-
-def fetch_text(url: str, use_cache: bool = True) -> Optional[str]:
-    """Fetch text content from URL."""
-    try:
-        from ..utils import get_global_session
-
-        session = get_global_session()
-        response = session.get(url, use_cache=use_cache)
-        return response.text
-    except Exception as e:
-        logger.warning("%s could not be fetched: %s", url, e)
-        return None
 
 
 def parse_daily_geomagnetic_indices(text: str) -> Dict[date, KpIndexData]:
@@ -269,46 +266,29 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
        - < 35 days: Daily text files
        - > 35 days: FTP Archive
     """
-    kp_data = None
-    f107_data = None
-    data_source = "NOAA SWPC daily indices (30-day archive)"
-
     days_ago = (utc_today() - event_date).days
 
     # Fetch Kp/F10.7 Indices
     # Fetch from daily files (last 30 days)
     if 0 <= days_ago <= 35:
-        # Fetch geomagnetic indices (Kp)
-        use_cache = may_reuse(event_date)
-        geo_text = fetch_text(
-            "https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt", use_cache
-        )
-        if geo_text:
-            kp_dict = parse_daily_geomagnetic_indices(geo_text)
-            kp_data = kp_dict.get(event_date)
-
-        # Fetch solar indices (F10.7)
-        solar_text = fetch_text(
-            "https://services.swpc.noaa.gov/text/daily-solar-indices.txt", use_cache
-        )
-        if solar_text:
-            f107_dict = parse_daily_solar_indices(solar_text)
-            f107_data = f107_dict.get(event_date)
-
-        if geo_text is None and solar_text is None:
+        # Geomagnetic indices (Kp), then solar ones (F10.7)
+        geo_text = fetch_list("https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt", event_date)
+        solar_text = fetch_list("https://services.swpc.noaa.gov/text/daily-solar-indices.txt", event_date)
+        if not geo_text and not solar_text:
             return None
         return SolarConditions(
             event_date=event_date,
-            kp_index=kp_data,
-            f107_flux=f107_data,
+            kp_index=parse_daily_geomagnetic_indices(geo_text or "").get(event_date),
+            f107_flux=parse_daily_solar_indices(solar_text or "").get(event_date),
             is_historical=days_ago > 0,
-            data_source=data_source,
+            data_source="NOAA SWPC daily indices (30-day archive)",
+            failed=[name for name, text in (("kp_index", geo_text), ("f107_flux", solar_text)) if not text],
         )
 
     # For older data, try FTP archives
     if days_ago > 35:
         try:
-            kp_data, f107_data = fetch_historical_from_ftp(event_date)
+            kp_data, f107_data, failed = fetch_historical_from_ftp(event_date)
             if kp_data or f107_data:
                 return SolarConditions(
                     event_date=event_date,
@@ -316,6 +296,7 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
                     f107_flux=f107_data,
                     is_historical=True,
                     data_source="NOAA SWPC FTP Archive",
+                    failed=failed,
                 )
         except Exception as e:
             logger.warning("The daily indices of %s could not be fetched: %s", event_date, e)
@@ -337,7 +318,7 @@ _ftp_cache = {}
 
 def fetch_historical_from_ftp(
     event_date: date,
-) -> Tuple[Optional[KpIndexData], Optional[F107FluxData]]:
+) -> Tuple[Optional[KpIndexData], Optional[F107FluxData], List[str]]:
     """
     Fetch historical data from SWPC FTP archives.
 
@@ -346,7 +327,8 @@ def fetch_historical_from_ftp(
     - YYYYQx_DSD.txt (Solar/F10.7)
 
     Legacy might be YYYY_DGD.txt. An archive that cannot be asked raises, and
-    one without the date gives (None, None).
+    one without the date gives (None, None, []): the last names what could not
+    be had, when the other could.
     """
     from ftplib import FTP, error_perm
     import io
@@ -367,19 +349,17 @@ def fetch_historical_from_ftp(
     if cache_key_kp in _ftp_cache:
         kp_dict = _ftp_cache[cache_key_kp]
         kp_data = kp_dict.get(event_date)
-    else:
-        # Need to fetch Kp
-        pass  # Will fetch below
 
     if cache_key_solar in _ftp_cache:
         f107_dict = _ftp_cache[cache_key_solar]
         f107_data = f107_dict.get(event_date)
 
-    # If we have both from cache, return
-    if kp_data and f107_data:
-        return kp_data, f107_data
+    # If we have both files from cache, return, whether they have the date or not
+    if cache_key_kp in _ftp_cache and cache_key_solar in _ftp_cache:
+        return kp_data, f107_data, []
 
     # If missing, fetch from FTP
+    failed = []
     try:
         ftp = FTP("ftp.swpc.noaa.gov", timeout=30)
         ftp.login()
@@ -429,8 +409,11 @@ def fetch_historical_from_ftp(
         if kp_data is None and f107_data is None:
             raise  # nothing was learnt of the date
         logger.warning("Part of the daily indices of %s could not be fetched: %s", event_date, e)
+        failed = [
+            name for name, key in (("kp_index", cache_key_kp), ("f107_flux", cache_key_solar)) if key not in _ftp_cache
+        ]
 
-    return kp_data, f107_data
+    return kp_data, f107_data, failed
 
 
 if __name__ == "__main__":

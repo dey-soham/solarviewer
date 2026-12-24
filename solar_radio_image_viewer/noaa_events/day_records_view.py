@@ -33,7 +33,7 @@ STIX_NOTE = (
     "Earth's by the light travel time. ~\u00a0marks STIX's own estimate of a class. GOES at peak is GOES's level "
     "at that minute, whatever made it."
 )
-SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive"
+SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive (Enter)"
 FLARE_TONES = {"M": "warning", "X": "error"}
 VIEW_LABELS = ("Day's events", "Flare lists")
 
@@ -115,11 +115,13 @@ class DayRecordsMixin:
         self.list_group.buttonClicked.connect(lambda button: self._filter_lists())
         self.list_filter = segmented(buttons)
 
-        self.lists_table = EventTable(LIST_COLUMNS, empty_text="Fetch a date to see its flare lists")
+        self.lists_table = EventTable(
+            LIST_COLUMNS, empty_text="Fetch a date to see its flare lists", open_column=SPECTRUM_COLUMN,
+        )
         self.lists_table.give_way_column = LIST_COLUMNS.index("Detail")
         self.lists_table.itemSelectionChanged.connect(self._list_row_chosen)
-        self.lists_table.clicked.connect(self._list_row_clicked)
-        self.lists_table.doubleClicked.connect(lambda index: self._open_flare_spectrum(index.row()))
+        self.lists_table.clicked.connect(self._list_row_chosen)  # a row selected already, after Esc
+        self.lists_table.opened.connect(self._open_flare_spectrum)
         layout.addWidget(self.lists_table, 1)
 
         self.lists_note = QLabel()
@@ -142,11 +144,6 @@ class DayRecordsMixin:
         rows = self.lists_table.selectionModel().selectedRows()
         if rows:
             self.day_axis.set_cursor(self.lists_table.item(rows[0].row(), 0).data(SORT_ROLE))
-
-    def _list_row_clicked(self, index):
-        self._list_row_chosen()  # a row selected already, after Esc
-        if index.column() == SPECTRUM_COLUMN:
-            self._open_flare_spectrum(index.row())
 
     def _open_flare_spectrum(self, row):
         url = self.lists_table.item(row, SPECTRUM_COLUMN).data(Qt.UserRole)
@@ -282,7 +279,7 @@ class DayRecordsMixin:
         self.day_records = {}
         self.day_band.set_protons_text(text)
         self.indices.clear(text)
-        self.lists_table.setRowCount(0)
+        self.lists_table.clear_rows()
         self.lists_note.setText("")
         self.lists_note.setToolTip("")
         self.lists_table.set_empty_text(text or "Fetch a date to see its flare lists")
