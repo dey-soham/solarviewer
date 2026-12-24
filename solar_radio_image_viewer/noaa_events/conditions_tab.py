@@ -439,8 +439,8 @@ class ConditionsTabMixin:
         self.goes_worker = None
         self._goes_ended()
 
-    def on_goes_plot_ready(self, ts):
-        """Handle ready GOES data."""
+    def on_goes_plot_ready(self, table, note):
+        """Plot the flux in ``table``; ``note`` goes with the title."""
         if self.goes_worker is None:
             return  # cancelled
         event_date = self.goes_worker.event_date
@@ -452,17 +452,13 @@ class ConditionsTabMixin:
             label = f"Plotting GOES data for {event_date}…"
             self.update_job("goes", label)
             with busy(label, self):
-                self._plot_goes(ts, event_date)
+                self._plot_goes(table, event_date, note)
         finally:
             self._goes_ended()
 
-    def _plot_goes(self, ts, event_date):
-        """Plot the GOES data ``ts`` in a figure of its own."""
+    def _plot_goes(self, table, event_date, note=""):
+        """Plot the GOES flux in ``table`` in a figure of its own."""
         try:
-            ts_list = ts if isinstance(ts, list) else [ts]
-            if not ts_list:
-                return
-
             import numpy as np
             from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
             from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
@@ -475,13 +471,11 @@ class ConditionsTabMixin:
             ax = fig.add_subplot()
             levels = []  # what is drawn in the theme's colours
             channels = (("xrsa", "#1f77b4", "0.5–4 Å"), ("xrsb", "#d62728", "1–8 Å"))
-            for t in ts_list:
-                df = t.to_dataframe()
-                for column, color, label in channels:  # (not the quality flags beside them)
-                    if column in df.columns:
-                        flux = df[column].to_numpy(dtype=float)
-                        flux = np.where(flux > 0, flux, np.nan)  # nothing measured: a gap in the line
-                        ax.plot(df.index, flux, color=color, label=label, linewidth=1.0)
+            for column, color, label in channels:  # (not the quality flags beside them)
+                if column in table.columns:
+                    flux = table[column].to_numpy(dtype=float)
+                    flux = np.where(flux > 0, flux, np.nan)  # nothing measured: a gap in the line
+                    ax.plot(table.index, flux, color=color, label=label, linewidth=1.0)
 
             ax.set_yscale("log")
             ax.set_ylim(1e-9, 1e-2)  # X100
@@ -505,11 +499,12 @@ class ConditionsTabMixin:
             )
             ax.set_xlabel("Time (UTC)")
             ax.set_ylabel("Flux (W/m²)")
-            ax.set_title(f"GOES X-ray flux, {event_date:%Y-%m-%d}")
+            title = f"GOES X-ray flux, {event_date:%Y-%m-%d}"
+            ax.set_title(" · ".join(part for part in (title, note) if part))
 
             # A window of its own, kept until it is closed
             window = QDialog(None)
-            window.setWindowTitle(f"GOES X-ray flux, {event_date:%Y-%m-%d}")
+            window.setWindowTitle(title)
             window.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
             window.setAttribute(Qt.WA_DeleteOnClose)
             fit_to_screen(window, 1200, 640)
@@ -536,13 +531,9 @@ class ConditionsTabMixin:
         except Exception as e:
             show_error(self, "Could not plot the GOES data", "The GOES data could not be plotted.", e)
 
-    def on_goes_plot_error(self, error_msg):
+    def on_goes_plot_error(self, message, detail):
         """Handle GOES fetch error."""
         if self.goes_worker is None:
             return  # cancelled
         self._goes_ended()
-        show_error(
-            self, "Could not fetch the GOES data",
-            "The GOES data for this date could not be fetched. Check the connection and try again.",
-            error_msg,
-        )
+        show_error(self, "Could not fetch the GOES data", message, detail)

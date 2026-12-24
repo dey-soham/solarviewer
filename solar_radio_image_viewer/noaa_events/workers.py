@@ -750,83 +750,128 @@ class FetchWorker(StoppableThread):
         return found if saved is None else saved
 
 
-class GOESPlotWorker(StoppableThread):
-    """Worker thread for fetching and plotting GOES X-ray flux."""
+class NoGoesData(Exception):
+    """The archive answered, and has no GOES file of the date."""
 
-    done = pyqtSignal(object)
-    error = pyqtSignal(str)
-    progress = pyqtSignal(str)
+
+class GoesWorker(StoppableThread):
+    """What the two workers on a date's GOES X-rays share: the places that
+    have them."""
 
     def __init__(self, event_date: date):
         super().__init__()
         self.event_date = event_date
 
+    def archive_file(self, *cadences):
+        """The archive's entry of the date, in the first of ``cadences`` it has:
+        ``flx1s``, the finest, or ``avg1m``. Its own client is asked and not
+        ``Fido``, which asks the VSO as well, and fails while that is down."""
+        from sunpy.net import attrs as a
+        from sunpy.net.dataretriever import XRSClient
+
+        begin = datetime.combine(self.event_date, datetime.min.time())
+        for cadence in cadences:
+            self.check_stop()
+            found = XRSClient().search(
+                a.Time(begin, begin + timedelta(hours=23, minutes=59)), a.Instrument("GOES"), a.Resolution(cadence)
+            )
+            if len(found):
+                return found[0], cadence
+        yet = " yet" if still_growing(self.event_date) else ""
+        raise NoGoesData(f"The archive has no GOES data for {self.event_date}{yet}")
+
+    def download(self, entry, **options):
+        """The file of the archive's ``entry``. ``options`` are ``Fido``'s."""
+        from sunpy.net import Fido
+
+        self.check_stop()
+        files = Fido.fetch(entry, progress=False, **options)
+        if not files:
+            raise RuntimeError("The GOES file could not be downloaded")
+        self.check_stop()
+        return files[0]
+
+    def in_swpcs_week(self):
+        """Whether SWPC's file of the last week has the date: no other reaches
+        the last hours."""
+        return (utc_today() - self.event_date).days <= SWPC_XRAY_DAYS
+
+    def from_swpc(self, *channels):
+        """The date's 1-minute flux in each of ``channels`` from that file,
+        ``None`` if it cannot be had."""
+        request = urllib.request.Request(SWPC_XRAYS, headers={"User-Agent": USER_AGENT})
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                rows = json.load(response)
+            return [read_swpc_goes(rows, self.event_date, channel) for channel in channels]
+        except (OSError, ValueError) as e:
+            logger.info("SWPC's GOES file for %s: %s", self.event_date, e)
+            return None
+
+
+class GOESPlotWorker(GoesWorker):
+    """Worker thread for fetching the GOES X-ray flux of a date, to plot."""
+
+    done = pyqtSignal(object, str)  # a table of xrsa and xrsb by time, and what to say of it
+    error = pyqtSignal(str, str)  # what went wrong, in words and in detail
+    progress = pyqtSignal(str)
+
     def run(self):
         try:
-            self.progress.emit("Preparing the GOES search…")
-            from sunpy.net import Fido, attrs as a
-            from sunpy.timeseries import TimeSeries
-
-            # Define time range for the full day
-            t_start = datetime.combine(self.event_date, datetime.min.time())
-            t_end = datetime.combine(self.event_date, datetime.max.time())
-
+            table, note = self.fetch()
             self.check_stop()
-            self.progress.emit("Searching for GOES data…")
-            # Search for GOES XRS data
-            # Use a.Resolution.flx1s (1-second data) if possible, or avg1m (1-minute)
-            res = Fido.search(a.Time(t_start, t_end), a.Instrument("GOES"))
-
-            if len(res) == 0:
-                raise Exception("No GOES X-ray data found for this date.")
-
-            # Filter results to get the "best" single file
-            # 1. Prefer High Cadence (flx1s) over Average (avg1m)
-
-            # Simple conversion to astropy table to sort/filter
-            # tbl = res[0]
-
-            # Searching for 'flx1s' first
-            res_high = Fido.search(
-                a.Time(t_start, t_end), a.Instrument("GOES"), a.Resolution("flx1s")
-            )
-
-            if len(res_high) > 0:
-                res = res_high
-            else:
-                pass  # Fallback to whatever we found (likely 1m)
-
-            # If we still have multiple satellites (e.g. 16 and 18), pick one.
-            # Converting to list of rows and picking the first one is safest to avoid downloading 4 files.
-
-            # Slice the UnifiedResponse to keep only the first row of the first provider results
-            best_result = res[0, 0]
-
-            self.check_stop()
-            self.progress.emit("Downloading the GOES file…")
-            files = Fido.fetch(best_result)
-
-            if not files:
-                raise Exception("Failed to download GOES data file.")
-
-            self.check_stop()
-            self.progress.emit("Reading the GOES file…")
-            # Load TimeSeries
-            ts = TimeSeries(files)
-
-            # Concatenate if multiple files (though usually one per day/search)
-            if isinstance(ts, list):
-                if len(ts) > 1:
-                    # TODO: Concatenate the TimeSeries objects
-                    pass
-
-            self.check_stop()
-            self.done.emit(ts)
-
+            self.done.emit(table, note)
         except Stopped:
             pass
+        except NoGoesData as e:
+            self.error.emit(f"{e}.", "")
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(
+                "The GOES data for this date could not be fetched. Check the connection and try again.", str(e)
+            )
+
+    def fetch(self):
+        """The archive's file, or SWPC's flux of a recent date where that has
+        more of it: the archive gets to a date some days late."""
+        table, note, problem = None, "", None
+        try:
+            table, note = self.from_archive()
+        except Exception as e:
+            problem = e
+        covered = 0 if table is None else minutes_covered(table)
+        if covered < GOES_WHOLE_DAY and self.in_swpcs_week():
+            self.check_stop()
+            self.progress.emit("Fetching SWPC's GOES data of the last days…")
+            recent = self.last_days()
+            if recent is not None and minutes_covered(recent) > covered:
+                return recent, "1-minute averages, SWPC"
+        if table is None:
+            raise problem
+        return table, note
+
+    def from_archive(self):
+        from sunpy.timeseries import TimeSeries
+
+        self.progress.emit("Searching for GOES data…")
+        entry, cadence = self.archive_file("flx1s", "avg1m")
+        self.progress.emit("Downloading the GOES file…")
+        path = self.download(entry)
+        self.progress.emit("Reading the GOES file…")
+        return TimeSeries(path).to_dataframe(), "1-minute averages" if cadence == "avg1m" else ""
+
+    def last_days(self):
+        import pandas as pd
+
+        flux = self.from_swpc("0.05-0.4nm", "0.1-0.8nm")
+        if flux is None:
+            return None
+        minutes = pd.date_range(self.event_date, periods=MINUTES_PER_DAY, freq="min")
+        return pd.DataFrame(dict(zip(("xrsa", "xrsb"), flux)), index=minutes, dtype=float)
+
+
+def minutes_covered(table):
+    """How many minutes ``table`` has a 1–8 Å flux of."""
+    return table.index[(table["xrsb"] > 0).to_numpy()].floor("min").nunique()
 
 
 def read_goes_day(path, day):
@@ -862,13 +907,13 @@ def read_goes_day(path, day):
     return flux
 
 
-def read_swpc_goes(rows, day):
-    """The 1-8 Å flux of ``day`` from SWPC's file, as ``read_goes_day``. Its
-    ``flux`` has the electrons taken out, as the archive's has."""
+def read_swpc_goes(rows, day, channel="0.1-0.8nm"):
+    """The flux of ``day`` in ``channel`` from SWPC's file, as ``read_goes_day``.
+    Its ``flux`` has the electrons taken out, as the archive's has."""
     flux = [None] * MINUTES_PER_DAY
     begin = datetime.combine(day, datetime.min.time())
     for row in rows:
-        if row.get("energy") != "0.1-0.8nm" or not str(row.get("time_tag", "")).startswith(str(day)):
+        if row.get("energy") != channel or not str(row.get("time_tag", "")).startswith(str(day)):
             continue
         minute = (datetime.strptime(row["time_tag"][:19], "%Y-%m-%dT%H:%M:%S") - begin) // timedelta(minutes=1)
         value = row.get("flux")
@@ -881,16 +926,12 @@ def known_minutes(flux):
     return sum(value is not None for value in flux or ())
 
 
-class GoesDayWorker(StoppableThread):
+class GoesDayWorker(GoesWorker):
     """The day's GOES 1–8 Å flux for the day band, from the cache or a 1-minute
     file. It holds nothing up: the tables are shown without waiting for it."""
 
     ready = pyqtSignal(object, object)  # the date, its flux per minute
     failed = pyqtSignal(object, str)  # the date, what went wrong
-
-    def __init__(self, event_date: date):
-        super().__init__()
-        self.event_date = event_date
 
     def run(self):
         try:
@@ -924,10 +965,10 @@ class GoesDayWorker(StoppableThread):
         return flux
 
     def fetch(self):
-        """The fuller of SWPC's file of the last week, the only one to reach the
-        last hours, and the archive's daily file, which can stop short for days."""
+        """The fuller of SWPC's file of the last week and the archive's daily
+        file, which can stop short for days."""
         recent = None
-        if (utc_today() - self.event_date).days <= SWPC_XRAY_DAYS:
+        if self.in_swpcs_week():
             recent = self.fetch_recent()
             self.check_stop()
             if known_minutes(recent) >= GOES_WHOLE_DAY:
@@ -941,29 +982,13 @@ class GoesDayWorker(StoppableThread):
         return recent if recent and known_minutes(recent) > known_minutes(filed) else filed
 
     def fetch_recent(self):
-        """SWPC's 1-minute 0.1-0.8 nm flux of the date, ``None`` where it has none."""
-        request = urllib.request.Request(SWPC_XRAYS, headers={"User-Agent": USER_AGENT})
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                return read_swpc_goes(json.load(response), self.event_date)
-        except (OSError, ValueError) as e:
-            logger.info("SWPC's GOES file for %s: %s", self.event_date, e)
-            return None
+        flux = self.from_swpc("0.1-0.8nm")
+        return flux and flux[0]
 
     def fetch_file(self):
-        from sunpy.net import Fido, attrs as a
-
-        begin = datetime.combine(self.event_date, datetime.min.time())
-        found = Fido.search(a.Time(begin, begin + timedelta(hours=23, minutes=59)), a.Instrument("GOES"), a.Resolution("avg1m"))
-        if len(found) == 0 or len(found[0]) == 0:
-            raise LookupError("No GOES data found for this date")
-        self.check_stop()
+        entry, _cadence = self.archive_file("avg1m")
         with tempfile.TemporaryDirectory() as folder:
-            files = Fido.fetch(found[0, 0], path=os.path.join(folder, "{file}"), progress=False)
-            if not files:
-                raise LookupError("The GOES file could not be downloaded")
-            self.check_stop()
-            return read_goes_day(files[0], self.event_date)
+            return read_goes_day(self.download(entry, path=os.path.join(folder, "{file}")), self.event_date)
 
 
 class DayRecords(StoppableThread):
