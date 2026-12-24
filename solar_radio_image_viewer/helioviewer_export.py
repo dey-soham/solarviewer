@@ -661,6 +661,8 @@ class HelioviewerExportMixin:
         Helioviewer's screenshots unless the host says otherwise)
     ``frames_are_helioviewer()`` → False when the frames shown are another
         archive's (OVRO-LWA's movie): no link, no FITS, no script (optional)
+    ``opener()`` → the widget the window was opened from, or the viewer's
+        main window: where "Use in viewer" puts a frame (optional)
     ``_close_after_export`` and ``close()``
         The window's close deferred until an export's dialog has gone.
 
@@ -980,11 +982,11 @@ class HelioviewerExportMixin:
         from . import helioviewer_use as use
 
         frame = self.current_export_frame()
-        parent = self.parent()
+        opener = self._host("opener")
         helioviewer = self._from_helioviewer()
         has_frame = frame is not None and helioviewer
-        viewer = use.main_window(parent) is not None
-        pane = use.pane_of(parent)
+        viewer = use.main_window(opener) is not None
+        pane = use.pane_of(opener)
         actions = self._use_actions
         actions["tab"].setEnabled(has_frame and viewer)
         actions["beside"].setEnabled(has_frame and pane is not None and getattr(pane, "page", None) is not None)
@@ -1010,4 +1012,4 @@ class HelioviewerExportMixin:
             self.say(NOT_HELIOVIEWER)
             return
         reduce = 0 if self._use_actions["full"].isChecked() else 2
-        action(self.parent(), frame, self._name(), reduce=reduce, say=self.say, dialog_parent=self)
+        action(self._host("opener"), frame, self._name(), reduce=reduce, say=self.say, dialog_parent=self)

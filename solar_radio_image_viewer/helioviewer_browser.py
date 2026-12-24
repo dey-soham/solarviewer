@@ -5,7 +5,9 @@ coordinate frame over them and a time band under them.
 
 The window is a companion to the radio image it was opened from: it opens on
 that image's UTC time, marks it on the band, boxes its field on the frames,
-and can hand a frame back to the viewer. Every time shown is the archive's
+and can hand a frame back to the viewer. It belongs to the SolarViewer main
+window, not to that image: closing the image's tab, or the Solar activity
+window it was opened from, leaves it open. Every time shown is the archive's
 own observed time, never the time asked for. Nothing here opens a message
 box: what is running is one line in the header, beside Cancel.
 
@@ -17,11 +19,15 @@ import dataclasses
 import logging
 import math
 import threading
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
+from functools import partial
+from time import monotonic
 from typing import List, Optional, Tuple
 
+from PyQt5 import sip
 from PyQt5.QtCore import QDate, QDateTime, QPointF, QRectF, QSettings, QSize, QThread, QTime, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
@@ -51,6 +57,7 @@ from PyQt5.QtWidgets import (
 from . import helioviewer_api as hv
 from . import helioviewer_catalog as catalog
 from . import helioviewer_lwa as lwa
+from . import helioviewer_use as use
 from . import helioviewer_view as hvw
 from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, plan_frames
 from .helioviewer_export import HelioviewerExportMixin, difference_image
@@ -62,6 +69,7 @@ from .noaa_events.widgets import ElidedLabel, set_source_note, source_note
 from .ui.activity import ActivityLabel
 from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
+from .ui.download_parts import CloseWithViewer
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
 from .ui.icons import themed_icon, transport_icon
@@ -113,6 +121,10 @@ ICON_BUTTON_LEAST = 18 + 2 * SPACE_XS + 4  # px: an icon button never squeezed u
 
 # Threads that outlive the window (a request cannot be interrupted), kept until they end
 _active_threads: List[QThread] = []
+# The browsers open (one without a SolarViewer window has nothing else to hold
+# it), each with when it opened, from what and on what
+_open_windows = {}
+DOUBLE_CLICK_S = 1  # two askings this close are one
 
 
 def _park(thread):
@@ -270,23 +282,27 @@ class Target:
     end: Optional[datetime] = None
 
 
-def open_helioviewer(parent=None, at=None, span=None, fov=None, mark=None, instrument=None, movie_day=None, mark_tip="", start=None, end=None):
-    """Open the browser on ``at`` (a naive UTC datetime), ``span`` seconds each
-    side, or on the range ``start`` to ``end``, boxing ``fov`` and marking
-    ``mark``; with a time or a range the images load at once. Returns the
-    window, shown; it frees its frames when closed."""
+def open_helioviewer(opener=None, at=None, span=None, fov=None, mark=None, instrument=None, movie_day=None, mark_tip="", start=None, end=None):
+    """Open the browser from ``opener`` (an image pane, the main window, Solar
+    activity) on ``at`` (a naive UTC datetime), ``span`` seconds each side, or
+    on the range ``start`` to ``end``, boxing ``fov`` and marking ``mark``;
+    with a time or a range the images load at once. Returns the window, shown;
+    it stays open when the opener closes, and frees its frames when closed. A
+    double click on the opener's button opens one window, not two."""
     target = Target(at=at, span=span, fov=fov, mark=mark, instrument=instrument, movie_day=movie_day, mark_tip=mark_tip, start=start, end=end)
-    browser = HelioviewerBrowser(parent, target)
+    for browser, (when, was, asked) in _open_windows.items():
+        if monotonic() - when < DOUBLE_CLICK_S and asked == target and was() is opener:
+            return browser
+    browser = HelioviewerBrowser(opener, dataclasses.replace(target))
     browser.setAttribute(Qt.WA_DeleteOnClose)
     browser.show()
+    _open_windows[browser] = (monotonic(), weakref.ref(opener) if opener is not None else lambda: None, target)
     return browser
 
 
-def pane_time(parent) -> Optional[datetime]:
+def pane_time(opener) -> Optional[datetime]:
     """The observation time of the image pane the browser was opened from, or None."""
-    from . import helioviewer_use as use
-
-    pane = use.pane_of(parent)
+    pane = use.pane_of(opener)
     reader = getattr(pane, "_observation_datetime", None)
     if reader is None:
         return None
@@ -525,12 +541,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     """Images of a time range: the header picks its Start and End (a span
     fills them about a time) and the step, the list the instrument, Load
     finds the frames and downloads them, nearest the time of interest first;
-    the band seeks, the footer plays, compares, reframes, zooms and exports."""
+    the band seeks, the footer plays, compares, reframes, zooms and exports.
+    ``opener`` is the widget it was opened from; the window is owned by the
+    main window that widget is in, and closes with that one only."""
 
     time_chosen = pyqtSignal(object)  # the user chose a time on the band (a datetime)
 
-    def __init__(self, parent=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
-        super().__init__(parent)
+    def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
+        super().__init__(use.main_window(opener) if opener is not None else None)
+        self._opener = weakref.ref(opener) if opener is not None else None
+        if self.parent() is not None:
+            CloseWithViewer(self, self.parent())  # (Qt closes no child window with its parent's)
         self.setWindowTitle("Helioviewer browser")
         self.target = target or Target()
         self.settings = settings if settings is not None else QSettings(*SETTINGS)
@@ -583,6 +604,20 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._restore_settings()
         self._apply_target()
         self.load_instruments()
+
+    def opener(self):
+        """The widget the browser was opened from: an image pane, the main
+        window, Solar activity. Once that has gone, the main window (whose
+        current image then counts), or None for a browser without one."""
+        widget = self._opener() if self._opener is not None else None
+        if widget is not None and not sip.isdeleted(widget):
+            return widget
+        return self.parent()
+
+    def _gone(self) -> bool:
+        """Whether the window is closed, or was destroyed without a close: a
+        thread's answer then has nobody to go to."""
+        return self._closing or sip.isdeleted(self)
 
     # ------------------------------------------------------------ building
 
@@ -1433,7 +1468,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.say(f"There is no date {'before' if direction < 0 else 'after'} {(start if direction < 0 else end):%Y-%m-%d}")
 
     def from_image(self):
-        when = pane_time(self.parent())
+        when = pane_time(self.opener())
         if when is None:
             self.say("The image open in SolarViewer has no observation time")
             return
@@ -1477,7 +1512,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.sources_thread.start()
 
     def _on_sources(self, thread, sources, problem):
-        if self._closing or thread is not self.sources_thread:
+        if self._gone() or thread is not self.sources_thread:
             return
         _park(thread)
         self._clear_helioviewer_items()
@@ -1891,7 +1926,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.loader.cancel()  # its finished(True) says the rest
 
     def _on_frame_ready(self, frame):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.band.refresh()
         if self.current is None:
@@ -1907,14 +1942,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return self.diff_base_index if mode == "Base" else index - 1
 
     def _on_frame_failed(self, frame):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.band.refresh()
         if frame.index == self.current:
             self.show_frame(frame.index)
 
     def _on_progress(self, done, failed, total):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         text = f"Downloading {done + failed} of {total}"
         if failed:
@@ -1922,7 +1957,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.update_job("frames", text)
 
     def _on_finished(self, cancelled):
-        if self._closing or self.lwa_mode:
+        if self._gone() or self.lwa_mode:
             return
         self.loading = False
         self.end_job("frames")
@@ -1956,7 +1991,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         thread.start()
 
     def _events_came(self, thread, rows, error):
-        if self._closing or thread is not self.events_thread:
+        if self._gone() or thread is not self.events_thread:
             return
         _park(thread)
         self.events_thread = None
@@ -2041,7 +2076,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.link_btn.setToolTip("The same view on helioviewer.org, to the clipboard")
 
     def _current_lwa(self, loader):
-        return not self._closing and loader is self.lwa_loader
+        return not self._gone() and loader is self.lwa_loader
 
     def _on_lwa_stage(self, loader, text, done, total):
         if not self._current_lwa(loader):
@@ -2568,6 +2603,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._diff_cache.clear()
         if self.testAttribute(Qt.WA_DeleteOnClose):
             theme_manager.unregister_owner(self)
+        QTimer.singleShot(0, partial(_open_windows.pop, self, None))  # (not while Qt is closing it)
         event.accept()
 
 
