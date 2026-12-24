@@ -345,6 +345,9 @@ def mjd_seconds_to_text(seconds):
         return "?"
 
 
+NOT_A_TIME = "is not a time: write it as 13:20 or 2023-03-10T13:20:00 (UTC)"
+
+
 def parse_time_text(text):
     """MJD seconds for an ISO time ("2023-03-10T10:00:00", a space, a date
     alone or a trailing Z are fine) or a number (MJD seconds; below 1e6 MJD
@@ -359,7 +362,7 @@ def parse_time_text(text):
         value = None
     if value is not None:
         if not math.isfinite(value) or value < 0:
-            raise ValueError("not a time; use e.g. 2023-03-10T10:00:00 (UTC) or MJD seconds")
+            raise ValueError(NOT_A_TIME)
         return value * 86400.0 if value < 1e6 else value  # MJD days or seconds, as the engine reads it
     clean = text.rstrip("Zz").replace(" ", "T")
     for fmt in ("%Y-%m-%dT%H:%M:%S.%f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d"):
@@ -367,7 +370,25 @@ def parse_time_text(text):
             return (datetime.strptime(clean, fmt) - _MJD_EPOCH).total_seconds()
         except ValueError:
             continue
-    raise ValueError("not a time; use e.g. 2023-03-10T10:00:00 (UTC) or MJD seconds")
+    raise ValueError(NOT_A_TIME)
+
+
+def full_time(text, first, last):
+    """A time of day alone ("13:20", "13:20:30") with the date it has in data
+    that runs from ``first`` to ``last`` (MJD seconds, None if not known);
+    any other text as it is."""
+    text = (text or "").strip()
+    if not re.fullmatch(r"\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?", text) or first is None or last is None:
+        return text
+    try:
+        clock = datetime.strptime(text, "%H:%M:%S.%f" if "." in text else "%H:%M:%S" if text.count(":") == 2 else "%H:%M")
+    except ValueError:  # (25:00)
+        return text
+    seconds = (clock - datetime(1900, 1, 1)).total_seconds()
+    # of the days of the data, the one on which it falls in the data or nearest to it
+    at = min((day * 86400 + seconds for day in range(int(first // 86400), int(last // 86400) + 1)),
+             key=lambda t: max(first - t, t - last, 0))
+    return (_MJD_EPOCH + timedelta(seconds=at)).isoformat()
 
 
 def split_paths(text):
@@ -998,7 +1019,7 @@ def validate_params(p, summary=None):
         try:
             value = parse_time_text(p.get(key))
         except ValueError as e:
-            err(field, f"Time range: {e}")
+            err(field, f"\"{p[key]}\" {e}.")
             continue
         if field == "tstart":
             tstart = value
@@ -1859,8 +1880,7 @@ class DynamicSpectraDialog(QDialog):
         self.tend_edit.setPlaceholderText("Auto")
         grid.addWidget(self.tend_edit, 1, 3)
         grid.addWidget(
-            self._hint("Auto keeps all of it; one bound alone is fine. "
-                       "Times as 2023-03-10T10:00:00 or MJD seconds."),
+            self._hint("One end alone is fine. Times as 13:20 or 2023-03-10T13:20."),
             2, 1, 1, 3,
         )
         right.addStretch()
@@ -2099,14 +2119,10 @@ class DynamicSpectraDialog(QDialog):
             self.binwidth_spin: "Width of one time pixel in the spectrum. Larger is smaller and smoother.",
             self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
                             "Where one hand is flagged, Stokes I is the other alone.",
-            self.startfreq_spin: "Lowest frequency to include; Auto keeps everything.",
-            self.endfreq_spin: "Highest frequency to include; Auto keeps everything.",
-            self.tstart_edit: "First time to include (blank = from the start of the data).",
-            self.tend_edit: "Last time to include (blank = to the end of the data).",
             self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
                                 f"on, else keeps the data's own (averaged, if there are more than {MAX_AUTO_COLUMNS}).",
-            self.chunk_spin: "Data block read at once by each process (memory is about 3 times this per process); lower it if memory is short.",
-            self.uv_all_check: "Do not cut by baseline length at all (sends 0 for both limits).",
+            self.chunk_spin: "How much data each CPU reads at a time. It takes about three times as much memory: "
+                             "lower it if memory is short.",
             self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
                                  "measures by itself. No baseline is used, so there is no UV range to set.",
             self.container_edit: self.CONTAINER_TIP,
@@ -2768,9 +2784,26 @@ class DynamicSpectraDialog(QDialog):
         self._fill_summary(None)
         self._update_state()
 
+    def _show_range(self, summary):
+        """What Auto stands for at each end of the range, once the data is
+        known: the ends of the data, which are on another tab."""
+        lo, hi, first, last = (summary[k] if summary else None for k in ("fmin", "fmax", "tmin", "tmax"))
+        for w, value, what, end in ((self.startfreq_spin, lo, "Lowest", "begins"), (self.endfreq_spin, hi, "Highest", "ends")):
+            known = value is not None
+            auto = f"Auto ({value:.{1 if hi - lo >= 10 else 2}f})" if known else "Auto"
+            if w.specialValueText() != auto:
+                w.setSpecialValueText(auto)
+            w.setToolTip(f"{what} frequency to include. Auto is where the data {end}" + (f", {value:.3f} MHz." if known else "."))
+        for w, value, what, end in ((self.tstart_edit, first, "First", "begins"), (self.tend_edit, last, "Last", "ends")):
+            text = "" if value is None else mjd_seconds_to_text(value)
+            w.setPlaceholderText(f"Auto ({text[11:]})" if text else "Auto")
+            w.setToolTip(f"{what} time to include, in UTC. Auto is where the data {end}" + (f", {text}" if text else "")
+                         + ". A time without a date is of the day of the data; MJD seconds can be given too.")
+
     def _fill_summary(self, summary):
         """The rows under the Data field: what the data is, what a run with
         the settings as they are makes of it, and how long that takes."""
+        self._show_range(summary)
         rows = []
         if summary:
             p = self._gather()
@@ -3155,6 +3188,7 @@ class DynamicSpectraDialog(QDialog):
         autocorr = self.autocorr_check.isChecked()
         all_uv = self.uv_all_check.isChecked() or autocorr  # (no baseline, no length to cut by)
         freqres = self.freqres_combo.currentData()
+        first, last = (self._summary["tmin"], self._summary["tmax"]) if self._summary else (None, None)
         return {
             "remote": server,
             "data": self._paths(),
@@ -3165,8 +3199,8 @@ class DynamicSpectraDialog(QDialog):
             "autocorr": autocorr,
             "startfreq": start if start > 0 else None,
             "endfreq": end if end > 0 else None,
-            "tstart": self.tstart_edit.text().strip(),
-            "tend": self.tend_edit.text().strip(),
+            "tstart": full_time(self.tstart_edit.text(), first, last),
+            "tend": full_time(self.tend_edit.text(), first, last),
             "pol": self.pol_combo.currentData(),
             "freqres": freqres,
             "chanavg": effective_chanavg(freqres, self.chanavg_spin.value()),
