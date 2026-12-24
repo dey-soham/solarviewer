@@ -137,7 +137,8 @@ def run_imfit(imagename, box_param, result_file, dooff, stokes_param):
                     if isinstance(flux_err, (list, tuple, np.ndarray)):
                         flux_err = float(flux_err[0]) if len(flux_err) > 0 else None
                     if flux_err is not None:
-                        output["results"]["flux_err"] = float(flux_err)
+                        # (that of a negative flux has a minus)
+                        output["results"]["flux_err"] = abs(float(flux_err))
 
                 # Peak flux - CASA stores as peak.value (float) and peak.error (float)
                 peak_val = safe_get(comp, ["peak", "value"])
