@@ -84,9 +84,10 @@ def name_time(observed):
 
 
 def file_stem(name, prefix="helioviewer"):
-    """``helioviewer_AIA_171`` for ``AIA 171`` (``prefix`` says where the
+    """``helioviewer_AIA_171`` for ``AIA 171``, ``helioviewer_AIA_171_LASCO_C2``
+    for a composite's ``AIA 171 + LASCO C2`` (``prefix`` says where the
     frames came from: ``ovro`` for an OVRO-LWA movie's)."""
-    return f"{prefix}_{hv.safe_name(name) or 'frame'}"
+    return f"{prefix}_{hv.safe_name(name.replace(' + ', ' ')) or 'frame'}"
 
 
 def frame_files(stem, frames):
@@ -585,6 +586,7 @@ class ExportDialog(QDialog):
 
         layout.addWidget(kicker("Format"))
         self.kind = SegmentedControl(list(KINDS))
+        self.kind.setToolTip("MP4 for talks and the web, GIF where a video cannot go (256 colours), PNG frames for a folder of images")
         self.kind.setSelectedIndex(KINDS.index(settings.kind) if settings.kind in KINDS else 0)
         layout.addWidget(self.kind)
 
@@ -593,6 +595,7 @@ class ExportDialog(QDialog):
         self.speed_label = QLabel("Speed")
         speed.addWidget(self.speed_label)
         self.fps = SegmentedControl([f"{n} fps" for n in FPS_CHOICES])
+        self.fps.setToolTip("Frames a second: at first the speed the window plays at")
         self.fps.setSelectedIndex(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
         speed.addWidget(self.fps)
         speed.addStretch()
@@ -619,6 +622,7 @@ class ExportDialog(QDialog):
 
         layout.addWidget(kicker("Frames"))
         self.which = SegmentedControl(self.ranges)
+        self.which.setToolTip("The frames that are in; Band zoom takes those of the part of the time band shown")
         self.which.setSelectedIndex(self.ranges.index(settings.which) if settings.which in self.ranges else 0)
         layout.addWidget(self.which)
         self.count = QLabel()
@@ -691,7 +695,10 @@ class HelioviewerExportMixin:
     ``current_frame_index()``
         The index (into ``export_frames()``) of the frame shown.
     ``source_name()``
-        The instrument's name as shown, "AIA 171": stamps and file names.
+        What the frames show, "AIA 171": stamps and file names.
+    ``instrument_name()`` → the instrument whose archive images they are, for
+        "Use in viewer" (optional; what the frames show is a composite when
+        a second layer is on)
     ``say(text, link=None)``
         The window's note line; ``link`` is ``(label, callable)`` for a link
         after the text ("Show in folder").
@@ -742,6 +749,9 @@ class HelioviewerExportMixin:
 
     def _name(self):
         return str(self._host("source_name", "") or "Helioviewer")
+
+    def _instrument_name(self):
+        return str(self._host("instrument_name", "") or self._name())
 
     def _stem(self):
         return file_stem(self._name(), str(self._host("file_prefix", "") or "helioviewer"))
@@ -840,6 +850,10 @@ class HelioviewerExportMixin:
                 return frame
         return None
 
+    def _no_image(self):
+        """Why the frame shown gives nothing to save or to open."""
+        return "This frame has no image" if self._frames() else "Load a frame first"
+
     def _said(self, text, path=None):
         """``say`` the outcome, with "Show in folder" when there is a file."""
         link = ("Show in folder", lambda p=path: show_in_folder(p)) if path else None
@@ -860,7 +874,7 @@ class HelioviewerExportMixin:
         dialog, the archive's frame alone."""
         frame = self.current_export_frame()
         if frame is None:
-            self.say("No frame to save yet")
+            self.say(self._no_image())
             return
         diff_mode, _ = self._diff_mode()
         subtracted = self._references([frame], diff_mode)
@@ -1081,11 +1095,11 @@ class HelioviewerExportMixin:
         opener = self._host("opener")
         actions = self._use_actions
         elsewhere = "" if self._from_helioviewer() else NOT_HELIOVIEWER
-        no_frame = elsewhere or ("" if self.current_export_frame() is not None else "Load a frame first")
+        no_frame = elsewhere or ("" if self.current_export_frame() is not None else self._no_image())
         side = self._host("original_side") or 0
         small = side >> hv.halvings(side)
         actions["full"].setText(f"Full size ({side} px)" if side else "Full size")
-        why_whole = f"The archive's images of {self._name()} are {side} px across: they always come whole" if side and small == side else ""
+        why_whole = f"The archive's images of {self._instrument_name()} are {side} px across: they always come whole" if side and small == side else ""
         for key, why_not, tip in (
             ("tab", no_frame or use.why_not_tab(opener), "The archive's image of this time in a tab of its own"),
             ("beside", no_frame or use.why_not_beside(opener), "The two images in one tab, side by side"),
@@ -1101,7 +1115,7 @@ class HelioviewerExportMixin:
     def _use(self, action):
         frame = self.current_export_frame()
         if frame is None:
-            self.say("Load a frame first")
+            self.say(self._no_image())
             return
         if not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
             self.say(NOT_HELIOVIEWER)
@@ -1109,6 +1123,6 @@ class HelioviewerExportMixin:
         full = self._use_actions["full"]
         whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
         try:
-            action(self._host("opener"), frame, self._name(), whole=whole, say=self.say, dialog_parent=self)
+            action(self._host("opener"), frame, self._instrument_name(), whole=whole, say=self.say, dialog_parent=self)
         finally:
             self._after_job()

@@ -140,6 +140,8 @@ def fits_file(opener, frame, name, whole=False, say=None, dialog_parent=None):
         logger.warning("No FITS for %s (id %s): %r", what, frame.image_id, trouble[0])
         show_error(dialog_parent, f"Could not get the archive image of {what}", hv.explained(trouble[0]), outcome.error)
         return None
+    if outcome.result is None:  # (SolarViewer is quitting: its dialogs end before what they wait for)
+        return None
     return Path(outcome.result)
 
 
