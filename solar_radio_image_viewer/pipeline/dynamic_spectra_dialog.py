@@ -66,7 +66,7 @@ from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
+from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -1004,7 +1004,7 @@ def validate_params(p, summary=None):
     elif uvmin < 0 or uvmax < 0:
         err("uvmin", "The UV range can't be negative.")
     elif uvmax > 0 and uvmax <= uvmin:  # 0 means no limit on that side
-        err("uvmax", "UV max must be larger than UV min (or 0 for no upper limit).")
+        err("uvmax", "The upper UV limit must be above the lower one (or No limit).")
 
     fstart, fend = p.get("startfreq"), p.get("endfreq")
     if fstart is not None and fend is not None and fend <= fstart:
@@ -1568,8 +1568,13 @@ class DynamicSpectraDialog(QDialog):
     """Create a dynamic spectrum from Measurement Sets, here or on a server."""
 
     TITLE = "Create dynamic spectra"
+    HOST_WIDTH = 260  # pixels for the name of a server, on its button
     NO_DATA = "Choose the data first."  # (why Create waits, before anything is chosen)
     CLUSTER_DEFAULT = "Cluster default"  # (the partition when none is named)
+    UV_TIP = ("Only baselines with lengths between these limits (in wavelengths) are "
+              "used; 0 is no limit. The default, 130 to 500 λ, is tuned for LOFAR "
+              "solar data: short baselines see the whole Sun, so they keep the total "
+              "flux. For another array, set a range that fits its baselines or use all.")
     CONTAINER_TIP = ("What reads the data on the server: a Singularity or Apptainer image (.sif) with "
                      "python-casacore, or a Python that has it. Remembered for each server.")
 
@@ -1694,7 +1699,8 @@ class DynamicSpectraDialog(QDialog):
         row.setSpacing(10)
         row.addWidget(QLabel("Run on"))
         self.local_btn = QPushButton("This computer")
-        self.server_btn = QPushButton("Server")
+        self.local_btn.setToolTip("The data is on this computer, or on a disk it can reach, and is read here.")
+        self.server_btn = QPushButton("Server")  # (its tooltip: _update_connection_label)
         for b in (self.local_btn, self.server_btn):
             b.setCheckable(True)
         self.local_btn.setChecked(True)
@@ -1705,8 +1711,7 @@ class DynamicSpectraDialog(QDialog):
         row.addWidget(segmented([self.local_btn, self.server_btn]))
         self.conn_spinner = Spinner(14)
         row.addWidget(self.conn_spinner)
-        self.conn_label = QLabel("")
-        self.conn_label.setObjectName("Hint")
+        self.conn_label = ElidedLabel(role="Hint")
         row.addWidget(self.conn_label, 1)
         self.connect_btn = link_button("Connect…")
         row.addWidget(self.connect_btn)
@@ -1791,7 +1796,7 @@ class DynamicSpectraDialog(QDialog):
         self.browse_btn = QPushButton("Browse…")
         self.browse_menu = QMenu(self)
         self.act_folder = self.browse_menu.addAction("Folder of Measurement Sets…")
-        self.act_files = self.browse_menu.addAction("One or more MS…")
+        self.act_files = self.browse_menu.addAction("One or more Measurement Sets…")
         drow.addWidget(self.browse_btn)
         left.addLayout(drow)
         self.scan_label = QLabel("Choose the data to see what it holds.")
@@ -1907,15 +1912,7 @@ class DynamicSpectraDialog(QDialog):
         self.uv_all_check = QCheckBox("Use all baselines (no UV cut)")
         self.autocorr_check = QCheckBox("Use only autocorrelations")
         uvhint = self._hint("130 to 500 λ suits LOFAR solar data.")
-        # (the why, where it is asked for)
-        uvhint.setToolTip(
-            "Only baselines with lengths between these limits (in wavelengths) are "
-            "used; 0 is no limit. The default, 130 to 500 λ, is tuned for LOFAR "
-            "solar data: short baselines see the whole Sun, so they keep the total "
-            "flux. For another array, set a range that fits its baselines or use all."
-        )
-        for w in (self.uvmin_spin, self.uvmax_spin):
-            w.setToolTip(uvhint.toolTip())
+        uvhint.setToolTip(self.UV_TIP)  # (the why, where it is asked for; the fields': _uv_all_toggled)
         grid.addWidget(uvhint, 1, 1, 1, 3)
         grid.addWidget(self.uv_all_check, 2, 1, 1, 3)
         grid.addWidget(self.autocorr_check, 3, 1, 1, 3)
@@ -1926,7 +1923,9 @@ class DynamicSpectraDialog(QDialog):
         left.addWidget(kicker("Run"))
         grid = form(left)
         self.now_btn = QPushButton("Run now")
+        self.now_btn.setToolTip("Starts at once, on the server's login node. That is shared with everybody: for small data.")
         self.slurm_btn = QPushButton("Slurm job")
+        self.slurm_btn.setToolTip("Joins the queue of the cluster, and starts when it has room: for all but small data.")
         for b in (self.now_btn, self.slurm_btn):
             b.setCheckable(True)
         self.now_btn.setChecked(True)
@@ -2028,19 +2027,23 @@ class DynamicSpectraDialog(QDialog):
         self.close_btn = buttons["Close"]
         # Stop and Open come and go, so they sit beside the bar, not in it
         bottom = QHBoxLayout()
-        self.stop_btn = QPushButton("Stop")
+        self.stop_btn = QPushButton("Stop")  # (its text and tooltip: _enter)
         self.stop_btn.clicked.connect(self._stop)
         self.open_btn = QPushButton("Open in dynamic spectrum viewer")
+        self.open_btn.setToolTip("Look at the spectrum, clean it and measure in it.")
         self.open_btn.clicked.connect(self._open_viewer)
         self.folder_btn = QPushButton("Show folder")
         self.folder_btn.setToolTip("Open the folder the files were saved in.")
         self.folder_btn.clicked.connect(self._show_folder)
         self.retry_btn = QPushButton("Retry download")
+        self.retry_btn.setToolTip("Fetch the result again, to the folder set on the Data tab.")
         self.retry_btn.clicked.connect(self._retry_download)
         # offered when the server stops answering about the job for good
         self.forget_job_btn = QPushButton("Forget job")
+        self.forget_job_btn.setToolTip("Stop following this job. If it still runs, it goes on.")
         self.forget_job_btn.clicked.connect(self._forget_lost_job)
         self.keep_btn = QPushButton("Keep checking")
+        self.keep_btn.setToolTip("Ask the server about the job again, for some minutes more.")
         self.keep_btn.clicked.connect(self._keep_checking)
         self.stop_btn.setVisible(False)
         self.open_btn.setVisible(False)
@@ -2056,6 +2059,7 @@ class DynamicSpectraDialog(QDialog):
         bottom.addWidget(self.retry_btn)
         bottom.addStretch(1)
         self.log_toggle = link_button("Hide log")
+        self.log_toggle.setToolTip("What a run reports: the data it reads, its warnings and its errors.")
         bottom.addWidget(self.log_toggle)
         bottom.addWidget(box)
         outer.addLayout(bottom)
@@ -2132,8 +2136,7 @@ class DynamicSpectraDialog(QDialog):
                                   "Off again the next time the window opens.",
             self.download_check: "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
                                  "Without it they are only there.",
-            self.download_edit: "The folder for the copies. A file that is there already is kept: "
-                                "the new one gets a number.",
+            self.close_btn: "The settings are kept for the next time (Esc).",
         }
         for w, t in tips.items():
             w.setToolTip(t)
@@ -2164,7 +2167,7 @@ class DynamicSpectraDialog(QDialog):
         self.output_edit.textChanged.connect(self._update_output_hint)
         self.output_browse_btn.clicked.connect(self._browse_output)
         self.download_browse_btn.clicked.connect(self._browse_download)
-        self.download_check.toggled.connect(lambda on: self.download_edit.setEnabled(on))
+        self.download_check.toggled.connect(self._download_toggled)
         for changed in (
             self.freqres_combo.currentIndexChanged, self.chanavg_spin.valueChanged,
             self.binwidth_spin.valueChanged, self.startfreq_spin.valueChanged,
@@ -2246,7 +2249,7 @@ class DynamicSpectraDialog(QDialog):
         self.plot_check.setChecked(_get("saveplot", True, bool))
         self.download_check.setChecked(_get("download", True, bool))
         self.download_edit.setText(str(_get("download_dir", default_download_dir())))
-        self.download_edit.setEnabled(self.download_check.isChecked())
+        self._download_toggled(self.download_check.isChecked())
         self.mem_spin.setValue(num("slurm_mem", 0, int, 0, 4096))
         limit = str(_get("slurm_limit", ""))
         self.time_edit.setText(limit if _TIME_LIMIT.match(limit) else "")
@@ -2278,10 +2281,21 @@ class DynamicSpectraDialog(QDialog):
     def _uv_all_toggled(self, on=None):
         """The UV limits are there to set unless every baseline is used, or
         none is (the autocorrelations alone)."""
-        auto = self.autocorr_check.isChecked()
+        auto, every = self.autocorr_check.isChecked(), self.uv_all_check.isChecked()
+        none = "An antenna with itself has no baseline, so there is no length to choose by."
         self.uv_all_check.setEnabled(not auto)
+        self.uv_all_check.setToolTip(none if auto else "Every baseline counts, however short or long.")
         for w in (self.uvmin_spin, self.uvmax_spin):
-            w.setEnabled(not auto and not self.uv_all_check.isChecked())
+            w.setEnabled(not auto and not every)
+            w.setToolTip(none if auto else "Not used: every baseline counts." if every else self.UV_TIP)
+
+    def _download_toggled(self, on):
+        """The folder for the copies is there to set when copies are made."""
+        for w, tip in ((self.download_edit, "The folder for the copies. A file that is there already is kept: "
+                                            "the new one gets a number."),
+                       (self.download_browse_btn, "Pick the folder on this computer.")):
+            w.setEnabled(on)
+            w.setToolTip(tip if on else "Nothing is downloaded, so there is no folder to choose.")
 
     def _fill_products(self, corr):
         """The products to choose from: Stokes I, and the data's correlations
@@ -2397,6 +2411,10 @@ class DynamicSpectraDialog(QDialog):
         self.download_box.setVisible(server)
         self.server_adv.setVisible(server)
         self.browse_btn.setMenu(None if server else self.browse_menu)
+        self.browse_btn.setToolTip("Pick a folder or a Measurement Set on the server." if server
+                                   else "Pick a folder of Measurement Sets, or some of them.")
+        self.output_browse_btn.setToolTip("Pick the folder on the server; the file keeps its name." if server
+                                          else "Pick the folder and the name.")
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)
@@ -2420,30 +2438,25 @@ class DynamicSpectraDialog(QDialog):
         self._update_state()
 
     def _update_connection_label(self):
-        self.conn_spinner.setVisible(self._is_server() and self._conn_connecting)
-        if self._is_server():
-            if self._conn_connecting:
-                self.conn_label.setText("Connecting…")
-                self.connect_btn.setText("Cancel")
-                self.connect_btn.setVisible(True)
-            elif self._connected():
-                c = self._conn
-                self.conn_label.setText(f"Connected to {c.username}@{c.host}")
-                self.connect_btn.setText("Change…")
-                self.connect_btn.setVisible(True)
-            else:
-                self.conn_label.setText("Not connected")
-                self.connect_btn.setText("Connect…")
-                self.connect_btn.setVisible(True)
-            host = getattr(self._conn, "host", "") if self._connected() else ""
-            self.server_btn.setText(f"Server ({host})" if host else "Server")
-        else:
-            self.conn_label.setText("")
-            self.connect_btn.setText("Connect to a server…")
-            self.connect_btn.setVisible(True)
-            self.server_btn.setText(
-                f"Server ({self._conn.host})" if self._connected() else "Server"
-            )
+        """The server connected to, and what the link at the end of the row does."""
+        server, connected = self._is_server(), self._connected()
+        connecting = server and self._conn_connecting
+        host = self._conn.host if connected else ""
+        shown = self.server_btn.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_WIDTH)
+        self.server_btn.setText(f"Server ({shown})" if host else "Server")
+        self.server_btn.setToolTip(
+            f"The data is on {host or 'a server, reached over SSH,'} and is read there. Only the result comes here.")
+        self.conn_spinner.setVisible(connecting)
+        self.conn_label.setFullText(
+            "Connecting…" if connecting else "" if not server
+            else f"Connected as {self._conn.username}" if connected else "Not connected")
+        text, tip = (
+            ("Cancel", "Stop trying to connect.") if connecting
+            else ("Change…", "Sign in to another server.") if connected
+            else ("Connect…" if server else "Connect to a server…", "Sign in to a server over SSH, to read the data that is there."))
+        self.connect_btn.setText(text)
+        self.connect_btn.setToolTip(tip)
+        self.connect_btn.setVisible(server or not connected)  # (else the Server button leads there)
 
     def _connect_silently(self, params):
         """Reuse the main window's server (keys or agent; no password asked)."""
@@ -2716,15 +2729,12 @@ class DynamicSpectraDialog(QDialog):
         elif name == "runtime_error":
             self._scanning = False
             self._runtime = None
-            fixes = getattr(value, "fixes", None) or []
-            details = getattr(value, "details", "") or str(value)
-            text = "The software for reading Measurement Sets was not found on the server.\n" + details
-            if fixes:
-                text += "\n" + "\n".join(f"- {f}" for f in fixes)
-            self._scan_error = text
-            self._set_scan_text(text, "error")
-            self.runtime_label.setText("No container found. Enter its path under Server.")
-            self._set_scan_text(text + "\nEnter the container's path on the Processing tab.", "error")
+            tried = getattr(value, "details", "") or str(value)
+            fixes = "".join(f"\n{fix}." for fix in getattr(value, "fixes", None) or [])
+            self._scan_error = ("No software that can read Measurement Sets was found on the server. Tried:\n"
+                                f"{tried}{fixes}\nThe field for its path is on the Processing tab (Container).")
+            self._set_scan_text(self._scan_error, "error")
+            self.runtime_label.setText("None that works was found: give the path of one here.")
             self._update_state()
         elif name == "summary":
             self._scan_done(token, value)
@@ -3218,7 +3228,7 @@ class DynamicSpectraDialog(QDialog):
     def _can_create(self):
         """(ok, reason): whether Create can be pressed now, and if not why."""
         if self._state != IDLE:
-            return False, ""
+            return False, "One run at a time: this waits for the one under way."
         if self._is_server() and self._conn_connecting:
             return False, "Connecting to the server…"
         if self._is_server() and not self._connected():
@@ -3228,7 +3238,7 @@ class DynamicSpectraDialog(QDialog):
         if self._scanning:
             return False, "Reading the data…"
         if self._summary is None:
-            return False, "The data could not be read (see above)."
+            return False, "The data could not be read (see the Data tab)."
         if self._is_server() and self._runtime is None:
             return False, "No software for reading the data was found on the server."
         return True, ""
@@ -3236,12 +3246,14 @@ class DynamicSpectraDialog(QDialog):
     def _update_state(self):
         """The one place that decides what can be pressed, from the run state."""
         ok, reason = self._can_create()
-        footer = "" if reason == self.NO_DATA else reason  # (the Data card says so already)
+        # (what is the matter with the data is told under its field already)
+        footer = reason if self._is_server() and not self._connected() else ""
         self.run_btn.setEnabled(ok)
-        self.run_btn.setToolTip(reason)
+        self.run_btn.setToolTip(reason or "Make it with the settings as they are (Enter).")
         busy = self._state != IDLE
         for page in self._pages:  # (the tabs can still be looked through)
             page.setEnabled(not busy)
+        self.data_edit.setClearButtonEnabled(not busy)  # (its cross does not grey)
         self.local_btn.setEnabled(not busy)
         self.server_btn.setEnabled(not busy)
         self.connect_btn.setEnabled(not busy)
@@ -3359,19 +3371,23 @@ class DynamicSpectraDialog(QDialog):
             return
         exists = res["exists"]
         if exists and not p["overwrite"]:
-            names = "\n".join(exists)
+            path = posixpath if p["remote"] else os.path
+            names = "\n".join(path.basename(f) for f in exists)
             where = "on the server" if p["remote"] else "on this computer"
-            files, them = ("These files already exist", "them") if len(exists) > 1 else ("This file already exists", "it")
+            them = "them" if len(exists) > 1 else "it"
             self.progress_bar.setVisible(False)  # the question waits for the user, not for work
             self._set_status("The output already exists.")
             reply = QMessageBox.question(
-                self, "Replace the output?", f"{files} {where}:\n\n{names}\n\nReplace {them}?",
+                self, "Replace the output?",
+                f"Already in {path.dirname(p['output'])} {where}:\n\n{names}\n\nReplace {them}?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if token != self._run_token or self._state != STARTING:
                 return
             if reply != QMessageBox.Yes:
                 self._cancel_start("Not started: the output already exists.")
+                self.tabs.show_field(self.output_edit)  # (where it can be given another name)
+                self.output_edit.setFocus()
                 return
             p["overwrite"] = True
         self._begin(p)
@@ -3532,6 +3548,10 @@ class DynamicSpectraDialog(QDialog):
         self._state = state
         self.stop_btn.setVisible(state != IDLE)
         self.stop_btn.setText("Cancel" if state == STARTING else "Stop")
+        self.stop_btn.setToolTip({
+            LOCAL: "End the run. It leaves no output.", REMOTE: "End the job on the server. It leaves no output.",
+            DOWNLOADING: "End the download. The result stays on the server.",
+        }.get(state, "Do not start the run."))
         self.stop_btn.setEnabled(True)
         self._show_lost_buttons(False)
         self.close_btn.setText("Close")
@@ -3632,11 +3652,6 @@ class DynamicSpectraDialog(QDialog):
         task.result.connect(lambda ok: done(bool(ok)))
         task.failed.connect(lambda e: done(False, str(e)))
         task.start()
-
-    @staticmethod
-    def _remote_hint(handle):
-        return ("You can close this window: the job keeps running on the server "
-                "and can be picked up again from this dialog.")
 
     def _poll(self):
         if self._poll_busy or self._handle is None or self._state != REMOTE:
@@ -3911,7 +3926,7 @@ class DynamicSpectraDialog(QDialog):
                 return  # a stop (or its host-key question) is already under way
             reply = QMessageBox.question(
                 self, "Stop the job",
-                "Stop the job on the server? Nothing already written is kept.",
+                "Stop the job on the server? It leaves no output, and a new run starts from the beginning.",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if reply != QMessageBox.Yes or self._state != REMOTE:
@@ -4076,8 +4091,8 @@ class DynamicSpectraDialog(QDialog):
         lines = [" · ".join(parts)]
         tone = None
         if remote and not self._gave_up:
-            lines.append("You can close this window; the job stays queued." if pending
-                         else self._remote_hint(self._handle))
+            lines.append(f"You can close this window: the job {'stays in the queue' if pending else 'goes on'}, "
+                         "and is offered here the next time.")
         if remote and self._unknown_reason:
             if self._unknown_node:
                 # the job runs on the other login node: it is not affected by what
@@ -4388,7 +4403,7 @@ class DynamicSpectraDialog(QDialog):
         if self._state == LOCAL:
             reply = QMessageBox.question(
                 self, "Stop and close?",
-                "A run is in progress on this computer. Stop it and close?",
+                "The run on this computer ends with this window, and leaves no output. Stop it and close?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if reply != QMessageBox.Yes:
