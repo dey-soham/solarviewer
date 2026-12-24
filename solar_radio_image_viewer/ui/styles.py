@@ -1501,6 +1501,9 @@ def get_stylesheet(palette, is_dark=True):
     QCheckBox#Switch:checked {{
         color: {p['text']};
     }}
+    QCheckBox#Switch:disabled {{
+        color: {p['disabled']};
+    }}
     QCheckBox#Switch::indicator {{
         width: 24px;
         height: 14px;
@@ -1520,7 +1523,11 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['highlight']};
     }}
     QCheckBox#Switch::indicator:disabled {{
-        background-color: {p['switch_track']};
+        background-color: {p['border']};
+        image: url({assets}/switch_off_greyed.svg);
+    }}
+    QCheckBox#Switch::indicator:checked:disabled {{
+        image: url({assets}/switch_on_greyed.svg);
     }}
 
     /* ===== Sliders ===== */

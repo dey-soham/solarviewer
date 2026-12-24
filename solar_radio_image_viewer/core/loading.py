@@ -14,7 +14,6 @@ import numpy as np
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
-from PyQt5.QtCore import Qt
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.fits_io import is_fits
@@ -28,8 +27,12 @@ from ..processing.image_data import (
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
 from ..ui.errors import show_error
+from ..ui.stokes_picker import offer_products
 
 logger = logging.getLogger(__name__)
+
+BEAM_TIP = "The restoring beam, in the lower left corner"
+NO_BEAM = "This image has no beam information"
 
 
 class LoadingMixin:
@@ -430,11 +433,10 @@ class LoadingMixin:
             if hasattr(self, "tb_btn"):
                 self.tb_btn.setEnabled(False)
 
-        if not self.psf:
-            self.show_beam_checkbox.setChecked(False)
-            self.show_beam_checkbox.setEnabled(False)
-        else:
-            self.show_beam_checkbox.setEnabled(True)
+        # Without a beam its switch is greyed, but stays as the user left it:
+        # the next image may have one
+        self.show_beam_checkbox.setEnabled(bool(self.psf))
+        self.show_beam_checkbox.setToolTip(BEAM_TIP if self.psf else NO_BEAM)
 
         # Enable NOAA Events button when an image is loaded
         if hasattr(self, "noaa_events_btn"):
@@ -510,44 +512,10 @@ class LoadingMixin:
             )
 
     def _update_stokes_combo_state(self, available_stokes):
-        """
-        Update the Stokes combo box to enable/disable items based on available Stokes.
-
-        Args:
-            available_stokes: List of available base Stokes, e.g., ["I"] or ["I", "Q", "U", "V"]
-        """
-        if not hasattr(self, "stokes_combo") or self.stokes_combo is None:
-            return
-        picker = getattr(self, "stokes_picker", None)
-        if picker is not None:
-            picker.offer_correlations(available_stokes)
-
-        # Changing the current item's flags makes QComboBox emit
-        # currentTextChanged, which would reload and replot the image twice.
-        # Nothing is selected here, so keep the combo quiet while updating.
-        was_blocked = self.stokes_combo.blockSignals(True)
-        try:
-            # Iterate through combo items and enable/disable based on requirements
-            model = self.stokes_combo.model()
-            for i in range(self.stokes_combo.count()):
-                # Enabled when the image has the planes it is computed from
-                enabled = not missing_planes(self.stokes_combo.itemText(i), available_stokes)
-
-                # The flags alone: the item delegate greys a disabled item in
-                # the theme of the moment (a colour set here would keep the
-                # theme of the load through a theme switch)
-                item = model.item(i)
-                if item:
-                    if enabled:
-                        item.setFlags(item.flags() | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                    else:
-                        item.setFlags(
-                            item.flags() & ~Qt.ItemIsEnabled & ~Qt.ItemIsSelectable
-                        )
-        finally:
-            self.stokes_combo.blockSignals(was_blocked)
-
-        # Store available stokes for later reference
+        """Offer the products that the image's planes ``available_stokes``
+        (["I"], ["I", "Q", "U", "V"], ["RR", "LL"]...) give."""
+        self.stokes_picker.offer_correlations(available_stokes)
+        offer_products(self.stokes_combo, available_stokes)
         self._available_stokes = available_stokes
 
     def _offer_available_stokes(self, available, requested, shown):

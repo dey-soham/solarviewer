@@ -134,6 +134,8 @@ def opacity_spin(value):
 def settings_applied(name, settings, switch):
     """What the status bar says of ``settings`` ("Grid settings") that were
     applied to what ``switch`` shows, called ``name`` beside it."""
+    if not switch.isEnabled():
+        return f"{settings} saved · {switch.toolTip()}"  # (why it is greyed)
     if switch.isChecked():
         return f"{settings} applied"
     return f"{settings} saved: turn on {name} to see them"

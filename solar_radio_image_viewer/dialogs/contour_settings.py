@@ -46,7 +46,7 @@ from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
 from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
-from ..ui.stokes_picker import PRODUCTS, offer_correlations
+from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
 from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, segmented
 from .form import (
@@ -592,13 +592,9 @@ class ContourSettingsDialog(QDialog):
         """Offer the products of an image with ``available_stokes``: its
         correlation planes (RR, LL...) after the usual ones, those it has no
         planes for greyed. A product it does not have is no longer chosen."""
-        from ..processing.stokes import missing_planes
-
         combo = self.stokes_combo
         offer_correlations(combo, len(PRODUCTS), available_stokes)
-        for index in range(combo.count()):
-            item = combo.model().item(index)
-            item.setEnabled(not missing_planes(combo.itemText(index), available_stokes))
+        offer_products(combo, available_stokes)
         if not self._loading_layer and not combo.model().item(combo.currentIndex()).isEnabled():
             combo.setCurrentText(next(iter(available_stokes), "I"))
 

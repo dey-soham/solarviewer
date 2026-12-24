@@ -14,6 +14,7 @@ from matplotlib import rcParams
 
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
     QMainWindow,
     QWidget,
     QAction,
@@ -994,25 +995,9 @@ class SolarRadioImageTab(
         if not hasattr(self, "current_image_data") or self.current_image_data is None:
             return
 
-        # Determine which checkbox was changed
-        sender = self.sender()
-        if sender == self.show_beam_checkbox:
-            status = "enabled" if self.show_beam_checkbox.isChecked() else "disabled"
-            self.show_status_message(f"Beam display {status}")
-        elif sender == self.show_grid_checkbox:
-            status = "enabled" if self.show_grid_checkbox.isChecked() else "disabled"
-            self.show_status_message(f"Grid display {status}")
-        elif sender == self.show_solar_disk_checkbox:
-            status = (
-                "enabled" if self.show_solar_disk_checkbox.isChecked() else "disabled"
-            )
-            self.show_status_message(f"Solar disk display {status}")
-        elif sender == self.show_contours_checkbox:
-            status = (
-                "enabled" if self.show_contours_checkbox.isChecked() else "disabled"
-            )
-            self.show_status_message(f"Contours display {status}")
-
+        switch = self.sender()
+        if isinstance(switch, QCheckBox):  # ("Grid shown")
+            self.show_status_message(f"{switch.text()} {'shown' if switch.isChecked() else 'hidden'}")
         self.schedule_plot()
 
     def settings_window(self, name, make):

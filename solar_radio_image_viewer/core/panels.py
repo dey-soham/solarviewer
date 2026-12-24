@@ -55,6 +55,8 @@ from ..ui.widgets import (
     toggle_row,
     vrule,
 )
+from .loading import BEAM_TIP
+from .presets import AUTO_RANGES
 
 logger = logging.getLogger(__name__)
 
@@ -497,28 +499,32 @@ class PanelsMixin:
         self.show_beam_checkbox = QCheckBox("Beam")
         self.show_beam_checkbox.setChecked(True)
         self.show_beam_checkbox.setObjectName("Switch")
+        self.show_beam_checkbox.setToolTip(BEAM_TIP)
         self.show_beam_checkbox.stateChanged.connect(self.on_checkbox_changed)
-        self.beam_settings_button = _settings_button("Beam Settings", self.show_beam_settings)
+        self.beam_settings_button = _settings_button("Beam settings: its colours and width", self.show_beam_settings)
 
         self.show_grid_checkbox = QCheckBox("Grid")
         self.show_grid_checkbox.setChecked(False)
         self.show_grid_checkbox.setObjectName("Switch")
+        self.show_grid_checkbox.setToolTip("Lines of equal coordinate over the image")
         self.show_grid_checkbox.stateChanged.connect(self.on_checkbox_changed)
-        self.grid_settings_button = _settings_button("Grid Settings", self.show_grid_settings)
+        self.grid_settings_button = _settings_button("Grid settings: its colour and lines", self.show_grid_settings)
 
         self.show_solar_disk_checkbox = QCheckBox("Solar disk")
         self.show_solar_disk_checkbox.setObjectName("Switch")
+        self.show_solar_disk_checkbox.setToolTip("The Sun's outline, where the image's coordinates have it")
         self.show_solar_disk_checkbox.stateChanged.connect(self.on_checkbox_changed)
         self.solar_disk_center_button = _settings_button(
-            "Customize Solar Disk", self.set_solar_disk_center
+            "Solar disk settings: its line, place and size", self.set_solar_disk_center
         )
 
         self.show_contours_checkbox = QCheckBox("Contours")
         self.show_contours_checkbox.setChecked(False)
         self.show_contours_checkbox.setObjectName("Switch")
+        self.show_contours_checkbox.setToolTip("Contours of this image, or of others")
         self.show_contours_checkbox.stateChanged.connect(self.on_contours_switched)
         self.contour_settings_button = _settings_button(
-            "Contour Settings", self.show_contour_settings
+            "Contour settings: of which image, their levels and look", self.show_contour_settings
         )
 
         self._overlay_rows = [
