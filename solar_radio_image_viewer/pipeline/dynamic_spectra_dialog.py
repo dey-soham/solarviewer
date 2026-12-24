@@ -59,10 +59,12 @@ from PyQt5.QtWidgets import (
 )
 
 from . import install_hint
+from .viewer_link import ViewerLink
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
+from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.styles import set_hand_cursor, set_tone
+from ..ui.styles import set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
@@ -1531,6 +1533,8 @@ class DynamicSpectraDialog(QDialog):
         self._scan_clock = QTimer(self)
         self._scan_clock.timeout.connect(self._scan_tick)
         self._start_text = ""  # what the start under way is at, for the clock
+        self._link = ViewerLink("create_dynamic_spectra", self)
+        self._link.message.connect(self._on_link_message)
         self._viewer_opening = None  # the Activity of a viewer on its way
         self._viewer_timer = QTimer(self)
         self._viewer_timer.setSingleShot(True)
@@ -4167,14 +4171,16 @@ class DynamicSpectraDialog(QDialog):
         if not path or not os.path.exists(path):
             QMessageBox.warning(self, "Open in viewer", "The result file is not available on this computer.")
             return
-        try:
-            subprocess.Popen(
-                viewer_command(self.theme, os.path.abspath(path)), start_new_session=True,
-                env=viewer_env(), cwd=_safe_cwd(),
-            )
-        except Exception as e:
-            QMessageBox.critical(self, "Open in viewer", f"Could not start the viewer:\n{e}")
-            return
+        path = os.path.abspath(path)
+        # SolarViewer shows it in its one viewer window; without SolarViewer, a viewer of its own
+        if not self._link.send({"open_spectrum": path}):
+            try:
+                subprocess.Popen(
+                    viewer_command(self.theme, path), start_new_session=True, env=viewer_env(), cwd=_safe_cwd(),
+                )
+            except Exception as e:
+                QMessageBox.critical(self, "Open in viewer", f"Could not start the viewer:\n{e}")
+                return
         # A second press would start a second viewer before the first is up
         self.open_btn.setEnabled(False)
         self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False)
@@ -4191,6 +4197,15 @@ class DynamicSpectraDialog(QDialog):
             self._viewer_opening.finish()
             self._viewer_opening = None
             self.open_btn.setEnabled(True)
+
+    def _on_link_message(self, message):
+        """The theme follows SolarViewer's. Its "close" is not for this
+        window: a run may be going, and goes on without SolarViewer."""
+        theme = message.get("theme")
+        if theme in ("dark", "light") and theme != self.theme:
+            self.theme = theme
+            theme_manager.set_theme(theme)
+            apply_theme()
 
     def keyPressEvent(self, event):
         """Enter presses the button in focus; in the Data and Container
@@ -4318,7 +4333,6 @@ def main():
     import argparse
 
     from ..ui.app import create_app
-    from ..ui.styles import theme_manager
 
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
         if key in os.environ:

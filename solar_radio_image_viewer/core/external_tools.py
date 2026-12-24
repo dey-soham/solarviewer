@@ -24,7 +24,7 @@ MISSING_HINT = "Make sure all required dependencies are installed and try again.
 
 # The tools that tell this window when they are up (pipeline/viewer_link.py);
 # how long to wait for that, in seconds (as ToolLink.note_launch)
-TOOLS_SAYING_HELLO = ("dynamic_spectrum_viewer",)
+TOOLS_SAYING_HELLO = ("dynamic_spectrum_viewer", "create_dynamic_spectra")
 TOOL_HELLO_S = 20
 # The other tools say nothing: about how long their window takes to appear
 TOOL_START_S = 3
