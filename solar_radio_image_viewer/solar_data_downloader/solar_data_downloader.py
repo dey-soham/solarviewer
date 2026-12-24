@@ -37,6 +37,7 @@ and minutes.
 """
 
 import asyncio
+import errno
 import os
 import re
 import shutil
@@ -163,11 +164,13 @@ def prefer_ipv4():
 
 
 def _downloader(max_conn, max_splits, timeout, progress):
-    """A parfive Downloader that abandons a file when no data has arrived for
+    """A downloader that abandons a file when no data has arrived for
     ``timeout`` seconds (a stalled connection), so the retry loop can try it
     again. A slow file that keeps receiving data is never cut off."""
     import aiohttp
-    from parfive import Downloader, SessionConfig
+    from parfive import SessionConfig
+
+    from .transfers import Downloader
 
     timeouts = aiohttp.ClientTimeout(total=None, sock_connect=timeout, sock_read=timeout)
     if prefer_ipv4():
@@ -188,8 +191,8 @@ def _downloader(max_conn, max_splits, timeout, progress):
 @contextmanager
 def _signals_given_back():
     """parfive takes SIGINT and SIGTERM over for its downloads and does not
-    give them back: a stop asked while the files are prepared would go
-    unheard."""
+    give them back: a stop asked before the next one, or while the files are
+    prepared, would go unheard."""
     if threading.current_thread() is not threading.main_thread():
         yield  # (it only takes them in the main thread)
         return
@@ -201,22 +204,36 @@ def _signals_given_back():
             signal.signal(number, handler)
 
 
-def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
-    """The parfive Results of ``download()``, with ``again(results)`` for the
-    files that failed, up to ``max_retries`` times. Told to stop, parfive
-    removes the files it was in the middle of and lists them as failed:
-    tried again they would be cut off under their final names, and taken
-    for complete the next time."""
+def _transfer(download):
+    """The parfive Results of ``download()``. Told to stop, parfive removes
+    the files it was in the middle of and lists them as failed."""
     with _signals_given_back():
         results = download()
-        for retry in range(1, max_retries + 1):
-            if any(isinstance(error.exception, asyncio.CancelledError) for error in results.errors):
-                raise KeyboardInterrupt
-            if not results.errors:
-                break
-            print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
-            time.sleep(2)
-            results = again(results)
+    if any(isinstance(error.exception, asyncio.CancelledError) for error in results.errors):
+        raise KeyboardInterrupt
+    return results
+
+
+def _worth_another_try(error):
+    """Whether a file that failed may arrive the next time: not one that the
+    archive gave no address for, nor one that the disk has no room for."""
+    no_room = errno.ENOSPC, errno.EDQUOT, errno.EFBIG
+    return bool(error.url) and getattr(error.exception, "errno", None) not in no_room
+
+
+def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
+    """The parfive Results of ``download()``, with ``again(results)`` for the
+    files that failed, up to ``max_retries`` times."""
+    results, given_up = _transfer(download), []
+    for retry in range(1, max_retries + 1):
+        given_up += [error for error in results.errors if not _worth_another_try(error)]
+        results.errors[:] = [error for error in results.errors if _worth_another_try(error)]
+        if not results.errors:
+            break
+        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
+        time.sleep(2)
+        results = _transfer(lambda: again(results))
+    results.errors.extend(given_up)
     _report_errors(results)
     return results
 
@@ -262,7 +279,9 @@ def _report_errors(downloaded):
     if not failed:
         print(f"\nSuccessfully downloaded {len(downloaded)} files.", flush=True)
         return
-    reasons = Counter(plain_reason(error.exception) for error in downloaded.errors).most_common(5)
+    reasons = Counter(
+        plain_reason(error.exception) if error.url else "the archive gave no address for it" for error in downloaded.errors
+    ).most_common(5)
     if not len(downloaded):
         none = "The file did not arrive" if failed == 1 else f"None of the {failed} files arrived"
         raise ArchiveError(f"{none}: {'; '.join(reason for reason, _ in reasons)}")
