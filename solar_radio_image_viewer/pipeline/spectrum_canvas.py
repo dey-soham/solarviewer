@@ -1629,17 +1629,14 @@ class OverviewStrip(QWidget):
     def set_full_data(self, data_downsampled, freqs=None):
         """The file's overview, (freq, time), its channels at ``freqs`` (the
         highest at the top, whichever way the file lists them): each channel
-        divided by its median, percentile limits (1-99 unless
+        relative to its median, percentile limits (1-99 unless
         set_percentiles), linear, in inferno; no more columns than 2000,
         each the maximum of those it stands for (so short bursts stay)."""
         self._image = None
         if data_downsampled is not None and data_downsampled.size:
             if freqs is not None:
                 data_downsampled = data_downsampled[np.argsort(freqs, kind="stable")]
-            med = _channel_medians(data_downsampled.T)[:, None]
-            med[np.isnan(med)] = 1e-20
-            med[med == 0] = 1e-20
-            data = data_downsampled / med
+            data = self._flattened(data_downsampled)
             n = data.shape[1]
             if n > 2000:
                 starts = np.arange(0, n, -(-n // 2000))
@@ -1649,6 +1646,19 @@ class OverviewStrip(QWidget):
         else:
             self._data = None
         self._render()
+
+    @staticmethod
+    def _flattened(data):
+        """``data`` (freq, time) with each channel divided by its median; or
+        less its median, where some are below zero (decibels, a background
+        subtracted): a ratio would turn those upside down."""
+        median = _channel_medians(data.T)
+        if (median < 0).any():
+            return data - median[:, None]
+        zero = median == 0
+        if zero.any():  # (mostly gaps filled with zeros: that of the rest)
+            median[zero] = _channel_medians(np.where(data[zero] > 0, data[zero], np.nan).T)
+        return data / median[:, None]
 
     def set_percentiles(self, low, high):
         """The percentiles of the strip's values taken as black and white

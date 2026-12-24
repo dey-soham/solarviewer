@@ -66,18 +66,18 @@ class SpectraSavingMixin:
 
     Host attributes/methods used:
 
-    ``_apply_bandpass_to_data``, ``_apply_keeps``, ``_apply_masks``,
-    ``_bandpass_method``, ``_bandpass_scope``, ``_bin``, ``_binned``,
-    ``_binned_axes``, ``_calculate_window_samples``, ``_freq_axis``,
-    ``_full_freq_axis``, ``_full_time_axis``, ``_global_masked_freq_indices``,
-    ``_header_of``, ``_image``, ``_image_index``, ``_image_label``,
-    ``_image_name``, ``_is_bandpass_enabled``, ``_keeps``,
-    ``_mark_cleaning_saved``, ``_masked``, ``_masks``, ``_nav_mode``,
-    ``_noise_image``, ``_noise_rows``, ``_original_data``, ``_page_origin``,
-    ``_previewing``, ``_range``, ``_remote``, ``_rfi_enabled``,
-    ``_rfi_options``, ``_rfi_page_flags``, ``_rfi_settings``, ``_server``,
-    ``_server_work``, ``_shown_raw``, ``_time_axis``, ``_time_dim``,
-    ``_total_pages``, ``canvas``, ``current_filename``, ``hdul``, ``logger``
+    ``_apply_keeps``, ``_apply_masks``, ``_bandpass_method``,
+    ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
+    ``_calculate_window_samples``, ``_freq_axis``, ``_full_freq_axis``,
+    ``_full_time_axis``, ``_global_masked_freq_indices``, ``_header_of``,
+    ``_image``, ``_image_index``, ``_image_label``, ``_image_name``,
+    ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``,
+    ``_masked``, ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
+    ``_only_preview``, ``_original_data``, ``_page_origin``, ``_range``,
+    ``_remote``, ``_rfi_enabled``, ``_rfi_options``, ``_rfi_page_flags``,
+    ``_rfi_settings``, ``_server``, ``_server_work``, ``_shown_raw``,
+    ``_time_axis``, ``_time_dim``, ``_total_pages``, ``_without_background``,
+    ``canvas``, ``current_filename``, ``hdul``, ``logger``
     """
 
     _saved_to = ""  # the folder last saved to, where the next save starts
@@ -365,6 +365,8 @@ class SpectraSavingMixin:
                 f"  {'divided by' if self._bandpass_method == 'divide' else 'minus'} the median of each channel "
                 f"over {'the file' if whole else 'the part saved' if part else 'each part saved'}"
             )
+            if divided:
+                header.add_history("  (blank where that median is zero or below)")
             unit = str(source.get("BUNIT", "")).strip()
             if divided and unit:
                 header.add_history(f"  (the values were in {unit})")
@@ -536,7 +538,7 @@ class SpectraSavingMixin:
             data = fill_flagged(data, fill, fill_mode, self._rfi_options["reach"])
         data = self._binned(data)
         if self._is_bandpass_enabled:
-            data = self._apply_bandpass_to_data(data)
+            data, _ = self._without_background(data)
         return data
 
     # ------------------------ As a figure, and compared -------------------------

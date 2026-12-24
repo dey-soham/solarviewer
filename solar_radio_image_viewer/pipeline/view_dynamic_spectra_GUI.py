@@ -374,6 +374,7 @@ class MainWindow(
         self._cached_bandpass_profile = None  # Cached median for bandpass normalization
         self._bandpass_scope = "page"  # median over "page" or the whole "file"
         self._bandpass_method = "divide"  # by the median, or "subtract" it
+        self._undivided = 0  # channels blank, as their median cannot be divided by
         self._rfi_enabled = False  # automatic RFI flags applied
         self._rfi_options = self._kept_rfi_options()  # (as RFI_DEFAULTS)
         self._rfi_page_flags = None  # the shown page's flags (after Keep regions)
@@ -1429,7 +1430,16 @@ class MainWindow(
         if self._bandpass_scope == "file":
             over = "the whole file"
         done = "divided out" if self._bandpass_method == "divide" else "subtracted"
-        self.bandpassDescription.setText(f"Median over {over}, {done}")
+        blank = self._undivided_text()
+        self.bandpassDescription.setText(f"Median over {over}, {done}" + (f"\n{blank}" if blank else ""))
+
+    def _undivided_text(self):
+        """How many of the channels shown Divide leaves blank, and why ("" if
+        none)."""
+        if not self._undivided or self._original_data is None:
+            return ""
+        count = self._original_data.shape[1]
+        return f"{self._undivided} of {count} channels blank: only Subtract works with a median of zero or below"
 
     @staticmethod
     def _show_row(label, field, visible):
@@ -1535,20 +1545,21 @@ class MainWindow(
 
     def _why_blank(self, ti, fi):
         """Why the sample shown at (``ti``, ``fi``) has no value: the file
-        has none there, a mask, or the RFI flags."""
+        has none there, a mask, the RFI flags, or a median that nothing can
+        be divided by."""
         if self._shown_raw is None:
             return "no data"
-        raw = self._shown_raw[0]
+        raw, flags = self._shown_raw[0], self._rfi_page_flags
         time_bin, freq_bin = self._bin
-        block = raw[ti * time_bin : (ti + 1) * time_bin, fi * freq_bin : (fi + 1) * freq_bin]
-        if not np.isfinite(block).any():
+        block = np.s_[ti * time_bin : (ti + 1) * time_bin, fi * freq_bin : (fi + 1) * freq_bin]
+        if not np.isfinite(raw[block]).any():
             return "no data"
         t0, t1, f0, f1 = self._file_ranges(ti, ti, fi, fi)
         if any(f0 <= channel < f1 for channel in self._global_masked_freq_indices) or any(
             m[0] < t1 and t0 < m[1] and m[2] < f1 and f0 < m[3] for m in self._masks
         ):
             return "masked"
-        return "flagged as RFI"
+        return "flagged as RFI" if flags is not None and flags[block].any() else "no background to divide by"
 
     # --------------------- SolarViewer's image at a time ------------------------
     def _on_cursor_sample(self, t, f):
@@ -1967,24 +1978,15 @@ class MainWindow(
                 return profile
         return _channel_medians(data)
 
-    def _apply_bandpass_to_data(self, data):
-        """Helper to apply bandpass normalization to a 2D data array: divided
-        by _bandpass_profile, or with the "subtract" method minus it."""
-        if data is None:
-            return None
-
-        freq_profile = self._bandpass_profile(data)
+    def _without_background(self, data):
+        """(``data`` with _bandpass_profile divided out or subtracted, how
+        many channels that leaves blank: those whose median is zero or below
+        cannot be divided by it)."""
+        profile = self._bandpass_profile(data)
         if self._bandpass_method == "subtract":
-            return data - np.where(np.isfinite(freq_profile), freq_profile, 0.0)
-        # Avoid division by zero
-        freq_profile = np.where(
-            (freq_profile == 0) | ~np.isfinite(freq_profile), 1e-20, freq_profile
-        )
-
-        # Apply normalization
-        normed = data / freq_profile
-        normed[np.isnan(normed)] = np.nan
-        return normed
+            return data - np.where(np.isfinite(profile), profile, 0.0).astype(data.dtype), 0
+        blank = profile <= 0
+        return data / np.where(blank, np.nan, profile).astype(data.dtype), int(blank.sum())
 
     def _display_data(self, data, time_axis, freq_axis, fast=False):
         """Show ``data`` (a page as read, (time, freq)): with the masks,
@@ -2006,8 +2008,9 @@ class MainWindow(
         data = self._fill_flags(raw, data, time_axis)
         time_axis, freq_axis = self._binned_axes(time_axis, freq_axis)
         data = self._binned(data)
+        self._undivided = 0
         if self._is_bandpass_enabled:
-            data = self._apply_bandpass_to_data(data)
+            data, self._undivided = self._without_background(data)
         self._original_data = data
 
         self._time_axis = time_axis
@@ -2182,8 +2185,12 @@ class MainWindow(
         page and every other, or left in."""
         self._redisplay_bandpass(checked, self._bandpass_scope)
         self._set_on(self.bgCard, checked)
+        self._say_background()
+
+    def _say_background(self):
         done = "divided out" if self._bandpass_method == "divide" else "subtracted"
-        self.statusBar().showMessage(f"Background {done}" if checked else "Background left in", 5000)
+        text = f"Background {done}" if self._is_bandpass_enabled else "Background left in"
+        self.statusBar().showMessage(self._undivided_text() or text, 6000)
 
     def canvas_auto_downsample(self, enabled):
         self.canvas.set_auto_downsample(enabled)
@@ -2200,6 +2207,7 @@ class MainWindow(
         method = self.bandpassMethodCombo.itemData(index)
         if self._is_bandpass_enabled and self._shown_raw is not None:
             self._redisplay_bandpass(True, self._bandpass_scope, method)
+            self._say_background()
         else:
             self._bandpass_method = method
             self._describe_background()
