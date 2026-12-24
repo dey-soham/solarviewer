@@ -603,11 +603,12 @@ def fits_from_jp2(jp2: bytes, header, reduce: Optional[int] = None, history: str
     header = header.copy()
     factor = 2 ** reduce
     if factor > 1:
-        for axis in ("1", "2"):
-            if "CDELT" + axis in header:
-                header["CDELT" + axis] = float(header["CDELT" + axis]) * factor
-            if "CRPIX" + axis in header:
-                header["CRPIX" + axis] = (float(header["CRPIX" + axis]) - 0.5) / factor + 0.5
+        for key in ("CDELT1", "CDELT2", "CD1_1", "CD1_2", "CD2_1", "CD2_2"):  # (some telescopes write a matrix alone)
+            if key in header:
+                header[key] = float(header[key]) * factor
+        for key in ("CRPIX1", "CRPIX2"):
+            if key in header:
+                header[key] = (float(header[key]) - 0.5) / factor + 0.5
     header["NAXIS1"], header["NAXIS2"] = data.shape[1], data.shape[0]
     header["BITPIX"] = -32
     for key in ("BLANK", "BSCALE", "BZERO"):

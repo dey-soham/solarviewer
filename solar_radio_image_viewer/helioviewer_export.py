@@ -198,7 +198,7 @@ def fetch_ids(frames, progress=None, cancelled=None):
     for frame in frames:
         if frame.image_id is None:
             missing.setdefault((frame.source_id, frame.observed), []).append(frame)
-    failures = total = 0
+    failures = unknown = 0
     for number, ((source_id, observed), group) in enumerate(missing.items(), 1):
         if cancelled is not None and cancelled():
             return "image ids: incomplete, the export was cancelled while looking them up"
@@ -209,16 +209,17 @@ def fetch_ids(frames, progress=None, cancelled=None):
         except Exception as e:
             logger.warning("No image id for %s at %s: %s", source_id, observed, e)
             failures += 1
+            unknown += 1
             if failures >= MOST_ID_FAILURES:
                 return "image ids: incomplete, Helioviewer did not answer"
             continue
         failures = 0
         if found.id is None:
-            total += 1
+            unknown += 1
             continue
         for frame in group:
             frame.image_id = found.id
-    return ""
+    return f"image ids: incomplete, {unknown} of {len(missing)} could not be found" if unknown else ""
 
 
 def show_in_folder(path):
