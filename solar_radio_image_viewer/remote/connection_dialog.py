@@ -168,7 +168,7 @@ def _short_reason(error, params, timeout):
     user = params.get("username") or getpass.getuser()
     if isinstance(error, HostKeyChanged):
         return "Server key has changed"
-    if getattr(error, "gateway", "") or (
+    if lowered.startswith("the gateway") or getattr(error, "gateway", "") or (
         isinstance(error, LoginRefused) and not lowered.startswith("authentication failed")
     ):
         return text

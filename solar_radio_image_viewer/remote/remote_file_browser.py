@@ -30,8 +30,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
-    QMessageBox,
-    QProgressBar,
     QPushButton,
     QShortcut,
     QStackedLayout,
@@ -50,6 +48,7 @@ from .browser_parts import (
     MODIFIED,
     SPECTRUM,
     ColumnSplitter,
+    CountLabel,
     DetailsPanel,
     FileListModel,
     FileListView,
@@ -63,14 +62,16 @@ from .browser_parts import (
     header_kind,
     header_rows,
     icon,
+    left_out_text,
     pixmap,
-    progress_text,
+    size_text,
     waited,
 )
 from .download_thread import DownloadThread
 from .file_cache import RemoteFileCache, server_name
 from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
-from ..ui.activity import ActivityLabel
+from .transfer import TransferLine
+from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.styles import set_hand_cursor, theme_manager
 from ..ui.widgets import segmented
@@ -80,8 +81,6 @@ logger = logging.getLogger(__name__)
 # Seconds a listing or a header read waits for the server to say anything.
 # (The fast listing says nothing until it has walked the folder.)
 SERVER_TIMEOUT = 60
-# Seconds without data before a download says so
-STALL_NOTE = 5
 
 
 def base_finished(thread):
@@ -678,6 +677,7 @@ class RemoteFileBrowser(QDialog):
     _last_local = ""  # the local folder last shown
 
     RECENT = 6  # recent folders kept, per server and for this computer
+    SERVER_ROOM = 160  # pixels for the server's name on its button
     LIST_ROOM = 360  # the least the file list is left when the places column is dragged wider
 
     @classmethod
@@ -714,6 +714,7 @@ class RemoteFileBrowser(QDialog):
         self._list_partial = False  # the listing shown lacks CASA types and sizes
         self._list_thread = None
         self._list_failed = False
+        self._list_away = False  # it failed for want of a connection
         self._fallback_home = False
         self._download_thread: Optional[DownloadThread] = None
         self._download_entry = None
@@ -728,9 +729,6 @@ class RemoteFileBrowser(QDialog):
         self._clear_thread = None
         self._cache_size = (0, 0)  # (bytes, files), as last measured
         self._waiting = None  # (text, since) of what the list waits for
-        self._download_text = ""
-        self._download_phase = None  # what a folder's download is doing first
-        self._download_seen = 0.0  # when it last received data
         self._mine = []  # the threads started here
         self._connected_seen = connection.is_connected()
 
@@ -738,7 +736,7 @@ class RemoteFileBrowser(QDialog):
         self.setMinimumSize(880, 480)
         fit_to_screen(self, 1040, 660)
         self._build()
-        self._update_title()
+        self._name_server()
         self._apply_icons()
         theme_manager.register_callback(self._on_theme_changed, self)
         set_hand_cursor(self)
@@ -808,6 +806,7 @@ class RemoteFileBrowser(QDialog):
         button.setFixedSize(28, 28)
         button.setIconSize(QSize(15, 15))
         button.setToolTip(tip)
+        button.setAccessibleName(tip.split(" (")[0])
         button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
         button.clicked.connect(slot)
@@ -824,8 +823,8 @@ class RemoteFileBrowser(QDialog):
         row.setSpacing(10)
 
         # The same dialog on the server's files or this computer's
-        self.remote_button = QPushButton("Remote")
-        self.local_button = QPushButton("Local")
+        self.remote_button = QPushButton()  # (its name: _name_server)
+        self.local_button = QPushButton("This computer")
         group = QButtonGroup(self)
         for button, source in ((self.remote_button, "remote"), (self.local_button, "local")):
             button.setCheckable(True)
@@ -834,8 +833,7 @@ class RemoteFileBrowser(QDialog):
             group.addButton(button)
             button.clicked.connect(lambda _checked, s=source: self._set_source(s))
         self.remote_button.setChecked(True)
-        self.remote_button.setToolTip("The server's files")
-        self.local_button.setToolTip("This computer's files")
+        self.local_button.setToolTip("Open an image on this computer instead")
         self.source_switch = segmented([self.remote_button, self.local_button], role="HeaderSegmented")
         # (picking a server path, there is nothing to take from here)
         self.source_switch.setVisible(self.pick is None)
@@ -845,7 +843,7 @@ class RemoteFileBrowser(QDialog):
         nav.setSpacing(2)
         self.back_button = self._tool("back", "Back (Alt+Left)", self._go_back)
         self.up_button = self._tool("up", "Up one level (Alt+Up)", self._go_up)
-        self.home_button = self._tool("home", "Home", self._go_home)
+        self.home_button = self._tool("home", "Home folder (Alt+Home)", self._go_home)
         for button in (self.back_button, self.up_button, self.home_button):
             nav.addWidget(button)
         row.addLayout(nav)
@@ -859,13 +857,14 @@ class RemoteFileBrowser(QDialog):
 
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter this folder")
+        self.filter_edit.setToolTip("Show only names that hold this text; * stands for anything (Ctrl+F)")
         self.filter_edit.setFixedWidth(170)
         self.filter_edit.setClearButtonEnabled(True)
         self._search_action = self.filter_edit.addAction(QIcon(), QLineEdit.LeadingPosition)
         self.filter_edit.textChanged.connect(self._on_filter)
         self.filter_edit.installEventFilter(self)
         row.addWidget(self.filter_edit)
-        self.refresh_button = self._tool("refresh", "Refresh (F5)", lambda: self._refresh(force=True))
+        self.refresh_button = self._tool("refresh", "List the folder again (F5)", lambda: self._refresh(force=True))
         row.addWidget(self.refresh_button)
         self.toolbar = bar
 
@@ -873,6 +872,7 @@ class RemoteFileBrowser(QDialog):
             ("Ctrl+L", self.path_bar.start_editing),
             ("Alt+Left", self._go_back),
             ("Alt+Up", self._go_up),
+            ("Alt+Home", self._go_home),
             ("F5", lambda: self._refresh(force=True)),
             ("Ctrl+F", self._focus_filter),
         ):
@@ -915,8 +915,7 @@ class RemoteFileBrowser(QDialog):
         self.show_hidden.toggled.connect(self._on_filter_switches)
         row.addWidget(self.show_hidden)
         row.addStretch()
-        self.count_label = ActivityLabel()
-        self.count_label.label.setObjectName("Meta")
+        self.count_label = CountLabel()
         row.addWidget(self.count_label)
         layout.addWidget(strip)
         self.list_column = column
@@ -934,7 +933,10 @@ class RemoteFileBrowser(QDialog):
         row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(8)
         key = "⌘L" if sys.platform == "darwin" else "Ctrl+L"
-        self._hint = f"Select an image, or double-click a folder to open it · {key} to type a path"
+        what = "Go into the folder to use, or select it" if self.pick == "folder" else (
+            "Select an image, or double-click a folder to open it"
+        )
+        self._hint = f"{what} · {key} to type a path"
         self.hint_label = QLabel(self._hint)
         self.hint_label.setObjectName("Meta")
         row.addWidget(self.hint_label, 1)
@@ -955,26 +957,10 @@ class RemoteFileBrowser(QDialog):
         row = QHBoxLayout(page)
         row.setContentsMargins(16, 0, 16, 0)
         row.setSpacing(10)
-        progress = QVBoxLayout()
-        progress.setSpacing(5)
-        progress.addStretch()
-        line = QHBoxLayout()
-        line.setSpacing(8)
-        self.download_label = QLabel()
-        self.download_label.setObjectName("Meta")
-        line.addWidget(self.download_label, 1)
-        self.download_amount = QLabel()
-        self.download_amount.setObjectName("DetailMono")
-        self.download_amount.setProperty("muted", "true")
-        line.addWidget(self.download_amount)
-        progress.addLayout(line)
-        self.download_bar = QProgressBar()
-        self.download_bar.setObjectName("ThinProgress")
-        self.download_bar.setTextVisible(False)
-        progress.addWidget(self.download_bar)
-        progress.addStretch()
-        row.addLayout(progress, 1)
+        self.transfer = TransferLine()
+        row.addWidget(self.transfer, 1)
         self.stop_button = QPushButton("Stop")
+        self.stop_button.setToolTip("Give up fetching this file")
         self.stop_button.setAutoDefault(False)
         self.stop_button.clicked.connect(self._stop_download)
         row.addWidget(self.stop_button)
@@ -1002,14 +988,18 @@ class RemoteFileBrowser(QDialog):
             move_alone(self)
         super().setVisible(visible)
 
+    def _name_server(self):
+        """The server's name on its button and on the title bar."""
+        button = self.remote_button
+        button.ensurePolished()
+        button.setText(button.fontMetrics().elidedText(self.connection.host, Qt.ElideMiddle, self.SERVER_ROOM))
+        button.setToolTip(f"The files on {self.connection.connection_info}")
+        self._update_title()
+
     def _update_title(self):
-        if self.pick == "folder":
-            title = "Choose a folder on the server"
-        elif self.pick == "file":
-            title = "Choose an image on the server"
-        else:
-            title = "Open remote image" if self.source == "remote" else "Open local image"
-        self.setWindowTitle(title)
+        what = {"folder": "Choose a folder", "file": "Choose an image"}.get(self.pick, "Open an image")
+        where = self.connection.host if self.source == "remote" else "this computer"
+        self.setWindowTitle(f"{what} on {where}")
 
     # ------------------------------------------------------- where we are ----
 
@@ -1056,7 +1046,7 @@ class RemoteFileBrowser(QDialog):
         """The folder last shown on this server (its home folder if that
         is gone), else its home folder."""
         if self.source != "remote":
-            return  # (Local chosen before this ran)
+            return  # (this computer chosen before this ran)
         last = RemoteFileBrowser._last_paths.get(server_name(self.connection))
         if last:
             self._navigate(last, remember=False, fallback=True)
@@ -1152,8 +1142,15 @@ class RemoteFileBrowser(QDialog):
 
     def _update_nav(self):
         folder = self._folder()
-        self.back_button.setEnabled(bool(self._back[self.source]))
-        self.up_button.setEnabled(bool(folder) and self._paths().split(folder)[0] != folder)
+        for button, able, tip, why_not in (
+            (self.back_button, bool(self._back[self.source]), "Back (Alt+Left)", "No folder to go back to yet"),
+            (
+                self.up_button, bool(folder) and self._paths().split(folder)[0] != folder,
+                "Up one level (Alt+Up)", "This is the topmost folder",
+            ),
+        ):
+            button.setEnabled(able)
+            button.setToolTip(tip if able else why_not)
 
     def _go_back(self):
         stack = self._back[self.source]
@@ -1285,9 +1282,7 @@ class RemoteFileBrowser(QDialog):
             self._update_waiting()
         if self._reconnect_thread is not None:
             self._update_connection()
-        if self._download_thread is not None:
-            self._update_download_label()
-        if self._waiting is None and self._reconnect_thread is None and self._download_thread is None:
+        if self._waiting is None and self._reconnect_thread is None:
             self._wait_timer.stop()
 
     def _refresh(self, force: bool = False):
@@ -1323,7 +1318,7 @@ class RemoteFileBrowser(QDialog):
         self._list_thread = None
         self._end_waiting()
         self._typed_entry = None
-        self._list_failed = False
+        self._list_failed = self._list_away = False
         self._list_partial = partial
         self._fallback_home = False
         folder = self._folder()
@@ -1373,14 +1368,13 @@ class RemoteFileBrowser(QDialog):
                 self._fetch_home(remember=False)
             return
         self._list_failed = True
+        self._list_away = self.source == "remote" and (disconnected or not self.connection.is_connected())
         self.model.set_entries([])
         self._reselect(None)
         self.count_label.setText("")
-        if self.source == "remote" and (disconnected or not self.connection.is_connected()):
-            self.view.set_empty_text("Not connected. Reconnect (on the left) to see the server’s files.")
-        else:
-            self.view.set_empty_text(f"Couldn’t open this folder: {message}")
-        self._update_connection()
+        self.count_label.setToolTip("")
+        self.view.set_empty_text(f"Couldn’t open this folder: {message}")
+        self._update_connection()  # (says it otherwise if there is none)
 
     def _cached_paths(self, entries):
         """The server files (and CASA images) with a copy in the cache."""
@@ -1422,16 +1416,14 @@ class RemoteFileBrowser(QDialog):
         if self._list_partial:
             text += " · server too slow for sizes and CASA types"
         self.count_label.setText(text)
+        left_out = left_out_text(counts)
+        self.count_label.setToolTip(f"{text}\n{left_out}" if left_out else text)
         if self.model.rowCount():
             self.view.set_empty_text("")
         elif self.model.text:
             self.view.set_empty_text(f"Nothing in this folder matches “{self.model.text}”.")
-        elif counts["others_hidden"]:
-            others = counts["others_hidden"]
-            files = "1 other file" if others == 1 else f"{others} other files"
-            self.view.set_empty_text(f"No images here. Turn off Images only to see {files}.")
-        elif counts["hidden"]:
-            self.view.set_empty_text("Only hidden files here. Turn on Hidden files to see them.")
+        elif left_out:
+            self.view.set_empty_text(f"No images here. {left_out}")
         else:
             self.view.set_empty_text("This folder is empty.")
 
@@ -1509,9 +1501,13 @@ class RemoteFileBrowser(QDialog):
             )
         self.open_button.setText(text)
         self.open_button.setEnabled(enabled and self._clear_thread is None)
-        self.open_button.setToolTip(
-            entry.path if entry is not None else "" if enabled else "Select an image first"
-        )
+        if enabled:
+            tip = entry.path if entry is not None else self._folder()
+        elif self.pick == "folder":
+            tip = "This folder could not be opened"
+        else:
+            tip = "Select an image first" if entry is None else hint
+        self.open_button.setToolTip(tip)
         self.hint_label.setText(hint)
 
     # ----------------------------------------------------------- details ----
@@ -1704,22 +1700,40 @@ class RemoteFileBrowser(QDialog):
         return self.connection.is_connected()
 
     def _update_connection(self):
+        """The places column, and a list empty for want of a connection,
+        follow the connection."""
         connection = self.connection
+        server, host = connection.connection_info, connection.host
         self._connected_seen = connection.is_connected()
         if self._reconnect_thread is not None:
-            self.places.show_reconnecting(waited("Reconnecting…", self._reconnect_since))
+            self.places.show_reconnecting(waited("Reconnecting…", self._reconnect_since), server)
+            away = f"Connecting to {host} again…"
         elif self._connected_seen:
-            detail = f"{connection.username} · port {connection.port}" if connection.username else f"port {connection.port}"
-            self.places.show_connected(connection.host, detail, self.can_switch_server)
+            detail = connection.username or ""
+            if connection.port not in (22, None):
+                detail += f"{' · ' * bool(detail)}port {connection.port}"
+            self.places.show_connected(host, detail, self.can_switch_server)
+            return
         else:
-            error = (connection.last_error or "").strip()
-            if "timed out" in error.lower():
-                reason = f"Timed out after {connection.timeout:.0f} s"
-            elif error:
-                reason = error.splitlines()[0][:90]
+            refused = connection.login_refused is not None
+            error = connection.login_refused or connection.last_error
+            if error:
+                from .connection_dialog import _short_reason
+
+                reason = _short_reason(error, connection.connect_params, connection.timeout)
             else:
                 reason = "The server stopped answering."
-            self.places.show_disconnected(reason)
+            self.places.show_disconnected(
+                reason, server, self.can_switch_server, sign_in=refused and self.can_switch_server
+            )
+            if not refused:
+                away = "Not connected. Reconnect (on the left) to see the server’s files."
+            elif self.can_switch_server:
+                away = f"Not signed in to {host}. Sign in again (on the left) to see its files."
+            else:
+                away = f"Not signed in to {host}. Close this window and connect again."
+        if self._list_away and self.source == "remote":
+            self.view.set_empty_text(away)
 
     def _poll_connection(self):
         connected = self.connection.is_connected()
@@ -1730,7 +1744,8 @@ class RemoteFileBrowser(QDialog):
             self._refresh(force=True)
 
     def _reconnect(self):
-        """Connect again; while that goes on, stop it."""
+        """Connect again; while that goes on, stop it. (A login the server
+        refused is not repeated as it was: the user is asked to sign in.)"""
         thread = self._reconnect_thread
         if thread is not None:
             _silence(thread)
@@ -1738,6 +1753,9 @@ class RemoteFileBrowser(QDialog):
             self._reconnect_thread = None
             self.connection.last_error = "Cancelled"
             self._update_connection()
+            return
+        if self.connection.login_refused is not None and self.can_switch_server:
+            self._switch_server(sign_in_again=True)
             return
         thread = ReconnectThread(self.connection)
         thread.done.connect(self._reconnected)
@@ -1755,14 +1773,17 @@ class RemoteFileBrowser(QDialog):
         if ok and self.source == "remote":
             self._refresh(force=True)
 
-    def _switch_server(self):
-        """Connect to another server and browse it (the main window takes
-        the new connection: serverChanged)."""
+    def _switch_server(self, sign_in_again=False):
+        """Connect to another server, or to this one that refused the login,
+        and browse it (the main window takes the new connection:
+        serverChanged)."""
         from .connection_dialog import ConnectionDialog
 
         made = []
         dialog = ConnectionDialog(self)
         dialog.connectionEstablished.connect(made.append)
+        if sign_in_again:
+            dialog.sign_in_again(self.connection)
         dialog.exec_()
         if not made or made[0] is self.connection:
             return
@@ -1775,6 +1796,7 @@ class RemoteFileBrowser(QDialog):
         self.connection = made[0]
         self._back["remote"] = []
         self.serverChanged.emit(self.connection)
+        self._name_server()
         self._update_connection()
         if self.source != "remote":
             self._set_source("remote", load_initial=True)
@@ -1801,19 +1823,18 @@ class RemoteFileBrowser(QDialog):
         size, count = self._cache_size
         if not count or self._clear_thread is not None:
             return
-        from .browser_parts import size_text
-
         # (the images on screen are read again from their copies)
         keep = self.cache.in_use()
-        files = "1 file" if count == 1 else f"{count} files"
-        answer = QMessageBox.question(
-            self, "Clear cache",
-            f"Delete the copies of {files} ({size_text(size)}) fetched from servers?\n\n"
-            "They are fetched again when next opened."
-            + (f" The {len(keep)} on screen stay." if keep else ""),
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        copies = "The copy of 1 file" if count == 1 else f"The copies of {count} files"
+        text = (
+            f"{copies} fetched from servers ({size_text(size)}) {'is' if count == 1 else 'are'} deleted, "
+            "and fetched again when next opened."
         )
-        if answer != QMessageBox.Yes:
+        if keep:
+            text += " That of the image on screen stays." if len(keep) == 1 else (
+                f" Those of the {len(keep)} images on screen stay."
+            )
+        if not ask(self, "Clear the cache?", text, "Clear"):
             return
         # Nothing is opened meanwhile: the copies are going
         self.places.show_cache_work("Clearing the cache…")
@@ -1835,7 +1856,7 @@ class RemoteFileBrowser(QDialog):
         self._refresh_details()
         self._update_open_button()
         if error:
-            QMessageBox.warning(self, "Clear cache", f"Couldn’t clear the cache:\n\n{error}")
+            show_warning(self, "Couldn’t clear the cache", error)
 
     # ----------------------------------------------------------- opening ----
 
@@ -1893,16 +1914,16 @@ class RemoteFileBrowser(QDialog):
             return
         if not self.connection.is_connected():
             self._update_connection()
-            QMessageBox.warning(
+            show_warning(
                 self, "Not connected",
-                "The connection to the server was lost. Reconnect (on the left) and try again.",
+                f"The connection to {self.connection.host} was lost. Connect again (on the left), then open the image.",
             )
             return
         # (It looks the file up first: the listing may be old, or have come
         # over SFTP, without the date of a CASA image)
         thread = DownloadThread(self.connection, self.cache, entry.path)
-        thread.progress.connect(self._on_download_progress)
-        thread.phase.connect(self._on_download_phase)
+        thread.progress.connect(self.transfer.on_progress)
+        thread.phase.connect(self.transfer.on_phase)
         thread.finished.connect(self._on_download_finished)
         thread.error.connect(self._on_download_error)
         # Kept from the garbage collector until it ends, whatever becomes of this
@@ -1924,48 +1945,11 @@ class RemoteFileBrowser(QDialog):
         self.footer_pages.setCurrentIndex(1 if downloading else 0)
         self._hold(downloading)
         if downloading:
-            name = self._download_entry.name
-            self._download_text = (
-                f"Downloading {self.download_label.fontMetrics().elidedText(name, Qt.ElideMiddle, 360)}"
-            )
-            self._download_phase = None
-            self._download_seen = time.monotonic()
-            self._update_download_label()
-            self.download_amount.setText("")
-            self.download_bar.setRange(0, 0)  # (moving until the size is known)
+            self.transfer.start(self._download_entry.name)
             self.stop_button.setFocus()
-            self._wait_timer.start()
         else:
+            self.transfer.stop()
             self.view.setFocus()
-
-    def _update_download_label(self):
-        """What the download is doing, and if nothing has come for a while
-        how long (a stalled transfer fails only after two minutes)."""
-        text = self._download_phase or self._download_text
-        quiet = time.monotonic() - self._download_seen
-        if quiet >= STALL_NOTE:
-            text += f" · no data for {quiet:.0f} s"
-        self.download_label.setText(text)
-
-    def _on_download_phase(self, text):
-        if _deleted(self):
-            return
-        self._download_phase = text
-        self._download_seen = time.monotonic()
-        self._update_download_label()
-
-    def _on_download_progress(self, transferred: int, total: int):
-        """Update download progress (works for both files and directories)."""
-        if _deleted(self):
-            return
-        self._download_seen = time.monotonic()
-        self._download_phase = None
-        self._update_download_label()
-        if total <= 0:
-            return
-        self.download_bar.setRange(0, 1000)
-        self.download_bar.setValue(int(1000 * transferred / total))
-        self.download_amount.setText(progress_text(transferred, total))
 
     def _on_download_finished(self, local_path: str):
         """The copy is there: say so and close."""
@@ -1980,9 +1964,7 @@ class RemoteFileBrowser(QDialog):
         self._download_thread = None
         self._set_downloading(False)
         self._update_connection()
-        QMessageBox.warning(
-            self, "Download failed", f"Couldn’t fetch {self._download_entry.name}:\n\n{error_msg}"
-        )
+        show_warning(self, f"Couldn’t fetch {self._download_entry.name}", error_msg)
 
     def _stop_download(self):
         """Stop fetching (what was fetched so far is deleted)."""

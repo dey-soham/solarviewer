@@ -7,6 +7,7 @@ They show what they are given and say what was clicked; the dialog does
 the listing, reading and fetching.
 """
 
+import fnmatch
 import os
 import posixpath
 import re
@@ -260,7 +261,10 @@ def waited(text, since, after=3):
 
 
 def short_time(mtime):
-    return datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M")
+    """``mtime`` as "12-24 13:02", or with its year instead of the time
+    ("2014-11-03") when that day of the year has come round again since."""
+    lately = -86400 < time.time() - mtime < 330 * 86400
+    return datetime.fromtimestamp(mtime).strftime("%m-%d %H:%M" if lately else "%Y-%m-%d")
 
 
 def full_time(mtime):
@@ -490,6 +494,9 @@ class ElidedLabel(QLabel):
     def text(self):
         return self._full
 
+    def minimumSizeHint(self):
+        return QSize(self.fontMetrics().averageCharWidth() * 6, super().minimumSizeHint().height())
+
     def paintEvent(self, event):
         painter = QPainter(self)
         rect = self.contentsRect()
@@ -521,6 +528,21 @@ class WrappedLabel(QLabel):
 
     def minimumSizeHint(self):
         return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
+
+
+class CountLabel(ActivityLabel):
+    """The line under a list: what it holds, or what is waited for beside a
+    spinner. As wide as its text, which is cut short where there is less room."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent=parent)
+        whole = self.label
+        self.label = ElidedLabel()
+        self.label.setObjectName("Meta")
+        self.layout().replaceWidget(whole, self.label)
+        whole.deleteLater()
+        for widget in (self, self.label):
+            widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
 
 
 class StatusDot(QWidget):
@@ -1116,30 +1138,32 @@ class PlacesPanel(QFrame):
         column.setContentsMargins(4, 0, 4 + self.GAP, 0)
         column.setSpacing(8)
         column.addWidget(kicker("Connection"))
-        line = QHBoxLayout()
-        line.setSpacing(8)
+        names = QGridLayout()
+        names.setHorizontalSpacing(8)
+        names.setVerticalSpacing(0)
+        names.setColumnMinimumWidth(0, STATUS_DOT + 3)
+        names.setColumnStretch(1, 1)
         self.dot = StatusDot()
-        line.addWidget(self.dot, 0, Qt.AlignVCenter)
+        names.addWidget(self.dot, 0, 0, Qt.AlignCenter)
         self.spinner = Spinner(STATUS_DOT + 3)
-        line.addWidget(self.spinner, 0, Qt.AlignVCenter)
-        names = QVBoxLayout()
-        names.setSpacing(0)
+        names.addWidget(self.spinner, 0, 0, Qt.AlignCenter)
         self.host_label = ElidedLabel()
         self.host_label.setObjectName("DetailValue")
-        names.addWidget(self.host_label)
+        names.addWidget(self.host_label, 0, 1)
         self.user_label = ElidedLabel()
         self.user_label.setObjectName("Meta")
-        names.addWidget(self.user_label)
-        line.addLayout(names, 1)
-        column.addLayout(line)
-        self.reason_label = QLabel()
-        self.reason_label.setObjectName("Meta")
-        self.reason_label.setWordWrap(True)
+        names.addWidget(self.user_label, 1, 1)
+        column.addLayout(names)
+        self.reason_label = WrappedLabel(role="Meta")
         column.addWidget(self.reason_label)
-        self.switch_link = SmallLink("Switch server…", self.switchRequested.emit)
-        column.addWidget(self.switch_link)
+        links = QVBoxLayout()
+        links.setSpacing(4)
         self.reconnect_link = SmallLink("Reconnect", self.reconnectRequested.emit)
-        column.addWidget(self.reconnect_link)
+        links.addWidget(self.reconnect_link)
+        self.switch_link = SmallLink("Switch server…", self.switchRequested.emit)
+        self.switch_link.setToolTip("Connect to another server and open an image from there")
+        links.addWidget(self.switch_link)
+        column.addLayout(links)
         layout.addWidget(connection)
 
         # Home and the pinned folders; the recent ones
@@ -1170,6 +1194,7 @@ class PlacesPanel(QFrame):
         self.cache_label.label.setObjectName("Meta")
         self.cache_label.label.setWordWrap(True)
         column.addWidget(self.cache_label)
+        self.cache_label.setToolTip("Copies of the servers' images opened so far, kept on this computer to open them at once")
         self.clear_link = SmallLink("Clear cache", self.clearCacheRequested.emit)
         column.addWidget(self.clear_link)
         layout.addWidget(cache)
@@ -1257,43 +1282,52 @@ class PlacesPanel(QFrame):
             self._give_menu(row, lambda p=path, r=row: self.recent_menu(p, r))
         self._fill(self._recent, rows, "Folders you open images from show here.")
 
+    def _show_names(self, first, second):
+        for label, text in ((self.host_label, first), (self.user_label, second)):
+            label.setText(text)
+            label.setToolTip(text)
+            label.setVisible(bool(text))
+
     def show_connected(self, host, detail, can_switch):
         self.dot.set_on(True)
         self.dot.show()
         self.spinner.hide()
-        self.host_label.setText(host)
-        self.user_label.setText(detail)
-        self.user_label.show()
+        self._show_names(host, detail)
         self.reason_label.hide()
         self.switch_link.setVisible(can_switch)
         self.reconnect_link.hide()
 
-    def show_disconnected(self, reason):
+    def show_disconnected(self, reason, server="", can_switch=False, sign_in=False):
+        """No connection to ``server``, and why; ``sign_in``: it refused the
+        login, which is therefore made anew."""
         self.dot.set_on(False)
         self.dot.show()
         self.spinner.hide()
-        self.host_label.setText("Disconnected")
-        self.user_label.hide()
+        self._show_names("Disconnected", server)
         self.reason_label.setText(reason)
         self.reason_label.setVisible(bool(reason))
-        self.switch_link.hide()
-        self.reconnect_link.setText("Reconnect")
+        self.switch_link.setVisible(can_switch)
+        self.reconnect_link.setText("Sign in again…" if sign_in else "Reconnect")
+        self.reconnect_link.setToolTip(
+            "Give the password or key again" if sign_in else "Connect again as before"
+        )
         self.reconnect_link.show()
 
-    def show_reconnecting(self, text):
+    def show_reconnecting(self, text, server=""):
         """Connecting again: the link then stops it."""
         self.dot.hide()
         self.spinner.show()
-        self.host_label.setText(text)
-        self.user_label.hide()
+        self._show_names(text, server)
         self.reason_label.hide()
         self.switch_link.hide()
         self.reconnect_link.setText("Cancel")
+        self.reconnect_link.setToolTip("Stop connecting")
         self.reconnect_link.show()
 
     def show_cache_work(self, text):
         self.cache_label.start(text)
         self.clear_link.setEnabled(False)
+        self.clear_link.setToolTip("")
 
     def set_cache(self, size, count):
         if count:
@@ -1302,6 +1336,9 @@ class PlacesPanel(QFrame):
         else:
             self.cache_label.stop("Cache · empty")
         self.clear_link.setEnabled(bool(count))
+        self.clear_link.setToolTip(
+            "Delete these copies. The images stay on the servers." if count else "There is nothing in it"
+        )
 
 
 class ColumnHandle(QSplitterHandle):
@@ -1392,7 +1429,7 @@ class FileListModel(QAbstractTableModel):
             if column == NAME:
                 return entry.name
             if column == SIZE and entry.path in self._cached:
-                return "In cache"
+                return "In the cache: it opens at once"
             if column == MODIFIED:
                 return full_time(entry.mtime)
         return None
@@ -1448,11 +1485,20 @@ class FileListModel(QAbstractTableModel):
             not self.images_only or kind != OTHER
         )
 
-    def _apply(self):
+    def _matches(self):
+        """What says whether a name holds the filter's text ("*" and "?" in
+        it stand for any letters, and any one)."""
         text = self.text.lower()
+        if "*" in text or "?" in text:
+            pattern = re.compile(fnmatch.translate(f"*{text}*"))
+            return lambda name: pattern.match(name.lower()) is not None
+        return lambda name: text in name.lower()
+
+    def _apply(self):
+        matches = self._matches()
         self._rows = [
             (entry, kind) for entry, kind in self._all
-            if self._visible(entry, kind) and (not text or text in entry.name.lower())
+            if self._visible(entry, kind) and matches(entry.name)
         ]
         self._sort()
 
@@ -1504,17 +1550,30 @@ def _count(n, one, many=None):
 
 
 def count_text(counts, filtering):
-    """The line under the list: "2 folders · 7 images · 31 other files hidden"."""
+    """The line under the list: "2 folders · 7 images · 31 not shown"."""
     if filtering:
         return f"{counts['matching']} of {counts['shown']} match"
-    parts = [_count(counts["folders"], "folder"), _count(counts["images"], "image")]
+    parts = []
+    if counts["folders"]:
+        parts.append(_count(counts["folders"], "folder"))
+    if counts["images"] or not counts["folders"]:
+        parts.append(_count(counts["images"], "image"))
     if counts["others"]:
         parts.append(_count(counts["others"], "other file"))
-    if counts["others_hidden"]:
-        parts.append(_count(counts["others_hidden"], "other file") + " hidden")
-    if counts["hidden"]:
-        parts.append(_count(counts["hidden"], "hidden file"))
+    left_out = counts["others_hidden"] + counts["hidden"]
+    if left_out:
+        parts.append(f"{left_out} not shown")
     return " · ".join(parts)
+
+
+def left_out_text(counts):
+    """How to see the files the list leaves out ("" if there are none)."""
+    parts = []
+    if counts["others_hidden"]:
+        parts.append(f"Turn off Images only to see {_count(counts['others_hidden'], 'other file')}.")
+    if counts["hidden"]:
+        parts.append(f"Turn on Hidden files to see {_count(counts['hidden'], 'hidden file')}.")
+    return " ".join(parts)
 
 
 # Each column's room past its content's: the 16px edges, the 12px gaps
@@ -1556,7 +1615,7 @@ class FileListHeader(QHeaderView):
         painter.save()
         font = self._font()
         painter.setFont(font)
-        colour = palette["text_secondary"]
+        colour = palette["text_secondary" if self.isEnabled() else "disabled"]
         painter.setPen(QColor(colour))
         content = _content(rect, logical)
         text = self.model().headerData(logical, Qt.Horizontal) if self.model() else ""
@@ -1599,6 +1658,9 @@ class FileListDelegate(QStyledItemDelegate):
 
     def paint(self, painter, option, index):
         palette = theme_manager.palette
+        if not option.state & QStyle.State_Enabled:
+            # (held still, while a file is fetched)
+            palette = dict.fromkeys(palette, palette["disabled"])
         body, mono, small = self._fonts(option)
         selected = bool(option.state & QStyle.State_Selected)
         kind = index.data(KIND_ROLE)
@@ -1725,7 +1787,7 @@ class FileListView(QTreeView):
         painter.setRenderHint(QPainter.Antialiasing)
         if self.selectionModel() is not None and self.selectionModel().isRowSelected(index.row(), index.parent()):
             painter.fillPath(path, QColor(palette["surface"]))
-            painter.setPen(QPen(QColor(palette["highlight"]), 1))
+            painter.setPen(QPen(QColor(palette["highlight" if self.isEnabled() else "disabled"]), 1))
             painter.drawPath(path)
         elif index.row() == self._hover_row:
             painter.fillPath(path, qcolor(palette["hover"]))
@@ -1847,23 +1909,23 @@ class DetailsPanel(QFrame):
         self.header_spinner = Spinner(10)
         heading.layout().insertWidget(heading.layout().count() - 1, self.header_spinner)
         self.full_link = SmallLink("Full header…", self.fullHeaderRequested.emit)
+        self.full_link.setToolTip("All its keywords, in a window")
         heading.layout().addWidget(self.full_link)
         block.addWidget(heading)
         self.read_button = QPushButton("Read header")
         self.read_button.setAutoDefault(False)
         self.read_button.setCursor(Qt.PointingHandCursor)
+        self.read_button.setToolTip("Telescope, time, frequency, unit and beam, without opening the image")
         self.read_button.clicked.connect(self.readRequested.emit)
         button_row = QHBoxLayout()
         button_row.addWidget(self.read_button)
         button_row.addStretch()
         block.addLayout(button_row)
-        self.note = QLabel("Fetches only the first few KB. Results are kept for this session.")
+        self.note = QLabel("Reads only the first few KB of the file. Kept for this session.")
         self.note.setObjectName("Hint")
         self.note.setWordWrap(True)
         block.addWidget(self.note)
-        self.header_error = QLabel()
-        self.header_error.setObjectName("Hint")
-        self.header_error.setWordWrap(True)
+        self.header_error = WrappedLabel(role="Hint")
         block.addWidget(self.header_error)
         self.header_grid = QGridLayout()
         self.header_grid.setHorizontalSpacing(10)
@@ -1877,6 +1939,7 @@ class DetailsPanel(QFrame):
         self.auto_switch = QCheckBox("Read headers automatically")
         self.auto_switch.setObjectName("Switch")
         self.auto_switch.setCursor(Qt.PointingHandCursor)
+        self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
         layout.addWidget(self.auto_switch)
         self.show_nothing()
 
@@ -1921,6 +1984,9 @@ class DetailsPanel(QFrame):
             )
             self.cache_check.setVisible(bool(cached))
             self.cache_text.setText("Cached" if cached else "Not cached")
+            tip = "Its copy on this computer is up to date: it opens at once" if cached else "Opening it fetches it from the server"
+            for widget in (self.cache_check, self.cache_text):
+                widget.setToolTip(tip)
         separator = "\\" if "\\" in folder and "/" not in folder else "/"
         shown = folder if folder.endswith(separator) else folder + separator
         self.path_value.setText(breakable(shown, at=separator))

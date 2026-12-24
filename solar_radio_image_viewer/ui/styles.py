@@ -818,7 +818,11 @@ def get_stylesheet(palette, is_dark=True):
         color: {p['text']};
         background-color: {p['surface_elevated']};
     }}
-    QLabel#PathSeparator {{
+    QPushButton#PathSegment:disabled, QPushButton#PathSegment[current="true"]:disabled,
+    QLabel#PathSeparator:disabled {{
+        color: {p['disabled']};
+    }}
+    QLabel#PathSeparator:enabled {{
         color: {p['text_faint']};
         font-family: {MONO_FAMILY};
         font-size: {FONT_SMALL}pt;
@@ -914,7 +918,7 @@ def get_stylesheet(palette, is_dark=True):
         font-family: {MONO_FAMILY};
         font-size: {FONT_META}pt;
     }}
-    QLabel#DetailMono[muted="true"] {{
+    QLabel#DetailMono[muted="true"]:enabled {{
         color: {p['text_dim']};
     }}
 

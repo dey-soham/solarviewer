@@ -307,10 +307,10 @@ def _as_connection_error(error, gateway=""):
             "neither in the SSH agent nor in ~/.ssh."
         )
     elif isinstance(error, paramiko.AuthenticationException):
+        # ("Authentication failed." is all it says of a plain refusal)
+        why = "." if str(error).lower().startswith("authentication failed") else f": {error}"
         plain = LoginRefused(
-            f"The gateway {gateway} refused the login: {error}"
-            if gateway
-            else f"Authentication failed: {error}"
+            f"The gateway {gateway} refused the login{why}" if gateway else f"Authentication failed{why}"
         )
     elif gateway:
         plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {error}")
