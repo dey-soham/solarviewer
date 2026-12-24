@@ -34,6 +34,11 @@ MOST_PIXELS = 96
 # A source stands out when its peak is this many times its error: noise alone
 # hardly ever is
 LEAST_PEAK = 5.0
+# What stands out can be this many times the area of the Gaussian that was
+# fitted: that one may be a bump the noise makes on a wide source, then. Few
+# are higher than this many times the noise, in the hundred beams of such a one
+MUCH_WIDER = 2.0
+HIGHEST_BUMP = 4.0
 # The part fitted follows the size found, up to this many times
 _ROUNDS = 8
 
@@ -51,9 +56,15 @@ class Gaussian(NamedTuple):
     y: float
     spread: np.ndarray  # C: [[xx, xy], [xy, yy]]
     ground: float
+    slope: np.ndarray  # of the ground, along x and y
     # The covariance of (peak, x, y, C_xx, C_xy, C_yy, ground and its slopes
     # along x and y): the errors squared, of one standard deviation
     covariance: np.ndarray
+
+    def at(self, x, y):
+        """Its values at the pixels ``x``, ``y``, with the ground."""
+        (xx, xy), (_yx, yy) = self.spread
+        return _model((self.peak, self.x, self.y, xx, xy, yy, self.ground, *self.slope), x, y)[0]
 
     def place_errors(self, matrix):
         """The errors of the centre along the axes that ``matrix`` (2x2)
@@ -111,12 +122,21 @@ def fit_gaussian(block, known, at, beam=None, noise=0.0):
     """
     why = None
     for flat, start in _starts(block, known, at):
-        for spread in (beam, _patch_spread(flat, known, start)):
-            if spread is not None:
-                try:
-                    return _fit_from(spread, block, known, start, beam, noise)
-                except NoFit as e:
-                    why = why or e
+        found, wide = None, _patch_spread(flat, known, start)
+        if beam is not None:
+            try:
+                found = _fit_from(beam, block, known, start, beam, noise)
+            except NoFit as e:
+                why = why or e
+        if found is None or np.linalg.det(wide) > MUCH_WIDER**2 * np.linalg.det(found.spread):
+            try:
+                fit = _fit_from(wide, block, known, start, beam, noise)
+                if found is None or _is_bump(found, fit, block, known, noise):
+                    found = fit
+            except NoFit as e:
+                why = why or e
+        if found is not None:
+            return found
     raise why
 
 
@@ -146,6 +166,19 @@ def _starts(block, known, at):
     yield flat, np.unravel_index(np.nanargmax(flat), flat.shape)
 
 
+def _is_bump(fit, wide, block, known, noise):
+    """Whether the Gaussian ``fit`` is only noise on the source ``wide``: that
+    is all in the block, and leaves no more than noise over where ``fit`` is.
+    (A burst on the disk is more, and so is what makes a disk uneven. In a
+    small region round a burst the flank of the disk can pass for a wide
+    source with a bump: its middle or its sides are outside then.)"""
+    reach = FWHM / 2 * np.sqrt(np.diag(wide.spread))
+    if any(centre < r or centre > n - 1 - r for centre, r, n in zip((wide.x, wide.y), reach, block.shape)):
+        return False
+    x, y, values = _pixels(block, known, _part((fit.x, fit.y), fit.spread, block.shape))
+    return np.abs(values - wide.at(x, y)).max() < HIGHEST_BUMP * noise
+
+
 def _patch_spread(block, known, at):
     """A first guess of the source's covariance, from the pixels round ``at``
     above half the peak: evenly filled, an ellipse of the source's FWHM has a
@@ -154,6 +187,26 @@ def _patch_spread(block, known, at):
     x, y = np.nonzero(patch(known & (block >= min(half, block[at])), at))
     # (and a pixel is an even patch of its own: 1/12)
     return (np.cov(x, y, bias=True) + np.identity(2) / 12) * 16 / FWHM**2
+
+
+def _part(middle, spread, size):
+    """The part of a block of ``size`` that is fitted round a source, thinned
+    when it is large: a slice along each axis."""
+    sides = [max(REACH * FWHM * math.sqrt(v), 3.0) for v in np.diag(spread)]
+    ends = [
+        (max(math.ceil(centre - side), 0), min(math.floor(centre + side) + 1, end))
+        for centre, side, end in zip(middle, sides, size)
+    ]
+    step = max(1, *(math.ceil((end - first) / MOST_PIXELS) for first, end in ends))
+    return tuple(slice(first, end, step) for first, end in ends)
+
+
+def _pixels(block, known, part):
+    """The pixels x and y in a _part of ``block`` that are ``known``, and
+    their values."""
+    used = known[part]
+    x, y = (axis[used].astype(float) for axis in np.mgrid[part])
+    return x, y, block[part][used].astype(np.float64)
 
 
 def _model(parameters, x, y):
@@ -187,22 +240,13 @@ def _fit_from(spread, block, known, at, beam, noise):
     parameters = seen = None
     middle = at
     for _round in range(_ROUNDS):
-        # The part of the block round the source, thinned
-        sides = [max(REACH * FWHM * math.sqrt(v), 3.0) for v in np.diag(spread)]
-        ends = [
-            (max(math.ceil(centre - side), 0), min(math.floor(centre + side) + 1, size))
-            for centre, side, size in zip(middle, sides, block.shape)
-        ]
-        step = max(1, *(math.ceil((end - first) / MOST_PIXELS) for first, end in ends))
-        if (ends, step) == seen:
+        part = _part(middle, spread, block.shape)
+        if part == seen:
             break
-        seen = ends, step
-        window = tuple(slice(first, end, step) for first, end in ends)
-        used = known[window]
-        if np.count_nonzero(used) < 16:
+        seen = part
+        x, y, values = _pixels(block, known, part)
+        if len(values) < 16:
             raise NoFit("too few pixels")
-        x, y = (axis[used].astype(float) for axis in np.mgrid[window])
-        values = block[window][used].astype(np.float64)
         if parameters is None:
             ground = float(np.percentile(values, 10))
             peak = float(block[at]) - ground
@@ -235,10 +279,10 @@ def _fit_from(spread, block, known, at, beam, noise):
             raise NoFit("the source is narrower than a pixel")
 
     left, slopes = _model(parameters, x, y)
-    covariance = _covariance(slopes, used, step, beam, float(np.sum((left - values) ** 2)), noise)
+    covariance = _covariance(slopes, known[part], part[0].step, beam, float(np.sum((left - values) ** 2)), noise)
     if covariance is None or peak < LEAST_PEAK * math.sqrt(covariance[0, 0]):
         raise NoFit("the source does not stand out")
-    return Gaussian(peak, x0, y0, spread, ground, covariance)
+    return Gaussian(peak, x0, y0, spread, ground, parameters[7:], covariance)
 
 
 def _covariance(slopes, used, step, beam, left, noise):
