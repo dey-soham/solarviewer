@@ -848,6 +848,7 @@ class ImagePage(QWidget):
         self._veil_widget = None
         self._redraw = None  # (activity, panes yet to draw, how many) of a redraw of several
         self._opening_drop = False  # dropped files are being opened
+        self._refused = None  # then, of several: takes why one does not open
         self.sync = PaneSync(self)
         self.sharing_tool = False  # (a pane is giving the others its tool)
 
@@ -1089,15 +1090,14 @@ class ImagePage(QWidget):
             self.remove_pane(pane)
         return loaded
 
-    @staticmethod
-    def _open_at(pane, path, position):
+    def _open_at(self, pane, path, position):
         """``pane`` opens ``path``; while it loads, it says which of several
         that is, if ``position`` (n, of) is given."""
-        pane.batch_position = position
+        pane.batch_position, pane.batch_refused = position, self._refused
         try:
             return pane.open_path(path)
         finally:
-            pane.batch_position = None
+            pane.batch_position = pane.batch_refused = None
 
     def add_image(self, slot=None):
         """Choose an image for ``slot`` (the first free one otherwise): on
@@ -1533,7 +1533,8 @@ class ImagePage(QWidget):
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in
-        turn, saying how far along; Cancel on one leaves the rest unopened."""
+        turn, saying how far along; Cancel on one leaves the rest unopened.
+        What did not open is said at the end, in one window."""
         if target is not None and _qt_deleted(target):
             target = None
         into_pane = isinstance(target, PaneFrame)
@@ -1542,11 +1543,14 @@ class ImagePage(QWidget):
         name = os.path.basename(paths[0].rstrip("/"))
         task = begin_activity(f"Opening {name}…", self, blocking=False)
         opened = 0
+        outcome = ""
+        refused = self._refused = [] if len(paths) > 1 else None
         try:
             for index, path in enumerate(paths):
                 # Asked for each file: one that did not load left its pane free
                 room = MAX_PANES - len(self.panes) + (into_pane and index == 0)
                 if room <= 0:
+                    outcome = f"Opened {opened} of {len(paths)} files: a tab holds {MAX_PANES} images at most"
                     break
                 total = min(len(paths), index + room)
                 position = None
@@ -1562,16 +1566,20 @@ class ImagePage(QWidget):
                     slot = target.index if index == 0 and isinstance(target, EmptySlot) else None
                     loaded = self.open_in_new_pane(path, slot, position)
                 if loaded is None:  # cancelled
-                    status.showMessage(f"Cancelled: opened {opened} of {len(paths)} files")
-                    return
+                    outcome = f"Cancelled: opened {opened} of {len(paths)} files"
+                    break
                 opened += bool(loaded)
                 if total > 1:
                     task.update(done=index + 1)
         finally:
             task.finish()
-            self._opening_drop = False
-        if len(paths) > 1 or not total:
-            status.showMessage(f"Opened {opened} of {len(paths)} files")
+            self._opening_drop, self._refused = False, None
+        if refused:
+            self.window().say_unopened(refused, len(paths))
+        if not outcome and len(paths) > 1:
+            outcome = f"Opened {opened} of {len(paths)} files"
+        if outcome:
+            status.showMessage(outcome)
 
     def _target_at(self, pos):
         """The pane frame or slot under ``pos`` (page coordinates), or None."""

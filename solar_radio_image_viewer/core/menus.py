@@ -342,7 +342,7 @@ class MenusMixin:
         cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
         if kind != IMAGE:
-            return self._open_no_image(kind, found)
+            return self._open_no_image(kind, found, tab.batch_refused if tab is not None else None)
         if tab is None:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False):
@@ -366,11 +366,8 @@ class MenusMixin:
                 if kind == IMAGE:
                     several = ((number, total), refused) if every and total > 1 else (None, None)
                     opened = self._open_in_own_tab(found, *several)
-                elif kind == SPECTRUM or found is None:
-                    opened = self._open_no_image(kind, found)
                 else:
-                    refused.append((found, None))
-                    opened = False
+                    opened = self._open_no_image(kind, found, refused)
                 if opened is None:  # the user cancelled: the rest too
                     if every and total > number:
                         self.statusBar().showMessage(f"Cancelled: {total - number} more not opened", 8000)
@@ -378,7 +375,7 @@ class MenusMixin:
                 if opened and not every:
                     break
         if refused:
-            self._say_unopened(refused, total)
+            self.say_unopened(refused, total)
 
     def _ask_about_many(self, count):
         """Whether to open all of ``count`` files (True), or the first image
@@ -413,17 +410,21 @@ class MenusMixin:
             forget_image(path)
         return kind, found
 
-    def _open_no_image(self, kind, found):
-        """The rest of ``open_path`` for what _look_into found no image in."""
+    def _open_no_image(self, kind, found, refused=None):
+        """The rest of ``open_path`` for what _look_into found no image in.
+        Of one of several, ``refused`` takes why there is nothing to open."""
         if kind == SPECTRUM:
             return self.open_spectrum(found)
         if found is None:
             self.statusBar().showMessage("Cancelled")
             return None
-        self._say_unopened([(found, None)])
+        if refused is None:
+            self.say_unopened([(found, None)])
+        else:
+            refused.append((found, None))
         return False
 
-    def _say_unopened(self, refused, total=1):
+    def say_unopened(self, refused, total=1):
         """Why some of the ``total`` paths did not open: ``refused`` has the
         reason of each, and its details or None."""
         title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
