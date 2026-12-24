@@ -8,6 +8,8 @@ Cache is stored in ~/.cache/solarviewer/remote/<host>/<path>
 import logging
 import os
 import json
+import posixpath
+import re
 import shutil
 import threading
 import time
@@ -16,6 +18,44 @@ from typing import Optional, Dict, Tuple
 from dataclasses import dataclass, asdict
 
 logger = logging.getLogger(__name__)
+
+_PARTIAL = re.compile(r"\.(\d+)\.\d+\.part$")  # (see partial_path)
+
+
+def server_name(connection):
+    """The name the copies of a server's files are kept under: its host,
+    and its port if that is not 22 (servers reached through tunnels are all
+    "localhost", each on a port of its own)."""
+    port = getattr(connection, "port", None)
+    return connection.host if port in (None, 22) else f"{connection.host}:{port}"
+
+
+def partial_path(target):
+    """Where a copy is written while it is fetched, beside ``target``, which
+    it becomes once it is whole (``put_in_place``)."""
+    return f"{target}.{os.getpid()}.{threading.get_ident()}.part"
+
+
+def put_in_place(partial, target):
+    """The whole copy ``partial`` (a file or a folder) becomes ``target``,
+    replacing what was there."""
+    if os.path.isdir(target) and not os.path.islink(target):
+        shutil.rmtree(target)
+    elif os.path.isdir(partial) and os.path.lexists(target):
+        os.remove(target)
+    os.replace(partial, target)
+
+
+def discard(path):
+    """Delete the file or folder ``path``, as far as that goes: it is not
+    wanted, and what it was left by is the error to tell."""
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, ignore_errors=True)
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
 
 
 @dataclass
@@ -107,10 +147,12 @@ class RemoteFileCache:
         return f"{host}:{remote_path}"
 
     def _sanitize_path(self, path: str) -> str:
-        """Convert a remote path to a safe local path component."""
-        # Remove leading slashes and replace problematic characters
-        safe = path.lstrip("/").replace(":", "_")
-        return safe
+        """``path`` of a server as one below a folder of the cache, never
+        outside it whatever ".." a server's names hold. The name stays the
+        server's: two files whose names differ only in ":" and "_" (a time
+        written either way) once shared one copy."""
+        safe = posixpath.normpath("/" + path).lstrip("/")
+        return safe.replace(":", "_") if os.name == "nt" else safe
 
     def get_cache_path(self, host: str, remote_path: str) -> Path:
         """
@@ -136,56 +178,40 @@ class RemoteFileCache:
         Returns None if:
         - File is not cached
         - Cached file doesn't exist on disk
-        - Remote file has been modified (different mtime or size)
+        - Remote file has been modified (see _up_to_date); the old copy
+          stays, maybe open in a window, until the new one takes its place
         """
-        key = self._make_cache_key(host, remote_path)
-
-        with self._lock:
-            if key not in self._metadata:
-                return None
-
-            entry = self._metadata[key]
-            local_path = Path(entry.local_path)
-
-            # Check if local file still exists
-            if not local_path.exists():
-                del self._metadata[key]
-                self._save_metadata()
-                return None
-
-            # Check if remote file has changed
-            if entry.remote_mtime != remote_mtime or entry.remote_size != remote_size:
-                # Remote file changed, invalidate cache
-                try:
-                    if local_path.is_dir():  # (fetched again over it, it would mix)
-                        shutil.rmtree(local_path)
-                    else:
-                        local_path.unlink()
-                except Exception:
-                    pass
-                del self._metadata[key]
-                self._save_metadata()
-                return None
-
-            return local_path
-
-    def is_cached(
-        self,
-        host: str,
-        remote_path: str,
-        remote_mtime: float,
-        remote_size: int,
-    ) -> bool:
-        """Whether an up-to-date copy of the remote file is cached; unlike
-        get_cached_path, a stale copy is left alone (for showing, not
-        opening)."""
         entry = self._metadata.get(self._make_cache_key(host, remote_path))
-        return (
-            entry is not None
-            and entry.remote_mtime == remote_mtime
-            and entry.remote_size == remote_size
-            and os.path.exists(entry.local_path)
-        )
+        if entry is None or not os.path.exists(entry.local_path):
+            return None
+        if not self._up_to_date(entry, remote_mtime, remote_size):
+            return None
+        return Path(entry.local_path)
+
+    @staticmethod
+    def _up_to_date(entry, mtime, size):
+        """Whether the copy ``entry`` is of the file as the server has it now.
+
+        A file's date and size come from one of two places, which must agree:
+        a listing made on the server gives fractions of a second, SFTP whole
+        ones; and a CASA image, a folder, is as large as all its files in the
+        one and as its own entry on the disk in the other, so folders go by
+        their date alone."""
+        if entry.remote_size < 0:
+            return False  # (partly deleted: see clear_cache)
+        if mtime is None or entry.remote_mtime is None:
+            same_date = mtime == entry.remote_mtime
+        else:
+            same_date = int(entry.remote_mtime) == int(mtime)
+        return same_date and (entry.remote_size == size or os.path.isdir(entry.local_path))
+
+    def copy_of(self, host: str, remote_path: str) -> Optional[str]:
+        """The copy of the remote file, if there is one, though the file may
+        have changed on the server since (see get_cached_path)."""
+        entry = self._metadata.get(self._make_cache_key(host, remote_path))
+        if entry is None or entry.remote_size < 0 or not os.path.exists(entry.local_path):
+            return None
+        return entry.local_path
 
     def remote_source(self, local_path) -> Optional[Tuple[str, str]]:
         """(host, remote path) of the server file ``local_path`` is a
@@ -212,6 +238,11 @@ class RemoteFileCache:
         """Mark a file as cached after downloading."""
         key = self._make_cache_key(host, remote_path)
         with self._lock:
+            # (a ":" in a name was once stored as "_": such a copy may have
+            # just been written over)
+            for other, entry in list(self._metadata.items()):
+                if ":" in entry.remote_path and entry.local_path == str(local_path):
+                    del self._metadata[other]
             self._metadata[key] = CacheEntry(
                 remote_path=remote_path,
                 local_path=str(local_path),
@@ -236,13 +267,35 @@ class RemoteFileCache:
             pass
         return total
 
+    def _remove_leftovers(self):
+        """Delete what a download left a day or more ago when the application
+        was killed (one that fails or is stopped deletes its own)."""
+        from ..processing.temp_files import _running
+
+        for root, folders, files in os.walk(self.cache_dir):
+            for name in folders + files:
+                partial = _PARTIAL.search(name)
+                if not partial or _running(int(partial[1])):
+                    continue
+                path = os.path.join(root, name)
+                try:
+                    # (its process may run on another machine, which has the
+                    # same home folder)
+                    old = time.time() - os.path.getmtime(path) > 86400
+                except OSError:
+                    continue
+                if old:
+                    discard(path)
+            folders[:] = [f for f in folders if f != self.PIECES_DIR and not _PARTIAL.search(f)]
+
     def get_cache_size(self) -> Tuple[int, int]:
         """
-        Get total cache size and number of files.
+        Get total cache size and number of files. (Slow: on a thread.)
 
         Returns:
             (total_bytes, file_count)
         """
+        self._remove_leftovers()
         total_size = 0
         file_count = 0
 
@@ -260,13 +313,10 @@ class RemoteFileCache:
 
         return total_size, file_count
 
-    def clear_cache(self, host: Optional[str] = None):
+    def clear_cache(self, keep=()):
         """
-        Clear cached files.
-
-        Args:
-            host: If specified, only clear cache for this host.
-                  If None, clear all cached files.
+        Delete the copies, but those in ``keep`` (local paths: the ones
+        open in a window, which reads them again).
 
         Raises:
             OSError: something could not be deleted. What is left stays
@@ -292,54 +342,20 @@ class RemoteFileCache:
             raise OSError(
                 f"SAFETY ERROR: Refusing to clear cache at suspicious path (missing 'solarviewer' or '.cache'): {resolved_path}"
             )
+        if not self.cache_dir.exists():
+            return
 
+        kept = {str(path).rstrip("/\\") for path in keep}
+        with self._lock:
+            cleared = [key for key, entry in self._metadata.items() if entry.local_path not in kept]
+        # (the slices of spectra are cleared on their own: Dynamic Spectrum Slices)
+        spare = {str(self.cache_dir / self.METADATA_FILE), str(self.cache_dir / self.PIECES_DIR)}
         failed = []
-        if host is None:
-            # Clear everything
-            keys_to_remove = list(self._metadata.keys())
-
-            # Delete physical files recursively
-            try:
-                if not self.cache_dir.exists():
-                    return
-
-                # Iterate over subdirectories in cache root
-                for item in self.cache_dir.iterdir():
-                    # Double check item is inside cache_dir
-                    if item.parent.resolve() != resolved_path:
-                        continue
-                    if item.name == self.PIECES_DIR:
-                        continue  # (cleared on its own: Dynamic Spectrum Slices)
-
-                    try:
-                        if item.is_dir():
-                            shutil.rmtree(item)
-                        elif item.name != self.METADATA_FILE:
-                            item.unlink()
-                    except Exception as e:
-                        failed.append(str(e) or type(e).__name__)
-            except Exception as e:
-                failed.append(str(e) or type(e).__name__)
-
-        else:
-            # Clear specific host only
-            safe_host = host.replace(":", "_").replace("@", "_at_")
-            host_dir = self.cache_dir / safe_host
-
-            if host_dir.exists() and host_dir.parent.resolve() == resolved_path:
-                try:
-                    shutil.rmtree(host_dir)
-                except Exception as e:
-                    failed.append(str(e) or type(e).__name__)
-
-            with self._lock:
-                keys_to_remove = [
-                    k for k, v in self._metadata.items() if v.remote_host == host
-                ]
+        self._delete_all_in(self.cache_dir, kept | spare, failed)
 
         # Update metadata
         with self._lock:
-            for key in keys_to_remove:
+            for key in cleared:
                 entry = self._metadata.get(key)
                 if entry is not None and failed and Path(entry.local_path).exists():
                     entry.remote_size = -1  # (matches no file of the server)
@@ -352,12 +368,26 @@ class RemoteFileCache:
             more = f" (and {len(failed) - 1} more)" if len(failed) > 1 else ""
             raise OSError(failed[0] + more)
 
-    def get_cached_files_for_host(self, host: str) -> list:
-        """Get list of cached files for a specific host."""
-        result = []
-        for entry in list(self._metadata.values()):
-            if entry.remote_host == host:
-                local_path = Path(entry.local_path)
-                if local_path.exists():
-                    result.append(entry)
-        return result
+    def _delete_all_in(self, folder, kept, failed):
+        """Delete what ``folder`` holds, but the paths ``kept`` and the
+        folders on the way to them; why anything could not be goes to
+        ``failed``."""
+        try:
+            items = list(folder.iterdir())
+        except OSError as e:
+            failed.append(str(e) or type(e).__name__)
+            return
+        for item in items:
+            path = str(item)
+            if path in kept:
+                continue
+            try:
+                if item.is_dir() and not item.is_symlink():
+                    if any(k.startswith(path + os.sep) for k in kept):
+                        self._delete_all_in(item, kept, failed)
+                    else:
+                        shutil.rmtree(item)
+                else:
+                    item.unlink()
+            except Exception as e:
+                failed.append(str(e) or type(e).__name__)

@@ -16,7 +16,6 @@ import socket
 import sys
 import threading
 import time
-from pathlib import Path
 from typing import List, Optional
 
 from PyQt5.QtCore import QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
@@ -69,8 +68,8 @@ from .browser_parts import (
     waited,
 )
 from .download_thread import DownloadThread
-from .file_cache import RemoteFileCache
-from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError
+from .file_cache import RemoteFileCache, server_name
+from .ssh_manager import RemoteFileInfo, SSHConnection, SSHConnectionError, close_later
 from ..ui.activity import ActivityLabel
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.styles import set_hand_cursor, theme_manager
@@ -85,7 +84,7 @@ SERVER_TIMEOUT = 60
 STALL_NOTE = 5
 
 
-def _base_finished(thread):
+def base_finished(thread):
     """QThread's own finished signal of ``thread``, whose class may have
     a ``finished`` of its own (with its result)."""
     return QThread.finished.__get__(thread, QThread)
@@ -107,37 +106,19 @@ def _deleted(obj):
     return sip.isdeleted(obj)
 
 
-def _close_later(channel):
-    """Close an SSH channel or SFTP session, not waiting: closing one sends a
-    message, which waits as long as the network is stalled."""
-
-    def close():
-        try:
-            channel.close()
-        except Exception:
-            pass
-
-    threading.Thread(target=close, name="ssh-channel-close", daemon=True).start()
-
-
 class ListDirectoryThread(QThread):
-    """Thread for listing directories without blocking UI."""
+    """Lists a folder of the server without blocking UI: everything in it
+    (hidden files too), folders first. ``sizes``: a CASA image has the size
+    of all its files, which on a slow disk takes the longest."""
 
     finished = pyqtSignal(list)  # list of RemoteFileInfo
     error = pyqtSignal(str)  # error message
 
-    def __init__(
-        self,
-        connection: SSHConnection,
-        path: str,
-        show_hidden: bool = False,
-        fits_only: bool = False,
-    ):
+    def __init__(self, connection: SSHConnection, path: str, sizes: bool = True):
         super().__init__()
         self.connection = connection
         self.path = path
-        self.show_hidden = show_hidden
-        self.fits_only = fits_only
+        self.sizes = sizes
         self._cancelled = False
         self._sftp = None  # Thread's own SFTP channel
         self._channel = None  # The channel of the fast path's command
@@ -149,7 +130,7 @@ class ListDirectoryThread(QThread):
         # Try to close our channels to interrupt blocking operation
         for channel in (self._sftp, self._channel):
             if channel:
-                _close_later(channel)
+                close_later(channel)
 
     def run(self):
         try:
@@ -161,15 +142,15 @@ class ListDirectoryThread(QThread):
                 # Uses os.scandir (Python 3.5+, faster) with os.listdir fallback (Python 3.4)
                 # Uses "OK:" prefix to distinguish success from script failure.
                 # A folder holding a CASA table gets its type ('t', from its
-                # table.info), a CASA image the size of its whole folder.
+                # table.info), a CASA image the date of its newest file (as
+                # ssh_manager.image_date) and the size of its whole folder.
                 # Newlines (stripped below) go out while it works, so that
                 # SERVER_TIMEOUT measures a stall, not the size of the folder.
                 py_script = """
 import os, json, sys, stat, time
 path = sys.argv[1]
 entries = []
-show_hidden = %s
-fits_only = %s
+sizes = %s
 BEAT = 15
 last_beat = 0
 
@@ -193,6 +174,20 @@ def table_type(folder):
     key, _, value = line.partition('=')
     return value.strip() if key.strip() == 'Type' else ''
 
+def image_date(folder, date):
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return date
+    for name in names:
+        beat()
+        if name != 'table.lock':
+            try:
+                date = max(date, os.lstat(os.path.join(folder, name)).st_mtime)
+            except OSError:
+                pass
+    return date
+
 def tree_size(folder):
     total = 0
     for root, dirs, files in os.walk(folder):
@@ -207,17 +202,14 @@ def tree_size(folder):
 
 def add_entry(name, is_dir, size, mtime):
     beat()
-    if not show_hidden and name.startswith('.'):
-        return
-    if fits_only and not is_dir:
-        if not name.lower().endswith(('.fits', '.fts', '.fit')):
-            return
     entry = {'n': name, 'd': is_dir, 's': size, 'm': mtime}
     if is_dir:
         full = os.path.join(path, name)
         entry['t'] = table_type(full)
         if entry['t'] == 'Image':
-            entry['s'] = tree_size(full)
+            entry['m'] = image_date(full, mtime)
+            if sizes:
+                entry['s'] = tree_size(full)
     entries.append(entry)
 
 try:
@@ -248,10 +240,7 @@ try:
 except Exception as exc:
     sys.stderr.write(str(exc))
     sys.exit(1)
-""" % (
-                    "True" if self.show_hidden else "False",
-                    "True" if self.fits_only else "False",
-                )
+""" % self.sizes
 
                 # Try python3 first
                 cmd = f"python3 -c {shlex.quote(py_script)} {shlex.quote(self.path)}"
@@ -260,7 +249,7 @@ except Exception as exc:
 
                 # Check for cancellation before reading
                 if self._cancelled:
-                    _close_later(self._channel)
+                    close_later(self._channel)
                     return
 
                 out_data = stdout.read().decode("utf-8").strip()
@@ -271,7 +260,7 @@ except Exception as exc:
 
                 def give_up(channel=self._channel):
                     timed_out.set()
-                    _close_later(channel)
+                    close_later(channel)
 
                 watchdog = threading.Timer(SERVER_TIMEOUT, give_up)
                 watchdog.daemon = True
@@ -319,7 +308,7 @@ except Exception as exc:
             if self._cancelled:
                 return
             if self._channel:
-                _close_later(self._channel)  # (timed out: its command may run on)
+                close_later(self._channel)  # (timed out: its command may run on)
 
             # FALLBACK: Use SFTP loop (slow for large dirs)
             logger.debug(f"[SSH-List] SFTP fallback: listing {self.path}")
@@ -342,28 +331,13 @@ except Exception as exc:
                 if self._cancelled:
                     break
 
-                name = attr.filename
-
-                # Skip hidden files if not requested
-                if not self.show_hidden and name.startswith("."):
-                    continue
-
-                is_dir = stat.S_ISDIR(attr.st_mode)
-                full_path = posixpath.join(self.path, name)
-
-                info = RemoteFileInfo(
-                    name=name,
-                    path=full_path,
-                    is_dir=is_dir,
+                entries.append(RemoteFileInfo(
+                    name=attr.filename,
+                    path=posixpath.join(self.path, attr.filename),
+                    is_dir=stat.S_ISDIR(attr.st_mode),
                     size=attr.st_size,
                     mtime=attr.st_mtime,
-                )
-
-                # Filter for FITS files if requested
-                if self.fits_only and not is_dir and not info.is_fits:
-                    continue
-
-                entries.append(info)
+                ))
 
             if not self._cancelled:
                 # Sort: directories first, then alphabetically
@@ -408,7 +382,7 @@ class AutocompleteThread(QThread):
         """Request cancellation."""
         self._cancelled = True
         if self._sftp:
-            _close_later(self._sftp)
+            close_later(self._sftp)
 
     def run(self):
         try:
@@ -487,10 +461,20 @@ def _tree_size(folder, cancelled=lambda: False):
     return total
 
 
+def _image_date(folder, date):
+    """As ssh_manager.image_date, of the CASA image in the local ``folder``."""
+    try:
+        with os.scandir(folder) as scanner:
+            dates = [e.stat(follow_symlinks=False).st_mtime for e in scanner if e.name != "table.lock"]
+    except OSError:
+        return date
+    return max([date, *dates])
+
+
 def list_local(path, cancelled=lambda: False):
     """The entries of the local folder ``path``, as a server's are listed:
-    a folder holding a CASA table has its type, a CASA image the size of
-    its whole folder."""
+    a folder holding a CASA table has its type, a CASA image the date of
+    its newest file and the size of its whole folder."""
     entries = []
     with os.scandir(path) as scanner:
         for item in scanner:
@@ -501,12 +485,12 @@ def list_local(path, cancelled=lambda: False):
                 info = item.stat()
             except OSError:
                 continue  # (a broken link)
-            table, size = None, info.st_size
+            table, size, date = None, info.st_size, info.st_mtime
             if is_dir:
                 table = _table_type(item.path)
                 if table == "Image":
-                    size = _tree_size(item.path, cancelled)
-            entries.append(RemoteFileInfo(item.name, item.path, is_dir, size, info.st_mtime, table))
+                    size, date = _tree_size(item.path, cancelled), _image_date(item.path, date)
+            entries.append(RemoteFileInfo(item.name, item.path, is_dir, size, date, table))
     return entries
 
 
@@ -566,10 +550,27 @@ class LocalListThread(QThread):
             self.finished.emit(entries)
 
 
+def header_text(path, connection=None):
+    """The FITS header at the start of the file ``path`` (of the server with
+    ``connection``, else of this computer), read 2880-byte block by block
+    to its END card: never the image."""
+    from .remote_files import read_header
+
+    gzipped = path.lower().endswith(".gz")
+    if connection is None:
+        with open(path, "rb") as raw:
+            return read_header(raw, gzipped=gzipped)
+    sftp = connection.open_sftp()
+    try:
+        sftp.get_channel().settimeout(SERVER_TIMEOUT)
+        with sftp.open(path, "rb") as raw:
+            return read_header(raw, gzipped=gzipped)
+    finally:
+        sftp.close()
+
+
 class HeaderThread(QThread):
-    """Reads the FITS header at the start of a file (of the server with
-    ``connection``, else of this computer), 2880-byte block by block to
-    its END card: never the image."""
+    """Reads a file's header (``header_text``)."""
 
     done = pyqtSignal(str)  # the header's text
     failed = pyqtSignal(str)
@@ -580,21 +581,8 @@ class HeaderThread(QThread):
         self.connection = connection
 
     def run(self):
-        from .remote_files import read_header
-
-        gzipped = self.path.lower().endswith(".gz")
         try:
-            if self.connection is None:
-                with open(self.path, "rb") as raw:
-                    text = read_header(raw, gzipped=gzipped)
-            else:
-                sftp = self.connection.open_sftp()
-                try:
-                    sftp.get_channel().settimeout(SERVER_TIMEOUT)
-                    with sftp.open(self.path, "rb") as raw:
-                        text = read_header(raw, gzipped=gzipped)
-                finally:
-                    sftp.close()
+            text = header_text(self.path, self.connection)
         except Exception as e:
             self.failed.emit(str(e) or type(e).__name__)
             return
@@ -729,7 +717,6 @@ class RemoteFileBrowser(QDialog):
         self._fallback_home = False
         self._download_thread: Optional[DownloadThread] = None
         self._download_entry = None
-        self._download_target = None
         self._reading = None  # the key of the header being read
         self._header_errors = {}
         self._reconnect_thread = None
@@ -1047,10 +1034,18 @@ class RemoteFileBrowser(QDialog):
         port = self.connection.port
         return f"remote-{self.connection.host}" + ("" if port in (22, None) else f"-{port}")
 
-    def _server_key(self):
-        """The server, for the listing cache (a host may serve as several)."""
-        connection = self.connection
-        return f"{connection.username}@{connection.host}:{connection.port}"
+    @staticmethod
+    def _listing_key(connection, folder):
+        """Of the listing cache: the server (a host may serve as several),
+        and the folder there."""
+        return f"{connection.username}@{connection.host}:{connection.port}", folder
+
+    @classmethod
+    def listed_lately(cls, connection, folder):
+        """The entries of the server's ``folder`` if it was listed less than
+        a minute ago, else None."""
+        entries, listed = cls._listing_cache.get(cls._listing_key(connection, folder), (None, 0.0))
+        return entries if time.time() - listed < cls._cache_ttl else None
 
     def _normalise(self, path):
         if self.source == "local":
@@ -1062,7 +1057,7 @@ class RemoteFileBrowser(QDialog):
         is gone), else its home folder."""
         if self.source != "remote":
             return  # (Local chosen before this ran)
-        last = RemoteFileBrowser._last_paths.get(self.connection.host)
+        last = RemoteFileBrowser._last_paths.get(server_name(self.connection))
         if last:
             self._navigate(last, remember=False, fallback=True)
         elif self.connection.last_home:
@@ -1089,7 +1084,7 @@ class RemoteFileBrowser(QDialog):
             del stack[:-50]
         self._set_folder(path)
         if self.source == "remote":
-            RemoteFileBrowser._last_paths[self.connection.host] = path
+            RemoteFileBrowser._last_paths[server_name(self.connection)] = path
         else:
             RemoteFileBrowser._last_local = path
         self._select_after = select
@@ -1250,7 +1245,7 @@ class RemoteFileBrowser(QDialog):
         """Start ``thread``, kept alive until it ends (closing the dialog
         does not wait for it)."""
         RemoteFileBrowser._running.add(thread)
-        _base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._running.discard(t))
+        base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._running.discard(t))
         self._mine = [t for t in self._mine if t.isRunning()] + [thread]
         thread.start()
 
@@ -1307,11 +1302,11 @@ class RemoteFileBrowser(QDialog):
             if not self.connection.is_connected():
                 self._listing_failed(token, "", disconnected=True)
                 return
-            cached = RemoteFileBrowser._listing_cache.get((self._server_key(), folder))
-            if cached is not None and not force and time.time() - cached[1] < self._cache_ttl:
-                self._listed(token, cached[0], fresh=False)
+            listed = None if force else self.listed_lately(self.connection, folder)
+            if listed is not None:
+                self._listed(token, listed, fresh=False)
                 return
-            thread = ListDirectoryThread(self.connection, folder, show_hidden=True, fits_only=False)
+            thread = ListDirectoryThread(self.connection, folder)
         else:
             thread = LocalListThread(folder)
         thread.finished.connect(
@@ -1334,7 +1329,8 @@ class RemoteFileBrowser(QDialog):
         folder = self._folder()
         paths = self._paths()
         if fresh and not partial and self.source == "remote":
-            RemoteFileBrowser._listing_cache[(self._server_key(), folder)] = (entries, time.time())
+            key = self._listing_key(self.connection, folder)
+            RemoteFileBrowser._listing_cache[key] = (entries, time.time())
         # Inside a CASA image (its path typed): show it in its folder instead
         parent, name = paths.split(folder)
         if casa_named(name) and parent != folder and any(
@@ -1390,11 +1386,11 @@ class RemoteFileBrowser(QDialog):
         """The server files (and CASA images) with a copy in the cache."""
         if self.source != "remote":
             return set()
-        host = self.connection.host
+        host = server_name(self.connection)
         return {
             e.path for e in entries
             if (not e.is_dir or casa_named(e.name) or e.table_type == "Image")
-            and self.cache.is_cached(host, e.path, e.mtime, e.size)
+            and self.cache.get_cached_path(host, e.path, e.mtime, e.size)
         }
 
     def _on_filter(self, text):
@@ -1886,11 +1882,11 @@ class RemoteFileBrowser(QDialog):
     def _download_and_open(self, entry: RemoteFileInfo):
         """Fetch ``entry`` into the cache (unless a current copy is there),
         then say so and close."""
-        host = self.connection.host
+        host = server_name(self.connection)
         self.current_path = posixpath.dirname(entry.path) or "/"
-        cached_path = self.cache.get_cached_path(host, entry.path, entry.mtime, entry.size)
-        if cached_path:
-            self._deliver(str(cached_path), True)
+        copy = self.cache.get_cached_path(host, entry.path, entry.mtime, entry.size)
+        if copy is not None:
+            self._deliver(str(copy), True)
             return
         if not self.connection.is_connected():
             self._update_connection()
@@ -1899,20 +1895,18 @@ class RemoteFileBrowser(QDialog):
                 "The connection to the server was lost. Reconnect (on the left) and try again.",
             )
             return
-        # (A stopped download opens a new SFTP channel itself, in its thread:
-        # opening one here would hold the window still while the server is slow)
-        local_path = self.cache.get_cache_path(host, entry.path)
-        thread = DownloadThread(self.connection, entry.path, str(local_path), is_directory=entry.is_dir)
+        # (It looks the file up first: the listing may be old, or have come
+        # over SFTP, without the date of a CASA image)
+        thread = DownloadThread(self.connection, self.cache, entry.path)
         thread.progress.connect(self._on_download_progress)
         thread.phase.connect(self._on_download_phase)
         thread.finished.connect(self._on_download_finished)
         thread.error.connect(self._on_download_error)
         # Kept from the garbage collector until it ends, whatever becomes of this
         RemoteFileBrowser._active_downloads.append(thread)
-        _base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._remove_active_thread(t))
+        base_finished(thread).connect(lambda t=thread: RemoteFileBrowser._remove_active_thread(t))
         self._download_thread = thread
         self._download_entry = entry
-        self._download_target = local_path
         self._set_downloading(True)
         thread.start()
 
@@ -1971,69 +1965,31 @@ class RemoteFileBrowser(QDialog):
         self.download_amount.setText(progress_text(transferred, total))
 
     def _on_download_finished(self, local_path: str):
-        """Mark the copy cached, say so and close."""
+        """The copy is there: say so and close."""
         if _deleted(self):
             return
-        entry = self._download_entry
         self._download_thread = None
-        self.cache.mark_cached(self.connection.host, entry.path, Path(local_path), entry.mtime, entry.size)
         self._deliver(local_path, True)
 
     def _on_download_error(self, error_msg: str):
         if _deleted(self):
             return
-        entry = self._download_entry
-        thread, self._download_thread = self._download_thread, None
-        cache, target = self.cache, self._download_target
-        discard = lambda: RemoteFileBrowser._discard_partial(cache, target, entry.is_dir, entry.name)
-        if thread.isRunning():
-            _base_finished(thread).connect(discard)
-        else:
-            discard()
+        self._download_thread = None
         self._set_downloading(False)
         self._update_connection()
-        QMessageBox.warning(self, "Download failed", f"Couldn’t fetch {entry.name}:\n\n{error_msg}")
+        QMessageBox.warning(
+            self, "Download failed", f"Couldn’t fetch {self._download_entry.name}:\n\n{error_msg}"
+        )
 
     def _stop_download(self):
-        """Stop fetching: what was fetched so far is deleted once the
-        transfer has stopped."""
+        """Stop fetching (what was fetched so far is deleted)."""
         thread = self._download_thread
         if thread is None:
             return
         self._download_thread = None
         _silence(thread)
         thread.cancel()
-        cache, target, entry = self.cache, self._download_target, self._download_entry
-        _base_finished(thread).connect(
-            lambda: RemoteFileBrowser._discard_partial(cache, target, entry.is_dir, entry.name)
-        )
         self._set_downloading(False)
-
-    @staticmethod
-    def _discard_partial(cache, local_path, is_directory, name):
-        """Delete what a stopped download left in ``cache``: never anything
-        outside it, a copy it lists, or a file being fetched again."""
-        import shutil
-
-        path = Path(local_path) / name if is_directory else Path(local_path)
-        try:
-            root = cache.cache_dir.resolve()
-            resolved = path.resolve()
-            if root not in resolved.parents or not resolved.exists():
-                return
-            if cache.remote_source(resolved) is not None:
-                return
-            if any(
-                t.isRunning() and Path(t.local_path).resolve() == Path(local_path).resolve()
-                for t in RemoteFileBrowser._active_downloads
-            ):
-                return
-            if resolved.is_dir():
-                shutil.rmtree(resolved)
-            else:
-                resolved.unlink()
-        except OSError:
-            pass
 
     # ---------------------------------------------------------- the path ----
 
@@ -2075,10 +2031,10 @@ class RemoteFileBrowser(QDialog):
         if self.source == "local":
             self._run_completion(CallThread(_local_completions, folder, partial), show)
             return
-        cached = RemoteFileBrowser._listing_cache.get((self._server_key(), folder))
-        if cached is not None and time.time() - cached[1] < self._cache_ttl:
+        listed = self.listed_lately(self.connection, folder)
+        if listed is not None:
             show([
-                e.path for e in cached[0]
+                e.path for e in listed
                 if e.is_dir and e.name.lower().startswith(partial.lower())
                 and (partial.startswith(".") or not e.name.startswith("."))
             ])

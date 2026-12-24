@@ -330,7 +330,7 @@ class PanelsMixin:
         path = os.path.expanduser(self.dir_entry.text().strip().strip("'\""))
         if path and os.path.exists(path):
             self.open_path(path)
-        elif path:
+        elif path and not self.open_server_place(path):
             self.show_status_message(f"No such file or image: {path}")
 
     # ---------------------------------------------------------- inspector

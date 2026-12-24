@@ -197,6 +197,7 @@ class SolarRadioImageTab(
         self._remote_file_list = []  # List of RemoteFileInfo for remote navigation
         self._remote_base_dir = None  # Remote directory path
         self._is_remote_mode = False  # Whether current file is from remote
+        self._server_image = None  # The image there (file_navigation.ServerImage)
 
         # Ruler/distance measurement state
         self._ruler_mode = False
@@ -540,6 +541,8 @@ class SolarRadioImageTab(
         """
         if not hasattr(self, "imagename") or not self.imagename:
             QMessageBox.warning(self, "No image", "Please open an image first.")
+            return False
+        if reload_data and not self.copy_is_here():
             return False
 
         label = self.load_label() if reload_data else "Updating the display…"

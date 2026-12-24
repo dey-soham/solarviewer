@@ -112,9 +112,12 @@ class PresetsMixin:
         }
 
     def _apply_settings_state(self, state):
+        from ...remote.file_cache import server_name
+
         server = state.get("images_on")
         connection = self._main_connection()
-        if server and connection is not None and connection.host == server.get("host"):
+        # (before 1.4 "host" was the host alone, also for a port not 22)
+        if server and connection and server.get("host") in (server_name(connection), connection.host):
             self._use_server(connection, folder="")
         elif server:
             self._use_server(None)

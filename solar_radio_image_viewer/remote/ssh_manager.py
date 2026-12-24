@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
+from .file_cache import discard, partial_path, put_in_place, server_name
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -43,6 +45,38 @@ except ImportError:
 
 # SFTP channels a folder (a CASA image) is fetched over at once
 DOWNLOAD_CHANNELS = 4
+
+
+def close_later(channel):
+    """Close an SSH channel or SFTP session, not waiting: closing one sends a
+    message, which waits as long as the network is stalled."""
+
+    def close():
+        try:
+            channel.close()
+        except Exception:
+            pass
+
+    threading.Thread(target=close, name="ssh-channel-close", daemon=True).start()
+
+
+def plain_name(name):
+    """``name``, a file's in a folder the server listed, unless it would lead
+    out of the folder it is copied to: no server names a file so, and a
+    hostile one could have the copy written anywhere."""
+    if name in ("", ".", "..") or "/" in name or os.sep in name or "\0" in name:
+        raise SSHConnectionError(f"The server sent a file name that is not one: {name!r}")
+    return name
+
+
+def image_date(own, entries):
+    """When the CASA image in a folder last changed: the date of its newest
+    file, of ``entries`` as SFTP lists them, or ``own``, the folder's, if that
+    is later. An image cleaned further, or written to otherwise, keeps the
+    date of its folder. (table.lock is left out: reading an image may touch
+    it.)"""
+    dates = [e.st_mtime or 0 for e in entries if e.filename != "table.lock"]
+    return max([own or 0, *dates])
 
 
 class _CountingReader:
@@ -71,6 +105,13 @@ class SSHConnectionError(Exception):
     """Exception raised for SSH connection errors."""
 
     pass
+
+
+class ConnectionLost(SSHConnectionError):
+    """The connection ended under what was waiting on it."""
+
+    def __init__(self):
+        super().__init__("The connection to the server was lost. Try again.")
 
 
 class LoginRefused(SSHConnectionError):
@@ -161,18 +202,6 @@ class RemoteFileInfo:
     # Set"...), "" if none, None if not looked at (listed over SFTP)
     table_type: Optional[str] = None
 
-    @property
-    def is_fits(self) -> bool:
-        """Check if this is a FITS file."""
-        lower = self.name.lower()
-        return lower.endswith((".fits", ".fts", ".fit"))
-
-    @property
-    def is_casa_image(self) -> bool:
-        """Check if this might be a CASA image directory."""
-        # CASA images are directories containing specific files
-        return self.is_dir
-
 
 class SSHConnection:
     """
@@ -181,8 +210,7 @@ class SSHConnection:
     Usage:
         conn = SSHConnection()
         conn.connect("user@hostname", key_path="~/.ssh/id_rsa")
-        files = conn.list_directory("/data/fits/")
-        local_path = conn.download_file("/data/fits/image.fits", "/tmp/cache/")
+        conn.download_file("/data/fits/image.fits", "/tmp/cache/image.fits")
         conn.disconnect()
     """
 
@@ -193,7 +221,15 @@ class SSHConnection:
             )
 
         self._client: Optional[SSHClient] = None
+        # The SFTP session for what goes one at a time (looking a file up,
+        # a download): for one thread at once. None once a download that
+        # failed or was stopped has closed it, until it is next needed.
         self._sftp: Optional[SFTPClient] = None
+        self._session = threading.RLock()
+        # The sessions the download under way waits on, and whether
+        # stop_transfer() has closed them
+        self._waited_on: list = []
+        self._stopped = False
         self._host: str = ""
         self._port: int = 22
         self._username: str = ""
@@ -454,7 +490,7 @@ class SSHConnection:
         made = self._connections_made
         with self._reconnecting:
             # Another thread connected again while this one waited
-            if self._connections_made != made and self.is_connected() and self._sftp is not None:
+            if self._connections_made != made and self.is_connected():
                 return True
             try:
                 # Clean up existing connection
@@ -497,47 +533,6 @@ class SSHConnection:
             self._connected = False
             return False
 
-    def ping_connection(self, timeout: float = 5.0) -> bool:
-        """
-        Actively test connection by sending traffic.
-
-        Args:
-            timeout: Timeout in seconds for the test
-
-        Returns:
-            True if connection is responsive, False otherwise
-        """
-        if not self._connected or not self._client:
-            return False
-
-        try:
-            transport = self._client.get_transport()
-            if transport is None or not transport.is_active():
-                self._connected = False
-                return False
-
-            # Set a timeout on the socket for this check
-            sock = transport.sock
-            old_timeout = sock.gettimeout()
-            sock.settimeout(timeout)
-
-            try:
-                # Use stat('.') which requires an actual server round-trip
-                # Unlike getcwd() which might use cached data
-                if self._sftp:
-                    self._sftp.stat(".")
-                else:
-                    # Just send keep-alive if no SFTP
-                    transport.send_ignore()
-            finally:
-                sock.settimeout(old_timeout)
-
-            return True
-        except Exception as e:
-            logger.warning(f"[SSH] Ping failed: {e}")
-            self._connected = False
-            return False
-
     def ensure_connected(self) -> bool:
         """
         Ensure connection is active, auto-reconnecting if needed.
@@ -567,78 +562,11 @@ class SSHConnection:
 
         return False
 
-    def check_health(self) -> dict:
-        """
-        Perform a health check on the connection.
-
-        Returns:
-            dict with status info: {
-                'connected': bool,
-                'transport_active': bool,
-                'sftp_active': bool,
-                'can_reconnect': bool
-            }
-        """
-        result = {
-            "connected": False,
-            "transport_active": False,
-            "sftp_active": False,
-            "can_reconnect": bool(self._connect_params),
-        }
-
-        if not self._client:
-            return result
-
-        try:
-            transport = self._client.get_transport()
-            if transport and transport.is_active():
-                result["transport_active"] = True
-                result["connected"] = True
-        except Exception:
-            pass
-
-        try:
-            if self._sftp:
-                # Try a simple operation to test SFTP
-                self._sftp.getcwd()
-                result["sftp_active"] = True
-        except Exception:
-            pass
-
-        return result
-
-    def refresh_sftp(self) -> bool:
-        """
-        Refresh the SFTP channel.
-        Useful if the previous SFTP session was interrupted.
-
-        Returns:
-            True if refresh succeeded, False otherwise
-        """
-        if not self._connected or not self._client:
-            return False
-
-        try:
-            # Close existing SFTP if any
-            if self._sftp:
-                try:
-                    self._sftp.close()
-                except Exception:
-                    pass
-
-            # Open new SFTP channel
-            self._sftp = self._client.open_sftp()
-            return True
-        except Exception as e:
-            logger.warning(f"[SSH] Failed to refresh SFTP: {e}")
-            return False
-
     @property
     def connection_info(self) -> str:
-        """Get a string describing the current connection."""
-        if self.is_connected():
-            return f"{self._username}@{self._host}:{self._port}"
-        return "Not connected"
+        """The server as the interface names it, "me@server" (with its port
+        if that is not 22), also while the connection is lost."""
+        return f"{self._username}@{server_name(self)}" if self._host else "Not connected"
 
     @property
     def host(self) -> str:
@@ -679,13 +607,13 @@ class SSHConnection:
         """Run ``command`` on the server: (stdin, stdout, stderr), as paramiko's
         SSHClient.exec_command."""
         if not self._client:
-            raise SSHConnectionError("Not connected to remote server")
+            raise SSHConnectionError("Not connected to the server")
         return self._client.exec_command(command, timeout=timeout)
 
     def open_sftp(self):
         """A new SFTP session of its own (e.g. for another thread)."""
         if not self._client:
-            raise SSHConnectionError("Not connected to remote server")
+            raise SSHConnectionError("Not connected to the server")
         return self._client.open_sftp()
 
     def receiving(self, within: float = 10.0) -> bool:
@@ -732,109 +660,42 @@ class SSHConnection:
             pass
         return True
 
-    def list_directory(
-        self,
-        path: str,
-        show_hidden: bool = False,
-        fits_only: bool = False,
-    ) -> List[RemoteFileInfo]:
-        """
-        List contents of a remote directory.
-
-        Args:
-            path: Remote directory path
-            show_hidden: Include hidden files (starting with .)
-            fits_only: Only show FITS files and directories
-
-        Returns:
-            List of RemoteFileInfo objects
-        """
-        if not self.is_connected():
-            raise SSHConnectionError("Not connected to remote server")
-
-        try:
-            entries = []
-            for attr in self._sftp.listdir_attr(path):
-                name = attr.filename
-
-                # Skip hidden files if not requested
-                if not show_hidden and name.startswith("."):
-                    continue
-
-                is_dir = stat.S_ISDIR(attr.st_mode)
-                full_path = os.path.join(path, name)
-
-                info = RemoteFileInfo(
-                    name=name,
-                    path=full_path,
-                    is_dir=is_dir,
-                    size=attr.st_size,
-                    mtime=attr.st_mtime,
-                )
-
-                # Filter for FITS files if requested
-                if fits_only and not is_dir and not info.is_fits:
-                    continue
-
-                entries.append(info)
-
-            # Sort: directories first, then alphabetically
-            entries.sort(key=lambda x: (not x.is_dir, x.name.lower()))
-            return entries
-
-        except IOError as e:
-            raise SSHConnectionError(f"Failed to list directory {path}: {e}")
+    def _shared_sftp(self):
+        """The connection's own SFTP session (hold ``_session`` to use it)."""
+        if self._sftp is None:
+            self._sftp = self.open_sftp()
+        return self._sftp
 
     def get_file_info(self, path: str) -> RemoteFileInfo:
-        """Get information about a remote file or directory."""
+        """The file at ``path`` as the server has it now; a folder has the
+        date of its newest file (it is taken to be a CASA image: image_date)."""
         if not self.is_connected():
-            raise SSHConnectionError("Not connected to remote server")
+            raise SSHConnectionError("Not connected to the server")
 
         try:
-            attr = self._sftp.stat(path)
-            return RemoteFileInfo(
-                name=os.path.basename(path),
-                path=path,
-                is_dir=stat.S_ISDIR(attr.st_mode),
-                size=attr.st_size,
-                mtime=attr.st_mtime,
-            )
-        except IOError as e:
-            raise SSHConnectionError(f"Failed to get file info for {path}: {e}")
+            with self._session:
+                sftp = self._shared_sftp()
+                attr = sftp.stat(path)
+                is_dir = stat.S_ISDIR(attr.st_mode)
+                files = sftp.listdir_attr(path) if is_dir else []
+        except FileNotFoundError:
+            raise SSHConnectionError(f"{path} is no longer on the server")
+        except (EOFError, OSError, paramiko.SSHException) as e:
+            if not self.is_connected():
+                raise ConnectionLost()
+            reason = getattr(e, "strerror", None) or str(e) or type(e).__name__
+            raise SSHConnectionError(f"{path} could not be looked up on the server: {reason}")
+        return RemoteFileInfo(
+            name=os.path.basename(path),
+            path=path,
+            is_dir=is_dir,
+            size=attr.st_size,
+            mtime=image_date(attr.st_mtime, files) if is_dir else attr.st_mtime,
+            # ("table.info": it holds a table, of a type not looked at)
+            table_type=None if any(f.filename == "table.info" for f in files) else "",
+        )
 
-    def _recover_after_transfer_failure(self, is_network_error: bool = False):
-        """Recover the SFTP channel after a failed transfer.
-
-        If is_network_error is True, the transport is likely dead and we
-        attempt a full SSH reconnection.  Otherwise we just refresh the
-        SFTP channel.
-        """
-        if is_network_error:
-            # Transport is probably dead — try full reconnect (which replaces
-            # the SFTP channel; another thread's reconnect may have already)
-            logger.warning("[SSH] Network error during transfer, attempting full reconnect...")
-            try:
-                if self.reconnect():
-                    logger.warning("[SSH] Reconnect successful after transfer failure")
-                    return
-                else:
-                    logger.warning("[SSH] Reconnect failed after transfer failure")
-            except Exception as e:
-                logger.warning(f"[SSH] Reconnect error: {e}")
-        else:
-            # Transport may still be alive — just refresh SFTP channel
-            if self._sftp:
-                try:
-                    self._sftp.close()
-                except Exception:
-                    pass
-                self._sftp = None
-            if self._client:
-                try:
-                    self._sftp = self._client.open_sftp()
-                except Exception:
-                    # If re-opening fails, the transport is dead too
-                    self._sftp = None
+    # ---------- Downloads ----------
 
     def download_file(
         self,
@@ -847,34 +708,18 @@ class SSHConnection:
 
         Args:
             remote_path: Path to remote file
-            local_path: Local directory or file path to save to
-            progress_callback: Optional callback(bytes_transferred, total_bytes)
+            local_path: Path of the local copy
+            progress_callback: Optional callback(bytes_transferred,
+                total_bytes); it may raise to stop
 
         Returns:
-            Local path where file was saved
+            ``local_path``
         """
-        if not self.is_connected():
-            raise SSHConnectionError("Not connected to remote server")
 
-        # If local_path is a directory, append the filename
-        if os.path.isdir(local_path):
-            local_path = os.path.join(local_path, os.path.basename(remote_path))
+        def fetch(partial, progress):
+            self._waiting_on(self._shared_sftp()).get(remote_path, partial, callback=progress)
 
-        # Ensure parent directory exists
-        os.makedirs(os.path.dirname(local_path), exist_ok=True)
-
-        progress_callback = self._noting_data(progress_callback)
-        try:
-            self._sftp.get(remote_path, local_path, callback=progress_callback)
-            return local_path
-        except (socket.timeout, EOFError, ConnectionResetError, BrokenPipeError):
-            # Network-level failures — transport is likely dead
-            self._recover_after_transfer_failure(is_network_error=True)
-            raise  # Re-raise the original exception for DownloadThread to handle
-        except Exception as e:
-            # Other failures (permission, disk, etc.) — SFTP channel may be bad
-            self._recover_after_transfer_failure(is_network_error=False)
-            raise SSHConnectionError(f"Failed to download {remote_path}: {e}")
+        return self._download(remote_path, local_path, progress_callback, fetch)
 
     def download_directory(
         self,
@@ -884,75 +729,126 @@ class SSHConnection:
         phase_callback: Optional[Callable[[str], None]] = None,
     ) -> str:
         """
-        Recursively download a directory (useful for CASA images).
+        Download a folder and all it holds (a CASA image).
 
         Args:
-            remote_path: Path to remote directory
-            local_path: Local directory to save to
-            progress_callback: Optional callback(bytes_transferred, total_bytes)
+            remote_path: Path to the remote folder
+            local_path: Path of the local copy (the folder itself, not the
+                one to put it in)
+            progress_callback: Optional callback(bytes_transferred,
+                total_bytes); it may raise to stop
             phase_callback: Optional callback(text), told what is going on
                 while no bytes flow; it may raise to stop
 
         Returns:
-            Local path where directory was saved
+            ``local_path``
         """
-        if not self.is_connected():
-            raise SSHConnectionError("Not connected to remote server")
-
-        progress_callback = self._noting_data(progress_callback)
         phase = phase_callback or (lambda _text: None)
-        try:
-            # Create local directory with same name
-            local_dir = os.path.join(local_path, os.path.basename(remote_path))
-            os.makedirs(local_dir, exist_ok=True)
 
+        def fetch(partial, progress):
+            os.makedirs(partial, exist_ok=True)
             # One tar stream from the server where it runs commands (each
             # file over SFTP costs several round trips), else file by file
             phase("Sizing the folder…")
-            if self._download_by_tar(remote_path, local_path, progress_callback):
-                return local_dir
-            files_to_download = self._get_files_recursive_with_sizes(remote_path, phase=phase)
-            self._download_files(files_to_download, local_dir, progress_callback)
-            return local_dir
+            if not self._download_by_tar(remote_path, partial, progress):
+                files = self._get_files_recursive_with_sizes(remote_path, phase=phase)
+                self._download_files(files, partial, progress)
 
-        except (socket.timeout, EOFError, ConnectionResetError, BrokenPipeError):
-            # Network-level failures — transport is likely dead
-            self._recover_after_transfer_failure(is_network_error=True)
-            raise  # Re-raise for DownloadThread to handle with user-friendly message
-        except Exception as e:
-            # Other failures — SFTP channel may be bad but transport might be OK
-            self._recover_after_transfer_failure(is_network_error=False)
-            raise SSHConnectionError(f"Failed to download directory {remote_path}: {e}")
+        return self._download(remote_path, local_path, progress_callback, fetch)
+
+    def _download(self, remote_path, local_path, progress_callback, fetch):
+        """One download at a time: ``fetch(path, progress)`` into a path
+        beside ``local_path``, which it is moved to once whole. One that
+        fails or is stopped leaves nothing, and what was there before."""
+        if not self.is_connected():
+            raise SSHConnectionError("Not connected to the server")
+        os.makedirs(os.path.dirname(local_path), exist_ok=True)
+        partial = partial_path(local_path)
+        with self._session:  # (one stopped just before this ends first)
+            self._waited_on, self._stopped = [], False
+            try:
+                fetch(partial, self._noting_data(progress_callback))
+                put_in_place(partial, local_path)
+                return local_path
+            except Exception as e:
+                discard(partial)
+                if self._stopped or isinstance(e, InterruptedError):
+                    self._recover_after_transfer_failure(is_network_error=False)
+                    raise InterruptedError("Download cancelled")
+                network = (socket.timeout, EOFError, ConnectionResetError, BrokenPipeError)
+                if isinstance(e, network) or not self.is_connected():
+                    # Network-level failures — transport is likely dead
+                    self._recover_after_transfer_failure(is_network_error=True)
+                    raise ConnectionLost()
+                # Other failures (permission, disk, etc.) — SFTP channel may be bad
+                self._recover_after_transfer_failure(is_network_error=False)
+                raise SSHConnectionError(getattr(e, "strerror", None) or str(e) or type(e).__name__)
+            finally:
+                self._waited_on = []
+
+    def _waiting_on(self, channel):
+        """``channel`` (an SFTP session or a command's channel), which the
+        download under way is about to wait on."""
+        self._waited_on.append(channel)
+        if self._stopped:
+            raise InterruptedError("Download cancelled")
+        return channel
+
+    def stop_transfer(self) -> None:
+        """End the download under way at once, from any thread. (It would
+        see a flag only when data next arrives, on a stalled link never.)"""
+        self._stopped = True
+        for channel in list(self._waited_on):
+            close_later(channel)
+
+    def _recover_after_transfer_failure(self, is_network_error: bool = False):
+        """Recover the SFTP channel after a failed transfer.
+
+        If is_network_error is True, the transport is likely dead and we
+        attempt a full SSH reconnection.  Otherwise only the SFTP channel is
+        closed, and opened again when next needed: what the server still
+        sends for this transfer is not taken for the answer to the next.
+        """
+        if is_network_error:
+            # Transport is probably dead — try full reconnect (which replaces
+            # the SFTP channel; another thread's reconnect may have already)
+            logger.warning("[SSH] Network error during transfer, attempting full reconnect...")
+            try:
+                if self.reconnect():
+                    logger.warning("[SSH] Reconnect successful after transfer failure")
+                else:
+                    logger.warning("[SSH] Reconnect failed after transfer failure")
+            except Exception as e:
+                logger.warning(f"[SSH] Reconnect error: {e}")
+        elif self._sftp is not None:
+            close_later(self._sftp)
+            self._sftp = None
 
     def _download_by_tar(self, remote_path, local_path, progress_callback):
-        """Fetch folder ``remote_path`` into ``local_path`` as one tar
-        stream from a command on the server: on ui-02 a CASA image (9 files)
-        took 2.6 s so against 10.6 s over SFTP, whose every file waits on
-        several round trips. Returns False, to fetch it over SFTP instead,
+        """Fetch folder ``remote_path`` into the folder ``local_path`` as one
+        tar stream from a command on the server: on ui-02 a CASA image (9
+        files) took 2.6 s so against 10.6 s over SFTP, whose every file waits
+        on several round trips. Returns False, to fetch it over SFTP instead,
         where the server runs no commands, has no tar or the stream fails."""
-        import posixpath
         import shlex
         import tarfile
 
         if not hasattr(tarfile, "data_filter"):
             return False  # (a Python without tar's safe extraction)
-        parent, name = posixpath.split(remote_path.rstrip("/"))
         # The files' total size first (for the progress; not du: some file
-        # systems give folders the size of their contents), then the tar
+        # systems give folders the size of their contents), then the tar.
+        # (Links are followed, as over SFTP: what they lead to is not here.)
         command = (
-            f"cd {shlex.quote(parent or '/')} && "
-            f"find {shlex.quote(name)} -type f -printf '%s\\n' | awk '{{s += $1}} END {{print s + 0}}' && "
-            f"tar cf - -- {shlex.quote(name)}"
+            f"cd {shlex.quote(remote_path)} && "
+            "find -L . -type f -printf '%s\\n' | awk '{s += $1} END {printf \"%.0f\\n\", s}' && "
+            "tar chf - ."
         )
         try:
             _, stdout, _ = self.exec_command(command)
         except Exception:
             return False
-        channel = stdout.channel
+        channel = self._waiting_on(stdout.channel)
         try:
-            # (no data for this long: stalled, as DownloadThread sets it)
-            sock = self.transport.sock if self.transport else None
-            channel.settimeout(sock.gettimeout() if sock is not None else None)
             line = stdout.readline().strip()
             if not line.isdigit():
                 return False
@@ -960,8 +856,6 @@ class SSHConnection:
             try:
                 with tarfile.open(fileobj=reader, mode="r|") as tar:
                     for member in tar:
-                        if member.name != name and not member.name.startswith(name + "/"):
-                            return False  # (not the folder asked for)
                         tar.extract(member, local_path, filter="data")
             except tarfile.TarError:
                 return False
@@ -970,7 +864,7 @@ class SSHConnection:
             reader.finish()
             return True
         finally:
-            channel.close()
+            close_later(channel)
 
     def _download_files(self, files, local_dir, progress_callback):
         """Fetch ``files`` ((remote, relative path, size)) into ``local_dir``,
@@ -1027,13 +921,15 @@ class SSHConnection:
             except Exception:
                 return  # (the other channels carry on)
             try:
-                work(sftp)
+                work(self._waiting_on(sftp))
+            except InterruptedError:
+                pass
             finally:
-                sftp.close()
+                close_later(sftp)
 
         for _ in range(min(DOWNLOAD_CHANNELS, len(files)) - 1):
             threading.Thread(target=helper, name="sftp-folder", daemon=True).start()
-        work(self._sftp)
+        work(self._waiting_on(self._shared_sftp()))
         # The files other channels are still fetching (not a channel still
         # opening: it finds nothing left and closes)
         with state:
@@ -1044,15 +940,15 @@ class SSHConnection:
     def _get_files_recursive_with_sizes(
         self, remote_path: str, base_path: str = None, phase=None
     ) -> List[Tuple[str, str, int]]:
-        """Get all files in a directory recursively with their sizes."""
+        """Get all files in a folder recursively with their sizes."""
         if base_path is None:
             base_path = remote_path
         if phase is not None:
             phase("Listing the folder’s files…")
 
         files = []
-        for attr in self._sftp.listdir_attr(remote_path):
-            full_path = os.path.join(remote_path, attr.filename)
+        for attr in self._waiting_on(self._shared_sftp()).listdir_attr(remote_path):
+            full_path = os.path.join(remote_path, plain_name(attr.filename))
             rel_path = os.path.relpath(full_path, base_path)
 
             if stat.S_ISDIR(attr.st_mode):
@@ -1062,67 +958,19 @@ class SSHConnection:
 
         return files
 
-    def _get_files_recursive(
-        self, remote_path: str, base_path: str = None
-    ) -> List[Tuple[str, str]]:
-        """Get all files in a directory recursively."""
-        if base_path is None:
-            base_path = remote_path
-
-        files = []
-        for attr in self._sftp.listdir_attr(remote_path):
-            full_path = os.path.join(remote_path, attr.filename)
-            rel_path = os.path.relpath(full_path, base_path)
-
-            if stat.S_ISDIR(attr.st_mode):
-                files.extend(self._get_files_recursive(full_path, base_path))
-            else:
-                files.append((full_path, rel_path))
-
-        return files
-
-    def path_exists(self, path: str) -> bool:
-        """Check if a remote path exists."""
-        if not self.is_connected():
-            return False
-
-        try:
-            self._sftp.stat(path)
-            return True
-        except IOError:
-            return False
-
     def get_home_directory(self) -> str:
-        """Get the home directory on the remote server."""
+        """Get the home folder on the remote server."""
         if not self.is_connected():
-            raise SSHConnectionError("Not connected to remote server")
+            raise SSHConnectionError("Not connected to the server")
 
         try:
             # Use SFTP normalize to get absolute path of ~
             # Note: this returns the canonical/resolved path, not the symlinked path
             # e.g. if /home/user is a symlink to /misc/home/user, this returns /misc/home/user
-            home = self._sftp.normalize(".")
+            with self._session:
+                home = self._shared_sftp().normalize(".")
             # Cache for non-blocking access later
             self._last_home = home
             return home
         except Exception:
             return "/"
-
-    def get_directory_count(self, path: str) -> int:
-        """
-        Get the number of items in a directory (fast - just counts names).
-
-        Args:
-            path: Remote directory path
-
-        Returns:
-            Number of items in directory, or -1 if error
-        """
-        if not self.is_connected():
-            return -1
-
-        try:
-            # listdir is faster than listdir_attr as it doesn't fetch attributes
-            return len(self._sftp.listdir(path))
-        except Exception:
-            return -1
