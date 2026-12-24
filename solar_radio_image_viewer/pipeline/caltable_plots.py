@@ -517,13 +517,14 @@ def gain_vs_time(figure, table, choice, palette):
     if len(solutions) < 2:
         this = "spectral window" if len(table.windows) > 1 else "table"
         raise NotShown(f"This {this} has one solution: there is nothing to follow over time")
-    moments = utc(window.time[solutions])
-    places, names = date2num(moments), table.polarizations
+    places, names = date2num(utc(window.time[solutions])), table.polarizations
 
     def plot(ax, antenna):
         values = amplitude_or_phase(window.gain[solutions, antenna], choice.what)
+        # (one line for all the channels: thousands of lines take minutes)
+        x = np.broadcast_to(places[:, None], values.shape[:2]).ravel()
         for p, colour in zip(range(len(names)), COLOURS):
-            ax.plot(moments, values[..., p], linestyle="", color=colour, **_marks(values[..., p].size))
+            ax.plot(x, values[..., p].ravel(), linestyle="", color=colour, **_marks(x.size))
 
         def reading(x, _y):
             nearest = np.abs(places - x).argmin()
