@@ -54,13 +54,14 @@ class SpectraMasksMixin:
 
     ``_NOISE_NAMES``, ``_ask_save_path``, ``_binned``, ``_channel_count``,
     ``_cleaning``, ``_do``, ``_file_ranges``, ``_full_freq_axis``,
-    ``_full_time_axis``, ``_image``, ``_image_index``, ``_images``, ``_part``,
-    ``_previewing``, ``_redisplay``, ``_remote``, ``_rfi_cache``,
-    ``_rfi_options``, ``_sample_dt``, ``_save_folder``, ``_saved_cleaning``,
-    ``_shown_raw``, ``_spectrum_index``, ``_time_dim``,
-    ``_update_status_summary``, ``canvas``, ``current_filename``,
-    ``extendMaskBtn``, ``extendSelectedAct``, ``keepBtn``, ``logger``,
-    ``maskSummary``, ``rfiNote``, ``rfiSlider``, ``roiButton``
+    ``_full_time_axis``, ``_image``, ``_image_index``, ``_images``,
+    ``_only_preview``, ``_part``, ``_previewing``, ``_redisplay``,
+    ``_remote``, ``_rfi_cache``, ``_rfi_options``, ``_sample_dt``,
+    ``_save_folder``, ``_saved_cleaning``, ``_shown_raw``,
+    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``,
+    ``canvas``, ``current_filename``, ``extendMaskBtn``,
+    ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
+    ``rfiNote``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less
@@ -741,8 +742,7 @@ class SpectraMasksMixin:
         """A region (samples of the data shown) the automatic flags leave alone."""
         if self._shown_raw is None or ixmax < ixmin or iymax < iymin:
             return
-        if self._previewing():
-            self.statusBar().showMessage("The page is still loading: draw on it once it shows in full", 5000)
+        if self._only_preview("draw on it"):
             return
         region = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("keep", region))
@@ -787,8 +787,7 @@ class SpectraMasksMixin:
         the whole file, as a range of its samples and channels."""
         if self._shown_raw is None or ixmax < ixmin or iymax < iymin:
             return
-        if self._previewing():
-            self.statusBar().showMessage("The page is still loading: draw on it once it shows in full", 5000)
+        if self._only_preview("draw on it"):
             return
         mask = self._file_ranges(ixmin, ixmax, iymin, iymax)
         self._do(("add", mask))

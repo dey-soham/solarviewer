@@ -134,33 +134,12 @@ class SpectraNavigationMixin:
             self._outline_shown()
 
     def _get_slice_data(self, page_idx, downsample=1):
-        """Helper to extract a data slice from the FITS handle."""
-        if not self.hdul or self._full_time_axis is None:
-            return None, None, None
-
-        total_samples = len(self._full_time_axis)
-        start_idx, end_idx = self._page_bounds(page_idx)
-
-        if start_idx >= total_samples or start_idx < 0:
-            return None, None, None
-
-        raw_data = self._image()
-
-        # Apply downsampling for fast preview if requested
-        step = max(1, downsample)
-
-        try:
-            # In RAM as (time, freq), in blocks (a long time range reports
-            # how far it got, and stops)
-            data = read_rows(raw_data, self._time_dim, start_idx, end_idx, step)
-            time_slice = self._full_time_axis[start_idx:end_idx:step]
-            return data, time_slice, self._full_freq_axis
-
-        except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                raise  # (a background read stopped)
-            self.logger.error(f"Error extracting slice at page {page_idx}: {e}")
-            return None, None, None
+        """(data, times, frequencies) of page ``page_idx`` as the file has
+        them, every ``downsample``-th sample: read in blocks (a long time
+        range reports how far it got, and stops), off the GUI thread."""
+        start, stop = self._page_bounds(page_idx)
+        data = read_rows(self._image(), self._time_dim, start, stop, downsample)
+        return data, self._full_time_axis[start:stop:downsample], self._full_freq_axis
 
     def _get_fast_slice_data(self, page_idx):
         """Ultra-fast extraction of low-res data from RAM-cached overview."""
@@ -198,6 +177,7 @@ class SpectraNavigationMixin:
         if page_to_load != last:
             self._page_step = 1 if page_to_load > last else -1  # (the way the view is moving)
         self._last_page_loaded = page_to_load
+        self._pending_page = page_to_load
 
         # 1. Instant Preview from RAM (Feature 5 Optimized)
         # We do this FIRST even if cached, to provide instantaneous visual feedback of the button press.
@@ -213,15 +193,22 @@ class SpectraNavigationMixin:
             data, time_axis, freq_axis = self._data_cache[page_to_load]
             self.logger.info(f"Loaded page {page_to_load} from cache")
             # Schedule the high-res update to allow the fast-preview to be drawn first
-            self._pending_page = page_to_load
             QTimer.singleShot(
                 10, lambda: self._completeLoad(page_to_load, data, time_axis, freq_axis)
             )
             return
 
         # 3. Schedule Full-res Data (Async Load from file)
-        self._pending_page = page_to_load
         QTimer.singleShot(10, lambda: self._loadFullRes(page_to_load))
+
+    def _only_preview(self, then):
+        """Whether the page shows as its preview only, saying so: what is
+        wanted (``then``: "draw on it") has to wait for the page itself."""
+        if not self._previewing():
+            return False
+        why = "The page is still loading" if self._pending_page >= 0 else "The page could not be read"
+        self.statusBar().showMessage(f"{why}: {then} once it shows in full", 5000)
+        return True
 
     def _completeLoad(self, page_idx, data, time_axis, freq_axis):
         """Final display of high-res data for both cache hits and file loads."""

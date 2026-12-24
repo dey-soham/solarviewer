@@ -131,10 +131,11 @@ class SpectraSavingMixin:
     # --------------------------- The cleaned file -------------------------------
     def _ask_save_extent(self):
         """"file" (the whole file, cleaned page by page) or "shown" (the
-        data shown), as the user chooses; None if cancelled. Without pages
-        (Full Spectrum) what is shown is the whole file."""
+        data shown), as the user chooses; None if cancelled, or if that is
+        only the preview of a page yet. Without pages (Full Spectrum) what
+        is shown is the whole file."""
         if self._nav_mode == "Full" or (self._nav_mode == "Windowed" and self._total_pages <= 1):
-            return "shown"
+            return None if self._only_preview("save it") else "shown"
         part = "range" if self._nav_mode == "Range" else "page"
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Question)
@@ -153,13 +154,12 @@ class SpectraSavingMixin:
         box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(whole)
         box.exec_()
-        return {whole: "file", shown: "shown"}.get(box.clickedButton())
+        extent = {whole: "file", shown: "shown"}.get(box.clickedButton())
+        return None if extent == "shown" and self._only_preview("save it") else extent
 
     def _save_to(self, fileName, extent):
         """Write the cleaned data (``extent`` "file" or "shown") to
         ``fileName``; raises Cancelled if the user stops it."""
-        if extent == "shown" and self._previewing():
-            raise ValueError("the page is still loading: save it once it shows in full")
         # (the widgets and what is shown, read here: the writing is off the GUI thread)
         settings = self._rfi_settings() if self._rfi_enabled else None
         if extent == "shown":
@@ -343,6 +343,7 @@ class SpectraSavingMixin:
             header.add_history("  RFI flagged automatically, by")
             for name in used or ["no detector"]:  # (a line of its own each: 72 characters fit)
                 header.add_history(f"    {name}")
+            header.add_history("  (pages with values below zero are not flagged)")
             def limit(share):
                 return f"> {share:.0%}" if share < 1 else "off"
 
@@ -575,8 +576,7 @@ class SpectraSavingMixin:
         PDF for a paper."""
         if self._original_data is None:
             return
-        if self._previewing():
-            self.statusBar().showMessage("The page is still loading: export it once it shows in full", 5000)
+        if self._only_preview("export it"):
             return
         path = self._ask_save_path(
             self, "Export figure", "_spectrum.png",
@@ -612,8 +612,7 @@ class SpectraSavingMixin:
         the values are of another size)."""
         if self._shown_raw is None or self._original_data is None:
             return
-        if self._previewing():
-            self.statusBar().showMessage("The page is still loading: compare it once it shows in full", 5000)
+        if self._only_preview("compare it"):
             return
         from .spectra_figures import limits_of
 

@@ -257,6 +257,8 @@ def why_not_opened(name, error):
         return f"{name} cannot be shown as a dynamic spectrum: {error}."
     if isinstance(error, FileNotFoundError):
         return f"{name} is not there any more."
+    if isinstance(error, IsADirectoryError):
+        return f"{name} is a folder. Choose a FITS file in it."
     if isinstance(error, PermissionError):
         return f"You may not read {name} (its permissions do not allow it)."
     if isinstance(error, OSError) and ("SIMPLE" in str(error) or "corrupt FITS" in str(error)):
@@ -274,12 +276,12 @@ class SpectraFilesMixin:
     ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_bandpass_scope``,
     ``_cache_page``, ``_completeLoad``, ``_data_cache``, ``_display_data``,
     ``_forget_measurements``, ``_get_slice_data``, ``_is_bandpass_enabled``,
-    ``_redisplay``, ``_remote_reads``, ``_restore_masks``, ``_select_region``,
-    ``_total_pages``, ``_updateNavigationStats``, ``_update_mask_summary``,
-    ``_update_status_summary``, ``_update_undo_actions``, ``canvas``,
-    ``imageMenu``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``overviewAct``, ``redo_stack``, ``undo_stack``,
-    ``updateHoverInfo``
+    ``_previewing``, ``_redisplay``, ``_remote_reads``, ``_restore_masks``,
+    ``_select_region``, ``_total_pages``, ``_updateNavigationStats``,
+    ``_update_mask_summary``, ``_update_status_summary``,
+    ``_update_undo_actions``, ``canvas``, ``imageMenu``, ``link``,
+    ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``, ``overviewAct``,
+    ``redo_stack``, ``undo_stack``, ``updateHoverInfo``
     """
 
     @staticmethod
@@ -618,7 +620,17 @@ class SpectraFilesMixin:
         return seconds
 
     def _interpret_time_column(self, t_raw, header):
-        """Interpret a raw TIME column from a FITS binary table."""
+        """Interpret a raw TIME column from a FITS binary table (None if it
+        holds no time)."""
+        if t_raw.dtype.kind in "SU":  # (written out: 2023-02-25T13:00:00)
+            from astropy.time import Time as AstroTime
+
+            try:
+                return AstroTime(np.char.strip(t_raw), scale="utc").mjd * 86400.0
+            except ValueError:
+                raise NotASpectrum(f"its first time, {t_raw[0]}, is not written as a date and time") from None
+        if not np.isfinite(t_raw).any():
+            return None
         t_first = float(t_raw[np.isfinite(t_raw)][0])
 
         # Each candidate: (label, conversion_func producing MJD-seconds)
@@ -739,7 +751,7 @@ class SpectraFilesMixin:
         only a whole copy will show."""
         from ..remote.remote_fits import NotSliceable
 
-        shown = os.path.basename(fileName)
+        shown = os.path.basename(fileName.rstrip("/"))
         opened = []
 
         def read(progress, cancelled):
@@ -870,7 +882,7 @@ class SpectraFilesMixin:
                     time_axis = self._table_time_axis(hdu)
                 elif "TIME" in columns:
                     t_raw = np.array(hdu.data["TIME"].tolist()).flatten()
-                    if np.isfinite(t_raw).any():
+                    if len(t_raw) > 0:
                         time_axis = self._interpret_time_column(t_raw, header)
             column = next((c for c in columns.values() if _FREQUENCY_COLUMN.match(c.name)), None)
             if column is not None and freq_axis is None:
@@ -1150,9 +1162,6 @@ class SpectraFilesMixin:
         def done(result):
             if hdul is not self.hdul:
                 return
-            if result[0] is None:
-                failed("see the log")
-                return
             self._cache_page(page_idx, *result)
             if page_idx == self._current_page:
                 self.statusBar().clearMessage()
@@ -1166,9 +1175,14 @@ class SpectraFilesMixin:
                         self._read_page(near)
 
         def failed(message):
-            if hdul is self.hdul and page_idx == self._current_page:
-                where = " from the server" if self._remote else ""
-                self.statusBar().showMessage(f"Reading{where} failed: {message}")
+            if hdul is not self.hdul:
+                return
+            self.logger.error(f"{self._reading(page_idx)} failed: {message}")
+            if page_idx == self._current_page:
+                self._pending_page = -1  # (nothing more comes)
+                self._update_status_summary()
+                preview = ". This is only its preview" if self._previewing() else ""
+                self.statusBar().showMessage(f"{self._reading(page_idx)} failed: {message}{preview}")
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1180,6 +1194,11 @@ class SpectraFilesMixin:
         read.finished.connect(finished)
         read.start()
 
+    def _reading(self, page_idx):
+        """"Reading page 3 from the server"."""
+        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
+        return f"Reading {part}{' from the server' if self._remote else ''}"
+
     def _wait_for_page(self, page_idx):
         """The pill says the view is waiting for page ``page_idx``, being
         read (read-ahead, which nobody waits for, says nothing)."""
@@ -1187,9 +1206,7 @@ class SpectraFilesMixin:
         read = self._remote_reads.get(page_idx)
         if read is None:
             return
-        where = " from the server" if self._remote else ""
-        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
-        read.waited = f"Reading {part}{where}…"
+        read.waited = f"{self._reading(page_idx)}…"
         read.task = begin_activity(read.waited, self, blocking=False)
         self._page_read = read
 

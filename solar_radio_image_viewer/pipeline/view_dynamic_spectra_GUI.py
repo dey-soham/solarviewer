@@ -663,14 +663,17 @@ class MainWindow(
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         if paths:
             event.acceptProposedAction()
-            QTimer.singleShot(0, lambda: self._open_dropped(paths[0]))
+            QTimer.singleShot(0, lambda: self._open_dropped(paths))
 
-    def _open_dropped(self, path):
+    def _open_dropped(self, paths):
         if self._working:
             # (work is waited for in an event loop: this comes after it)
-            QTimer.singleShot(100, lambda: self._open_dropped(path))
+            QTimer.singleShot(100, lambda: self._open_dropped(paths))
             return
-        self.openFile(path)
+        self.openFile(paths[0])
+        if len(paths) > 1 and self.current_filename == paths[0]:
+            said = self.statusBar().currentMessage()
+            self.statusBar().showMessage(f"{said} · the first of the {len(paths)} files dropped", 8000)
 
     # -------------------------- Central Widgets ---------------------------------
     # The window, as in the Nocturne handoff (docs: DYNAMIC_SPECTRA.md): the
@@ -1647,7 +1650,7 @@ class MainWindow(
         if name and self._image_name():
             name += f"  ·  {self._image_name()}"
         if name and self._previewing():
-            name += "  ·  loading full resolution…"
+            name += "  ·  " + ("loading full resolution…" if self._pending_page >= 0 else "preview only")
         self.fileLabel.setFullText(name)
 
         times = self._full_time_axis
