@@ -171,7 +171,7 @@ def _short_reason(error, params, timeout):
     if lowered.startswith("the gateway") or getattr(error, "gateway", "") or (
         isinstance(error, LoginRefused) and not lowered.startswith("authentication failed")
     ):
-        return text
+        return text if ". " in text else text.rstrip(".")
     if "timed out" in lowered or "timeout" in lowered:
         return f"Timed out after {timeout:.0f} s"
     if any(w in lowered for w in ("name or service", "nodename", "getaddrinfo", "resolve", "not known")):
