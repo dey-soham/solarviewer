@@ -12,6 +12,7 @@ Date: April 2025
 """
 
 import csv
+import glob
 import html
 import logging
 import os
@@ -185,10 +186,14 @@ class LogFileLoader(QThread):
             megabytes = max(1, os.path.getsize(self.path) // 1000000)
             self.task.update(done=0, total=megabytes)
             entries = []
-            position = 0
             count = 0
             with open(self.path, "rb") as f:
-                if b"\0" in f.peek():
+                # A log emptied while its program goes on writing starts with
+                # a hole: zeros, as many as it had bytes
+                while not self.stop and f.peek() and not f.peek().strip(b"\0"):
+                    f.seek(len(f.peek()), os.SEEK_CUR)
+                position = f.tell()
+                if b"\0" in f.peek().lstrip(b"\0") or position and not f.peek():
                     raise ValueError("It is not a text file.")
                 for raw in f:
                     if not raw.endswith(b"\n") and not self.whole:
@@ -222,6 +227,7 @@ class LogMonitorThread(QThread):
         self.running = True
         self.last_file_position = 0
         self._tail = b""  # what the file has just before that position
+        self._changed = None  # when the file was changed, at the last look
         self._lines = LogLines()
         self.last_file_check = 0
         self._unfinished = None  # the file's size when its last line had no end yet
@@ -267,18 +273,22 @@ class LogMonitorThread(QThread):
                 tail = self._tail
                 lines = self._lines
 
-            size = os.path.getsize(log_file)
+            state = os.stat(log_file)
+            size = state.st_size
             restarted = size < position  # cut back or started afresh
-            if size == position:
+            if size == position and state.st_mtime_ns == self._changed:
                 return
 
+            records = []
             with open(log_file, "rb") as f:
                 if not restarted:
                     f.seek(position - len(tail))
-                    # (or another file is in its place, longer already)
+                    # (or another file is in its place, as long already)
                     restarted = f.read(len(tail)) != tail
                 if restarted:
-                    # All of it is new
+                    # All of it is new, after what the one before still got
+                    for raw in self._left_behind(log_file, position, tail):
+                        records.extend(lines.records(raw))
                     f.seek(0)
                     position, tail, lines = 0, b"", LogLines()
 
@@ -299,15 +309,32 @@ class LogMonitorThread(QThread):
                     return  # another file now: these lines belong to no one
                 self.last_file_position = position + len(added)
                 self._tail = (tail + added)[-TAIL_BYTES:]
+                self._changed = state.st_mtime_ns
                 self._lines = lines
 
             if restarted:
                 self.restarted.emit(generation)
-            records = [record for raw in new_lines for record in lines.records(raw)]
+            for raw in new_lines:
+                records.extend(lines.records(raw))
             if records:
                 self.logs_received.emit(generation, records)
         except Exception as e:
             logger.warning(f"Error checking log file: {e}")
+
+    @staticmethod
+    def _left_behind(log_file, position, tail):
+        """The lines that ``log_file`` got after the last look, at
+        ``position``, if it was renamed since (to run.log.1, as a program does
+        that keeps its logs short) and a new file is in its place."""
+        for path in glob.glob(f"{glob.escape(log_file)}.*") if tail else ():
+            try:
+                with open(path, "rb") as f:
+                    f.seek(position - len(tail))
+                    if f.read(len(tail)) == tail:
+                        return f.readlines()
+            except OSError:
+                continue
+        return []
 
     def follow(self, log_file, position, tail=b"", lines=None):
         """Monitor ``log_file`` from byte ``position`` on, where ``tail`` is
@@ -316,6 +343,7 @@ class LogMonitorThread(QThread):
             self.log_file = log_file
             self.last_file_position = position
             self._tail = tail
+            self._changed = None
             self._lines = lines or LogLines()
             self.generation += 1
 
