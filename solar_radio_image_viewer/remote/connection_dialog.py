@@ -926,6 +926,8 @@ class ConnectionDialog(SnugDialog):
         self._auth_chosen = True
         self._update_auth_page()
         self._on_edited()
+        if self._auth() == "password" and not self.password_edit.text():
+            self.password_edit.setFocus()  # (to be typed at once)
 
     def _update_auth_page(self):
         auth = self._auth()
