@@ -14,7 +14,7 @@ import time
 import numpy as np
 from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QApplication, QDialog, QLabel, QLayout, QMessageBox
-from ..dialogs.form import field_label, form_block
+from ..dialogs.form import field_label, form_block, readable_number
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.widgets import button_bar, dialog_layout
@@ -67,24 +67,6 @@ def ask_fit_offset(parent, note=""):
     box.setEscapeButton(zero)
     box.exec_()
     return box.clickedButton() is fit
-
-
-_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
-
-
-def readable_number(value, digits=4):
-    """``value`` to ``digits`` significant digits in plain decimals with
-    thousands separated ("312,200", "0.01234"), or very large or small as
-    "3.122 × 10⁻⁵" rather than "3.122e-05"."""
-    value = float(value)
-    if not np.isfinite(value):
-        return str(value)
-    size = abs(value)
-    if size == 0 or 1e-3 <= size < 1e7:
-        decimals = 0 if size == 0 else max(0, digits - 1 - int(np.floor(np.log10(size))))
-        return f"{float(f'{value:.{digits}g}'):,.{decimals}f}"
-    mantissa, exponent = f"{value:.{digits - 1}e}".split("e")
-    return f"{mantissa} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
 
 
 def angle_text(arcsec):

@@ -84,14 +84,14 @@ class LoadingMixin:
     def roi_at_full_resolution(self, roi=None):
         """The ROI (xlow, xhigh, ylow, yhigh) in the file's own pixels. In
         Fast mode the plane shown is every Nth pixel, so the ROI drawn on it
-        must be scaled up before CASA reads the file."""
+        must be scaled up before CASA reads the file: from its first pixel
+        to its last (the highs are past it)."""
         xlow, xhigh, ylow, yhigh = roi if roi is not None else self.current_roi
         factor = getattr(self, "_downsample", 1) or 1
-        xlow, xhigh, ylow, yhigh = (v * factor for v in (xlow, xhigh, ylow, yhigh))
-        full = getattr(self, "_full_image_shape", None)
-        if full is not None:
-            xhigh, yhigh = min(xhigh, full[0]), min(yhigh, full[1])
-        return int(xlow), int(xhigh), int(ylow), int(yhigh)
+        return (
+            int(xlow * factor), int((xhigh - 1) * factor + 1),
+            int(ylow * factor), int((yhigh - 1) * factor + 1),
+        )
 
     def _rescale_for_fast_load(self):
         """Fast load was switched and the plane shown will have other pixels:
@@ -281,7 +281,7 @@ class LoadingMixin:
 
             # Update image stats when data is loaded
             try:
-                self.show_image_stats(rms_box=self.current_rms_box)
+                self.show_image_stats()
             except Exception as e:
                 logger.error(f"Error showing image stats: {e}")
                 self.show_status_message(f"Error showing image stats: {e}")

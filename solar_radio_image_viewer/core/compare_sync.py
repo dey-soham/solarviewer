@@ -38,6 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..dialogs.form import readable_number
 from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
@@ -224,7 +225,7 @@ def format_value(value):
     the panes, and the unit is at the top of the inspector."""
     if value is None or not math.isfinite(value):
         return "—"
-    return f"{value:.4g}"
+    return readable_number(value)
 
 
 def region_in(leader, region, pane):
@@ -246,8 +247,8 @@ def region_in(leader, region, pane):
         pixels.append(pixel)
     (cx, cy), (ax, ay), (bx, by) = pixels
     half_w, half_h = math.hypot(ax - cx, ay - cy), math.hypot(bx - cx, by - cy)
-    # The sky round trip lands a hair off a pixel (and a whole degree); the
-    # statistics truncate, so land on it
+    # The sky round trip lands a hair off a pixel (and a whole degree): land
+    # on it, for the copy to be the same box
     corners = tuple(map(_snap, (cx - half_w, cy - half_h, cx + half_w, cy + half_h)))
     return corners, _snap(math.degrees(math.atan2(ay - cy, ax - cx)))
 

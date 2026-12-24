@@ -57,6 +57,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.regions import STATISTICS
+from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
 from ..ui.busy import busy
 from ..ui.icons import launcher_icon, themed_icon
@@ -392,10 +394,6 @@ def _repolish(widget):
     widget.style().polish(widget)
 
 
-REGION_ROWS = ("Min", "Max", "Mean", "Std Dev", "Sum", "RMS")
-IMAGE_ROWS = ("Max", "Min", "RMS", "Box mean", "Pos. DR", "Neg. DR")
-
-
 def _stats_table(rows, letters):
     """A table of ``rows`` with a column per pane, headed by the panes'
     letters, in the KeyValue role; as tall as its rows."""
@@ -557,20 +555,20 @@ class ComparePanel(QWidget):
             if old is not None:
                 old.setParent(None)
                 old.deleteLater()
-        self._region_table = _stats_table(REGION_ROWS, letters)
-        self._image_table = _stats_table(IMAGE_ROWS, letters)
+        self._region_table = _stats_table(STATISTICS, letters)
+        self._image_table = _stats_table(IMAGE_STATISTICS, letters)
         self._region_layout.addWidget(self._region_table)
         self._image_layout.addWidget(self._image_table)
         any_region = any_image = False
         for column, pane in enumerate(page.panes, start=1):
             if not pane.stats_table.isHidden():
                 any_region = True
-                for row in range(len(REGION_ROWS)):
+                for row in range(len(STATISTICS)):
                     item = pane.stats_table.item(row, 1)
                     self._region_table.item(row, column).setText(item.text() if item else "—")
             if not pane.image_stats_table.isHidden():
                 any_image = True
-                for row in range(len(IMAGE_ROWS)):
+                for row in range(len(IMAGE_STATISTICS)):
                     item = pane.image_stats_table.item(row, 1)
                     self._image_table.item(row, column).setText(item.text() if item else "—")
         self._region_table.setVisible(any_region)

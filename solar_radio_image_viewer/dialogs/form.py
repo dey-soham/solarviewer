@@ -1,8 +1,11 @@
 """
 The pieces of a settings dialog's flat form, as the batch windows and the
 inspector have them: blocks of rows under a kicker, each row named in the
-Hint role, and values as a name over a monospace number.
+Hint role, values as a name over a monospace number, and how a number is
+written.
 """
+
+import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
@@ -107,3 +110,26 @@ def stat_row(rows, layout):
     row.addStretch()
     layout.addLayout(row)
     return values
+
+
+_SUPERSCRIPT = str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+
+def readable_number(value, digits=4):
+    """``value`` to ``digits`` significant digits in plain decimals with
+    thousands separated ("312,200", "0.01234"), or very large or small as
+    "3.122 × 10⁻⁵" rather than "3.122e-05"; "—" for none (NaN)."""
+    value = float(value)
+    if not math.isfinite(value):
+        return "—" if math.isnan(value) else str(value)
+    size = abs(value)
+    if size == 0 or 1e-3 <= size < 1e7:
+        decimals = 0 if size == 0 else max(0, digits - 1 - math.floor(math.log10(size)))
+        return _trimmed(f"{float(f'{value:.{digits}g}'):,.{decimals}f}")
+    mantissa, exponent = f"{value:.{digits - 1}e}".split("e")
+    return f"{_trimmed(mantissa)} × 10{str(int(exponent)).translate(_SUPERSCRIPT)}"
+
+
+def _trimmed(number):
+    """``number`` without the zeros that end its decimals."""
+    return number.rstrip("0").rstrip(".") if "." in number else number

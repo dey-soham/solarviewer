@@ -31,7 +31,10 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
+from ..dialogs.form import readable_number
+from ..processing.regions import STATISTICS
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
+from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
 from ..tools.roi_stats import NO_REGION_HINT
 from ..ui.conversion_control import ConversionControl
 from ..ui.cursor_readout import CursorReadout
@@ -93,7 +96,7 @@ def _key_value_table(rows, tips=None):
         if tips and label in tips:
             item.setToolTip(tips[label])
         table.setItem(row, 0, item)
-        table.setItem(row, 1, QTableWidgetItem("−"))
+        table.setItem(row, 1, QTableWidgetItem("—"))
         table.item(row, 1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     _fit_rows(table)
     return table
@@ -422,11 +425,12 @@ class PanelsMixin:
         )
         self.helioviewer_btn.setToolTip(f"Helioviewer images{when} — SDO, SOHO, STEREO and more, with this image's field boxed")
         self.range_unit_label.setText(self.display_unit() if loaded else "")
+        self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
         self.plot_button.setEnabled(loaded)
         if not loaded:
-            self.show_image_summary(None)
+            self.show_image_summary()
         self.observation_time = time if loaded else None
         if getattr(self, "page", None) is not None:
             self.page.pane_changed(self)
@@ -459,9 +463,10 @@ class PanelsMixin:
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(2)
         self.image_summary_values = {}
-        for column, name in enumerate(("Max", "RMS", "Pos. DR")):
+        for column, name in enumerate(("Max", "Box RMS", "Pos. DR")):
             label = QLabel(name)
             label.setObjectName("Meta")
+            label.setToolTip(IMAGE_STATISTICS_TIPS.get(name, ""))
             value = QLabel("—")
             value.setObjectName("Mono")
             grid.addWidget(label, 0, column)
@@ -471,18 +476,13 @@ class PanelsMixin:
         layout.addLayout(self._reading_row())
         return block
 
-    def show_image_summary(self, summary):
-        """``summary``: (height, width, rms box %, max, rms, positive DR),
-        or None with no image."""
-        if summary is None:
-            self.image_summary_meta.setText("")
-            for value in self.image_summary_values.values():
-                value.setText("—")
-            return
-        h, w, box_percent, dmax, drms, pos_dr = summary
-        self.image_summary_meta.setText(f"{w}×{h} px · RMS box {box_percent:.1f}%")
-        for name, value in (("Max", dmax), ("RMS", drms), ("Pos. DR", pos_dr)):
-            self.image_summary_values[name].setText(f"{value:.4g}" if value is not None and math.isfinite(value) else "—")
+    def show_image_summary(self, size="", found=None):
+        """``size`` (what says how large the image is) and, of its
+        statistics by name ``found``, those the summary has; nothing
+        without an image."""
+        self.image_summary_meta.setText(size)
+        for name, value in self.image_summary_values.items():
+            value.setText(readable_number(found[name]) if found else "—")
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
@@ -826,7 +826,7 @@ class PanelsMixin:
         self.info_label.setObjectName("Hint")
         self.info_label.setWordWrap(True)
         block_layout.addWidget(self.info_label)
-        self.stats_table = _key_value_table(["Min", "Max", "Mean", "Std Dev", "Sum", "RMS"])
+        self.stats_table = _key_value_table(STATISTICS)
         self.stats_table.hide()
         block_layout.addWidget(self.stats_table)
         self.histogram_btn = QPushButton("Histogram")
@@ -837,6 +837,10 @@ class PanelsMixin:
         self.fit_gaussian_btn.setToolTip("Fit a 2D Gaussian to the selected region")
         self.fit_gaussian_btn.clicked.connect(self._fit_gaussian)
         self.fit_gaussian_btn.hide()
+        # What needs values in the region, with their tooltips
+        self._region_uses = {
+            button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)
+        }
         # The region's exports (the Region menu's), under one button
         self.export_region_btn = QPushButton("Export")
         self.export_region_btn.setToolTip("Export the region: as a sub-image, or as a CASA region file")
@@ -855,21 +859,12 @@ class PanelsMixin:
         layout.addWidget(block)
 
         # The whole image: its statistics appear with the image
-        block, block_layout, _ = _block("Image")
+        block, block_layout, self.image_unit_label = _block("Image", "")
         self.image_info_label = QLabel("Loads with the image")
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
         block_layout.addWidget(self.image_info_label)
-        # Short labels, so the values keep their room in a narrow panel
-        self.image_stats_table = _key_value_table(
-            ["Max", "Min", "RMS", "Box mean", "Pos. DR", "Neg. DR"],
-            tips={
-                "RMS": "RMS inside the RMS box",
-                "Box mean": "Mean inside the RMS box",
-                "Pos. DR": "Positive dynamic range: Max / RMS",
-                "Neg. DR": "Negative dynamic range: Min / RMS",
-            },
-        )
+        self.image_stats_table = _key_value_table(IMAGE_STATISTICS, tips=IMAGE_STATISTICS_TIPS)
         self.image_stats_table.hide()
         block_layout.addWidget(self.image_stats_table)
         layout.addWidget(block)

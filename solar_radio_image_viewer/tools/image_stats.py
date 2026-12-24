@@ -2,8 +2,6 @@
 Whole-image statistics and the RMS box settings dialog.
 """
 
-import warnings
-
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIntValidator
@@ -13,49 +11,27 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QSlider,
-    QTableWidgetItem,
 )
 
-from ..dialogs.form import field_label, form_block
+from ..dialogs.form import field_label, form_block, readable_number
+from ..processing.regions import STATISTICS, statistics
+from ..processing.rms import noise_box
 from ..ui.busy import busy
 from ..ui.geometry import fit_width_to_text
 from ..ui.styles import SPACE_L, set_hand_cursor
 from ..ui.widgets import button_bar, dialog_layout
 
 
-MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
-
-
-def _edge_bands(shape):
-    """Bands along the four edges of an image indexed [x, y], as
-    [x1, x2, y1, y2]: the bottom one is the box a new image gets
-    (core/loading.py), then the top, left and right."""
-    nx, ny = shape
-    return [
-        ("bottom band", [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]),
-        ("top band", [int(0.05 * nx), int(0.95 * nx), int(0.80 * ny), int(0.98 * ny)]),
-        ("left band", [int(0.02 * nx), int(0.20 * nx), int(0.05 * ny), int(0.95 * ny)]),
-        ("right band", [int(0.80 * nx), int(0.98 * nx), int(0.05 * ny), int(0.95 * ny)]),
-    ]
-
-
-def _measured(data, box):
-    x1, x2, y1, y2 = (int(v) for v in box)
-    return int(np.isfinite(data[max(x1, 0) : max(x2, 0), max(y1, 0) : max(y2, 0)]).sum())
-
-
-def noise_box(data, rms_box):
-    """The box to measure the noise in, and a note when it is not the one
-    asked for: ``rms_box`` when it holds at least MIN_BOX_PIXELS measured
-    pixels; else the edge band holding the most (an image turned north up
-    or a coronagraph's mask can leave the asked-for box blank); else
-    (None, note)."""
-    if _measured(data, rms_box) >= MIN_BOX_PIXELS:
-        return list(rms_box), ""
-    name, band = max(_edge_bands(data.shape), key=lambda item: _measured(data, item[1]))
-    if _measured(data, band) >= MIN_BOX_PIXELS:
-        return band, f"the set box is blank, measured in the {name}"
-    return None, "no measured pixels near the edges"
+# What is listed of an image: of the whole of it, then of its RMS box and of
+# its peaks over the noise there
+IMAGE_STATISTICS = STATISTICS + ("Box RMS", "Box mean", "Pos. DR", "Neg. DR")
+IMAGE_STATISTICS_TIPS = {
+    "RMS": "RMS of the whole image",
+    "Box RMS": "The noise: the RMS inside the RMS box",
+    "Box mean": "Mean inside the RMS box",
+    "Pos. DR": "Positive dynamic range: Max / Box RMS",
+    "Neg. DR": "Negative dynamic range: Min / Box RMS",
+}
 
 
 class ImageStatsMixin:
@@ -65,62 +41,46 @@ class ImageStatsMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``image_info_label``, ``image_stats_table``,
-    ``imagename``, ``on_visualization_changed``, ``show_status_message``
+    ``contour_layers``, ``current_image_data``, ``current_rms_box``,
+    ``image_info_label``, ``image_stats_table``, ``imagename``,
+    ``on_visualization_changed``, ``show_image_summary``,
+    ``show_status_message``
     """
 
     _rms_dialog = None  # the open RMS box dialog
 
-    def show_image_stats(self, rms_box=None):
-        if self.current_image_data is None:
-            return
-
-        # Use the current RMS box if none is provided
-        if rms_box is None:
-            rms_box = self.current_rms_box
-
+    def show_image_stats(self):
+        """Show the image's statistics, and the noise in its RMS box."""
         data = self.current_image_data
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", RuntimeWarning)  # all-blank images
-            dmax = float(np.nanmax(data))
-            dmin = float(np.nanmin(data))
-        box, note = noise_box(data, rms_box)
-        if box is None:
-            drms = dmean_rms_box = np.nan
-        else:
-            region = np.asarray(data[box[0] : box[1], box[2] : box[3]], dtype=np.float64)
-            drms = float(np.sqrt(np.nanmean(region**2)))
-            dmean_rms_box = float(np.nanmean(region))
+        if data is None:
+            return
+        found, measured = statistics(data)
+        box, note = noise_box(data, self.current_rms_box)
+        inside = statistics(data[box[0] : box[1], box[2] : box[3]] if box is not None else ())[0]
+        rms = inside["RMS"]
         # The dynamic range needs a noise level: not on a blank or uniform
         # zero image, and not one lost in the rounding of the brightest value
         # (relative, so that images in tiny units, MSB ~1e-10, keep theirs)
-        peak = max(abs(dmax), abs(dmin)) if np.isfinite(dmax) else 0.0
-        if np.isfinite(drms) and drms > 0 and drms > 1e-12 * peak:
-            positive_DR = dmax / drms
-            negative_DR = dmin / drms
-        else:
-            positive_DR = np.nan
-            negative_DR = np.nan
-
-        # Update the image stats table
-        stats_values = [dmax, dmin, drms, dmean_rms_box, positive_DR, negative_DR]
-        for i, val in enumerate(stats_values):
-            self.image_stats_table.setItem(i, 1, QTableWidgetItem(f"{val:.6g}" if np.isfinite(val) else "—"))
+        has_noise = rms > 1e-12 * max(abs(found["Max"]), abs(found["Min"]))
+        found.update({
+            "Box RMS": rms,
+            "Box mean": inside["Mean"],
+            "Pos. DR": found["Max"] / rms if has_noise else np.nan,
+            "Neg. DR": found["Min"] / rms if has_noise else np.nan,
+        })
+        for row, name in enumerate(IMAGE_STATISTICS):
+            self.image_stats_table.item(row, 1).setText(readable_number(found[name], 6))
         self.image_stats_table.show()  # (hidden until there is an image)
 
-        # Update the RMS box info in the label
-        h, w = data.shape
-        shown = box or rms_box
-        rms_box_percent = (
-            (shown[1] - shown[0]) * (shown[3] - shown[2]) / (h * w)
-        ) * 100
+        width, height = data.shape
+        shown = box or self.current_rms_box
+        size = f"{width}×{height} px"
+        share = f"RMS box {100 * (shown[1] - shown[0]) * (shown[3] - shown[2]) / data.size:.1f}%"
+        blank = data.size - measured
         self.image_info_label.setText(
-            f"{w}×{h} px · RMS box {rms_box_percent:.1f}%" + (f" ({note})" if note else "")
+            size + (f", {blank:,} blank" if blank else "") + f" · {share}" + (f" ({note})" if note else "")
         )
-        if hasattr(self, "show_image_summary"):
-            self.show_image_summary((h, w, rms_box_percent, dmax, drms, positive_DR))
-
-        return dmax, dmin, drms, dmean_rms_box, positive_DR, negative_DR
+        self.show_image_summary(f"{size} · {share}", found)
 
     def show_rms_box_dialog(self):
         """Show a dialog for configuring the RMS box settings"""

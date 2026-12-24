@@ -13,6 +13,7 @@ from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
+from ..dialogs.form import readable_number
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
@@ -180,7 +181,7 @@ def _format_value(value, unit):
     """A pixel value for the cursor readout, e.g. ``-30.42 Jy/beam``."""
     if np.ma.is_masked(value) or not np.isfinite(value):
         return "no data"
-    return f"{float(value):.4g} {unit}".strip()
+    return f"{readable_number(value)} {unit}".strip()
 
 
 def _keep_overlap(lim, lo, hi):

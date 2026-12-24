@@ -1227,8 +1227,6 @@ class SolarRadioImageTab(
             self.browse_action.setIcon(QIcon(themed_icon("browse.png")))
         for row in getattr(self, "_overlay_rows", ()):
             row.refresh()  # the gears, in the theme's tones
-        if hasattr(self, "_set_summary_link"):
-            self._set_summary_link()
 
         # Update navigation buttons (if they exist in left panel)
         if hasattr(self, "zoom_in_button"):
