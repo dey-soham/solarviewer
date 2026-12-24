@@ -1709,23 +1709,24 @@ class SolarRadioImageViewerApp(
     def _close_other_windows(self):
         """Close the windows opened from this one as if each were closed by
         hand: it keeps its settings, and stops what it is doing. Asks first
-        if that would lose work (a downloader's ``work_to_stop()`` says what).
+        if that would lose work (a downloader's ``work_to_stop()`` says what;
+        it may be hidden, downloading in the background).
         Whether they have all gone: one making a video closes only once that
         has stopped, and this window then closes after it."""
         self._closing_after = []
-        others = [
-            window
-            for window in QApplication.topLevelWidgets()
-            if window.isVisible()
-            and window.windowType() in (Qt.Window, Qt.Dialog)
-            and not isinstance(window, SolarRadioImageViewerApp)
-        ]
-        work = [window.work_to_stop() for window in others if hasattr(window, "work_to_stop")]
-        work = [sentence for sentence in work if sentence]
+        others, work = [], []
+        for window in QApplication.topLevelWidgets():
+            if window.windowType() not in (Qt.Window, Qt.Dialog) or isinstance(window, SolarRadioImageViewerApp):
+                continue
+            stops = window.work_to_stop() if hasattr(window, "work_to_stop") else ""
+            if stops:
+                work.append(f"{stops}.")
+            if stops or window.isVisible():
+                others.append(window)
         if work and not ask(
             self,
             "Stop and close SolarViewer?",
-            " ".join(f"{sentence}." for sentence in work) + " Closing SolarViewer stops that.",
+            " ".join(work) + " Closing SolarViewer stops that.",
             "Stop and close",
             "Keep it open",
         ):
