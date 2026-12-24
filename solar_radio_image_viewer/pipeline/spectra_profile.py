@@ -265,6 +265,13 @@ class ProfilePlot(pg.PlotWidget):
         self.set_view(max(low, view[0]), min(high, view[1]))
         self._draw_line()
 
+    def part_in_view(self):
+        """(from, to) of the axis in view; without bounds when it is all."""
+        low, high = self.getViewBox().viewRange()[0]
+        near = 1e-3 * (self.whole[1] - self.whole[0])
+        whole = low - self.whole[0] < near and self.whole[1] - high < near
+        return (-np.inf, np.inf) if whole else (low, high)
+
     def set_view(self, low, high):
         """Show ``low`` to ``high`` of the axis (all of it if that is
         nothing), the values fitted to what is in view."""
@@ -441,12 +448,12 @@ class ProfileWindow(QWidget):
 
     def renew(self):
         """The curves through the sample clicked as the viewer shows them
-        now, if it still does; the parts of them in view stay."""
+        now, if it still does; a part of them zoomed to stays in view."""
         canvas = self._viewer.canvas
         sample = canvas._index_at(self.spot[0], canvas._y_of(self.spot[1])) if self.spot else None
         if sample is not None:
             profiles, _, _ = profiles_at(canvas, *sample)
-            self.show_profiles(profiles, self.spot, [plot.viewRange()[0] for plot in self.plots])
+            self.show_profiles(profiles, self.spot, [plot.part_in_view() for plot in self.plots])
 
     def follow(self, on):
         """Follow the clicks, or no longer."""
