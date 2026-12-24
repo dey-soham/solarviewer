@@ -16,7 +16,6 @@ from matplotlib import rcParams
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
-    QLineEdit,
     QMainWindow,
     QWidget,
     QAction,
@@ -24,6 +23,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
+    QLineEdit,
     # QPlainTextEdit,
     # QListWidget,
 )
@@ -1580,9 +1580,10 @@ class SolarRadioImageViewerApp(
             or event.key() == Qt.Key_Return
             or event.key() == Qt.Key_Enter
         ):
+            if isinstance(self.focusWidget(), QLineEdit):
+                return  # (the field has taken its Enter, and said what came of it)
             current_tab = self.tab_widget.currentWidget()
-            # (Enter in a field is that field's: it says itself what came of it)
-            if current_tab and not isinstance(self.focusWidget(), QLineEdit):
+            if current_tab:
                 current_tab.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again
