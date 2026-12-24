@@ -55,6 +55,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..solar_context.archives import NotCovered, still_growing
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
@@ -93,7 +94,7 @@ from .spectra_reading import (
     read_context,
 )
 from .widgets import ElidedLabel, ImageZoomView, set_source_note, source_note
-from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, still_growing
+from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +137,7 @@ NO_LANE = ("context",)  # a whole plot of its own, seen on the sheet only
 FLIPPED = ("orfees", "nda")
 
 THIN_LANE = CONTROL_HEIGHT  # a lane of one line, with room for its link
-LEAST_LANE = 40  # of a lane with an image
+LEAST_LANE = 36  # of a lane with an image: the two lines of its gutter
 LANE_GAP = 3
 GROUND_RULE = 5  # of the room over the first lane in space, its rule in the middle
 SHEET_GAP = SPACE_S
@@ -151,8 +152,13 @@ UNREAD_TIP = (
     "click to open. OVRO-LWA's also needs the time table of its FITS, which can come days after the plot."
 )
 NOT_FETCHED = "Not fetched"  # (on every lane and strip not fetched: the Fetch button is over them)
+NO_BURSTS = "No bursts listed"
+BURSTS_FAILED = "Could not fetch the e-CALLISTO burst list"
+IN_LINE = "Will be tried again when the others are in"
 SPECTRA_EMPTY = "Press Fetch to load the day's spectra"
 LANE_TIP = "Click to set the cursor, drag to zoom, double-click or press Enter to open large"
+SAVE_STACK_TIP = "Save the stack as shown as a PNG for a paper or slide"
+SAVE_ALL_TIP = "Save every image as the archive sent it, into one folder"
 NO_DATA = "The archive's plots show no data for this date"
 NO_ROOM = "Could not keep the file: the cache's disk is full or read-only"
 NOT_READY = "Not in the archive's plots yet: this date is recent, and they can come with a later Fetch"
@@ -681,7 +687,7 @@ class SpectrumLane(TimeRow):
         self.original = self.original_registration = None  # what the large view shows
         self.setFocusPolicy(Qt.StrongFocus)
         self.setCursor(Qt.CrossCursor)
-        self.setToolTip(LANE_TIP)
+        self.setToolTip(self.tip())
         self.activity = ActivityLabel(parent=self)
         self.activity.hide()
         self.action = link_button("", self._act, self)
@@ -706,7 +712,7 @@ class SpectrumLane(TimeRow):
             self.activity.stop()
         self.action.setText(action)
         self.action.setVisible(bool(action))
-        self.setToolTip(tooltip or LANE_TIP)
+        self.setToolTip(tooltip or self.tip())
         self.place_children()
         self.update()
 
@@ -726,6 +732,12 @@ class SpectrumLane(TimeRow):
         return (stated and stated.top or source.top, stated and stated.bottom or source.bottom,
                 stated and stated.scale or source.scale)
 
+    def tip(self):
+        """What a click does here, under the band and scale: a narrow gutter cuts them short."""
+        top, bottom, scale = self.band()
+        edges = f"{bottom} to {top}" if top and bottom else ""
+        return f"{self.source.name}: {', '.join(part for part in (edges, scale) if part)}\n{LANE_TIP}"
+
     def clear(self):
         self.image = self.sheet = self.registration = None
         self.original = self.original_registration = None
@@ -733,17 +745,19 @@ class SpectrumLane(TimeRow):
 
     def _act(self):
         if self.state == UNREACHABLE:
-            self.tab.fetch_dh_spectra(self.tab._spectra_date, sources=[self.source.key])
+            self.tab.try_spectrum_again(self.source.key)
         else:
             self.tab.open_spectrum(self.source.key)
 
     def place_children(self):
+        """In the line of the lane's message, which is the middle of its body."""
         left, _right = self.column()
+        middle = ((GROUND_RULE if self.rule_above else 0) + self.height() - LANE_GAP) / 2
         self.activity.adjustSize()
-        self.activity.move(int(left) + SPACE_S, (self.height() - self.activity.height()) // 2)
+        self.activity.move(int(left) + SPACE_S, int(middle - self.activity.height() / 2))
         self.action.adjustSize()
         width = QFontMetrics(_font(FONT_SMALL)).horizontalAdvance(self.message)
-        self.action.move(int(left) + SPACE_S * 2 + width, (self.height() - self.action.height()) // 2)
+        self.action.move(int(left) + SPACE_S * 2 + width, int(middle - self.action.height() / 2))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -856,16 +870,17 @@ class CallistoLane(TimeRow):
     def __init__(self, tab, parent=None):
         super().__init__(tab.day_axis, parent)
         self.bursts = []  # (start, end, label, stations)
+        self.message = NOT_FETCHED  # what the row says with no burst in it
         self.setFixedHeight(THIN_LANE)
         self.tab = tab
         self.setCursor(Qt.CrossCursor)
         # In the tab's footer: on a busy day the marks fill the lane
-        self.link = link_button("Get e-CALLISTO FITS…", tab.open_radio_downloader)
+        self.link = link_button("Get e-CALLISTO FITS…", tab.open_radio_downloader, flush=True)
         self.link.setToolTip("Download e-CALLISTO spectra for this time")
         self.link.hide()
 
-    def set_bursts(self, bursts):
-        self.bursts = []
+    def set_bursts(self, bursts, message=NO_BURSTS):
+        self.bursts, self.message = [], message
         for burst in bursts:
             try:
                 begin, end = (int(t[:2]) + int(t[3:5]) / 60 for t in burst.time_range.split("-"))
@@ -912,8 +927,8 @@ class CallistoLane(TimeRow):
         painter.drawText(QRectF(0, 0, left, body.height()), Qt.AlignVCenter | Qt.AlignLeft, "e-CALLISTO")
         painter.setFont(_font(FONT_SMALL))
         if not self.bursts:
-            painter.setPen(QColor(palette["text_secondary"]))
-            painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, "No bursts listed")
+            painter.setPen(QColor(palette["warning" if self.message == BURSTS_FAILED else "text_secondary"]))
+            painter.drawText(body.adjusted(SPACE_S, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.message)
             return
         scale = body.width() / (end - start)
         painter.save()
@@ -1070,18 +1085,18 @@ class ContactSheet(QWidget):
         fits = {columns: self._fit(columns) for columns in self.COLUMNS}
         columns = max(fits, key=lambda c: (fits[c][0] - (c - 1) * SHEET_GAP) / c)
         width, groups = fits[columns]
-        x0, y = (self.width() - width) // 2, 0
+        y = 0
         column = (width - (columns - 1) * SHEET_GAP) / columns
         for space, group in groups.items():
             label = self.kickers[space]
             label.setVisible(bool(group))
             if not group:
                 continue
-            label.setGeometry(x0, y, width, label.sizeHint().height())
+            label.setGeometry(0, y, width, label.sizeHint().height())
             y += label.height() + SPACE_XS
             for row in group:
                 height = round(self._height(row, width, columns)) + CAPTION_HEIGHT
-                x = x0
+                x = 0
                 for tile in row:
                     span = self._span(tile, columns)
                     tile_width = round(span * column + (span - 1) * SHEET_GAP)
@@ -1115,8 +1130,8 @@ class SpectrumViewer(QDialog):
         self.note.hide()
         layout.addWidget(self.note)
 
-        self.previous_btn = self._icon_button("Previous source (Left)", lambda: self.step(-1))
-        self.next_btn = self._icon_button("Next source (Right)", lambda: self.step(1))
+        self.previous_btn = self._icon_button("Previous source", "Left", lambda: self.step(-1))
+        self.next_btn = self._icon_button("Next source", "Right", lambda: self.step(1))
         themed(self, self._style_icons)
         extras = [self.previous_btn, self.next_btn]
         fit_btn = QPushButton("Fit")
@@ -1126,6 +1141,7 @@ class SpectrumViewer(QDialog):
         actual_btn.setToolTip("One image pixel to one screen pixel (1)")
         actual_btn.clicked.connect(self.view.actual_size)
         save_btn = QPushButton("Save…")
+        save_btn.setToolTip("Save this image as the archive sent it, or as a PNG")
         save_btn.clicked.connect(lambda: self.key and self.tab.save_spectra_image(self.key))
         bar = QHBoxLayout()
         bar.setSpacing(SPACE_S)
@@ -1145,9 +1161,10 @@ class SpectrumViewer(QDialog):
             QShortcut(QKeySequence(key), self, activated=action)
         tab.day_axis.cursor_changed.connect(self.show_marker)
 
-    def _icon_button(self, tooltip, slot):
+    def _icon_button(self, name, key, slot):
         button = QToolButton()
-        button.setToolTip(tooltip)
+        button.setToolTip(f"{name} ({key})")
+        button.setAccessibleName(name)
         button.clicked.connect(slot)
         set_hand_cursor(button)
         return button
@@ -1201,7 +1218,7 @@ class RadioSpectraTabMixin:
     """Builds the Radio spectra tab and fills it as spectra arrive.
 
     Mixed into :class:`NOAAEventsViewer`; relies on its attributes via ``self``:
-    ``begin_job``, ``day_axis``, ``dh_worker``, ``end_job``, ``say``,
+    ``_jobs``, ``begin_job``, ``day_axis``, ``dh_worker``, ``end_job``, ``say``,
     ``selected_date``, ``tabs``, ``update_job``.
     """
 
@@ -1209,6 +1226,7 @@ class RadioSpectraTabMixin:
         self._spectra_paths = {}
         self._spectrum_viewer = None
         self._lanes_coming = set()  # the sources of a date that is decoding, which keep the lanes' heights
+        self._spectra_again = {}  # source -> what its lane said: to be tried again after the fetch under way
         self._lanes_hidden = load_hidden_lanes()
         self._fits_saver = None
         self._callisto_view = None
@@ -1233,16 +1251,14 @@ class RadioSpectraTabMixin:
             button.clicked.connect(self._show_spectra_page)
         self.aligned_btn.setChecked(True)
         top.addWidget(segmented([self.aligned_btn, self.originals_btn]))
-        self.lanes_btn = QPushButton("Lanes")
+        self.lanes_btn = QPushButton("Sources…")
         self.lanes_btn.setToolTip("Choose the sources on the stack")
         self.lanes_btn.clicked.connect(self._lanes_menu)
         top.addWidget(self.lanes_btn)
         self.save_stack_btn = QPushButton("Save stack…")
-        self.save_stack_btn.setToolTip("Save the stack as shown as a PNG for a paper or slide")
         self.save_stack_btn.clicked.connect(self.save_spectra_stack)
         top.addWidget(self.save_stack_btn)
         self.save_all_btn = QPushButton("Save all…")
-        self.save_all_btn.setToolTip("Save every image as the archive sent it, into one folder")
         self.save_all_btn.clicked.connect(self.save_all_spectra)
         top.addWidget(self.save_all_btn)
         layout.addLayout(top)
@@ -1348,7 +1364,9 @@ class RadioSpectraTabMixin:
         gives up its height."""
         keys = self._spectra_keys()
         first_space = True
-        least = 0  # the height all of them take with an image: a zoom leaves the window's least height alone
+        # The height all of them take with an image, and the bursts under them:
+        # a zoom leaves the window's least height alone
+        least = THIN_LANE
         for source in SOURCES:
             lane = self.spectrum_lanes[source.key]
             exists = source.key in keys
@@ -1380,13 +1398,18 @@ class RadioSpectraTabMixin:
         self._say_spectra_notes()
         self.contact_sheet.arrange()
         self.save_all_btn.setEnabled(bool(self._spectra_paths))
+        self.save_all_btn.setToolTip(SAVE_ALL_TIP if self._spectra_paths else "No spectra here to save")
         self._show_spectra_page()
 
     def _say_spectra_notes(self):
         keys = self._spectra_keys()
         on_sheet = self.originals_btn.isChecked()  # every image has its tile there: only what a plot hides is said
-        ended = "STEREO began in 2006" if "stereo_a" not in keys else "STEREO-B ended in 2014" if "stereo_b" not in keys else ""
-        notes = [ended] if ended and not on_sheet else []
+        notes = []
+        if not on_sheet and self._any_lane_in_use():  # why a lane that other dates have is not on this stack
+            if "stereo_a" not in keys and "stereo_a" not in self._lanes_hidden:
+                notes.append("STEREO began in 2006")
+            elif "stereo_b" not in keys and "stereo_b" not in self._lanes_hidden:
+                notes.append("STEREO-B ended in 2014")
         notes += [
             lane.registration.note for key, lane in self.spectrum_lanes.items()
             if lane.registration and lane.registration.note and (on_sheet or key not in NO_LANE)
@@ -1432,6 +1455,11 @@ class RadioSpectraTabMixin:
         self.save_stack_btn.setEnabled(
             page is self.spectra_stack and any(lane.has_time() for lane in lanes)
         )
+        self.save_stack_btn.setToolTip(
+            SAVE_STACK_TIP if self.save_stack_btn.isEnabled()
+            else "The stack is under Aligned" if page is self.contact_sheet
+            else "No spectra on the stack to save"
+        )
         self._say_spectra_status()
 
     def _say_spectra_status(self):
@@ -1447,7 +1475,8 @@ class RadioSpectraTabMixin:
             parts = [f"{hhmm(axis.start)}–{hhmm(axis.end)} UTC"]
             if axis.cursor is not None:
                 parts.append(f"cursor {axis.cursor_text()}")
-            parts.append("high frequency at the top of each lane")
+            if self._any_lane_in_use():
+                parts.append("high frequency at the top of each lane")
             text = " · ".join(parts)
         self.spectra_status_label.setFullText(text)
 
@@ -1455,6 +1484,7 @@ class RadioSpectraTabMixin:
         """Back to no spectra at all."""
         if not keep_viewer:
             self._lanes_coming = set()
+        self._spectra_again = {}
         self._spectra_paths = {}
         self.spectra_empty.setText(SPECTRA_EMPTY)
         for lane in self.spectrum_lanes.values():
@@ -1464,8 +1494,14 @@ class RadioSpectraTabMixin:
             self._spectrum_viewer.reject()
         self._arrange_spectra()
 
-    def display_ecallisto_bursts(self, bursts):
-        self.callisto_lane.set_bursts(bursts)
+    def display_ecallisto_bursts(self, bursts, fetched=True):
+        """The bursts reported for the date. ``None``: the list could not be
+        had, or, not ``fetched``, was not asked for."""
+        if bursts is None:
+            message = BURSTS_FAILED if fetched else NOT_FETCHED
+        else:
+            message = bursts.said if isinstance(bursts, NotCovered) else NO_BURSTS
+        self.callisto_lane.set_bursts(bursts or [], message)
         self.callisto_lane.show()
         self.callisto_lane.link.show()
 
@@ -1489,6 +1525,7 @@ class RadioSpectraTabMixin:
         self._lanes_coming = set()
         keys = [key for key in expected_sources(day) if sources is None or key in sources]
         if sources is None:
+            self._spectra_again = {}
             self._spectra_paths = {}
             for lane in self.spectrum_lanes.values():
                 lane.clear()
@@ -1507,6 +1544,16 @@ class RadioSpectraTabMixin:
         self.dh_worker.done.connect(self.on_dh_spectra_ready)
         self.begin_job("spectra", "Fetching spectra…", self.cancel_dh_spectra)
         self.dh_worker.start()
+
+    def try_spectrum_again(self, source):
+        """Ask for one source once more: at once, or after the fetch under way,
+        as the archives are asked in one job at a time."""
+        if "spectra" not in self._jobs:
+            self.fetch_dh_spectra(self._spectra_date, sources=[source])
+            return
+        lane = self.spectrum_lanes[source]
+        self._spectra_again[source] = lane.message, lane.toolTip()
+        lane.set_state(UNREACHABLE, IN_LINE)
 
     def _show_cached_spectra(self, day):
         """What the cache holds for ``day``, and no request. The large view
@@ -1578,6 +1625,9 @@ class RadioSpectraTabMixin:
         for key, lane in self.spectrum_lanes.items():
             if lane.state == WAITING and key not in self._spectra_paths:
                 lane.set_state(IDLE, NOT_FETCHED)
+        again, self._spectra_again = self._spectra_again, {}
+        for key, (message, detail) in again.items():
+            self.spectrum_lanes[key].set_state(UNREACHABLE, message, detail, "Try again")
         self._arrange_spectra()
         return True
 
@@ -1671,6 +1721,9 @@ class RadioSpectraTabMixin:
         self.end_job("spectra")
         self.spectra_status_label.setToolTip("\n".join(errors))
         self._arrange_spectra()
+        if self._spectra_again:
+            again, self._spectra_again = self._spectra_again, {}
+            self.fetch_dh_spectra(self._spectra_date, sources=list(again))
 
     # ----------------------------------------------------------------- actions
 

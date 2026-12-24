@@ -125,6 +125,7 @@ TICK_ROOM = 44  # no tick label nearer than this to the cursor's own
 EDGE_TIP = "The cursor is outside this zoom. Click to bring it into view."
 GOES_COLOUR = "#d62728"  # the plot's colour for 1–8 Å: data, not chrome
 LANES = ("X-ray", "H-alpha", "Radio", "CME")
+LANE_NAMES = {"CME": "CME, km/s"}  # the unit of its labels, once for them all
 HINT = "Click to set the cursor. Drag to zoom, double-click for the whole day."
 LINK_INSET = 5  # a link's text sits this far in from the button's edge
 EDGE_ARROW = 6  # the width of the arrow on the edge marker
@@ -190,8 +191,8 @@ class DayBand(QWidget):
         plot_button.setParent(self)
         self.whole_day_button = whole_day_button
         whole_day_button.setParent(self)
-        # The app's button height would push it over Open plot and take its clicks
-        whole_day_button.setStyleSheet("#LinkButton { min-height: 0px; }")
+        for button in (plot_button, whole_day_button):  # the app's button height would lay one over the other
+            button.setStyleSheet("#LinkButton { min-height: 0px; }")
         whole_day_button.hide()
         axis.window_changed.connect(self._place_button)
         for signal in (axis.window_changed, axis.cursor_changed):
@@ -258,8 +259,10 @@ class DayBand(QWidget):
         hint = self.plot_button.sizeHint()
         fits_below = self._goes_height >= hint.height() + self.LANE
         x = SPACE_L - LINK_INSET if fits_below else SPACE_L + SPACE_L + SPACE_L + LINK_INSET
-        y = self.RULER + self.LANE - 2 if fits_below else self.RULER - 2
-        self.plot_button.setGeometry(x, y, hint.width(), hint.height())
+        # Under the lane's name, or on its line
+        height = hint.height() if fits_below else self.LANE + 2
+        y = self.RULER + self.LANE - 2 if fits_below else self.RULER - 1
+        self.plot_button.setGeometry(x, y, hint.width(), height)
 
         zoomed = self.axis.end - self.axis.start < 24.0
         self.whole_day_button.setVisible(zoomed)
@@ -350,6 +353,15 @@ class DayBand(QWidget):
             painter.setFont(self._font(FONT_META))
             painter.drawText(area.adjusted(SPACE_S, 0, -SPACE_S, 0), Qt.AlignTop | Qt.AlignRight, reach)
 
+    @staticmethod
+    def _paint_message(painter, palette, area, text):
+        """What a lane says with no curve, on a ground of its own: the lines of
+        the hours would run through the words."""
+        if text:
+            box = QRectF(painter.boundingRect(area, Qt.AlignCenter, text)).adjusted(-SPACE_S, 0, SPACE_S, 0)
+            painter.fillRect(box, QColor(palette["surface"]))
+            painter.drawText(area, Qt.AlignCenter, text)
+
     def _paint_goes(self, painter, palette, left, right, top, height):
         painter.setFont(self._font(FONT_SMALL))
         painter.setPen(QColor(palette["text_secondary"]))
@@ -357,12 +369,11 @@ class DayBand(QWidget):
         painter.drawText(QRectF(SPACE_L, top, GUTTER - SPACE_S, self.LANE), Qt.AlignVCenter, name)
         area = QRectF(left, top, right - left, height)
         if self.flux is None:
-            painter.setFont(self._font(FONT_SMALL))
-            painter.drawText(area, Qt.AlignCenter, self.goes_text)
+            self._paint_message(painter, palette, area, self.goes_text)
             return
         known = [v for v in self.flux if _has_flux(v)]
         if not known:
-            painter.drawText(area, Qt.AlignCenter, "No GOES data for this date")
+            self._paint_message(painter, palette, area, "No GOES data for this date")
             return
         self._say_goes_reach(painter, area)
         low = math.floor(math.log10(min(known)))
@@ -398,7 +409,7 @@ class DayBand(QWidget):
         height = self.LANE
         painter.setFont(self._font(FONT_SMALL))
         painter.setPen(QColor(palette["text_secondary"]))
-        painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, name)
+        painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, LANE_NAMES.get(name, name))
         painter.setPen(QColor(palette["plot_grid"]))
         painter.drawLine(QPointF(left, y + height + 0.5), QPointF(right, y + height + 0.5))
 
@@ -484,7 +495,7 @@ class DayBand(QWidget):
         painter.drawText(QRectF(SPACE_L, y, GUTTER - SPACE_S, height), Qt.AlignVCenter, self._proton_label())
         area = QRectF(left, y, right - left, height)
         if self.protons is None:
-            painter.drawText(area, Qt.AlignCenter, self.protons_text)
+            self._paint_message(painter, palette, area, self.protons_text)
             return
         y_of = lambda flux: y + height - 1 - (height - 2) * (
             (max(math.log10(max(flux, 1e-3)), PROTON_LOW) - PROTON_LOW) / (PROTON_HIGH - PROTON_LOW)
