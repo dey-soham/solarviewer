@@ -440,8 +440,14 @@ class PaneSync:
         self.page.cursor_values.clear()
 
     def canvas_drawn(self, pane):
-        """A pane drawn afresh: its crosshair (a picture over it) is stale."""
+        """A pane drawn afresh: its crosshair (a picture over it) is stale,
+        and so are the values under the mouse, over whichever pane it is."""
         self._hide_crosshair(pane)
+        for leader in self.page.panes:
+            at = leader.mouse_position()
+            if at is not None:
+                self.cursor_moved(leader, *at)
+                break
 
     # --------------------------------------------------------- frames
     @contextmanager

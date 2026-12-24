@@ -261,6 +261,8 @@ class CanvasMixin:
         self._region_layer = RegionLayer(self)
         # ...and the Annotate tool's handles (tools/annotations.py)
         self.init_annotations()
+        self._mouse_at = None  # the mouse on the canvas (its pixels), while over the image
+        self._cursor_at = None  # the position on the image that the readout is of
         self._drawn_view = None
         self._preview_source = None
         self._overview_source = None
@@ -269,7 +271,7 @@ class CanvasMixin:
         self._settle_timer.setInterval(SETTLE_MS)
         self._settle_timer.timeout.connect(self._settle_view)
         self.canvas.mpl_connect("draw_event", self._on_canvas_drawn)
-        self.canvas.mpl_connect("figure_leave_event", lambda event: self._cursor_left())
+        self.canvas.mpl_connect("figure_leave_event", lambda event: self._mouse_left())
         # A resized canvas gets margins for its new size before it is drawn
         self.canvas.mpl_connect("resize_event", lambda event: self.relayout_for_size())
 
@@ -288,6 +290,7 @@ class CanvasMixin:
         empty = getattr(self, "empty_canvas", None)
         if empty is not None:
             empty.refresh()
+        self._mouse_at = self._cursor_at = None
         readout = getattr(self, "cursor_readout", None)
         if readout is not None:
             readout.set_state("no image")
@@ -725,15 +728,53 @@ class CanvasMixin:
         self.annotation_picture_stale()
         self._refresh_overlays()
         self._show_zoom(ax)
+        self._refresh_cursor()
         page = getattr(self, "page", None)
         if page is not None:
             page.pane_drawn(self)
+
+    def _mouse_left(self):
+        """The mouse left the canvas. (The readout stays, to be read or
+        copied; a click on the next image's button refreshes it.)"""
+        self._mouse_at = None
+        self._cursor_left()
 
     def _cursor_left(self):
         """The mouse left the image: no crosshair in the other panes."""
         page = getattr(self, "page", None)
         if page is not None:
             page.sync.cursor_left()
+
+    def mouse_position(self):
+        """The position on the image that is under the mouse, or None."""
+        ax = self._nav_axes()
+        if ax is None or self._mouse_at is None:
+            return None
+        x, y = self._mouse_at
+        x0, y0, x1, y1 = ax.bbox.extents  # (empty in a pane that has no size yet)
+        if not (x0 < x1 and y0 < y1 and x0 <= x <= x1 and y0 <= y <= y1):
+            return None
+        return tuple(ax.transData.inverted().transform((x, y)))
+
+    def _refresh_cursor(self):
+        """The readout again, of the image as it is drawn now (another file,
+        plane, unit or view): of what is under the mouse, or, once the mouse
+        has left, of the position it named last."""
+        ax = self._nav_axes()
+        if ax is None or self._mouse_at is None and self._cursor_at is None:
+            return
+        at = self.mouse_position()
+        if at is None and self._mouse_at is None and pixel_at(*self._cursor_at, self.current_image_data.shape):
+            at = self._cursor_at
+        if at is not None:
+            self._show_cursor_at(ax, *at)
+        else:
+            self._no_cursor()
+
+    def _no_cursor(self):
+        """Nothing to read out: the mouse is not over the image."""
+        self._cursor_at = None
+        self.cursor_readout.set_state(READOUT_HINT)
 
     def _show_zoom(self, ax):
         """The toolbar's zoom readout: the image's width over the view's."""
@@ -798,6 +839,9 @@ class CanvasMixin:
         )
 
     def on_mouse_move(self, event):
+        ax = self._nav_axes()
+        over = ax is not None and event.inaxes is ax  # (the colorbar is axes too)
+        self._mouse_at = tuple(ax.transData.transform((event.xdata, event.ydata))) if over else None
         if self._is_panning:
             self._pan_to_mouse(event)
             return
@@ -806,9 +850,8 @@ class CanvasMixin:
             self.cursor_readout.set_state("no image")
             return
 
-        ax = self._nav_axes()
-        if ax is None or event.inaxes is not ax:  # (the colorbar is axes too)
-            self.cursor_readout.set_state(READOUT_HINT)
+        if not over:
+            self._no_cursor()
             self.canvas.setCursor(Qt.ArrowCursor)
             self._cursor_left()
             return
@@ -830,6 +873,7 @@ class CanvasMixin:
         its sky coordinates and that pixel's value, with the unit. Off the
         image (its border, a view wider than it) there are the coordinates
         alone."""
+        self._cursor_at = x, y
         world = ""
         if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
             try:
