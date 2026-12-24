@@ -7,6 +7,7 @@ import logging
 import re
 from contextlib import contextmanager
 from PyQt5.QtWidgets import (
+    QApplication,
     QGraphicsLineItem,
     QGraphicsPixmapItem,
     QGraphicsScene,
@@ -22,7 +23,7 @@ from PyQt5.QtWidgets import (
     QStyleOption,
     QDialog,
 )
-from PyQt5.QtCore import QLineF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QLineF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QPainter, QPen, QPixmap
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
@@ -417,10 +418,20 @@ class _EventItem(QTableWidgetItem):
 
 
 class EventTable(QTableWidget):
-    """Custom table widget for displaying events."""
+    """Custom table widget for displaying events. ``open_column`` is the one
+    whose cells say Open, if the rows have a page or an image of their own."""
 
-    def __init__(self, columns: list, parent=None, empty_text="", tips=None):
+    opened = pyqtSignal(int)  # a row, by its Open, a double-click or Enter
+
+    def __init__(self, columns: list, parent=None, empty_text="", tips=None, open_column=None):
         super().__init__(parent)
+        self.open_column = open_column
+        self._opened_row = None  # for as long as a double-click takes: that is two clicks as well
+        self._opening = QTimer(self)
+        self._opening.setSingleShot(True)
+        self._opening.timeout.connect(self.forget_opened)
+        self.clicked.connect(lambda index: index.column() == self.open_column and self._open(index.row()))
+        self.doubleClicked.connect(lambda index: self._open(index.row()))
         self.setColumnCount(len(columns))
         self.setHorizontalHeaderLabels(columns)
         for name, tip in (tips or {}).items():
@@ -449,6 +460,22 @@ class EventTable(QTableWidget):
         self.model().rowsRemoved.connect(self._show_empty_note)
 
         follow_cell_tones(self)
+
+    def _open(self, row):
+        if row != self._opened_row:
+            self._opened_row = row
+            self._opening.start(QApplication.doubleClickInterval())
+            self.opened.emit(row)
+
+    def forget_opened(self):
+        self._opened_row = None
+
+    def keyPressEvent(self, event):
+        if self.open_column is not None and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            if self.currentRow() >= 0 and not event.isAutoRepeat():
+                self._open(self.currentRow())
+        else:
+            super().keyPressEvent(event)
 
     def set_empty_text(self, text):
         self.empty_note.setText(text)
