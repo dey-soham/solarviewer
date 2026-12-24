@@ -384,7 +384,7 @@ class SpectraFilesMixin:
         """Whether the overview is also built from every sample (a burst
         shorter than a block then shows in the strip): always for a local
         file; for one on a server, where it means reading all of it, only
-        if View > Overview from Every Sample on Server Files is on."""
+        if View > Overview from every sample on server files is on."""
         return self._remote is None or self.overviewAct.isChecked()
 
     def _show_overview(self, skip, overview):
@@ -404,7 +404,7 @@ class SpectraFilesMixin:
             self._start_overview_stats()
 
     def onOverviewToggled(self, on):
-        """View > Overview from Every Sample on Server Files: remembered;
+        """View > Overview from every sample on server files: remembered;
         for a file open on a server, started now, or stopped (the strip
         then shows the every-k-th-sample overview again)."""
         QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("overview_remote", on)
@@ -436,7 +436,7 @@ class SpectraFilesMixin:
     def _guess_time_dim(data, header, nt):
         """Which axis of the image (numpy order) is time: the one as long
         as the time axis (``nt`` samples); for a square image the header's
-        (CTYPE), else the rows (View > Swap Time and Frequency corrects it)."""
+        (CTYPE), else the rows (View > Swap time and frequency corrects it)."""
         if data.shape[0] != data.shape[1]:
             return 0 if data.shape[0] == nt else 1
         # numpy axis 0 is FITS axis 2, axis 1 is FITS axis 1

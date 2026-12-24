@@ -5,7 +5,7 @@ the file shown, in tabs, with a filter over them.
 
 import os
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QColor, QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -40,6 +40,7 @@ class _HeaderTable(QTableWidget):
         self.setColumnCount(3)
         self.setHorizontalHeaderLabels(["Keyword", "Value", "Comment"])
         self.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.setTabKeyNavigation(False)  # (Tab goes on to the buttons)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setAlternatingRowColors(True)
         self.setShowGrid(False)
@@ -124,7 +125,9 @@ class MetadataWindow(QDialog):
         box, buttons = button_bar(
             secondary=("Close", self.close), extras=[("Copy to clipboard", self._copy)]
         )
-        buttons["Copy to clipboard"].setToolTip("Copy the headers of all tabs as text")
+        self.copy_button = buttons["Copy to clipboard"]
+        self.copy_button.setToolTip("Copy the headers of all tabs as text")
+        self.copy_button.setMinimumWidth(self.copy_button.sizeHint().width())  # (as wide with "Copied")
         layout.addWidget(box)
         themed(self, self._tint)
 
@@ -138,8 +141,12 @@ class MetadataWindow(QDialog):
             table = self.tabs.widget(0)
             self.tabs.removeTab(0)
             table.deleteLater()
+        before = self.tabs.tabBar()
         for hdu_name, header in self._headers:
-            self.tabs.addTab(_HeaderTable(header), hdu_name)
+            table = _HeaderTable(header)
+            self.tabs.addTab(table, hdu_name)
+            self.setTabOrder(before, table)  # (not after the buttons)
+            before = table
         self._tint(theme_manager.palette)
         self._filter(self.filter_edit.text())
 
@@ -155,3 +162,8 @@ class MetadataWindow(QDialog):
         QApplication.clipboard().setText(
             "\n".join(f"=== HDU: {name} ===\n{header.tostring(sep=chr(10))}\n" for name, header in self._headers)
         )
+        self.copy_button.setText("Copied")
+        QTimer.singleShot(1500, self._name_copy_button)
+
+    def _name_copy_button(self):
+        self.copy_button.setText("Copy to clipboard")

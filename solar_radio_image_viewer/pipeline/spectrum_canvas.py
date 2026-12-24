@@ -902,15 +902,21 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.flag_plot.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
 
     def set_boxes(self, boxes, color="#3ddc84"):
-        """Dashed outlines of regions (x0, x1, f0, f1): from one time and
-        frequency to another (sample numbers when the data has no axes)."""
+        """Dashed outlines of regions (x0, x1, f0, f1): the times and the
+        frequencies of their first and last samples (their numbers when the
+        data has no axes)."""
         self._box_specs = (list(boxes), color)
         self._draw_boxes()
 
     def _box_rect(self, box):
-        """A region's rectangle in the view, whichever way its axis runs."""
+        """A region's rectangle in the view: around its samples as they are
+        drawn, whichever way an axis runs (what is beyond the page is not)."""
         x0, x1, f0, f1 = box
-        y0, y1 = sorted((self._y_of(f0), self._y_of(f1)))
+        sides = []
+        for layout, ends in zip(self._layouts, ((x0, x1), (self._y_of(f0), self._y_of(f1)))):
+            first, last = (layout.index(end, clip=True) for end in sorted(ends))
+            sides.append((float(layout.lo[first]), float(layout.hi[last])))
+        (x0, x1), (y0, y1) = sides
         return x0, y0, x1 - x0, y1 - y0
 
     def _draw_boxes(self):

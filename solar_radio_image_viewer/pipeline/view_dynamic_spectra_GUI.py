@@ -43,6 +43,7 @@ from PyQt5.QtWidgets import (
     QSpinBox,
     QToolButton,
     QScrollArea,
+    QShortcut,
     QFrame,
     QLineEdit,
     QGridLayout,
@@ -61,7 +62,7 @@ from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
-from .spectra_common import PERCENTILES, _channel_medians, drift_rate, rebin, set_tip, set_usable, utc
+from .spectra_common import PERCENTILES, _channel_medians, drift_rate, listed, rebin, set_tip, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
 from .spectra_navigation import SpectraNavigationMixin
@@ -531,7 +532,7 @@ class MainWindow(
             )
 
     def _fill_recent_menu(self):
-        """File > Open Recent: the spectra opened lately, then Clear; those
+        """File > Open recent: the spectra opened lately, then Clear; those
         of the same name with the folder that tells them apart."""
         menu = self.recentMenu
         menu.clear()
@@ -839,7 +840,9 @@ class MainWindow(
         if not text:
             button.setAccessibleName(tip.split(" (")[0])
         if key:
-            button.setShortcut(QKeySequence(key))
+            # (a button's own shortcut acts a tenth of a second late: a drag
+            # begun meanwhile would go to the tool before)
+            QShortcut(QKeySequence(key), self, button.click)
         button.setIcon(spectra_icon(icon_name, self._palette))
         button.setIconSize(QSize(15, 15) if text else QSize(16, 16))
         self._icon_buttons.append((button, icon_name))
@@ -855,7 +858,11 @@ class MainWindow(
         layout.setContentsMargins(14, 0, 14, 0)
         layout.setSpacing(16)
 
-        self.panBtn = self._tool_button("pan", "Pan", "Drag to move, scroll to zoom (Esc)")
+        self.panBtn = self._tool_button(
+            "pan", "Pan",
+            "Drag to move, scroll to zoom: over an axis, along it only. "
+            "The middle button moves the spectrum with any tool (Esc)",
+        )
         self.roiButton = self._tool_button(
             "mask", "Mask", "Drag a box over what to blank; click one and press Delete to remove it (M)", "M"
         )
@@ -929,6 +936,7 @@ class MainWindow(
         rightScroll.setWidgetResizable(True)
         rightScroll.setFrameShape(QFrame.NoFrame)
         rightScroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rightScroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
         controlPanel = QWidget()
         controlPanel.setObjectName("PanelBody")
         rightLayout = QVBoxLayout(controlPanel)
@@ -1480,7 +1488,7 @@ class MainWindow(
         self.canvas.mark_time(t)
         self._set_image_time(t, f)
         self.statusBar().showMessage(
-            f"{utc(t):%H:%M:%S} held for Image at; click elsewhere for another time, Esc to let go", 6000
+            f"Image at {utc(t):%H:%M:%S} is held: click elsewhere for another time, Esc to let go", 6000
         )
 
     def _set_image_time(self, t, f):
@@ -2069,28 +2077,27 @@ class MainWindow(
         set_usable(self.redoAct, "" if self.redo_stack else "There is no change taken back to make again")
 
     def undo(self):
-        if not self.undo_stack:
-            return
-        edit = self.undo_stack.pop()
-        self._select_region(None)
-        self._apply_edit(edit, undo=True)
-        self._update_mask_summary()
-        self._autosave_masks()
-        self.redo_stack.append(edit)
-        self._update_undo_actions()
-        self._redisplay()
+        self._step_edits(self.undo_stack, self.redo_stack)
 
     def redo(self):
-        if not self.redo_stack:
+        self._step_edits(self.redo_stack, self.undo_stack)
+
+    def _step_edits(self, taken, other):
+        """The last edit of ``taken`` (the stack of Undo or of Redo) taken
+        back or made again, for the ``other`` to do the reverse."""
+        if not taken:
             return
-        edit = self.redo_stack.pop()
+        undo = taken is self.undo_stack
+        edit = taken.pop()
         self._select_region(None)
-        self._apply_edit(edit)
+        self._apply_edit(edit, undo=undo)
         self._update_mask_summary()
         self._autosave_masks()
-        self.undo_stack.append(edit)
+        other.append(edit)
         self._update_undo_actions()
         self._redisplay()
+        now = listed(self._mask_words()) or "no masks"
+        self.statusBar().showMessage(f"{'Undone' if undo else 'Redone'}: {now} now", 5000)
 
     def onBandpassNorm(self, checked):
         """The Background switch: each channel's median taken out, on this

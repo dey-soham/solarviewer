@@ -137,6 +137,7 @@ class SpectraSavingMixin:
             return "shown"
         part = "range" if self._nav_mode == "Range" else "page"
         box = QMessageBox(self)
+        box.setIcon(QMessageBox.Question)
         box.setWindowTitle("Save cleaned FITS")
         box.setText(f"Save the whole file, or only this {part}?")
         box.setInformativeText(
@@ -334,12 +335,12 @@ class SpectraSavingMixin:
             st = settings
             used = [
                 name for name, on in (
-                    ("ConvRFI (Zhang et al. 2023)", st.convrfi),
+                    ("ConvRFI (Zhang et al. 2023)" + ("" if st.edges else " without sharp edges"), st.convrfi),
                     ("SumThreshold (Offringa et al. 2010)", st.sumthreshold),
                     ("noise ratio", st.noise and self._noise_image() is not None),
                 ) if on
             ]
-            header.add_history(f"  RFI flagged automatically: {', '.join(used)}")
+            header.add_history(f"  RFI flagged automatically: {', '.join(used) or 'no detector chosen'}")
             def limit(share):
                 return f"> {share:.0%}" if share < 1 else "off"
 
@@ -357,9 +358,10 @@ class SpectraSavingMixin:
         if self._bin != (1, 1):
             header.add_history(f"  averaged {self._bin[0]} time samples x {self._bin[1]} channels")
         if self._is_bandpass_enabled:
+            whole = self._bandpass_scope == "file" or self._nav_mode == "Full"
             header.add_history(
-                f"  {'divided by' if self._bandpass_method == 'divide' else 'minus'} the "
-                f"median of each channel over {'each part saved' if self._bandpass_scope == 'page' else 'the file'}"
+                f"  {'divided by' if self._bandpass_method == 'divide' else 'minus'} the median of each channel "
+                f"over {'the file' if whole else 'the part saved' if part else 'each part saved'}"
             )
             unit = str(source.get("BUNIT", "")).strip()
             if divided and unit:

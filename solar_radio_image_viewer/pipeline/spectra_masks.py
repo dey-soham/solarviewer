@@ -334,12 +334,13 @@ class SpectraMasksMixin:
         return flags
 
     def _view_box(self, region):
-        """A region of the file (t0, t1, f0, f1) as view coordinates."""
+        """A region of the file (t0, t1, f0, f1) as the canvas takes it: the
+        times and frequencies of its first and last samples."""
         t0, t1, f0, f1 = region
         times, freqs = self._full_time_axis, self._full_freq_axis
         x0, x1 = float(times[t0]), float(times[t1 - 1])
         if freqs is None:
-            return x0, x1, f0 - 0.5, f1 - 0.5
+            return x0, x1, f0, f1 - 1
         band = freqs[f0:f1]
         return x0, x1, float(np.min(band)), float(np.max(band))
 
@@ -378,8 +379,11 @@ class SpectraMasksMixin:
         """The RFI step's note: the share flagged of what is shown, or why
         nothing is, and why sharp edges are not looked for."""
         part, said = {"file": "the file"}.get(self._part(), f"this {self._part()}"), []
+        o = self._rfi_options
         if self._rfi_enabled and self._shown_raw is not None:
-            if self._rfi_refused:
+            if not (o["convrfi"] or o["sumthreshold"] or (o["noise"] and self._noise_image() is not None)):
+                said.append("Nothing flagged: no detector is chosen in Settings")
+            elif self._rfi_refused:
                 said.append("Nothing flagged: it needs power above zero, and these values go below")
             elif self._rfi_share is None:
                 said.append("Flagging…")
@@ -387,7 +391,7 @@ class SpectraMasksMixin:
                 said.append(f"{self._rfi_share:.1%} of {part} flagged")
                 if self._rfi_share > self.MOST_FLAGGED:
                     said[-1] += ", most of it. A gentler sensitivity or other Settings flag less"
-        why = self._why_no_edges() if self._rfi_enabled and self._rfi_options["convrfi"] else ""
+        why = self._why_no_edges() if self._rfi_enabled and o["convrfi"] else ""
         if why:
             said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
         self.rfiNote.setText("\n".join(said))

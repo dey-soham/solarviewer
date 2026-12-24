@@ -49,9 +49,8 @@ def set_tip(control, tip):
 
 
 def listed(parts):
-    """``parts`` in a sentence: "a", "a and b", "a, b and c"."""
-    *first, last = parts
-    return f"{', '.join(first)} and {last}" if first else last
+    """``parts`` in a sentence: "", "a", "a and b", "a, b and c"."""
+    return " and ".join(part for part in (", ".join(parts[:-1]), *parts[-1:]) if part)
 
 
 def file_stem(path):
