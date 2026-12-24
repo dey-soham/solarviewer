@@ -1906,6 +1906,7 @@ class MainWindow(
             popup.close()
         self.canvas.release_gl()
         self._bin_timer.stop()
+        self._rfi_timer.stop()
         self._stop_remote_reads(wait=True)
         self.hdul = None  # (a page about to be read, or just read, starts no reading any more)
         if self._remote_files is not None:
@@ -2246,6 +2247,14 @@ class MainWindow(
             "Averaging off" if binning == (1, 1)
             else f"Averaged: every {binning[0]} time samples × {binning[1]} channels", 5000
         )
+
+    def _apply_set(self):
+        """Averaging or a sensitivity just set, applied now and not in a
+        moment: what is saved or compared has it, all of it."""
+        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+            if timer.isActive():
+                timer.stop()
+                apply()
 
     def _redisplay_bandpass(self, enabled, scope, method=None):
         """Show the page with bandpass normalisation ``enabled`` (the median

@@ -66,11 +66,11 @@ class SpectraSavingMixin:
 
     Host attributes/methods used:
 
-    ``_apply_keeps``, ``_apply_masks``, ``_bandpass_method``,
+    ``_apply_keeps``, ``_apply_masks``, ``_apply_set``, ``_bandpass_method``,
     ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
     ``_calculate_window_samples``, ``_channel_count``, ``_freq_axis``,
-    ``_full_freq_axis``,
-    ``_full_time_axis``, ``_global_masked_freq_indices``, ``_header_of``,
+    ``_full_freq_axis``, ``_full_time_axis``,
+    ``_global_masked_freq_indices``, ``_header_of``,
     ``_image``, ``_image_index``, ``_image_label``, ``_image_name``,
     ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``,
     ``_masked``, ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
@@ -191,6 +191,7 @@ class SpectraSavingMixin:
     def saveCleanedData(self):
         if self._original_data is None:
             return
+        self._apply_set()
         extent = self._ask_save_extent()
         if extent is None:
             return
@@ -221,6 +222,7 @@ class SpectraSavingMixin:
         folder by default)."""
         if self._original_data is None:
             return
+        self._apply_set()
         extent = self._ask_save_extent()
         if extent is None:
             return
@@ -576,6 +578,7 @@ class SpectraSavingMixin:
         PDF for a paper."""
         if self._original_data is None:
             return
+        self._apply_set()
         if self._only_preview("export it"):
             return
         path = self._ask_save_path(
@@ -612,12 +615,13 @@ class SpectraSavingMixin:
         the values are of another size)."""
         if self._shown_raw is None or self._original_data is None:
             return
+        self._apply_set()
         if self._only_preview("compare it"):
             return
         from .spectra_figures import limits_of
 
         raw, times = self._shown_raw[:2]
-        cleaned = self._original_data
+        cleaned, picture = self._original_data, self._picture()
         scale, limits = self.canvas._smart_scale, (self.canvas._vmin, self.canvas._vmax)
         same = not self._is_bandpass_enabled
         settings = self._rfi_settings() if self._rfi_enabled else None
@@ -642,7 +646,6 @@ class SpectraSavingMixin:
                 show_error(self, "Could not compare", "The original could not be compared with what is shown.", e)
             return
         with busy("Drawing the comparison…", self):
-            picture = self._picture()
             fig = Figure(figsize=(12, 5), layout="constrained")
             axes = fig.subplots(1, 2, sharex=True, sharey=True)
             averaged = ", averaged as set" if self._bin != (1, 1) else ""
