@@ -9,7 +9,8 @@ size, the same part of the sky of one in the other sky frame.
 ``marks_map`` is where the pixels of the old image lie in the new one,
 for what is marked on it (regions, annotations) to stay on the sky, and
 ``moved_boxes`` the marks moved by it. ``keeps_view`` wraps a method that
-replaces the image with a conversion of it.
+replaces the image with a conversion of it. ``position_text`` writes the
+sky position under a pixel.
 """
 
 import logging
@@ -76,6 +77,46 @@ def _pixel_scales(wcs):
     scales = proj_plane_pixel_scales(wcs)
     sx, sy = unit_scales(wcs)
     return abs(float(scales[0])) * sx, abs(float(scales[1])) * sy
+
+
+def _decimals(step):
+    """The decimals that tell two numbers half a ``step`` apart."""
+    return max(0, math.ceil(-math.log10(step / 2))) if step > 0 else 0
+
+
+def _signed(value, decimals):
+    return f"{value:.{decimals}f}".replace("-", "−")
+
+
+def _in_sixtieths(value, decimals, marks):
+    """``value`` (hours or degrees) in sixtieths, each part followed by its
+    mark: "23h19m57.9s", "3°53′50″"."""
+    parts = round(value * 3600 * 10**decimals)
+    seconds, fraction = divmod(parts, 10**decimals)
+    whole, minutes, seconds = seconds // 3600, seconds // 60 % 60, seconds % 60
+    fraction = f".{fraction:0{decimals}d}" if decimals else ""
+    return f"{whole}{marks[0]}{minutes:02d}{marks[1]}{seconds:02d}{fraction}{marks[2]}"
+
+
+def position_text(wcs, x, y):
+    """The sky position at pixel (x, y) as the cursor's readout gives it, to
+    about half a pixel of the image: "23h19m57.9s −3°53′50″", or on the Sun
+    "−123.4″, 456.7″", either side of its centre. "" off the sky."""
+    lon, lat = (
+        float(value) * scale for value, scale in zip(wcs.pixel_to_world_values(x, y), unit_scales(wcs))
+    )
+    if not (math.isfinite(lon) and math.isfinite(lat)):
+        return ""
+    kind, step = wcs_kind(wcs), min(_pixel_scales(wcs)) * 3600
+    if kind == "solar":
+        lon, lat = ((value + 180) % 360 - 180 for value in (lon, lat))
+        return ", ".join(f"{_signed(value * 3600, _decimals(step))}″" for value in (lon, lat))
+    if kind != "radec":
+        return ", ".join(f"{_signed(value, _decimals(step / 3600))}°" for value in (lon, lat))
+    hours = _in_sixtieths(lon % 360 / 15, _decimals(step / 15), "hms")
+    if hours.startswith("24h"):  # (rounded up to a whole turn)
+        hours = "0h" + hours[3:]
+    return f"{hours} {'−' if lat < 0 else ''}{_in_sixtieths(abs(lat), _decimals(step), '°′″')}"
 
 
 def other_frame(lon, lat, kind, header):

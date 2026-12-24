@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
@@ -846,12 +847,7 @@ class CanvasMixin:
         world = ""
         if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
             try:
-                values = ax.wcs.pixel_to_world_values(x, y)
-                if np.isfinite(values).all():
-                    # (not ax.format_coord, which the W key turns to pixels)
-                    world = " ".join(
-                        coord.format_coord(value, format="ascii") for coord, value in zip(ax.coords, values)
-                    )
+                world = position_text(ax.wcs, x, y)
             except Exception as e:
                 logger.debug(f"No coordinates at ({x}, {y}): {e}")
         pixel = pixel_at(x, y, self.current_image_data.shape)
