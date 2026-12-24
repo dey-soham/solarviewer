@@ -13,7 +13,7 @@ import typing
 from datetime import datetime, date
 from typing import Optional
 from . import noaa_events as ne
-from ..solar_context.archives import utc_today
+from ..solar_context.archives import NotCovered, utc_today
 import json
 from pathlib import Path
 
@@ -123,6 +123,17 @@ def _entries(data):
     for entry in data:
         entry.pop('__class__', None)
     return data
+
+
+def _list_record(found):
+    """What a list's file holds: its records, or why the archive has none."""
+    return {"not_covered": found.said} if isinstance(found, NotCovered) else [_serialize_obj(item) for item in found]
+
+
+def _not_covered(data):
+    """The ``NotCovered`` a list's file holds in place of records, else None."""
+    said = data.get("not_covered") if isinstance(data, dict) else None
+    return NotCovered(said) if isinstance(said, str) else None
 
 
 def _when(value):
@@ -273,7 +284,7 @@ class NOAAEventsCache:
     def save_active_regions(self, event_date: date, active_regions: list):
         """Save active regions to cache."""
         path = self._get_cache_path(event_date, "active_regions.json")
-        _write_json(path, [_serialize_obj(ar) for ar in active_regions])
+        _write_json(path, _list_record(active_regions))
     
     def load_active_regions(self, event_date: date) -> Optional[list]:
         """Load active regions from cache and reconstruct ActiveRegion objects."""
@@ -284,7 +295,8 @@ class NOAAEventsCache:
             with open(path, "r") as f:
                 data = json.load(f)
             from ..solar_context import active_regions as ar_module
-            return [_checked(ar_module.ActiveRegion(**d)) for d in _entries(data)]
+            none = _not_covered(data)
+            return [_checked(ar_module.ActiveRegion(**d)) for d in _entries(data)] if none is None else none
         except Exception as e:
             logger.warning("Error loading active regions cache: %s", e)
             return None
@@ -357,6 +369,9 @@ class NOAAEventsCache:
             from ..solar_context import cme_alerts as cme_module
             if not data and filename == "cmes.json" and event_date < cme_module.DONKI_FIRST:
                 return None  # DONKI had not begun: earlier versions took its empty answer for a quiet week
+            none = _not_covered(data)
+            if none is not None:
+                return none
             cmes = []
             for d in _entries(data):
                 # Convert datetime strings back to datetime objects
@@ -374,7 +389,7 @@ class NOAAEventsCache:
         """Save CDAW's CMEs, apart from DONKI's: a date lacking ``cmes.json``
         is one DONKI is still asked about."""
         path = self._get_cache_path(event_date, "cmes_cdaw.json")
-        _write_json(path, [_serialize_obj(c) for c in cmes])
+        _write_json(path, _list_record(cmes))
 
     def load_cdaw_cmes(self, event_date: date) -> Optional[list]:
         return self.load_cmes(event_date, "cmes_cdaw.json")
@@ -406,7 +421,7 @@ class NOAAEventsCache:
     def save_ecallisto_bursts(self, event_date: date, bursts: list):
         """Save e-CALLISTO bursts to cache."""
         path = self._get_cache_path(event_date, "ecallisto_bursts.json")
-        _write_json(path, [_serialize_obj(b) for b in bursts])
+        _write_json(path, _list_record(bursts))
 
     def load_ecallisto_bursts(self, event_date: date) -> Optional[list]:
         """Load e-CALLISTO bursts from cache and reconstruct ECallistoBurst objects."""
@@ -416,7 +431,8 @@ class NOAAEventsCache:
         try:
             with open(path, "r") as f:
                 data = json.load(f)
-            return [_checked(ne.ECallistoBurst(**d)) for d in _entries(data)]
+            none = _not_covered(data)
+            return [_checked(ne.ECallistoBurst(**d)) for d in _entries(data)] if none is None else none
         except Exception as e:
             logger.warning("Error loading e-CALLISTO bursts cache: %s", e)
             return None

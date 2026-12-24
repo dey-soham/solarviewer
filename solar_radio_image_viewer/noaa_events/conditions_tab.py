@@ -284,7 +284,10 @@ class ConditionsTabMixin:
             self.ar_info_label.hide()
             return
 
-        self.ar_info_label.setText(f"{len(regions)} active region{'' if len(regions) == 1 else 's'}.")
+        text = f"{len(regions)} active region{'' if len(regions) == 1 else 's'}."
+        if getattr(regions, "forecast_failed", False):
+            text += " The flare forecast could not be fetched. Press Fetch to try again."
+        self.ar_info_label.setText(text)
         self.ar_info_label.show()
 
         flares = region_flares(self.events)
@@ -364,7 +367,11 @@ class ConditionsTabMixin:
         self.shown_conditions = conditions
         kp = conditions.kp_index if conditions else None
         f107 = conditions.f107_flux if conditions else None
-        missing = "None for this date" if conditions else "Could not be fetched" if fetched else "Not fetched"
+
+        def missing(name):
+            if conditions is None:
+                return "Could not be fetched" if fetched else "Not fetched"
+            return "Could not be fetched" if name in conditions.failed else "None for this date"
 
         # What the card of solar indices stands on
         source = f". Daily solar indices: {conditions.data_source}" if f107 else ""
@@ -381,7 +388,7 @@ class ConditionsTabMixin:
         else:
             for cell in (self.geo_ap_label, self.geo_kp_avg_label, self.geo_kp_vals_label):
                 cell.setText("—")
-            self.geo_storm_label.setText(missing)
+            self.geo_storm_label.setText(missing("kp_index"))
             set_cell_tone(self.geo_storm_label, None)
 
         # F10.7 Flux (historical daily data)
@@ -393,7 +400,7 @@ class ConditionsTabMixin:
         else:
             for cell in (self.f107_value_label, self.sunspot_number_label, self.sunspot_area_label):
                 cell.setText("—")
-            self.f107_activity_label.setText(missing)
+            self.f107_activity_label.setText(missing("f107_flux"))
 
     def clear_regions_and_indices(self, text):
         """Nothing to show yet for this date: ``text`` says how to change that."""

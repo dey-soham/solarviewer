@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from typing import List, Optional, Dict, Any
 from urllib.parse import urlsplit
 
-from ..solar_context.archives import NotCovered, may_reuse, utc_today as _utc_today
+from ..solar_context.archives import NotCovered, fetch_list, is_plain_text, utc_today as _utc_today
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ EVENTS_SETTLE_DAYS = 3  # recreated daily until then
 EVENTS_LAST_LOOK_DAYS = 7  # a file older than this has had its last edit, whatever it says
 EVENTS_TIMEOUT = 20  # seconds, of each place asked
 ECALLISTO_LAG_DAYS = 45  # the burst list can still get to a date this young, if it ends before it
+MANY_STATIONS = "Too many stations saw it for the list to name them"
 SOURCE_NAMES = {
     "swpc": "NOAA/SWPC",
     "ncei": "NOAA/SWPC, from the NCEI archive",
@@ -247,22 +248,42 @@ class ECallistoBurst:
 
     @property
     def begin_time(self) -> str:
-        """Get begin time in HH:MM format."""
-        if "-" in self.time_range:
-            return self.time_range.split("-")[0]
-        return self.time_range
+        """Get begin time in HH:MM format, "////" if the line has none."""
+        return self._times()[0]
 
     @property
     def end_time(self) -> str:
-        """Get end time in HH:MM format."""
-        if "-" in self.time_range:
-            return self.time_range.split("-")[1]
-        return self.time_range
+        """Get end time in HH:MM format, with SWPC's A before it for a burst
+        that may have lasted longer (a + in this list)."""
+        return self._times()[-1]
+
+    def _times(self) -> List[str]:
+        """The list is typed by hand: it has 04.15-04.16 and 04:08.04:09 too."""
+        return [
+            f"{'A' if longer else ''}{hour}:{minute}"
+            for hour, minute, longer in re.findall(r"(\d\d)[:._](\d\d)(\+?)", self.time_range)
+        ] or ["////"]
+
+    @property
+    def span(self) -> Optional[tuple]:
+        """Its begin and end, in hours from 00:00, ``None`` for a line without
+        times."""
+        times = [_clock(text) for text in (self.begin_time, self.end_time)]
+        if "////" in times:
+            return None
+        return tuple(int(text[:2]) + int(text[3:]) / 60 for text in times)
 
     @property
     def stations_list(self) -> List[str]:
-        """Get stations as a list."""
-        return [s.strip() for s in self.stations.split(",")]
+        """Get stations as a list, empty where the line has a * for them: they
+        were too many to report."""
+        return [name for name in (s.strip() for s in self.stations.split(",")) if name not in ("", "*")]
+
+    @property
+    def stations_text(self) -> str:
+        """How many stations reported it."""
+        count = len(self.stations_list)
+        return f"{count} station{'' if count == 1 else 's'}" if count else "many stations"
 
 class EventFile(str):
     """The text of a day's events file, and which place it came from."""
@@ -371,12 +392,13 @@ def fetch_events_raw(event_date: date) -> Optional[str]:
         event_date: The date to fetch events for
 
     Returns:
-        The best file of the date, "" if an archive sent an empty one, None if
-        there is none or the fetch failed. Nothing is taken for the date's
-        unless it says so.
+        The best file of the date, "" if there is none or only an empty one,
+        None if that is not known: an archive could not be asked, or the date
+        is before the first. Nothing is taken for the date's unless it says so.
     """
-    best, answered, empty = None, True, False
-    for source, read in _event_places(event_date):
+    places = _event_places(event_date)
+    best, answered, empty = None, bool(places), False
+    for source, read in places:
         try:
             text = read()
         except (OSError, ValueError, EOFError, ftplib.Error, tarfile.TarError) as e:
@@ -385,8 +407,11 @@ def fetch_events_raw(event_date: date) -> Optional[str]:
             continue
         if text is None:
             continue
+        if not is_plain_text(text):  # the sign-in page of a network
+            answered = False
+            continue
         empty = empty or not text.strip()
-        if _file_day(text) != event_date:
+        if _file_day(text) != event_date:  # (today's address has yesterday's until the first of today)
             continue
         found = EventFile(text)
         found.source = source
@@ -403,12 +428,11 @@ def fetch_events_raw(event_date: date) -> Optional[str]:
     except Exception as e:
         logger.info("SolarMonitor has no events file of %s: %s", event_date, e)
         return best
-    if text is None:
-        return best
-    if not text.strip():
-        return best if best is not None else ""
-    if _file_day(text) != event_date:
-        return best if best is not None else ("" if empty else None)
+    if text is None or _file_day(text) != event_date:
+        if text is not None:
+            answered = answered and is_plain_text(text)
+            empty = empty or not text.strip()
+        return "" if best is None and (answered or empty) else best
     if best is None or (_file_made(text) or date.min) > (_file_made(best) or date.min):
         best = EventFile(text)
         best.source = "solarmonitor"
@@ -505,8 +529,8 @@ class EventList(list):
 
 
 class EmptyList(EventList):
-    """The archive sent an empty file: nothing is known of the date, which is
-    not the same as a list with no events."""
+    """The archives have no file of the date, or an empty one: nothing is known
+    of the date, which is not the same as a list with no events."""
 
 
 def standing(events):
@@ -669,18 +693,9 @@ def fetch_ecallisto_bursts_raw(event_date: date) -> Optional[str]:
     month = event_date.strftime("%m")
     url = f"https://soleil.i4ds.ch/solarradio/data/BurstLists/2010-yyyy_Monstein/{year}/e-CALLISTO_{year}_{month}.txt"
 
-    from ..utils import get_global_session
-
-    try:
-        # (one file serves the whole month: a copy kept for an earlier date
-        # of it lacks the last days' bursts)
-        response = get_global_session().get(url, use_cache=may_reuse(event_date), timeout=10)
-        return response.text
-    except Exception as e:
-        if getattr(getattr(e, "response", None), "status_code", None) == 404:
-            return ""
-        logger.warning("e-CALLISTO's burst list of %s could not be fetched: %s", event_date, e)
-        return None
+    # (one file serves the whole month: a copy kept for an earlier date of it
+    # lacks the last days' bursts)
+    return fetch_list(url, event_date, timeout=10)
 
 
 def parse_ecallisto_bursts(raw_text: str, event_date: date) -> List[ECallistoBurst]:

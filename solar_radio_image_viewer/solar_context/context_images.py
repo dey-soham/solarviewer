@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 
 from .. import helioviewer_api as hv
 from .. import helioviewer_catalog as catalog
-from .archives import may_reuse
+from .archives import fetch_list
 
 logger = logging.getLogger(__name__)
 
@@ -394,20 +394,7 @@ def fetch_from_solarmonitor(event_date: date) -> List[ContextImage]:
     images = []
 
     try:
-        from ..utils import get_global_session
-    except ImportError:
-        from solar_radio_image_viewer.utils import get_global_session
-
-    session = get_global_session()
-
-    try:
-        response = session.get(index_url, use_cache=may_reuse(event_date))
-
-        if response.status_code != 200:
-            logger.warning("SolarMonitor index fetch failed: %s", response.status_code)
-            return []
-
-        html = response.text
+        html = fetch_list(index_url, event_date, lambda text: "full_disk.php" in text) or ""
 
         # Regex to find links to full_disk.php wrapping a thumbnail
         pattern = re.compile(
@@ -500,14 +487,11 @@ def resolve_full_image_url(page_url: str) -> Optional[str]:
         return page_url
 
     # Otherwise, it's a SolarMonitor URL - scrape it
-    try:
-        from ..utils import get_global_session
-    except ImportError:
-        from solar_radio_image_viewer.utils import get_global_session
+    from ..utils import get_global_session
 
     try:
-        session = get_global_session()
-        response = session.get(page_url)
+        # (its page of a date under way names a later image hour by hour)
+        response = get_global_session().get(page_url, use_cache=False)
         if response.status_code != 200:
             return None
 
