@@ -107,6 +107,11 @@ class RemoteFileCache:
         self.cache_dir = cache_dir or self.DEFAULT_CACHE_DIR
         self.in_use = in_use
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        if not self.cache_dir.is_symlink():
+            try:  # (what only its owner may read on the server stays so here)
+                self.cache_dir.chmod(0o700)
+            except OSError:
+                pass
         self._metadata: Dict[str, CacheEntry] = {}
         # Measuring and clearing are slow, and run off the GUI thread
         self._lock = threading.RLock()
