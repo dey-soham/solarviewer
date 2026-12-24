@@ -540,13 +540,11 @@ class FileNavigationMixin:
             threshold = float(self.threshold_entry.text())
         except (ValueError, AttributeError):
             return
-        neighbours = [
-            self._file_list[i]
-            for i in (index + 1, index - 1)
-            if 0 <= i < len(self._file_list)
-        ]
+        passed_over = self._unreadable or {}
+        following = self._file_list[index + 1 :], reversed(self._file_list[:index])
+        neighbours = [next((path for path in files if path not in passed_over), None) for files in following]
         image_prefetcher.schedule(
-            neighbours,
+            [path for path in neighbours if path],
             stokes,
             threshold,
             tuple(self.current_rms_box),
