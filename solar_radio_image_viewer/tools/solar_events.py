@@ -1,5 +1,5 @@
 """
-Context lookups for the current image: NOAA events and Helioviewer.
+Context lookups for the current image: Solar activity and Helioviewer.
 """
 
 import logging
@@ -16,7 +16,7 @@ HELIOVIEWER_SPAN_S = 30 * 60  # the browser opens on this much each side of the 
 
 
 class SolarEventsMixin:
-    """NOAA solar events and Helioviewer lookups for the current image's time.
+    """Solar activity and Helioviewer, opened on the current image's time.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
@@ -51,7 +51,7 @@ class SolarEventsMixin:
         return observation_time(header, imagename, plain_date=True)
 
     def show_noaa_events_for_current_image(self):
-        """Show NOAA Solar Events for the current image date and auto-fetch events."""
+        """Open Solar activity at the current image's time, and fetch its lists."""
         try:
             if not hasattr(self, "imagename") or not self.imagename:
                 from PyQt5.QtWidgets import QMessageBox
@@ -75,11 +75,8 @@ class SolarEventsMixin:
                 QMessageBox.warning(
                     self,
                     "Date not found",
-                    "Could not extract date from the current image.\n\n"
-                    "Supported formats:\n"
-                    "• FITS files with DATE-OBS header\n"
-                    "• CASA images with observation date\n"
-                    "• Files with date in filename (YYYYMMDD)",
+                    "This image has no date in its header or in its file name.\n\n"
+                    "Open Apps > Solar activity viewer and choose the date there.",
                 )
                 return
 
@@ -87,7 +84,7 @@ class SolarEventsMixin:
             main_window = self.window()
 
             # At the image's date and time; fetches the lists if they are not here
-            with busy("Opening NOAA events…", self):
+            with busy("Opening Solar activity…", self):
                 from ..noaa_events.noaa_events_gui import show_noaa_events_viewer
 
                 viewer = show_noaa_events_viewer(self, when)
@@ -95,15 +92,10 @@ class SolarEventsMixin:
                     main_window._noaa_events_viewer = viewer
 
         except Exception as e:
-            from PyQt5.QtWidgets import QMessageBox
+            logger.exception("Could not open the solar activity viewer")
+            from ..ui.errors import show_error
 
-            error_message = f"Error showing NOAA Events: {str(e)}"
-            logger.error(f"{error_message}")
-            self.show_status_message(error_message)
-            import traceback
-
-            traceback.print_exc()
-            QMessageBox.critical(self, "Error", error_message)
+            show_error(self, "Could not open the solar activity viewer", "The window could not be opened.", e)
 
     def radio_field(self):
         """The image's field ``(x1, y1, x2, y2)`` in arcsec, for a solar
