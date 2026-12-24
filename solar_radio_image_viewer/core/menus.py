@@ -7,10 +7,10 @@ import os
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QAction, QApplication, QWidget
+
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.styles import (
-    theme_manager,
-)
+from ..ui.qt_exit import before_qt_exit
+from ..ui.styles import theme_manager
 
 logger = logging.getLogger(__name__)
 
@@ -27,22 +27,29 @@ def tab_step(key, modifiers):
 
 
 class TabKeys(QObject):
-    """The tab keys of ``window``, taken from its key presses before the
-    widget with the keyboard has them. Not shortcuts: a desktop matches
-    Ctrl+Shift+Tab against both Ctrl+Shift+Tab and Ctrl+Backtab, and a key
-    that matches two shortcuts is ambiguous to Qt, which then does nothing."""
-
-    def __init__(self, window):
-        super().__init__(window)
-        self._window = window
+    """The tab keys of the main window, taken from the application's key
+    presses before the widget with the keyboard has them. Not shortcuts: a
+    desktop matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and
+    Ctrl+Backtab, and a key that matches two shortcuts is ambiguous to Qt,
+    which then does nothing."""
 
     def eventFilter(self, receiver, event):
         if event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
             step = tab_step(event.key(), event.modifiers())
-            if step and receiver.window() is self._window:
-                self._window.step_tab(step)
+            window = receiver.window() if step else None
+            if isinstance(window, MenusMixin):
+                window.step_tab(step)
                 return True
         return False
+
+
+_tab_keys = None  # the one on the application
+
+
+def _drop_tab_keys():
+    app = QApplication.instance()
+    if _tab_keys is not None and app is not None:
+        app.removeEventFilter(_tab_keys)
 
 
 class MenusMixin:
@@ -88,7 +95,12 @@ class MenusMixin:
         through the image tabs, from the last round to the first. The tabs
         are a strip and a stack of pages (DocumentTabs), not a QTabWidget,
         which would do this by itself (TabKeys)."""
-        QApplication.instance().installEventFilter(TabKeys(self))
+        global _tab_keys
+        if _tab_keys is None:
+            _tab_keys = TabKeys()
+            QApplication.instance().installEventFilter(_tab_keys)
+            # Destroying the windows at exit must not run it (see qt_exit)
+            before_qt_exit(_drop_tab_keys)
 
     def step_tab(self, step):
         """Show the tab ``step`` places on (1: the next, -1: the one
