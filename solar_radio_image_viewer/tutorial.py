@@ -757,8 +757,8 @@ SECTIONS = (
             "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grid, a line plot "
             "under the image) and **Output** (the file, its format, frames per second).",
             "The preview at the right shows a frame as it will be written; the slider under it goes "
-            "through the frames. Drag a box on it, or use the zoom buttons above it, to set the "
-            "video's region.",
+            "through the frames, and a click on one in the **Frames** tab shows it. Drag a box on "
+            "the preview, or use the zoom buttons above it, to set the video's region.",
             "Press **Create video** (Ctrl+Enter).",
         )),
         Bullets((
