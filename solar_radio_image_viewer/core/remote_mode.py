@@ -523,7 +523,7 @@ class RemoteModeMixin:
         button.setEnabled(state != "reconnecting")
 
         for pane in self.all_panes():
-            pane._update_nav_buttons()  # (a server's images need it connected)
+            pane.follow_server()
 
     def _on_remote_status_clicked(self):
         """The status bar's button: connect, disconnect at once, or make the

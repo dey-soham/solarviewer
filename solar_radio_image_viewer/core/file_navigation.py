@@ -110,6 +110,7 @@ class FileNavigationMixin:
     # kept likewise (see _await_ending_download)
     _ending_download = None
     _last_step_end = 0.0  # when the last next/previous step ended
+    _folder_unlisted = False  # the server's folder could not be listed
 
     def _stepped(self, kind):
         """The page hears of a step ("prev", "next", "first", "last"): the
@@ -497,11 +498,21 @@ class FileNavigationMixin:
             return f"These images are on {account}, not on the server connected to now"
         return f"Not connected to {account}, where these images are"
 
+    def follow_server(self):
+        """The window's connection has changed: a server's images can be
+        stepped through only while it is there, and a folder that could not
+        be listed is listed once it is back."""
+        if self._is_remote_mode and self._folder_unlisted and self._server_connection() is not None:
+            self._populate_remote_file_list()
+        else:
+            self._update_nav_buttons()
+
     def _populate_remote_file_list(self, on_done=None):
         """List the server's folder the tab steps through, in a thread.
         ``on_done()``, if given, is called when that has ended, however it
         went."""
         connection, folder = self._server_connection(), self._remote_base_dir
+        self._folder_unlisted = connection is None
         self._update_nav_buttons()
         if connection is None:
             if on_done is not None:
@@ -533,6 +544,7 @@ class FileNavigationMixin:
         def on_error(reason):
             if current():
                 logger.warning(f"Failed to list {folder} on the server: {reason}")
+                self._folder_unlisted = True
                 self._take_server_listing([])
                 self.show_status_message(f"Could not list {folder}: {reason}")
 
