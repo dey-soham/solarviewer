@@ -753,23 +753,63 @@ def _dedupe_error(text):
     return text
 
 
+# What the engine says for its command line, as the window says it: where the
+# setting is that mends it (a test finds each of these in the engine)
+_ENGINE_ERRORS = (
+    ("the data holds autocorrelations only",
+     "The data holds autocorrelations only. Tick Use only autocorrelations on the Visibilities tab."),
+    ("no autocorrelations in the data",
+     "The data has no autocorrelations. Untick Use only autocorrelations on the Visibilities tab."),
+    ("every autocorrelation is flagged", "Every autocorrelation in the data is flagged, so there is nothing to show."),
+    ("everything flagged or outside the uv range",
+     "No visibility was left: all are flagged, or no baseline lies in the UV range (Visibilities tab)."),
+    ("no data in the chosen frequency range / polarisation",
+     "The data holds nothing for the product (Visibilities tab) and the frequency range (Spectrum tab) chosen."),
+    ("no data in the requested time range", "The data holds nothing in the time range chosen (Spectrum tab)."),
+    (r"the dynamic spectrum would be (\d+) x (\d+)",
+     r"The spectrum would be too large: \1 times × \2 channels. Make the time bin longer, or average the "
+     "channels (Spectrum tab)."),
+    ("time bins x frequency columns too large for one worker",
+     "The spectrum is too large for the memory. Make the time bin longer, or average the channels (Spectrum tab)."),
+    ("a worker process failed|MemoryError",
+     "The memory was most likely not enough. Lower the CPUs or the read block (Processing tab)."),
+    ("No space left on device|Disk quota exceeded",
+     "There is no room left to save the file. Make some, or save it elsewhere (Data tab)."),
+    (r"cannot create files in (.+) \((.+)\): \w+$", r"No file can be written in \1 (\2)."),
+    (r"output exists, use --overwrite: (.+)", r"The output already exists: \1"),
+    (r"interrupted by (\w+)", r"The run was stopped from outside this window (\1)."),
+)
+
+
 def friendly_job_error(text):
     """A message for a run that failed (not for a scan): the engine's own
-    words, with only the well-known cases made plainer."""
+    words, with the well-known cases as the window would say them."""
     text = (text or "").strip() or "see the log"
+    for said, plain in _ENGINE_ERRORS:
+        m = re.search(said, text)
+        if m:
+            more = re.search(r" \(\d+ inputs failed, first cause: .*\)$", text)
+            return m.expand(plain) + (more.group() if more else "")
     low = text.lower()
     if _casacore_missing(low) or "permission denied" in low:
         return friendly_scan_error(text)
     return text
 
 
+def as_sentence(text):
+    """``text`` with a capital, unless it starts with a name (of a file, an error)."""
+    return text[:1].upper() + text[1:] if re.match(r"[a-z]+[ ,]", text) else text
+
+
+_TOO_MUCH_MEMORY = "Raise the Slurm memory, or lower the CPUs or the read block (Processing tab)."
+_KILLED = "Most likely it used too much memory: lower the CPUs or the read block (Processing tab)."
 _FAILURE_HINTS = (
-    ("TIMEOUT", "The Slurm time limit was reached. Raise the time limit (Advanced) and run again."),
-    ("OUT_OF_MEMORY", "The job ran out of memory. Raise the Slurm memory, or lower the CPUs or the read block size (Advanced)."),
-    ("OUT OF MEMORY", "The job ran out of memory. Raise the Slurm memory, or lower the CPUs or the read block size (Advanced)."),
-    ("NODE_FAIL", "The compute node failed; running again usually works."),
-    ("KILLED BY SIGNAL 9", "The process was killed, most likely for using too much memory. Lower the CPUs or the read block size, or ask Slurm for more memory."),
-    ("SIGKILL", "The process was killed, most likely for using too much memory. Lower the CPUs or the read block size, or ask Slurm for more memory."),
+    ("TIMEOUT", "Set a longer Slurm time limit (Processing tab) and run again."),
+    ("OUT_OF_MEMORY", _TOO_MUCH_MEMORY),
+    ("OUT OF MEMORY", _TOO_MUCH_MEMORY),
+    ("NODE_FAIL", "Running again usually works."),
+    ("KILLED BY SIGNAL 9", _KILLED),
+    ("SIGKILL", _KILLED),
 )
 
 
@@ -3221,9 +3261,9 @@ class DynamicSpectraDialog(QDialog):
 
     @staticmethod
     def _submit_error(e):
-        if isinstance(e, FileExistsError):
-            return f"The output already exists on the server: {e}"
-        return f"Could not start the job: {e}"
+        text = str(e)
+        told = isinstance(e, FileExistsError) or text.startswith("could not ")  # (what went wrong, on its own)
+        return as_sentence(text) if told else f"Could not start the job: {text}"
 
     def _reset_run_view(self):
         self._slurm_state = ""
@@ -3297,10 +3337,15 @@ class DynamicSpectraDialog(QDialog):
 
     # --- local
 
-    def _local_line(self, line):
+    def _take_line(self, line):
+        """A line of the engine: into the record of the run, and the log."""
         shown = self._runlog.feed(line)
-        if shown is not None:
-            self._log(shown)
+        if shown is None or (self._stop_requested and "interrupted by SIG" in shown):
+            return  # (a run that is stopped says that it was; the window says so too)
+        self._log(shown)
+
+    def _local_line(self, line):
+        self._take_line(line)
         self._progress_update()
 
     def _local_exited(self, code, cancelled):
@@ -3314,9 +3359,13 @@ class DynamicSpectraDialog(QDialog):
             self._finish_ok(self._runlog.result or out)
         elif cancelled or self._stop_requested:
             self._finish_fail("Stopped.", cancelled=True)
+        elif self._runlog.errors:
+            self._finish_fail(friendly_job_error(self._runlog.errors[-1]))
+        elif code < 0:
+            why = f"the run was killed by signal {-code}"
+            self._finish_fail(f"{as_sentence(why)}. {failure_hint(why)}".strip())
         else:
-            why = self._runlog.errors[-1] if self._runlog.errors else f"the process ended with code {code}"
-            self._finish_fail(friendly_job_error(why))
+            self._finish_fail(f"The run ended with code {code}; the last lines of the log may say why.")
 
     # --- remote
 
@@ -3407,9 +3456,7 @@ class DynamicSpectraDialog(QDialog):
         if status.new_lines or (status.total and status.done > self._runlog.done):
             self._last_progress = time.monotonic()
         for line in status.new_lines:
-            shown = self._runlog.feed(line)
-            if shown is not None:
-                self._log(shown)
+            self._take_line(line)
         if status.total:
             self._runlog.total = max(self._runlog.total, status.total)
             self._runlog.done = max(self._runlog.done, status.done)
@@ -3546,21 +3593,27 @@ class DynamicSpectraDialog(QDialog):
             self._finish_fail("Stopped.", cancelled=True)
         else:
             self._forget_persisted(handle)
-            reason = (status.reason or "").strip()
-            errors = self._runlog.errors
-            hint = failure_hint(reason)
-            if hint and not errors:
-                why = reason  # the scheduler's own words (TIMEOUT, OUT_OF_MEMORY, ...)
-            elif errors:
-                why = errors[-1]
-                hint = hint or failure_hint(why)
-            else:
-                why = reason or "see the log"
-            lead = "The job was cancelled on the server: " if status.state == "CANCELLED" else "The job failed: "
-            text = lead + friendly_job_error(why) + (("\n" + hint) if hint else "")
+            text = self._why_failed(status)
             if self._stop_requested and self._stop_unconfirmed is not None:
                 text += "\n" + self._unconfirmed_note()
             self._finish_fail(text)
+
+    def _why_failed(self, status):
+        """Why a job on the server gave no result, and what to do about it."""
+        reason = (status.reason or "").strip()
+        if status.state == "CANCELLED":
+            who = re.search(r"cancelled (by [^;]+)", reason, re.I)
+            return "The job was cancelled on the server" + (f" {who.group(1)}." if who else ".")
+        log = self._runlog
+        hint = failure_hint(reason)
+        if hint:  # the scheduler knows better than the engine, which it stopped
+            why = re.sub(r"^([A-Z_]+): ([^;]+)", r"\2 (\1)", reason)
+            if "TIMEOUT" in reason.upper() and 0 < log.done < log.total:
+                hint = f"It was {100 * log.done / log.total:.0f}% through. {hint}"
+        else:
+            said = log.errors[-1] if log.errors else reason
+            why, hint = friendly_job_error(said), failure_hint(said)
+        return as_sentence(why) + (f"\n{hint}" if hint else "")
 
     def _unconfirmed_note(self):
         return ("Stop was pressed, but the server never confirmed it (%s), so this is the job's own "
@@ -3885,8 +3938,10 @@ class DynamicSpectraDialog(QDialog):
         self._final_status = True
         self._leave()
         self.progress_bar.setVisible(False)
+        text = as_sentence(text)
         self._set_status(text if cancelled else "Failed. " + text, None if cancelled else "error")
-        self._log(text)
+        if cancelled or not self._runlog.errors:  # (else the log has it in the engine's words)
+            self._log(text)
         if not cancelled:
             self._show_log(True)
 

@@ -390,9 +390,9 @@ def check_output_path(path, what="output"):
     name in an existing directory where we can create files, with a valid length."""
     d = os.path.dirname(path) or "."
     if os.path.isdir(path):
-        raise EngineError("%s path is a directory: %s" % (what, path), 2)
+        raise EngineError("the %s is a folder: %s" % (what, path), 2)
     if not os.path.isdir(d):
-        raise EngineError("%s directory does not exist: %s" % (what, d), 2)
+        raise EngineError("the %s folder does not exist: %s" % (what, d), 2)
     tmp = temp_name(path)
     if len(os.path.basename(tmp).encode("utf-8", "replace")) > 255:
         raise EngineError("%s file name is too long: %s" % (what, os.path.basename(path)), 2)
@@ -484,7 +484,7 @@ def discover_ms(path_or_paths):
             add(p)
             continue
         if not os.path.isdir(p):
-            raise EngineError("not a directory or Measurement Set: %s" % p)
+            raise EngineError("neither a folder nor a Measurement Set: %s" % p)
         children = sorted(os.listdir(p))
         named = [c for c in children if _ms_name(c) and is_ms(os.path.join(p, c))]
         if not named:  # no .ms suffix: accept any child that is an MS
@@ -1776,7 +1776,7 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
     args.update({k: v for k, v in opts.items() if k in DEFAULTS})
     check_options(args, rep)
     if str(os.fspath(outfits)).endswith(("/", os.sep)):
-        raise EngineError("output must be a file name, not a directory: %s" % outfits, 2)
+        raise EngineError("the output must be a file name, not a folder: %s" % outfits, 2)
     outfits = os.path.abspath(outfits)
     saveplot = bool(saveplot or plotfile)
     pf = os.path.abspath(plotfile or (os.path.splitext(outfits)[0] + ".png")) if saveplot else None
@@ -1866,7 +1866,7 @@ def run_dynamic_spectra(indir, outfits, binwidth=1.0, ncpu=10, uvmin=130.0, uvma
 def build_parser():
     p = argparse.ArgumentParser(description="Create a dynamic spectrum FITS from Measurement Sets.")
     g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--indir", help="directory holding MS (names ending .ms in any case), or one MS")
+    g.add_argument("--indir", help="folder of MS (names ending .ms in any case), or one MS")
     g.add_argument("--ms", nargs="+", help="explicit MS paths")
     p.add_argument("--outfits", default=None, help="output FITS file")
     p.add_argument("--binwidth", type=float, default=1.0, help="time bin width in seconds (default 1)")

@@ -286,11 +286,11 @@ def _bind_roots(paths, strict=False):
         if root is None:
             if strict:
                 if not candidates:
-                    raise ValueError("%s is a system directory of the container and cannot be "
-                                     "bound: choose a directory below it" % p)
+                    raise ValueError("%s is a system folder of the container and cannot be "
+                                     "bound: choose a folder below it" % p)
                 raise ValueError(
                     "%s contains ':' or ',', which singularity/apptainer --bind cannot take: "
-                    "rename the directory (or give a path without those characters, e.g. a "
+                    "rename the folder (or give a path without those characters, e.g. a "
                     "symbolic link to it)" % p)
             continue
         if root not in roots:
@@ -408,7 +408,7 @@ def _classify_failure(label, text, is_container):
     if "svcheck untrusted" in low:
         return ("%s: not run (not owned by you or root, or writable by others)" % label,
                 ["Give the image explicitly (the Container field) or set SOLARVIEWER_SIF: "
-                 "images found in a directory are only run when owned by you or root and "
+                 "images found in a folder are only run when owned by you or root and "
                  "not writable by group or others"])
     if "no module named 'numpy'" in low:
         return ("%s: numpy is not installed" % label, ["Install numpy in that python"])
@@ -509,7 +509,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
                 if b"DIR" in o:
                     py = posixpath.join(py, "bin", "python")
                 elif not posixpath.basename(py).startswith("python"):
-                    details.append("%s: not a python executable or virtualenv directory" % py)
+                    details.append("%s: neither a Python program nor a virtualenv folder" % py)
                     continue
             rt = Runtime("python", None, py, binds, tool)
             script = "[ -x \"$(command -v %s)\" ] || { echo 'SVCHECK NOFILE'; exit 4; }; %s - %s" % (
@@ -576,7 +576,7 @@ def _path_args(paths_or_dir):
         if not paths:
             raise ValueError("no input given")
         return ["--ms"] + paths, paths
-    p = _abs_path(paths_or_dir, "input directory")
+    p = _abs_path(paths_or_dir, "input folder")
     return ["--indir=" + p], [p]
 
 
@@ -937,10 +937,10 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     try:
         out_dir = posixpath.dirname(out_fits)
         if not _sftp_exists(sftp, out_dir):
-            raise FileNotFoundError("output directory does not exist on the server: %s" % out_dir)
+            raise FileNotFoundError("the output folder does not exist on the server: %s" % out_dir)
         for existing in (out_fits, out_png):
             if existing and _sftp_exists(sftp, existing) and not overwrite:
-                raise FileExistsError("output file already exists on the server: %s" % existing)
+                raise FileExistsError("the output already exists on the server: %s" % existing)
         home = sftp.normalize(".")
         base = posixpath.join(home, ".solarviewer")
         jobs = posixpath.join(base, "dynspec_jobs")
@@ -950,7 +950,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
         job_id = _new_job_id(conn.host)
         jobdir = posixpath.join(jobs, job_id)
         if _sftp_exists(sftp, jobdir):
-            raise FileExistsError("job directory already exists: %s" % jobdir)
+            raise FileExistsError("the job's folder already exists: %s" % jobdir)
         sftp.mkdir(jobdir, 0o700)
         _write_new(sftp, posixpath.join(jobdir, "engine.py"), engine_source)
         engine_py = posixpath.join(jobdir, "engine.py")
@@ -1069,7 +1069,7 @@ def _find_started(lookup, failure):
     except (TimeoutError, RemoteError) as e:
         raise RemoteError(
             "could not tell whether the job started (%s); then the server could not be "
-            "asked either (%s). Check the Jobs list before submitting again" % (failure, e)) from e
+            "asked either (%s). Look there whether it runs before starting it again" % (failure, e)) from e
 
 
 # ---------------------------------------------------------------- status
@@ -1298,7 +1298,7 @@ def poll(conn, handle, offset=0):
     except (TimeoutError, RemoteError) as e:
         return JobStatus("UNKNOWN", offset=offset, reason="no answer from the server: %s" % e)
     if rc == 3:
-        return JobStatus("UNKNOWN", offset=offset, reason="job directory is gone: %s" % handle.remote_dir)
+        return JobStatus("UNKNOWN", offset=offset, reason="the job's folder is gone: %s" % handle.remote_dir)
     info, log = _parse_sections(out)
     now = float(info.get("NOW") or 0)
     st = JobStatus(offset=offset)
