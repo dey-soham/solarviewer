@@ -103,7 +103,7 @@ class MenusMixin:
     ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
     ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
-    ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
+    ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
@@ -275,7 +275,7 @@ class MenusMixin:
         self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
-        """View: theme, fullscreen, scroll zoom, log console."""
+        """View: theme, fullscreen, scroll zoom, command palette, log console."""
         menu = menubar.addMenu("&View")
         self.theme_action = self._action(
             menu, "Switch to light mode", self.toggle_theme,
@@ -287,6 +287,9 @@ class MenusMixin:
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
         menu.addSeparator()
+        self._action(
+            menu, "Command palette…", self.show_command_palette,
+            "Find any command, colormap, tab or file by a few letters of its name", "Ctrl+K")
         self.log_console_action = self._action(
             menu, "Log console", self.show_log_console,
             "What SolarViewer prints and logs, as it comes, and where its log file is", "Ctrl+L")

@@ -81,6 +81,7 @@ from .core.panels import PanelsMixin
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
+from .core.window_commands import CommandPaletteMixin
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
@@ -1188,6 +1189,7 @@ class SolarRadioImageTab(
 class SolarRadioImageViewerApp(
     MenusMixin,
     SessionsMixin,
+    CommandPaletteMixin,
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
