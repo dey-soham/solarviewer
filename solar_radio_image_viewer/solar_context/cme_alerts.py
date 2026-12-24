@@ -254,15 +254,15 @@ def parse_cdaw_page(html: str, page_url: str = "") -> List[CMEEvent]:
 
 def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEEvent]]:
     """The CMEs around ``event_date`` from the CDAW catalogue, newest first,
-    or None if none of its pages could be had. A page appears some months
-    after the fact."""
+    or None if the page of its month could not be had: that of the month next
+    to it says nothing of the date. A page appears some months after the fact."""
     from ..utils import get_global_session
 
     first = event_date - timedelta(days=days_range)
     last = event_date + timedelta(days=days_range)
     months = {(day.year, day.month) for day in (first, last)}
     session = get_global_session()
-    events = None
+    events = []
     for year, month in sorted(months):
         url = CDAW_URL.format(year=year, month=month)
         try:
@@ -270,10 +270,10 @@ def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEE
             response.raise_for_status()
         except Exception as e:
             logger.warning("CDAW's page %s could not be fetched: %s", url, e)
+            if (year, month) == (event_date.year, event_date.month):
+                return None
             continue
-        events = (events or []) + parse_cdaw_page(response.text, url)
-    if events is None:
-        return None
+        events += parse_cdaw_page(response.text, url)
     events = [e for e in events if first <= e.start_time.date() <= last]
     events.sort(key=lambda e: e.start_time, reverse=True)
     return events
