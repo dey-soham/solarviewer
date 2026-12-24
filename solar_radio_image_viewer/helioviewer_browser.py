@@ -718,7 +718,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.source_line = source_note(HELIOVIEWER_NOTE)
         self.source_line.setContentsMargins(SPACE_L, SPACE_XS, SPACE_L, SPACE_S)
         layout.addWidget(self.source_line)
-        central.heir = self.band  # (it takes the keys nothing else uses)
+        # The band takes the keys nothing else uses, from the start: Space plays
+        central.heir = self.band
+        self.band.setFocus()
 
     def _build_header(self):
         top = QFrame()
