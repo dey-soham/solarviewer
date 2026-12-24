@@ -824,34 +824,38 @@ SECTIONS = (
     Section("create-spectra", "Other windows", "Create dynamic spectra", (
         Para("{Apps → Create dynamic spectra…} turns Measurement Sets into a dynamic spectrum FITS "
              "file, on this computer or on an SSH server. The computer that does the work needs "
-             "python-casacore."),
+             "python-casacore. Large data can take hours: the window says before the run what it "
+             "will read and make, and about how long it takes."),
         Steps((
             Item("**Run on**: **This computer** or **Server**. The main window's server is used by "
                  "itself when it signs in with a key or the SSH agent. Otherwise choosing **Server** "
                  "opens **Connect to remote server**; later, **Connect…** (or **Change…**) beside the "
                  "buttons signs in again.", "Apps → Create dynamic spectra…"),
-            "**Data** tab: the folder of Measurement Sets (or one MS) and the FITS file to write. Use "
-            "**Browse…**, or type or paste the path and leave the field with `Tab` (not `Enter`: in "
-            "this window it presses **This computer**). After a moment the window reads the data "
-            "and says what it found.",
-            "In the **Data** tab's **Output**, **Also save a plot (PNG)** writes a picture beside the "
-            "FITS file; on a server, **Download the result to this computer when done** copies them "
-            "to the folder given (Downloads at first).",
-            "**Spectrum** tab: the **Time bin**, the **Columns** (one per subband, or every channel) and "
-            "the channels to **Average**, and a frequency or time range if you want only part of the "
-            "data.",
+            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, or type or "
+            "paste the path and press `Enter`. The window reads what the data holds, and shows the size "
+            "of the spectrum your settings make of it and about how long the run takes.",
+            "In the **Data** tab's **Output**, the FITS file to write: a name alone goes into the "
+            "folder shown under it. **Also save a plot (PNG)** writes a picture beside it; on a "
+            "server, **Download the result to this computer when done** copies them to the folder "
+            "given (Downloads at first).",
+            "**Spectrum** tab: the **Time bin**, the **Channels** (**Auto** makes one per subband from "
+            "16 subbands on; with fewer it keeps every channel, averaged to 2048 at most) and how many "
+            "to **Average**. Under **Range**, a frequency or time range if you want only part of the "
+            "data; a time of day (%%13:20%%) is enough.",
             "**Visibilities** tab: the polarization product (Stokes I is the usual one for solar "
             "bursts) and the baselines: a UV range, or the autocorrelations only.",
             "**Processing** tab: the **CPUs** (processes working at once; **Auto** uses what the "
             "machine offers) and the **Read block** (the data each one reads at a time, in MB; each "
-            "uses about three times this in memory, so lower it, or the CPUs, if memory runs short); "
-            "on a server, **Run now** or **Slurm job**, with the container and the Slurm settings.",
+            "uses about three times this in memory, so lower it, or the CPUs, if memory runs short). "
+            "On a server, **Run now** or **Slurm job**: the window recommends one for your data, and "
+            "asks Slurm for a time limit that suits it. The container, the partition and the memory "
+            "can stay as they are.",
             "Press **Create dynamic spectrum**. The log under the tabs follows the run (**Hide log** "
-            "hides it); **Stop** stops it. When it is done, **Open in dynamic spectrum viewer** shows "
-            "the result.",
+            "hides it); **Stop** stops it. When it is done, the window says where the file is and "
+            "what it lacks, if anything; **Open in dynamic spectrum viewer** shows it.",
         )),
-        Tip("A job on a server goes on when the window is closed: the next time, the window offers to "
-            "**Re-attach** to it."),
+        Tip("A job on a server goes on when the window is closed: the next time, the window says how "
+            "it stands and offers to **Re-attach** to it."),
     ), "other"),
     Section("remote", "Other windows", "Remote server", (
         Para("SolarViewer can open images that are on another computer, over SSH, as if they were "
