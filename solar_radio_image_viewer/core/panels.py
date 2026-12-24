@@ -57,9 +57,9 @@ from ..ui.widgets import (
 
 logger = logging.getLogger(__name__)
 
-# The display-range presets: button text, apply_auto_range mode, tooltip
 STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 
+# The display-range presets: button text, apply_auto_range mode, tooltip
 RANGE_PRESETS = (
     ("Auto", "minmax", "The image's minimum to its maximum (F5)"),
     ("1–99%", "p1_99", "The 1st to the 99th percentile (F6)"),
