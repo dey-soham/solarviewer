@@ -12,10 +12,10 @@ import re
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import Normalize
 from matplotlib.patches import Ellipse
 
-from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm
+from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
@@ -729,9 +729,7 @@ class RenderingMixin:
     @staticmethod
     def _new_norm(stretch, vmin, vmax, gamma):
         if stretch == "log":
-            safe_min = max(vmin, 1e-8)
-            safe_max = max(vmax, safe_min * 1.01)
-            return LogNorm(vmin=safe_min, vmax=safe_max)
+            return log_norm(vmin, vmax)
         elif stretch == "sqrt":
             return SqrtNorm(vmin=vmin, vmax=vmax)
         elif stretch == "arcsinh":

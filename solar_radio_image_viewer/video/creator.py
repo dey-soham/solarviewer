@@ -15,10 +15,6 @@ from astropy.io import fits
 import imageio
 import time
 from multiprocessing import cpu_count
-from astropy.visualization import (
-    ImageNormalize,
-    LogStretch,
-)
 import warnings
 import logging
 
@@ -29,6 +25,7 @@ from ..processing.norms import (
     PowerNorm as CustomPowerNorm,
     ZScaleNorm,
     HistEqNorm,
+    log_norm,
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
@@ -326,10 +323,7 @@ def _new_norm(stretch_type, vmin, vmax, gamma=1.0):
         return Normalize(vmin=vmin, vmax=vmax)
 
     elif stretch_type == "log":
-        # Ensure positive values for log stretch
-        if vmin <= 0:
-            vmin = max(1e-10, np.min([1e-10, vmax / 1000]))
-        return ImageNormalize(vmin=vmin, vmax=vmax, stretch=LogStretch())
+        return log_norm(vmin, vmax)  # (as in the main window)
 
     elif stretch_type == "sqrt":
         return SqrtNorm(vmin=vmin, vmax=vmax)
