@@ -152,11 +152,24 @@ def mono_font(points):
     return font
 
 
-def breakable(text, at="/_.-"):
+def breakable(text, at="/_.-", longest=0):
     """``text`` with places a wrapped label may break it: after each of the
-    characters ``at`` (a file name or path has no spaces to break at; a
-    path breaks only between its folders, "/" and "\\")."""
-    return re.sub("([" + re.escape(at) + "])", "\\1\u200b", text)
+    characters ``at`` (a file name or path has no spaces to break at), and
+    anywhere in a stretch without one of more than ``longest`` letters."""
+    text = re.sub("([" + re.escape(at) + "])", "\\1\u200b", text)
+    if longest:
+        pieces = text.split("\u200b")
+        text = "\u200b".join("\u200b".join(piece) if len(piece) > longest else piece for piece in pieces)
+    return text
+
+
+def breakable_path(folder, separator, longest):
+    """``folder``, a path, to break between its folders alone, but for the
+    name of one of more than ``longest`` letters, a line's room."""
+    names = folder.split(separator)
+    return f"{separator}\u200b".join(
+        name if len(name) < longest else breakable(name, longest=longest) for name in names
+    )
 
 
 def elide_name(text, metrics, room):
@@ -543,6 +556,29 @@ class CountLabel(ActivityLabel):
         whole.deleteLater()
         for widget in (self, self.label):
             widget.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
+
+
+class ScrollColumn(QScrollArea):
+    """Widgets under each other (add them to ``column``) that scroll where
+    there is no room for all. The scroll bar, when there is one, stands in the
+    ``gap`` pixels at their right: they keep their width."""
+
+    def __init__(self, gap, parent=None):
+        super().__init__(parent)
+        self._gap = gap
+        inside = QWidget()
+        self.column = QVBoxLayout(inside)
+        self.column.setContentsMargins(0, 0, gap, 0)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)
+        self.setWidget(inside)
+        self.verticalScrollBar().rangeChanged.connect(self._make_room_for_bar)
+
+    def _make_room_for_bar(self, low, high):
+        bar = self.verticalScrollBar().sizeHint().width() if high > low else 0
+        self.column.setContentsMargins(0, 0, max(0, self._gap - bar), 0)
 
 
 class StatusDot(QWidget):
@@ -1167,22 +1203,14 @@ class PlacesPanel(QFrame):
         layout.addWidget(connection)
 
         # Home and the pinned folders; the recent ones
-        folders = QWidget()
-        self._folders = QVBoxLayout(folders)
-        self._folders.setContentsMargins(0, 0, self.GAP, 0)
-        self._folders.setSpacing(18)
+        self.scroll = ScrollColumn(self.GAP)
+        folders = self.scroll.column
+        folders.setSpacing(18)
         self._places = self._group("Places")
-        self._folders.addWidget(self._places)
+        folders.addWidget(self._places)
         self._recent = self._group("Recent")
-        self._folders.addWidget(self._recent)
-        self._folders.addStretch()
-        self.scroll = QScrollArea()
-        self.scroll.setWidgetResizable(True)
-        self.scroll.setFrameShape(QFrame.NoFrame)
-        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.scroll.setFocusPolicy(Qt.NoFocus)
-        self.scroll.setWidget(folders)
-        self.scroll.verticalScrollBar().rangeChanged.connect(self._make_room_for_bar)
+        folders.addWidget(self._recent)
+        folders.addStretch()
         layout.addWidget(self.scroll, 1)
 
         # The cache
@@ -1227,12 +1255,6 @@ class PlacesPanel(QFrame):
             hint.setWordWrap(True)
             hint.setContentsMargins(4, 0, 4, 0)
             column.addWidget(hint)
-
-    def _make_room_for_bar(self, low, high):
-        """The folders' scroll bar, when there is one, stands in the column's
-        right margin: the rows keep their width."""
-        bar = self.scroll.verticalScrollBar().sizeHint().width() if high > low else 0
-        self._folders.setContentsMargins(0, 0, max(0, self.GAP - bar), 0)
 
     def _row(self, icon_name, text, path, current=False, where="", where_end=False):
         row = PlaceRow(icon_name, text, path, current, where=where, where_end=where_end)
@@ -1844,17 +1866,23 @@ class DetailsPanel(QFrame):
     readRequested = pyqtSignal()
     fullHeaderRequested = pyqtSignal()
 
+    WIDTH = 236
+    GAP = 16  # left and right of all it says
     LABEL_WIDTH = 64
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("Inspector")
-        self.setFixedWidth(236)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(14)
+        self.setFixedWidth(self.WIDTH)
+        panel = QVBoxLayout(self)
+        panel.setContentsMargins(self.GAP, 14, 0, 14)
+        panel.setSpacing(14)
 
-        layout.addWidget(kicker("Selected"))
+        panel.addWidget(kicker("Selected"))
+        self.scroll = ScrollColumn(self.GAP)
+        panel.addWidget(self.scroll, 1)
+        layout = self.scroll.column
+        layout.setSpacing(14)
         self.empty_label = QLabel("Select a file to see its size, date and header.")
         self.empty_label.setObjectName("Hint")
         self.empty_label.setWordWrap(True)
@@ -1940,7 +1968,7 @@ class DetailsPanel(QFrame):
         self.auto_switch.setObjectName("Switch")
         self.auto_switch.setCursor(Qt.PointingHandCursor)
         self.auto_switch.setToolTip("Read the header of each FITS file as it is selected")
-        layout.addWidget(self.auto_switch)
+        panel.addWidget(self.auto_switch)
         self.show_nothing()
 
     def _add_row(self, grid, name, value, role):
@@ -1969,7 +1997,9 @@ class DetailsPanel(QFrame):
         copy is in the cache (None: not a thing that is fetched)."""
         self.empty_label.hide()
         self.entry_block.show()
-        self.name_label.setText(breakable(entry.name))
+        self.scroll.verticalScrollBar().setValue(0)
+        line = self.WIDTH - 2 * self.GAP
+        self.name_label.setText(breakable(entry.name, longest=self._letters(self.name_label, line)))
         self.name_label.setToolTip(entry.name)
         self.type_label.setText(type_text(entry, kind))
         known = has_size(entry, kind)
@@ -1989,8 +2019,16 @@ class DetailsPanel(QFrame):
                 widget.setToolTip(tip)
         separator = "\\" if "\\" in folder and "/" not in folder else "/"
         shown = folder if folder.endswith(separator) else folder + separator
-        self.path_value.setText(breakable(shown, at=separator))
+        room = self._letters(self.path_value, line - self.LABEL_WIDTH - 10)
+        self.path_value.setText(breakable_path(shown, separator, room))
         self.path_value.setToolTip(shown)
+
+    @staticmethod
+    def _letters(label, width):
+        """How many letters go in a line of ``label`` (in monospace), ``width``
+        pixels wide."""
+        label.ensurePolished()
+        return width // label.fontMetrics().horizontalAdvance("0")
 
     def show_header(self, state, rows=(), error=""):
         """The Header block: ``state`` "hidden" (not a FITS file), "unread",
