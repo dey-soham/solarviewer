@@ -100,10 +100,12 @@ class LevelsHistogram(QWidget):
         self._values = None
         self._nothing = "No image"
         if data is not None:
-            values = np.asarray(data).ravel()
-            if values.size > SAMPLE:
-                values = values[:: max(1, values.size // SAMPLE)]
+            everything = np.asarray(data).ravel()
+            values = everything[:: max(1, everything.size // SAMPLE)]
             values = values[np.isfinite(values)]
+            if values.size == 0 or values.min() == values.max():
+                # (a ratio may have a few values among a million blanks)
+                values = everything[np.isfinite(everything)]
             if values.size >= 2 and np.nanmax(values) > np.nanmin(values):
                 self._values = values
             else:

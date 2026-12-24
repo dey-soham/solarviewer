@@ -134,6 +134,16 @@ class LoadingMixin:
                 item.update({name: item[name] * ratio for name in names if name in item})
         return after, restore
 
+    def _pixels_read(self):
+        """How many of the image's pixels are shown, in words."""
+        nx, ny = self.current_image_data.shape
+        full = tuple(getattr(self, "_full_image_shape", None) or (nx, ny))
+        if full != (nx, ny):
+            return f"Fast load: {nx}×{ny} of the image's {full[0]}×{full[1]} pixels are read"
+        if self.downsample_toggle.isChecked():
+            return f"Fast load: this image is small, all its {nx}×{ny} pixels are read"
+        return f"All the image's {nx}×{ny} pixels are read"
+
     def _load_target_size(self):
         """Max dimension to downsample loads to in fast load mode, 0 for none."""
         if hasattr(self, "downsample_toggle") and self.downsample_toggle.isChecked():
@@ -392,9 +402,9 @@ class LoadingMixin:
                             self.hpc_btn.setToolTip("Convert to helioprojective view")
 
                 except Exception as casa_err:
-                    logger.warning(f"[TB] CASA header extraction error: {casa_err}")
+                    logger.warning(f"The image's header could not be read: {casa_err}")
                     self.show_status_message(
-                        f"[TB] CASA header extraction error: {casa_err}"
+                        f"The image's header could not be read: {casa_err}"
                     )
                     self.current_header = None
                     self._current_bunit = ""
@@ -403,7 +413,7 @@ class LoadingMixin:
 
         except Exception as e:
             logger.error(f"Error loading header: {e}")
-            self.show_status_message(f"[TB] Error loading header: {e}")
+            self.show_status_message(f"The image's header could not be read: {e}")
             self.current_header = None
             self._current_bunit = ""
             if hasattr(self, "tb_btn"):

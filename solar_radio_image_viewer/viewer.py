@@ -957,10 +957,16 @@ class SolarRadioImageTab(
             gamma = float(typed)
         except ValueError:
             gamma = math.nan
-        allowed = self.gamma_slider.value() / 20 if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
+        drawn = getattr(self, "_last_norm_params", None)
+        used = drawn[3] if drawn is not None else self.gamma_slider.value() / 20
+        allowed = used if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
         if allowed != gamma:
             self.gamma_entry.setText(f"{allowed:g}")
-            self.show_status_message(f"Gamma is a number from 0.05 to 3 (not “{typed}”): it is {allowed:g}")
+            self.show_status_message(
+                f"Gamma is a number from 0.05 to 3{f' (not “{typed}”)' if typed else ''}: it is {allowed:g}"
+            )
+        elif allowed != used:
+            self.show_status_message(f"Gamma: {allowed:g}")
         self.gamma_slider.blockSignals(True)
         self.gamma_slider.setValue(round(allowed * 20))
         self.gamma_slider.blockSignals(False)
@@ -976,9 +982,9 @@ class SolarRadioImageTab(
             self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
     def update_gamma_slider_state(self):
-        """Grey what the stretch does not use: Gamma is the power
-        stretch's alone, and zscale finds its own range in the image,
-        whatever Min and Max say."""
+        """Grey what does nothing: Gamma is the power stretch's alone,
+        zscale finds its own range in the image, whatever Min and Max say,
+        and without an image there is no range to set."""
         stretch = self.stretch_combo.currentText()
         is_power = stretch == "power"
         for widget in (self.gamma_slider, self.gamma_entry):
@@ -987,8 +993,12 @@ class SolarRadioImageTab(
                 "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
                 if is_power else "Only the Power stretch has a gamma"
             )
-        uses_range = stretch != "zscale"
-        note = f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
+        loaded = self.current_image_data is not None
+        uses_range = loaded and stretch != "zscale"
+        note = (
+            f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
+            if loaded else "Open an image first"
+        )
         for widget, tip in getattr(self, "_range_controls", {}).items():
             widget.setEnabled(uses_range)
             if widget is not self.levels:
@@ -1039,6 +1049,23 @@ class SolarRadioImageTab(
         window.show()
         window.raise_()
         window.activateWindow()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._show_settings_windows(True)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # (a window that is minimized takes them with it)
+            self._show_settings_windows(False)
+
+    def _show_settings_windows(self, shown):
+        """The settings windows are there while the image they are about is:
+        over that of another tab, they would seem to be about it."""
+        for window in (*self.settings_windows.values(), self._annot_properties, self._profile_dialog):
+            if window is not None:
+                window.setAttribute(Qt.WA_ShowWithoutActivating)
+                window.setVisible(shown)
 
     def show_beam_settings(self):
         from .dialogs import BeamSettingsDialog
@@ -1123,13 +1150,13 @@ class SolarRadioImageTab(
 
         # Update toolbar actions (in the figure toolbar)
         if hasattr(self, "zoom_in_action"):
-            self.zoom_in_action.setIcon(QIcon(themed_icon("zoom_in.png")))
+            self.zoom_in_action.setIcon(launcher_icon("zoom_in.png"))
         if hasattr(self, "zoom_out_action"):
-            self.zoom_out_action.setIcon(QIcon(themed_icon("zoom_out.png")))
+            self.zoom_out_action.setIcon(launcher_icon("zoom_out.png"))
         if hasattr(self, "zoom_60arcmin_action"):
-            self.zoom_60arcmin_action.setIcon(QIcon(themed_icon("zoom_60arcmin.png")))
+            self.zoom_60arcmin_action.setIcon(launcher_icon("zoom_60arcmin.png"))
         if hasattr(self, "reset_view_action"):
-            self.reset_view_action.setIcon(QIcon(themed_icon("reset.png")))
+            self.reset_view_action.setIcon(launcher_icon("reset.png"))
         if hasattr(self, "pan_action"):
             self.pan_action.setIcon(QIcon(themed_icon("pan.png")))
         if hasattr(self, "rect_action"):
@@ -1529,7 +1556,8 @@ class SolarRadioImageViewerApp(
             if isinstance(self.focusWidget(), QLineEdit):
                 return  # (the field has taken its Enter, and said what came of it)
             current_tab = self.tab_widget.currentWidget()
-            if current_tab:
+            # (Enter in a field is that field's: it says itself what came of it)
+            if current_tab and not isinstance(self.focusWidget(), QLineEdit):
                 current_tab.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again

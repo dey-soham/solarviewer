@@ -44,7 +44,7 @@ from ..processing.contour_layers import (
     legend_handles,
     merge_contour_layers,
 )
-from ..processing.image_data import default_rms_box, downsample_factor
+from ..processing.image_data import default_rms_box, downsample_factor, read_image
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.stokes import get_available_stokes, missing_planes
 from ..ui.background import Cancelled, run_in_background
@@ -52,6 +52,10 @@ from ..ui.busy import busy
 from .exports import wait_for_task
 
 logger = logging.getLogger(__name__)
+
+
+def _gone(path):
+    return f"{os.path.basename(path.rstrip('/'))} is not there any more"
 
 
 class ContoursMixin:
@@ -221,19 +225,22 @@ class ContoursMixin:
             if not path:
                 raise ValueError("no image is chosen for it")
             if not os.path.exists(path):
-                raise ValueError(f"{os.path.basename(path.rstrip('/'))} is not there any more")
+                raise ValueError(_gone(path))
             available = get_available_stokes(path)
             if missing_planes(layer["stokes"], available):
                 raise ValueError(f"its image has only Stokes {', '.join(available)}")
+            label = f"Reading contours of {contour_layer_name(layer)}{step}…"
+            plane = layer["stokes"], layer.get("threshold", 5.0)
+            if layer["source"] == "same" and self.current_wcs is None:
+                # (without sky coordinates: read as the image itself was)
+                box = self._layer_rms_box(layer, path)
+                read = self._contour_job(label, read_image, path, *plane, box, 0, None, self.sun_limit())
+                layer.update(contour_data=read.pix, loaded_path=path)
+                return
             if layer["source"] != "same":
                 path = self._resolve_contour_image(path, step)
             data, csys = self._load_contour_stokes(
-                f"Reading contours of {contour_layer_name(layer)}{step}…",
-                path,
-                layer["stokes"],
-                layer.get("threshold", 5.0),
-                self._layer_rms_box(layer, path),
-                self._load_target_size(),
+                label, path, *plane, self._layer_rms_box(layer, path), self._load_target_size()
             )
             layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
         except Cancelled:
@@ -276,9 +283,6 @@ class ContoursMixin:
         cached = self._contour_conversions.get(external_image)
         if cached and os.path.exists(cached):
             if self._get_coordinate_system_from_image(cached) == base_csys_type:
-                self.show_status_message(
-                    f"Using cached transformed contour ({contour_csys_type}→{base_csys_type})"
-                )
                 return cached
             # Converted for a base image in another coordinate system
             try:
@@ -323,14 +327,10 @@ class ContoursMixin:
 
         if transform_success and os.path.exists(transformed_path):
             self._contour_conversions[external_image] = transformed_path
-            self.show_status_message(
-                f"Contour transformed ({contour_csys_type}→{base_csys_type})"
-            )
             return transformed_path
-        logger.error(f"Transformation failed, using original: {external_image}")
-        self.show_status_message(
-            "Coordinate transformation failed, using original contour"
-        )
+        # (its contours are mapped onto the image as they are drawn, or that
+        # says why they cannot be)
+        logger.warning(f"{external_image} could not be reprojected for its contours")
         return external_image
 
     def remove_contour_conversions(self):
@@ -404,13 +404,14 @@ class ContoursMixin:
                 self._load_contour_layer(layer, step)
         if layer.get("contour_data") is None:
             return self._not_drawn(layer, layer.get("why_not"))
-        if layer.get("contour_wcs") is None:
-            return self._not_drawn(layer, "its image has no coordinates")
 
         # OPTIMIZATION: Fast path for same-image contours
         # When contour source is the current image, skip expensive metadata loading
         # since the data is already aligned
         is_same_image = layer["source"] == "same"
+        # (its header is read again to place it)
+        if not is_same_image and not os.path.exists(layer["loaded_path"]):
+            return self._not_drawn(layer, _gone(layer["external_image"]))
 
         try:
             fits_flag, header, csys, summary = self._contour_source_metadata(layer, is_same_image)
@@ -436,6 +437,11 @@ class ContoursMixin:
             if not is_same_image and image_wcs_obj is not None:
                 transform = self._contour_transform(
                     layer, contour_data, fits_flag, header, csys, summary, image_wcs_obj
+                )
+            elif not is_same_image:
+                self._note_contours(
+                    f"Contours of {contour_layer_name(layer)} are drawn pixel on pixel: "
+                    "the image shown has no sky coordinates to place them by"
                 )
             if transform is None:
                 return self._draw_aligned_contours(ax, layer, contour_data, pos_levels, neg_levels)

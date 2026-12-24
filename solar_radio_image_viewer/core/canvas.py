@@ -347,7 +347,7 @@ class CanvasMixin:
             else:
                 shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
                 self.show_status_message(
-                    f"Mode: {shape.capitalize()}: drag to draw a {shape} (Shift: a {even}); "
+                    f"Mode: {shape.capitalize()}: drag to draw one (Shift: a {even}); "
                     "click a region to select it, then drag it or its handles"
                 )
 
@@ -434,6 +434,17 @@ class CanvasMixin:
 
         if show_status_message:
             self.show_status_message("View reset")
+
+    def _show_same_part(self, view):
+        """Show what ``view`` (sky_view's KeptView) did, now that the same
+        image is read in larger or smaller pixels (Fast load)."""
+        limits = [
+            [(edge + 0.5) * now / before - 0.5 for edge in edges]
+            for edges, before, now in zip((view.xlim, view.ylim), view.shape, self.current_image_data.shape)
+        ]
+        self._stop_view_anim()
+        self._set_view(self._nav_axes(), *limits)
+        self._settle_view()
 
     def _plot_pending(self):
         """Whether a plot is scheduled (``schedule_plot``) and not yet drawn."""

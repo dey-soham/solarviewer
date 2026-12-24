@@ -200,6 +200,7 @@ class RenderingMixin:
             "pane_axes": self.pane_axes,
             "pane_colorbar": self.pane_colorbar,
             "radial_filter": self.radial_filter,
+            "radial_centre": self._radial_centre() if self.radial_filter != "off" else None,
             "background_subtracted": self.background_subtracted,
         }
 

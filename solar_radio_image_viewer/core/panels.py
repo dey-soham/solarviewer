@@ -67,6 +67,9 @@ STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
 
 # The display ranges with a button: modes of presets.AUTO_RANGES
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
+# The largest number a range can have: near that of single precision, which
+# pixels are in, their colours overflow
+LARGEST = 1e37
 
 
 def _fit_rows(table):
@@ -172,18 +175,20 @@ class PanelsMixin:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
-    ``current_image_data``, ``imagename``, ``invalidate_contours``,
-    ``launch_helioprojective_viewer``, ``on_checkbox_changed``,
-    ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
-    ``on_stokes_changed``, ``on_stretch_changed``,
-    ``on_visualization_changed``, ``open_helioviewer_with_time``,
-    ``open_path``, ``reload_image``, ``reset_view``,
-    ``select_file_or_directory``,
-    ``set_solar_disk_center``, ``show_beam_settings``,
-    ``show_contour_settings``, ``show_grid_settings``,
+    ``contour_note``, ``current_image_data``, ``imagename``,
+    ``invalidate_contours``, ``launch_helioprojective_viewer``,
+    ``offer_zoom``, ``on_checkbox_changed``, ``on_contours_switched``,
+    ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
+    ``on_stretch_changed``, ``on_visualization_changed``,
+    ``open_helioviewer_with_time``, ``open_path``, ``open_server_place``,
+    ``_pixels_read``, ``reload_image``, ``_rescale_for_fast_load``,
+    ``reset_view``, ``select_file_or_directory``, ``set_solar_disk_center``,
+    ``show_beam_settings``, ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
     ``show_plot_customization_dialog``, ``show_rms_box_dialog``,
-    ``update_display``, ``update_gamma_slider``, ``update_gamma_value``
+    ``_show_same_part``, ``show_status_message``, ``_view_shown``,
+    ``update_display``, ``update_gamma_slider``,
+    ``update_gamma_slider_state``, ``update_gamma_value``
     """
 
     # ------------------------------------------------------------ top bar
@@ -213,7 +218,7 @@ class PanelsMixin:
         )
         self.dir_entry.setClearButtonEnabled(False)
         # (as wide as the bar's other controls leave at the window's least width)
-        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 24)
+        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 22)
         self.dir_entry.returnPressed.connect(self._open_entered_path)
         self.browse_action = self.dir_entry.addAction(
             QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
@@ -248,7 +253,7 @@ class PanelsMixin:
         )
         thresh_label.setToolTip(threshold_tip)
         self.threshold_entry = QLineEdit("10")
-        fit_width_to_text(self.threshold_entry, "000σ")
+        fit_width_to_text(self.threshold_entry, "000.0σ")
         self.threshold_entry.setToolTip(threshold_tip)
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
@@ -270,7 +275,7 @@ class PanelsMixin:
         )
         limit_label.setToolTip(limit_tip)
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
-        fit_width_to_text(self.sun_limit_entry, "0000′")
+        fit_width_to_text(self.sun_limit_entry, "000.0′")
         self.sun_limit_entry.setToolTip(limit_tip)
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
@@ -326,6 +331,11 @@ class PanelsMixin:
         self.statistics_page = _scroll(self._statistics_page())
         self.cursor_readout = CursorReadout()
         self.inspector_tabs = None  # the page's Display/Statistics tabs
+        # What does nothing without an image, and its tooltip
+        self._image_button_tips = {
+            button: button.toolTip()
+            for button in (self.reset_display_btn, self.rms_settings_btn, self.plot_button)
+        }
         self.show_image_context(None)
 
     def _inspector_header(self):
@@ -411,7 +421,11 @@ class PanelsMixin:
         self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
-        self.plot_button.setEnabled(loaded)
+        for button, tip in self._image_button_tips.items():
+            button.setEnabled(loaded)
+            button.setToolTip(tip if loaded else f"{tip}\nOpen an image first")
+        self.update_gamma_slider_state()
+        self.offer_zoom(loaded)
         if not loaded:
             self.show_image_summary()
         self.observation_time = time if loaded else None
@@ -464,6 +478,8 @@ class PanelsMixin:
         statistics by name ``found``, those the summary has; nothing
         without an image."""
         self.image_summary_meta.setText(size)
+        if not size:
+            self.image_summary_meta.setToolTip("")
         for name, value in self.image_summary_values.items():
             value.setText(readable_number(found[name]) if found else "—")
         if not found:
@@ -576,7 +592,7 @@ class PanelsMixin:
         self.gamma_entry = QLineEdit("1.0")
         self.gamma_entry.setObjectName("Mono")
         self.gamma_entry.setAlignment(Qt.AlignRight)
-        fit_width_to_text(self.gamma_entry, "0.00")
+        fit_width_to_text(self.gamma_entry, "00.00")
         self.gamma_entry.editingFinished.connect(self.update_gamma_slider)
         gamma_layout.addWidget(gamma_label)
         gamma_layout.addWidget(self.gamma_slider, 1)
@@ -685,17 +701,17 @@ class PanelsMixin:
         shown = getattr(self, "_last_norm_params", None)
         for index, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             try:
-                ok = math.isfinite(float(entry.text()))
+                value = float(entry.text())
             except ValueError:
-                ok = False
-            if ok:
+                value = math.nan
+            if abs(value) <= LARGEST:  # (not so for NaN)
                 continue
             if self.current_image_data is None or shown is None:
                 return
             typed = entry.text().strip()
             self.show_range(shown[0], shown[1])
             self.show_status_message(
-                f"{name} must be a number" + (f" (not \"{typed}\")" if typed else "") + ": the range is unchanged"
+                f"{name} must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
             )
             return
         self.show_range_preset(None)
@@ -748,8 +764,8 @@ class PanelsMixin:
         self.downsample_toggle = QCheckBox("Fast load")
         self.downsample_toggle.setObjectName("Switch")
         self.downsample_toggle.setToolTip(
-            "Enable fast preview mode for quick image browsing.\n"
-            "Images are loaded at reduced resolution for faster display."
+            "Read large images at a lower resolution, to look through them quickly.\n"
+            "Values and statistics are then of the pixels read."
         )
         # Says "preview" while the image shown is the reduced one
         self.downsample_status = QLabel("")
@@ -761,6 +777,7 @@ class PanelsMixin:
             # Contour data is reloaded at the new resolution
             self.invalidate_contours()
             if self.current_image_data is not None and self.imagename:
+                view = self._view_shown()
                 factor, restore = self._rescale_for_fast_load()
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
@@ -775,7 +792,9 @@ class PanelsMixin:
                     self.downsample_toggle.blockSignals(False)
                     self.downsample_status.setText("" if checked else "preview")
                     return
-                self.reset_view()
+                if view is not None:
+                    self._show_same_part(view)
+                self.show_status_message(self.contour_note() or self._pixels_read())
 
         self.downsample_toggle.stateChanged.connect(update_fast_load_status)
         row.addWidget(self.downsample_toggle)

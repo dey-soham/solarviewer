@@ -595,19 +595,19 @@ SECTIONS = (
         Bullets((
             "**Layers**: up to 10 sets of contours at once. **Add**, **Duplicate** and **Remove** "
             "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
-            "**Appearance**, **RMS**) set the selected layer.",
+            "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** or **Another image** (another frequency or "
             "instrument, say), and its Stokes product.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
-            "and the **Positive** and **Negative** levels. **Negative** levels are typed as positive "
-            "numbers: with **Fraction**, 0.3 draws a contour at −0.3 times the peak.",
+            "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
+            "without its minus: with **Fraction**, 0.3 draws a contour at −0.3 times the peak.",
             "**Appearance**: the colour, line style and width of the positive and the negative "
             "contours, and **Contour labels**.",
             "**RMS box**: where the noise of **Sigma** levels is measured: in **The image's RMS "
             "box**, or in one of the layer's own.",
             "**Options**, for all the layers: **Show legend** (where, its **Font size**, and whether to "
-            "**Include negative contours**), **Full extent** and **Downsample**.",
+            "**Name negative contours**), **Full extent** and **Downsample**.",
         )),
     )),
     Section("annotations", "Measure and annotate", "Annotations", (

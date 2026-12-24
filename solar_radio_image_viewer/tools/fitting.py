@@ -229,8 +229,6 @@ class FittingMixin:
             ) as f:
                 result_file = f.name
 
-            self.statusBar().showMessage("Fitting a Gaussian…")
-
             # Run imfit in a subprocess to avoid casatasks/PyQt5 conflicts
             env = os.environ.copy()
             # Clear Qt plugin paths to avoid conflicts

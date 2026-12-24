@@ -34,10 +34,11 @@ def sky_axes(axis_names):
     for x_name, y_name in _SKY_AXIS_NAMES:
         if x_name in names and y_name in names:
             return names.index(x_name), names.index(y_name)
+    named = ", ".join(name for name in names if name.strip())
     raise ValueError(
-        f"The image has no sky axes SolarViewer can show (its axes are "
-        f"{', '.join(names)}); it needs Right Ascension and Declination, "
-        f"or SOLAR-X and SOLAR-Y."
+        f"The image has no sky axes SolarViewer can show "
+        f"({f'its axes are {named}' if named else 'its axes have no names'}); it needs "
+        f"Right Ascension and Declination, or SOLAR-X and SOLAR-Y."
     )
 
 
