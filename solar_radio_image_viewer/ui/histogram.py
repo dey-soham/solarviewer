@@ -45,8 +45,10 @@ class LevelsHistogram(QWidget):
     rangeChanged = pyqtSignal(float, float)  # when it is let go
     fitRequested = pyqtSignal()  # a double click: the image's whole range
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, of="image"):
+        """``of``: what the values are of, in its own words ("No spectrum")."""
         super().__init__(parent)
+        self._of = of
         self._counts = None
         self._edges = None
         self._vmin = 0.0
@@ -63,7 +65,7 @@ class LevelsHistogram(QWidget):
         self.canvas.setFixedHeight(56)
         self.canvas.setToolTip(
             "Drag the markers to set the range shown.\n"
-            "Double-click for the image's whole range (Auto)."
+            f"Double-click for the {of}'s whole range (Auto)."
         )
         # At a fractional display scale the widget can be a pixel wider
         # than the figure's bitmap; the gap shows the widget's palette,
@@ -168,7 +170,7 @@ class LevelsHistogram(QWidget):
         if self._counts is None:
             ax.axhline(0.02, color=palette["outline"], linewidth=1)
             ax.text(
-                0.5, 0.55, "No image", ha="center", va="center",
+                0.5, 0.55, f"No {self._of}", ha="center", va="center",
                 color=palette["text_secondary"], fontsize=8, transform=ax.transAxes,
             )
             ax.set_xlim(0, 1)

@@ -6,35 +6,22 @@ whole file.
 
 import contextlib
 import logging
-import os
-import re
 import warnings
 import numpy as np
-from datetime import datetime, timedelta
+from datetime import timedelta
 from PyQt5.QtWidgets import (
     QWidget,
     QVBoxLayout,
-    QHBoxLayout,
-    QFileDialog,
-    QLabel,
-    QMessageBox,
-    QPushButton,
-    QInputDialog,
 )
 from PyQt5 import QtWidgets
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont
 import matplotlib.pyplot as plt
-from matplotlib.colors import LogNorm, Normalize, PowerNorm
-from ..ui.background import Cancelled
 from ..ui.busy import busy
-from ..ui.geometry import fit_to_screen
-from ..ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, palette_for as get_palette, themed
-from ..ui.widgets import dialog_layout
+from ..ui.styles import FONT_META, MONO_FAMILY, palette_for as get_palette
 import pyqtgraph as pg
-from pyqtgraph import ColorMap
 
-from .spectra_common import _channel_medians
+from .spectra_common import PERCENTILES, _channel_medians, utc, value_texts
 logger = logging.getLogger(__name__)
 
 
@@ -105,78 +92,6 @@ def log_ticks(low, high, size, apart=22):
     # (dozens of decades: every few-th power of ten)
     every = int(np.ceil(apart / per_decade))
     return [10.0**k for k in decades if k % every == 0 and low <= k <= high]
-
-
-def _write_replacing(fileName, write, cancelled):
-    """``write(path)`` to a name beside ``fileName``, which it then replaces,
-    or (if ``cancelled`` meanwhile) leaves as it was; off the GUI thread."""
-    # (the name's end stays: Matplotlib takes the format from it)
-    folder, name = os.path.split(fileName)
-    partial = os.path.join(folder, f".part-{name}")
-    try:
-        write(partial)
-        if cancelled():
-            raise Cancelled()
-        os.replace(partial, fileName)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.remove(partial)
-        raise
-
-
-def _write_profile_csv(fileName, x, values, at_label, along_time, has_axis, source):
-    """A profile as a CSV file; off the GUI thread."""
-    kind = "Light curve" if along_time else "Spectrum"
-    with open(fileName, "w") as out:
-        out.write(f"# {kind} at {at_label}\n")
-        if source:
-            out.write(f"# Source: {os.path.basename(source)}\n")
-        if along_time and has_axis:
-            out.write("time_utc,time_mjd,intensity\n")
-            for t, v in zip(x, values):
-                utc = datetime(1858, 11, 17) + timedelta(seconds=float(t))
-                out.write(f"{utc.isoformat(timespec='milliseconds')},{t / 86400:.9f},{v:.6g}\n")
-        else:
-            name = "frequency_mhz" if has_axis else "index"
-            out.write(f"{name},intensity\n")
-            for f, v in zip(x, values):
-                out.write(f"{f:.6f},{v:.6g}\n" if has_axis else f"{int(f)},{v:.6g}\n")
-
-
-def _write_profile_plot(fileName, x, values, title, x_label, along_time, has_axis, source, log_x=False):
-    """A profile as a figure file (no pyplot or Qt: off the GUI thread), in
-    a plain light style whatever the app theme. The style is set on the figure:
-    rcParams are the whole process's, and the window draws with them.
-    ``log_x``: a spectrum's frequencies on a logarithmic axis, as shown."""
-    from matplotlib import rcParams
-    from matplotlib.figure import Figure
-    import matplotlib.dates as mdates
-
-    ink, size = "black", 10
-    fig = Figure(figsize=(8, 4.5), dpi=150, facecolor="white", edgecolor="white")
-    ax = fig.add_subplot(111, facecolor="white")
-    if along_time and has_axis:
-        # (MJD seconds -> datetimes, so the axis reads in UTC)
-        x = [datetime(1858, 11, 17) + timedelta(seconds=float(t)) for t in x]
-        ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M:%S"))
-    ax.plot(x, values, color="#4f46e5", linewidth=1.2)
-    if log_x:
-        ax.set_xscale("log")
-    ax.set_xlabel(x_label, color=ink, fontsize=size)
-    ax.set_ylabel("Intensity", color=ink, fontsize=size)
-    ax.set_title(
-        f"{title}\n{os.path.basename(source)}" if source else title, color=ink, fontsize=size
-    )
-    ax.grid(True, alpha=0.3, color="#b0b0b0")
-    ax.tick_params(colors=ink, labelsize=size)
-    for axis in (ax.xaxis, ax.yaxis):
-        axis.get_offset_text().set(color=ink, fontsize=size)
-    for spine in ax.spines.values():
-        spine.set(edgecolor=ink, linewidth=0.8)
-    if along_time and has_axis:
-        fig.autofmt_xdate()
-    fig.tight_layout(pad=1.08 * size / rcParams["font.size"])  # (its pad is in that size)
-    fig.savefig(fileName)
 
 
 class _AxisLayout:
@@ -355,8 +270,7 @@ class TimeAxisItem(pg.AxisItem):
         if self.numbered:
             return [f"{v:g}" for v in values]
         try:
-            # MJD 0 = 1858-11-17
-            times = [datetime(1858, 11, 17) + timedelta(seconds=float(v)) for v in values]
+            times = [utc(v) for v in values]
         except (OverflowError, ValueError):
             return [f"{v:.0f}" for v in values]
         if spacing >= 86400:
@@ -408,8 +322,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
     Replaces DynamicSpectrumCanvas for much faster pan/zoom/rendering.
     """
 
-    # Signal for cross-section clicks
-    crossSectionClicked = pyqtSignal(int, int)  # (time_idx, freq_idx)
     # Signal emitted when cursor moves over the plot: (time_str, freq_str, intensity_val)
     hoverChanged = pyqtSignal(str, str, float)
     # Drift-rate mode: two points clicked, (t1, f1, t2, f2): their times and
@@ -417,13 +329,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
     driftMeasured = pyqtSignal(float, float, float, float)
     # Region mode (Mask, Keep): a click, not a drag, at view (x, y)
     regionClicked = pyqtSignal(float, float)
-    # Time-pick mode: the time (MJD seconds) and frequency (MHz, NaN if
-    # unknown) of the sample clicked
-    timePicked = pyqtSignal(float, float)
     # The sample under the cursor: its time (MJD seconds) and frequency (MHz)
     cursorSample = pyqtSignal(float, float)
     # A click (not a drag) on the data: the sample's time and frequency
     samplePicked = pyqtSignal(float, float)
+    # The view moved or zoomed along time
+    timesInView = pyqtSignal()
 
     AXIS_WIDTH = 52  # of the frequency axis (the time bar lines up with it)
     AXIS_HEIGHT = 30  # of the time axis
@@ -459,10 +370,14 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.roi_callback = None
         self.cross_section_active = False
         self.drift_active = False
-        self.time_pick_active = False
-        self._popups = []  # profile windows (closed with the viewer)
+        self._popups = []  # profiles and comparisons open (closed with the viewer)
+        self.hovered = None  # (time index, frequency index) of the sample under the cursor
+        self.why_blank = None  # says why the sample at two such has no value
+        self._follower = None  # the profile window that follows the clicks
+        self._profile_mark = None  # the cross where its profiles were taken
         self._drift_points = []
         self._drift_items = []
+        self._drift_line = None  # from the start clicked to the cursor
         self._time_marker = None
         self._extent = None
         self._layouts = None  # (_AxisLayout time, _AxisLayout freq) of the data
@@ -600,6 +515,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.plot_item.addItem(item, ignoreBounds=True)
             item.hide()
 
+        # (the profiles' own plots do without a GL surface each)
+        pg.setConfigOption("useOpenGL", False)
+
+        self.plot_item.vb.sigXRangeChanged.connect(lambda *_: self.timesInView.emit())
         # Connect mouse events
         self.image_item.scene().sigMouseMoved.connect(self._on_mouse_move)
         self.image_item.scene().sigMouseClicked.connect(self._on_mouse_click)
@@ -639,20 +558,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 idx = int((i - 1) * 255.0 / 254.0)
                 trans_gray[i] = gray[idx]
             self._transparent_lut = trans_gray
-
-    def _get_colormap(self, cmap_name):
-        """Get a PyQtGraph colormap from a matplotlib colormap name."""
-        try:
-            mpl_cmap = plt.get_cmap(cmap_name)
-            colors = [mpl_cmap(i) for i in np.linspace(0, 1, 256)]
-            colors_255 = [
-                (int(c[0] * 255), int(c[1] * 255), int(c[2] * 255), int(c[3] * 255))
-                for c in colors
-            ]
-            return ColorMap(pos=np.linspace(0, 1, 256), color=colors_255)
-        except Exception as e:
-            self.logger.warning(f"Failed to load colormap {cmap_name}: {e}")
-            return pg.colormap.get("viridis")
 
     def _update_colorbar(self):
         """Update the colorbar gradient."""
@@ -699,9 +604,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
             # Create custom tick labels for the colorbar axis
             # Map raw values to normalized positions (0..255): where the
             # colour of that value is on the bar, in the scaling shown
-            ticks = []
-            for v in tick_values:
-                ticks.append((float(self._apply_scaling(v)) * 255.0, f"{v:.3g}"))
+            ticks = [
+                (float(self._apply_scaling(v)) * 255.0, text)
+                for v, text in zip(tick_values, value_texts(tick_values))
+            ]
 
             self.colorbar_axis.setTicks([ticks])
             # As wide as its longest value ("4.18e+10"): pyqtgraph hides a
@@ -776,8 +682,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._make_layouts()
         if self._log_freq == was:
             return
-        self._clear_drift()
-        self._drift_points = []
+        self.forget_drift()
         self.draw_spectrum()
         low, high = self._layouts[1].extent()
         if not whole:
@@ -867,6 +772,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         self._apply_canvas_theme_colors()
         self._align_share_plot()
+        self._mark_profile()
 
     # Values sampled for the percentile limits (enough for stable limits)
     LIMIT_SAMPLES = 1_000_000
@@ -880,13 +786,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._smart_scale == "Manual" and self._vmin_manual is not None and self._vmax_manual is not None:
             return self._vmin_manual, self._vmax_manual
         flat = data.reshape(-1)
-        percent = {
-            "0.1-99.9%": (0.1, 99.9),
-            "0.5-99.5%": (0.5, 99.5),
-            "1-99%": (1, 99),
-            "5-95%": (5, 95),
-        }.get(self._smart_scale)
-        if percent is None:  # 0-100% (and Manual without values)
+        percent = PERCENTILES.get(self._smart_scale, (0.0, 100.0))  # (Manual without values)
+        if percent == (0.0, 100.0):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)  # all NaN
                 low, high = np.nanmin(flat), np.nanmax(flat)
@@ -1088,10 +989,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._time_axis is None:
             return f"sample {ti}", freq_label
         try:
-            utc = datetime(1858, 11, 17) + timedelta(seconds=float(self._time_axis[ti]))
-            time_label = utc.strftime("%H:%M:%S.%f")[:-4]
+            when = utc(self._time_axis[ti])
+            time_label = when.strftime("%H:%M:%S.%f")[:-4]
             if self._crosses_days():
-                time_label = f"{utc:%m-%d} {time_label}"
+                time_label = f"{when:%m-%d} {time_label}"
         except (OverflowError, ValueError):
             time_label = f"{self._time_axis[ti]:.2f}"
         return time_label, freq_label
@@ -1139,9 +1040,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._date_text = "Sample"
         if self._time_axis is not None and len(self._time_axis):
             try:
-                first, last = (
-                    datetime(1858, 11, 17) + timedelta(seconds=float(self._time_axis[i])) for i in (0, -1)
-                )
+                first, last = (utc(self._time_axis[i]) for i in (0, -1))
                 self._date_text = f"UTC · {first:%Y-%m-%d}"
                 if last.date() != first.date():
                     self._date_text += f" – {last:%Y-%m-%d}"
@@ -1182,29 +1081,16 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._smart_scale == "Manual":
             self.draw_spectrum()
 
-    def get_normalization(self, vmin, vmax):
-        """Compatibility method - returns normalize object for comparison plots."""
-        if self._scale_mode == "Log":
-            return LogNorm(vmin=max(vmin, 1e-12), vmax=vmax)
-        elif self._scale_mode == "Sqrt":
-            return PowerNorm(gamma=0.5, vmin=vmin, vmax=vmax)
-        elif self._scale_mode == "Gamma":
-            return PowerNorm(gamma=self._gamma, vmin=vmin, vmax=vmax)
-        else:
-            return Normalize(vmin=vmin, vmax=vmax)
-
     # -------------------------- ROI Selector ------------------------------------
-    def enable_roi_selector(self, enable, callback=None, label="MASK"):
-        """Enable or disable ROI selection mode: a drag draws a region
-        (``callback``), a click emits regionClicked."""
+    def enable_roi_selector(self, enable, callback=None):
+        """Enable or disable ROI selection mode: a drag with the left button
+        draws a region (``callback``), a click emits regionClicked. Scrolling
+        zooms and the other buttons move the view as ever."""
         self.roi_active = enable
         self.roi_callback = callback
 
         if enable:
             self.setCursor(Qt.CrossCursor)
-
-            # Disable default pan/zoom so drag creates ROI instead
-            self.plot_item.vb.setMouseEnabled(x=False, y=False)
 
             # Initialize selection state
             self._roi_start = None
@@ -1228,9 +1114,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.plot_item.vb.mouseDragEvent = self._roi_drag_event
         else:
             self.setCursor(Qt.ArrowCursor)
-
-            # Re-enable pan/zoom
-            self.plot_item.vb.setMouseEnabled(x=True, y=True)
 
             # Restore normal mouse behavior
             try:
@@ -1270,8 +1153,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
           - ev.scenePos() → current scene position
           - ev.buttonDownScenePos() → scene position where button was pressed
         """
-        if not self.roi_active:
-            ev.ignore()
+        if axis is not None or ev.button() != Qt.LeftButton:
+            self._orig_mouseDragEvent(ev, axis)
             return
 
         ev.accept()
@@ -1372,41 +1255,51 @@ class PyQtGraphSpectrumCanvas(QWidget):
         except Exception as e:
             self.logger.error(f"ROI selection error: {e}")
 
-    # --------------------- Cross-Section Mode -----------------------------------
+    # ----------------------------- Profile Mode ---------------------------------
     def enable_cross_section(self, enable):
-        """Enable or disable cross-section mode."""
+        """Profile mode: a click shows the profiles through the sample."""
         self.cross_section_active = enable
-
-        if enable:
-            self.setCursor(Qt.CrossCursor)
-        else:
-            self.setCursor(Qt.ArrowCursor)
+        self.setCursor(Qt.CrossCursor if enable else Qt.ArrowCursor)
 
     # --------------------- Drift Rate / Time Marker -----------------------------
     def enable_drift(self, enable):
         """Drift-rate mode: click the start and the end of a burst."""
         self.drift_active = enable
-        self._drift_points = []
-        if enable:
-            self.setCursor(Qt.CrossCursor)
-        else:
-            self.setCursor(Qt.ArrowCursor)
-            self._clear_drift()
+        self.forget_drift()
+        self.setCursor(Qt.CrossCursor if enable else Qt.ArrowCursor)
 
     def _clear_drift(self):
         for item in self._drift_items:
             self.plot_item.vb.removeItem(item)
         self._drift_items = []
+        self._drift_line = None
 
-    def _drift_click(self, event):
-        point = self.plot_item.vb.mapSceneToView(event.scenePos())
-        if self._index_at(point.x(), point.y()) is None:
-            return  # outside the data
+    def forget_drift(self):
+        """Nothing measured, nor half measured."""
+        self._drift_points = []
+        self._clear_drift()
+
+    def cancel_drift(self):
+        """Forget the start clicked when the end is not yet; whether there
+        was one to forget."""
+        half = len(self._drift_points) == 1
+        if half:
+            self.forget_drift()
+        return half
+
+    def _stretch_drift(self, x, y):
+        """The line of the measurement, from the start clicked to (x, y)."""
+        x1, y1 = self._drift_points[0]
+        if self._drift_line is None:
+            self._drift_line = pg.PlotDataItem(pen=pg.mkPen("#00f2ff", width=1.5, style=Qt.DashLine))
+            self.plot_item.vb.addItem(self._drift_line, ignoreBounds=True)
+            self._drift_items.append(self._drift_line)
+        self._drift_line.setData([x1, x], [y1, y])
+
+    def _drift_click(self, x, y):
         if len(self._drift_points) != 1:
-            # A new measurement
-            self._clear_drift()
-            self._drift_points = []
-        self._drift_points.append((point.x(), point.y()))
+            self.forget_drift()  # (a new measurement)
+        self._drift_points.append((x, y))
         (t1, f1) = self._drift_points[0]
         if len(self._drift_points) == 1:
             dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=pg.mkBrush("#00f2ff"), pen=None)
@@ -1414,6 +1307,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self._drift_items.append(dot)
             return
         (t2, f2) = self._drift_points[1]
+        self._clear_drift()
         line = pg.PlotDataItem(
             [t1, t2], [f1, f2], pen=pg.mkPen("#00f2ff", width=2.5),
             symbol="o", symbolSize=9, symbolBrush="#00f2ff", symbolPen=None,
@@ -1433,214 +1327,87 @@ class PyQtGraphSpectrumCanvas(QWidget):
             )
             self.plot_item.vb.addItem(self._time_marker)
 
+    def time_marked(self):
+        """Whether a time is marked (mark_time)."""
+        return self._time_marker is not None
+
     def center_on(self, t):
-        """Center the view on time ``t``, at the current zoom (at most five
-        minutes wide when the whole data is shown)."""
+        """Center the view on time ``t``, at the current zoom; when all of
+        the data is in view, zoomed to five minutes or 200 samples of it."""
         (x0, x1), _ = self.plot_item.vb.viewRange()
         width = x1 - x0
         if self._extent is not None and width >= 0.99 * self._extent[1]:
-            width = min(width, 300.0)
+            width = min(width, max(300.0, 200 * width / max(1, self._data.shape[0])))
         self.plot_item.vb.setXRange(t - width / 2, t + width / 2, padding=0)
 
-    def enable_time_pick(self, enable):
-        """Time-pick mode: a click gives the time of the sample under it."""
-        self.time_pick_active = enable
-        self.setCursor(Qt.CrossCursor if enable else Qt.ArrowCursor)
-
     def _on_mouse_click(self, event):
-        """Handle mouse clicks for cross-section, drift-rate and time-pick modes."""
-        if event.button() == Qt.LeftButton and self._data is not None and self._time_axis is not None:
-            point = self.plot_item.vb.mapSceneToView(event.scenePos())
-            sample = self._index_at(point.x(), point.y())
-            if sample is not None:
-                self.samplePicked.emit(*self._sample_values(*sample))
-        if self.drift_active and self._data is not None:
-            self._drift_click(event)
+        """A left click (not a drag) on a sample: for the Profile and Drift
+        tools, and for whoever wants its time (samplePicked)."""
+        if event.button() != Qt.LeftButton or self._data is None:
             return
-        if self.time_pick_active and self._data is not None and self._time_axis is not None:
-            point = self.plot_item.vb.mapSceneToView(event.scenePos())
-            sample = self._index_at(point.x(), point.y())
-            if sample is not None:
-                t, f = self._sample_values(*sample)
-                self.mark_time(t)
-                self.timePicked.emit(t, f)
+        point = self.plot_item.vb.mapSceneToView(event.scenePos())
+        sample = self._index_at(point.x(), point.y())
+        if sample is None:
             return
-        if not self.cross_section_active or self._data is None:
-            return
+        if self._time_axis is not None:
+            self.samplePicked.emit(*self._sample_values(*sample))
+        if self.drift_active:
+            self._drift_click(point.x(), point.y())
+        elif self.cross_section_active:
+            self.show_profiles(*sample)
 
-        try:
-            pos = event.scenePos()
-            mouse_point = self.plot_item.vb.mapSceneToView(pos)
-            x, y = mouse_point.x(), mouse_point.y()
+    # ------------------------------- Profiles -----------------------------------
+    def show_profiles(self, ti, fi):
+        """The light curve and the spectrum through sample (``ti``, ``fi``),
+        in the profile window that follows the clicks, or in a new one."""
+        from .spectra_profile import ProfileWindow, profiles_at
 
-            sample = self._index_at(x, y)
-            if sample is None:
-                return
-            time_idx, freq_idx = sample
-            time_label, freq_label = self._sample_labels(time_idx, freq_idx)
-
-            # Show cross-section dialog
-            options = [
-                f"Time slice at {freq_label}",
-                f"Freq slice at {time_label}",
-            ]
-            choice, ok = QInputDialog.getItem(
-                None, "Cross section", "Which slice to plot?", options, 0, False
-            )
-            if not ok:
-                return
-
-            if choice.startswith("Time slice"):
-                self._plot_1d_time(self._data[:, freq_idx], freq_label)
+        window = self._follower
+        with busy("Plotting the profile…", self) if window is None else contextlib.nullcontext():
+            if window is None:
+                window = self._follower = ProfileWindow(self.main_window)
+                window.followed.connect(lambda on: self._follow(window, on))
+            window.show_profiles(*profiles_at(self, ti, fi))
+            if window in self._popups:
+                window.raise_()
             else:
-                self._plot_1d_freq(self._data[time_idx, :], time_label)
+                self.show_popup(window)
+        self._mark_profile()
 
-        except Exception as e:
-            self.logger.error(f"Cross-section click error: {e}")
+    def _follow(self, window, on):
+        """The profile ``window`` follows the clicks (then no other does),
+        or no longer."""
+        if on and self._follower not in (None, window):
+            self._follower.follow(False)
+        if on:
+            self._follower = window
+        elif self._follower is window:
+            self._follower = None
+        self._mark_profile()
 
-    def _plot_1d_time(self, data_slice, freq_label):
-        """The light curve at one frequency, in its own window."""
-        with busy("Plotting the light curve…", self):
-            self._show_profile(data_slice, freq_label, along_time=True)
-
-    def _plot_1d_freq(self, data_slice, time_label):
-        """The spectrum at one time, in its own window."""
-        with busy("Plotting the spectrum…", self):
-            self._show_profile(data_slice, time_label, along_time=False)
-
-    def _show_profile(self, values, at_label, along_time):
-        """A window with the profile and Save CSV / Save Plot buttons."""
-        values = np.asarray(values, dtype=np.float64)
-        axis = self._time_axis if along_time else self._freq_axis
-        if axis is not None:
-            x = np.asarray(axis, dtype=np.float64)
-        else:
-            x = np.arange(values.size, dtype=np.float64)
-        if along_time:
-            title = f"Light curve @ {at_label}"
-            x_label = "Time (UTC)" if axis is not None else "Time index"
-        else:
-            title = f"Spectrum @ {at_label}"
-            x_label = "Frequency (MHz)" if axis is not None else "Frequency index"
-
-        # A spectrum's frequencies as the spectrum shows them
-        log_x = not along_time and axis is not None and self._log_freq
-
-        win = QWidget()
-        win.setWindowTitle(title)
-        fit_to_screen(win, 800, 500)
-        layout = dialog_layout(win)
-        axis_items = {}
-        if along_time and axis is not None:
-            axis_items["bottom"] = TimeAxisItem(orientation="bottom")
-            axis_items["bottom"].enableAutoSIPrefix(False)
-        elif log_x:
-            axis_items["bottom"] = FrequencyAxisItem(orientation="bottom")
-            axis_items["bottom"].set_scale(True, 1.0)
-        plot = pg.PlotWidget(title=title, axisItems=axis_items)
-        curve = plot.plot(np.log10(x) if log_x else x, values)
-
-        def style(p):
-            # As the spectrum's own axes (_apply_canvas_theme_colors)
-            plot.setBackground(p["window"])
-            plot.setTitle(title, color=p["text_secondary"], size=f"{FONT_SMALL}pt")
-            for side, label in (("left", "Intensity"), ("bottom", x_label)):
-                axis = plot.getAxis(side)
-                axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
-                axis.setTextPen(p["text_dim"])
-                axis.setTickFont(tick_font())
-                axis.setStyle(tickLength=0, tickTextOffset=8)
-                axis.setLabel(label, color=p["text_secondary"], **{"font-size": f"{FONT_META}pt"})
-            plot.getViewBox().setBorder(pg.mkPen(p["plot_grid"], width=1))
-            curve.setPen(pg.mkPen(p["highlight"], width=1.8))
-
-        themed(win, style)
-        layout.addWidget(plot, 1)
-
-        buttons = QHBoxLayout()
-        win.saved_note = QLabel(win)  # (a saved file's name: this window has no status bar)
-        win.saved_note.setObjectName("Hint")
-        buttons.addWidget(win.saved_note)
-        buttons.addStretch()
-        csv_btn = QPushButton("Save CSV…")
-        csv_btn.clicked.connect(
-            lambda: self._save_profile_csv(win, x, values, at_label, along_time, axis is not None)
-        )
-        plot_btn = QPushButton("Save plot…")
-        plot_btn.clicked.connect(
-            lambda: self._save_profile_plot(win, x, values, at_label, title, x_label, along_time, axis is not None, log_x)
-        )
-        buttons.addWidget(csv_btn)
-        buttons.addWidget(plot_btn)
-        layout.addLayout(buttons)
-
-        self._popups.append(win)
-        win.show()
-        return win
-
-    def _profile_file_stem(self, at_label, along_time):
-        """e.g. ``obs_lightcurve_45.000MHz`` (a name for the saved profile)."""
-        source = getattr(self.main_window, "current_filename", "") or "spectrum"
-        base = os.path.splitext(os.path.basename(source))[0]
-        kind = "lightcurve" if along_time else "spectrum"
-        label = re.sub(r"[^0-9A-Za-z.]+", "", at_label.replace(":", ""))
-        return f"{base}_{kind}_{label}"
-
-    def _save_profile(self, parent, fileName, write):
-        """``write(path)`` off the GUI thread, its result then ``fileName``;
-        raises Cancelled, once it has stopped and ``fileName`` is as it was."""
-        self.main_window._server_work(
-            f"Saving {os.path.basename(fileName)}…",
-            lambda _, cancelled: _write_replacing(fileName, write, cancelled),
-            parent,
-        )
-
-    def _save_profile_csv(self, parent, x, values, at_label, along_time, has_axis):
-        fileName, _ = QFileDialog.getSaveFileName(
-            parent, "Save profile as CSV",
-            self._profile_file_stem(at_label, along_time) + ".csv", "CSV (*.csv)",
-        )
-        if not fileName:
+    def _mark_profile(self):
+        """A cross on the sample whose profiles the window following the
+        clicks shows, while that is among the data shown."""
+        if self._profile_mark is not None:
+            self.plot_item.vb.removeItem(self._profile_mark)
+            self._profile_mark = None
+        if self._follower is None or self._data is None:
             return
-        source = getattr(self.main_window, "current_filename", "")
-        try:
-            self._save_profile(
-                parent, fileName,
-                lambda path: _write_profile_csv(path, x, values, at_label, along_time, has_axis, source),
+        x, y = self._follower.spot[0], self._y_of(self._follower.spot[1])
+        x_low, width, y_low, height = self._extent
+        if x_low <= x <= x_low + width and y_low <= y <= y_low + height:
+            self._profile_mark = pg.ScatterPlotItem(
+                [x], [y], symbol="+", size=15, brush=pg.mkBrush("#00f2ff"), pen=pg.mkPen("#001133", width=0.5),
             )
-        except Cancelled:
-            parent.saved_note.setText("Cancelled")
-            return
-        except OSError as e:
-            QMessageBox.warning(parent, "Save CSV", f"Could not save:\n{e}")
-            return
-        parent.saved_note.setText(f"Saved {os.path.basename(fileName)}")
-        self.logger.info(f"Profile saved to {fileName}")
+            self.plot_item.vb.addItem(self._profile_mark, ignoreBounds=True)
 
-    def _save_profile_plot(self, parent, x, values, at_label, title, x_label, along_time, has_axis, log_x=False):
-        fileName, chosen = QFileDialog.getSaveFileName(
-            parent, "Save profile plot",
-            self._profile_file_stem(at_label, along_time) + ".png",
-            "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)",
-        )
-        if not fileName:
-            return
-        if not os.path.splitext(fileName)[1]:
-            fileName += "." + chosen.split("*.")[1].rstrip(")")
-        source = getattr(self.main_window, "current_filename", "")
-        try:
-            self._save_profile(
-                parent, fileName,
-                lambda path: _write_profile_plot(path, x, values, title, x_label, along_time, has_axis, source, log_x),
-            )
-        except Cancelled:
-            parent.saved_note.setText("Cancelled")
-            return
-        except (OSError, ValueError) as e:
-            QMessageBox.warning(parent, "Save plot", f"Could not save:\n{e}")
-            return
-        parent.saved_note.setText(f"Saved {os.path.basename(fileName)}")
-        self.logger.info(f"Profile plot saved to {fileName}")
+    def show_popup(self, window):
+        """Show ``window`` (profiles, a comparison): kept until it is
+        closed, and closed with the viewer."""
+        window.setAttribute(Qt.WA_DeleteOnClose)
+        self._popups.append(window)
+        window.destroyed.connect(lambda: self._popups.remove(window))
+        window.show()
 
     # ------------------ Mouse Hover: Display Amplitude --------------------------
     def _on_mouse_move(self, pos):
@@ -1655,10 +1422,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
             sample = self._index_at(x, y)
             if sample is None or not self.plot_item.vb.sceneBoundingRect().contains(pos):
-                self._hide_crosshair()
-                self.hoverChanged.emit("", "", float("nan"))
+                self._leave_sample()
                 return
-            time_idx, freq_idx = sample
+            time_idx, freq_idx = self.hovered = sample
+            if self.drift_active and len(self._drift_points) == 1:
+                self._stretch_drift(x, y)
             time_str, freq_str = self._sample_labels(time_idx, freq_idx)
 
             val = self._data[time_idx, freq_idx]
@@ -1675,7 +1443,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _show_crosshair(self, x, y, time_str, freq_str, val):
         """1px lines through (x, y) and, 8px down and right of it (left of
         it near the right edge), the chip: 11:35:36 · 120.20 MHz · 0.791."""
-        value = "NaN" if val is None or not np.isfinite(val) else f"{val:.3g}"
+        if np.isfinite(val):
+            value = f"{val:.3g}"
+        else:
+            value = self.why_blank(*self.hovered) if self.why_blank and self.hovered else "no data"
         freq = freq_str
         if freq.endswith(" MHz"):  # (two decimals here; kHz and sample numbers as they are)
             with contextlib.suppress(ValueError):
@@ -1696,9 +1467,14 @@ class PyQtGraphSpectrumCanvas(QWidget):
         for item in (self.cross_v, self.cross_h, self.chip):
             item.hide()
 
-    def leaveEvent(self, event):
+    def _leave_sample(self):
+        """The cursor is on no sample."""
+        self.hovered = None
         self._hide_crosshair()
         self.hoverChanged.emit("", "", float("nan"))
+
+    def leaveEvent(self, event):
+        self._leave_sample()
         super().leaveEvent(event)
 
     def release_gl(self):
@@ -1736,25 +1512,18 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 xRange=(x_low, x_low + width), yRange=(y_low, y_low + height), padding=0
             )
 
-    # Compatibility methods for MainWindow
     def clear_plot(self):
         """Show nothing (no file open)."""
         self.image_item.clear()
         self._data = None
+        self._mark_profile()
+        self.mark_time(None)
         self.plot_item.vb.setBackgroundColor(None)
         self._filename = None
         self.set_boxes([])
         self.set_selected_box(None)
         self._hide_crosshair()
         self.date_label.setText("")
-
-    def draw_idle(self):
-        """Compatibility method - PyQtGraph updates automatically."""
-        pass
-
-    def draw(self):
-        """Compatibility method - PyQtGraph updates automatically."""
-        pass
 
     def _theme_palette(self):
         parent = self.parent()
@@ -1771,8 +1540,6 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _apply_canvas_theme_colors(self):
         """Ticks in monospace (text_dim), axis titles muted, no axis lines:
         the image's only frame is a 1px edge."""
-        from PyQt5.QtGui import QColor
-
         p = self._theme_palette()
         self.graphics_widget.setBackground(p["window"])
 
@@ -1819,9 +1586,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
 class OverviewStrip(QWidget):
     """The whole file in a strip under the spectrum: veiled, but for the
     part shown, outlined. A click or a drag moves the outline; on release
-    it asks for that time (seekRequested, the fraction of the file). When
-    resizable, dragging an edge of the outline changes how much it holds
-    (resizeRequested, on release).
+    it asks for that time (seekRequested, the fraction of the file). Dragging
+    an edge of the outline changes how much it holds (resizeRequested, on
+    release).
 
     Painted with QPainter (never a Matplotlib blit, which misplaces
     sub-rectangles at fractional display scales)."""
@@ -1840,11 +1607,10 @@ class OverviewStrip(QWidget):
         self._percentiles = (1.0, 99.0)  # the limits of its colours
         self._view = (0.0, 1.0)  # the part shown, as fractions of the file
         self._drag = None  # while dragging: True (moving), "left" or "right" (an edge)
-        self._resizable = False  # whether the outline's edges can be dragged
-        self._span = ""  # "12.5 h"
+        self._span = ""  # "12.5 h", "3 days"
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
-        self.setToolTip("Click or drag to go to a time")
+        self.setToolTip("Click or drag to go to a time. Drag an edge of the outline to show more or less")
 
     def _palette(self):
         parent = self.parent()
@@ -1852,31 +1618,14 @@ class OverviewStrip(QWidget):
             parent = parent.parent()
         return get_palette(getattr(parent, "current_theme", "dark"))
 
-    def _apply_theme(self):
-        self.update()
-
-    def draw(self):
-        self.update()
-
-    def set_resizable(self, resizable):
-        """Let the outline's edges be dragged (the pages' length, the range)."""
-        self._resizable = bool(resizable)
-        self.setToolTip(
-            "Click or drag to go to a time; drag an edge of the outline to resize it"
-            if self._resizable
-            else "Click or drag to go to a time"
-        )
-
     def set_span(self, seconds):
         """The file's length, for the kicker ("WHOLE FILE · 12.5 h")."""
-        if seconds is None or not np.isfinite(seconds) or seconds <= 0:
-            self._span = ""
-        elif seconds >= 3600:
-            self._span = f"{seconds / 3600:.1f} h"
-        elif seconds >= 60:
-            self._span = f"{seconds / 60:.0f} min"
-        else:
-            self._span = f"{seconds:.0f} s"
+        self._span = ""
+        if seconds is not None and np.isfinite(seconds) and seconds > 0:
+            for unit, length in (("days", 86400), ("h", 3600), ("min", 60), ("s", 1)):
+                if seconds >= 0.995 * (2 if unit == "days" else 1) * length or unit == "s":
+                    self._span = f"{round(seconds / length, 1):g} {unit}"
+                    break
         self.update()
 
     def set_full_data(self, data_downsampled, freqs=None):
@@ -1937,7 +1686,7 @@ class OverviewStrip(QWidget):
 
     def paintEvent(self, event):
         from PyQt5.QtCore import QRectF
-        from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen
+        from PyQt5.QtGui import QPainter, QPainterPath, QPen
 
         p = self._palette()
         painter = QPainter(self)
@@ -1977,7 +1726,7 @@ class OverviewStrip(QWidget):
             font = QFont(self.font().family(), FONT_META)
             font.setLetterSpacing(QFont.PercentageSpacing, 110)
             painter.setFont(font)
-            text = ("Whole file" + (f" · {self._span}" if self._span else "")).upper()
+            text = "WHOLE FILE" + (f" · {self._span}" if self._span else "")
             box = painter.fontMetrics().boundingRect(text)
             backing = QColor(Qt.black)
             backing.setAlphaF(self.VEIL)
@@ -2002,7 +1751,7 @@ class OverviewStrip(QWidget):
 
     def _edge_at(self, x):
         """"left" or "right" when ``x`` is on an edge of the outline."""
-        if not self._resizable or self._image is None or self._view[1] - self._view[0] >= 0.999:
+        if self._image is None or self._view[1] - self._view[0] >= 0.999:
             return None
         left, right = (f * self.width() for f in self._view)
         near_left, near_right = abs(x - left), abs(x - right)

@@ -1,64 +1,62 @@
 """
 Saving cleaned dynamic spectra: the part shown or the whole file (page by
-page), locally or on the server, and comparing with the original.
+page), locally or on the server; the spectrum shown as a figure; comparing
+with the original.
 """
 
 import contextlib
+import gzip
 import logging
 import os
 import posixpath
+import re
+import shutil
+import tempfile
+
 import numpy as np
 import numpy.ma as ma
 from astropy.io import fits
-from PyQt5.QtWidgets import (
-    QFileDialog,
-    QMessageBox,
-    QInputDialog,
-    QWidget,
-)
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QFileDialog, QHBoxLayout, QInputDialog, QMessageBox, QWidget
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
-from matplotlib.ticker import FuncFormatter, NullFormatter
 
 from ..ui.busy import busy
+from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import figure_toolbar, follow_theme
-from ..ui.widgets import dialog_layout
-from .spectra_common import rebin
+from ..ui.recent_files import recent_spectra
+from ..ui.widgets import button_bar, dialog_layout
+from .spectra_common import file_stem, rebin, utc, write_replacing
+
 logger = logging.getLogger(__name__)
 
-
-def _taken(values, selector, axis):
-    """``values``' samples along ``axis`` as the view draws them: a slice
-    (a stretch of the axis), or the sample of each cell of its fine grid
-    (-1: no sample there, NaN)."""
-    if isinstance(selector, slice):
-        return values[selector, :] if axis == 0 else values[:, selector]
-    out = np.take(values, np.clip(selector, 0, None), axis=axis)
-    if axis == 0:
-        out[selector < 0, :] = np.nan
-    else:
-        out[:, selector < 0] = np.nan
-    return out
+# Header cards not carried over to a cleaned file: its structure, its axes
+# (it has its own) and what holds for the original's values alone (NODATA
+# would blank the zeros of a subtracted background; gaps are NaN here)
+_NOT_COPIED = re.compile(
+    r"^(SIMPLE|BITPIX|NAXIS\d*|EXTEND|BSCALE|BZERO|BLANK|NODATA|DATAMIN|DATAMAX|CHECKSUM|DATASUM|EXTNAME|"
+    r"WCSAXES|CTYPE\d|CRVAL\d|CDELT\d|CRPIX\d|CUNIT\d|CROTA\d|PC\d_\d|CD\d_\d|"
+    r"PCOUNT|GCOUNT|XTENSION)$"
+)
+# When the original begins, ends or was half done: not a part's times
+_ITS_TIMES = re.compile(r"^(DATE|TIME|MJD)-(OBS|BEG|END|AVG|STA|STP)$")
 
 
-def _compared(original, cleaned, scale):
-    """``original`` and ``cleaned`` as masked arrays, and the limits of each
-    in the same scaling as the view (``scale``); off the GUI thread."""
-    low, high = {"0-100%": (0, 100), "0.1-99.9%": (0.1, 99.9), "0.5-99.5%": (0.5, 99.5), "5-95%": (5, 95)}.get(
-        scale, (1, 99)
-    )
-    limits = []
-    arrays = [ma.masked_invalid(original), ma.masked_invalid(cleaned)]
-    for array in arrays:
-        values = array.compressed()
-        if not values.size:  # (all of it masked)
-            limits.append((0.0, 1.0))
-        elif (low, high) == (0, 100):
-            limits.append((values.min(), values.max()))
-        else:
-            limits.append((np.percentile(values, low), np.percentile(values, high)))
-    return (*arrays, *limits)
+def _even_step(axis):
+    """(first value, step) of an axis whose samples are evenly spaced, each
+    within a tenth of a step of where that puts it; else None."""
+    axis = np.asarray(axis, np.float64)
+    if len(axis) < 2:
+        return None
+    step = (axis[-1] - axis[0]) / (len(axis) - 1)
+    off = np.abs(axis - (axis[0] + step * np.arange(len(axis))))
+    return (float(axis[0]), float(step)) if off.max() <= 0.1 * abs(step) else None
+
+
+def _fits_time(seconds):
+    """MJD ``seconds`` as FITS writes a date and time."""
+    return utc(seconds).isoformat(timespec="milliseconds")
 
 
 class SpectraSavingMixin:
@@ -68,36 +66,83 @@ class SpectraSavingMixin:
 
     Host attributes/methods used:
 
-    ``_NOT_COPIED``, ``_apply_bandpass_to_data``, ``_apply_keeps``,
-    ``_apply_masks``, ``_bandpass_method``, ``_bandpass_scope``, ``_bin``,
-    ``_binned``, ``_binned_axes``, ``_calculate_window_samples``, ``_do``,
-    ``_freq_axis``, ``_full_freq_axis``, ``_full_time_axis``,
-    ``_global_masked_freq_indices``, ``_header_of``, ``_image``,
-    ``_image_index``, ``_is_bandpass_enabled``, ``_keeps``, ``_masked``,
-    ``_masks``, ``_nav_mode``, ``_noise_image``, ``_noise_rows``,
-    ``_original_data``, ``_previewing``, ``_remote``, ``_rfi_enabled``,
-    ``_rfi_options``, ``_rfi_settings``, ``_server``, ``_server_work``,
-    ``_shown_raw``, ``_time_axis``, ``_time_dim``, ``_total_pages``,
-    ``canvas``, ``current_filename``, ``hdul``
+    ``_apply_bandpass_to_data``, ``_apply_keeps``, ``_apply_masks``,
+    ``_bandpass_method``, ``_bandpass_scope``, ``_bin``, ``_binned``,
+    ``_binned_axes``, ``_calculate_window_samples``, ``_freq_axis``,
+    ``_full_freq_axis``, ``_full_time_axis``, ``_global_masked_freq_indices``,
+    ``_header_of``, ``_image``, ``_image_index``, ``_image_label``,
+    ``_images``, ``_is_bandpass_enabled``, ``_keeps``,
+    ``_mark_cleaning_saved``, ``_masked``, ``_masks``, ``_nav_mode``,
+    ``_noise_image``, ``_noise_rows``, ``_original_data``, ``_page_origin``,
+    ``_previewing``, ``_range``, ``_remote``, ``_rfi_enabled``,
+    ``_rfi_options``, ``_rfi_page_flags``, ``_rfi_settings``, ``_server``,
+    ``_server_work``, ``_shown_raw``, ``_spectrum_index``, ``_time_axis``,
+    ``_time_dim``, ``_total_pages``, ``canvas``, ``current_filename``,
+    ``hdul``, ``logger``
     """
 
+    _saved_to = ""  # the folder last saved to, where the next save starts
+
+    # --------------------------- Where to save ----------------------------------
+    def _save_folder(self):
+        """Where a save dialog starts: the folder last saved to, else the
+        spectrum's own (for one on a server, of the last local one)."""
+        if self._saved_to and os.path.isdir(self._saved_to):
+            return self._saved_to
+        if self.current_filename and self._remote is None:
+            return os.path.dirname(os.path.abspath(self.current_filename))
+        return next((os.path.dirname(path) for path in recent_spectra()), "")
+
+    def _ask_save_path(self, parent, title, ending, filters, endings=()):
+        """The file to save to, or "" if none: suggested beside the spectrum,
+        named after it with ``ending`` ("_cleaned.fits"). A name typed
+        without one of ``endings`` (that of ``ending`` by default) gets the
+        chosen filter's. Never the file that is open."""
+        own = os.path.splitext(ending)[1]
+        stem = file_stem(self.current_filename) or "spectrum"
+        path, chosen = QFileDialog.getSaveFileName(
+            parent, title, os.path.join(self._save_folder(), stem + ending), filters
+        )
+        if not path:
+            return ""
+        if not path.lower().endswith(tuple(endings) or (own,)):
+            found = re.search(r"\*(\.\w+)", chosen or "")
+            path += found.group(1) if found else own
+            # (the dialog asked about the name as typed)
+            if os.path.exists(path) and QMessageBox.question(
+                parent, "Replace the file?", f"{os.path.basename(path)} is already there. Replace it?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            ) != QMessageBox.Yes:
+                return ""
+        if self._remote is None and self.current_filename and (
+            os.path.realpath(path) == os.path.realpath(self.current_filename)
+        ):
+            QMessageBox.warning(parent, title, "That is the file that is open. Choose another name.")
+            return ""
+        self._saved_to = os.path.dirname(path)
+        return path
+
+    # --------------------------- The cleaned file -------------------------------
     def _ask_save_extent(self):
         """"file" (the whole file, cleaned page by page) or "shown" (the
         data shown), as the user chooses; None if cancelled. Without pages
         (Full Spectrum) what is shown is the whole file."""
         if self._nav_mode == "Full" or (self._nav_mode == "Windowed" and self._total_pages <= 1):
             return "shown"
+        part = "range" if self._nav_mode == "Range" else "page"
         box = QMessageBox(self)
         box.setWindowTitle("Save cleaned FITS")
-        box.setText("Save the whole file, or only what is shown?")
+        box.setText(f"Save the whole file, or only this {part}?")
         box.setInformativeText(
-            "The whole file is cleaned and saved page by page (masks, "
-            "averaging and normalisation as shown), never all in memory."
+            "The whole file is cleaned page by page, each as it shows: masks, "
+            "RFI flags, averaging and background."
+            if part == "page"
+            else "In the whole file, the range is saved as it shows, and the rest is "
+            "cleaned with the same settings."
         )
-        whole = box.addButton("Whole file", QMessageBox.AcceptRole)
-        shown = box.addButton(
-            "This range" if self._nav_mode == "Range" else "This page", QMessageBox.AcceptRole
-        )
+        # (their roles put them in this order, Cancel first)
+        shown = box.addButton(f"This {part}", QMessageBox.AcceptRole)
+        whole = box.addButton("Whole file", QMessageBox.YesRole)
         box.addButton(QMessageBox.Cancel)
         box.setDefaultButton(whole)
         box.exec_()
@@ -116,6 +161,7 @@ class SpectraSavingMixin:
             shown = (self._original_data, self._time_axis, self._freq_axis)
             raw, times = self._shown_raw[:2]
             flags = self._rfi_page_flags
+            part = len(times) < len(self._full_time_axis)
 
             def write(_, cancelled):
                 data, time_axis, freq_axis = shown
@@ -125,7 +171,7 @@ class SpectraSavingMixin:
                     data = self._clean_rows(
                         raw.copy(), times, start, settings, noise, cancelled, flags
                     )
-                self._write_cleaned(fileName, data, time_axis, freq_axis, settings, cancelled)
+                self._write_cleaned(fileName, data, time_axis, freq_axis, settings, cancelled, part)
 
             self._server_work(f"Saving {os.path.basename(fileName)}…", write)
             return
@@ -136,30 +182,36 @@ class SpectraSavingMixin:
 
     def saveCleanedData(self):
         if self._original_data is None:
-            QMessageBox.information(self, "Info", "No data to save.")
             return
         extent = self._ask_save_extent()
         if extent is None:
             return
-        fileName, _ = QFileDialog.getSaveFileName(
-            self, "Save cleaned FITS", "", "FITS files (*.fits)"
+        fileName = self._ask_save_path(
+            self, "Save cleaned FITS", "_cleaned.fits", "FITS files (*.fits)",
+            (".fits", ".fits.gz", ".fts", ".fit"),
         )
         if not fileName:
             return
         try:
             self._save_to(fileName, extent)
-            self.statusBar().showMessage(f"Saved cleaned data to {fileName}", 5000)
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Saving cancelled", 5000)
-            else:
-                QMessageBox.critical(self, "Error", f"Failed to save FITS:\n{e}")
+            self._say_not_saved(e, "Could not save the file", f"Nothing was written to {fileName}.")
+            return
+        self._mark_cleaning_saved()
+        self.statusBar().showMessage(f"Saved cleaned data to {fileName}", 8000)
+
+    def _say_not_saved(self, error, title, message):
+        """A save that failed (or that the user stopped) ends here."""
+        if type(error).__name__ == "Cancelled":
+            self.statusBar().showMessage("Saving cancelled", 5000)
+        else:
+            self.logger.error(f"{title}: {error}")
+            show_error(self, title, message, error)
 
     def saveCleanedToServer(self):
         """Save the data shown to a folder on the server (the opened file's
         folder by default)."""
         if self._original_data is None:
-            QMessageBox.information(self, "Info", "No data to save.")
             return
         extent = self._ask_save_extent()
         if extent is None:
@@ -170,11 +222,8 @@ class SpectraSavingMixin:
         from ..remote import RemoteFileBrowser
 
         if self._remote is not None:
-            folder = posixpath.dirname(self._remote.path)
-            stem = os.path.splitext(posixpath.basename(self._remote.path))[0]
-            RemoteFileBrowser._last_paths[files.host] = folder
-        else:
-            stem = os.path.splitext(os.path.basename(self.current_filename))[0] or "spectrum"
+            RemoteFileBrowser._last_paths[files.host] = posixpath.dirname(self._remote.path)
+        stem = file_stem(self.current_filename) or "spectrum"
         picked = []
         browser = RemoteFileBrowser(files.connection, cache=files.cache, parent=self, pick="folder")
         browser.pathPicked.connect(picked.append)
@@ -182,32 +231,30 @@ class SpectraSavingMixin:
         if not picked:
             return
         name, ok = QInputDialog.getText(
-            self, "Save to Server", f"File name in {picked[0]}:", text=f"{stem}_cleaned.fits"
+            self, "Save to server", f"File name in {picked[0]}", text=f"{stem}_cleaned.fits"
         )
         name = name.strip()
         if not ok or not name:
             return
+        if not name.lower().endswith((".fits", ".fits.gz", ".fts", ".fit")):
+            name += ".fits"
         path = posixpath.join(picked[0], name)
         if self._remote is not None and path == self._remote.path:
-            QMessageBox.warning(self, "Save to server", "That is the file opened: choose another name.")
+            QMessageBox.warning(self, "Save to server", "That is the file that is open. Choose another name.")
             return
+        failed = ("Could not save to the server", f"{path} was not written.")
         try:
             exists = self._server_work("Checking the server…", lambda *_: files.exists(path))
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Saving cancelled", 5000)
-            else:
-                QMessageBox.critical(self, "Error", f"Failed to save to the server:\n{e}")
+            self._say_not_saved(e, *failed)
             return
         if exists:
             reply = QMessageBox.question(
-                self, "Save to Server", f"{path} exists. Replace it?",
+                self, "Replace the file?", f"{path} is already on the server. Replace it?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if reply != QMessageBox.Yes:
                 return
-        import tempfile
-
         local = os.path.join(tempfile.mkdtemp(prefix="solarviewer-"), name)
         try:
             self._save_to(local, extent)
@@ -215,21 +262,20 @@ class SpectraSavingMixin:
                 f"Uploading {name}…",
                 lambda progress, cancelled: files.upload(local, path, progress, cancelled),
             )
-            self.statusBar().showMessage(f"Saved cleaned data to {files.host}:{path}", 8000)
         except Exception as e:
-            if type(e).__name__ == "Cancelled":
-                self.statusBar().showMessage("Saving cancelled", 5000)
-            else:
-                QMessageBox.critical(self, "Error", f"Failed to save to the server:\n{e}")
+            self._say_not_saved(e, *failed)
+            return
         finally:
-            import shutil
-
             shutil.rmtree(os.path.dirname(local), ignore_errors=True)
+        self._mark_cleaning_saved()
+        self.statusBar().showMessage(f"Saved cleaned data to {files.host}:{path}", 8000)
 
-    def _cleaned_header(self, shape, time_axis, freq_axis, settings):
+    def _cleaned_header(self, shape, time_axis, freq_axis, settings, part=False):
         """Header of a cleaned file of ``shape`` (time, freq): the original's
-        cards, a linear WCS of the axes, and what was done (``settings``: of
-        the automatic RFI flags, None without them)."""
+        cards, a linear WCS of each axis that is evenly spaced (the tables
+        hold them all), and what was done (``settings``: of the automatic RFI
+        flags, None without them). ``part``: of the file's times only some,
+        so it begins and ends when they do."""
         header = fits.Header()
         header["SIMPLE"] = True
         header["BITPIX"] = -32
@@ -237,26 +283,40 @@ class SpectraSavingMixin:
         header["NAXIS1"] = shape[1]
         header["NAXIS2"] = shape[0]
         header["EXTEND"] = True
-        if time_axis is not None and freq_axis is not None:
-            nt, nf = len(time_axis), len(freq_axis)
-            header["CTYPE1"] = "FREQ"
-            header["CUNIT1"] = "MHz"
-            header["CRPIX1"] = 1.0
-            header["CRVAL1"] = float(freq_axis[0])
-            header["CDELT1"] = float((freq_axis[-1] - freq_axis[0]) / (nf - 1)) if nf > 1 else 1.0
-            header["CTYPE2"] = "TIME"
-            header["CUNIT2"] = "d"
-            header["CRPIX2"] = 1.0
-            header["CRVAL2"] = float(time_axis[0]) / 86400.0  # MJD
-            header["CDELT2"] = (
-                float((time_axis[-1] - time_axis[0]) / (nt - 1)) / 86400.0 if nt > 1 else 1.0
-            )
+        uneven = []
+        for number, values, name, unit, scale, table in (
+            (1, freq_axis, "FREQ", "MHz", 1.0, "FREQ_AXIS"),
+            (2, time_axis, "TIME", "d", 86400.0, "TIME_AXIS"),  # (MJD)
+        ):
+            if values is None:
+                continue
+            even = _even_step(values)
+            if even is None and len(values) > 1:
+                uneven.append(f"Axis {number} ({name}) is not evenly spaced: see the {table} table")
+                continue
+            start, step = even or (float(values[0]), scale)
+            header[f"CTYPE{number}"] = name
+            header[f"CUNIT{number}"] = unit
+            header[f"CRPIX{number}"] = 1.0
+            header[f"CRVAL{number}"] = start / scale
+            header[f"CDELT{number}"] = step / scale
+        if part and time_axis is not None and len(time_axis):
+            header["DATE-OBS"] = _fits_time(time_axis[0])
+            header["DATE-END"] = _fits_time(time_axis[-1])
+        divided = self._is_bandpass_enabled and self._bandpass_method == "divide"
         source = self._header_of(self._image_index) if self.hdul else fits.Header()
         for card in source.cards:
             if card.keyword in ("COMMENT", "HISTORY", ""):
                 header.append(card)
-            elif not self._NOT_COPIED.match(card.keyword) and card.keyword not in header:
+            elif (
+                not _NOT_COPIED.match(card.keyword)
+                and not (part and _ITS_TIMES.match(card.keyword))
+                and not (divided and card.keyword == "BUNIT")  # (ratios have no unit)
+                and card.keyword not in header
+            ):
                 header.append(card)
+        for text in uneven:
+            header.add_comment(text)
         header.add_history("Cleaned with the SolarViewer Dynamic Spectrum Viewer:")
         if self._masks or self._global_masked_freq_indices:
             header.add_history(
@@ -292,8 +352,11 @@ class SpectraSavingMixin:
         if self._is_bandpass_enabled:
             header.add_history(
                 f"  {'divided by' if self._bandpass_method == 'divide' else 'minus'} the "
-                f"median of each channel over {'each page' if self._bandpass_scope == 'page' else 'the file'}"
+                f"median of each channel over {'each part saved' if self._bandpass_scope == 'page' else 'the file'}"
             )
+            unit = str(source.get("BUNIT", "")).strip()
+            if divided and unit:
+                header.add_history(f"  (the values were in {unit})")
         return header
 
     def _axis_tables(self, time_axis, freq_axis):
@@ -325,43 +388,33 @@ class SpectraSavingMixin:
             )
         return tables
 
-    def _write_cleaned(self, fileName, data, time_axis, freq_axis, settings, cancelled):
+    def _write_cleaned(self, fileName, data, time_axis, freq_axis, settings, cancelled, part=False):
         """Write ``data`` (and its axes) to FITS file ``fileName``, whole or
         (if ``cancelled`` meanwhile) not at all; off the GUI thread."""
-        from ..remote.remote_fits import Cancelled
-
         data = np.asarray(data, np.float32)
-        header = self._cleaned_header(data.shape, time_axis, freq_axis, settings)
+        header = self._cleaned_header(data.shape, time_axis, freq_axis, settings, part)
         hdul = fits.HDUList(
             [fits.PrimaryHDU(data, header)] + self._axis_tables(time_axis, freq_axis)
         )
-        # (the name's end stays: astropy compresses by it)
-        folder, name = os.path.split(fileName)
-        partial = os.path.join(folder, f".part-{name}")
-        try:
-            hdul.writeto(partial, overwrite=True)
-            if cancelled():
-                raise Cancelled()
-            os.replace(partial, fileName)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.remove(partial)
-            raise
+        # (its name's end stays: astropy compresses by it)
+        write_replacing(fileName, lambda partial: hdul.writeto(partial, overwrite=True), cancelled)
 
     def _cleaning_chunks(self):
-        """(start, stop) rows of the file cleaned together when saving it:
-        the pages (as shown: averaging and per-page medians match), or
-        without pages blocks of ~16 million values."""
-        total = len(self._full_time_axis)
+        """(start, stop) rows of the file cleaned together when saving it, so
+        that it is saved as it shows: the pages; or the range shown, and the
+        rest in blocks of ~16 million values. They begin where an averaged
+        sample does, so that all of these average as many."""
+        total, time_bin = len(self._full_time_axis), self._bin[0]
         if self._nav_mode == "Windowed":
-            window = self._calculate_window_samples()
-            origin = getattr(self, "_page_origin", 0)
-            return [(max(0, s), min(s + window, total)) for s in range(origin, total, window)]
+            starts = range(self._page_origin, total, self._calculate_window_samples())
         else:
             nf = len(self._full_freq_axis) if self._full_freq_axis is not None else 1
-            time_bin = self._bin[0]
-            window = max(time_bin, (16_000_000 // max(nf, 1)) // time_bin * time_bin)
-        return [(s, min(s + window, total)) for s in range(0, total, window)]
+            block = max(time_bin, 16_000_000 // max(nf, 1))
+            first, last = self._range if self._nav_mode == "Range" and self._range else (0, 0)
+            starts = [*range(0, first, block), first, *range(last, total, block)]
+        edges = {min(max(round(s / time_bin) * time_bin, 0), total) for s in starts} | {0, total}
+        edges = sorted(edges)
+        return list(zip(edges, edges[1:]))
 
     def _write_whole(self, fileName, settings, progress, cancelled):
         """Write the whole file, cleaned as shown, to ``fileName``: read,
@@ -398,6 +451,8 @@ class SpectraSavingMixin:
             with fits.open(partial, mode="append") as hdul:
                 for table in self._axis_tables(time_out, freq_out):
                     hdul.append(table)
+            if fileName.lower().endswith(".gz"):
+                self._compress(partial, cancelled)
             if cancelled():
                 raise Cancelled()
             os.replace(partial, fileName)
@@ -405,6 +460,21 @@ class SpectraSavingMixin:
             with contextlib.suppress(OSError):
                 os.remove(partial)
             raise
+
+    @staticmethod
+    def _compress(path, cancelled):
+        """The file ``path`` compressed (gzip), in its place."""
+        packed = f"{path}.gz"
+        try:
+            with open(path, "rb") as source, gzip.open(packed, "wb", compresslevel=6) as out:
+                while block := source.read(4_000_000):
+                    if cancelled():
+                        return
+                    out.write(block)
+            os.replace(packed, path)
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(packed)
 
     def _stream_chunks(self, stream, image, chunks, time_major, nf, total, settings, progress, cancelled):
         """Clean the file's rows ``chunks`` and write them to ``stream``."""
@@ -458,124 +528,131 @@ class SpectraSavingMixin:
             data = self._apply_bandpass_to_data(data)
         return data
 
-    def compareOriginalCleaned(self):
-        if self._shown_raw is None or self._original_data is None:
-            QMessageBox.information(self, "Info", "No data loaded.")
+    # ------------------------ As a figure, and compared -------------------------
+    def _picture(self):
+        """The spectrum as the canvas shows it, for a Matplotlib figure."""
+        from .spectra_figures import SpectrumPicture
+
+        canvas = self.canvas
+        return SpectrumPicture(
+            layouts=canvas._layouts, timed=self._time_axis is not None,
+            freq_unit=canvas._freq_unit, log_freq=canvas._log_freq,
+            view=tuple(tuple(side) for side in canvas.plot_item.vb.viewRange()),
+            cmap=canvas._cmap, mode=canvas._scale_mode, gamma=canvas._gamma,
+        )
+
+    def _values_name(self, original=False):
+        """What the values shown (or the file's own, ``original``) are, for
+        a figure's colorbar."""
+        name = "Intensity"
+        unit = str(self._header_of(self._image_index).get("BUNIT", "")).strip()
+        if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
+            # (what is measured, not its unit: "Amplitude" in this package's own spectra)
+            name, unit = unit.capitalize(), ""
+        if self._image_index != self._spectrum_index:
+            name = self._image_label(self._image_index, dict(self._images).get(self._image_index, ""))
+        if self._is_bandpass_enabled and not original:
+            if self._bandpass_method == "divide":
+                return f"{name} / background"
+            name += " above background"
+        return f"{name} ({unit})" if unit else name
+
+    def exportFigure(self):
+        """The part of the spectrum in view, as it shows, as a picture or a
+        PDF for a paper."""
+        if self._original_data is None:
             return
-        # (the original: what is shown without masks or normalisation, averaged as set)
-        raw, cleaned, scale = self._shown_raw[0], self._original_data, self.canvas._smart_scale
+        if self._previewing():
+            self.statusBar().showMessage("The page is still loading: export it once it shows in full", 5000)
+            return
+        path = self._ask_save_path(
+            self, "Export figure", "_spectrum.png",
+            "PNG (*.png);;PDF (*.pdf);;SVG (*.svg);;JPEG (*.jpg)", (".png", ".pdf", ".svg", ".jpg", ".jpeg"),
+        )
+        if not path:
+            return
+        from .spectra_figures import write_figure
+
+        canvas = self.canvas
+        picture, data, label = self._picture(), self._original_data, self._values_name()
+        limits = (canvas._vmin, canvas._vmax)
+        drift = tuple(canvas._drift_points) if len(canvas._drift_points) == 2 else None
+        tint, source = canvas._overlay, os.path.basename(self.current_filename)
+        name = os.path.basename(path)
         try:
-            orig_ma, cle_ma, (orig_vmin, orig_vmax), (cle_vmin, cle_vmax) = self._server_work(
-                "Comparing with the original…", lambda *_: _compared(self._binned(raw), cleaned, scale)
+            self._server_work(
+                f"Saving {name}…",
+                lambda _, cancelled: write_replacing(
+                    path,
+                    lambda part: write_figure(part, picture, data, limits, label, drift, tint, source),
+                    cancelled,
+                ),
             )
+        except Exception as e:
+            self._say_not_saved(e, "Could not save the figure", f"Nothing was written to {path}.")
+            return
+        self.statusBar().showMessage(f"Saved {path}", 8000)
+
+    def compareOriginalCleaned(self):
+        """The part shown as the file has it, beside it as it would be saved,
+        in the same colours (with the background taken out, each in its own:
+        the values are of another size)."""
+        if self._shown_raw is None or self._original_data is None:
+            return
+        if self._previewing():
+            self.statusBar().showMessage("The page is still loading: compare it once it shows in full", 5000)
+            return
+        from .spectra_figures import limits_of
+
+        raw, times = self._shown_raw[:2]
+        cleaned = self._original_data
+        scale, limits = self.canvas._smart_scale, (self.canvas._vmin, self.canvas._vmax)
+        same = not self._is_bandpass_enabled
+        settings = self._rfi_settings() if self._rfi_enabled else None
+        flags = self._rfi_page_flags
+
+        def work(_, cancelled):
+            original = self._binned(raw)
+            result = cleaned
+            if settings is not None:
+                # (what is shown may have its flags as a tint, or not yet)
+                start = int(np.searchsorted(self._full_time_axis, times[0]))
+                noise = self._noise_image() if settings.noise else None
+                result = self._clean_rows(raw.copy(), times, start, settings, noise, cancelled, flags)
+            return original, result, limits if same else limits_of(original, scale)
+
+        try:
+            original, cleaned, own = self._server_work("Comparing with the original…", work)
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Cancelled", 5000)
             else:
-                QMessageBox.critical(self, "Error", f"Failed to compare:\n{e}")
+                show_error(self, "Could not compare", "The original could not be compared with what is shown.", e)
             return
         with busy("Drawing the comparison…", self):
-            fig = Figure(figsize=(12, 5), tight_layout=True)
-            axes = fig.subplots(1, 2, sharey=True)
-            axes[0].set_title("Original, unmodified")
-            axes[1].set_title("Current, cleaned")
-            norm1 = self.canvas.get_normalization(orig_vmin, orig_vmax)
-            norm2 = self.canvas.get_normalization(cle_vmin, cle_vmax)
-            for ax, data, norm in ((axes[0], orig_ma, norm1), (axes[1], cle_ma, norm2)):
-                image = self._draw_compared(ax, data, norm)
-                bar = fig.colorbar(image, ax=ax)
-                # (the values as the view's colorbar writes them, not over a "1e10")
-                bar.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:.3g}"))
-                bar.ax.yaxis.set_minor_formatter(NullFormatter())
-            self._label_compared(axes, cle_ma.shape)
+            picture = self._picture()
+            fig = Figure(figsize=(12, 5), layout="constrained")
+            axes = fig.subplots(1, 2, sharex=True, sharey=True)
+            averaged = ", averaged as set" if self._bin != (1, 1) else ""
+            for ax, title, data, (low, high), name in (
+                (axes[0], f"Original{averaged}", original, own, self._values_name(original=True)),
+                (axes[1], "Cleaned", cleaned, limits, self._values_name()),
+            ):
+                ax.set_title(title)
+                image = picture.draw(ax, ma.masked_invalid(data), picture.norm(low, high))
+                picture.colorbar(fig, image, ax, name)
+            picture.label(axes)
 
             win = QWidget()
-            win.setWindowTitle("Original vs cleaned")
+            win.setWindowTitle(f"{os.path.basename(self.current_filename)} — Original and cleaned")
             fit_to_screen(win, 1100, 520)
             layout = dialog_layout(win)
             canvas = FigureCanvasQTAgg(fig)
             layout.addWidget(canvas, 1)
-            layout.addWidget(figure_toolbar(canvas, win))
+            foot = QHBoxLayout()
+            foot.addWidget(figure_toolbar(canvas, win), 1, Qt.AlignVCenter)
+            box, _ = button_bar(secondary=("Close", win.close))
+            foot.addWidget(box)
+            layout.addLayout(foot)
             follow_theme(win, fig, canvas)
-            self.canvas._popups.append(win)  # (closed with the viewer)
-            win.show()
-
-    def _compare_layouts(self, shape):
-        """The view's (time, frequency) layouts, if they are of data of
-        ``shape`` (the page shown) and the file has both axes; else None."""
-        layouts = getattr(self.canvas, "_layouts", None)
-        if (
-            layouts is None
-            or self.canvas._time_axis is None
-            or self.canvas._freq_axis is None
-            or (len(layouts[0].centers), len(layouts[1].centers)) != tuple(shape)
-        ):
-            return None
-        return layouts
-
-    def _draw_compared(self, ax, data, norm):
-        """``data`` ((time, freq), masked) on ``ax`` where the view puts it:
-        UTC along time, MHz along frequency, each part of an uneven axis (or
-        its fine grid) where its samples are; by index without the axes.
-        Returns an image of it (for the colorbar)."""
-        layouts = self._compare_layouts(data.shape)
-        cmap = self.canvas._cmap
-        if layouts is None:
-            return ax.imshow(data.T, origin="lower", aspect="auto", norm=norm, cmap=cmap)
-        import matplotlib.dates as mdates
-        from datetime import datetime
-
-        day0 = mdates.date2num(datetime(1858, 11, 17))  # (MJD seconds -> matplotlib's days)
-        values = ma.filled(data.astype(np.float64), np.nan)
-        image = None
-        for tsel, x0, x1, tflip in layouts[0].parts():
-            for fsel, y0, y1, fflip in layouts[1].parts():
-                block = _taken(_taken(values, tsel, 0), fsel, 1)
-                if tflip:
-                    block = block[::-1, :]
-                if fflip:
-                    block = block[:, ::-1]
-                image = ax.imshow(
-                    ma.masked_invalid(block.T), origin="lower", aspect="auto", norm=norm, cmap=cmap,
-                    extent=(day0 + x0 / 86400.0, day0 + x1 / 86400.0, y0, y1), interpolation="nearest",
-                )
-        (x0, x1), (y0, y1) = layouts[0].extent(), layouts[1].extent()
-        ax.set_xlim(day0 + x0 / 86400.0, day0 + x1 / 86400.0)
-        ax.set_ylim(y0, y1)
-        return image
-
-    def _label_compared(self, axes, shape):
-        """The comparison's axes (of data of ``shape``) named as the view's:
-        the times in UTC with the date, the frequencies in MHz (or kHz),
-        on a logarithmic axis if the view's is."""
-        if self._compare_layouts(shape) is None:
-            for ax in axes:
-                ax.set_xlabel("Time index")
-            axes[0].set_ylabel("Frequency index")
-            return
-        import matplotlib.dates as mdates
-        from datetime import datetime, timedelta
-
-        start = datetime(1858, 11, 17) + timedelta(seconds=float(self.canvas._time_axis[0]))
-        for ax in axes:
-            ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=6))
-            ax.xaxis.set_major_formatter(mdates.DateFormatter("%H:%M:%S"))
-            ax.set_xlabel(f"UTC · {start:%Y-%m-%d}")
-        unit = self.canvas._freq_unit
-        scale = 1000.0 if unit == "kHz" else 1.0
-        if self.canvas._log_freq:
-            axes[0].yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{10 ** y * scale:.3g}"))
-        else:
-            axes[0].yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"{y * scale:.4g}"))
-        axes[0].set_ylabel(unit)
-
-    def revertToOriginal(self):
-        """Remove all masks, drawn and extended, and the Keep regions (Undo
-        brings them back)."""
-        if not self._masks and not self._global_masked_freq_indices and not self._keeps:
-            self.statusBar().showMessage("There are no masks.", 5000)
-            return
-        self._do(("clear", (list(self._masks), frozenset(self._global_masked_freq_indices), list(self._keeps))))
-        self.statusBar().showMessage(
-            "Cleared all masks and Keep regions (Ctrl+Z restores).", 5000
-        )
+            self.canvas.show_popup(win)

@@ -1,14 +1,102 @@
 """
-Small pieces shared by the dynamic spectrum viewer: the background reader
-of a server's file, rebinning and noise statistics, and drift rates (with
-the Newkirk density model).
+Small pieces shared by the dynamic spectrum viewer: greying a control with
+the reason, the background reader of a server's file, rebinning and noise
+statistics, times, and drift rates (with the Newkirk density model).
 """
 
+import contextlib
 import logging
+import os
+from datetime import datetime, timedelta
+
 import numpy as np
 from PyQt5.QtCore import pyqtSignal, QThread
+from PyQt5.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
+
+
+def utc(seconds):
+    """MJD ``seconds`` (as the times are kept) as a datetime in UTC."""
+    return datetime(1858, 11, 17) + timedelta(seconds=float(seconds))
+
+
+def set_usable(control, reason=""):
+    """``control`` (an action, or a widget with all in it) usable; or, for a
+    ``reason``, greyed, its tooltip the reason in place of its own."""
+    control.setEnabled(not reason)
+    parts = [control]
+    if isinstance(control, QWidget):
+        parts += control.findChildren(QWidget)
+    for part in parts:
+        own = part.property("own_tip")  # (kept while the reason shows)
+        if reason:
+            if own is None:
+                part.setProperty("own_tip", part.toolTip())
+            part.setToolTip(reason)
+        elif own is not None:
+            part.setToolTip(own)
+            part.setProperty("own_tip", None)
+
+
+def set_tip(control, tip):
+    """``control``'s own tooltip, now or, while it is greyed, once it is
+    usable again."""
+    if control.property("own_tip") is None:
+        control.setToolTip(tip)
+    else:
+        control.setProperty("own_tip", tip)
+
+
+def file_stem(path):
+    """The name of the FITS file ``path`` without its folder and extension
+    (compressed or not): what files made from it are named after."""
+    name = os.path.basename(str(path))
+    for ending in (".gz", ".fz"):
+        if name.lower().endswith(ending):
+            name = name[: -len(ending)]
+    stem, extension = os.path.splitext(name)
+    return stem if extension.lower() in (".fits", ".fts", ".fit") else name
+
+
+def write_replacing(path, write, cancelled):
+    """``write(name)`` to a name beside ``path``, which it then replaces, or
+    (if ``cancelled`` meanwhile) leaves as it was; off the GUI thread."""
+    from ..ui.background import Cancelled
+
+    # (the name's end stays: Matplotlib takes the format from it)
+    folder, name = os.path.split(path)
+    partial = os.path.join(folder, f".part-{name}")
+    try:
+        write(partial)
+        if cancelled():
+            raise Cancelled()
+        os.replace(partial, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(partial)
+        raise
+
+
+def value_texts(values):
+    """``values`` as a colorbar writes them: three digits, or as many more
+    as tell them apart (limits close together do not all read 1e+05)."""
+    texts = []
+    for digits in range(3, 9):
+        texts = [f"{v:.{digits}g}" for v in values]
+        if len(set(texts)) == len(set(values)):
+            break
+    return texts
+
+
+# The percentiles between which each choice of Limits puts the colours
+PERCENTILES = {
+    "0-100%": (0.0, 100.0),
+    "0.1-99.9%": (0.1, 99.9),
+    "0.5-99.5%": (0.5, 99.5),
+    "1-99%": (1.0, 99.0),
+    "5-95%": (5.0, 95.0),
+}
 
 
 class _RemoteRead(QThread):
