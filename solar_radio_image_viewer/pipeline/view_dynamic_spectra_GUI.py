@@ -1562,7 +1562,9 @@ class MainWindow(
             m[0] < t1 and t0 < m[1] and m[2] < f1 and f0 < m[3] for m in self._masks
         ):
             return "masked"
-        return "flagged as RFI" if flags is not None and flags[block].any() else "no background to divide by"
+        if flags is not None and flags[block].any():
+            return "flagged as RFI"
+        return "no background to divide by" if self._undivided else "no data"
 
     # --------------------- SolarViewer's image at a time ------------------------
     def _on_cursor_sample(self, t, f):
@@ -2436,10 +2438,10 @@ class MainWindow(
         df, rate = d["df"], d["rate"]
         span = f"{df * 1000:.3g} kHz" if abs(df) < 0.1 else f"{df:.2f} MHz"
         drift = f"{rate * 1000:.3g} kHz/s" if abs(rate) < 0.01 else f"{rate:.3f} MHz/s"
-        digits = digits_apart(self._time_axis)
+        digits, places = digits_apart(self._time_axis), digits_apart(self._freq_axis)
         shown = {
-            "Start": f"{clock(t1, digits)}  {frequency_text(f1, 2)}",
-            "End": f"{clock(t2, digits)}  {frequency_text(f2, 2)}",
+            "Start": f"{clock(t1, digits)}  {frequency_text(f1, places)}",
+            "End": f"{clock(t2, digits)}  {frequency_text(f2, places)}",
             "Δt": f"{d['dt']:.{digits}f} s", "Δf": span, "Drift": drift,
             "Fundamental": speed(d["v_f"]), "Harmonic": speed(d["v_h"]),
         }

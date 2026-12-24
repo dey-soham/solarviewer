@@ -382,7 +382,7 @@ class SpectraNavigationMixin:
         """How many decimals of a second tell the file's samples apart (0
         when they come at whole seconds)."""
         sample = self._full_time_axis[:1000]
-        if np.abs(sample - np.round(sample)).max() < 1e-3:
+        if np.abs(sample - np.round(sample)).max() < 5e-4:
             return 0
         return int(np.clip(np.ceil(1 - np.log10(self._sample_dt())), 2, 6))
 
@@ -398,9 +398,10 @@ class SpectraNavigationMixin:
         return clock(self._full_time_axis[index], digits, self._runs_on())
 
     def _span_text(self, first, last):
-        """The times of two samples, to the second: "13:00:00 – 13:14:59";
-        the date said once when it is one."""
-        start, end = self._time_text(first, 0), self._time_text(last, 0)
+        """The times of two samples, to the second unless they are close:
+        "13:00:00 – 13:14:59"; the date said once when it is one."""
+        close = self._full_time_axis[last] - self._full_time_axis[first] < 10
+        start, end = (self._time_text(i, None if close else 0) for i in (first, last))
         if self._runs_on() and start.split()[0] == end.split()[0]:
             end = end.split()[1]
         return f"{start} – {end}"

@@ -25,17 +25,26 @@ def utc(seconds, digits=6):
 
 def clock(seconds, digits=2, dated=False):
     """MJD ``seconds`` as the time of day, "13:00:50.25", with ``digits``
-    after the point; ``dated``: its day before it."""
-    when = utc(seconds, digits)
+    after the point; ``dated``: its day before it. Without any it is the
+    second as a clock shows it ("13:00:50"): samples often lie at half
+    seconds, and rounded, two of them would read the same."""
+    when = utc(seconds, digits or 3)
     text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
     return f"{when:%m-%d} {text}" if dated else text
 
 
-def digits_apart(times):
-    """How many digits of a second (two at the least) tell ``times`` (in
-    seconds) apart."""
-    step = np.median(np.abs(np.diff(times[:1000]))) if times is not None and len(times) > 1 else 1.0
-    return int(np.clip(np.ceil(-np.log10(step) - 1e-3), 2, 6)) if step > 0 else 2
+def digits_apart(values, least=2, most=6):
+    """How many digits after the point (``least`` to ``most``) tell the first
+    thousand of ``values``, in seconds or in MHz, apart as they are written."""
+    if values is None:
+        return least
+    sample = np.unique(np.asarray(values[:1000], np.float64))
+    for digits in range(least, most):
+        # (none: whole seconds, as a clock shows them)
+        written = np.round(sample, digits) if digits else np.floor(np.round(sample, 3))
+        if len(np.unique(written)) == len(sample):
+            return digits
+    return most
 
 
 def set_usable(control, reason=""):

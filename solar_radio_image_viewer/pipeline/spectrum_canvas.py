@@ -973,16 +973,21 @@ class PyQtGraphSpectrumCanvas(QWidget):
             return None
         return ti, fi
 
-    def _sample_labels(self, ti, fi):
-        """(time, frequency) labels of sample (ti, fi): its number along an
-        axis the file does not give."""
-        freq_label = f"channel {fi}" if self._freq_axis is None else frequency_text(float(self._freq_axis[fi]))
-        if self._time_axis is None:
+    def _sample_labels(self, ti, fi, least=(2, 3)):
+        """(time, frequency) labels of sample (ti, fi), with as many digits
+        after the point as tell the samples apart (``least`` at the least);
+        its number along an axis the file does not give."""
+        times, freqs = self._time_axis, self._freq_axis
+        if freqs is None:
+            freq_label = f"channel {fi}"
+        else:
+            freq_label = frequency_text(float(freqs[fi]), digits_apart(freqs, least[1]))
+        if times is None:
             return f"sample {ti}", freq_label
         try:
-            time_label = clock(self._time_axis[ti], digits_apart(self._time_axis), self._crosses_days())
+            time_label = clock(times[ti], digits_apart(times, least[0]), self._crosses_days())
         except (OverflowError, ValueError):
-            time_label = f"{self._time_axis[ti]:.2f}"
+            time_label = f"{times[ti]:.2f}"
         return time_label, freq_label
 
     def _sample_values(self, ti, fi):
@@ -1424,23 +1429,21 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.hoverChanged.emit(time_str, freq_str, val)
             if self._time_axis is not None:
                 self.cursorSample.emit(*self._sample_values(time_idx, freq_idx))
-            self._show_crosshair(x, y, time_str, freq_str, val)
+            self._show_crosshair(x, y, val)
 
         except Exception:
             pass  # (e.g. the mouse left while data changed)
 
-    def _show_crosshair(self, x, y, time_str, freq_str, val):
+    def _show_crosshair(self, x, y, val):
         """1px lines through (x, y) and, 8px down and right of it (left of
-        it near the right edge), the chip: 11:35:36 · 120.20 MHz · 0.791."""
+        it near the right edge), the chip, shorter than the readout:
+        11:35:36 · 120.20 MHz · 0.791."""
         if np.isfinite(val):
             value = f"{val:.3g}"
         else:
-            value = self.why_blank(*self.hovered) if self.why_blank and self.hovered else "no data"
-        freq = freq_str
-        if freq.endswith(" MHz"):  # (two decimals here; kHz and sample numbers as they are)
-            with contextlib.suppress(ValueError):
-                freq = f"{float(freq[:-4]):.2f} MHz"
-        self.chip.setText(f"{time_str.split('.')[0]} · {freq} · {value}")
+            value = self.why_blank(*self.hovered) if self.why_blank else "no data"
+        time_str, freq_str = self._sample_labels(*self.hovered, least=(0, 2))
+        self.chip.setText(f"{time_str} · {freq_str} · {value}")
         self.cross_v.setPos(x)
         self.cross_h.setPos(y)
         vb = self.plot_item.vb
