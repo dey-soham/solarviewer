@@ -14,9 +14,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.styles import theme_manager
-from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.recent_files import remember_image
-from ..processing.image_meta import casa_obs_time
 
 logger = logging.getLogger(__name__)
 
@@ -67,69 +65,16 @@ class ExternalToolsMixin:
             show_error(self, "Could not open the Radio Data Downloader", MISSING_HINT, traceback.format_exc())
 
     def _get_current_tab_datetime(self):
-        """Extract observation datetime from the current tab's image, if available."""
+        """When the current tab's image was taken (a datetime; midnight if it
+        only says the day), or None."""
         from datetime import datetime
+        from datetime import time as clock
 
-        try:
-            # Get the current tab
-            current_tab = self.tab_widget.currentWidget()
-            if not current_tab:
-                return None
-
-            obs_datetime = None
-
-            # Method 1: Try FITS header
-            if hasattr(current_tab, "current_header") and current_tab.current_header:
-                header = current_tab.current_header
-                for key in ["DATE-OBS", "DATE_OBS", "DATE", "STARTOBS", "T_OBS"]:
-                    if key in header:
-                        date_str = str(header[key]).strip()
-                        try:
-                            if "T" in date_str:
-                                # Clean the string: remove Z, timezone, and fractional seconds
-                                clean_str = (
-                                    date_str.replace("Z", "")
-                                    .split("+")[0]
-                                    .split(".")[0]
-                                )
-                                if "-" in clean_str[11:]:
-                                    clean_str = clean_str[:19]
-                                obs_datetime = datetime.fromisoformat(clean_str)
-                                break
-                            elif "-" in date_str and len(date_str) >= 10:
-                                obs_datetime = datetime.strptime(
-                                    date_str[:10], "%Y-%m-%d"
-                                )
-                                break
-                        except (ValueError, TypeError):
-                            continue
-
-            # Method 2: Try CASA image metadata (if no FITS datetime found)
-            if (
-                not obs_datetime
-                and hasattr(current_tab, "imagename")
-                and current_tab.imagename
-            ):
-                imagename = current_tab.imagename
-                # Check if it's a CASA image (directory or non-FITS file)
-                if not is_fits(imagename):
-                    try:
-                        from ..processing.dependencies import IA
-
-                        ia_tool = IA()
-                        ia_tool.open(readable_image_path(imagename))
-                        csys_record = ia_tool.coordsys().torecord()
-                        ia_tool.close()
-
-                        t = casa_obs_time(csys_record)
-                        if t is not None:
-                            obs_datetime = t.datetime
-                    except Exception:
-                        pass  # CASA not available or failed
-
-            return obs_datetime
-        except Exception:
-            return None
+        pane = self.tab_widget.currentWidget()
+        when = pane._observation_datetime() if pane is not None else None
+        if when is not None and not isinstance(when, datetime):
+            when = datetime.combine(when, clock())
+        return when
 
     def open_helioviewer_browser(self):
         """Open the Helioviewer browser, on the current image's time when it has one."""
