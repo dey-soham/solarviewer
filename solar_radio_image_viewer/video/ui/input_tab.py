@@ -1,72 +1,66 @@
 """
-Input tab: the images (a series or one image).
+Input tab: the images (a series or one image) and their Stokes product.
 """
 
 import os
 import posixpath
+
 from PyQt5.QtWidgets import (
-    QVBoxLayout,
-    QHBoxLayout,
-    QGridLayout,
-    QLineEdit,
-    QPushButton,
-    QFileDialog,
-    QGroupBox,
-    QComboBox,
-    QMessageBox,
-    QScrollArea,
-    QWidget,
     QButtonGroup,
+    QComboBox,
+    QFileDialog,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
 )
+
+from ...core.file_navigation import _own_pattern
+from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
+from ...ui.geometry import fit_width_to_text
 from ...ui.open_image import choose_image
-from ...ui.widgets import PathEdit, segmented
-from .helpers import hint
+from ...ui.recent_files import in_own_cache
+from ...ui.stokes_picker import StokesPicker
+from ...ui.widgets import PathEdit, inline_unit, segmented
+from ..frame_data import THRESHOLD, why_no_product
+from .helpers import (
+    NumberEdit,
+    controls_row,
+    enable_with_reason,
+    form_group,
+    hint,
+    is_image,
+    set_item_enabled,
+    tab_page,
+)
 
 
 class InputTabMixin:
-    """Input tab: the images (a series or one image). Mixed into VideoCreationDialog."""
+    """Input tab: the images (a series or one image) and their Stokes product. Mixed into VideoCreationDialog."""
 
-    def _create_input_tab(self, input_layout):
-        """Input tab: directory, file pattern, sorting, Stokes. Returns the tab's scroll area."""
-        # ------ Input Tab ------
-        # Create a scroll area for the input tab
-        input_scroll = QScrollArea()
-        input_scroll.setWidgetResizable(True)
-        input_scroll_content = QWidget()
-        input_layout = QVBoxLayout(input_scroll_content)
-        input_layout.setContentsMargins(0, 12, 8, 12)
-        input_layout.setSpacing(12)
-        input_scroll.setWidget(input_scroll_content)
+    def _create_input_tab(self):
+        """Input tab: folder, file pattern, sorting, Stokes. Returns the tab's scroll area."""
+        scroll, layout = tab_page()
+        _, form = form_group("Images", layout)
+        layout.addStretch()
 
-        # Input pattern section
-        input_group = QGroupBox("Image series")
-        input_group_layout = QGridLayout(input_group)
-        input_group_layout.setContentsMargins(12, 4, 12, 4)
-        input_group_layout.setHorizontalSpacing(8)
-        input_group_layout.setVerticalSpacing(8)
-
-        top_grid = QGridLayout()
-        top_grid.setHorizontalSpacing(8)
-        top_grid.setVerticalSpacing(8)
-        top_grid.setColumnStretch(1, 1)
-
-        # Images on this computer or on a server (ui.remote_source), and
-        # starting from the main window's view
-        images_on_row = self._create_images_on_row()
+        # On this computer or on a server (ui.remote_source), and starting
+        # from the main window's view
         use_view_btn = QPushButton("Use current view")
-        use_view_btn.setToolTip(
-            "Take the files, colormap, stretch, range, visible area and\n"
-            "contours of the image open in the main window"
-        )
         use_view_btn.setEnabled(self._main_window is not None)
+        use_view_btn.setToolTip(
+            "Take the files, Stokes, colormap, stretch, range, coordinates, unit,\n"
+            "visible area, overlays and contours of the image open in the main window"
+            if self._main_window is not None
+            else "There is no main window to take it from"
+        )
         use_view_btn.clicked.connect(self._use_current_view)
-        images_on_row.addWidget(use_view_btn)
-        top_grid.addWidget(hint("Images on"), 0, 0)
-        top_grid.addLayout(images_on_row, 0, 1)
+        images_on_row = self._create_images_on_row()
+        images_on_row.layout().addWidget(use_view_btn)
+        form.addRow(hint("Images on"), images_on_row)
 
-        # 0. Image: a series of files, or one image for every frame (the
-        # names are the keys of saved settings files)
+        # A series of files, or one image for every frame (the names are the
+        # keys of saved settings files)
         self.image_series_radio = QPushButton("Image series")
         self.image_single_radio = QPushButton("Single image")
         self.image_series_radio.setToolTip(
@@ -79,132 +73,176 @@ class InputTabMixin:
         source_group = QButtonGroup(self)
         for button in (self.image_series_radio, self.image_single_radio):
             button.setCheckable(True)
-            button.setAutoDefault(False)
             source_group.addButton(button)
         self.image_series_radio.setChecked(True)
         self.image_series_radio.toggled.connect(self.schedule_preview)
-        source_row = QHBoxLayout()
-        source_row.addWidget(
-            segmented([self.image_series_radio, self.image_single_radio], role="HeaderSegmented")
+        form.addRow(
+            hint("Show"),
+            controls_row(
+                segmented([self.image_series_radio, self.image_single_radio], role="HeaderSegmented"),
+                stretch=True,
+            ),
         )
-        source_row.addStretch()
-        top_grid.addWidget(hint("Show"), 1, 0)
-        top_grid.addLayout(source_row, 1, 1)
 
-        # Stokes parameter (of either kind of image)
-        self.stokes_combo = QComboBox()
-        self.stokes_combo.addItems(["I", "Q", "U", "V"])
-        stokes_row = QHBoxLayout()
-        stokes_row.addWidget(self.stokes_combo)
-        stokes_row.addStretch()
-        top_grid.addWidget(hint("Stokes"), 2, 0)
-        top_grid.addLayout(stokes_row, 2, 1)
-        input_layout.addLayout(top_grid)
-
-        # 1. Directory field
-        input_group_layout.addWidget(hint("Folder"), 0, 0)
         self.input_directory_edit = PathEdit()
-        input_group_layout.addWidget(self.input_directory_edit, 0, 1)
+        self.input_directory_edit.setToolTip("The folder of the images: type, paste or choose it")
+        browse = QPushButton("Browse…")
+        browse.setToolTip("Choose the folder of the images")
+        browse.clicked.connect(self.browse_input_directory)
+        folder_row = controls_row((self.input_directory_edit, 1), browse)
+        form.addRow(hint("Folder"), folder_row)
 
-        browse_dir_btn = QPushButton("Browse…")
-        browse_dir_btn.clicked.connect(
-            lambda: (
-                (
-                    self.input_directory_edit.setText(os.getcwd())
-                    if not self.input_directory_edit.text()
-                    else None
-                ),
-                self.browse_input_directory(),
-            )
-        )
-        input_group_layout.addWidget(browse_dir_btn, 0, 2)
-
-        # 2. Pattern field
-        input_group_layout.addWidget(hint("Pattern"), 1, 0)
         self.input_pattern_edit = QLineEdit()
         self.input_pattern_edit.setPlaceholderText("For example *.fits, *_171*.fits or *.image (CASA)")
-        input_group_layout.addWidget(self.input_pattern_edit, 1, 1)
+        self.input_pattern_edit.setToolTip(
+            "Which files of the folder: * stands for any letters, ? for one"
+        )
+        scan = QPushButton("Scan")
+        scan.setToolTip(
+            "Read the folder and every header again: for images changed in place\n"
+            "(files that come or go are noticed by themselves)"
+        )
+        scan.clicked.connect(self.preview_input_files)
+        pattern_row = controls_row((self.input_pattern_edit, 1), scan)
+        form.addRow(hint("Pattern"), pattern_row)
+        for edit in (self.input_directory_edit, self.input_pattern_edit):
+            edit.returnPressed.connect(self.preview_input_files)
+        self.input_directory_edit.editingFinished.connect(
+            lambda: self._suggest_output(self.input_directory_edit.text().strip())
+        )
 
-        # Scan button
-        scan_btn = QPushButton("Scan")
-        scan_btn.clicked.connect(self.preview_input_files)
-        input_group_layout.addWidget(scan_btn, 1, 2)
-
-        # File sorting
-        input_group_layout.addWidget(hint("Sort by"), 2, 0)
         self.sort_combo = QComboBox()
         self.sort_combo.addItems(["Filename", "Date/Time", "Extension"])
-        input_group_layout.addWidget(self.sort_combo, 2, 1)
+        self.sort_combo.setToolTip(
+            "The order of the frames\n"
+            "Filename: by name, numbers in it as numbers (2 before 10)\n"
+            "Date/Time: when each image was observed\n"
+            "Extension: the kinds of file one after the other"
+        )
+        form.addRow(hint("Sort by"), self.sort_combo)
 
-        input_layout.addWidget(input_group)
-
-        self.single_image_group = QGroupBox("Single image")
-        single_layout = QHBoxLayout(self.single_image_group)
-        single_layout.setContentsMargins(12, 4, 12, 4)
-        single_layout.setSpacing(8)
         self.single_image_edit = PathEdit()
         self.single_image_edit.setPlaceholderText("FITS or CASA image shown in every frame")
-        single_layout.addWidget(self.single_image_edit, 1)
+        self.single_image_edit.setToolTip("The image shown in every frame: type, paste or choose it")
         single_browse = QPushButton("Browse…")
         single_browse.setToolTip("Choose a FITS file or CASA image")
         single_browse.clicked.connect(self._browse_single_image)
-        single_layout.addWidget(single_browse)
-        input_layout.addWidget(self.single_image_group)
+        self.single_image_row = controls_row((self.single_image_edit, 1), single_browse)
+        form.addRow(hint("Image"), self.single_image_row)
 
-        def show_image_source(series):
-            input_group.setVisible(series)
-            self.single_image_group.setVisible(not series)
-            self.files_found_label.setVisible(series)
-
-        # Files found: a line of muted text under the group (a framed status
-        # line would read as one more field)
+        # What was found: a line of muted text (a framed status line would
+        # read as one more field)
         self.files_found_label = ActivityLabel("No files found yet")
         self.files_found_label.label.setObjectName("SecondaryText")
-        input_layout.addWidget(self.files_found_label)
-        input_layout.addStretch()
+        self.files_found_label.label.setWordWrap(True)
+        self._found_in = None  # (server, folder, pattern) that it is about
+        form.addRow(hint(""), self.files_found_label)
+
+        form.addRow(hint("Stokes"), self._create_stokes_row())
+
+        def show_image_source(series):
+            if not series and not self.single_image_edit.text().strip():
+                self.single_image_edit.setText(self.reference_image or "")  # (the frame shown)
+            for controls in (folder_row, pattern_row, self.sort_combo, self.files_found_label):
+                form.show_row(controls, series)
+            form.show_row(self.single_image_row, not series)
 
         self.image_series_radio.toggled.connect(show_image_source)
         show_image_source(True)
-        return input_scroll
+        return scroll
 
-    def get_smart_start_directory(self, *extra_paths):
-        """
-        Get a smart starting directory for file/directory dialogs.
+    # ---------- The Stokes product ----------
 
-        Checks multiple sources in priority order:
-        1. Any extra paths passed as arguments (e.g., current field value)
-        2. Contour base file directory (if set)
-        3. Reference image directory
-        4. Input directory from Input tab
-        5. Current file from main viewer
-        6. Current working directory (CWD)
-        7. Fall back to home directory
+    def _create_stokes_row(self):
+        """The product shown, with what the ratios need, as in the main
+        window's bar."""
+        self.stokes_picker = StokesPicker()
+        self.stokes_combo = self.stokes_picker.combo
+        self.rms_box = None  # (x1, x2, y1, y2), or None: along the bottom
 
-        Returns the first valid directory found.
-        """
-        candidates = list(extra_paths) + [
-            self.reference_image,
-            (
-                self.input_directory_edit.text().strip()
-                if hasattr(self, "input_directory_edit")
-                else None
-            ),
-            self.current_file,
-            os.getcwd(),  # CWD as fallback before home
-        ]
+        self.threshold_edit = NumberEdit(THRESHOLD)
+        fit_width_to_text(self.threshold_edit, "000σ")
+        inline_unit(self.threshold_edit, "σ")
+        self.sun_radius_edit = NumberEdit(SUN_RADIUS_ARCMIN)
+        fit_width_to_text(self.sun_radius_edit, "0000′")
+        inline_unit(self.sun_radius_edit, "′")
+        self._ratio_words = hint("Threshold"), hint("Within")
+        row = controls_row(
+            self.stokes_picker, self._ratio_words[0], self.threshold_edit,
+            self._ratio_words[1], self.sun_radius_edit, stretch=True,
+        )
+        self.stokes_picker.productShown.connect(self._follow_stokes)
+        self._follow_stokes()
+        return row
 
+    def _follow_stokes(self, *_):
+        """Threshold and Within are for the ratios and the angle only."""
+        used = uses_rms(self.stokes_combo.currentText())
+        box = "along the bottom of the image"
+        if self.rms_box:
+            box = "x {}–{}, y {}–{} px, as in the main window".format(*self.rms_box)
+        for widget in (self._ratio_words[0], self.threshold_edit):
+            enable_with_reason(
+                widget,
+                used,
+                "Lfrac, Vfrac, Q/I, U/I, U/V and PANG are left blank where what they are\n"
+                f"made from is below this many times the RMS (σ), measured in a box\n({box})",
+                "Used by Lfrac, Vfrac, Q/I, U/I, U/V and PANG only",
+            )
+        for widget in (self._ratio_words[1], self.sun_radius_edit):
+            enable_with_reason(
+                widget,
+                used,
+                "How far from the Sun's centre Lfrac, Vfrac, Q/I, U/I, U/V and PANG are\n"
+                "shown, in arcminutes; 0 for the whole image",
+                "Used by Lfrac, Vfrac, Q/I, U/I, U/V and PANG only",
+            )
+
+    def _show_product(self, stokes):
+        """Choose the Stokes product ``stokes``, a correlation (RR, XX...) too,
+        which are offered once the images are known to have them."""
+        if self.stokes_combo.findText(stokes) < 0:
+            self.stokes_picker.offer_correlations([stokes])
+        self.stokes_combo.setCurrentText(stokes)
+
+    def _set_rms_box(self, box):
+        self.rms_box = tuple(int(v) for v in box) if box else None
+        self._follow_stokes()
+
+    def _offer_products(self, facts):
+        """Offer the Stokes products that some of the images have, and grey
+        the others. ``facts``: a frame_data.ImageFacts for each kind of image
+        there is (none: not known yet)."""
+        combo, shown = self.stokes_combo, self.stokes_combo.currentText()
+        planes = list(dict.fromkeys(plane for one in facts for plane in one.stokes))
+        # (the product shown stays, also when these images do not have it)
+        self.stokes_picker.offer_correlations([*planes, *({shown} - set(planes))])
+        was_blocked = combo.blockSignals(True)
+        combo.setCurrentText(shown)
+        combo.blockSignals(was_blocked)
+        for index in range(combo.count()):
+            reasons = [why_no_product(combo.itemText(index), one.stokes) for one in facts]
+            why = reasons[0] if reasons and all(reasons) else ""
+            set_item_enabled(combo, index, not why, f"The image {why}")
+
+    # ---------- The files ----------
+
+    def get_smart_start_directory(self, *paths):
+        """The folder a file dialog starts in: the first there is among those
+        of ``paths``, the frame shown, the Input tab's folder, the main
+        window's image and the working folder; else the home folder. Never
+        one of the application's cache, which clearing the cache empties."""
+        candidates = [*paths, self.reference_image, self.input_directory_edit.text().strip(), self.current_file]
         for path in candidates:
-            if path:
-                # If it's a file, get its directory
-                if os.path.isfile(path):
-                    dir_path = os.path.dirname(path)
-                else:
-                    dir_path = path
-
-                if dir_path and os.path.isdir(dir_path):
-                    return dir_path
-
-        return os.path.expanduser("~")
+            if not path:
+                continue
+            folder = os.path.dirname(path) if os.path.isfile(path) or is_image(path) else path
+            if os.path.isdir(folder) and not in_own_cache(folder):
+                return folder
+        try:
+            return os.getcwd()
+        except OSError:  # (it is gone)
+            return os.path.expanduser("~")
 
     def browse_input_directory(self):
         """Browse for input directory"""
@@ -212,26 +250,31 @@ class InputTabMixin:
             folder = self._pick_remote("folder", self.input_directory_edit.text())
             if folder:
                 self.input_directory_edit.setText(folder)
-                self.schedule_preview()
             return
-        start_dir = self.get_smart_start_directory(self.input_directory_edit.text())
-
-        directory = QFileDialog.getExistingDirectory(
-            self, "Select input folder", start_dir
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Select input folder",
+            self.get_smart_start_directory(self.input_directory_edit.text().strip()),
         )
+        if folder:
+            self.input_directory_edit.setText(folder)
+            self._suggest_pattern(folder)
+            self._suggest_output(folder)
 
-        if directory:
-            self.input_directory_edit.setText(directory)
-
-            # Set default output file if not already set
-            if not self.output_file_edit.text():
-                self.output_file_edit.setText(
-                    os.path.join(directory, "output_video.mp4")
-                )
-
-            # Preview files if pattern is already set
-            if self.input_pattern_edit.text():
-                self.preview_input_files()
+    def _suggest_pattern(self, folder):
+        """Fill an empty Pattern with that of the images in ``folder``, by the
+        names there."""
+        if self.input_pattern_edit.text().strip():
+            return
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return  # (the preview says why)
+        for extension in (".fits", ".fts", ".fit", ".fits.gz", ".fits.fz", ".image"):
+            name = next((name for name in names if name.lower().endswith(extension)), None)
+            if name:
+                self.input_pattern_edit.setText(_own_pattern(name))
+                return
 
     def preview_input_files(self):
         """Find the images matching the input pattern and preview them: reads
@@ -252,73 +295,48 @@ class InputTabMixin:
         self.schedule_preview(delay=0)
 
     def _on_scanned(self, plan):
-        """Say what a plan found in the Input tab's folder, after a Scan (for
-        a server, after any plan: it was read anew)."""
+        """Say what a plan found in the Input tab's folder; after a Scan, in a
+        box if it found nothing."""
         scanning, self._scanning = self._scanning, False
         label = self.files_found_label
+        self._found_in = self.remote, self.input_directory_edit.text().strip(), self.input_pattern_edit.text()
+        if plan.input_problem:
+            title, text = plan.input_problem
+            if scanning and self.remote is None:
+                label.stop(title)
+                self.create_btn.setEnabled(False)
+                self.create_btn.setToolTip(text)
+                QMessageBox.warning(self, title, text)
+            else:
+                label.stop(title if self.remote is not None else text.splitlines()[0])
+            return
+        if not plan.input_files:
+            label.stop("")  # (a single image)
+            return
+
+        def counted(number, what):
+            return f"{number} {what}{'' if number == 1 else 's'}"
+
+        text = f"Found {counted(len(plan.input_files), 'image')} matching the pattern"
         if self.remote is not None:
-            if plan.input_files:
-                label.stop(
-                    f"Found {len(plan.input_files)} images matching the pattern on {self.remote.label}"
-                )
-            elif scanning:
-                label.stop(plan.input_problem[0] if plan.input_problem else "")
-            return
-        if not scanning:
-            return
-        files = plan.input_files
-        if not files:
-            problem = plan.input_problem or plan.problem
-            if not problem:
-                label.stop("")
-                return
-            label.stop(problem[0])
-            self.create_btn.setEnabled(False)
-            self.create_btn.setToolTip(problem[1])
-            QMessageBox.warning(self, *problem)
-            return
-        label.stop(
-            f"Found {len(files)} images matching the pattern"
-            + (f" ({plan.casa} CASA)" if plan.casa else "")
-        )
-        # The first image is previewed unless one of them already is
-        if not self.reference_image or self.reference_image not in files:
-            self.reference_image = files[0]
-            self.reference_image_edit.setText(self.reference_image)
-        if self.reference_image in self._preview_files:
-            slider = self.preview_panel.slider
-            slider.blockSignals(True)
-            slider.setValue(self._preview_files.index(self.reference_image))
-            slider.blockSignals(False)
-
-    def browse_reference_image(self):
-        """Browse for a reference image to use for preview and settings"""
-        if self.reference_image:
-            start_dir = os.path.dirname(self.reference_image)
-        elif self.input_directory_edit.text():
-            start_dir = self.input_directory_edit.text()
-        elif self.current_file:
-            start_dir = os.path.dirname(self.current_file)
-        else:
-            start_dir = os.path.expanduser("~")
-
-        filepath = choose_image(self, "Select reference image", start_dir)
-
-        if filepath:
-            self.reference_image = filepath
-            self.reference_image_edit.setText(filepath)
-            self.update_preview(filepath)
+            text += f" on {self.remote.label}"
+        notes = [f"{plan.casa} CASA"] if plan.casa else []
+        if plan.others:
+            notes.append(f"{counted(plan.others, 'other file')} left out")
+        if notes:
+            text += f" ({', '.join(notes)})"
+        if plan.out_of_order:
+            text += ". Their times go back and forth: sort by Date/Time to have them in order"
+        label.stop(text)
 
     def _browse_single_image(self):
         if self.remote is not None:
             path = self._pick_remote("file", posixpath.dirname(self.single_image_edit.text()))
-            if path:
-                self.single_image_edit.setText(path)
-            return
-        path = choose_image(
-            self,
-            "Select the image",
-            self.get_smart_start_directory(self.single_image_edit.text()),
-        )
+        else:
+            path = choose_image(
+                self,
+                "Select the image",
+                self.get_smart_start_directory(self.single_image_edit.text().strip()),
+            )
         if path:
             self.single_image_edit.setText(path)

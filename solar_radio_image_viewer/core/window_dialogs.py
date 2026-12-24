@@ -109,8 +109,12 @@ class WindowDialogsMixin:
         self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode))
 
     def show_create_video_dialog(self):
-        """Show the dialog for creating videos from FITS files"""
+        """Show the dialog for creating videos from FITS files: the one that is
+        open, which keeps its settings, or a new one."""
         try:
+            if getattr(self, "_video_dialog", None) is not None and self._video_dialog.isVisible():
+                self._video_dialog.come_back()
+                return
             with busy("Opening Create video…", self):
                 from ..video.dialog import VideoCreationDialog
 

@@ -5,20 +5,23 @@ The Create Video window. Its tabs, preview and the rest are in video.ui;
 their names can still be imported from here.
 """
 
-import glob
 import logging
 import os
 import shutil
 import sys
+import tempfile
 import threading
 import time
 
 import psutil
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QUrl
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
+    QApplication,
     QDialog,
     QHBoxLayout,
     QMessageBox,
+    QPushButton,
     QSplitter,
     QTabWidget,
     QVBoxLayout,
@@ -31,24 +34,26 @@ from ..processing.plot_style import (
     DEFAULT_SOLAR_DISK_STYLE,
     default_style,
 )
-from .lightcurve import lightcurve_csv_path
 from ..ui.background import Cancelled
 from ..ui.errors import show_error
 from ..ui.free_dialogs import free_modal_dialogs
+from ..ui.geometry import fit_to_screen
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor
+from ..ui.widgets import button_bar
+from .lightcurve import lightcurve_csv_path, line_plot_options
+from .output import (
+    cannot_save,
+    existing_files,
+    existing_folder,
+    replace_question,
+    with_extension,
+)
 
 # The window is put together from these (moved here from this module,
 # whose names still import from it)
-from .ui.preview_control import PreviewMixin
-from .ui.main_window import MainWindowMixin
-from .ui.input_tab import InputTabMixin
 from .ui.contours_tab import ContoursTabMixin
+from .ui.display_tab import FIXED, DisplayTabMixin
 from .ui.frames_tab import FramesTabMixin
-from .ui.display_tab import DisplayTabMixin
-from .ui.region_tab import RegionTabMixin
-from .ui.overlays_tab import OverlaysTabMixin
-from .ui.output_tab import OutputTabMixin
-from .ui.presets import PresetsMixin
-from .ui.remote_source import RemoteSourceMixin
 from .ui.helpers import (
     OUTPUT_FORMATS,
     SIZE_PRESETS,
@@ -56,25 +61,28 @@ from .ui.helpers import (
     is_image,
     line_up_forms,
     viewer_image,
+    viewer_tab,
 )
+from .ui.input_tab import InputTabMixin
+from .ui.main_window import MainWindowMixin
+from .ui.output_tab import OutputTabMixin
+from .ui.overlays_tab import OverlaysTabMixin
 from .ui.planner import FramePlanner
+from .ui.presets import PresetsMixin
 from .ui.preview import (
-    PreviewRenderer,
     PreviewImage,
+    PreviewPanel,
+    PreviewRenderer,
     frame_point_to_region,
     zoom_region,
-    PreviewPanel,
 )
+from .ui.preview_control import PreviewMixin
 from .ui.progress import WorkDialog
+from .ui.region_tab import RegionTabMixin
+from .ui.remote_source import RemoteSourceMixin
 from .ui.worker import VideoWorker
 
 logger = logging.getLogger(__name__)
-
-
-def _first_output_file(output_file):
-    """The file making ``output_file`` starts: PNG frames are numbered."""
-    stem, ext = os.path.splitext(output_file)
-    return f"{stem}_0001.png" if ext.lower() == ".png" else output_file
 
 
 __all__ = [
@@ -91,10 +99,6 @@ __all__ = [
     "PreviewPanel",
     "VideoWorker",
 ]
-
-
-from ..ui.widgets import button_bar
-from ..ui.geometry import fit_to_screen
 
 
 class VideoCreationDialog(
@@ -123,9 +127,10 @@ class VideoCreationDialog(
         )
         free_modal_dialogs(self)  # (its settings, browsers... move on their own)
         self._main_window = parent
-        self.current_file = current_file
-        self.progress_tracker = None
-        self.reference_image = None
+        # (of the main window's image the file that was opened, never the
+        # converted copy it may show, which is in the temporary folder)
+        self.current_file = current_file if viewer_tab(parent) is None else self._viewer_file()
+        self.reference_image = None  # the image of the frame shown
 
         self.setWindowTitle("Create video")
         fit_to_screen(self, 1320, 800)
@@ -134,6 +139,10 @@ class VideoCreationDialog(
         self._preview_files = []
         self._preview_request = 0
         self._preview_shown = 0
+        self._preview_geometry = None  # of the frame shown (creator.process_image)
+        self._last_preview_frame = None
+        self._notice = "", 0  # see show_status_message
+        self._facts = []  # what kinds of images there are (frame_data.ImageFacts)
         self._preview_renderer = PreviewRenderer()
         self._preview_renderer.rendered.connect(self._on_preview_rendered)
         self._preview_renderer.status.connect(self._on_preview_status)
@@ -161,96 +170,15 @@ class VideoCreationDialog(
         self.plot_settings = None
 
         # Images converted to the video's coordinates, while the window is open
-        import tempfile
-
         self._coordinate_cache = tempfile.mkdtemp(prefix=f"solarviewer-video-p{os.getpid()}-")
-
-        from ..ui.styles import set_hand_cursor
 
         self.setup_ui()
         set_hand_cursor(self)
-
-        # Initialize stretch controls
-        self.update_gamma_controls()
-
-        # Initialize range mode controls (for default "Auto per Frame")
-        self.toggle_range_mode(self.range_mode_combo.currentIndex())
-
-        # The main window may show the image converted: in the coordinates shown
-        if current_file and parent is not None:
-            original, coordinates = viewer_image(parent)
-            if original == current_file:
-                self.coordinates_combo.setCurrentIndex(
-                    self.coordinates_combo.findData(coordinates)
-                )
-
-        # The main window shows an image of a server: that server's images
-        remote_reference = (
-            self._take_main_window_source(parent.tab_widget.currentWidget())
-            if current_file and parent is not None and hasattr(parent, "tab_widget")
-            else None
-        )
-        if remote_reference:
-            self.output_file_edit.setText(
-                os.path.join(os.path.expanduser("~"), "output_video.mp4")
-            )
-            self._copy_viewer_settings(parent)
-            self._copy_viewer_look(parent)
-            current_file = None
-
-        # Initialize with current file if provided
-        if current_file:
-            dir_path = os.path.dirname(current_file)
-            # If file has no directory (just filename), use CWD
-            if not dir_path:
-                dir_path = os.getcwd()
-            self.input_directory_edit.setText(dir_path)
-            file_ext = os.path.splitext(current_file)[1]
-            self.input_pattern_edit.setText(f"*{file_ext}")
-
-            # Set reference image to current file (use absolute path)
-            abs_file = (
-                os.path.join(dir_path, os.path.basename(current_file))
-                if not os.path.isabs(current_file)
-                else current_file
-            )
-            self.reference_image = abs_file
-            self.reference_image_edit.setText(abs_file)
-
-            # Set default output file
-            self.output_file_edit.setText(os.path.join(dir_path, "output_video.mp4"))
-
-            # Start from the current tab's display settings and look
-            self._copy_viewer_settings(parent)
-            self._copy_viewer_look(parent)
-
-            # Auto-scan for files
-            self.preview_input_files()
-        elif not remote_reference:
-            # No file provided - use CWD as default
-            cwd = os.getcwd()
-            if os.path.isdir(cwd):
-                self.input_directory_edit.setText(cwd)
-                self.output_file_edit.setText(os.path.join(cwd, "output_video.mp4"))
-                # Check if CWD has any FITS files to set pattern
-                fits_in_cwd = glob.glob(os.path.join(glob.escape(cwd), "*.fits")) + glob.glob(
-                    os.path.join(glob.escape(cwd), "*.fts")
-                )
-                if fits_in_cwd:
-                    self.input_pattern_edit.setText("*.fits")
-                    # Auto-scan for files
-                    self.preview_input_files()
-
-        # Update preview if we have a valid reference image
-        if self.reference_image:
-            self.update_preview(self.reference_image)
-
-
-    # ---------- Preview ----------
-
-
-    # ---------- Region from the preview (drag, zoom buttons) ----------
-
+        self._defaults = self._settings_state()
+        self._start_with_view()
+        self._go_on()
+        # Kept, too, when the application ends with this window open
+        QApplication.instance().aboutToQuit.connect(self._keep_settings)
 
     def setup_ui(self):
         """Set up the UI elements"""
@@ -259,15 +187,11 @@ class VideoCreationDialog(
         outer_layout = QHBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
         splitter = QSplitter(Qt.Horizontal)
+        splitter.setChildrenCollapsible(False)
         outer_layout.addWidget(splitter)
         settings_panel = QWidget()
         splitter.addWidget(settings_panel)
         self.preview_panel = PreviewPanel()
-        splitter.addWidget(self.preview_panel)
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        settings_panel.setMinimumWidth(600)
-        splitter.setSizes([640, 680])
         self.preview_panel.slider.valueChanged.connect(self._on_preview_slider)
         self.preview_panel.play_button.toggled.connect(self._toggle_play)
         self.preview_panel.render_all_button.clicked.connect(self._render_all_frames)
@@ -280,50 +204,26 @@ class VideoCreationDialog(
         buttons["degree"].clicked.connect(self._zoom_one_degree)
 
         main_layout = QVBoxLayout(settings_panel)
-        main_layout.setContentsMargins(16, 16, 8, 16)
-        main_layout.setSpacing(12)
+        main_layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_S, SPACE_L)
+        main_layout.setSpacing(SPACE_M)
 
-        # Create tab widget
+        # (Region and Overlays follow choices of the Display tab)
         self.tab_widget = QTabWidget()
-
-        # Create tabs
-        input_tab = QWidget()
-        display_tab = QWidget()
-        overlay_tab = QWidget()
-        region_tab = QWidget()  # New tab for region selection
-        output_tab = QWidget()
-
-        # Set up tab layouts
-        input_layout = QVBoxLayout(input_tab)
-        display_layout = QVBoxLayout(display_tab)
-        overlay_layout = QVBoxLayout(overlay_tab)
-        region_layout = QVBoxLayout(region_tab)  # Layout for the new region tab
-        output_layout = QVBoxLayout(output_tab)
-
-        input_scroll = self._create_input_tab(input_layout)
-
-        display_scroll = self._create_display_tab(display_layout)
-
-        region_scroll = self._create_region_tab(region_layout)
-
-        overlay_scroll = self._create_overlay_tab(overlay_layout)
-
-        output_scroll = self._create_output_tab(output_layout)
-        self._output_tab = output_scroll
-
-        contours_scroll = self._create_contours_tab()
-        frames_scroll = self._create_frames_tab()
-
-        # Add tabs to tab widget (Contours is second when in Contour Mode)
-        self.tab_widget.addTab(input_scroll, "Input")
-        self.tab_widget.addTab(contours_scroll, "Contours")
-        self.tab_widget.addTab(frames_scroll, "Frames")
-        self.tab_widget.addTab(display_scroll, "Display")
-        self.tab_widget.addTab(region_scroll, "Region")
-        self.tab_widget.addTab(overlay_scroll, "Overlays")
-        self.tab_widget.addTab(output_scroll, "Output")
-        for index in range(self.tab_widget.count()):  # (a tab's groups, one label column)
-            line_up_forms(self.tab_widget.widget(index))
+        input_tab, contours_tab = self._create_input_tab(), self._create_contours_tab()
+        frames_tab, display_tab = self._create_frames_tab(), self._create_display_tab()
+        region_tab, overlay_tab = self._create_region_tab(), self._create_overlay_tab()
+        self._output_tab = self._create_output_tab()
+        for tab, name in (
+            (input_tab, "Input"),
+            (contours_tab, "Contours"),
+            (frames_tab, "Frames"),
+            (display_tab, "Display"),
+            (region_tab, "Region"),
+            (overlay_tab, "Overlays"),
+            (self._output_tab, "Output"),
+        ):
+            self.tab_widget.addTab(tab, name)
+            line_up_forms(tab)  # (its groups, one label column)
 
         # All seven tabs fit the pane: shrunk and elided rather than scrolled
         self.tab_widget.setUsesScrollButtons(False)
@@ -332,57 +232,62 @@ class VideoCreationDialog(
 
         box, buttons = button_bar(
             primary=("Create video", self.create_video),
-            secondary=("Cancel", self.reject),
+            secondary=("Close", self.reject),
             extras=[
                 ("Save settings…", self.save_settings),
                 ("Load settings…", self.load_settings),
+                ("Reset", self._reset_settings),
             ],
+            parent=self,
         )
-        buttons["Save settings…"].setToolTip(
-            "Save all settings (and the frames) as a preset file"
-        )
-        self.cancel_btn = buttons["Cancel"]
+        for text, tip in (
+            ("Save settings…", "Save all settings (and the frames) as a file, for this window or the command line"),
+            ("Load settings…", "Set everything as in a file of saved settings"),
+            (
+                "Reset",
+                "Start anew: with what the main window shows"
+                if self._main_window is not None
+                else "Start anew: with the settings of a new window",
+            ),
+            ("Close", "Close the window (Esc); its settings are kept for the next time"),
+        ):
+            buttons[text].setToolTip(tip)
         self.create_btn = buttons["Create video"]
+        self.create_btn.setAutoDefault(False)  # (see keyPressEvent)
+        self.create_btn.setShortcut("Ctrl+Return")
         self.create_btn.setEnabled(False)
         main_layout.addWidget(box)
 
+        splitter.addWidget(self.preview_panel)  # (last: Tab comes to it after the settings)
+        splitter.setStretchFactor(0, 0)
+        splitter.setStretchFactor(1, 1)
+        settings_panel.setMinimumWidth(600)
+        splitter.setSizes([640, 680])
+
         self._watch_settings()
 
-
     def _video_options(self):
-        """The settings of all tabs, as options for create_video."""
-        region_options = {
-            "region_enabled": self.region_enabled.isChecked(),
-            "x_min": self.x_min_spinbox.value(),
-            "x_max": self.x_max_spinbox.value(),
-            "y_min": self.y_min_spinbox.value(),
-            "y_max": self.y_max_spinbox.value(),
-        }
-        # Ensure proper order of min/max values
-        if region_options["region_enabled"]:
-            for low, high in (("x_min", "x_max"), ("y_min", "y_max")):
-                region_options[low], region_options[high] = sorted(
-                    (region_options[low], region_options[high])
-                )
-        return {
+        """The settings of all tabs that count, as options for create_video."""
+        options = {
             # Display
             "stokes": self.stokes_combo.currentText(),
+            "threshold": self.threshold_edit.value(),
+            "sun_radius": self.sun_radius_edit.value(),
+            "rms_box": self.rms_box,
             "colormap": self.colormap_combo.currentText(),
-            "stretch": self.stretch_combo.currentText().lower(),
+            "stretch": self.stretch_combo.currentText(),
             "gamma": self.gamma_spinbox.value(),
             "range_mode": self.range_mode_combo.currentIndex(),  # 0: Fixed Range, 1: Auto Per Frame, 2: Global Auto
-            "vmin": self.vmin_spinbox.value(),
-            "vmax": self.vmax_spinbox.value(),
-            "lower_percentile": self.lower_percentile_spinbox.value(),
-            "upper_percentile": self.upper_percentile_spinbox.value(),
             "colorbar": self.colorbar_check.isChecked(),
             "width": self.width_spinbox.value(),
             "height": self.height_spinbox.value(),
             "wcs_enabled": self.wcs_coords_check.isChecked(),
             "coordinates": self.coordinates_combo.currentData(),
             "coordinate_cache": self._coordinate_cache,
+            "unit": self.unit_combo.currentData(),
             "difference": self.difference_combo.currentData(),
-            "track_rotation": self.track_rotation_check.isChecked(),
+            "radial_filter": self.radial_combo.currentData(),
+            "subtract_background": self.background_check.isChecked(),
             # Overlays
             "timestamp": self.timestamp_check.isChecked(),
             "frame_number": self.frame_number_check.isChecked(),
@@ -399,9 +304,10 @@ class VideoCreationDialog(
                 self.annotations if self.show_annotations_check.isChecked() else None
             ),
             # Region
-            **region_options,
+            "region_enabled": self.region_enabled.isChecked(),
+            "track_rotation": self._follows_rotation(),
             # Contours (series layers get their files per frame in _video_files)
-            "contour_layers": [dict(layer) for layer in self.contour_layers],
+            "contour_layers": self._layers_to_draw(),
             "contour_options": dict(self.contour_options),
             "contour_level_mode": self.contour_level_combo.currentData(),
             # Frames are drawn in worker processes, as the preview is, so
@@ -411,16 +317,17 @@ class VideoCreationDialog(
             "fps": self.fps_spinbox.value(),
             "quality": self.quality_combo.currentText(),
         }
-
-
-    # ---------- Output ----------
-
-
-    # ---------- Settings presets ----------
-
-
-    # ---------- Contour layers ----------
-
+        if options["range_mode"] == FIXED:
+            options.update(vmin=self.vmin_spinbox.value(), vmax=self.vmax_spinbox.value())
+        else:
+            options.update(
+                lower_percentile=self.lower_percentile_spinbox.value(),
+                upper_percentile=self.upper_percentile_spinbox.value(),
+            )
+        region = self._current_region()
+        if region is not None:
+            options.update(zip(("x_min", "x_max", "y_min", "y_max"), region))
+        return options
 
     def create_video(self):
         """Create a video from the selected files"""
@@ -435,111 +342,32 @@ class VideoCreationDialog(
                 QMessageBox.warning(self, *problem)
                 return
 
-            # Get output file
+            # What stops it is said before anything is asked
             output_file = self.output_file_edit.text().strip()
-            if not output_file:
+            if not output_file or output_file.endswith(os.sep):
                 QMessageBox.warning(
                     self,
                     "No output file",
                     "Enter an output file for the video on the Output tab.",
                 )
                 return
-
-            # Normalize path (handle ~ and make absolute)
             output_file = os.path.abspath(os.path.expanduser(output_file))
+            # The name it gets, format's extension and all, is the one asked about
+            typed, output_file = output_file, with_extension(output_file, self.format_combo.currentData())
+            problem = cannot_save(typed) or cannot_save(output_file)
+            if problem:
+                show_error(self, "Cannot save the video there", problem)
+                return
             self.output_file_edit.setText(output_file)
 
-            # Check if output directory is writable
-            output_dir = os.path.dirname(output_file)
-            if not output_dir:
-                output_dir = os.getcwd()
-
-            if not os.path.isdir(output_dir):
-                try:
-                    os.makedirs(output_dir)
-                except OSError as e:
-                    show_error(
-                        self,
-                        "Could not create the folder",
-                        f"Could not create {output_dir}. Choose another output folder.",
-                        e,
-                    )
-                    return
-
-            if not os.access(output_dir, os.W_OK):
-                show_error(
-                    self,
-                    "Folder not writable",
-                    f"Cannot write to {output_dir}. Choose another output folder.",
-                )
+            line_plot = line_plot_options(options)
+            existing = existing_files(
+                output_file, len(video_files), csv=bool(line_plot and line_plot.get("csv"))
+            )
+            if existing and not self._confirmed(QMessageBox.question, *replace_question(existing)):
                 return
-
-            # Confirm overwrite if file exists
-            first_file = _first_output_file(output_file)
-            if os.path.exists(first_file):
-                reply = QMessageBox.question(
-                    self,
-                    "Overwrite the file?",
-                    f"File already exists:\n{first_file}\n\nDo you want to overwrite it?",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                )
-                if reply == QMessageBox.No:
-                    return
-
-            # Check system resources
-            # 1. Disk Space
-            try:
-                total, used, free = shutil.disk_usage(output_dir)
-                if free < 500 * 1024 * 1024:  # Less than 500MB
-                    reply = QMessageBox.warning(
-                        self,
-                        "Low disk space",
-                        f"Free disk space on {output_dir} is low ({free / (1024 * 1024):.1f} MB).\nVideo creation might fail or produce incomplete files.\n\nDo you want to continue?",
-                        QMessageBox.Yes | QMessageBox.No,
-                        QMessageBox.No,
-                    )
-                    if reply == QMessageBox.No:
-                        return
-            except Exception as e:
-                logger.warning(f"Could not check disk space: {e}")
-
-            # 2. Memory
-            try:
-                vm = psutil.virtual_memory()
-                # Estimate memory needed: ~100MB per core overhead + frame size
-                # Very rough estimate, but good for catching extreme cases
-                estimated_needed = 1024 * 1024 * 1024  # 1GB base
-                if self.multiprocessing_check.isChecked():
-                    estimated_needed += (
-                        self.cores_spinbox.value() * 200 * 1024 * 1024
-                    )  # 200MB per core
-
-                if vm.available < estimated_needed:
-                    reply = QMessageBox.warning(
-                        self,
-                        "Low memory",
-                        f"System memory is low ({vm.available / (1024 * 1024 * 1024):.1f} GB available).\nUsing {self.cores_spinbox.value()} cores might cause system instability.\n\nDo you want to continue?",
-                        QMessageBox.Yes | QMessageBox.No,
-                        QMessageBox.No,
-                    )
-                    if reply == QMessageBox.No:
-                        return
-            except Exception as e:
-                logger.warning(f"Could not check memory: {e}")
-
-            # Additional validation for dimensions
-            for name, value in (
-                ("Width", options["width"]),
-                ("Height", options["height"]),
-            ):
-                if value > 0 and value % 2 != 0:
-                    QMessageBox.warning(
-                        self,
-                        f"Invalid {name.lower()}",
-                        f"Video {name.lower()} must be an even number.",
-                    )
-                    return
+            if not self._enough_disk_and_memory(output_file):
+                return
 
             options["use_multiprocessing"] = self.multiprocessing_check.isChecked()
             options["cpu_count"] = self.cores_spinbox.value()
@@ -580,6 +408,43 @@ class VideoCreationDialog(
                 e,
             )
 
+    def _confirmed(self, box, title, text):
+        """Whether the user says yes in a ``box`` (QMessageBox.question or
+        warning) whose Enter is no."""
+        reply = box(self, title, text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return reply == QMessageBox.Yes
+
+    def _enough_disk_and_memory(self, output_file):
+        """Whether to go on: asked if either is short."""
+        folder = existing_folder(output_file)
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError as e:
+            logger.warning(f"Could not check disk space: {e}")
+        else:
+            if free < 500e6 and not self._confirmed(
+                QMessageBox.warning,
+                "Low disk space",
+                f"Only {free / 1e6:.0f} MB are free in {folder}, which may be too little "
+                "for the video.\n\nContinue?",
+            ):
+                return False
+
+        # (about 1 GB to start with, and 200 MB for each process)
+        cores = self.cores_spinbox.value() if self.multiprocessing_check.isChecked() else 0
+        needed = 1024**3 + cores * 200 * 1024**2
+        available = psutil.virtual_memory().available
+        if available >= needed:
+            return True
+        return self._confirmed(
+            QMessageBox.warning,
+            "Low memory",
+            f"Only {available / 1024**3:.1f} GB of memory are free, and the video may need "
+            f"{needed / 1024**3:.1f} GB"
+            + (f" on {cores} CPU cores (fewer need less: Output tab)" if cores > 1 else "")
+            + ".\n\nContinue?",
+        )
+
     def _on_video_status(self, text, done, total):
         """What is being done before frames are rendered, and after."""
         dialog = getattr(self, "progress_dialog", None)
@@ -618,7 +483,7 @@ class VideoCreationDialog(
         if dialog is not None:
             dialog.finish()
             self.progress_dialog = None
-        self.create_btn.setEnabled(True)
+        self._offer_video()
         self.create_btn.setText("Create video")
 
     def on_video_creation_cancelled(self):
@@ -629,48 +494,51 @@ class VideoCreationDialog(
         QMessageBox.information(
             self,
             "Video cancelled",
-            "Video creation was cancelled; no file was written.",
+            "The video was cancelled. Nothing was written or replaced.",
         )
 
     def on_video_creation_finished(self, output_file):
-        """Handle successful video creation"""
+        """Say where the video is, and what could not be drawn in it."""
         self._close_progress_dialog()
 
         problems = self.worker.problems
-        csv_path = lightcurve_csv_path(output_file)
-        output_file = _first_output_file(output_file)
-        if self._line_plot_settings().get("csv") and os.path.exists(csv_path):
-            output_file = f"{output_file}\nLine plot values: {csv_path}"
+        made = existing_files(output_file) or [output_file]  # (several: PNG frames)
+        text = f"Saved as {made[0]}"
+        if len(made) > 1:
+            text += f" to {os.path.basename(made[-1])}"
+        line_plot, values = line_plot_options(self.worker.options), lightcurve_csv_path(output_file)
+        if line_plot and line_plot.get("csv") and os.path.exists(values):
+            text += f"\nLine plot values: {values}"
         if problems:
             frames = len(self.worker.files)
-            lines = "\n".join(
+            text += "\n\nSome things could not be drawn:\n" + "\n".join(
                 f"• {message} ({count} of {frames} frames)"
                 for message, count in problems.items()
             )
-            QMessageBox.warning(
-                self._message_parent(),
-                "Video created, with problems",
-                f"Video created: {output_file}\n\nSome things could not be drawn:\n{lines}",
-            )
-            return
-        QMessageBox.information(
-            self._message_parent(),
-            "Video created",
-            f"Video successfully created: {output_file}",
-        )
-        # self.accept()  # Keep dialog open after creation
+        box = QMessageBox(self._message_parent())
+        box.setIcon(QMessageBox.Warning if problems else QMessageBox.Information)
+        box.setWindowTitle("Video created, with problems" if problems else "Video created")
+        box.setText(text)
+        opens = {box.addButton("Show folder", QMessageBox.ActionRole): os.path.dirname(output_file)}
+        if made == [output_file]:
+            opens[box.addButton("Open video", QMessageBox.ActionRole)] = output_file
+        box.addButton(QMessageBox.Close)
+        box.setDefaultButton(QMessageBox.Close)
+        box.exec_()
+        if box.clickedButton() in opens:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(opens[box.clickedButton()]))
 
     def on_video_creation_error(self, error_message):
-        """Handle error in video creation"""
+        """Say why there is no video (all of it, if long, in the details)."""
         self._close_progress_dialog()
-
+        reason = error_message.strip().splitlines()[0] if error_message.strip() else "No reason was given"
+        reason = reason[:1].upper() + reason[1:]
         show_error(
             self._message_parent(),
             "Could not create the video",
-            "The video was not finished. Check the settings and try again.",
-            error_message,
+            f"{reason.rstrip('.')}.\n\nNothing was written or replaced. Change the settings, or try again.",
+            error_message if error_message.strip() != reason else None,
         )
-
 
     def _message_parent(self):
         """Over this window, unless it closes as soon as the video has ended."""
@@ -694,11 +562,23 @@ class VideoCreationDialog(
         worker.cancel()
         return True
 
+    def come_back(self):
+        """The window was asked for again: to the front, with what it holds."""
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+        self.show_status_message(
+            "This window was open: Use current view (Input tab) takes what the main window shows now"
+        )
+
     def _release(self):
         """Stop what works for this window, without waiting for any of it."""
         if self._closed:
             return
         self._closed = True
+        self._keep_settings()
+        QApplication.instance().aboutToQuit.disconnect(self._keep_settings)
         self._preview_timer.stop()
         self._play_timer.stop()
         self._estimate_timer.stop()
@@ -715,6 +595,19 @@ class VideoCreationDialog(
         # (not a daemon: the folder goes also when the application is ending)
         threading.Thread(target=clean_up, name="video-window-clean-up").start()
 
+    def keyPressEvent(self, event):
+        """Enter ends what is typed in a field, or presses the button in
+        focus: a video is made with its button (or Ctrl+Enter) only. Esc
+        leaves Choose on preview before it closes the window."""
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter) and not event.modifiers() & Qt.ControlModifier:
+            focused = self.focusWidget()
+            if isinstance(focused, QPushButton):
+                focused.click()
+        elif event.key() == Qt.Key_Escape and self.choose_box_btn.isChecked():
+            self.choose_box_btn.setChecked(False)
+        else:
+            super().keyPressEvent(event)
+
     def closeEvent(self, event):
         """Handle dialog close event"""
         if self._stopping_video(self.close):
@@ -724,7 +617,7 @@ class VideoCreationDialog(
         event.accept()
 
     def reject(self):
-        """Handle dialog rejection (Cancel button or Esc key)"""
+        """Handle dialog rejection (Close button or Esc key)"""
         if self._stopping_video(self.reject):
             return
         self._release()

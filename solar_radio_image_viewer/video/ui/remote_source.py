@@ -4,18 +4,23 @@ fetching files (the planner reads the server's folders and headers). The
 server needs only SSH; the video is made on this computer.
 """
 
-import os
 import posixpath
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QMessageBox,
     QPushButton,
 )
 
+from ...core.file_navigation import _own_pattern
 from ...ui.background import Cancelled, run_in_thread
+from .helpers import controls_row
 from .progress import run_with_dialog
+
+# A server's name fits beside Use current view, also in the smallest window
+SERVER_NAME_WIDTH = 260
+
 
 def _open_server(connection, cache, remote, folder):
     """(RemoteFiles, its cache, the folder to start in) for ``connection``.
@@ -44,27 +49,25 @@ class RemoteSourceMixin:
     folders and headers, pickers and fetching. Mixed into VideoCreationDialog."""
 
     def _create_images_on_row(self):
-        row = QHBoxLayout()
         self.images_on_combo = QComboBox()
         self.images_on_combo.addItem("This computer", "local")
         self.images_on_combo.addItem("Server", "server")
+        self.images_on_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.images_on_combo.setToolTip(
             "Images on an SSH server (the main window's connection; the server\n"
             "needs nothing but SSH): folders and headers are read there, the\n"
             "images fetched when needed, and the video made on this computer"
         )
-        row.addWidget(self.images_on_combo)
         self.connect_server_btn = QPushButton("Connect…")
         self.connect_server_btn.setToolTip("Connect to a server (as in the main window)")
         self.connect_server_btn.clicked.connect(self._connect_server)
-        row.addWidget(self.connect_server_btn)
-        row.addStretch()
 
         self.remote = None  # RemoteFiles while the images are on a server
         self.remote_connection = self.remote_cache = None  # for the contour dialog
+        self._folder_here = ""  # the folder on this computer, to come back to
         self.images_on_combo.currentIndexChanged.connect(self._on_images_on_changed)
         self._update_images_on()
-        return row
+        return controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
 
     # ---------- The connection ----------
 
@@ -77,9 +80,10 @@ class RemoteSourceMixin:
 
     def _update_images_on(self):
         connection = self._main_connection()
-        self.images_on_combo.setItemText(
-            1, f"Server ({connection.connection_info})" if connection else "Server (not connected)"
-        )
+        combo = self.images_on_combo
+        text = f"Server ({connection.connection_info})" if connection else "Server (not connected)"
+        combo.setItemText(1, combo.fontMetrics().elidedText(text, Qt.ElideMiddle, SERVER_NAME_WIDTH))
+        combo.setItemData(1, text, Qt.ToolTipRole)
         self.connect_server_btn.setVisible(connection is None and self._main_window is not None)
         self.images_on_combo.blockSignals(True)
         self.images_on_combo.setCurrentIndex(1 if self.remote else 0)
@@ -122,6 +126,7 @@ class RemoteSourceMixin:
         if connection is None:
             if self.remote is not None:
                 self.remote.close()
+                folder = self._folder_here
             self.remote = None
             self.remote_connection = self.remote_cache = None
         else:
@@ -131,17 +136,20 @@ class RemoteSourceMixin:
                 self.preview_panel.show_idle("Cancelled")
                 self._update_images_on()
                 return False
-            if self.remote is not None and self.remote is not remote:
+            if self.remote is None:
+                self._folder_here = self.input_directory_edit.text()
+            elif self.remote is not remote:
                 self.remote.close()
             self.remote = remote
             self.remote_connection, self.remote_cache = connection, cache
         if folder is not None:
             self.input_directory_edit.setText(folder)
+            self._suggest_output(folder)
         self._planner.forget()
         self._preview_renderer.remote = self.remote
         self._end_render_all()
         self._update_images_on()
-        self.preview_panel.show_remote(self.remote is not None)
+        self.preview_panel.show_remote(False)  # (until there are frames of it)
         self.schedule_preview()
         return True
 
@@ -177,9 +185,8 @@ class RemoteSourceMixin:
         path = tab._server_image.path
         if not self._use_server(connection, posixpath.dirname(path)):
             return False
-        self.input_pattern_edit.setText("*" + os.path.splitext(path)[1])
+        self.input_pattern_edit.setText(_own_pattern(path))
         self.reference_image = path
-        self.reference_image_edit.setText(path)
         return path
 
     # ---------- Picking and fetching ----------

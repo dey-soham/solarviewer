@@ -1,35 +1,71 @@
 """
-Saving and loading all settings (presets for the window and the command line).
+Saving and loading all settings: as a file (a preset for the window and the
+command line), and from one opening of the window to the next.
 """
 
-from PyQt5.QtCore import Qt
+import json
+import logging
+import os
+
+from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import (
-    QLineEdit,
-    QFileDialog,
-    QComboBox,
     QCheckBox,
+    QComboBox,
+    QFileDialog,
+    QLineEdit,
     QMessageBox,
     QPushButton,
 )
-from ..lightcurve import (
-    default_line_plot,
-)
-from ...ui.background import Cancelled
+
 from ...processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
 )
+from ...ui.background import Cancelled
+from ..lightcurve import default_line_plot
+from .helpers import NumberEdit
+
+logger = logging.getLogger(__name__)
+
+# The settings the window closed with, and those it had opened with (what the
+# main window showed)
+KEPT_KEY = "video/settings"
+
+# Those that hold for any images: kept also when the window opens on another view
+_ANY_IMAGES = (
+    "timestamp_check",
+    "frame_number_check",
+    "filename_check",
+    "width_spinbox",
+    "height_spinbox",
+    "format_combo",
+    "fps_spinbox",
+    "quality_combo",
+    "multiprocessing_check",
+    "cores_spinbox",
+)
+
+
+def _plain(value):
+    """What JSON has no word for: numpy's numbers, sets."""
+    return value.item() if hasattr(value, "item") else list(value)
+
+
+def _as_text(state):
+    return json.dumps(state, sort_keys=True, default=_plain)
 
 
 class PresetsMixin:
-    """Saving and loading all settings (presets for the window and the command line). Mixed into VideoCreationDialog."""
+    """Saving and loading all settings: as a file, and from one opening of the window to the next. Mixed into VideoCreationDialog."""
 
     _PRESET_WIDGETS = (
         "input_directory_edit",
         "input_pattern_edit",
         "sort_combo",
         "stokes_combo",
+        "threshold_edit",
+        "sun_radius_edit",
         "image_series_radio",
         "image_single_radio",
         "single_image_edit",
@@ -48,8 +84,11 @@ class PresetsMixin:
         "width_spinbox",
         "height_spinbox",
         "coordinates_combo",
+        "unit_combo",
         "wcs_coords_check",
         "difference_combo",
+        "radial_combo",
+        "background_check",
         "track_rotation_check",
         "region_enabled",
         "x_min_spinbox",
@@ -84,7 +123,7 @@ class PresetsMixin:
         widgets = {}
         for name in self._PRESET_WIDGETS:
             widget = getattr(self, name)
-            if isinstance(widget, QLineEdit):
+            if isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
                 widgets[name] = widget.text()
             elif isinstance(widget, QComboBox):
                 widgets[name] = widget.currentText()
@@ -96,6 +135,7 @@ class PresetsMixin:
             "widgets": widgets,
             "contour_layers": self.contour_layers,
             "contour_options": self.contour_options,
+            "rms_box": self.rms_box,
             "line_plot_curves": self.line_plot_curves,
             "curve_box": self.curve_box,
             "excluded_frames": sorted(self._excluded_frames),
@@ -111,14 +151,21 @@ class PresetsMixin:
             ),
         }
 
-    def _apply_settings_state(self, state):
+    def _connected_to(self, server):
+        """Whether the main window is connected to the ``server`` that some
+        settings have their images on (their "images_on")."""
         from ...remote.file_cache import server_name
 
-        server = state.get("images_on")
         connection = self._main_connection()
         # (before 1.4 "host" was the host alone, also for a port not 22)
-        if server and connection and server.get("host") in (server_name(connection), connection.host):
-            self._use_server(connection, folder="")
+        return connection is not None and server.get("host") in (server_name(connection), connection.host)
+
+    def _apply_settings_state(self, state):
+        """Show the settings ``state`` (see _settings_state; what one of an
+        earlier version does not say is as in a new window)."""
+        server = state.get("images_on")
+        if server and self._connected_to(server):
+            self._use_server(self._main_connection(), folder="")
         elif server:
             self._use_server(None)
             QMessageBox.information(
@@ -129,25 +176,9 @@ class PresetsMixin:
             )
         elif self.remote is not None:
             self._use_server(None)
-        for name, value in state.get("widgets", {}).items():
-            widget = getattr(self, name, None)
-            if widget is None:
-                continue
-            if isinstance(widget, QLineEdit):
-                widget.setText(value)
-            elif isinstance(widget, QComboBox):
-                # (any case: older files say "Fixed Range")
-                index = widget.findText(value, Qt.MatchFixedString)
-                if index < 0:
-                    widget.addItem(value)
-                    index = widget.count() - 1
-                widget.setCurrentIndex(index)
-            elif isinstance(widget, (QCheckBox, QPushButton)):
-                widget.setChecked(bool(value))
-            else:
-                widget.setValue(value)
+        self._apply_widget_values({**self._defaults["widgets"], **state.get("widgets", {})})
         self._excluded_frames = set(state.get("excluded_frames", []))
-        self._shown_frame_rows = None
+        self._set_rms_box(state.get("rms_box"))
         self._set_contour_layers(
             state.get("contour_layers", []), state.get("contour_options")
         )
@@ -165,7 +196,11 @@ class PresetsMixin:
             ("grid_style", DEFAULT_GRID_STYLE),
         ):
             setattr(self, name, dict(defaults, **(state.get(name) or {})))
+        shown = self._defaults["widgets"] | state.get("widgets", {})
         self._set_annotations(state.get("annotations"))
+        self.show_annotations_check.setChecked(
+            self.annotations is not None and bool(shown["show_annotations_check"])
+        )
         settings = state.get("plot_settings")
         self._set_plot_settings(
             settings,
@@ -175,12 +210,90 @@ class PresetsMixin:
         )
         self.schedule_preview()
 
+    def _apply_widget_values(self, values):
+        """Give the widgets of _PRESET_WIDGETS the ``values`` by their names."""
+        for name in self._PRESET_WIDGETS:
+            if name not in values:
+                continue
+            widget, value = getattr(self, name), values[name]
+            if name == "stokes_combo":
+                self._show_product(value)
+            elif name == "stretch_combo":
+                key = "histeq" if value.lower() == "histogram equalization" else value.lower()
+                widget.setCurrentIndex(max(0, widget.findData(key)))  # (1.3 kept the names)
+            elif isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
+                widget.setText(value)
+            elif isinstance(widget, QComboBox):
+                # (any case: older files say "Fixed Range")
+                index = widget.findText(value, Qt.MatchFixedString)
+                if index < 0:
+                    widget.addItem(value)
+                    index = widget.count() - 1
+                widget.setCurrentIndex(index)
+            elif isinstance(widget, (QCheckBox, QPushButton)):
+                widget.setChecked(bool(value))
+            else:
+                widget.setValue(value)
+
+    # ---------- From one opening to the next ----------
+
+    def _keep_settings(self):
+        """Keep the settings for the next opening of the window, unless they
+        are as it opened: what is kept may be of another view."""
+        try:
+            settings = _as_text(self._settings_state())
+            if settings == self._went_on_with:
+                return
+            text = f'{{"opened": {_as_text(self._opened_with)}, "settings": {settings}}}'
+        except (TypeError, ValueError) as e:
+            logger.warning(f"The video settings are not kept: {e}")
+            return
+        QSettings("SolarViewer", "SolarViewer").setValue(KEPT_KEY, text)
+
+    def _go_on(self):
+        """Go on with the settings the window last closed with: with all of
+        them if the main window shows what it showed then, else with those
+        that are for any images."""
+        self._opened_with = self._settings_state()
+        try:
+            kept = json.loads(QSettings("SolarViewer", "SolarViewer").value(KEPT_KEY, "") or "{}")
+            if kept:
+                self._take_kept_settings(kept["opened"], kept["settings"])
+        except Exception as e:
+            logger.warning(f"The video settings of last time could not all be used: {e}")
+        self._went_on_with = _as_text(self._settings_state())
+
+    def _take_kept_settings(self, opened, settings):
+        server = settings["images_on"]
+        if _as_text(opened) != _as_text(self._opened_with) or (server and not self._connected_to(server)):
+            values = settings["widgets"]
+            self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
+        elif _as_text(settings) != _as_text(self._opened_with):
+            self._apply_settings_state(settings)
+            self.show_status_message("Settings as this window last closed with (Reset starts anew)")
+
+    def _reset_settings(self):
+        """Start anew, as if the window opened for the first time."""
+        source = (
+            "what the main window shows" if self._viewer_file() else "those of a new window"
+        )
+        if not self._confirmed(
+            QMessageBox.question,
+            "Reset all settings?",
+            f"All settings go back to {source}, and the ones made here are lost "
+            "(Save settings… keeps them in a file).\n\nReset them?",
+        ):
+            return
+        self._apply_settings_state(self._defaults)
+        self._start_with_view()
+        self.show_status_message("Settings reset")
+
+    # ---------- As a file ----------
+
     def save_settings(self):
         """Save all settings, and the frames they give, as a JSON preset:
         load it here again, or make the same video with
         python -m solar_radio_image_viewer.video.creator --preset FILE OUTPUT"""
-        import json
-
         path, _ = QFileDialog.getSaveFileName(
             self,
             "Save video settings",
@@ -199,22 +312,28 @@ class PresetsMixin:
             self.preview_panel.show_idle("Cancelled")
             return
         if not problem:
-            # The folder of converted images is this window's own
-            options.pop("coordinate_cache", None)
+            # The folder of converted images is this window's own, and the
+            # times are read from the images again
+            options = {k: v for k, v in options.items() if k not in ("coordinate_cache", "frame_times")}
             state["video"] = {"files": files, "options": options}
             if self.remote is not None:
                 # Paths on that server, not here
                 state["video"]["server"] = self.remote.label
         try:
-            text = json.dumps(state, indent=1, default=list)
+            text = json.dumps(state, indent=1, default=_plain)
             with open(path, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(self, "Could not save settings", str(e))
+            return
+        name = os.path.basename(path)
+        self.show_status_message(
+            f"Settings saved as {name}"
+            + (f", without the frames ({problem[1].rstrip('.')}): the command line can't use it" if problem else "")
+        )
 
     def load_settings(self):
-        import json
-
+        """Show the settings of a file that save_settings wrote."""
         path, _ = QFileDialog.getOpenFileName(
             self,
             "Load video settings",
@@ -229,7 +348,20 @@ class PresetsMixin:
         except (OSError, ValueError) as e:
             QMessageBox.warning(self, "Could not load settings", str(e))
             return
-        if not isinstance(state, dict):
+        if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
             QMessageBox.warning(self, "Could not load settings", "This isn’t a file of video settings.")
             return
-        self._apply_settings_state(state)
+        before = self._settings_state()
+        try:
+            self._apply_settings_state(state)
+        except Exception as e:  # (a value of another kind than its setting's)
+            logger.warning(f"Settings of {path}: {type(e).__name__}: {e}")
+            self._apply_settings_state(before)
+            QMessageBox.warning(
+                self,
+                "Could not load settings",
+                f"{os.path.basename(path)} is damaged: some of its values are not those of video "
+                "settings. The settings are as they were.",
+            )
+            return
+        self.show_status_message(f"Settings of {os.path.basename(path)}")

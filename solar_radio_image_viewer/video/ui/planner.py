@@ -1,5 +1,6 @@
 """
-Working out a video's frames: which images, in what order, at what times.
+Working out a video's frames: which images, in what order, at what times, and
+whether they can be shown as chosen.
 
 That lists folders and reads a header per image (over SFTP for a server, with
 casatools for a CASA image), and it is asked for after every change of a
@@ -14,25 +15,40 @@ import glob
 import logging
 import os
 import posixpath
+import re
 import threading
 import time
 from collections import deque, namedtuple
 from concurrent.futures import FIRST_COMPLETED, Future, InvalidStateError, wait
 from concurrent.futures.process import BrokenProcessPool
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
+from ...core.presets import is_coronagraph
 from ...processing.fits_io import is_casa_image
+from ...processing.image_meta import fits_header
+from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
 from ..creator import (
     apply_difference,
     file_times,
     frame_plan,
+    name_sort_key,
     observation_time,
     time_sort_key,
 )
+from ..frame_data import (
+    UNITS,
+    ImageFacts,
+    image_facts,
+    image_header,
+    why_no_product,
+    why_no_unit,
+)
+from ..titles import file_name, time_text
 from .helpers import is_image
 
 logger = logging.getLogger(__name__)
@@ -44,7 +60,8 @@ QUIET_S = 0.15
 PlanSpec = namedtuple(
     "PlanSpec",
     "single single_path folder pattern sort start end every layers excluded "
-    "difference remote",
+    "difference remote stokes coordinates unit",
+    defaults=("I", "native", "native"),
 )
 
 
@@ -54,8 +71,11 @@ class PlanResult:
     ``files`` and ``problem`` (title, message) as _video_files returns them,
     ``updates`` for the video's options, ``plan`` as creator.frame_plan gives
     it; ``input_files`` and ``input_problem`` are what the Input tab's folder
-    and pattern gave on their own, and ``casa`` how many of those are CASA
-    images."""
+    and pattern gave on their own, with ``casa`` how many of those are CASA
+    images, ``others`` how many files there are no images, and
+    ``out_of_order`` whether they go back in time. ``facts`` are the ImageFacts
+    of the images, one for each kind of image there is, and ``coronagraph``
+    says that the first is a coronagraph's."""
 
     def __init__(self, problem=None, input_problem=None):
         self.problem = problem
@@ -65,6 +85,71 @@ class PlanResult:
         self.plan = None
         self.input_files = []
         self.casa = 0
+        self.others = 0
+        self.out_of_order = False
+        self.facts = []
+        self.coronagraph = False
+
+
+class _Read(NamedTuple):
+    """What the header of an image says to a plan."""
+
+    when: datetime = None  # when it was seen
+    facts: ImageFacts = None  # (None: not known)
+    coronagraph: bool = False
+
+    @classmethod
+    def of(cls, path, header, when):
+        if not header:
+            return cls(when)
+        return cls(when, image_facts(header), is_coronagraph(header, path))
+
+
+def _casa_facts(paths):
+    """The ImageFacts of each of the CASA images ``paths``, for a worker
+    process (they need its FITS export, which its frame is then drawn from)."""
+    return [image_facts(image_header(path)) for path in paths]
+
+
+_TIME = re.compile(
+    r"(?:(\d{4})[-/]?(\d\d)[-/]?(\d\d))?"
+    r"(?:(?:^|T|\s+)(\d\d?):(\d\d)(?::(\d\d)(?:\.(\d{1,6})\d*)?)?)?"
+    r"\s*(Z|UTC?|[+-]\d\d:?\d\d)?",
+    re.IGNORECASE,
+)
+
+
+def parse_time(text, day=None, last=False):
+    """The time ``text`` says, in UTC (None for no text): a date, a date and a
+    time, or a time alone, of the date of ``day`` (a datetime). With ``last``,
+    the end of what it names, that day, minute, second or tenth, so that a To
+    copied from the Frames table keeps the frame it was copied from. Raises
+    ValueError."""
+    text = text.strip()
+    if not text:
+        return None
+    match = _TIME.fullmatch(text)
+    year, month, date, hour, minute, second, fraction, zone = match.groups() if match else [None] * 8
+    if not (year or (hour and day)):
+        raise ValueError("no time")
+    if not year:
+        year, month, date = day.year, day.month, day.day
+    when = datetime(
+        int(year), int(month), int(date), int(hour or 0), int(minute or 0), int(second or 0),
+        int((fraction or "0").ljust(6, "0")),
+    )
+    if zone and zone[0] in "+-":
+        ahead = timedelta(hours=int(zone[1:3]), minutes=int(zone[-2:]))
+        when += -ahead if zone[0] == "+" else ahead
+    if last:
+        named = (
+            timedelta(microseconds=10 ** (6 - len(fraction))) if fraction
+            else timedelta(seconds=1) if second
+            else timedelta(minutes=1) if hour
+            else timedelta(days=1)
+        )
+        when += named - timedelta(microseconds=1)
+    return when
 
 
 class _Superseded(Exception):
@@ -88,7 +173,13 @@ def _signature(path):
 
 
 def _server_sort_key(path, when):
-    return (0, when.timestamp(), path) if when else (1, 0, path)
+    return when is None, when or datetime.max, path
+
+
+def _goes_back(times):
+    """Whether images at ``times`` (datetimes, or None) go back in time."""
+    known = [when for when in times if when is not None]
+    return any(later < earlier for earlier, later in zip(known, known[1:]))
 
 
 class FramePlanner(QObject):
@@ -107,8 +198,9 @@ class FramePlanner(QObject):
         self._stopped = False
         self._forget_all = False
         self._last = None  # (key, PlanResult) of the plan last made
-        self._times = {}  # local path -> (signature, time)
-        self._server_times = {}  # server path -> time (None: unknown, also a failed read)
+        self._read = {}  # local path -> (signature, _Read)
+        self._casa = {}  # CASA image -> (signature, its ImageFacts or None)
+        self._server_read = {}  # server path -> _Read (an empty one for a failed read, too)
         self._lists = {}  # (folder, pattern) on the server -> (paths, error)
         self._pool = None  # for CASA images, started when there are any
         self._thread = threading.Thread(target=self._run, name="video-frame-plan", daemon=True)
@@ -166,8 +258,9 @@ class FramePlanner(QObject):
                 if self._forget_all:
                     self._forget_all = False
                     self._last = None
-                    self._times.clear()
-                    self._server_times.clear()
+                    self._read.clear()
+                    self._casa.clear()
+                    self._server_read.clear()
                     self._lists.clear()
             try:
                 result = self._plan(job)
@@ -203,8 +296,8 @@ class FramePlanner(QObject):
         if self._superseded(job):
             raise _Superseded()
 
-    def _say(self, job, text, done=0, total=0):
-        if job.request_id is not None and time.monotonic() - job.begun >= QUIET_S:
+    def _say(self, job, text, done=0, total=0, at_once=False):
+        if job.request_id is not None and (at_once or time.monotonic() - job.begun >= QUIET_S):
             self.status.emit(job.request_id, text, done, total)
 
     def _plan(self, job):
@@ -239,28 +332,23 @@ class FramePlanner(QObject):
             path = spec.single_path
             on_disk = spec.remote.is_image if spec.remote is not None else is_image
             if spec.remote is not None:
-                self._say(job, f"Checking the image on {spec.remote.label}…")
+                self._say(job, f"Checking the image on {spec.remote.label}…", at_once=True)
             if not path or not on_disk(path):
                 result.problem = ("No image", "Choose the image shown in every frame.")
                 return result
             image_files, is_series = [path], False
         else:
-            image_files, problem = self._input_files(job)
+            image_files, others, problem = self._input_files(job)
             if problem:
                 result.problem = result.input_problem = problem
                 return result
             is_series = True
-            result.input_files = image_files
+            result.input_files, result.others = image_files, others
             if spec.remote is None:
                 result.casa = sum(is_casa_image(f) for f in image_files)
+            result.out_of_order = _goes_back(self._times_of(job, image_files))
 
-        bounds = []
-        for text, name in ((spec.start, "From"), (spec.end, "To")):
-            try:
-                bounds.append(datetime.fromisoformat(text.replace("T", " ")) if text else None)
-            except ValueError:
-                result.problem = ("Invalid time", f"{name}: use YYYY-MM-DD HH:MM:SS")
-                return result
+        self._look_at_images(job, image_files, result)
 
         scanned = []
         for layer in spec.layers:
@@ -283,17 +371,30 @@ class FramePlanner(QObject):
                     return result
             scanned.append(layer)
 
+        # The files that frames follow, for a time without a date
+        driver = image_files if is_series else next(
+            (l["series_files"] for l in scanned if l.get("enabled", True) and l.get("series_files")),
+            image_files,
+        )
+        try:
+            start, end = self._time_range(job, driver)
+        except ValueError as e:
+            result.problem = ("Invalid time", str(e))
+            return result
+
         plan = frame_plan(
             image_files,
             is_series,
             scanned,
-            bounds[0],
-            bounds[1],
+            start,
+            end,
             spec.every,
             times_of=lambda paths: self._times_of(job, paths),
         )
         if not plan["image_files"]:
-            result.problem = ("No frames", "No frames in the chosen time range.")
+            times = [when for when in self._times_of(job, driver) if when is not None]
+            span = f": they are from {time_text(min(times))} to {time_text(max(times))}" if times else ""
+            result.problem = ("No frames", f"No image is in the time range chosen{span}.")
             return result
         result.plan = plan
 
@@ -310,73 +411,122 @@ class FramePlanner(QObject):
             layers.append(layer)
         files, options = apply_difference(
             [plan["image_files"][i] for i in keep],
-            {"difference": spec.difference, "contour_layers": layers},
+            {
+                "difference": spec.difference,
+                "contour_layers": layers,
+                "frame_times": [plan["times"][i] for i in keep],
+            },
         )
         if spec.difference == "running" and "difference_files" not in options:
             result.problem = ("No frames", "A running difference needs at least two frames.")
+            return result
+        result.problem = self._why_not_shown(spec, result.facts, image_files)
+        if result.problem:
             return result
         result.files = files
         result.updates = options
         return result
 
+    def _look_at_images(self, job, paths, result):
+        """Fill in what kinds of images ``result`` is of (all of ``paths``; of
+        CASA images, which take an export each, the first)."""
+        self._times_of(job, paths)  # (reads the headers not read yet)
+        if job.spec.remote is not None:
+            read = self._server_read
+        else:
+            read = {path: known for path, (_, known) in self._read.items()}
+            if is_casa_image(paths[0]):
+                read[paths[0]] = _Read(facts=self._facts_of_casa(job, paths[0]))
+        found = [read.get(path) or _Read() for path in paths]
+        result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
+        result.coronagraph = found[0].coronagraph
+
+    @staticmethod
+    def _why_not_shown(spec, facts, paths):
+        """(title, message) if none of the images ``paths`` can be shown as
+        ``spec`` asks (single ones that can't are reported with their
+        frame), or None."""
+        checks = [(f"No Stokes {spec.stokes}", lambda f: why_no_product(spec.stokes, f.stokes))]
+        if spec.coordinates != "native":
+            checks.append(("Cannot be converted", lambda f: (
+                "has no sky coordinates to convert" if f.coordinates == "other" else ""
+            )))
+        if spec.unit != "native" and not uses_rms(spec.stokes):
+            checks.append((f"Not in {UNITS[spec.unit]}", lambda f: why_no_unit(spec.unit, f.unit)))
+        for title, why in checks:
+            reasons = [why(one) for one in facts]
+            if reasons and all(reasons):
+                return title, f"{file_name(paths[0])} {reasons[0]}."
+        return None
+
+    def _time_range(self, job, driver):
+        """(from, to) of the Frames tab, for frames following the files
+        ``driver``. Raises ValueError with what to type instead."""
+        spec, day = job.spec, None
+        if any(":" in text and not re.match(r"\s*\d{4}", text) for text in (spec.start, spec.end)):
+            day = min((when for when in self._times_of(job, driver) if when), default=None)
+        bounds = []
+        for text, name, last in ((spec.start, "From", False), (spec.end, "To", True)):
+            try:
+                bounds.append(parse_time(text, day, last))
+            except (ValueError, OverflowError):
+                raise ValueError(
+                    f"{name}: type a time as 2023-03-10 13:25:00, or 13:25:00 for the day of the first frame."
+                ) from None
+        start, end = bounds
+        if start and end and end < start and not re.match(r"\s*\d{4}", spec.end):
+            end += timedelta(days=1)  # (past midnight)
+        return start, end
+
     def _input_files(self, job):
-        """(files, problem): the Input tab's files in the chosen order, or
-        ([], a message saying why there are none)."""
+        """(files, how many others match, problem): the Input tab's images in
+        the chosen order, or none and a message saying why."""
         spec = job.spec
         if spec.remote is not None:
             return self._server_input_files(job)
-        if not spec.folder or not os.path.isdir(spec.folder):
-            return [], (
-                "Invalid folder",
-                "The input folder does not exist. Choose one on the Input tab.",
-            )
+        if not spec.folder:
+            return [], 0, ("No folder", "Choose the folder of the images on the Input tab.")
+        if not os.path.isdir(spec.folder):
+            return [], 0, ("Folder not found", f"There is no folder {spec.folder}")
         if not spec.pattern.strip():
-            return [], ("No pattern", "Enter a file pattern, for example *.fits or *.image")
-        input_path = os.path.join(spec.folder, spec.pattern)
-        files = glob.glob(os.path.join(glob.escape(spec.folder), spec.pattern))
+            return [], 0, ("No pattern", "Enter a file pattern, for example *.fits or *.image")
+        pattern = spec.pattern.strip()
+        found = glob.glob(os.path.join(glob.escape(spec.folder), pattern))
+        if not found:
+            return [], 0, ("No files found", f"No files match {pattern} in {spec.folder}")
+        files = [path for path in found if is_image(path)]
+        others = len(found) - len(files)
         if not files:
-            return [], ("No files found", f"No files match the pattern: {input_path}")
-        invalid = [os.path.basename(f) for f in files if not is_image(f)]
-        if invalid:
-            msg = (
-                f"Found {len(invalid)} files that are not images.\n"
-                "FITS files and CASA images are supported."
+            return [], others, (
+                "No images found",
+                f"None of the {others} files matching {pattern} is a FITS file or a CASA image",
             )
-            if len(invalid) > 5:
-                msg += "\n\nExamples:\n" + "\n".join(invalid[:5]) + "\n…"
-            else:
-                msg += "\n\nFiles:\n" + "\n".join(invalid)
-            return [], ("Invalid file extensions", msg)
+        return self._in_order(job, files), others, None
 
-        if spec.sort == "filename":
-            files.sort()
-        elif spec.sort == "date/time":
+    def _in_order(self, job, files):
+        """``files`` as Sort by says."""
+        if job.spec.sort == "date/time":
             # Observation time (header or file name), not file dates
-            files = self._sorted_by_time(job, files)
-        elif spec.sort == "extension":
-            files.sort(key=lambda x: os.path.splitext(x)[1])
-        return files, None
+            return self._sorted_by_time(job, files)
+        files = sorted(files, key=name_sort_key)
+        if job.spec.sort == "extension":
+            files.sort(key=lambda path: os.path.splitext(path)[1])
+        return files
 
     def _server_input_files(self, job):
         """_input_files for images on a server."""
         spec = job.spec
         folder, pattern = spec.folder, spec.pattern.strip()
         if not folder:
-            return [], ("No folder", "Choose the folder of the images on the server.")
+            return [], 0, ("No folder", "Choose the folder of the images on the server.")
         if not pattern:
-            return [], ("No pattern", "Enter a file pattern, for example *.fits or *.image")
+            return [], 0, ("No pattern", "Enter a file pattern, for example *.fits or *.image")
         files, error = self._server_list(job, folder, pattern)
         if error:
-            return [], ("Could not read the folder", error)
+            return [], 0, ("Could not read the folder", error)
         if not files:
-            return [], ("No files found", f"No images match {pattern} in {folder} on the server")
-        if spec.sort == "date/time":
-            files = self._sorted_by_time(job, files)
-        elif spec.sort == "extension":
-            files = sorted(files, key=lambda x: posixpath.splitext(x)[1])
-        else:
-            files = sorted(files)
-        return files, None
+            return [], 0, ("No files found", f"No images match {pattern} in {folder} on the server")
+        return self._in_order(job, files), 0, None
 
     def _server_list(self, job, folder, pattern):
         """(the images matching ``pattern`` in server ``folder``, an error or
@@ -384,7 +534,7 @@ class FramePlanner(QObject):
         key = (folder, pattern)
         if key not in self._lists:
             remote = job.spec.remote
-            self._say(job, f"Reading {folder} on {remote.label}…")
+            self._say(job, f"Reading {folder} on {remote.label}…", at_once=True)
             try:
                 paths = [p for p in remote.glob(folder, pattern) if remote.is_image(p)]
                 self._lists[key] = (paths, None)
@@ -406,7 +556,7 @@ class FramePlanner(QObject):
 
     def _times_on_server(self, job, paths):
         remote = job.spec.remote
-        todo = [p for p in paths if p not in self._server_times]
+        todo = [p for p in paths if p not in self._server_read]
         if todo:
             headers = remote.headers(
                 todo,
@@ -417,70 +567,98 @@ class FramePlanner(QObject):
             )
             self._check(job)
             for path in todo:
-                self._server_times[path] = observation_time(headers.get(path), path)
-        return [self._server_times[p] for p in paths]
+                header = headers.get(path)
+                self._server_read[path] = _Read.of(path, header, observation_time(header, path))
+        return [self._server_read[p].when for p in paths]
 
     def _local_times(self, job, paths):
         fits, casa = [], []
         for path in paths:
             signature = _signature(path)
-            known = self._times.get(path)
+            known = self._read.get(path)
             if known is None or known[0] != signature:
                 (casa if is_casa_image(path) else fits).append((path, signature))
         self._check(job)
         for count, (path, signature) in enumerate(fits, 1):
             self._check(job)
-            self._times[path] = (signature, file_times([path])[0])
+            when = file_times([path])[0]
+            try:
+                header = fits_header(path)
+            except Exception:
+                header = None  # (its frame says why)
+            self._read[path] = (signature, _Read.of(path, header, when))
             self._say(job, f"Reading headers: {count} of {len(fits)}", count, len(fits))
         if casa:
-            self._read_casa_times(job, casa)
-        return [self._times[p][1] for p in paths]
+            signatures = dict(casa)
 
-    def _read_casa_times(self, job, items):
+            def keep(path, when):
+                self._read[path] = (signatures[path], _Read(when))
+
+            for path in self._in_worker(job, file_times, list(signatures), keep):
+                keep(path, observation_time(None, path))
+        return [self._read[p][1].when for p in paths]
+
+    def _facts_of_casa(self, job, path):
+        signature = _signature(path)
+        if self._casa.get(path, (None,))[0] != signature:
+            self._say(job, f"Reading {file_name(path)} (CASA)…", at_once=True)
+            self._casa[path] = signature, None
+
+            def keep(path, facts):
+                self._casa[path] = signature, facts
+
+            self._in_worker(job, _casa_facts, [path], keep)
+        return self._casa[path][1]
+
+    def _in_worker(self, job, fn, paths, keep):
+        """``keep(path, fn([path])[0])`` for each of the CASA images ``paths``,
+        as a worker process works it out; returns those it failed for."""
         # A worker that died (a crash in casatools, out of memory) takes the
         # pool with it, and what it had not read: those get a new one, once
-        lost = self._read_in_worker(job, items, len(items))
+        failed, lost = self._read_in_worker(job, fn, paths, keep, len(paths))
         if lost:
-            lost = self._read_in_worker(job, lost, len(items))
-        for path, signature in lost:
-            self._times[path] = (signature, observation_time(None, path))
+            more, lost = self._read_in_worker(job, fn, lost, keep, len(paths))
+            failed += more
+        return failed + lost
 
-    def _read_in_worker(self, job, items, total):
-        """Read the times of ``items``, the last of ``total`` CASA images; the
-        items a dead worker took with it."""
+    def _read_in_worker(self, job, fn, paths, keep, total):
+        """_in_worker for ``paths``, the last of ``total`` images: (those it
+        failed for, those a dead worker took with it)."""
         self._check(job)
         if self._pool is None:
             self._pool = process_pool_executor(
                 1, preload=["solar_radio_image_viewer.video.creator"]
             )
-        futures, lost = {}, []
-        for item in items:
+        futures, failed, lost = {}, [], []
+        for path in paths:
             try:
-                futures[self._pool.submit(file_times, [item[0]])] = item
+                futures[self._pool.submit(fn, [path])] = path
             except BrokenProcessPool:
-                lost.append(item)
-        pending, count = set(futures), total - len(items)
+                lost.append(path)
+        pending, count = set(futures), total - len(paths)
+        if total > 1:
+            self._say(job, f"Reading CASA images: {count} of {total}", count, total, at_once=True)
         try:
             while pending:
                 self._check(job)
                 done, pending = wait(pending, timeout=0.2, return_when=FIRST_COMPLETED)
                 for future in done:
-                    path, signature = futures[future]
+                    path = futures[future]
                     try:
-                        when = future.result()[0]
+                        keep(path, future.result()[0])
                     except BrokenProcessPool:
-                        lost.append(futures[future])
+                        lost.append(path)
                         continue
                     except Exception as e:
-                        logger.warning(f"{os.path.basename(path)}: {e}")
-                        when = observation_time(None, path)
-                    self._times[path] = (signature, when)
+                        logger.warning(f"{file_name(path)}: {e}")
+                        failed.append(path)
                     count += 1
-                    self._say(job, f"Reading CASA images: {count} of {total}", count, total)
+                    if total > 1:
+                        self._say(job, f"Reading CASA images: {count} of {total}", count, total)
         finally:
             for future in pending:
                 future.cancel()
             if lost:
                 self._pool.shutdown(wait=False, cancel_futures=True)
                 self._pool = None
-        return lost
+        return failed, lost

@@ -3,134 +3,160 @@ Starting from the main window's image, view and display settings.
 """
 
 import os
-from PyQt5.QtWidgets import (
-    QMessageBox,
-)
-from .helpers import (
-    is_image,
-    viewer_image,
-)
+
+from PyQt5.QtWidgets import QMessageBox
+
+from ...core.file_navigation import _own_pattern
+from ...processing.image_data import default_rms_box
+from ..creator import pixels_in_view
+from .display_tab import PER_FRAME
+from .helpers import is_image, viewer_image, viewer_tab
+
+# The percentiles between which a range lies that one of the main window's
+# buttons has set
+PERCENTILES = {
+    "auto_minmax_button": (0, 100),
+    "auto_percentile_button": (1, 99),
+    "auto_wide_percentile_button": (0.1, 99.9),
+}
 
 
 class MainWindowMixin:
     """Starting from the main window's image, view and display settings. Mixed into VideoCreationDialog."""
 
-    def _copy_viewer_settings(self, main_window):
-        """Use the colormap, stretch, gamma, Stokes and range of the main
-        window's current tab as the starting display settings."""
-        tab_widget = getattr(main_window, "tab_widget", None)
-        tab = tab_widget.currentWidget() if tab_widget is not None else None
-        if tab is None:
+    def _viewer_file(self):
+        """The image open in the main window, if a video can be made of it,
+        or None (a dynamic spectrum, an empty tab, no main window)."""
+        tab = viewer_tab(self._main_window)
+        if getattr(tab, "current_image_data", None) is None:
+            return None
+        path = viewer_image(self._main_window)[0]
+        return path if path and is_image(path) else None
+
+    def _start_with_view(self):
+        """Begin with the image open in the main window, its folder and its
+        look, or with the image the window was given; else with the images of
+        the working folder."""
+        main_window, path = self._main_window, self._viewer_file()
+        if path is not None:
+            tab = viewer_tab(main_window)
+            source = self._take_main_window_source(tab)
+            if source is None:
+                self._take_files(path)
+            if source is not False:  # (connecting to its server cancelled)
+                self._copy_viewer_settings(main_window)
+                self._copy_viewer_look(main_window)
+                self.preview_input_files()
+                return
+        elif self.current_file:
+            self._take_files(self.current_file)
+            self.preview_input_files()
             return
+        folder = self.get_smart_start_directory()  # (the working folder)
+        self._suggest_output(folder)
+        self.input_directory_edit.setText(folder)
+        self._suggest_pattern(folder)
+        if self.input_pattern_edit.text():
+            self.preview_input_files()
 
-        def text(name):
-            widget = getattr(tab, name, None)
-            try:
-                return (
-                    widget.currentText()
-                    if hasattr(widget, "currentText")
-                    else widget.text()
-                )
-            except Exception:
-                return ""
-
-        colormap = text("cmap_combo")
-        if colormap:
-            if self.colormap_combo.findText(colormap) < 0:
-                self.colormap_combo.addItem(colormap)
-            self.colormap_combo.setCurrentText(colormap)
-
-        stretch = {"histeq": "Histogram equalization", "zscale": "ZScale"}.get(
-            text("stretch_combo"), text("stretch_combo").capitalize()
-        )
-        index = self.stretch_combo.findText(stretch)
-        if index >= 0:
-            self.stretch_combo.setCurrentIndex(index)
-
-        stokes = text("stokes_combo")
-        if self.stokes_combo.findText(stokes) >= 0:
-            self.stokes_combo.setCurrentText(stokes)
-
-        for name, spinbox in (
-            ("gamma_entry", self.gamma_spinbox),
-            ("vmin_entry", self.vmin_spinbox),
-            ("vmax_entry", self.vmax_spinbox),
-        ):
-            try:
-                spinbox.setValue(float(text(name)))
-            except ValueError:
-                pass
+    def _take_files(self, path):
+        """The images named like ``path`` in its folder, it shown first."""
+        path = os.path.abspath(path)
+        self.reference_image = path
+        folder = os.path.dirname(path)
+        self.input_directory_edit.setText(folder)
+        self.input_pattern_edit.setText(_own_pattern(path))
+        self._suggest_output(folder)
 
     def _use_current_view(self):
-        """Take the display settings, range and visible area of the main
-        window's current image."""
-        main_window = self._main_window
-        tab = main_window.tab_widget.currentWidget() if main_window else None
-        imagename = getattr(tab, "imagename", None)
-        if tab is None or getattr(tab, "current_image_data", None) is None:
+        """Take the files, the display settings, the range, the visible area,
+        the overlays and the contours of the main window's current image."""
+        main_window, path = self._main_window, self._viewer_file()
+        if path is None:
             QMessageBox.information(
                 self, "No image", "Open an image in the main window first."
             )
             return
-
-        # The image itself, also when the main window shows a converted copy
-        original, coordinates = viewer_image(main_window)
+        tab = viewer_tab(main_window)
         source = self._take_main_window_source(tab)
         if source is False:
             return  # cancelled
-        self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(coordinates))
-        if source:
-            pass  # an image of a server: its folder there
-        elif self.remote is not None:
-            self._use_server(None)  # the main window's image is on this computer
-        if self.remote is None and original and is_image(original):
-            directory = os.path.dirname(os.path.abspath(original))
-            self.input_directory_edit.setText(directory)
-            self.input_pattern_edit.setText("*" + os.path.splitext(original)[1])
-            self.reference_image = os.path.abspath(original)
-            self.reference_image_edit.setText(self.reference_image)
-
+        if source is None:
+            if self.remote is not None:
+                self._use_server(None)  # the main window's image is on this computer
+            self._take_files(path)
         self._copy_viewer_settings(main_window)
-        self.range_mode_combo.setCurrentIndex(0)  # the viewer's min/max
-        self.wcs_coords_check.setChecked(getattr(tab, "current_wcs", None) is not None)
+        self._set_fixed_range(self._viewer_range(tab))
         self._copy_viewer_look(main_window)
+        self._copy_visible_area(tab)
+        if tab.show_contours_checkbox.isChecked() and getattr(tab, "contour_layers", None):
+            self._take_viewer_contours(tab)
+        self.image_series_radio.setChecked(True)
+        self.preview_input_files()
 
-        # Visible area as the region, in the file's pixels (the viewer may
-        # show a downsampled copy)
-        ax = tab.figure.axes[0] if tab.figure.axes else None
-        shown_w, shown_h = tab.current_image_data.shape[:2]
-        scale = 1.0
+    @staticmethod
+    def _viewer_range(tab):
+        """(low, high) that ``tab`` is drawn with."""
+        drawn = getattr(tab, "_last_norm_params", None)
+        if drawn:
+            return drawn[:2]
+        return float(tab.vmin_entry.text()), float(tab.vmax_entry.text())
+
+    def _copy_viewer_settings(self, main_window):
+        """Show the images as the main window's current tab shows its image:
+        the colormap, stretch, gamma and range (one a button set is found again
+        in each frame, as it is in each image opened there), the Stokes product, the
+        filters, the coordinates and the unit."""
+        tab = viewer_tab(main_window)
+        colormap = tab.cmap_combo.currentText()
+        if self.colormap_combo.findText(colormap) < 0:
+            self.colormap_combo.addItem(colormap)
+        self.colormap_combo.setCurrentText(colormap)
+        self.stretch_combo.setCurrentText(tab.stretch_combo.currentText())
         try:
-            from ...processing.image_meta import fits_header
+            self.gamma_spinbox.setValue(float(tab.gamma_entry.text()))
+        except ValueError:
+            pass  # (half typed)
 
-            scale = fits_header(imagename).get("NAXIS1", shown_w) / shown_w
-        except Exception:
+        span = next((ends for name, ends in PERCENTILES.items() if getattr(tab, name).isChecked()), None)
+        if span and not tab.keep_range_switch.isChecked():
+            low, high = span
+            self.lower_percentile_spinbox.setValue(low)
+            self.upper_percentile_spinbox.setValue(high)
+            self.range_mode_combo.setCurrentIndex(PER_FRAME)
+        else:
+            self._set_fixed_range(self._viewer_range(tab))
+
+        self._show_product(tab.stokes_combo.currentText())
+        try:
+            self.threshold_edit.setValue(float(tab.threshold_entry.text()))
+        except ValueError:
             pass
-        if ax is not None:
-            (x0, x1), (y0, y1) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
-            x_min, x_max = max(0, x0 + 0.5), min(shown_w - 1, x1 - 0.5)
-            y_min, y_max = max(0, y0 + 0.5), min(shown_h - 1, y1 - 0.5)
-            zoomed = bool(
-                x_min > 0.5
-                or y_min > 0.5
-                or x_max < shown_w - 1.5
-                or y_max < shown_h - 1.5
-            )
-            self.region_enabled.setChecked(zoomed)
-            if zoomed:
-                for spinbox, value in (
-                    (self.x_min_spinbox, x_min),
-                    (self.x_max_spinbox, x_max),
-                    (self.y_min_spinbox, y_min),
-                    (self.y_max_spinbox, y_max),
-                ):
-                    spinbox.setValue(int(round(value * scale)))
-        # Its contour layers, if contours are shown
-        if tab.show_contours_checkbox.isChecked() and getattr(
-            tab, "contour_layers", None
-        ):
-            self._set_contour_layers(tab.contour_layers, tab.contour_options)
-        if imagename and is_image(original):
-            self.image_series_radio.setChecked(True)
-            self.preview_input_files()
-        self.schedule_preview()
+        self.sun_radius_edit.setValue(tab.sun_limit())
+        box, factor = tuple(tab.current_rms_box), getattr(tab, "_downsample", 1) or 1
+        usual = box == tuple(default_rms_box(tab.current_image_data.shape))
+        self._set_rms_box(None if usual else [v * factor for v in box])  # (in the file's pixels)
+
+        self.radial_combo.setCurrentIndex(max(0, self.radial_combo.findData(tab.radial_filter)))
+        self.background_check.setChecked(tab.background_subtracted and tab.has_background())
+
+        _, coordinates, unit = viewer_image(main_window)
+        self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(coordinates))
+        self.unit_combo.setCurrentIndex(self.unit_combo.findData(unit))
+        self.wcs_coords_check.setChecked(tab.current_wcs is not None)
+
+    def _copy_visible_area(self, tab):
+        """The part of the image in view in ``tab`` as the region, in the
+        pixels of the file (Fast load shows every n-th)."""
+        if not tab.figure.axes:
+            return
+        ax, factor = tab.figure.axes[0], getattr(tab, "_downsample", 1) or 1
+        bounds, zoomed = [], False
+        for limits, size in zip((ax.get_xlim(), ax.get_ylim()), tab.current_image_data.shape):
+            first, last = pixels_in_view(limits, size)
+            zoomed = zoomed or first > 0 or last < size - 1
+            bounds += [first * factor, last * factor + factor - 1]
+        if zoomed:
+            self._set_region(bounds)
+        else:
+            self.region_enabled.setChecked(False)

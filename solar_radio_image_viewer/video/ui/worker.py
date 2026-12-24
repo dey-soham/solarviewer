@@ -71,7 +71,7 @@ class VideoWorker(QThread):
     def _fetch(self, files, options):
         """Fetch every frame's images from the server (unless cached);
         (files, options) with the local copies."""
-        from ..remote_video import frame_paths, localize, remote_times
+        from ..remote_video import frame_paths, localize
 
         remote = self.remote
 
@@ -92,9 +92,7 @@ class VideoWorker(QThread):
                 f"Checking the images on {remote.label}: {done} of {total}", done, total
             ),
         )
-        times = remote_times(remote, files)
-        files, options = localize(files, options, lambda path: local.get(path, path))
-        return files, dict(options, frame_times=times)
+        return localize(files, options, lambda path: local.get(path, path))
 
     def cancel(self):
         self.is_cancelled = True

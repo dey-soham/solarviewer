@@ -2,27 +2,24 @@
 Overlays tab: text, solar disk, beam, grid, annotations, plot appearance and the line plot.
 """
 
-from PyQt5.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QGridLayout,
-    QLabel,
-    QPushButton,
-    QGroupBox,
-    QComboBox,
-    QCheckBox,
-    QSpinBox,
-    QMessageBox,
-    QScrollArea,
-    QToolButton,
-    QWidget,
-    QFormLayout,
-)
 from PyQt5.QtCore import QSize, Qt
-from ...processing.contour_layers import (
-    contour_layer_name,
+from PyQt5.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QGridLayout,
+    QGroupBox,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QSpinBox,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
+
+from ...processing.contour_layers import contour_layer_name
+from ...ui.styles import themed
 from ..lightcurve import (
     IMAGE_AREAS,
     LAYER_AREAS,
@@ -30,68 +27,57 @@ from ..lightcurve import (
     QUANTITIES,
     default_line_plot,
 )
-from ...ui.styles import themed
-from .helpers import hint
+from .helpers import (
+    controls_row,
+    enable_with_reason,
+    form_group,
+    hint,
+    tab_page,
+    viewer_tab,
+)
 
 
 class OverlaysTabMixin:
     """Overlays tab: text, solar disk, beam, grid, annotations, plot appearance and the line plot. Mixed into VideoCreationDialog."""
 
-    def _create_overlay_tab(self, overlay_layout):
-        """Overlays tab: timestamp, frame number, file name, min/max timeline. Returns the tab's scroll area."""
-        # ------ Overlay Tab ------
-        # Create a scroll area for the overlay tab
-        overlay_scroll = QScrollArea()
-        overlay_scroll.setWidgetResizable(True)
-        overlay_scroll_content = QWidget()
-        overlay_layout = QVBoxLayout(overlay_scroll_content)
-        overlay_layout.setContentsMargins(0, 12, 8, 12)
-        overlay_layout.setSpacing(12)
-        overlay_scroll.setWidget(overlay_scroll_content)
+    def _create_overlay_tab(self):
+        """Overlays tab: what is drawn over the image, and under it. Returns the tab's scroll area."""
+        scroll, layout = tab_page()
+        layout.addWidget(self._create_text_group())
+        layout.addWidget(self._create_plot_elements_group())
+        self._create_appearance_group(layout)
+        self._create_line_plot_group(layout)
+        layout.addStretch()
+        return scroll
 
-        # Overlay settings section
-        overlay_group = QGroupBox("Overlay settings")
-        overlay_main_layout = QHBoxLayout(overlay_group)
-        overlay_main_layout.setContentsMargins(12, 4, 12, 4)
-
-        # Use a form layout for cleaner organization
-        overlay_form = QFormLayout()
-        overlay_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        overlay_form.setVerticalSpacing(8)
-
-        # Timestamp, Frame number, and Filename as checkboxes with labels
-        self.timestamp_check = QCheckBox("Add timestamp")
+    def _create_text_group(self):
+        """What is written over the image."""
+        group = QGroupBox("Text over the image")
+        layout = QVBoxLayout(group)
+        layout.setContentsMargins(12, 4, 12, 8)
+        layout.setSpacing(8)
+        for name, text, tip in (
+            (
+                "timestamp_check",
+                "Time and frequency",
+                "When each image was observed, and at which frequency or by which\n"
+                "instrument, as the title of an image in the main window",
+            ),
+            ("frame_number_check", "Frame number", "Which frame it is, of how many: Frame 1 of 100"),
+            ("filename_check", "File name", "The name of the image's file"),
+        ):
+            check = QCheckBox(text)
+            check.setToolTip(tip)
+            setattr(self, name, check)
+            layout.addWidget(check)
         self.timestamp_check.setChecked(True)
-        self.timestamp_check.setToolTip("Show date/time information from FITS header")
-        overlay_form.addRow(self.timestamp_check)
-
-        self.frame_number_check = QCheckBox("Add frame number")
-        self.frame_number_check.setChecked(False)
-        self.frame_number_check.setToolTip("Show frame counter (e.g., Frame: 1/100)")
-        overlay_form.addRow(self.frame_number_check)
-
-        self.filename_check = QCheckBox("Add filename")
-        self.filename_check.setChecked(False)
-        self.filename_check.setToolTip("Show source filename in the video frame")
-        overlay_form.addRow(self.filename_check)
-
-        overlay_main_layout.addLayout(overlay_form)
-        overlay_layout.addWidget(overlay_group)
-
-        overlay_layout.addWidget(self._create_plot_elements_group())
-        overlay_layout.addWidget(self._create_appearance_group())
-
-        overlay_layout.addWidget(self._create_line_plot_group())
-
-        # Add spacer to push controls to the top
-        overlay_layout.addStretch()
-        return overlay_scroll
+        return group
 
     def _create_plot_elements_group(self):
         """Solar disk, beam and grid, each with its main-window style dialog."""
-        group = QGroupBox("Solar disk, beam and grid")
+        group = QGroupBox("Solar disk, beam, grid and annotations")
         grid = QGridLayout(group)
-        grid.setContentsMargins(12, 4, 12, 4)
+        grid.setContentsMargins(12, 4, 12, 8)
         grid.setSpacing(8)
         rows = (
             (
@@ -111,7 +97,7 @@ class OverlaysTabMixin:
                 "show_grid_check",
                 "Coordinate grid",
                 self._edit_grid_style,
-                "Grid of the image's coordinates (needs WCS coordinates, Display tab)",
+                "Lines of equal coordinates over the image",
             ),
         )
         for row, (name, text, edit, tip) in enumerate(rows):
@@ -120,23 +106,26 @@ class OverlaysTabMixin:
             setattr(self, name, check)
             grid.addWidget(check, row, 0)
             button = QPushButton("Style…")
-            button.setToolTip(
-                f"Colour and line style of the {text.lower()}, as in the main window"
-            )
+            button.setAccessibleName(f"{text} style")
             button.clicked.connect(edit)
-            grid.addWidget(button, row, 1)
+            grid.addWidget(button, row, 1, Qt.AlignRight)
+
+            def follow(on, button=button, what=text):
+                enable_with_reason(
+                    button, on, f"Colour and line style of the {what.lower()}, as in the main window",
+                    f"The {what.lower()} is not drawn: tick it first",
+                )
+
+            check.toggled.connect(follow)
+            follow(check.isChecked())
+        self._grid_tip = rows[2][3]
         # The main window's shapes, text and arrows, tied to the sky
         self.annotations = None
         self.show_annotations_check = QCheckBox("Main window annotations")
-        self.show_annotations_check.setToolTip(
-            "Shapes, text and arrows drawn in the main window, at the same\n"
-            "sky positions (and sizes in arcsec) in every frame. Taken with\n"
-            "Copy from main window (Plot appearance)."
-        )
         grid.addWidget(self.show_annotations_check, len(rows), 0)
         self.annotations_label = QLabel()
         self.annotations_label.setObjectName("SecondaryText")
-        grid.addWidget(self.annotations_label, len(rows), 1)
+        grid.addWidget(self.annotations_label, len(rows), 1, Qt.AlignRight)
         self._set_annotations(None)
 
         grid.setColumnStretch(0, 1)
@@ -149,90 +138,84 @@ class OverlaysTabMixin:
         from ..annotations import annotation_counts, has_annotations
 
         self.annotations = annotations if has_annotations(annotations) else None
-        self.show_annotations_check.setEnabled(self.annotations is not None)
+        enable_with_reason(
+            self.show_annotations_check,
+            self.annotations is not None,
+            "Shapes, text and arrows drawn in the main window, at the same\n"
+            "sky positions (and sizes in arcsec) in every frame",
+            "Draw shapes, text or arrows in the main window, then press\n"
+            "Copy from main window (Plot appearance)",
+        )
         self.show_annotations_check.setChecked(self.annotations is not None)
         self.annotations_label.setText(
             annotation_counts(self.annotations) if self.annotations else "None copied"
         )
 
-    def _create_appearance_group(self):
+    def _create_appearance_group(self, layout):
         """Plot appearance (main window's Plot Customization) and copying
         the look of the main window."""
-        group = QGroupBox("Plot appearance")
-        layout = QVBoxLayout(group)
-        layout.setContentsMargins(12, 4, 12, 4)
-        layout.setSpacing(8)
+        group, form = form_group("Plot appearance", layout)
 
-        row = QHBoxLayout()
-        self.appearance_label = hint("")
-        row.addWidget(self.appearance_label, 1)
+        self.appearance_label = QLabel()
         customize = QPushButton("Customize…")
         customize.setToolTip(
             "Labels, title, fonts, colours, ticks, borders and padding"
         )
         customize.clicked.connect(self._edit_plot_settings)
-        row.addWidget(customize)
-        reset = QPushButton("Reset")
-        reset.setToolTip("Back to the video's own default look")
-        reset.clicked.connect(lambda: self._set_plot_settings(None, "video default"))
-        row.addWidget(reset)
-        layout.addLayout(row)
+        self.reset_look_btn = QPushButton("Reset")
+        self.reset_look_btn.clicked.connect(lambda: self._set_plot_settings(None, "video default"))
+        form.addRow(
+            hint("Look"), controls_row((self.appearance_label, 1), customize, self.reset_look_btn)
+        )
 
-        copy_row = QHBoxLayout()
         copy_btn = QPushButton("Copy from main window")
-        copy_btn.setToolTip(
-            "Take the solar disk, beam and grid (on/off and style) and the plot\n"
-            "appearance of the main window's current tab"
+        enable_with_reason(
+            copy_btn,
+            self._main_window is not None,
+            "Take the solar disk, beam and grid (on/off and style), the annotations\n"
+            "and the plot appearance of the main window's current tab",
+            "There is no main window to copy from",
         )
         copy_btn.clicked.connect(
             lambda: self._copy_viewer_look(self._main_window, notify=True)
         )
-        copy_btn.setEnabled(self._main_window is not None)
-        copy_row.addWidget(copy_btn)
-        copy_row.addStretch()
-        layout.addLayout(copy_row)
+        form.addRow(hint(""), controls_row(copy_btn, stretch=True))
 
         note = QLabel(
             "Opened from the main window, this window starts with the main window's "
             "solar disk, beam, grid and plot appearance. Change them here, or set "
             "them up in the main window and press Copy from main window. "
-            '"auto" colours are those of the light theme.'
+            "“auto” colours are those of the light theme."
         )
         note.setWordWrap(True)
         note.setObjectName("SecondaryText")
-        layout.addWidget(note)
+        form.addRow(note)
         self._set_plot_settings(None, "video default")
-        return group
 
-    def _create_line_plot_group(self):
+    def _create_line_plot_group(self, layout):
         """The line plot under the image: light curves of the image or of
         contour images, against time."""
-        group = QGroupBox("Line plot")
-        layout = QVBoxLayout(group)
-        layout.setContentsMargins(12, 4, 12, 4)
-        layout.setSpacing(8)
+        group, form = form_group("Line plot", layout)
 
         self.line_plot_check = QCheckBox("Show a line plot under the image")
         self.line_plot_check.setToolTip(
             "Curves of the image or of contour images over the frames (light\n"
             "curves), drawn up to the frame shown"
         )
-        layout.addWidget(self.line_plot_check)
+        form.addRow(self.line_plot_check)
 
         self.line_plot_curves = [dict(c) for c in default_line_plot()["curves"]]
-        self._curve_grid = QGridLayout()
+        curves = QWidget()
+        self._curve_grid = QGridLayout(curves)
+        self._curve_grid.setContentsMargins(0, 0, 0, 0)
         self._curve_grid.setHorizontalSpacing(8)
         self._curve_grid.setVerticalSpacing(8)
-        layout.addLayout(self._curve_grid)
+        form.addRow(curves)
         self.add_curve_btn = QPushButton("Add curve")
         self.add_curve_btn.clicked.connect(self._add_curve)
-        add_row = QHBoxLayout()
-        add_row.addWidget(self.add_curve_btn)
-        add_row.addStretch()
-        layout.addLayout(add_row)
+        add_row = controls_row(self.add_curve_btn, stretch=True)
+        form.addRow(add_row)
 
-        form = QFormLayout()
-        form.setVerticalSpacing(8)
         self.line_plot_x_combo = QComboBox()
         self.line_plot_x_combo.addItem("Observation time (UTC)", "time")
         self.line_plot_x_combo.addItem("Frame number", "frame")
@@ -241,47 +224,62 @@ class OverlaysTabMixin:
             "are used if a frame has no time)"
         )
         form.addRow(hint("X axis"), self.line_plot_x_combo)
-        y_row = QHBoxLayout()
         self.line_plot_y_combo = QComboBox()
         self.line_plot_y_combo.addItem("Shared (in the images' unit)", "shared")
         self.line_plot_y_combo.addItem("Normalised (each ÷ its largest value)", "normalised")
-        y_row.addWidget(self.line_plot_y_combo)
+        self.line_plot_y_combo.setToolTip(
+            "Shared: all curves on one axis\n"
+            "Normalised: each between 0 and 1, to compare the shapes of curves\n"
+            "of different size or unit"
+        )
         self.line_plot_log_check = QCheckBox("Log scale")
-        y_row.addWidget(self.line_plot_log_check)
-        y_row.addStretch()
+        self.line_plot_log_check.setToolTip("The Y axis in powers of ten (values above 0 only)")
+        y_row = controls_row((self.line_plot_y_combo, 1), self.line_plot_log_check)
         form.addRow(hint("Y axis"), y_row)
         self.line_plot_height_spin = QSpinBox()
         self.line_plot_height_spin.setRange(8, 40)
         self.line_plot_height_spin.setValue(default_line_plot()["height"])
         self.line_plot_height_spin.setSuffix(" % of the frame")
+        self.line_plot_height_spin.setKeyboardTracking(False)
+        self.line_plot_height_spin.setToolTip("How much of the frame's height the line plot takes")
         form.addRow(hint("Height"), self.line_plot_height_spin)
-        layout.addLayout(form)
 
-        box_row = QHBoxLayout()
-        self.curve_box_label = hint("")
-        box_row.addWidget(self.curve_box_label, 1)
-        choose = QPushButton("Choose on preview")
-        choose.setToolTip('Drag the box for "box" curves on the preview')
-        choose.clicked.connect(self._choose_curve_box)
-        box_row.addWidget(choose)
-        clear = QPushButton("Clear")
-        clear.clicked.connect(lambda: (self._set_curve_box(None), self.schedule_preview()))
-        box_row.addWidget(clear)
-        layout.addLayout(box_row)
+        self.curve_box = None
+        self.curve_box_label = QLabel()
+        self.choose_box_btn = QPushButton("Choose on preview")
+        self.choose_box_btn.setCheckable(True)
+        self.choose_box_btn.setToolTip(
+            "Drag a box on the preview, which the curves of “Box” are then worked out\n"
+            "from (press again, or Esc, to leave it)"
+        )
+        self.choose_box_btn.toggled.connect(self._ask_for_curve_box)
+        self.clear_box_btn = QPushButton("Clear")
+        self.clear_box_btn.clicked.connect(lambda: (self._set_curve_box(None), self.schedule_preview()))
+        box_row = controls_row((self.curve_box_label, 1), self.choose_box_btn, self.clear_box_btn)
+        form.addRow(hint("Box"), box_row)
         self.show_curve_box_check = QCheckBox("Show the box in the video")
-        self.show_curve_box_check.setChecked(True)
-        layout.addWidget(self.show_curve_box_check)
+        self.show_curve_box_check.setChecked(True)  # (its tooltip: _set_curve_box)
+        form.addRow(hint(""), self.show_curve_box_check)
 
         self.line_plot_csv_check = QCheckBox("Save the values as a CSV file next to the video")
         self.line_plot_csv_check.setToolTip(
             "VIDEO_lightcurve.csv: frame, file, time and every curve's value"
         )
-        layout.addWidget(self.line_plot_csv_check)
+        form.addRow(hint(""), self.line_plot_csv_check)
 
-        self.curve_box = None
+        def show_settings(on):
+            for controls in (
+                curves, add_row, self.line_plot_x_combo, y_row, self.line_plot_height_spin,
+                box_row, self.show_curve_box_check, self.line_plot_csv_check,
+            ):
+                form.show_row(controls, on)
+            if not on:
+                self.choose_box_btn.setChecked(False)
+
+        self.line_plot_check.toggled.connect(show_settings)
         self._set_curve_box(None)
         self._show_curves()
-        return group
+        show_settings(False)
 
     def _line_plot_settings(self):
         """The line plot's settings (see lightcurve.default_line_plot)."""
@@ -302,6 +300,9 @@ class OverlaysTabMixin:
         """One row per curve: source, quantity, area and a remove button."""
         from ...remote.browser_parts import icon
 
+        # (rows are made anew also from one of them: the keyboard stays there)
+        focused = self._curve_grid.indexOf(self.focusWidget())
+        place = self._curve_grid.getItemPosition(focused)[:2] if focused >= 0 else None
         while self._curve_grid.count():
             widget = self._curve_grid.takeAt(0).widget()
             if widget is not None:
@@ -317,22 +318,24 @@ class OverlaysTabMixin:
         ]
         for row, curve in enumerate(self.line_plot_curves):
             source = QComboBox()
+            source.setToolTip("What the curve is of: the image, or a contour layer's image")
             for text, key in sources:
                 source.addItem(text, key)
             source.setCurrentIndex(max(source.findData(curve.get("source", "image")), 0))
             curve["source"] = source.currentData()
             quantity = QComboBox()
             for key, text in QUANTITIES.items():
-                quantity.addItem(text, key)
+                quantity.addItem(text[:1].upper() + text[1:], key)
             quantity.setCurrentIndex(max(quantity.findData(curve.get("quantity", "max")), 0))
             curve["quantity"] = quantity.currentData()
             quantity.setToolTip(
                 "Sum: of a Jy/beam image, the integrated flux in Jy (÷ the beam area)"
             )
             area = QComboBox()
+            area.setToolTip("The pixels it is worked out from")
             areas = IMAGE_AREAS if curve["source"] == "image" else LAYER_AREAS
             for key, text in areas.items():
-                area.addItem(text, key)
+                area.addItem(text[:1].upper() + text[1:], key)
             area.setCurrentIndex(max(area.findData(curve.get("area")), 0))
             curve["area"] = area.currentData()
             remove = QToolButton()
@@ -341,6 +344,7 @@ class OverlaysTabMixin:
             remove.setFixedSize(28, 28)
             remove.setIconSize(QSize(15, 15))
             remove.setToolTip("Remove this curve")
+            remove.setAccessibleName("Remove this curve")
             themed(remove, lambda palette, button=remove: button.setIcon(icon("close", palette)))
 
             def changed(*_, row=row, source=source, quantity=quantity, area=area):
@@ -351,6 +355,8 @@ class OverlaysTabMixin:
                     self._show_curves()  # the other source's areas
                 else:
                     curve.update(quantity=quantity.currentData(), area=area.currentData())
+                    if curve["area"] == "box" and self.curve_box is None:
+                        self.choose_box_btn.setChecked(True)  # which box?
                 self.schedule_preview()
 
             source.currentIndexChanged.connect(changed)
@@ -359,10 +365,24 @@ class OverlaysTabMixin:
             remove.clicked.connect(lambda *_, row=row: self._remove_curve(row))
             for column, widget in enumerate((source, quantity, area, remove)):
                 self._curve_grid.addWidget(widget, row, column)
+        order = [self.line_plot_check]
+        order += [self._curve_grid.itemAt(i).widget() for i in range(self._curve_grid.count())]
+        for before, after in zip(order, [*order[1:], self.add_curve_btn]):
+            QWidget.setTabOrder(before, after)
+        if place and self.line_plot_curves:
+            row = min(place[0], len(self.line_plot_curves) - 1)
+            widget = self._curve_grid.itemAtPosition(row, place[1]).widget()
+            widget.show()  # (now, not with the next event: one hidden takes no focus)
+            widget.setFocus()
         self._curve_grid.setColumnStretch(0, 2)
         self._curve_grid.setColumnStretch(1, 1)
         self._curve_grid.setColumnStretch(2, 2)
-        self.add_curve_btn.setEnabled(len(self.line_plot_curves) < MAX_CURVES)
+        enable_with_reason(
+            self.add_curve_btn,
+            len(self.line_plot_curves) < MAX_CURVES,
+            f"One more curve, up to {MAX_CURVES}",
+            f"{MAX_CURVES} curves are the most a line plot takes",
+        )
 
     def _add_curve(self):
         if len(self.line_plot_curves) < MAX_CURVES:
@@ -376,29 +396,61 @@ class OverlaysTabMixin:
         self.schedule_preview()
 
     def _set_curve_box(self, box):
+        """The box of the line plot (x_min, x_max, y_min, y_max), or None: the
+        curves of a box are then of the region shown."""
         self.curve_box = tuple(int(v) for v in box) if box else None
         if self.curve_box:
             x_min, x_max, y_min, y_max = self.curve_box
-            self.curve_box_label.setText(f"Box: x {x_min}–{x_max}, y {y_min}–{y_max} px")
+            self.curve_box_label.setText(f"x {x_min}–{x_max}, y {y_min}–{y_max} px")
         else:
-            self.curve_box_label.setText('Box: none (for "box" curves)')
+            self.curve_box_label.setText("None")
+            self._turn_curves("box", "shown")
+        for control, tip in (
+            (self.clear_box_btn, "Forget the box: its curves are of the region shown then"),
+            (self.show_curve_box_check, "Outline the box on the image, if a curve is of it"),
+        ):
+            enable_with_reason(control, self.curve_box is not None, tip, "There is no box")
 
-    def _choose_curve_box(self):
-        self._drag_target = "box"
-        self.show_status_message("Drag the line plot's box on the preview")
+    def _turn_curves(self, area, other):
+        """Make the image's curves that are of ``area`` of the ``other``;
+        returns whether there were any."""
+        turned = [
+            curve for curve in self.line_plot_curves
+            if curve.get("source") == "image" and curve.get("area") == area
+        ]
+        for curve in turned:
+            curve["area"] = other
+        if turned:
+            self._show_curves()
+        return bool(turned)
+
+    def _ask_for_curve_box(self, choosing):
+        """While ``choosing``, a drag on the preview is the line plot's box."""
+        self.preview_panel.ask_for_drag("Drag the line plot's box on the preview" if choosing else "")
+        if not choosing and self.curve_box is None:
+            self._set_curve_box(None)  # (nor are there curves of one)
+
+    def _choose_curve_box(self, box):
+        """``box`` was dragged for the line plot. Where no curve is of a box
+        yet, those of the image are from now on: that is what it is for."""
+        self._set_curve_box(box)
+        self.choose_box_btn.setChecked(False)
+        if not any(curve["area"] == "box" for curve in self.line_plot_curves):
+            if self._turn_curves("shown", "box"):
+                self.show_status_message("The line plot's curves of the image are of this box now")
+        self.schedule_preview()
 
     def _update_grid_check(self, *_):
         wcs = self.wcs_coords_check.isChecked()
-        self.show_grid_check.setEnabled(wcs)
+        enable_with_reason(
+            self.show_grid_check, wcs, self._grid_tip, "Needs Show coordinates on the axes (Display tab)"
+        )
         if not wcs:
             self.show_grid_check.setChecked(False)
 
     # The main window's style dialogs apply to their parent through these
     def schedule_plot(self):
         self.schedule_preview()
-
-    def show_status_message(self, text):
-        self.preview_panel.status_label.setText(text)
 
     def _edit_solar_disk_style(self):
         from ...dialogs.solar_disk_style import SolarDiskStyleDialog
@@ -427,14 +479,17 @@ class OverlaysTabMixin:
         where they came from, for the label."""
         self.plot_settings = settings
         self._plot_settings_source = source
-        self.appearance_label.setText(f"Plot appearance: {source}")
+        self.appearance_label.setText(source[:1].upper() + source[1:])
+        enable_with_reason(
+            self.reset_look_btn, settings is not None, "Back to the video's own look",
+            "This is the video's own look",
+        )
         self.schedule_preview()
 
     def _copy_viewer_look(self, main_window, notify=False):
         """Solar disk, beam, grid and plot appearance of the main window's
         current tab."""
-        tab_widget = getattr(main_window, "tab_widget", None)
-        tab = tab_widget.currentWidget() if tab_widget is not None else None
+        tab = viewer_tab(main_window)
         if tab is None or not hasattr(tab, "plot_settings"):
             if notify:
                 QMessageBox.information(
