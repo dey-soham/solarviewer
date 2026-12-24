@@ -1,14 +1,20 @@
 """
 Showing a file on its way from a server: how much of it has come, how long
-the rest may take, and since when nothing has.
+the rest may take, and since when nothing has. TransferLine is the foot of the
+file browser; wait_for_download is for a window that waits for one file, such
+as the next image of a server's folder.
 """
 
+import os
 import time
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
+from PyQt5.QtCore import QEventLoop, Qt, QTimer
+from PyQt5.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgressBar, QVBoxLayout, QWidget
 
+from ..ui import background
+from ..ui.activity import begin_activity, pills_held
 from ..ui.download_parts import _duration_text
+from ..ui.widgets import button_bar, dialog_layout
 from .browser_parts import ElidedLabel, progress_text
 
 # Seconds without data before a download says so
@@ -112,3 +118,63 @@ class TransferLine(QWidget):
             text += f" · no data for {quiet:.0f} s"
             self.amount.setText(self._come)  # (with no guess at the time left)
         self.label.setText(text)
+
+
+class DownloadDialog(QDialog):
+    """The file ``name`` on its way, and Cancel."""
+
+    def __init__(self, name, parent=None):
+        super().__init__(parent.window() if parent is not None else None)
+        self.setWindowTitle("Downloading")
+        self.setWindowModality(Qt.WindowModal)
+        self.setMinimumWidth(460)
+        layout = dialog_layout(self)
+        self.transfer = TransferLine()
+        self.transfer.start(name)
+        layout.addWidget(self.transfer)
+        box, _buttons = button_bar(secondary=("Cancel", self.reject))
+        layout.addWidget(box)
+
+
+def wait_for_download(parent, thread):
+    """Start the DownloadThread ``thread`` and wait for it, the window of
+    ``parent`` drawing meanwhile; returns the path of the copy. As every wait
+    of the application (see ui.background): a short one shows in the pill
+    alone, a longer one has a window with Cancel, which raises
+    InterruptedError at once, whatever the thread waits on."""
+    name = os.path.basename(thread.remote_path)
+    ended, cancelled = {}, []
+    thread.finished.connect(lambda copy: ended.update(copy=copy))
+    thread.error.connect(lambda reason: ended.update(error=reason))
+    dialog = DownloadDialog(name, parent)
+    dialog.rejected.connect(lambda: cancelled.append(True))
+    thread.progress.connect(dialog.transfer.on_progress)
+    thread.phase.connect(dialog.transfer.on_phase)
+    thread.start()
+    app = QApplication.instance()
+    due = time.monotonic() + background.SHOW_AFTER_MS / 1000
+    poll = QTimer()  # wakes the waiting below to look at the thread
+    try:
+        with begin_activity(f"Downloading {name}…", parent, blocking=False):
+            while not thread.wait(10) and time.monotonic() < due:
+                app.processEvents(QEventLoop.ExcludeUserInputEvents)
+        if not (ended or thread.isFinished()):
+            dialog.show()
+            poll.start(20)
+            loop = QEventLoop()
+            with pills_held():
+                while not (ended or cancelled or thread.isFinished()):
+                    loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
+    finally:
+        poll.stop()
+        dialog.transfer.stop()
+        dialog.hide()
+        dialog.deleteLater()
+    if cancelled and not ended:
+        thread.cancel()
+        raise InterruptedError("Download cancelled")
+    thread.wait()
+    app.processEvents(QEventLoop.ExcludeUserInputEvents)  # (its last word may be on its way)
+    if "copy" not in ended:
+        raise RuntimeError(ended.get("error", "the download ended unexpectedly"))
+    return ended["copy"]

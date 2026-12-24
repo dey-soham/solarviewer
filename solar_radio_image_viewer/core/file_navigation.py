@@ -599,7 +599,8 @@ class FileNavigationMixin:
     def _fetch_remote_file(self, remote_path, connection):
         """As _load_remote_file, but what goes wrong is raised (Cancelled or
         InterruptedError: the user stopped it)."""
-        from ..remote.download_thread import look_up
+        from ..remote.download_thread import DownloadThread, look_up
+        from ..remote.transfer import wait_for_download
 
         cache = self.window().remote_cache
         self._await_ending_download()
@@ -611,73 +612,14 @@ class FileNavigationMixin:
         )
         if info.is_dir and info.table_type == "":
             raise RuntimeError("it is a folder, not a CASA image")
-        return copy or self._download_with_dialog(connection, cache, remote_path, info)
-
-    def _download_with_dialog(self, connection, cache, remote_path, info):
-        """Fetch ``remote_path`` (``info``: as the server has it) into
-        ``cache``, its progress in a dialog; returns the copy's path."""
-        from PyQt5.QtCore import QEventLoop
-        from PyQt5.QtWidgets import QProgressDialog
-
-        from ..remote.browser_parts import progress_text
-        from ..remote.download_thread import DownloadThread
-
-        name = os.path.basename(remote_path)
-        progress = QProgressDialog(f"Downloading {name}…", "Cancel", 0, 0, self)
-        progress.setWindowTitle("Downloading")
-        progress.setWindowModality(Qt.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setMinimumWidth(380)
-        progress.setAutoReset(False)  # (at 100%: the image is about to come)
-
+        if copy:
+            return copy
         thread = DownloadThread(connection, cache, remote_path, info)
-        loop = QEventLoop()
-        got = {}
-
-        def on_progress(done, total):
-            if total > 0:
-                progress.setRange(0, 1000)
-                progress.setValue(int(1000 * done / total))
-                progress.setLabelText(f"Downloading {name}…\n{progress_text(done, total)}")
-
-        def end(**what):
-            got.update(what)
-            loop.quit()
-
-        def on_cancel():
-            thread.cancel()
-            end(cancelled=True)  # (at once, whatever the thread waits on)
-
-        thread.progress.connect(on_progress)
-        thread.phase.connect(progress.setLabelText)
-        thread.finished.connect(lambda copy: end(copy=copy))
-        thread.error.connect(lambda reason: end(error=reason))
-        progress.canceled.connect(on_cancel)
-
-        # Safety watchdog: a thread that dies without a word (a crash in
-        # native code) must not leave the window waiting for ever
-        watchdog = QTimer()
-        watchdog.timeout.connect(
-            lambda: thread.isFinished() and end(error="the download ended unexpectedly")
-        )
-        watchdog.start(2000)
-        thread.start()
-        progress.show()
-        loop.exec_()
-        watchdog.stop()
-        # (Closing the dialog is also heard as Cancel)
-        progress.canceled.disconnect(on_cancel)
-        thread.progress.disconnect(on_progress)
-        progress.close()
-        progress.deleteLater()
-
-        if got.get("cancelled"):
+        try:
+            return wait_for_download(self, thread)
+        except InterruptedError:
             FileNavigationMixin._ending_download = thread
-            raise InterruptedError("Download cancelled")
-        thread.wait()
-        if "error" in got:
-            raise RuntimeError(got["error"])
-        return got["copy"]
+            raise
 
     def _await_ending_download(self):
         """Wait for the download cancelled last, if it runs yet: it replaces
