@@ -1,25 +1,31 @@
+"""
+Images from RA/Dec to helioprojective coordinates (Solar X/Y) and back.
+
+An image is turned so that the north of its new frame is up: the Sun's, or
+the sky's. Both frames are directions as the image's observer sees them
+(observer.py finds it), so what is needed is where the Sun's centre and its
+north are for that observer, and where the image's own header puts its pixels
+(sky_grid.py).
+
+The functions that write a file return True. An image that cannot be
+converted is an exception, whose text says why in words for the user.
+
+Runs from the command line too:
+``python -m solar_radio_image_viewer.coordinates.helioprojective convert in.fits out.fits``
+"""
+
 import logging
 import os
 import sys
 import tempfile
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
-logger = logging.getLogger(__name__)
-
-# Only set QT_QPA_PLATFORM to offscreen when running this script directly
-# This prevents issues when importing this module from other scripts
-if __name__ == "__main__":
-    os.environ["QT_QPA_PLATFORM"] = "offscreen"
-
-import numpy as np, matplotlib.pyplot as plt, astropy.units as u
-from astropy.coordinates import (
-    GCRS,
-    EarthLocation,
-    SkyCoord,
-)
-from astropy.time import Time
+import astropy.units as u
+import numpy as np
+from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.io import fits
-from matplotlib import rcParams
+from astropy.time import Time
+
 from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casatools)
 from casatools import image as IA
 
@@ -28,14 +34,21 @@ from casatools import image as IA
 try:
     import sunpy.map
     from sunpy.coordinates import Helioprojective
-    from sunpy.coordinates.sun import P
 
     sunpy_imported = True
 except ImportError:
-    logger.error("sunpy is not installed or some components are missing")
     sunpy_imported = False
 
 from ..processing.fits_io import is_fits, readable_image_path
+from ..processing.image_meta import header_frequency
+from ..processing.stokes import (
+    fits_stokes_axis,
+    fits_stokes_labels,
+    product_unit,
+    read_planes,
+    stokes_product,
+    uses_rms,
+)
 from .observer import (  # noqa: F401  (they were here: old imports still find them)
     KNOWN_OBSERVATORIES,
     OBSERVER_KEYS,
@@ -46,17 +59,61 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     extract_telescope_position,
     get_Earthlocation,
     itrf_to_geodetic,
+    radec_of,
+    solar_axes,
+    solar_north_angle,
 )
-from ..processing.stokes import (
-    fits_stokes_axis,
-    fits_stokes_labels,
-    read_planes,
-    stokes_product,
-)
+from .sky_grid import north_up, resample, sky_wcs, trimmed, turned
+
+logger = logging.getLogger(__name__)
 
 
-rcParams["axes.linewidth"] = 1.4
-rcParams["font.size"] = 12
+def _need_sunpy():
+    if not sunpy_imported:
+        raise RuntimeError("Converting coordinates needs sunpy, which is not installed")
+
+
+@contextmanager
+def _as_fits(image, name):
+    """The FITS file to read for ``image``: itself, or for a CASA image an
+    export of it (named ``name`` and the process's id), gone afterwards."""
+    image = readable_image_path(image)
+    if is_fits(image):
+        yield image
+        return
+    exported = os.path.join(tempfile.gettempdir(), f"{name}_{os.getpid()}.fits")
+    try:
+        yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
+    finally:
+        if os.path.exists(exported):
+            os.remove(exported)
+
+
+def _image_time(header):
+    """When the image was taken."""
+    when = header.get("DATE-OBS") or header.get("DATE_OBS")
+    if not when:
+        raise ValueError("The image does not say when it was taken (it has no DATE-OBS)")
+    try:
+        return Time(when)
+    except ValueError:
+        raise ValueError(f"The time of the image cannot be read (its DATE-OBS is {when})") from None
+
+
+def _is_solar(wcs):
+    return wcs.wcs.ctype[0].startswith(("HPLN", "HPLT"))
+
+
+def _observer_of(fits_file, header, obstime, lat, long, height, observatory):
+    """The observer of the image in GCRS and the name of its telescope: at the
+    place the caller gives (an observatory SolarViewer knows, or a latitude,
+    longitude and height), else where the image says it was."""
+    if observatory is not None or None not in (lat, long, height):
+        place = get_Earthlocation(fits_file, lat, long, height, observatory)
+        if place is not None:
+            return SkyCoord(place.get_gcrs(obstime)), observatory or header.get("TELESCOP")
+    return _seen_from(fits_file, header, obstime)
+
 
 def convert_to_hpc(
     fits_file,
@@ -70,18 +127,18 @@ def convert_to_hpc(
     sun_radius_arcmin=60,
 ):
     """
-    Convert a FITS file to helioprojective coordinates
-    TODO: Redundantly written for ndim>2 and ndim=2, should be refactored
+    Convert a FITS file to helioprojective coordinates: the ``Stokes`` product
+    as a sunpy map, the image's CASA coordinate system and its beam.
 
     A ratio (Lfrac, Vfrac...) or the polarization angle is given within
     ``sun_radius_arcmin`` of the Sun's centre and blank further out; 0 gives
-    it over the whole image.
+    it over the whole image. The telescope is where the image says, unless
+    ``observatory`` (one of KNOWN_OBSERVATORIES) or ``lat``, ``long`` and
+    ``height`` say otherwise.
     """
     maps, csys, psf = convert_to_hpc_planes(
         fits_file, [Stokes], thres, lat, long, height, observatory, rms_box, sun_radius_arcmin
     )
-    if maps is None:
-        return None, None, None
     return maps[0], csys, psf
 
 
@@ -97,315 +154,134 @@ def convert_to_hpc_planes(
     sun_radius_arcmin=60,
 ):
     """
-    Like :func:`convert_to_hpc`, for several Stokes products of one image.
-
-    The file is read and the helioprojective header worked out once, and the
-    planes are rotated to solar north in parallel. Returns ``(maps, csys,
-    psf)`` with one map per entry of ``stokes_list`` (None where that product
-    could not be made), or ``(None, None, None)`` if the image can't be read.
-    Only a single product is supported for 2D images.
+    Like :func:`convert_to_hpc`, for several Stokes products of one image,
+    whose file is read and whose geometry is worked out once: ``(maps, csys,
+    psf)`` with one map per entry of ``stokes_list``. Of a cube, the first
+    channel.
     """
+    _need_sunpy()
     fits_file = readable_image_path(fits_file)
-    if not sunpy_imported:
-        logger.error("Cannot convert to helioprojective coordinates without sunpy")
-        return None, None, None
+    ia_tool = IA()
+    ia_tool.open(fits_file)
+    psf = ia_tool.restoringbeam()
+    csys = ia_tool.coordsys()
+    ia_tool.close()
 
-    try:
-        ia_tool = IA()
-        ia_tool.open(fits_file)
-        psf = ia_tool.restoringbeam()
-        csys = ia_tool.coordsys()
-        ia_tool.close()
-    except Exception as e:
-        raise RuntimeError(f"Failed to open image {fits_file}: {e}")
+    with fits.open(fits_file, memmap=True) as hdul:
+        header, data = hdul[0].header, hdul[0].data
+        source = sky_wcs(header)
+        if _is_solar(source):
+            raise ValueError("The image is in Solar X/Y already")
+        labels, stokes_axis = fits_stokes_labels(header), fits_stokes_axis(header)
 
-    # Read the FITS file
-    hdu = fits.open(fits_file, memmap=True)
-    header = hdu[0].header
-    if header["SIMPLE"] == False:
-        logger.error("FITS file is not a valid image")
-        return None, None, None
-    ndim = header["NAXIS"]
-
-    if ndim > 2:
-        try:
-            # Create a mapping of axis types to their positions
-            axis_types = {f"CTYPE{i+1}": header[f"CTYPE{i+1}"] for i in range(ndim)}
-            stokes_axis = None
-            freq_axis = None
-            spatial_axes = []
-
-            # Find the axes by their types
-            for axis_num, axis_type in axis_types.items():
-                axis_index = int(axis_num[-1]) - 1  # Convert to 0-based index
-                if axis_type == "STOKES":
-                    stokes_axis = axis_index
-                elif axis_type == "FREQ":
-                    freq_axis = axis_index
-                elif axis_type in ["RA---SIN", "DEC--SIN", "HPLN-TAN", "HPLT-TAN"]:
-                    spatial_axes.append(axis_index)
-
-            # Account for NumPy/FITS axis reversal
-            # In FITS: (RA, DEC, FREQ, STOKES) -> In NumPy: (STOKES, FREQ, DEC, RA)
-            numpy_axis_map = {}
+        def read_plane(plane_index):
+            """The Stokes plane at ``plane_index``, first channel, as [x, y]."""
+            index = [0] * (data.ndim - 2)
             if stokes_axis is not None:
-                numpy_axis_map[stokes_axis] = ndim - stokes_axis - 1
-            if freq_axis is not None:
-                numpy_axis_map[freq_axis] = ndim - freq_axis - 1
-            for spatial_axis in spatial_axes:
-                numpy_axis_map[spatial_axis] = ndim - spatial_axis - 1
+                index[data.ndim - stokes_axis] = plane_index
+            return np.array(data[tuple(index)]).T
 
+        products = [
+            stokes_product(
+                stokes,
+                read_planes(labels, stokes, read_plane),
+                thres,
+                rms_box,
+                csys,
+                sun_radius_arcmin=sun_radius_arcmin,
+            ).T  # [y, x], the order of the FITS data
+            for stokes in stokes_list
+        ]
 
-            # Update the axes to their NumPy positions
-            if stokes_axis is not None:
-                stokes_axis = numpy_axis_map[stokes_axis]
-            if freq_axis is not None:
-                original_freq_axis = (
-                    freq_axis + 1
-                )  # Save the original FITS axis number (1-indexed)
-                freq_axis = numpy_axis_map[freq_axis]
+    obstime = _image_time(header)
+    observer, telescope = _observer_of(
+        fits_file, header, obstime, lat, long, height, observatory
+    )
+    axes = solar_axes(observer, obstime)
+    # The new image's reference is the image's own, where it is on the Sun's sky
+    reference = turned(*source.wcs.crval[[source.wcs.lng, source.wcs.lat]], axes)
+    grid, shape = north_up(source, products[0].shape, axes, ("HPLN-TAN", "HPLT-TAN"), reference)
+    solar_header = _solar_header(
+        header, grid, shape, obstime, observer, telescope, psf, solar_north_angle(axes)
+    )
 
-            data_all = hdu[0].data
-        except Exception:
-            return None, None, None
-
-        labels = fits_stokes_labels(header) if stokes_axis is not None else None
-
-        def read_plane(plane_idx):
-            """The Stokes plane at ``plane_idx``, first channel, as [x, y]."""
-            index = [slice(None)] * ndim
-            if stokes_axis is not None:
-                index[stokes_axis] = plane_idx
-            if freq_axis is not None:
-                index[freq_axis] = 0
-            return np.array(data_all[tuple(index)]).T
-
-        def select(Stokes):
-            """The ``Stokes`` product as [y, x], the order of the FITS data."""
-            planes = read_planes(labels, Stokes, read_plane)
-            return stokes_product(
-                Stokes, planes, thres, rms_box, csys, sun_radius_arcmin=sun_radius_arcmin
-            ).T
-
-        planes = []
-        for Stokes in stokes_list:
-            try:
-                planes.append(select(Stokes))
-            except Exception:
-                planes.append(None)
-        data = next((plane for plane in planes if plane is not None), None)
-        if data is None:
-            return None, None, None
-
-
-        # Get frequency from the appropriate header keyword based on the original FITS axis
-        if freq_axis is not None:
-            frequency = header[f"CRVAL{original_freq_axis}"] * u.Hz
+    planes = []
+    for stokes, product in zip(stokes_list, products):
+        if stokes == "PANG":
+            # -90 degrees is the same angle as 90, and halfway between them is
+            # not 0: it is the angle's direction that can be interpolated
+            planes += [np.cos(np.deg2rad(2 * product)), np.sin(np.deg2rad(2 * product))]
         else:
-            # Try to find frequency from other header keywords if freq_axis is not identified
-            if "FREQ" in header:
-                frequency = header["FREQ"] * u.Hz
-            else:
-                raise RuntimeError("Could not determine frequency from header")
-        obstime = Time(header["date-obs"])
-        gcrs, observatory = _seen_from(fits_file, header, obstime)
-        reference_coord = SkyCoord(
-            header["CRVAL1"] * u.Unit(header["CUNIT1"]),
-            header["CRVAL2"] * u.Unit(header["CUNIT2"]),
-            frame="gcrs",
-            obstime=obstime,
-            obsgeoloc=gcrs.cartesian,
-            obsgeovel=gcrs.velocity.to_cartesian(),
-            distance=gcrs.hcrs.distance,
-        )
-        reference_coord_arcsec = reference_coord.transform_to(
-            Helioprojective(observer=gcrs)
-        )
-        cdelta_1 = (np.abs(header["CDELT1"]) * u.deg).to(u.arcsec)
-        cdelta_2 = (np.abs(header["CDELT2"]) * u.deg).to(u.arcsec)
-        P_angle = P(obstime) * -1
-
-        # Ensure frequency unit is properly formatted for the FITS header
-        new_header = sunpy.map.make_fitswcs_header(
-            data,
-            reference_coord_arcsec,
-            reference_pixel=u.Quantity(
-                [header["CRPIX1"] - 1, header["CRPIX2"] - 1] * u.pix,
-            ),
-            scale=u.Quantity([cdelta_1, cdelta_2] * u.arcsec / u.pix),
-            rotation_angle=P_angle,
-            wavelength=frequency.to(u.MHz).round(2),
-            observatory=observatory,
-        )
-
-        # Add additional metadata to the header
-        new_header["DATE-OBS"] = header.get("DATE-OBS", obstime.isot)
-        new_header["TELESCOP"] = observatory
-        new_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
-        new_header["OBJECT"] = "Sun"
-        new_header["ORIGIN"] = "Solar Radio Image Viewer"
-
-        # Add frequency information
-        new_header["FREQ"] = frequency.to(u.Hz).value
-        new_header["FREQUNIT"] = "Hz"
-
-        # Add coordinate system information
-        new_header["WCSNAME"] = "Helioprojective"
-        new_header["CTYPE1"] = (
-            "HPLN-TAN"  # Helioprojective longitude with TAN projection
-        )
-        new_header["CTYPE2"] = (
-            "HPLT-TAN"  # Helioprojective latitude with TAN projection
-        )
-        new_header["CUNIT1"] = "arcsec"
-        new_header["CUNIT2"] = "arcsec"
-
-        # Add original processing information if available
-        if "HISTORY" in new_header:
-            for history in header["HISTORY"]:
-                new_header.append(history)
-
-        # Add new history entry
-        new_history = f"Converted to helioprojective coordinates on {Time.now().isot}"
-        if "HISTORY" in new_header:
-            if isinstance(new_header["HISTORY"], list):
-                new_header["HISTORY"].append(new_history)
-            else:
-                new_header["HISTORY"] = [new_header["HISTORY"], new_history]
-        else:
-            new_header["HISTORY"] = new_history
-
-        # Add beam information if available (adjust BPA by P-angle rotation)
-        if psf:
-            new_header["BMAJ"] = header["BMAJ"]
-            new_header["BMIN"] = header["BMIN"]
-            # Adjust beam position angle by the P-angle rotation
-            original_bpa = header.get("BPA", 0)
-            rotated_bpa = original_bpa + P_angle.to(u.deg).value
-            new_header["BPA"] = rotated_bpa
-
-        # Ensure the wavelength unit is properly formatted
-        if "waveunit" in new_header:
-            waveunit = new_header["waveunit"].strip().lower()
-            if waveunit == "mhz":
-                new_header["waveunit"] = "MHz"
-            elif waveunit == "ghz":
-                new_header["waveunit"] = "GHz"
-            elif waveunit == "khz":
-                new_header["waveunit"] = "kHz"
-            elif waveunit == "hz":
-                new_header["waveunit"] = "Hz"
-
-        def to_hpc_map(Stokes, plane):
-            if plane is None:
-                return None
-            plane_header = new_header.copy()
-            # Add information about the Stokes parameter
-            plane_header["STOKES"] = Stokes
-            map = sunpy.map.Map(plane, plane_header)
-            try:
-                map_rotated = map.rotate(P_angle)
-            except Exception as e:
-                logger.error(f"Error rotating the map by the P angle: {e}")
-                map_rotated = None
-
-            return map_rotated
-
-        if len(planes) == 1:
-            maps = [to_hpc_map(stokes_list[0], planes[0])]
-        else:
-            # The rotations dominate and run in parallel (scipy releases the GIL)
-            with ThreadPoolExecutor(len(planes)) as pool:
-                maps = list(pool.map(to_hpc_map, stokes_list, planes))
-        return maps, csys, psf
-    elif ndim == 2:
-        Stokes = stokes_list[0]
-        data = hdu[0].data
-        try:
-            # Try CRVAL3 first, then fallback to RESTFRQ or FREQ
-            if "CRVAL3" in header:
-                freq = header["CRVAL3"] * u.Hz
-            elif "RESTFRQ" in header:
-                freq = header["RESTFRQ"] * u.Hz
-            elif "FREQ" in header:
-                freq = header["FREQ"] * u.Hz
-            else:
-                logger.warning("No frequency keyword found in header")
-                freq = None
-        except Exception as e:
-            logger.error(f"Error getting frequency: {e}")
-            freq = None
-        try:
-            obstime = Time(hdu[0].header["DATE-OBS"])
-        except Exception as e:
-            logger.error(f"Error getting observation time: {e}")
-            obstime = None
-        gcrs, observatory = _seen_from(fits_file, header, obstime)
-        reference_coord = SkyCoord(
-            header["CRVAL1"] * u.Unit(header["CUNIT1"]),
-            header["CRVAL2"] * u.Unit(header["CUNIT2"]),
-            frame="gcrs",
-            obstime=obstime,
-            obsgeoloc=gcrs.cartesian,
-            obsgeovel=gcrs.velocity.to_cartesian(),
-            distance=gcrs.hcrs.distance,
-        )
-        # Transform to Helioprojective frame (same as 4D branch)
-        reference_coord_arcsec = reference_coord.transform_to(
-            Helioprojective(observer=gcrs)
-        )
-        cdelta_1 = (np.abs(header["CDELT1"]) * u.deg).to(u.arcsec)
-        cdelta_2 = (np.abs(header["CDELT2"]) * u.deg).to(u.arcsec)
-        P_angle = P(obstime) * -1
-        new_header = sunpy.map.make_fitswcs_header(
-            data,
-            reference_coord_arcsec,
-            reference_pixel=u.Quantity(
-                [header["CRPIX1"] - 1, header["CRPIX2"] - 1] * u.pix
-            ),
-            scale=u.Quantity([cdelta_1, cdelta_2] * u.arcsec / u.pix),
-            rotation_angle=P_angle,
-            wavelength=freq.to(u.MHz).round(2) if freq is not None else None,
-            observatory=observatory,
-        )
-        new_header["DATE-OBS"] = header.get("DATE-OBS", obstime.isot)
-        new_header["TELESCOP"] = observatory
-        new_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
-        new_header["OBJECT"] = "Sun"
-        new_header["ORIGIN"] = "Solar Radio Image Viewer"
-        if freq is not None:
-            new_header["FREQ"] = freq.to(u.Hz).value
-            new_header["FREQUNIT"] = "Hz"
-        for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's, not a frequency)
-            if key in header:
-                new_header[key] = header[key]
-        new_header["WCSNAME"] = "Helioprojective"
-        new_header["CTYPE1"] = "HPLN-TAN"
-        new_header["CTYPE2"] = "HPLT-TAN"
-        new_header["CUNIT1"] = "arcsec"
-        new_header["CUNIT2"] = "arcsec"
-        new_header["STOKES"] = Stokes
-        if psf:
-            new_header["BMAJ"] = header["BMAJ"]
-            new_header["BMIN"] = header["BMIN"]
-            # Adjust beam position angle by the P-angle rotation
-            original_bpa = header.get("BPA", 0)
-            rotated_bpa = original_bpa + P_angle.to(u.deg).value
-            new_header["BPA"] = rotated_bpa
+            planes.append(product)
+    planes = iter(resample(planes, source, grid, axes, shape))
+    maps = []
+    for stokes in stokes_list:
+        plane = next(planes)
+        if stokes == "PANG":
+            plane = np.rad2deg(np.arctan2(next(planes), plane)) / 2
+        plane_header = solar_header.copy()
+        plane_header["STOKES"] = stokes
+        if uses_rms(stokes):  # (a ratio or an angle)
+            plane_header["BUNIT"] = product_unit(stokes, None)
+        elif "BUNIT" in header:
+            plane_header["BUNIT"] = header["BUNIT"]
         # Not Map(), whose class for the instrument may want what's not here:
         # AIA's a wavelength, which an RA/Dec image from before may not have
-        map = sunpy.map.GenericMap(data, new_header)
-        # (A fallback here once rotated by the map's own metadata instead,
-        # silently; a map that cannot be rotated by the P angle is an error)
-        try:
-            map_rotated = map.rotate(P_angle)
-        except Exception as e:
-            logger.error(f"Error rotating the map by the P angle: {e}")
-            map_rotated = None
+        maps.append(sunpy.map.GenericMap(plane, plane_header))
+    return maps, csys, psf
 
-        return [map_rotated], csys, psf
-    else:
-        return None, None, None
+
+def _beam(header, psf=None):
+    """The major and minor axis and the position angle of the beam, in
+    degrees, as the header has them or else CASA (``psf``: it finds them in
+    the HISTORY too); None without any."""
+    try:
+        return float(header["BMAJ"]), float(header["BMIN"]), float(header.get("BPA", 0))
+    except (KeyError, TypeError, ValueError):
+        pass
+    if psf and "major" in psf:
+        parts = (psf[name] for name in ("major", "minor", "positionangle"))
+        return tuple(u.Quantity(part["value"], part["unit"]).to_value(u.deg) for part in parts)
+    return None
+
+
+def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_angle):
+    """The FITS header of an image with the ``header`` of an RA/Dec one, on
+    the pixels ``grid`` (a WCS, with the image's ``shape``) in Solar X/Y."""
+    frequency = header_frequency(header)
+    lon, lat = grid.wcs.crval
+    solar_header = fits.Header(
+        sunpy.map.make_fitswcs_header(
+            shape,
+            SkyCoord(
+                lon * u.deg, lat * u.deg, frame=Helioprojective(observer=observer, obstime=obstime)
+            ),
+            reference_pixel=(grid.wcs.crpix - 1) * u.pix,
+            scale=grid.wcs.cdelt * u.deg / u.pix,
+            wavelength=None if frequency is None else (frequency * u.Hz).to(u.MHz).round(2),
+            observatory=telescope,
+        )
+    )
+    solar_header["DATE-OBS"] = header.get("DATE-OBS", obstime.isot)
+    solar_header["TELESCOP"] = telescope
+    solar_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
+    solar_header["OBJECT"] = "Sun"
+    solar_header["ORIGIN"] = "Solar Radio Image Viewer"
+    if frequency is not None:
+        solar_header["FREQ"] = frequency
+        solar_header["FREQUNIT"] = "Hz"
+    for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's, not a frequency)
+        if key in header:
+            solar_header[key] = header[key]
+    solar_header["WCSNAME"] = "Helioprojective"
+    beam = _beam(header, psf)
+    if beam is not None:
+        solar_header["BMAJ"], solar_header["BMIN"], angle = beam
+        solar_header["BPA"] = angle - north_angle  # (from the north of the image's frame)
+    for line in header.get("HISTORY", []):
+        solar_header.add_history(line)
+    solar_header.add_history(f"Converted to helioprojective coordinates on {Time.now().isot}")
+    return solar_header
 
 
 def convert_casaimage_to_fits(
@@ -433,6 +309,184 @@ def convert_casaimage_to_fits(
     )
 
     return fitsname
+
+
+def convert_and_save_hpc(
+    input_fits_file,
+    output_fits_file,
+    Stokes="I",
+    thres=10,
+    lat=None,
+    long=None,
+    height=None,
+    observatory=None,
+    overwrite=True,
+    temp_suffix="",
+    sun_radius_arcmin=60,
+):
+    """
+    Convert one Stokes product of an image to helioprojective coordinates and
+    save it as a FITS file.
+
+    Parameters
+    ----------
+    input_fits_file : str
+        Path to the input FITS file or CASA image.
+    output_fits_file : str
+        Path to save the output FITS file.
+    Stokes : str, optional
+        Stokes parameter to use. Default is "I".
+    thres : float, optional
+        The threshold of a ratio or of the polarization angle, in units of
+        the RMS. Default is 10.
+    lat, long : str or float, optional
+        The observer's latitude and longitude, as "-26:42:11.95" or in
+        degrees, and
+    height : float, optional
+        its height in meters: where the image says, if left out.
+    observatory : str, optional
+        One of KNOWN_OBSERVATORIES instead of a position.
+    overwrite : bool, optional
+        Whether to overwrite the output file if it exists. Default is True.
+    temp_suffix : str, optional
+        Suffix to add to temporary files to avoid conflicts. Default is "".
+    sun_radius_arcmin : float, optional
+        How far from the Sun's centre, in arcminutes, a ratio (Lfrac, Vfrac...)
+        or the polarization angle is given; blank further out. 0 gives it over
+        the whole image. Default is 60.
+    """
+    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}") as image:
+        solar, _, _ = convert_to_hpc(
+            image,
+            Stokes=Stokes,
+            thres=thres,
+            lat=lat,
+            long=long,
+            height=height,
+            observatory=observatory,
+            sun_radius_arcmin=sun_radius_arcmin,
+        )
+    fits.writeto(output_fits_file, solar.data, solar.fits_header, overwrite=overwrite)
+    return True
+
+
+def convert_and_save_hpc_all_stokes(
+    input_fits_file,
+    output_fits_file,
+    thres=10,
+    lat=None,
+    long=None,
+    height=None,
+    observatory=None,
+    overwrite=True,
+    temp_suffix="",
+):
+    """
+    Convert an image to helioprojective coordinates with all its Stokes
+    planes, and save it as a FITS file with its Stokes axis (one plane: as
+    :func:`convert_and_save_hpc` does, whose parameters these are).
+    """
+    with _as_fits(input_fits_file, f"temp_hpc_all{temp_suffix}") as image:
+        header = fits.getheader(image)
+        # The planes by their labels: an image may hold I and V, or LL alone
+        labels = fits_stokes_labels(header) or ["I"]
+        maps, _, _ = convert_to_hpc_planes(
+            image,
+            labels,
+            thres=thres,
+            lat=lat,
+            long=long,
+            height=height,
+            observatory=observatory,
+        )
+    data, solar_header = maps[0].data, maps[0].fits_header
+    if len(maps) > 1:
+        data = np.stack([solar.data for solar in maps])
+        del solar_header["STOKES"]  # (of one plane)
+        solar_header["CTYPE3"] = "STOKES"
+        axis = fits_stokes_axis(header)
+        for key in ("CRVAL", "CDELT", "CRPIX"):
+            solar_header[f"{key}3"] = header.get(f"{key}{axis}", 1.0)
+    fits.writeto(output_fits_file, data, solar_header, overwrite=overwrite)
+    return True
+
+
+# What a helioprojective image's header says that holds for its RA/Dec copy
+_KEPT_KEYS = (
+    "BUNIT", "TELESCOP", "INSTRUME", "DATE-OBS", "FREQ", "FREQUNIT", "OBJECT",
+    "ORIGIN", "STOKES", "RESTFRQ", "WAVELNTH", "WAVEUNIT", *OBSERVER_KEYS,
+)  # fmt: skip
+
+
+def convert_hpc_to_radec(
+    input_fits_file,
+    output_fits_file,
+    overwrite=True,
+):
+    """
+    Convert a helioprojective (Solar-X/Y) image back to RA/Dec coordinates,
+    with all its planes, and save it as a FITS file: celestial north up, the
+    Sun's centre at the reference pixel.
+
+    Parameters
+    ----------
+    input_fits_file : str
+        Path to the input helioprojective image.
+    output_fits_file : str
+        Path to save the output RA/Dec FITS file.
+    overwrite : bool, optional
+        Whether to overwrite the output file if it exists. Default is True.
+    """
+    _need_sunpy()
+    with _as_fits(input_fits_file, "temp_hpc_radec") as image, fits.open(image) as hdul:
+        header, data = hdul[0].header.copy(), np.array(hdul[0].data)
+    source = sky_wcs(header)
+    if not _is_solar(source):
+        raise ValueError(
+            "The image is not in Solar X/Y "
+            f"(its axes are {header.get('CTYPE1')} and {header.get('CTYPE2')})"
+        )
+    obstime = _image_time(header)
+    # The Sun as the image's observer saw it: 8 arcsec from where the Earth's
+    # centre does, for a telescope on the ground with the Sun low
+    axes = solar_axes(_observer_from_header(header, obstime), obstime)
+    north_angle = solar_north_angle(axes)
+    grid, shape = north_up(
+        source, data.shape[-2:], axes.T, ("RA---SIN", "DEC--SIN"), radec_of(axes[0])
+    )
+    planes = resample(list(data.reshape((-1, *data.shape[-2:]))), source, grid, axes.T, shape)
+    planes, grid = trimmed(planes, grid)
+
+    radec_header = fits.Header()
+    for key in _KEPT_KEYS:
+        if key in header:
+            radec_header[key] = header[key]
+    beam = _beam(header)
+    if beam is not None:
+        radec_header["BMAJ"], radec_header["BMIN"], angle = beam
+        radec_header["BPA"] = angle + north_angle  # (from the north of the image's frame)
+    if "RESTFRQ" not in header and (frequency := header_frequency(header)) is not None:
+        radec_header["RESTFRQ"] = frequency
+    for axis in range(3, data.ndim + 1):
+        for key in ("CTYPE", "CRVAL", "CDELT", "CRPIX", "CUNIT"):
+            if f"{key}{axis}" in header:
+                radec_header[f"{key}{axis}"] = header[f"{key}{axis}"]
+    for axis in (1, 2):
+        for key in ("CTYPE", "CUNIT", "CRPIX", "CDELT", "CRVAL"):
+            value = getattr(grid.wcs, key.lower())[axis - 1]
+            radec_header[f"{key}{axis}"] = str(value) if key in ("CTYPE", "CUNIT") else float(value)
+    radec_header["RADESYS"] = "ICRS"
+    radec_header["EQUINOX"] = 2000.0
+    for line in header.get("HISTORY", []):
+        radec_header.add_history(line)
+    radec_header.add_history(f"{RADEC_HISTORY} (rotated {-north_angle:.2f} deg)")
+    fits.writeto(
+        output_fits_file,
+        np.reshape(planes, (*data.shape[:-2], *planes[0].shape)),
+        radec_header,
+        overwrite=overwrite,
+    )
+    return True
 
 
 def plot_helioprojective_map(
@@ -469,19 +523,21 @@ def plot_helioprojective_map(
 
     Returns
     -------
-    map : sunpy.map.Map or None
-        The helioprojective map if successful, None otherwise.
+    solar : sunpy.map.Map
+        The helioprojective map.
     """
-    map, cdelta_1, cdelta_2 = convert_to_hpc(fits_file, **kwargs)
-    if map is not None:
+    import matplotlib.pyplot as plt
+
+    solar, _, _ = convert_to_hpc(fits_file, **kwargs)
+    with plt.rc_context({"axes.linewidth": 1.4, "font.size": 12}):
         # Create a figure with a specific size
         fig = plt.figure(figsize=figsize)
 
         # Create a SunPy plot with proper helioprojective coordinates
-        ax = fig.add_subplot(111, projection=map)
+        ax = fig.add_subplot(111, projection=solar)
 
         # Plot the map with proper coordinate axes and customized appearance
-        im = map.plot(axes=ax, cmap=cmap, title=False)
+        im = solar.plot(axes=ax, cmap=cmap, title=False)
 
         # Add a colorbar with a label
         cbar = plt.colorbar(im, ax=ax, label="Intensity")
@@ -493,11 +549,11 @@ def plot_helioprojective_map(
 
         # Add a limb (solar edge) overlay if requested
         if show_limb:
-            map.draw_limb(axes=ax, color="white", alpha=0.5, linewidth=1.5)
+            solar.draw_limb(axes=ax, color="white", alpha=0.5, linewidth=1.5)
 
         # Set title with observation information
-        wavelength_str = f"{map.wavelength.value:.2f} {map.wavelength.unit}"
-        title = f"Helioprojective Coordinate Map\n{wavelength_str} - {map.date.strftime('%Y-%m-%d %H:%M:%S')}"
+        wavelength_str = f"{solar.wavelength.value:.2f} {solar.wavelength.unit}"
+        title = f"Helioprojective Coordinate Map\n{wavelength_str} - {solar.date.strftime('%Y-%m-%d %H:%M:%S')}"
         ax.set_title(title, fontsize=16)
 
         # Add coordinate labels with larger font
@@ -510,696 +566,8 @@ def plot_helioprojective_map(
 
         # Save the figure with high resolution
         plt.savefig(output_file, dpi=dpi, bbox_inches="tight")
-        print(
-            f"[INFO] Map saved to {output_file} with proper helioprojective coordinates"
-        )
-
-        return map
-    else:
-        logger.error("Failed to convert to helioprojective coordinates")
-        return None
-
-
-def save_helioprojective_map(map_obj, output_file):
-    """
-    Save a helioprojective map as a FITS file.
-
-    Parameters
-    ----------
-    map_obj : sunpy.map.Map
-        The helioprojective map to save.
-    output_file : str
-        The path to save the FITS file.
-
-    Returns
-    -------
-    bool
-        True if the file was saved successfully, False otherwise.
-    """
-    if not sunpy_imported:
-        logger.error("Cannot save helioprojective map without sunpy")
-        return False
-
-    if map_obj is None:
-        logger.error("No map to save")
-        return False
-
-    try:
-        # Save the map as a FITS file
-        map_obj.save(output_file, overwrite=True)
-        logger.info(f"Helioprojective map saved to {output_file}")
-        return True
-    except Exception as e:
-        logger.error(f"Error saving helioprojective map: {str(e)}")
-        return False
-
-
-def convert_and_save_hpc(
-    input_fits_file,
-    output_fits_file,
-    Stokes="I",
-    thres=10,
-    lat=None,
-    long=None,
-    height=None,
-    observatory=None,
-    overwrite=True,
-    temp_suffix="",
-    sun_radius_arcmin=60,
-):
-    """
-    Convert a FITS file to helioprojective coordinates and save it as a new FITS file.
-
-    Parameters
-    ----------
-    input_fits_file : str
-        Path to the input FITS file/Casa Image.
-    output_fits_file : str
-        Path to save the output FITS file.
-    Stokes : str, optional
-        Stokes parameter to use. Default is "I".
-    thres : float, optional
-        Threshold value. Default is 10.
-    lat : str, optional
-        Observer latitude. Default is "-26:42:11.95" (MWA).
-    long : str, optional
-        Observer longitude. Default is "116:40:14.93" (MWA).
-    height : float, optional
-        Observer height in meters. Default is 377.8 (MWA).
-    observatory : str, optional
-        Observatory name. Default is "MWA".
-    overwrite : bool, optional
-        Whether to overwrite the output file if it exists. Default is True.
-    temp_suffix : str, optional
-        Suffix to add to temporary files to avoid conflicts. Default is "".
-    sun_radius_arcmin : float, optional
-        How far from the Sun's centre, in arcminutes, a ratio (Lfrac, Vfrac...)
-        or the polarization angle is given; blank further out. 0 gives it over
-        the whole image. Default is 60.
-
-    Returns
-    -------
-    bool
-        True if the file was saved successfully, False otherwise.
-    """
-    input_fits_file = readable_image_path(input_fits_file)
-    if not sunpy_imported:
-        logger.error("Cannot convert to helioprojective coordinates without sunpy")
-        return False
-
-    temp_filename = None
-    try:
-        # Fix: use AND instead of OR to check if NOT a FITS file
-        if not is_fits(input_fits_file):
-            temp_filename = os.path.join(
-                tempfile.gettempdir(), f"temp_hpc{temp_suffix}_{os.getpid()}.fits"
-            )
-            input_fits_file = convert_casaimage_to_fits(
-                imagename=input_fits_file, fitsname=temp_filename
-            )
-
-        # Get BUNIT from original file BEFORE any processing
-        original_bunit = None
-        try:
-            from astropy.io import fits as afits
-
-            with afits.open(input_fits_file) as orig_hdu:
-                original_bunit = orig_hdu[0].header.get("BUNIT", None)
-        except Exception as e:
-            logger.error(f"Could not read BUNIT: {e}")
-
-        # Convert to helioprojective coordinates
-        map_obj, cdelta_1, cdelta_2 = convert_to_hpc(
-            input_fits_file,
-            Stokes=Stokes,
-            thres=thres,
-            lat=lat,
-            long=long,
-            height=height,
-            observatory=observatory,
-            sun_radius_arcmin=sun_radius_arcmin,
-        )
-
-        if map_obj is None:
-            logger.error("Failed to convert to helioprojective coordinates")
-            return False
-
-        # Save the map as a FITS file
-        map_obj.save(output_fits_file, overwrite=overwrite)
-
-        # Add BUNIT directly to the saved file
-        if original_bunit:
-            from astropy.io import fits as afits
-
-            with afits.open(output_fits_file, mode="update") as hdul:
-                hdul[0].header["BUNIT"] = original_bunit
-                hdul.flush()
-
-        logger.info(f"Helioprojective map saved to {output_fits_file}")
-
-        # Return the map object for further use if needed
-        return True
-    except Exception as e:
-        print(
-            f"[ERROR] Error converting and saving to helioprojective coordinates: {str(e)}"
-        )
-        import traceback
-
-        traceback.print_exc()
-        return False
-    finally:
-        if temp_filename and os.path.exists(temp_filename):
-            os.remove(temp_filename)
-
-
-def convert_and_save_hpc_all_stokes(
-    input_fits_file,
-    output_fits_file,
-    thres=10,
-    lat=None,
-    long=None,
-    height=None,
-    observatory=None,
-    overwrite=True,
-    temp_suffix="",
-):
-    """
-    Convert a FITS file to helioprojective coordinates for all Stokes parameters,
-    and save it as a new FITS file with Stokes axis preserved.
-
-    Parameters
-    ----------
-    input_fits_file : str
-        Path to the input FITS file/Casa Image.
-    output_fits_file : str
-        Path to save the output FITS file.
-    thres : float, optional
-        Threshold value. Default is 10.
-    lat : str, optional
-        Observer latitude.
-    long : str, optional
-        Observer longitude.
-    height : float, optional
-        Observer height in meters.
-    observatory : str, optional
-        Observatory name.
-    overwrite : bool, optional
-        Whether to overwrite the output file if it exists. Default is True.
-    temp_suffix : str, optional
-        Suffix to add to temporary files to avoid conflicts. Default is "".
-
-    Returns
-    -------
-    bool
-        True if the file was saved successfully, False otherwise.
-    """
-    input_fits_file = readable_image_path(input_fits_file)
-    if not sunpy_imported:
-        logger.error("Cannot convert to helioprojective coordinates without sunpy")
-        return False
-
-    temp_filename = None
-    try:
-        original_input = input_fits_file
-
-        if not is_fits(input_fits_file):
-            # Create unique temp filename with provided suffix in a writable directory
-            temp_filename = os.path.join(
-                tempfile.gettempdir(), f"temp_hpc_all{temp_suffix}_{os.getpid()}.fits"
-            )
-            input_fits_file = convert_casaimage_to_fits(
-                imagename=input_fits_file, fitsname=temp_filename
-            )
-
-        # Check how many Stokes parameters are available
-        hdu = fits.open(input_fits_file)
-        header = hdu[0].header
-
-        # Get BUNIT early before temp file is deleted
-        original_bunit = header.get("BUNIT", None)
-        if original_bunit:
-            pass
-
-        # The planes by their labels: an image may hold I and V, or LL alone
-        stokes_list = fits_stokes_labels(header)
-        stokes_axis_fits = fits_stokes_axis(header)
-        if stokes_axis_fits is not None:
-            stokes_axis_cards = {
-                key: header.get(f"{key}{stokes_axis_fits}", 1.0)
-                for key in ("CRVAL", "CDELT", "CRPIX")
-            }
-        hdu.close()
-
-        if stokes_list is None or len(stokes_list) == 1:
-            # Single Stokes - just use regular conversion
-            return convert_and_save_hpc(
-                input_fits_file=original_input,
-                output_fits_file=output_fits_file,
-                Stokes=stokes_list[0] if stokes_list else "I",
-                thres=thres,
-                lat=lat,
-                long=long,
-                height=height,
-                observatory=observatory,
-                overwrite=overwrite,
-                temp_suffix=temp_suffix,
-            )
-
-        # Convert each Stokes parameter
-        stokes_maps = []
-        reference_header = None
-
-        # All planes in one go: the file is read and the geometry worked out once
-        map_objs, _, _ = convert_to_hpc_planes(
-            input_fits_file,
-            stokes_list,
-            thres=thres,
-            lat=lat,
-            long=long,
-            height=height,
-            observatory=observatory,
-        )
-        if map_objs is None:
-            raise RuntimeError(f"Failed to convert first Stokes {stokes_list[0]}")
-        for stokes, map_obj in zip(stokes_list, map_objs):
-            if map_obj is not None:
-                stokes_maps.append(map_obj.data)
-                if reference_header is None:
-                    reference_header = dict(map_obj.meta)
-            else:
-                raise RuntimeError(f"Failed to convert Stokes {stokes}")
-
-        if not stokes_maps:
-            logger.error("No Stokes maps were successfully converted")
-            return False
-
-        # Ensure all Stokes maps have the same shape (reference is first map - Stokes I)
-        reference_shape = stokes_maps[0].shape
-        aligned_maps = [stokes_maps[0]]
-
-        for i, smap in enumerate(stokes_maps[1:], 1):
-            if smap.shape != reference_shape:
-                # Resize to match reference shape
-                from scipy.ndimage import zoom
-
-                zoom_factors = (
-                    reference_shape[0] / smap.shape[0],
-                    reference_shape[1] / smap.shape[1],
-                )
-                smap = zoom(smap, zoom_factors, order=1)
-                # Ensure exact shape match after zoom
-                smap = smap[: reference_shape[0], : reference_shape[1]]
-            aligned_maps.append(smap)
-
-        # Stack all Stokes into a single 3D array
-        stokes_data = np.stack(aligned_maps, axis=0)
-
-        # Create new header with Stokes axis
-        from astropy.io import fits as afits
-
-        # BUNIT was already read earlier (before temp file deletion)
-
-        new_header = afits.Header()
-        for key, value in reference_header.items():
-            if key not in ["COMMENT", "HISTORY", ""]:
-                try:
-                    new_header[key] = value
-                except Exception:
-                    pass
-
-        # Update for 3D with Stokes
-        new_header["NAXIS"] = 3
-        new_header["NAXIS3"] = len(stokes_maps)
-        new_header["CTYPE3"] = "STOKES"
-        for key, value in stokes_axis_cards.items():
-            new_header[f"{key}3"] = value
-        new_header["CUNIT3"] = ""
-
-        # Preserve BUNIT from original file
-        if original_bunit:
-            new_header["BUNIT"] = original_bunit
-
-        # Remove single-Stokes marker if present
-        if "STOKES" in new_header:
-            del new_header["STOKES"]
-
-        # Write the combined FITS file
-        hdu_out = afits.PrimaryHDU(stokes_data, header=new_header)
-        hdu_out.header.add_history(
-            "Converted to Helioprojective coordinates with SolarViewer"
-        )
-        hdu_out.writeto(output_fits_file, overwrite=overwrite)
-
-        return True
-
-    except Exception as e:
-        print(
-            f"[ERROR] Error converting and saving all Stokes to helioprojective: {str(e)}"
-        )
-        import traceback
-
-        traceback.print_exc()
-        return False
-    finally:
-        if temp_filename and os.path.exists(temp_filename):
-            os.remove(temp_filename)
-
-
-def convert_hpc_to_radec(
-    input_fits_file,
-    output_fits_file,
-    overwrite=True,
-):
-    """
-    Convert a helioprojective (Solar-X/Y) FITS file back to RA/Dec coordinates.
-
-    This actually rotates the data by the P-angle to undo the solar rotation.
-
-    Parameters
-    ----------
-    input_fits_file : str
-        Path to the input helioprojective FITS file.
-    output_fits_file : str
-        Path to save the output RA/Dec FITS file.
-    overwrite : bool, optional
-        Whether to overwrite the output file if it exists. Default is True.
-
-    Returns
-    -------
-    bool
-        True if the file was saved successfully, False otherwise.
-    """
-    input_fits_file = readable_image_path(input_fits_file)
-    if not sunpy_imported:
-        logger.error("Cannot convert from helioprojective coordinates without sunpy")
-        return False
-
-    try:
-        from astropy.io import fits as afits
-        from scipy.ndimage import rotate
-
-
-        # Load the HPC FITS file
-        with afits.open(input_fits_file) as hdul:
-            # Float, at the data's own precision: the rotation fills the
-            # corners with NaN
-            hpc_data = hdul[0].data
-            hpc_data = hpc_data.astype(np.result_type(hpc_data.dtype, np.float32))
-            hpc_header = hdul[0].header.copy()
-
-        # Check if it's actually HPC
-        ctype1 = hpc_header.get("CTYPE1", "").upper()
-        ctype2 = hpc_header.get("CTYPE2", "").upper()
-        if "HPLN" not in ctype1 and "HPLT" not in ctype2 and "SOLAR" not in ctype1:
-            print(
-                f"[ERROR] File does not appear to be in HPC coordinates (CTYPE1={ctype1}, CTYPE2={ctype2})"
-            )
-            return False
-
-        # Get observation time
-        obstime_str = hpc_header.get("DATE-OBS", None)
-        if obstime_str is None:
-            logger.error("DATE-OBS not found in header")
-            return False
-        obstime = Time(obstime_str)
-
-        # Get P-angle - this is the rotation we need to undo
-        p_angle = P(obstime).to(u.deg).value
-
-        # Get Sun center in RA/Dec at observation time
-        # (as its observer saw it: 8 arcsec from the Earth's centre, for a
-        # telescope on the ground with the Sun low)
-        observer = _observer_from_header(hpc_header, obstime)
-        if observer is None:
-            sun_coord = SkyCoord(
-                0 * u.arcsec,
-                0 * u.arcsec,
-                frame=Helioprojective(obstime=obstime, observer="earth"),
-            )
-            sun_radec = sun_coord.transform_to("gcrs")
-        else:
-            sun_coord = SkyCoord(
-                0 * u.arcsec,
-                0 * u.arcsec,
-                frame=Helioprojective(obstime=obstime, observer=observer),
-            )
-            sun_radec = sun_coord.transform_to(
-                GCRS(obstime=obstime, obsgeoloc=observer.cartesian.without_differentials())
-            )
-        sun_ra = sun_radec.ra.deg
-        sun_dec = sun_radec.dec.deg
-
-        # Get HPC coordinate parameters
-        crpix1 = hpc_header.get("CRPIX1", hpc_data.shape[-1] / 2)
-        crpix2 = hpc_header.get("CRPIX2", hpc_data.shape[-2] / 2)
-        cdelt1 = hpc_header.get("CDELT1", 1.0)
-        cdelt2 = hpc_header.get("CDELT2", 1.0)
-
-        # Rotate the data by -P_angle to undo the solar rotation
-        # scipy.ndimage.rotate uses counter-clockwise positive angles
-        # so we negate to rotate clockwise (undoing the original rotation)
-        # Using reshape=False to maintain original image dimensions
-        if hpc_data.ndim == 2:
-            rotated_data = rotate(
-                hpc_data, -p_angle, reshape=False, order=1, mode="constant", cval=np.nan
-            )
-        elif hpc_data.ndim == 3:
-            # Rotate each plane separately (could be Stokes or frequency)
-            rotated_data = np.zeros_like(hpc_data)
-            for i in range(hpc_data.shape[0]):
-                rotated_data[i] = rotate(
-                    hpc_data[i],
-                    -p_angle,
-                    reshape=False,
-                    order=1,
-                    mode="constant",
-                    cval=np.nan,
-                )
-        elif hpc_data.ndim == 4:
-            # 4D data: typically (Stokes, Freq, Dec, RA) or (Freq, Stokes, Dec, RA)
-            rotated_data = np.zeros_like(hpc_data)
-            for i in range(hpc_data.shape[0]):
-                for j in range(hpc_data.shape[1]):
-                    rotated_data[i, j] = rotate(
-                        hpc_data[i, j],
-                        -p_angle,
-                        reshape=False,
-                        order=1,
-                        mode="constant",
-                        cval=np.nan,
-                    )
-        else:
-            logger.error(f"Unexpected data dimensions: {hpc_data.ndim}")
-            return False
-
-        # Crop to non-NaN bounding box to remove NaN borders
-        if rotated_data.ndim == 2:
-            valid_mask = ~np.isnan(rotated_data)
-        elif rotated_data.ndim == 3:
-            # Use union of all planes for the mask
-            valid_mask = ~np.isnan(rotated_data[0])
-            for i in range(1, rotated_data.shape[0]):
-                valid_mask |= ~np.isnan(rotated_data[i])
-        else:  # 4D
-            # Use union of all 2D slices
-            valid_mask = ~np.isnan(rotated_data[0, 0])
-            for i in range(rotated_data.shape[0]):
-                for j in range(rotated_data.shape[1]):
-                    valid_mask |= ~np.isnan(rotated_data[i, j])
-
-        # Find bounding box of valid data
-        rows = np.any(valid_mask, axis=1)
-        cols = np.any(valid_mask, axis=0)
-        if not np.any(rows) or not np.any(cols):
-            logger.error("No valid data after rotation")
-            return False
-
-        rmin, rmax = np.where(rows)[0][[0, -1]]
-        cmin, cmax = np.where(cols)[0][[0, -1]]
-
-        # The reference pixel of the new header is the Sun's: (0, 0) of the
-        # HPC image, carried through the rotation, which turns about the
-        # middle of the array and not about CRPIX
-        centre1 = (hpc_data.shape[-1] - 1) / 2
-        centre2 = (hpc_data.shape[-2] - 1) / 2
-        offset1 = crpix1 - 1 - hpc_header.get("CRVAL1", 0.0) / cdelt1 - centre1
-        offset2 = crpix2 - 1 - hpc_header.get("CRVAL2", 0.0) / cdelt2 - centre2
-        turn = np.deg2rad(-p_angle)
-        crpix1 = centre1 + 1 + offset1 * np.cos(turn) + offset2 * np.sin(turn)
-        crpix2 = centre2 + 1 - offset1 * np.sin(turn) + offset2 * np.cos(turn)
-
-        # Add small padding to avoid over-cropping due to interpolation edge effects
-        padding = 0  # pixels
-        if rotated_data.ndim == 2:
-            rmin = max(0, rmin - padding)
-            rmax = min(rotated_data.shape[0] - 1, rmax + padding)
-            cmin = max(0, cmin - padding)
-            cmax = min(rotated_data.shape[1] - 1, cmax + padding)
-        elif rotated_data.ndim == 3:
-            rmin = max(0, rmin - padding)
-            rmax = min(rotated_data.shape[1] - 1, rmax + padding)
-            cmin = max(0, cmin - padding)
-            cmax = min(rotated_data.shape[2] - 1, cmax + padding)
-        else:  # 4D
-            rmin = max(0, rmin - padding)
-            rmax = min(rotated_data.shape[2] - 1, rmax + padding)
-            cmin = max(0, cmin - padding)
-            cmax = min(rotated_data.shape[3] - 1, cmax + padding)
-
-        # Crop the data
-        if rotated_data.ndim == 2:
-            rotated_data = rotated_data[rmin : rmax + 1, cmin : cmax + 1]
-        elif rotated_data.ndim == 3:
-            rotated_data = rotated_data[:, rmin : rmax + 1, cmin : cmax + 1]
-        else:  # 4D
-            rotated_data = rotated_data[:, :, rmin : rmax + 1, cmin : cmax + 1]
-
-        # Adjust CRPIX for the crop
-        crpix1 = crpix1 - cmin
-        crpix2 = crpix2 - rmin
-
-
-        # Convert cdelt from arcsec to degrees if needed
-        cunit1 = hpc_header.get("CUNIT1", "arcsec").lower()
-        cunit2 = hpc_header.get("CUNIT2", "arcsec").lower()
-        if "arcsec" in cunit1:
-            cdelt1_deg = cdelt1 / 3600.0
-        elif "deg" in cunit1:
-            cdelt1_deg = cdelt1
-        else:
-            cdelt1_deg = cdelt1 / 3600.0
-
-        if "arcsec" in cunit2:
-            cdelt2_deg = cdelt2 / 3600.0
-        elif "deg" in cunit2:
-            cdelt2_deg = cdelt2
-        else:
-            cdelt2_deg = cdelt2 / 3600.0
-
-        # Create new RA/Dec header
-        new_header = afits.Header()
-
-        # Copy essential keywords
-        for key in [
-            "SIMPLE",
-            "BITPIX",
-            "NAXIS",
-            "NAXIS1",
-            "NAXIS2",
-            "BMAJ",
-            "BMIN",
-            "BPA",
-            "BUNIT",
-            "TELESCOP",
-            "INSTRUME",
-            "DATE-OBS",
-            "FREQ",
-            "FREQUNIT",
-            "OBJECT",
-            "ORIGIN",
-            "CRVAL3",
-            "CRVAL4",
-            "RESTFRQ",
-            "WAVELNTH",
-            "WAVEUNIT",
-            *OBSERVER_KEYS,
-        ]:
-            if key in hpc_header:
-                new_header[key] = hpc_header[key]
-        # The beam turns back with the image (the conversion to
-        # helioprojective turned its position angle by -P)
-        try:
-            new_header["BPA"] = float(hpc_header["BPA"]) + p_angle
-        except (KeyError, TypeError, ValueError):
-            pass
-
-        # Handle Stokes and frequency axes based on data dimensions
-        if hpc_data.ndim == 3:
-            # 3D: could be Stokes or frequency - preserve original axis info
-            orig_freq = (
-                hpc_header.get("CRVAL3")
-                or hpc_header.get("RESTFRQ")
-                or hpc_header.get("FREQ")
-            )
-
-            new_header["NAXIS"] = 3
-            new_header["NAXIS3"] = rotated_data.shape[0]
-            new_header["CTYPE3"] = hpc_header.get("CTYPE3", "STOKES")
-            new_header["CRVAL3"] = hpc_header.get("CRVAL3", 1.0)
-            new_header["CDELT3"] = hpc_header.get("CDELT3", 1.0)
-            new_header["CRPIX3"] = hpc_header.get("CRPIX3", 1.0)
-            if hpc_header.get("CUNIT3"):
-                new_header["CUNIT3"] = hpc_header["CUNIT3"]
-
-            # Preserve frequency in RESTFRQ if available
-            if orig_freq and "RESTFRQ" not in new_header:
-                new_header["RESTFRQ"] = float(orig_freq)
-
-        elif hpc_data.ndim == 4:
-            # 4D: Stokes + frequency - preserve both axes
-            new_header["NAXIS"] = 4
-            new_header["NAXIS3"] = rotated_data.shape[1]  # Inner axis (usually freq)
-            new_header["NAXIS4"] = rotated_data.shape[0]  # Outer axis (usually Stokes)
-
-            # Copy axis 3 info (usually frequency)
-            new_header["CTYPE3"] = hpc_header.get("CTYPE3", "FREQ")
-            new_header["CRVAL3"] = hpc_header.get("CRVAL3", 1.0)
-            new_header["CDELT3"] = hpc_header.get("CDELT3", 1.0)
-            new_header["CRPIX3"] = hpc_header.get("CRPIX3", 1.0)
-            if hpc_header.get("CUNIT3"):
-                new_header["CUNIT3"] = hpc_header["CUNIT3"]
-
-            # Copy axis 4 info (usually Stokes)
-            new_header["CTYPE4"] = hpc_header.get("CTYPE4", "STOKES")
-            new_header["CRVAL4"] = hpc_header.get("CRVAL4", 1.0)
-            new_header["CDELT4"] = hpc_header.get("CDELT4", 1.0)
-            new_header["CRPIX4"] = hpc_header.get("CRPIX4", 1.0)
-            if hpc_header.get("CUNIT4"):
-                new_header["CUNIT4"] = hpc_header["CUNIT4"]
-
-        # Set RA/Dec coordinate system (SIN projection for radio)
-        new_header["CTYPE1"] = "RA---SIN"
-        new_header["CTYPE2"] = "DEC--SIN"
-        new_header["CUNIT1"] = "deg"
-        new_header["CUNIT2"] = "deg"
-        new_header["CRPIX1"] = crpix1
-        new_header["CRPIX2"] = crpix2
-        new_header["CDELT1"] = -abs(cdelt1_deg)  # RA increases to the left
-        new_header["CDELT2"] = abs(cdelt2_deg)
-        new_header["CRVAL1"] = sun_ra
-        new_header["CRVAL2"] = sun_dec
-
-        # No PC matrix needed - rotation already applied to data
-        new_header["PC1_1"] = 1.0
-        new_header["PC1_2"] = 0.0
-        new_header["PC2_1"] = 0.0
-        new_header["PC2_2"] = 1.0
-
-        new_header["RADESYS"] = "ICRS"
-        new_header["EQUINOX"] = 2000.0
-
-        # Copy existing HISTORY entries from original header
-        if "HISTORY" in hpc_header:
-            for hist in hpc_header["HISTORY"]:
-                new_header.add_history(str(hist))
-
-        # Add conversion history
-        new_header.add_history(
-            f"{RADEC_HISTORY} (rotated {-p_angle:.2f} deg)"
-        )
-
-        # Write output file
-        hdu = afits.PrimaryHDU(data=rotated_data, header=new_header)
-        hdu.writeto(output_fits_file, overwrite=overwrite)
-
-        return True
-
-    except Exception as e:
-        logger.error(f"Error converting HPC to RA/Dec: {str(e)}")
-        import traceback
-
-        traceback.print_exc()
-        return False
+    logger.info(f"Map saved to {output_file} with proper helioprojective coordinates")
+    return solar
 
 
 def geodetic_to_itrf(lat, lon, height):
@@ -1321,109 +689,19 @@ def dms_to_decimal(dms_str):
         raise
 
 
-def test_extract_telescope_position():
-    """
-    Test the extract_telescope_position function with a sample metadata dictionary.
-    """
-    # Sample metadata dictionary
-    metadata = {
-        "axisnames": ["Right Ascension", "Declination", "Stokes", "Frequency"],
-        "axisunits": ["rad", "rad", "", "Hz"],
-        "defaultmask": "",
-        "hasmask": False,
-        "imagetype": "Intensity",
-        "incr": [-2.08469883e-04, 2.08469883e-04, 1.00000000e00, 1.60000000e05],
-        "masks": [],
-        "messages": [
-            "\nImage name       : solar_2014_11_03_06_12_50.20_125.995MHz.image\nObject name      : Sun\nImage type       : PagedImage\nImage quantity   : Intensity\nPixel mask(s)    : None\nRegion(s)        : None\nImage units      : Jy/beam\nRestoring Beam   : 408.885 arcsec, 303.362 arcsec, -67.7405 deg",
-            "\nDirection reference : J2000\nSpectral  reference : Undefined\nVelocity  type      : RADIO\nTelescope           : MWA\nObserver            : DivyaOberoi\nDate observation    : 2014/11/03/06:12:50.200000\nTelescope position: [-2.55945e+06m, 5.09537e+06m, -2.84906e+06m] (ITRF)\n\nAxis Coord Type      Name             Proj Shape Tile   Coord value at pixel    Coord incr Units\n------------------------------------------------------------------------------------------------ \n0    0     Direction Right Ascension   SIN  1280  160  14:30:29.637   640.00 -4.300000e+01 arcsec\n1    0     Direction Declination       SIN  1280  160 -14.58.57.711   640.00  4.300000e+01 arcsec\n2    1     Stokes    Stokes                    4    1       I Q U V\n3    2     Spectral  Frequency                 1    1   1.25995e+08     0.00  1.600000e+05 Hz",
-        ],
-        "ndim": 4,
-        "refpix": [640.0, 640.0, 0.0, 0.0],
-        "refval": [-2.48493895e00, -2.61497402e-01, 1.00000000e00, 1.25995000e08],
-        "restoringbeam": {
-            "major": {"unit": "arcsec", "value": 408.88454881068},
-            "minor": {"unit": "arcsec", "value": 303.36225356523596},
-            "positionangle": {"unit": "deg", "value": -67.74046593535},
-        },
-        "shape": [1280, 1280, 4, 1],
-        "tileshape": [160, 160, 1, 1],
-        "unit": "Jy/beam",
-    }
-
-    # Test with the original metadata
-    lat, lon, height, observatory = extract_telescope_position(metadata)
-
-    # Test with metadata that has observatory directly in the dictionary
-    metadata2 = metadata.copy()
-    metadata2["observatory"] = "MWA"
-
-    lat2, lon2, height2, observatory2 = extract_telescope_position(metadata2)
-
-    return lat, lon, height, observatory
-
-
 def main():
-    """fits_file = "/home/soham/solarviewer/test_data/mwa_solar.fits"
-    hpc_map, c1, c2 = convert_to_hpc(
-        fits_file,
-        lat="52:55:53.90",
-        long="06:51:56.95",
-        height=50.16,
-        observatory="LOFAR",
-        Stokes="Lfrac",
-    )
-    fig = plt.figure()
-    ax = fig.add_subplot(111, projection=hpc_map)
-    im = hpc_map.plot(axes=ax, cmap="gray", title=False)
-    plt.savefig("hpc_map.png")"""
-
-    # Example 1: Basic usage with default parameters
-    """plot_helioprojective_map(fits_file)
-
-    # Example 2: Customized plot
-    plot_helioprojective_map(
-        fits_file,
-        output_file="custom_helioprojective_map.png",
-        cmap="hot",
-        figsize=(10, 10),
-        dpi=150,
-        show_limb=True,
-        show_grid=False,
-        observatory="LOFAR",  # This is passed to convert_to_hpc
-    )"""
-
-
-if __name__ == "__main__":
-    # main()
-    """imagename = "/home/soham/solarviewer/test_data/LOFAR_HBA_noisestorm.fits"
-    from casatools import image as IA
-
-    ia = IA()
-    ia.open(imagename)
-    metadata = ia.summary(list=False)
-    ia.close()
-    print(metadata)
-    lat, lon, height, observatory = extract_telescope_position(metadata)
-    print(f"Latitude: {lat}")
-    print(f"Longitude: {lon}")
-    print(f"Height: {height} meters")
-    print(f"Observatory: {observatory}")"""
     import argparse
 
-    # Create the argument parser
     parser = argparse.ArgumentParser(
-        description="Convert a FITS file to helioprojective coordinates and save it as a FITS file"
+        description="Convert an image to helioprojective coordinates and save it as a FITS file"
     )
-
-    # Add subparsers for different commands
-    subparsers = parser.add_subparsers(dest="command", help="Command to execute")
+    subparsers = parser.add_subparsers(dest="command", required=True, help="Command to execute")
 
     # Subparser for the convert command
     convert_parser = subparsers.add_parser(
-        "convert", help="Convert a FITS file to helioprojective coordinates"
+        "convert", help="Convert an image to helioprojective coordinates"
     )
-    convert_parser.add_argument("input_file", help="Path to the input FITS file")
+    convert_parser.add_argument("input_file", help="Path to the input FITS file or CASA image")
     convert_parser.add_argument("output_file", help="Path to save the output FITS file")
     convert_parser.add_argument(
         "--stokes", default="I", help="Stokes parameter to use (default: I)"
@@ -1439,24 +717,14 @@ if __name__ == "__main__":
         "or the polarization angle is given; 0 for the whole image (default: 60)",
     )
     convert_parser.add_argument(
-        "--lat",
-        default=None,
-        help="Observer latitude (default: None (Example: -26:42:11.95, MWA))",
+        "--observatory",
+        help=f"Where the telescope was, if the image does not say: {', '.join(KNOWN_OBSERVATORIES)}",
     )
     convert_parser.add_argument(
-        "--long",
-        default=None,
-        help="Observer longitude (default: None (Example: 116:40:14.93, MWA))",
+        "--lat", help="or its latitude (for example -26:42:11.95; with --long and --height)"
     )
-    convert_parser.add_argument(
-        "--height",
-        type=float,
-        default=None,
-        help="Observer height in meters (default: None (Example: 377.8, MWA))",
-    )
-    convert_parser.add_argument(
-        "--observatory", default="MWA", help="Observatory name (default: MWA)"
-    )
+    convert_parser.add_argument("--long", help="its longitude (for example 116:40:14.93)")
+    convert_parser.add_argument("--height", type=float, help="and its height in meters")
     convert_parser.add_argument(
         "--no-overwrite",
         action="store_true",
@@ -1491,102 +759,46 @@ if __name__ == "__main__":
         "height", type=float, help="Height in meters above the WGS84 ellipsoid"
     )
 
-    # Subparser for the test command
-    test_parser = subparsers.add_parser(
-        "test", help="Run tests for the helioprojective module"
-    )
-    test_parser.add_argument(
-        "--extract-position",
-        action="store_true",
-        help="Test the extract_telescope_position function",
-    )
-
-    # Parse the arguments
     args = parser.parse_args()
-
-    # Execute the appropriate command
-    if args.command == "convert":
-        success = convert_and_save_hpc(
-            args.input_file,
-            args.output_file,
-            Stokes=args.stokes,
-            thres=args.threshold,
-            sun_radius_arcmin=args.sun_radius,
-            lat=args.lat,
-            long=args.long,
-            height=args.height,
-            observatory=args.observatory,
-            overwrite=not args.no_overwrite,
-        )
-
-        if success:
+    try:
+        if args.command == "convert":
+            convert_and_save_hpc(
+                args.input_file,
+                args.output_file,
+                Stokes=args.stokes,
+                thres=args.threshold,
+                sun_radius_arcmin=args.sun_radius,
+                lat=args.lat,
+                long=args.long,
+                height=args.height,
+                observatory=args.observatory,
+                overwrite=not args.no_overwrite,
+            )
             print("Conversion successful!")
-        else:
-            print("Conversion failed.")
-            sys.exit(1)
-    elif args.command == "itrf":
-        lat, lon, height = itrf_to_geodetic(args.x, args.y, args.z, args.scale)
-        if lat is not None:
+        elif args.command == "itrf":
+            lat, lon, height = itrf_to_geodetic(args.x, args.y, args.z, args.scale)
             print(f"Latitude: {lat}")
             print(f"Longitude: {lon}")
             print(f"Height: {height} meters")
             print("\nUse these values in convert_to_hpc as:")
             print(f'lat="{lat}", long="{lon}", height={height}')
         else:
-            print("ITRF conversion failed.")
-            sys.exit(1)
-    elif args.command == "geodetic":
-        try:
-            # Try to convert lat/lon to float if they are in decimal format
-            try:
-                lat = float(args.lat)
-            except ValueError:
-                lat = args.lat
+            x, y, z = geodetic_to_itrf(_degrees(args.lat), _degrees(args.lon), args.height)
+            print("ITRF Coordinates:")
+            print(f"X: {x:.3f} meters")
+            print(f"Y: {y:.3f} meters")
+            print(f"Z: {z:.3f} meters")
+    except Exception as e:
+        sys.exit(f"Conversion failed: {e}")
 
-            try:
-                lon = float(args.lon)
-            except ValueError:
-                lon = args.lon
 
-            x, y, z = geodetic_to_itrf(lat, lon, args.height)
-            if x is not None:
-                print("ITRF Coordinates:")
-                print(f"X: {x:.3f} meters")
-                print(f"Y: {y:.3f} meters")
-                print(f"Z: {z:.3f} meters")
-            else:
-                print("Geodetic to ITRF conversion failed.")
-                sys.exit(1)
-        except Exception as e:
-            print(f"Error: {str(e)}")
-            sys.exit(1)
-    elif args.command == "test":
-        if args.extract_position:
-            test_extract_telescope_position()
-        else:
-            print(
-                "No test specified. Use --extract-position to test the extract_telescope_position function."
-            )
-            sys.exit(1)
-    else:
-        # Default behavior for backward compatibility
-        if len(sys.argv) >= 3 and not sys.argv[1].startswith("-"):
-            # Assume the first two arguments are input_file and output_file
-            success = convert_and_save_hpc(
-                sys.argv[1],
-                sys.argv[2],
-                # Parse any additional arguments
-                **{
-                    k.lstrip("-").replace("-", "_"): v
-                    for k, v in zip(sys.argv[3::2], sys.argv[4::2])
-                },
-            )
+def _degrees(text):
+    """A latitude or longitude typed in decimal degrees as a number."""
+    try:
+        return float(text)
+    except ValueError:
+        return text
 
-            if success:
-                print("Conversion successful!")
-            else:
-                print("Conversion failed.")
-                sys.exit(1)
-        else:
-            parser.print_help()
-            sys.exit(1)
+
+if __name__ == "__main__":
+    main()

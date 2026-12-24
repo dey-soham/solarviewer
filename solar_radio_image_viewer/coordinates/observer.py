@@ -11,8 +11,6 @@ Nothing here loads CASA, sunpy or matplotlib until it is used: the viewer's
 window imports this module.
 """
 
-import contextlib
-import io
 import logging
 import os
 
@@ -63,9 +61,7 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
             long = "74:02:59.90"
             height = 639.68
         else:
-            print(
-                "[WARNING] Observatory parameter could not be understood. Trying from lat and long...."
-            )
+            logger.warning("The observatory %s is not known: trying the latitude and longitude", observatory)
     if lat is not None and long is not None and height is not None:
         POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
 
@@ -77,9 +73,7 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
             if abs(x) > 1e6 and abs(y) > 1e6 and abs(z) > 1e6:
                 POS = EarthLocation.from_geocentric(x, y, z, unit=u.m)
             else:
-                print(
-                    "[WARNING] Invalid telescope position in header. Looking for observatory from header..."
-                )
+                logger.warning("Invalid telescope position in the header: looking the observatory up")
                 ia_tool = IA()
                 ia_tool.open(fits_file)
                 metadata_dict = ia_tool.summary(list=False, verbose=True)
@@ -163,18 +157,63 @@ def _seen_from(fits_file, header, obstime):
     return SkyCoord(POS.get_gcrs(obstime)), observatory or _telescope_name(header, named)
 
 
+def solar_axes(observer, obstime):
+    """Where the Sun's centre, the Sun's west and its north are at ``obstime``
+    for ``observer`` (a place in GCRS; None: the Earth's centre): three unit
+    vectors in RA/Dec, the rows of the matrix that makes a direction in
+    Solar X/Y (x towards the Sun, y west, z north) of one in RA/Dec."""
+    from sunpy.coordinates import Helioprojective
+
+    if observer is None:
+        observer = SkyCoord(EarthLocation.from_geocentric(0, 0, 0, unit=u.m).get_gcrs(obstime))
+    # The centre and a point north of it (at the Sun's distance: a position
+    # needs one to be moved to the other frame)
+    points = SkyCoord(
+        [0, 0] * u.deg,
+        [0, 0.1] * u.deg,
+        distance=observer.hcrs.distance,
+        frame=Helioprojective(observer=observer, obstime=obstime),
+    ).transform_to(
+        GCRS(
+            obstime=obstime,
+            obsgeoloc=observer.cartesian.without_differentials(),
+            obsgeovel=observer.velocity.to_cartesian(),
+        )
+    )
+    centre, north = points.represent_as("unitspherical").to_cartesian().xyz.value.T
+    north = north - (north @ centre) * centre
+    north /= np.linalg.norm(north)
+    # (north up, west is to the right: against the sense of RA)
+    return np.array([centre, np.cross(centre, north), north])
+
+
+def radec_of(direction):
+    """RA and Dec, in degrees, of a direction given as a vector."""
+    x, y, z = direction
+    return float(np.rad2deg(np.arctan2(y, x)) % 360), float(np.rad2deg(np.arctan2(z, np.hypot(x, y))))
+
+
+def solar_north_angle(axes):
+    """The position angle of the Sun's north, in degrees east of celestial
+    north, from ``axes`` (see solar_axes): the P angle, as the image's
+    observer has it, from the north of the image's RA and Dec (J2000)."""
+    centre, _west, north = axes
+    east = np.cross([0, 0, 1], centre)
+    up = np.cross(centre, east)
+    return float(np.rad2deg(np.arctan2(north @ east, north @ up)))
+
+
 _sun_seen = {}  # (image, its time of change, obstime) -> sun_radec's answer
 
 
 def _quietly(call, *args):
-    """``call(*args)`` without what it prints and logs: the conversion says
-    once which observatory it matched, a disk drawn on every image and every
-    frame of a video would say it each time."""
+    """``call(*args)`` without what it logs: the conversion says once which
+    observatory it matched, a disk drawn on every image and every frame of a
+    video would say it each time."""
     level = logger.level
     logger.setLevel(logging.CRITICAL)
     try:
-        with contextlib.redirect_stdout(io.StringIO()):
-            return call(*args)
+        return call(*args)
     finally:
         logger.setLevel(level)
 
@@ -210,18 +249,7 @@ def sun_radec(image, header, obstime):
         sun = get_sun(obstime)
         answer = (float(sun.ra.deg), float(sun.dec.deg), None)
     else:
-        from sunpy.coordinates import Helioprojective
-
-        centre = SkyCoord(
-            0 * u.arcsec, 0 * u.arcsec, frame=Helioprojective(observer=observer, obstime=obstime)
-        ).transform_to(
-            GCRS(
-                obstime=obstime,
-                obsgeoloc=observer.cartesian.without_differentials(),
-                obsgeovel=observer.velocity.to_cartesian(),
-            )
-        )
-        answer = (float(centre.ra.deg), float(centre.dec.deg), name)
+        answer = (*radec_of(solar_axes(observer, obstime)[0]), name)
     if key is not None:
         if len(_sun_seen) >= 64:
             _sun_seen.pop(next(iter(_sun_seen)))
@@ -420,29 +448,28 @@ def extract_telescope_position(metadata_dict):
         z = float(coords[2].replace("m", "").strip())
         if abs(x) < 1e6 and abs(y) < 1e6 and abs(z) < 1e6:
             logger.warning(f"Invalid telescope position format: {telescope_position}")
-            print("Checking if it is a known telescope ....")
             if observatory.upper() == "LOFAR":
-                print("Observatory matched with LOFAR")
+                logger.info("Observatory matched with LOFAR")
                 lat = "52:55:53.90"
                 lon = "06:51:56.95"
                 height = 50.16
             elif observatory.upper() == "MWA":
-                print("Observatory matched with MWA")
+                logger.info("Observatory matched with MWA")
                 lat = "-26:42:12.09"
                 lon = "116:40:14.84"
                 height = 375.75
             elif observatory.upper() == "MEERKAT":
-                print("Observatory matched with MEERKAT")
+                logger.info("Observatory matched with MEERKAT")
                 lat = "-30:42:47.36"
                 lon = "21:26:38.09"
                 height = 1050.82
             elif observatory.upper() == "GMRT" or observatory.upper() == "UGMRT":
-                print("Observatory matched with uGMRT")
+                logger.info("Observatory matched with uGMRT")
                 lat = "19:05:26.21"
                 lon = "74:02:59.90"
                 height = 639.68
             else:
-                print("Observatory not matched with database of known telescopes")
+                logger.info("%s is not one of the known telescopes", observatory)
                 return None, None, None, observatory
         else:
             # Convert ITRF coordinates to latitude, longitude, and height

@@ -57,6 +57,36 @@ def casa_obs_time(csys):
     return Time(mjd, format="mjd")
 
 
+def header_frequency(header):
+    """The frequency (Hz) of a FITS image's first channel, or None if its
+    header names none: on its frequency axis, or in the keywords that keep
+    the frequency of an image without one."""
+    from astropy import units as u
+
+    for axis in range(1, 10):
+        if not str(header.get(f"CTYPE{axis}", "")).strip().upper().startswith("FREQ"):
+            continue
+        try:
+            first = float(header[f"CRVAL{axis}"]) + (
+                1 - float(header.get(f"CRPIX{axis}", 1.0))
+            ) * float(header.get(f"CDELT{axis}", 0.0))
+            frequency = (first * u.Unit(header.get(f"CUNIT{axis}") or "Hz")).to_value(u.Hz)
+        except (KeyError, TypeError, ValueError):
+            continue
+        if frequency > 0:
+            return frequency
+    # (CRVAL3 and CRVAL4: left of an axis that was dropped. A code of the
+    # Stokes axis there is no frequency)
+    for key in ("FREQ", "RESTFRQ", "RESTFREQ", "CRVAL3", "CRVAL4"):
+        try:
+            frequency = float(header.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if frequency > 1e6:
+            return frequency
+    return None
+
+
 def file_signature(path):
     """Identity of ``path``'s current contents, or None if it cannot be read.
 
