@@ -2027,7 +2027,10 @@ def main(argv=None):
     else:
         parser.error("give FITS files or --preset")
     problems = {}
-    created = create_video(files, args.output, options, problems=problems)
+    try:
+        created = create_video(files, args.output, options, problems=problems)
+    except (OSError, ValueError) as e:  # (no image can be shown, no place to write...)
+        parser.exit(1, f"No video: {e}\n")
     for message, count in problems.items():
         print(f"Warning: {message} ({count} of {len(files)} frames)")
     return 0 if created else 1
