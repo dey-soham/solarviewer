@@ -61,11 +61,13 @@ def _starting_window(title):
 def _follow_main_window(tool, window):
     """Let the SolarViewer window that started the tool bring ``window`` to the
     front, give it its theme, and close it when it closes itself (which the
-    tool may ask about: a job running). The dynamic spectrum viewer has a link
-    of its own, for more than that."""
+    tool may ask about: a job running). A window that has made a link of its
+    own (the dynamic spectrum viewer) sees to all that itself."""
     from ..ui.styles import theme_manager
     from .viewer_link import ViewerLink
 
+    if window.findChild(ViewerLink) is not None:
+        return
     link = ViewerLink(tool, window)
 
     def obey(message):
@@ -128,8 +130,7 @@ def main(argv=None):
     window.show()
     starting.close()
     crash_handler.set_main_window(window)  # (from here on an error is told, and the window stays)
-    if not hasattr(window, "link"):
-        _follow_main_window(tool, window)
+    _follow_main_window(tool, window)
     if path and hasattr(window, "openFile"):
         # Once the window is on screen, so its wait cursor and messages show
         QTimer.singleShot(0, lambda: window.openFile(path))
