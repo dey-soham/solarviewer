@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
 
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, kicker, link_button, rule
+from .ui.widgets import empty_note, key_caps, kicker, link_button, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -192,8 +192,7 @@ _MENU_KEYS = (
 # The gestures are written as the shortcuts window has them; a modifier
 # before a hyphen ("Shift-drag") is drawn as a key
 _MOUSE = (
-    (("Scroll", "Pinch"), "Zoom about the pointer ({View → Interactive scroll zoom} turns the scroll "
-                          "zoom off)"),
+    (("Scroll", "Pinch"), "Zoom about the pointer ({View → Scroll to zoom} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
@@ -1164,16 +1163,6 @@ def unbroken(text):
     return text.replace("-", "‑").replace("/", "/⁠").replace("–", "⁠–⁠")
 
 
-def key_parts(key):
-    """The keys pressed together for ``key``: "Ctrl+Shift+Z" -> Ctrl, Shift,
-    Z; "+" and "Ctrl++" end with the + key itself."""
-    if len(key) == 1:
-        return [key]
-    if key.endswith("++"):
-        return key[:-2].split("+") + ["+"]
-    return [part for part in key.split("+") if part]
-
-
 def _plain(text):
     """Plain ``text`` as rich text: no line break after a slash ("Jy/beam",
     "RA/Dec")."""
@@ -1767,7 +1756,6 @@ class TutorialDialog(QDialog):
     def _try_button(self, target, text="Try it"):
         button = link_button(text, lambda: self.run(target))
         button.setAutoDefault(False)  # (Enter in the search field is not a click)
-        button.setToolTip(f"Does it in the main window: {_target_words(target)}")
         button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self._try_links.append((button, target))
         return button
@@ -1789,36 +1777,6 @@ class TutorialDialog(QDialog):
         label.setObjectName("StepNumber")
         label.setAlignment(Qt.AlignCenter)
         return label
-
-    @staticmethod
-    def _key_caps(keys):
-        """``keys`` (alternatives) drawn as the keyboard shortcuts window
-        draws them: a Key cap for each key pressed, "+" between them, "or"
-        between alternatives; long alternatives one under the other."""
-        cell = QWidget()
-        lines = QVBoxLayout(cell)
-        lines.setContentsMargins(0, 0, 0, 0)
-        lines.setSpacing(SPACE_XS)
-        parts = [part for key in keys for part in key_parts(key)]
-        stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 8)
-        line = None
-        for index, key in enumerate(keys):
-            if line is None or stacked:
-                line = QHBoxLayout()
-                line.setContentsMargins(0, 0, 0, 0)
-                line.setSpacing(SPACE_XS)
-                lines.addLayout(line)
-            for word, role in ([("or", "Hint")] if index else []) + [
-                pair
-                for i, part in enumerate(key_parts(key))
-                for pair in ([("+", "Hint")] if i else []) + [(part, "Key")]
-            ]:
-                label = QLabel(word)
-                label.setObjectName(role)
-                line.addWidget(label)
-        for i in range(lines.count()):
-            lines.itemAt(i).layout().addStretch()
-        return cell
 
     def _block(self, block):
         """The widget (or layout) showing ``block``."""
@@ -1853,7 +1811,7 @@ class TutorialDialog(QDialog):
                     cell = QLabel(gesture_html(keys, theme_manager.palette))
                     cell.setTextFormat(Qt.RichText)
                 else:
-                    cell = self._key_caps(keys)
+                    cell = key_caps(keys)
                 grid.addWidget(cell, row, 0, Qt.AlignTop | Qt.AlignLeft)
                 grid.addWidget(self._label(text), row, 1)
             grid.setColumnStretch(1, 1)
@@ -2040,7 +1998,7 @@ class TutorialDialog(QDialog):
 
     def refresh_try_links(self):
         """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled."""
+        (and it is visible), greyed while that is disabled, with the reason."""
         alive = []
         for button, target in self._try_links:
             try:
@@ -2048,6 +2006,12 @@ class TutorialDialog(QDialog):
                 hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
                 button.setVisible(not hidden)
                 button.setEnabled(not hidden and found.isEnabled())
+                # (a greyed menu command says in its status tip what it lacks)
+                button.setToolTip(
+                    f"Does it in the main window: {_target_words(target)}"
+                    if button.isEnabled() or hidden
+                    else found.statusTip() or found.toolTip()
+                )
                 alive.append((button, target))
             except RuntimeError:  # (its page was rebuilt)
                 pass

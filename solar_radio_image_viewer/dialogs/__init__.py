@@ -2,6 +2,7 @@
 Dialogs package for SolarViewer.
 """
 
+from .about import AboutDialog
 from .contour_settings import ContourSettingsDialog
 from .batch_process import BatchProcessDialog
 from .image_info import ImageInfoDialog
@@ -18,8 +19,10 @@ from .preferences import PreferencesDialog
 from .update_dialog import UpdateDialog, UpdateCheckThread
 from .unit_conversion import UnitConversionDialog
 from .format_conversion import FormatConversionDialog
+from .shortcuts import ShortcutsDialog
 
 __all__ = [
+    "AboutDialog",
     "ContourSettingsDialog",
     "BatchProcessDialog",
     "ImageInfoDialog",
@@ -36,4 +39,5 @@ __all__ = [
     "UpdateCheckThread",
     "UnitConversionDialog",
     "FormatConversionDialog",
+    "ShortcutsDialog",
 ]

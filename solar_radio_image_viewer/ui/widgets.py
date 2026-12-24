@@ -16,6 +16,7 @@ Pieces every window is built from, so they all read the same way.
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
 - ``StatusDotButton``: a status bar button led by a green or red dot
+- ``key_caps``: a keyboard shortcut drawn as keys
 """
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt
@@ -36,7 +37,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import SPACE_L, SPACE_M, SPACE_S, STATUS_DOT, theme_manager
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, theme_manager
 
 
 def dialog_layout(dialog):
@@ -406,3 +407,43 @@ class StatusDotButton(QPushButton):
         centre = QPointF(1 + SPACE_S + radius, self.height() / 2)
         painter.drawEllipse(centre, radius, radius)
         painter.end()
+
+
+def key_parts(key):
+    """The keys pressed together for ``key``: "Ctrl+Shift+Z" -> Ctrl, Shift,
+    Z; "+" and "Ctrl++" end with the + key itself."""
+    if len(key) == 1:
+        return [key]
+    if key.endswith("++"):
+        return key[:-2].split("+") + ["+"]
+    return [part for part in key.split("+") if part]
+
+
+def key_caps(keys):
+    """``keys``, which do the same ("Ctrl+Y", "Ctrl+Shift+Z"), drawn as keys:
+    a cap for each one pressed, "+" between them and "or" between the
+    alternatives; long alternatives one under the other."""
+    cell = QWidget()
+    lines = QVBoxLayout(cell)
+    lines.setContentsMargins(0, 0, 0, 0)
+    lines.setSpacing(SPACE_XS)
+    parts = [part for key in keys for part in key_parts(key)]
+    stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 8)
+    line = None
+    for index, key in enumerate(keys):
+        if line is None or stacked:
+            line = QHBoxLayout()
+            line.setContentsMargins(0, 0, 0, 0)
+            line.setSpacing(SPACE_XS)
+            lines.addLayout(line)
+        for word, role in ([("or", "Hint")] if index else []) + [
+            pair
+            for i, part in enumerate(key_parts(key))
+            for pair in ([("+", "Hint")] if i else []) + [(part, "Key")]
+        ]:
+            label = QLabel(word)
+            label.setObjectName(role)
+            line.addWidget(label)
+    for i in range(lines.count()):
+        lines.itemAt(i).layout().addStretch()
+    return cell

@@ -3,48 +3,10 @@ The Help menu's windows: About, the tutorial, the keyboard shortcuts and
 checking for updates.
 """
 
-import logging
-from PyQt5.QtWidgets import (
-    QWidget,
-    QHBoxLayout,
-    QVBoxLayout,
-    QLabel,
-    QFrame,
-    # QInputDialog,
-    # QMenuBar,
-    QDialog,
-)
 from PyQt5.QtCore import Qt
-from ..dialogs import UpdateDialog
-from ..ui.icons import get_resource_path
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import button_bar, dialog_layout, empty_note, rule
+from PyQt5.QtGui import QKeySequence
 
-logger = logging.getLogger(__name__)
-
-
-from ..ui.geometry import fit_to_screen
-
-
-def _round_logo(path, size, widget):
-    """The logo at ``size``, cut to its disc as on the splash screen (the
-    picture has a white square round the sun)."""
-    from PyQt5.QtGui import QPainter, QPainterPath, QPixmap
-
-    ratio = widget.devicePixelRatioF()
-    pixels = round(size * ratio)
-    round_logo = QPixmap(pixels, pixels)
-    round_logo.fill(Qt.transparent)
-    painter = QPainter(round_logo)
-    painter.setRenderHint(QPainter.Antialiasing)
-    painter.setRenderHint(QPainter.SmoothPixmapTransform)
-    disc = QPainterPath()
-    disc.addEllipse(0, 0, pixels, pixels)
-    painter.setClipPath(disc)
-    painter.drawPixmap(0, 0, QPixmap(path).scaled(pixels, pixels, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-    painter.end()
-    round_logo.setDevicePixelRatio(ratio)
-    return round_logo
+from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
 
 
 class HelpMixin:
@@ -54,138 +16,51 @@ class HelpMixin:
 
     Host attributes/methods used:
 
-    ``_open_dialogs``
+    ``_commands``, ``_open_dialogs``, ``connect_remote_act``, ``menuBar``,
+    ``theme_action``, ``update_btn``
     """
 
-    def show_update_dialog(self):
-        """Show the update check dialog (non-modal)."""
-        # Check if already open
-        for dialog in self._open_dialogs:
-            if isinstance(dialog, UpdateDialog):
-                dialog.raise_()
-                dialog.activateWindow()
-                return
-
-        dialog = UpdateDialog(self)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        # Installed, or not wanted: the note in the status bar goes
-        for signal in (dialog.updated, dialog.skipped):
-            signal.connect(lambda *_: self.update_btn.setVisible(False) if hasattr(self, "update_btn") else None)
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
+    def _show_one(self, kind, make=None):
+        """Show the window of the class ``kind``: the one open, brought to
+        the front, else a new one (``make()``, or ``kind`` on this window),
+        kept until it is closed. Returns it."""
+        dialog = next((d for d in self._open_dialogs if isinstance(d, kind)), None)
+        if dialog is None:
+            dialog = make() if make is not None else kind(self)
+            dialog.setAttribute(Qt.WA_DeleteOnClose)
+            dialog.destroyed.connect(
+                lambda: (
+                    self._open_dialogs.remove(dialog)
+                    if dialog in self._open_dialogs
+                    else None
+                )
             )
-        )
-        self._open_dialogs.append(dialog)
+            self._open_dialogs.append(dialog)
+        if dialog.isMinimized():
+            dialog.showNormal()
         dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
+    def show_update_dialog(self):
+        """Look for a newer version, and offer to install it."""
+
+        def make():
+            dialog = UpdateDialog(self)
+            # Installed, or not wanted: the note in the status bar goes
+            for signal in (dialog.updated, dialog.skipped):
+                signal.connect(lambda *_: self.update_btn.setVisible(False))
+            return dialog
+
+        self._show_one(UpdateDialog, make)
 
     def show_about_dialog(self):
-        """Show a modern, professional about dialog."""
-        dialog = QDialog(self)
-        dialog.setWindowTitle("About SolarViewer")
-        dialog.setMinimumWidth(440)
+        self._show_one(AboutDialog)
 
-        layout = QVBoxLayout(dialog)
-        layout.setSpacing(0)
-        layout.setContentsMargins(0, 0, 0, 0)
-
-        # Header: a low banner in the accent colour, the logo beside the name
-        header = QFrame()
-        header.setObjectName("Banner")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
-        header_layout.setSpacing(SPACE_M)
-
-        icon_label = QLabel()
-        try:
-            icon_label.setPixmap(_round_logo(get_resource_path("assets/icon.png"), 56, dialog))
-        except Exception:
-            pass
-        header_layout.addWidget(icon_label)
-
-        # App title
-        from .. import __version__
-
-        title_layout = QVBoxLayout()
-        title_layout.setSpacing(SPACE_XS)
-        title = QLabel("SolarViewer")
-        title.setObjectName("DialogTitle")
-        title_layout.addWidget(title)
-        title_layout.addWidget(QLabel(f"Version {__version__}"))
-        header_layout.addLayout(title_layout)
-        header_layout.addStretch()
-
-        layout.addWidget(header)
-
-        # Content section
-        content = QFrame()
-        content_layout = dialog_layout(content)
-
-        # Description
-        desc = QLabel("A visualization tool for CASA and FITS solar radio images")
-        desc.setWordWrap(True)
-        content_layout.addWidget(desc)
-
-        # Feature pills
-        features_layout = QHBoxLayout()
-        features_layout.setSpacing(SPACE_S)
-
-        for feature in ["Multi-tab", "Stokes", "Fitting", "Contours", "Remote"]:
-            pill = QLabel(feature)
-            pill.setObjectName("Badge")
-            features_layout.addWidget(pill)
-
-        features_layout.addStretch()
-        content_layout.addLayout(features_layout)
-
-        content_layout.addWidget(rule())
-
-        # Author section
-        author_label = QLabel("Developed by")
-        author_label.setObjectName("Hint")
-        content_layout.addWidget(author_label)
-
-        author_name = QLabel("Soham Dey")
-        author_name.setObjectName("SectionTitle")
-        content_layout.addWidget(author_name)
-
-        # Contact links
-        email_link = QLabel()
-        email_link.setOpenExternalLinks(True)
-        # (a label keeps the link colour it first laid out with)
-        themed(
-            email_link,
-            lambda palette: email_link.setText(
-                f'<a href="mailto:sohamd943@gmail.com" style="color: {palette["link"]}">'
-                "sohamd943@gmail.com</a>"
-            ),
-        )
-        email_link.setCursor(Qt.PointingHandCursor)
-        content_layout.addWidget(email_link)
-
-        # Keyboard shortcut hint
-        hint = QLabel("Press F1 for keyboard shortcuts")
-        hint.setObjectName("Hint")
-        content_layout.addWidget(hint)
-
-        # Close button
-        box, _ = button_bar(secondary=("Close", dialog.accept))
-        content_layout.addWidget(box)
-
-        layout.addWidget(content, 1)
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-        dialog.show()
+    def show_keyboard_shortcuts(self):
+        """The keys of the image and of the menus, with what they do."""
+        self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(self._shortcut_columns(), self))
 
     def show_tutorial(self, section=None):
         """Show the tutorial (not in the Help menu for now), beside the main
@@ -197,28 +72,9 @@ class HelpMixin:
 
         if not isinstance(section, str):
             section = None
-        dialog = next((d for d in self._open_dialogs if isinstance(d, TutorialDialog)), None)
-        if dialog is not None:
-            if section:
-                dialog.show_section(section)
-            if dialog.isMinimized():
-                dialog.showNormal()
-            dialog.show()
-            dialog.raise_()
-            dialog.activateWindow()
-            return dialog
-
-        dialog = TutorialDialog(self, section)
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-        dialog.show()
+        dialog = self._show_one(TutorialDialog, lambda: TutorialDialog(self, section))
+        if section:
+            dialog.show_section(section)
         return dialog
 
     # Keys and mouse gestures of the image, which no menu shows. Handled by
@@ -227,12 +83,16 @@ class HelpMixin:
     # _annot_key), keyPressEvent below (Space, Enter, Esc), the file
     # navigation shortcuts ([ ] { }) and the window's tab keys (menus.py
     # _create_tab_keys); keep this list in step with them.
-    IMAGE_KEYS = [
+    VIEW_KEYS = [
         ("R", "Reset the view"),
         ("1", "Zoom to 1° × 1°"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),
+        ("Space  or  Enter", "Redraw the image"),
+    ]
+
+    TOOL_KEYS = [
         ("H", "Pan tool"),
         ("B", "Rectangle tool"),
         ("E", "Ellipse tool"),
@@ -241,16 +101,20 @@ class HelpMixin:
         ("A", "Annotate tool (text, arrows and shapes on the image)"),
         ("Delete  or  Backspace", "Delete the selected region or annotation"),
         ("Enter", "Change the selected annotation (Annotate tool)"),
-        ("Space  or  Enter", "Redraw the image"),
         ("Esc", "Leave a text field (the keys above then work again); deselect the region or annotation"),
+    ]
+
+    FILE_KEYS = [
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
         ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous tab"),
     ]
 
+    IMAGE_KEYS = VIEW_KEYS + TOOL_KEYS + FILE_KEYS
+
     MOUSE_GESTURES = [
-        ("Scroll  or  Pinch", "Zoom about the pointer"),
+        ("Scroll  or  Pinch", "Zoom about the pointer (View > Scroll to zoom turns this off)"),
         ("Middle-drag", "Pan (left-drag too, with the Pan tool)"),
         ("Right-drag", "Zoom to the box drawn"),
         ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
@@ -258,173 +122,47 @@ class HelpMixin:
         ("Right-click", "What can be done with the annotation under the pointer (Annotate tool)"),
     ]
 
-    def _shortcut_sections(self):
-        """(title, [(keys, what it does)]) for the Keyboard Shortcuts dialog:
-        each menu's actions that have a shortcut, then the image's keys and
-        mouse gestures."""
-        from PyQt5.QtGui import QKeySequence
+    def _shortcut_columns(self):
+        """What the shortcuts window shows: the keys and gestures of the
+        image, then those of the menus, read from the menus themselves."""
+        return [
+            [
+                ("Moving in the image", self.VIEW_KEYS),
+                ("Tools under the image", self.TOOL_KEYS),
+                ("Files and tabs", self.FILE_KEYS),
+                ("With the mouse", self.MOUSE_GESTURES),
+            ],
+            self._menu_shortcuts(),
+        ]
+
+    def _menu_shortcuts(self):
+        """(title, [(keys, what it does, more)]) for each menu with actions
+        that have a shortcut; ``more`` is the action's status tip."""
+        # (their text changes with the theme, and with the connection)
+        named = {
+            self.theme_action: "Switch between dark and light theme",
+            self.connect_remote_act: "Connect…",
+        }
 
         def rows_of(menu, prefix=""):
             rows = []
             for action in menu.actions():
-                text = prefix + action.text().replace("&", "")
+                text = prefix + named.get(action, action.text().replace("&", ""))
                 if action.menu() is not None:
-                    # e.g. "AIA Presets: 171 Å"
+                    # e.g. "AIA presets: 171 Å"
                     rows += rows_of(action.menu(), f"{text}: ")
                 elif action.shortcuts():
                     keys = "  or  ".join(
                         k.toString(QKeySequence.NativeText) for k in action.shortcuts()
                     )
-                    rows.append((keys, text))
+                    # (a greyed command's status tip says what it lacks)
+                    tip = self._commands[action][1] if action in self._commands else action.statusTip()
+                    rows.append((keys, text, tip))
             return rows
 
-        sections = []
-        for top in self.menuBar().actions():
-            if top.menu() is not None:
-                rows = rows_of(top.menu())
-                if rows:
-                    sections.append((top.text().replace("&", ""), rows))
-        sections.append(("On the image", self.IMAGE_KEYS))
-        sections.append(("Mouse", self.MOUSE_GESTURES))
-        return sections
-
-    def show_keyboard_shortcuts(self):
-        """Show the keyboard shortcuts: those of the menus, read from the
-        menus themselves, and the keys and mouse gestures of the image."""
-        from PyQt5.QtWidgets import QGridLayout, QGroupBox, QScrollArea, QFrame, QLineEdit
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Keyboard shortcuts")
-        fit_to_screen(dialog, 850, 600)
-
-        main_layout = dialog_layout(dialog)
-
-        # Search filter
-        search_box = QLineEdit()
-        search_box.setPlaceholderText("Filter shortcuts…")
-        search_box.setClearButtonEnabled(True)
-        main_layout.addWidget(search_box)
-
-        # Scroll area for content
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
-
-        scroll_content = QWidget()
-        scroll_layout = QVBoxLayout(scroll_content)
-        scroll_layout.setSpacing(SPACE_M)
-        scroll_layout.setContentsMargins(0, 0, SPACE_S, 0)
-
-        def create_key_badge(key_text):
-            """Create a styled keyboard key badge."""
-            container = QWidget()
-            layout = QHBoxLayout(container)
-            layout.setContentsMargins(0, 0, 0, 0)
-            layout.setSpacing(4)
-
-            # "or" between alternatives (like "+ or ="), and each alternative
-            # a cap per key joined by "+" ("Ctrl+O"), with or without others
-            for j, alt in enumerate(key_text.split("  or  ")):
-                alt = alt.strip()
-                if j > 0:
-                    or_label = QLabel("or")
-                    or_label.setObjectName("Hint")
-                    layout.addWidget(or_label)
-                if alt.endswith("++"):  # (the + key itself, after its modifiers)
-                    parts = alt[:-2].split("+") + ["+"]
-                elif len(alt) > 1:
-                    parts = alt.split("+")
-                else:
-                    parts = [alt]
-                for i, part in enumerate(p.strip() for p in parts if p.strip()):
-                    if i > 0:
-                        plus = QLabel("+")
-                        plus.setObjectName("Hint")
-                        layout.addWidget(plus)
-                    badge = QLabel(part)
-                    badge.setObjectName("Key")
-                    layout.addWidget(badge)
-
-            layout.addStretch()
-            return container
-
-        # Store all shortcut widgets for filtering
-        all_shortcut_widgets = []
-        grids = []
-
-        def create_category_section(name, shortcuts):
-            """Create a styled category section."""
-            section = QGroupBox(name)
-
-            # Shortcuts grid
-            grid = QGridLayout(section)
-            grid.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
-            grid.setSpacing(SPACE_S)
-            grid.setColumnStretch(1, 1)  # descriptions next to their keys
-            grids.append(grid)
-
-            shortcut_rows = []
-            for row, (key, action) in enumerate(shortcuts):
-                key_widget = create_key_badge(key)
-                action_label = QLabel(action)
-                action_label.setWordWrap(True)  # (the long gestures, in a narrow window)
-
-                grid.addWidget(key_widget, row, 0)
-                grid.addWidget(action_label, row, 1)
-
-                # Store for filtering
-                shortcut_rows.append(
-                    (key_widget, action_label, key.lower(), action.lower())
-                )
-
-            return section, shortcut_rows
-
-        # Create all category sections
-        for name, shortcuts in self._shortcut_sections():
-            section, rows = create_category_section(name, shortcuts)
-            scroll_layout.addWidget(section)
-            all_shortcut_widgets.extend([(section, rows)])
-
-        # The keys' column as wide as the widest keys, in every section, so
-        # that all line up with no more room than those need
-        scroll_content.ensurePolished()  # (the caps' size is the stylesheet's)
-        key_width = max(
-            (key.sizeHint().width() for _, rows in all_shortcut_widgets for key, *_ in rows),
-            default=0,
-        )
-        for grid in grids:
-            grid.setColumnMinimumWidth(0, key_width)
-        # No narrower than the keys and a short line of what they do
-        dialog.setMinimumSize(key_width + 260, 320)
-
-        no_match = empty_note("No shortcut matches. Clear the filter to see them all.")
-        no_match.hide()
-        scroll_layout.addWidget(no_match)
-
-        scroll_layout.addStretch()
-        scroll.setWidget(scroll_content)
-        main_layout.addWidget(scroll, 1)
-
-        # Filter function
-        def filter_shortcuts(text):
-            text = text.lower()
-            matches = 0
-            for section, rows in all_shortcut_widgets:
-                visible_count = 0
-                for key_widget, action_label, key_text, action_text in rows:
-                    visible = not text or text in key_text or text in action_text
-                    key_widget.setVisible(visible)
-                    action_label.setVisible(visible)
-                    if visible:
-                        visible_count += 1
-                section.setVisible(visible_count > 0)
-                matches += visible_count
-            no_match.setVisible(matches == 0)
-
-        search_box.textChanged.connect(filter_shortcuts)
-
-        box, _ = button_bar(secondary=("Close", dialog.accept))
-        main_layout.addWidget(box)
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.show()
+        menus = [
+            (top.text().replace("&", "") + " menu", rows_of(top.menu()))
+            for top in self.menuBar().actions()
+            if top.menu() is not None
+        ]
+        return [(title, rows) for title, rows in menus if rows]

@@ -1586,27 +1586,9 @@ class SolarRadioImageViewerApp(
 
     def _open_preferences_dialog(self):
         """Open the application preferences dialog (non-modal)."""
-        # Reuse existing dialog or create new one
-        if (
-            hasattr(self, "_preferences_dialog")
-            and self._preferences_dialog is not None
-        ):
-            try:
-                self._preferences_dialog.raise_()
-                self._preferences_dialog.activateWindow()
-                return
-            except RuntimeError:
-                # Dialog was deleted
-                self._preferences_dialog = None
-
         from .dialogs import PreferencesDialog
 
-        self._preferences_dialog = PreferencesDialog(self)
-        self._preferences_dialog.setAttribute(Qt.WA_DeleteOnClose)
-        self._preferences_dialog.destroyed.connect(
-            lambda: setattr(self, "_preferences_dialog", None)
-        )
-        self._preferences_dialog.show()
+        self._show_one(PreferencesDialog)
 
     def _on_theme_changed(self, new_theme):
         """Handle theme change events."""
