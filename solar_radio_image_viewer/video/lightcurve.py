@@ -9,6 +9,7 @@ read of every frame (creator._scan_frames); the plot follows the plot
 appearance settings and can be saved as a CSV file.
 """
 
+import copy
 import csv
 import logging
 import math
@@ -183,6 +184,13 @@ class LightCurves:
             self.values[k][index] = values[k]
             if units[k] and not self.units[k]:
                 self.units[k] = units[k]
+
+    def drawn_as(self, settings, labels):
+        """The same curves (values and all) in the look ``settings`` and with
+        the names ``labels``."""
+        other = copy.copy(self)
+        other.settings, other.labels = settings, labels
+        return other
 
     # ---------- Plot ----------
 

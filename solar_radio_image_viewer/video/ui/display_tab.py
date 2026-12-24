@@ -1,143 +1,118 @@
 """
-Display tab: colours, range, stretch, size and coordinates.
+Display tab: colours, range, stretch, size, coordinates and unit.
 """
 
-import os
-
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QVBoxLayout,
-    QHBoxLayout,
-    QGridLayout,
-    QLabel,
-    QPushButton,
-    QGroupBox,
-    QComboBox,
     QCheckBox,
-    QSpinBox,
+    QComboBox,
     QDoubleSpinBox,
     QMessageBox,
-    QScrollArea,
-    QWidget,
-    QFormLayout,
+    QPushButton,
+    QSpinBox,
 )
-from PyQt5.QtCore import Qt
 import matplotlib.pyplot as plt
+
+from ...core.presets import RADIO_COLORMAPS, get_preset, resolve_cmap
 from ...processing.colormaps import ensure_solar_colormaps
+from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
-from ...ui.widgets import PathEdit
-from ..coordinates import COORDINATE_NAMES, COORDINATES
+from ...ui.widgets import segmented
+from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
+from ..frame_data import UNITS, why_no_unit
+from ..titles import file_name
 from .helpers import (
     SIZE_PRESETS,
+    NumberEdit,
+    controls_row,
+    enable_with_reason,
+    form_group,
     hint,
     same_width,
+    set_item_enabled,
+    stretch_name,
+    tab_page,
 )
+
+STRETCHES = (
+    ("Linear", "Values as they are"),
+    ("Log", "By their logarithm: brings out very faint features"),
+    ("Sqrt", "By their square root: brings out faint features"),
+    ("Power", "By a power of them, the gamma below"),
+    ("Arcsinh", "Like the logarithm for large values, and right for negative ones"),
+    ("ZScale", "From a range of its own, found in each frame's statistics"),
+    ("Histogram equalization", "So that every colour covers as many pixels"),
+)
+
+# The main window's names of the ranges it finds: (text, mode of
+# processing.ranges.compute_range, what it spans)
+RANGES = (
+    ("Auto", "minmax", "its minimum to its maximum"),
+    ("1–99%", "p1_99", "its 1st to its 99th percentile"),
+    ("0.1–99.9%", "p01_999", "its 0.1 to its 99.9 percentile"),
+)
+
+FIXED, PER_FRAME, GLOBAL = range(3)  # range_mode_combo's items
 
 
 class DisplayTabMixin:
-    """Display tab: colours, range, stretch, size and coordinates. Mixed into VideoCreationDialog."""
+    """Display tab: colours, range, stretch, size, coordinates and unit. Mixed into VideoCreationDialog."""
 
-    def _create_display_tab(self, display_layout):
-        """Display tab: colormap, stretch, range, frame size, presets. Returns the tab's scroll area."""
-        # ------ Display Tab ------
-        # Create a scroll area for the display tab
-        display_scroll = QScrollArea()
-        display_scroll.setWidgetResizable(True)
-        display_scroll_content = QWidget()
-        display_layout = QVBoxLayout(display_scroll_content)
-        display_layout.setContentsMargins(0, 12, 8, 12)
-        display_layout.setSpacing(12)
-        display_scroll.setWidget(display_scroll_content)
+    def _create_display_tab(self):
+        """Display tab: colormap, stretch, range, frame size, coordinates. Returns the tab's scroll area."""
+        scroll, layout = tab_page()
+        self._create_visualization_group(layout)
+        self._create_range_group(layout)
+        self._create_size_group(layout)
+        self._create_coordinates_group(layout)
+        layout.addStretch()
+        self.stretch_combo.currentIndexChanged.connect(self._follow_display_choices)
+        self.range_mode_combo.currentIndexChanged.connect(self._follow_display_choices)
+        self._follow_display_choices()
+        return scroll
 
-        # Reference image for display settings
-        reference_group = QGroupBox("Reference image")
-        reference_layout = QHBoxLayout(reference_group)
-        reference_layout.setContentsMargins(12, 4, 12, 4)
-        reference_layout.setSpacing(8)
+    def _create_visualization_group(self, layout):
+        _, form = form_group("Visualization", layout)
 
-        self.reference_image_edit = PathEdit()
-        self.reference_image_edit.setReadOnly(True)  # Make it read-only
-        reference_layout.addWidget(self.reference_image_edit, 1)
-
-        browse_reference_btn = QPushButton("Browse…")
-        browse_reference_btn.clicked.connect(self.browse_reference_image)
-        reference_layout.addWidget(browse_reference_btn)
-
-        display_layout.addWidget(reference_group)
-
-        # Visualization settings section
-        viz_group = QGroupBox("Visualization")
-        viz_form = QFormLayout(viz_group)
-        viz_form.setContentsMargins(12, 4, 12, 4)
-        viz_form.setVerticalSpacing(8)
-        viz_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-
-        # Colormap
         self.colormap_combo = QComboBox()
         ensure_solar_colormaps()
-        colormaps = sorted(
-            [cmap for cmap in plt.colormaps() if not cmap.endswith("_r")]
+        # The main window's first choices, then all there are
+        self.colormap_combo.addItems(RADIO_COLORMAPS)
+        self.colormap_combo.insertSeparator(self.colormap_combo.count())
+        self.colormap_combo.addItems(sorted(set(plt.colormaps()) - set(RADIO_COLORMAPS), key=str.lower))
+        self.colormap_combo.setMaxVisibleItems(18)
+        self.colormap_combo.setToolTip(
+            "Colours from the lowest value to the highest: the usual ones first,\n"
+            "then all others by name (…_r runs the other way). Type a name to go to it."
         )
-        self.colormap_combo.addItems(colormaps)
-        idx = self.colormap_combo.findText("viridis")
-        if idx >= 0:
-            self.colormap_combo.setCurrentIndex(idx)
-        viz_form.addRow(hint("Colormap"), self.colormap_combo)
+        form.addRow(hint("Colormap"), self.colormap_combo)
 
-        # Stretch
         self.stretch_combo = QComboBox()
-        self.stretch_combo.addItems(
-            [
-                "Linear",
-                "Log",
-                "Sqrt",
-                "Power",
-                "Arcsinh",
-                "ZScale",
-                "Histogram equalization",
-            ]
-        )
-        self.stretch_combo.setItemData(
-            0, "Linear stretch - no transformation", Qt.ToolTipRole
-        )
-        self.stretch_combo.setItemData(
-            1, "Logarithmic stretch - enhances very faint features", Qt.ToolTipRole
-        )
-        self.stretch_combo.setItemData(
-            2, "Square root stretch - enhances faint features", Qt.ToolTipRole
-        )
-        self.stretch_combo.setItemData(
-            3, "Power law stretch - adjustable using gamma", Qt.ToolTipRole
-        )
-        self.stretch_combo.setItemData(
-            4,
-            "Arcsinh stretch - similar to log but handles negative values",
-            Qt.ToolTipRole,
-        )
-        self.stretch_combo.setItemData(
-            5,
-            "ZScale stretch - automatic contrast based on image statistics",
-            Qt.ToolTipRole,
-        )
-        self.stretch_combo.setItemData(
-            6,
-            "Histogram equalization - enhances contrast by redistributing intensities",
-            Qt.ToolTipRole,
-        )
-        self.stretch_combo.currentIndexChanged.connect(self.update_gamma_controls)
-        viz_form.addRow(hint("Stretch"), self.stretch_combo)
+        for index, (name, tip) in enumerate(STRETCHES):
+            self.stretch_combo.addItem(name)
+            self.stretch_combo.setItemData(index, tip, Qt.ToolTipRole)
+        self.stretch_combo.setToolTip("How the values of the range are spread over the colours")
+        form.addRow(hint("Stretch"), self.stretch_combo)
 
-        # Gamma (for power stretch)
         self.gamma_spinbox = QDoubleSpinBox()
         self.gamma_spinbox.setRange(0.1, 10.0)
         self.gamma_spinbox.setSingleStep(0.1)
         self.gamma_spinbox.setValue(1.0)
-        viz_form.addRow(hint("Gamma"), self.gamma_spinbox)
+        form.addRow(hint("Gamma"), self.gamma_spinbox)
 
-        # Colorbar option
-        self.colorbar_check = QCheckBox("Show colorbar")
-        self.colorbar_check.setChecked(True)
-        viz_form.addRow(hint(""), self.colorbar_check)
+        presets = []
+        for text, instrument, variant in (("AIA 171 Å", "AIA", 171), ("HMI", "HMI", None)):
+            button = QPushButton(text)
+            button.setToolTip(
+                f"The main window's {text} preset: its colormap and stretch, and its\n"
+                "range, worked out for the frame shown, for all frames"
+            )
+            button.clicked.connect(
+                lambda _=False, i=instrument, v=variant: self.apply_instrument_preset(i, v)
+            )
+            presets.append(button)
+        form.addRow(hint("Preset"), controls_row(*presets, stretch=True))
 
         self.difference_combo = QComboBox()
         for text, mode in (
@@ -151,357 +126,305 @@ class DisplayTabMixin:
             "about zero; a diverging colormap (e.g. RdBu_r, coolwarm) suits them.\n"
             "A running difference starts at the second frame."
         )
-        viz_form.addRow(hint("Difference"), self.difference_combo)
+        form.addRow(hint("Difference"), self.difference_combo)
 
-        display_layout.addWidget(viz_group)
+        # For coronagraph images, as in the main window
+        self.radial_combo = QComboBox()
+        for mode, (name, _unit) in MODES.items():
+            self.radial_combo.addItem(name, mode)
+        self.radial_combo.setToolTip(
+            "Flatten the radial fall-off of a coronagraph image: divide by the median\n"
+            "brightness at each distance from the Sun, or show the departure from it\n"
+            "in standard deviations"
+        )
+        form.addRow(hint("Radial filter"), self.radial_combo)
+        self.background_check = QCheckBox("Subtract the F corona and stray light")
+        self.background_check.setToolTip(
+            "Draw each image less the background stored with it, leaving the K corona"
+        )
+        form.addRow(hint("Background"), self.background_check)
+        self._visualization_form = form
+        self._offer_coronagraph_rows()
 
-        # Range settings section
-        range_group = QGroupBox("Range scaling")
-        range_form = QFormLayout(range_group)
-        range_form.setContentsMargins(12, 4, 12, 4)
-        range_form.setVerticalSpacing(8)
-        range_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        self.colorbar_check = QCheckBox("Show colorbar")
+        self.colorbar_check.setChecked(True)
+        self.colorbar_check.setToolTip("The colours and the values they stand for, beside the image")
+        form.addRow(hint(""), self.colorbar_check)
 
-        # Range mode selection
+    def _create_range_group(self, layout):
+        _, form = form_group("Range scaling", layout)
+
         self.range_mode_combo = QComboBox()
         self.range_mode_combo.addItems(["Fixed range", "Auto per frame", "Global auto"])
-        self.range_mode_combo.setCurrentIndex(1)  # Default to "Auto per frame"
-        self.range_mode_combo.setToolTip(
-            "Fixed range: Use the min/max values specified below for all frames\n"
-            "Auto per frame: Calculate min/max independently for each frame based on percentiles\n"
-            "Global auto: Calculate min/max once from all frames based on percentiles"
+        self.range_mode_combo.setCurrentIndex(PER_FRAME)
+        self._range_mode_tip = (
+            "Fixed range: the values below, in every frame\n"
+            "Auto per frame: each frame between percentiles of its own values, so\n"
+            "faint frames show too, and the brightness is not comparable\n"
+            "Global auto: one range for all frames, from their percentiles"
         )
-        self.range_mode_combo.currentIndexChanged.connect(self.toggle_range_mode)
-        range_form.addRow(hint("Mode"), self.range_mode_combo)
+        form.addRow(hint("Mode"), self.range_mode_combo)
 
-        # Add explanatory label
-        """self.range_explanation_label = QLabel(
-            "Auto Per Frame: Min/max calculated independently for each frame"
+        # (the words between the boxes of Values, Percentiles and Size take
+        # one width, so the boxes line up from row to row)
+        self._pair_words = [hint(text) for text in ("Min", "Low", "Width", "Max", "High", "Height")]
+        same_width(*self._pair_words[:3])
+        same_width(*self._pair_words[3:])
+
+        self.vmin_spinbox, self.vmax_spinbox = NumberEdit(0), NumberEdit(3000)
+        for edit in (self.vmin_spinbox, self.vmax_spinbox):
+            edit.editingFinished.connect(self._order_range)
+        form.addRow(
+            hint("Values"),
+            controls_row(self._pair_words[0], (self.vmin_spinbox, 1), self._pair_words[3], (self.vmax_spinbox, 1)),
         )
-        self.range_explanation_label.setObjectName("SecondaryText")
-        range_form.addRow("", self.range_explanation_label)"""
 
-        # Min/Max values in a horizontal layout
-        minmax_widget = QWidget()
-        minmax_layout = QHBoxLayout(minmax_widget)
-        minmax_layout.setContentsMargins(0, 0, 0, 0)
-        minmax_layout.setSpacing(8)
+        self._range_buttons = []
+        for text, mode, _ in RANGES:
+            button = QPushButton(text)
+            button.clicked.connect(lambda _=False, m=mode: self.fix_range(m))
+            self._range_buttons.append(button)
+        form.addRow(hint("Set from"), controls_row(segmented(self._range_buttons), "of the frame shown", stretch=True))
 
-        # (the words between the spin boxes of Values, Percentiles and Size
-        # take one width, so the boxes line up from row to row)
-        firsts, seconds = [hint("Min"), hint("Low"), hint("Width")], [hint("Max"), hint("High"), hint("Height")]
-        same_width(*firsts)
-        same_width(*seconds)
-        minmax_layout.addWidget(firsts[0])
-        self.vmin_spinbox = QDoubleSpinBox()
-        self.vmin_spinbox.setRange(-1e10, 1e10)
-        self.vmin_spinbox.setDecimals(2)
-        self.vmin_spinbox.setValue(0)
-        minmax_layout.addWidget(self.vmin_spinbox, 1)
+        def percentile(value):
+            box = QDoubleSpinBox()
+            box.setRange(0, 100)
+            box.setDecimals(1)
+            box.setSingleStep(0.5)
+            box.setSuffix(" %")
+            box.setValue(value)
+            box.setKeyboardTracking(False)
+            return box
 
-        minmax_layout.addWidget(seconds[0])
-        self.vmax_spinbox = QDoubleSpinBox()
-        self.vmax_spinbox.setRange(-1e10, 1e10)
-        self.vmax_spinbox.setDecimals(2)
-        self.vmax_spinbox.setValue(3000)
-        minmax_layout.addWidget(self.vmax_spinbox, 1)
-
-        range_form.addRow(hint("Values"), minmax_widget)
-
-        # Percentile range used by the two Auto modes
-        percentile_widget = QWidget()
-        percentile_layout = QHBoxLayout(percentile_widget)
-        percentile_layout.setContentsMargins(0, 0, 0, 0)
-        percentile_layout.setSpacing(8)
-        percentile_layout.addWidget(firsts[1])
-        self.lower_percentile_spinbox = QDoubleSpinBox()
-        self.lower_percentile_spinbox.setRange(0, 100)
-        self.lower_percentile_spinbox.setDecimals(1)
-        self.lower_percentile_spinbox.setSingleStep(0.5)
-        self.lower_percentile_spinbox.setSuffix(" %")
-        self.lower_percentile_spinbox.setValue(0)
-        percentile_layout.addWidget(self.lower_percentile_spinbox, 1)
-        percentile_layout.addWidget(seconds[1])
-        self.upper_percentile_spinbox = QDoubleSpinBox()
-        self.upper_percentile_spinbox.setRange(0, 100)
-        self.upper_percentile_spinbox.setDecimals(1)
-        self.upper_percentile_spinbox.setSingleStep(0.5)
-        self.upper_percentile_spinbox.setSuffix(" %")
-        self.upper_percentile_spinbox.setValue(100)
-        percentile_layout.addWidget(self.upper_percentile_spinbox, 1)
-        percentile_widget.setToolTip(
-            "Auto modes scale each frame (or all frames) from this percentile\n"
-            "range of the pixel values; 0–100 % is the full min–max range"
+        self.lower_percentile_spinbox, self.upper_percentile_spinbox = percentile(0), percentile(100)
+        form.addRow(
+            hint("Percentiles"),
+            controls_row(
+                self._pair_words[1], (self.lower_percentile_spinbox, 1),
+                self._pair_words[4], (self.upper_percentile_spinbox, 1),
+            ),
         )
-        range_form.addRow(hint("Percentiles"), percentile_widget)
 
-        display_layout.addWidget(range_group)
-
-        # Frame settings section
-        frame_group = QGroupBox("Frame settings")
-        frame_form = QFormLayout(frame_group)
-        frame_form.setContentsMargins(12, 4, 12, 4)
-        frame_form.setVerticalSpacing(8)
-        frame_form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-
-        # Frame resize in a horizontal layout
-        size_widget = QWidget()
-        size_layout = QHBoxLayout(size_widget)
-        size_layout.setContentsMargins(0, 0, 0, 0)
-        size_layout.setSpacing(8)
-
-        size_layout.addWidget(firsts[2])
-        self.width_spinbox = QSpinBox()
-        self.width_spinbox.setRange(0, 7680)
-        self.width_spinbox.setValue(0)
-        self.width_spinbox.setSpecialValueText("Auto")
-        size_layout.addWidget(self.width_spinbox, 1)
-
-        size_layout.addWidget(seconds[2])
-        self.height_spinbox = QSpinBox()
-        self.height_spinbox.setRange(0, 4320)
-        self.height_spinbox.setValue(0)
-        self.height_spinbox.setSpecialValueText("Auto")
-        size_layout.addWidget(self.height_spinbox, 1)
-
-        size_widget.setToolTip(
-            "Frame size in pixels. Auto follows the image's shape: with both on\n"
-            "Auto the longer side is 1000 px; set one and the other follows."
-        )
-        frame_form.addRow(hint("Size"), size_widget)
+    def _create_size_group(self, layout):
+        _, form = form_group("Frame size", layout)
 
         self.size_preset_combo = QComboBox()
         for text, height in SIZE_PRESETS:
             self.size_preset_combo.addItem(text, height)
+        self.size_preset_combo.addItem("Custom")
         self.size_preset_combo.setToolTip(
             "Frame height in pixels; the width follows the image's shape"
         )
         self.size_preset_combo.activated.connect(self._apply_size_preset)
-        frame_form.addRow(hint("Preset"), self.size_preset_combo)
+        form.addRow(hint("Preset"), self.size_preset_combo)
 
-        display_layout.addWidget(frame_group)
+        def length(largest):
+            box = QSpinBox()
+            box.setRange(0, largest)
+            box.setSingleStep(10)
+            box.setSpecialValueText("Auto")
+            box.setSuffix(" px")
+            box.setKeyboardTracking(False)
+            box.setToolTip(
+                "In pixels, made even. Auto follows the image's shape: with both on\n"
+                "Auto the longer side is 1000 px; set one and the other follows."
+            )
+            box.valueChanged.connect(self._follow_size)
+            return box
 
-        # WCS Coordinates section
-        wcs_group = QGroupBox("Coordinate system")
-        wcs_form = QFormLayout(wcs_group)
-        wcs_form.setContentsMargins(12, 4, 12, 4)
-        wcs_form.setVerticalSpacing(8)
+        self.width_spinbox, self.height_spinbox = length(7680), length(4320)
+        form.addRow(
+            hint("Size"),
+            controls_row(
+                self._pair_words[2], (self.width_spinbox, 1), self._pair_words[5], (self.height_spinbox, 1)
+            ),
+        )
+
+    def _create_coordinates_group(self, layout):
+        _, form = form_group("Coordinates and unit", layout)
 
         self.coordinates_combo = QComboBox()
         for key in COORDINATES:
             self.coordinates_combo.addItem(COORDINATE_NAMES[key], key)
         self.coordinates_combo.setToolTip(
             "Show every frame in these coordinates, converting images that are\n"
-            "in the other system as the main window's HPC / RA-Dec button does\n"
-            "(rotated to solar north for helioprojective). Converted images are\n"
-            "kept while this window is open, so each is converted once."
+            "in the other system as the main window's RA/Dec | Solar XY control\n"
+            "does (rotated to solar north for helioprojective). Converted images\n"
+            "are kept while this window is open, so each is converted once."
         )
-        wcs_form.addRow(hint("Video in"), self.coordinates_combo)
+        form.addRow(hint("Coordinates"), self.coordinates_combo)
 
-        self.wcs_coords_check = QCheckBox("Show WCS coordinates in video")
+        self.unit_combo = QComboBox()
+        for key, name in UNITS.items():
+            self.unit_combo.addItem(name, key)
+        self.unit_combo.setToolTip(
+            "Show every frame in this unit, converting images in the other one as\n"
+            "the main window's Jy/beam | K control does (needs their beam and frequency)"
+        )
+        form.addRow(hint("Unit"), self.unit_combo)
+
+        self.wcs_coords_check = QCheckBox("Show coordinates on the axes")
         self.wcs_coords_check.setChecked(True)
         self.wcs_coords_check.setToolTip(
-            "Display RA/Dec or Solar-X/Solar-Y coordinates instead of pixels"
+            "Right ascension and declination, or Solar X and Y: pixels where the\n"
+            "images have no coordinates. Off: the image alone, larger."
         )
-        wcs_form.addRow(hint(""), self.wcs_coords_check)
+        form.addRow(hint(""), self.wcs_coords_check)
 
-        self.wcs_info_label = QLabel("Axes are labelled in the video's coordinates")
-        self.wcs_info_label.setObjectName("SecondaryText")
-        wcs_form.addRow(hint(""), self.wcs_info_label)
+    # ---------- What means something, for the choices and the images ----------
 
-        display_layout.addWidget(wcs_group)
-
-        # Add preset buttons similar to main application
-        presets_group = QGroupBox("Display presets")
-        presets_layout = QGridLayout(presets_group)
-        presets_layout.setContentsMargins(12, 4, 12, 4)
-        presets_layout.setSpacing(8)
-
-        # Auto range presets
-        auto_minmax_btn = QPushButton("Auto min/max")
-        auto_minmax_btn.clicked.connect(self.apply_auto_minmax)
-        presets_layout.addWidget(auto_minmax_btn, 0, 0)
-
-        auto_percentile_btn = QPushButton("Auto percentile (1–99%)")
-        auto_percentile_btn.clicked.connect(self.apply_auto_percentile)
-        presets_layout.addWidget(auto_percentile_btn, 0, 1)
-
-        """auto_median_btn = QPushButton("Auto Median±3×RMS")
-        auto_median_btn.clicked.connect(self.apply_auto_median_rms)
-        presets_layout.addWidget(auto_median_btn, 1, 0)"""
-
-        # AIA/HMI Presets
-        aia_preset_btn = QPushButton("AIA 171Å preset")
-        aia_preset_btn.clicked.connect(self.apply_aia_preset)
-        presets_layout.addWidget(aia_preset_btn, 1, 0)
-
-        hmi_preset_btn = QPushButton("HMI preset")
-        hmi_preset_btn.clicked.connect(self.apply_hmi_preset)
-        presets_layout.addWidget(hmi_preset_btn, 1, 1)
-
-        display_layout.addWidget(presets_group)
-        display_layout.addStretch()
-        return display_scroll
-
-    def toggle_range_mode(self, index):
-        """Enable/disable controls based on the range mode selection"""
-        # Update the explanation label
-        if index == 0:  # Fixed Range
-            """self.range_explanation_label.setText(
-                "Fixed Range: Same min/max values used for all frames"
-            )"""
-            # Enable min/max spinboxes
-            self.vmin_spinbox.setEnabled(True)
-            self.vmax_spinbox.setEnabled(True)
-
-        elif index == 1:  # Auto Per Frame
-            """self.range_explanation_label.setText(
-                "Auto Per Frame: Min/max calculated independently for each frame"
-            )"""
-            # Disable min/max spinboxes (they'll be updated for reference only)
-            self.vmin_spinbox.setEnabled(False)
-            self.vmax_spinbox.setEnabled(False)
-
-        else:  # Global Auto
-            """self.range_explanation_label.setText(
-                "Global Auto: Min/max calculated once from all frames"
-            )"""
-            # Disable min/max spinboxes
-            self.vmin_spinbox.setEnabled(False)
-            self.vmax_spinbox.setEnabled(False)
-
-        # The percentile range applies to the Auto modes only
-        self.lower_percentile_spinbox.setEnabled(index != 0)
-        self.upper_percentile_spinbox.setEnabled(index != 0)
-
-        # Update preview with new settings
-        self.schedule_preview()
-
-    def apply_auto_minmax(self):
-        """Apply Auto Min/Max preset to the display range"""
-        if not self.reference_image:
-            return
-
-        # Min/max, excluding NaN values
-        limits = self._reference_job(reference_range, "minmax")
-        if limits is None:
-            return
-        vmin, vmax = limits
-
-        # Update spinboxes
-        self.range_mode_combo.setCurrentIndex(0)  # Switch to fixed range
-        self.vmin_spinbox.setValue(vmin)
-        self.vmax_spinbox.setValue(vmax)
-
-        # Update preview
-        self.schedule_preview()
-
-    def apply_auto_percentile(self):
-        """Apply Auto Percentile preset to the display range"""
-        if not self.reference_image:
-            return
-
-        # 1st and 99th percentiles
-        limits = self._reference_job(reference_range, "p1_99")
-        if limits is None:
-            return
-        vmin, vmax = limits
-
-        # Update spinboxes
-        self.range_mode_combo.setCurrentIndex(0)  # Switch to fixed range
-        self.vmin_spinbox.setValue(vmin)
-        self.vmax_spinbox.setValue(vmax)
-
-        # Update preview
-        self.schedule_preview()
-
-    def apply_auto_median_rms(self):
-        """Apply Auto Median ± 3×RMS preset to the display range"""
-        if not self.reference_image:
-            return
-
-        # Median ± 3×RMS
-        limits = self._reference_job(reference_range, "median_rms")
-        if limits is None:
-            return
-        vmin, vmax = limits
-
-        # Update spinboxes
-        self.range_mode_combo.setCurrentIndex(0)  # Switch to fixed range
-        self.vmin_spinbox.setValue(vmin)
-        self.vmax_spinbox.setValue(vmax)
-
-        # Update preview
-        self.schedule_preview()
-
-    def apply_aia_preset(self):
-        """Apply AIA 171Å preset to the display"""
-        # Set colormap to SDO-AIA 171
-        idx = self.colormap_combo.findText("sdoaia171")
-        if idx >= 0:
-            self.colormap_combo.setCurrentIndex(idx)
-        else:
-            # Fallback to similar colormap
-            idx = self.colormap_combo.findText("hot")
-            if idx >= 0:
-                self.colormap_combo.setCurrentIndex(idx)
-
-        # Set stretch to log
-        idx = self.stretch_combo.findText("Log")
-        if idx >= 0:
-            self.stretch_combo.setCurrentIndex(idx)
-
-        # Update preview
-        self.schedule_preview()
-
-    def apply_hmi_preset(self):
-        """Apply HMI preset to the display"""
-        # Set colormap to gray for HMI
-        idx = self.colormap_combo.findText("gray")
-        if idx >= 0:
-            self.colormap_combo.setCurrentIndex(idx)
-
-        # Set stretch to linear
-        idx = self.stretch_combo.findText("Linear")
-        if idx >= 0:
-            self.stretch_combo.setCurrentIndex(idx)
-
-        # Update preview
-        self.schedule_preview()
-
-    def update_gamma_controls(self):
-        """Enable/disable gamma controls based on the selected stretch type"""
-        stretch = self.stretch_combo.currentText().lower()
-        enable_gamma = stretch == "power"
-
-        self.gamma_spinbox.setEnabled(enable_gamma)
-
-    def _reference_job(self, job, *args):
-        """``job(path, options, *args)`` (a function of creator) on the
-        reference (previewed) image, in the worker process; None (and a
-        message) if it can't be read, or was cancelled."""
-        from ..coordinates import ConversionError
-
-        path = self.reference_image
-        if self.remote is not None:
-            # On the server: its local copy (fetched now if need be)
-            local = self._fetch_now([path], "the image")
-            if not local:
-                return None
-            path = local[path]
-        try:
-            return run_in_background(
-                self,
-                f"Reading {os.path.basename(path)}…",
-                job,
-                path,
-                self._video_options(),
-                *args,
+    def _follow_display_choices(self, *_):
+        """Enable what the stretch and the range mode use, with tooltips that
+        say why the rest is off."""
+        enable_with_reason(
+            self.gamma_spinbox,
+            self.stretch_combo.currentText() == "Power",
+            "The power: below 1 brings out faint features, above 1 bright ones",
+            "Used by the Power stretch only",
+        )
+        own = "ZScale finds its own range in each frame" if self.stretch_combo.currentText() == "ZScale" else ""
+        mode = self.range_mode_combo.currentIndex()
+        enable_with_reason(self.range_mode_combo, not own, self._range_mode_tip, own)
+        for edit, end in ((self.vmin_spinbox, "lowest"), (self.vmax_spinbox, "highest")):
+            enable_with_reason(
+                edit,
+                mode == FIXED and not own,
+                f"The value in the {end} colour, in the video's unit (1.5e-4 is understood)",
+                own or "Those of the frame shown: choose Fixed range to set them",
             )
-        except ConversionError as e:
-            QMessageBox.warning(self, "Cannot convert", str(e))
+        for button, (_, _, span) in zip(self._range_buttons, RANGES):
+            enable_with_reason(
+                button, not own, f"Fixed range: the frame shown's, {span}, for all frames", own
+            )
+        for box, end in ((self.lower_percentile_spinbox, "below"), (self.upper_percentile_spinbox, "above")):
+            enable_with_reason(
+                box,
+                mode != FIXED and not own,
+                f"The share of the pixels {end} which values get the {'lowest' if end == 'below' else 'highest'}\n"
+                "colour: 0–100 % spans the minimum to the maximum",
+                own or "Used by the Auto modes",
+            )
+
+    def _offer_coronagraph_rows(self, coronagraph=False, background=False):
+        """Show the radial filter for coronagraph images and the background for
+        images that carry one, and each while it is on."""
+        form = self._visualization_form
+        form.show_row(self.radial_combo, coronagraph or self.radial_combo.currentIndex() > 0)
+        form.show_row(self.background_check, background or self.background_check.isChecked())
+
+    def _offer_conversions(self, facts):
+        """Grey the coordinates and units that none of the images can be
+        converted to. ``facts``: a frame_data.ImageFacts for each kind of
+        image there is (none: not known yet)."""
+        on_sky = not facts or any(one.coordinates != "other" for one in facts)
+        for index in range(1, self.coordinates_combo.count()):
+            set_item_enabled(
+                self.coordinates_combo,
+                index,
+                on_sky,
+                "The images have no coordinates on the sky to convert",
+            )
+        for index in range(1, self.unit_combo.count()):
+            reasons = [why_no_unit(self.unit_combo.itemData(index), one.unit) for one in facts]
+            why = reasons[0] if reasons and all(reasons) else ""
+            set_item_enabled(self.unit_combo, index, not why, f"The image {why}")
+
+    # ---------- Range ----------
+
+    def _order_range(self):
+        """The lower of the two values typed is the minimum."""
+        low, high = self.vmin_spinbox.value(), self.vmax_spinbox.value()
+        if low > high:
+            self.vmin_spinbox.setValue(high)
+            self.vmax_spinbox.setValue(low)
+
+    def _set_fixed_range(self, limits):
+        self.range_mode_combo.setCurrentIndex(FIXED)
+        for edit, value in zip((self.vmin_spinbox, self.vmax_spinbox), limits):
+            edit.setValue(value)
+        self.schedule_preview()
+
+    def _show_range_of_frame(self, limits):
+        """In an Auto mode, Min and Max say what the frame shown spans (and a
+        Fixed range chosen next starts from it)."""
+        if limits is None or self.range_mode_combo.currentIndex() == FIXED:
+            return
+        for edit, value in zip((self.vmin_spinbox, self.vmax_spinbox), limits):
+            edit.blockSignals(True)
+            edit.setValue(value)
+            edit.blockSignals(False)
+
+    def fix_range(self, mode):
+        """Fix the range of all frames at that of the frame shown, found as
+        ``mode`` says (see RANGES)."""
+        limits = self._shown_range(mode)
+        if limits is not None:
+            self._set_fixed_range(limits)
+
+    def apply_instrument_preset(self, instrument, variant):
+        """The main window's preset: colormap, stretch, gamma and range."""
+        preset = get_preset(instrument, variant)
+        limits = preset.range if isinstance(preset.range, tuple) else self._shown_range(preset.range)
+        if limits is None:
+            return
+        self.colormap_combo.setCurrentText(resolve_cmap(preset, self.colormap_combo.currentText()))
+        self.stretch_combo.setCurrentText(stretch_name(preset.stretch))
+        if preset.gamma is not None:
+            self.gamma_spinbox.setValue(preset.gamma)
+        self._set_fixed_range(limits)
+
+    def _shown_range(self, mode):
+        """(vmin, vmax) of the frame shown, found as ``mode`` says; None (and
+        a message) if there is none."""
+        if not self._preview_files:
+            self.show_status_message("There is no frame yet: choose the images on the Input tab")
+            return None
+        return self._reference_job(reference_range, mode)
+
+    def _reference_job(self, job, *args, quiet=False):
+        """``job(path, options, *args)`` (a function of creator) on the image
+        of the frame shown, in the worker process; None if it can't be read
+        (and a message, unless ``quiet``) or was cancelled."""
+        path, options = self.reference_image, self._video_options()
+        try:
+            # (with it, the image subtracted from it in a difference movie)
+            files, _ = self._video_files(options)
+            subtracted = options.pop("difference_files", None)
+            if subtracted and path in files:
+                options["difference_files"] = [subtracted[files.index(path)]]
+            if self.remote is not None:
+                # On the server: its local copy (fetched now if need be)
+                wanted = [path, *options.get("difference_files", ())]
+                local = self._fetch_now(wanted, "the image")
+                if not local:
+                    return None
+                path, *subtracted = (local[p] for p in wanted)
+                if subtracted:
+                    options["difference_files"] = subtracted
+            return run_in_background(
+                self, f"Reading {file_name(path)}…", job, path, options, *args
+            )
         except ValueError as e:
-            QMessageBox.warning(self, "Could not read the image", str(e))
+            if not quiet:
+                title = "Cannot convert" if isinstance(e, ConversionError) else "Could not read the image"
+                QMessageBox.warning(self, title, str(e))
         except Cancelled:
             self.preview_panel.show_idle("Cancelled")
         return None
+
+    # ---------- Frame size ----------
+
+    def _apply_size_preset(self, index):
+        height = self.size_preset_combo.itemData(index)
+        if height is not None:
+            self.width_spinbox.setValue(0)
+            self.height_spinbox.setValue(height)
+        self._follow_size()
+
+    def _follow_size(self, *_):
+        """Name the preset that Width and Height are, or Custom."""
+        custom = self.size_preset_combo.count() - 1
+        index = -1
+        if self.width_spinbox.value() == 0:
+            index = self.size_preset_combo.findData(self.height_spinbox.value())
+        self.size_preset_combo.setCurrentIndex(index if index >= 0 else custom)

@@ -61,11 +61,3 @@ def sample_indices(count):
         return []
     return sorted({0, count // 2, count - 1})
 
-
-def remote_times(remote, paths):
-    """Observation times (datetime or None) of server ``paths``, from their
-    headers (read without fetching the images)."""
-    from .creator import observation_time
-
-    headers = remote.headers(paths)
-    return [observation_time(headers.get(p), p) for p in paths]

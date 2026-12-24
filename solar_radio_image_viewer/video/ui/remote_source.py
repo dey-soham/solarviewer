@@ -4,18 +4,20 @@ fetching files (the planner reads the server's folders and headers). The
 server needs only SSH; the video is made on this computer.
 """
 
-import os
 import posixpath
 
 from PyQt5.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
     QMessageBox,
     QPushButton,
 )
 
+from ...core.file_navigation import _own_pattern
 from ...ui.background import Cancelled, run_in_thread
+from ..titles import file_name
+from .helpers import controls_row
 from .progress import run_with_dialog
+
 
 def _open_server(connection, cache, remote, folder):
     """(RemoteFiles, its cache, the folder to start in) for ``connection``.
@@ -44,7 +46,6 @@ class RemoteSourceMixin:
     folders and headers, pickers and fetching. Mixed into VideoCreationDialog."""
 
     def _create_images_on_row(self):
-        row = QHBoxLayout()
         self.images_on_combo = QComboBox()
         self.images_on_combo.addItem("This computer", "local")
         self.images_on_combo.addItem("Server", "server")
@@ -53,18 +54,15 @@ class RemoteSourceMixin:
             "needs nothing but SSH): folders and headers are read there, the\n"
             "images fetched when needed, and the video made on this computer"
         )
-        row.addWidget(self.images_on_combo)
         self.connect_server_btn = QPushButton("Connect…")
         self.connect_server_btn.setToolTip("Connect to a server (as in the main window)")
         self.connect_server_btn.clicked.connect(self._connect_server)
-        row.addWidget(self.connect_server_btn)
-        row.addStretch()
 
         self.remote = None  # RemoteFiles while the images are on a server
         self.remote_connection = self.remote_cache = None  # for the contour dialog
         self.images_on_combo.currentIndexChanged.connect(self._on_images_on_changed)
         self._update_images_on()
-        return row
+        return controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
 
     # ---------- The connection ----------
 
@@ -166,22 +164,19 @@ class RemoteSourceMixin:
             folder,
         )
 
-    def _take_main_window_source(self, tab):
-        """When the main window shows an image of a server (its remote
-        browser), the images here are that server's, in its folder: the
-        image, None if it is not on a server, False if connecting was
-        cancelled."""
+    def _take_main_window_source(self, tab, path):
+        """When the main window's ``tab`` shows an image of a server (its
+        remote browser; ``path`` is the local copy), the images here are that
+        server's, in its folder: the image there, None if it is not on a
+        server, False if connecting was cancelled."""
         folder = getattr(tab, "_remote_base_dir", None)
         connection = self._main_connection()
         if not (getattr(tab, "_is_remote_mode", False) and folder and connection):
             return None
         if not self._use_server(connection, folder):
             return False
-        name = os.path.basename(getattr(tab, "imagename", "") or "")
-        if name:
-            self.input_pattern_edit.setText("*" + os.path.splitext(name)[1])
-            self.reference_image = posixpath.join(folder, name)
-            self.reference_image_edit.setText(self.reference_image)
+        self.input_pattern_edit.setText(_own_pattern(path))
+        self.reference_image = posixpath.join(folder, file_name(path))
         return self.reference_image
 
     # ---------- Picking and fetching ----------

@@ -47,7 +47,15 @@ from .coordinates import (
     frame_file,
     why_unreadable,
 )
-from .frame_data import drawn_data, image_facts, load_frame_data, why_blank, why_no_product
+from .frame_data import (
+    converts_unit,
+    drawn_data,
+    image_facts,
+    load_frame_data,
+    unit_factor,
+    why_blank,
+    why_no_product,
+)
 from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
     MAX_CURVES,
@@ -409,7 +417,8 @@ def process_image(
     Messages about what could not be drawn (contours that can't be placed,
     an image without a beam, ...) are added to the list ``problems``. The
     dict ``geometry`` is filled with where the image is in the frame (see
-    _frame_geometry), so a point of the frame can be found in the image.
+    _frame_geometry), so a point of the frame can be found in the image, and
+    with the "range" (low, high) of its colours.
     """
 
     def report(message):
@@ -530,6 +539,8 @@ def _draw_frame(
     frame.canvas.draw()
     if geometry is not None:
         geometry.update(_frame_geometry(fig, ax, header, image.shape, region_origin, shift))
+        # (ZScale has found its own)
+        geometry["range"] = (norm.vmin, norm.vmax) if stretch == "zscale" else (vmin, vmax)
     return canvas_to_rgb_array(frame.canvas)
 
 
@@ -899,6 +910,68 @@ def _global_range(results):
 
 class _Cancelled(Exception):
     pass
+
+
+# What one read of every frame can give (see _scan_frames), and the option
+# that prepare_video_options puts it in
+SCANS = {
+    "range": "global_range",
+    "levels": "contour_level_scales",
+    "curves": "light_curves",
+}
+
+# Options that nothing read from the images depends on: they say how a frame
+# looks, or how the video is made of the frames
+_LOOK_OPTIONS = {
+    "annotations", "beam_style", "colorbar", "colormap", "contour_options", "cpu_count",
+    "filename", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
+    "plot_settings", "quality", "render_in_worker", "show_beam", "show_grid", "show_solar_disk",
+    "solar_disk_style", "stretch", "timestamp", "use_multiprocessing", "vmax", "vmin",
+    "wcs_enabled", "width",
+}
+_LAYER_LOOK = {
+    f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
+} | {"label", "show_labels"}
+_REGION_OPTIONS = {"region_enabled", "x_min", "x_max", "y_min", "y_max", "track_rotation"}
+
+
+def scan_keys(files, options):
+    """{scan of SCANS: key} for the scans the video of ``files`` needs. A scan
+    with the same key gives the same, so that the preview reads the frames
+    again only for settings that change what is read."""
+    line_plot = line_plot_options(options)
+    needs = set()
+    if options.get("range_mode", 1) == 2:
+        needs.add("range")
+    if options.get("contour_level_mode", "frame") != "frame" and any(
+        layer.get("enabled", True) and layer.get("level_type") in ("fraction", "sigma")
+        for layer in options.get("contour_layers") or []
+    ):
+        needs.add("levels")
+    if line_plot:
+        needs.add("curves")
+
+    layers = [
+        {k: v for k, v in layer.items() if k not in _LAYER_LOOK}
+        for layer in options.get("contour_layers") or []
+        if layer.get("enabled", True)
+    ]
+    levels = layers, options.get("contour_level_mode")
+    of_their_own = {
+        "range": (options.get("lower_percentile"), options.get("upper_percentile")),
+        "levels": levels,
+        "curves": (line_plot["curves"], line_plot["box"], levels) if line_plot else None,
+    }
+    elsewhere = _LOOK_OPTIONS | {
+        "contour_layers", "contour_level_mode", "line_plot", "lower_percentile", "range_mode",
+        "upper_percentile",
+    }
+    keys = {}
+    for need in needs:
+        left_out = elsewhere | _REGION_OPTIONS if need == "levels" else elsewhere
+        shared = sorted((k, repr(v)) for k, v in options.items() if k not in left_out)
+        keys[need] = repr((files, shared, of_their_own[need]))
+    return keys
 
 
 def _scan_frames(files, options, needs, executor=None, progress=None):
@@ -1378,10 +1451,52 @@ def crop_region(data, options, header=None, shift=None):
     return data[y_min : y_max + 1, x_min : x_max + 1], (x_min, y_min)
 
 
+def pixels_in_view(limits, size):
+    """(first, last) of an axis's ``size`` pixels that lie between ``limits``
+    (either way round; pixel n is the one from n - 0.5 to n + 0.5)."""
+    low, high = sorted(limits)
+    return max(0, round(low + 0.5)), min(size - 1, round(high - 0.5))
+
+
+def boxes_in_coordinates(path, options, before, boxes):
+    """Where ``boxes``, each (x_min, x_max, y_min, y_max) or None, of the image
+    ``path`` in the coordinates ``before`` are in it in the coordinates of
+    ``options``: around the same position on the sky and of the same size, as
+    the main window keeps its view (processing/sky_view.py). None for one
+    that is not in the image any more. Raises FrameError."""
+    from astropy.wcs import WCS
+
+    from ..processing.sky_view import KeptView, limits_for, wcs_kind
+
+    images = []
+    for coordinates in (before, options.get("coordinates")):
+        header = fits_header(frame_file(path, dict(options, coordinates=coordinates)))
+        wcs = WCS(header, naxis=2)
+        images.append(((header["NAXIS1"], header["NAXIS2"]), wcs_kind(wcs), wcs, dict(header)))
+    old, (shape, kind, wcs, header) = images
+    if kind == old[1]:
+        return list(boxes)
+    moved = []
+    for box in boxes:
+        limits = None
+        if box is not None:
+            x_min, x_max, y_min, y_max = box
+            view = KeptView(old[0], (x_min - 0.5, x_max + 0.5), (y_min - 0.5, y_max + 0.5), False, *old[1:])
+            limits = limits_for(view, shape, wcs, header)
+        moved.append(limits and tuple(
+            pixel for ends, size in zip(limits, shape) for pixel in pixels_in_view(ends, size)
+        ))
+    return moved
+
+
+class NothingToShow(ValueError):
+    """No image of a video can be shown as chosen; the message says why."""
+
+
 def _first_frame(files, options):
     """(FITS file, header) of the first image that can be shown: the frame
     size and the region come from it; those that can't are reported when
-    drawn. Raises ValueError if none can."""
+    drawn. Raises NothingToShow if none can."""
     problem = None
     for path in files:
         try:
@@ -1389,13 +1504,15 @@ def _first_frame(files, options):
             header = fits_header(source)
             why = why_no_product(options.get("stokes", "I"), image_facts(header).stokes)
             if not why:
+                if converts_unit(options):
+                    unit_factor(path, options["unit"])
                 return source, header
         except FrameError as e:
             why = str(e)
         except Exception as e:
             why = why_unreadable(path, e)
         problem = problem or f"{file_name(path)} {why}"
-    raise ValueError(f"No image can be shown: {problem}" if problem else "There are no images")
+    raise NothingToShow(f"No image can be shown: {problem}." if problem else "There are no images.")
 
 
 def prepare_video_options(files, options, executor=None, scan_progress=None):
@@ -1451,19 +1568,14 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         options["time_tenths"] = has_tenths(options["frame_times"])
 
     # One read of every frame for the global range, the line plot and steady
-    # contour levels, whichever are needed
-    needs = set()
-    if options.get("range_mode", 1) == 2 and "global_range" not in options:
-        needs.add("range")
-    steady = options.get("contour_level_mode", "frame") != "frame"
-    if steady and "contour_level_scales" not in options and any(
-        layer.get("enabled", True) and layer.get("level_type") in ("fraction", "sigma")
-        for layer in options.get("contour_layers") or []
-    ):
-        needs.add("levels")
+    # contour levels, whichever are needed and not there yet
+    needs = {scan for scan in scan_keys(files, options) if SCANS[scan] not in options}
     later = []
-    if line_plot and "light_curves" not in options:
-        needs.add("curves")
+    if line_plot and "curves" not in needs:
+        options["light_curves"] = options["light_curves"].drawn_as(
+            line_plot, _curve_labels(line_plot, options)
+        )
+    elif line_plot:
         curves = line_plot["curves"][:MAX_CURVES]
         # Inside-contour values with steady levels need those levels first
         if "levels" in needs:
@@ -1552,22 +1664,23 @@ def _curve_values(i, path, data, header, shift, options):
     return values, units
 
 
-def _light_curves(files, options, line_plot, results, later, executor, progress):
-    """The LightCurves of the line plot from the frames' scan ``results``,
-    reading the frames again for the curves ``later`` (inside a contour,
-    with steady levels just worked out)."""
+def _curve_labels(line_plot, options):
+    """The names of the line plot's curves."""
     from ..processing.contour_layers import contour_layer_name
 
     names = {
         layer.get("id"): contour_layer_name(layer, "Image")
         for layer in options.get("contour_layers") or []
     }
-    curves = line_plot["curves"][:MAX_CURVES]
+    return [curve_label(curve, names) for curve in line_plot["curves"][:MAX_CURVES]]
+
+
+def _light_curves(files, options, line_plot, results, later, executor, progress):
+    """The LightCurves of the line plot from the frames' scan ``results``,
+    reading the frames again for the curves ``later`` (inside a contour,
+    with steady levels just worked out)."""
     light_curves = LightCurves(
-        line_plot,
-        [curve_label(c, names) for c in curves],
-        options["frame_times"],
-        len(files),
+        line_plot, _curve_labels(line_plot, options), options["frame_times"], len(files)
     )
     for i, result in enumerate(results):
         if "curves" in result:

@@ -243,11 +243,12 @@ def layer_file(layer, frame_idx, image_path):
 
 def _rms_box(layer, shape):
     """The RMS box of ``layer`` in an image of ``shape`` (rows, columns): the
-    one chosen, else the main viewer's (5-95 % across, 5-20 % up)."""
+    one chosen, else that of an image newly opened in the main window."""
     if not layer.get("use_default_rms_region", True):
         return tuple(layer.get("rms_box", (0, 200, 0, 130)))
-    rows, cols = shape
-    return int(cols * 0.05), int(cols * 0.95), int(rows * 0.05), int(rows * 0.20)
+    from ..processing.image_data import default_rms_box
+
+    return tuple(default_rms_box(shape[::-1]))
 
 
 def level_scale(layer, data):

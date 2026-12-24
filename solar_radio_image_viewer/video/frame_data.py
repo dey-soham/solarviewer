@@ -96,7 +96,13 @@ def why_no_unit(unit, own):
     return f"does not say its unit, so it cannot be converted to {UNITS[unit]}"
 
 
-def _unit_factor(path, unit):
+def converts_unit(options):
+    """Whether a video's images are to be in another unit than their own (the
+    ratios and the angle have none)."""
+    return (options.get("unit") or "native") != "native" and not uses_rms(options.get("stokes", "I"))
+
+
+def unit_factor(path, unit):
     """What the values of image ``path`` are multiplied by to be in ``unit``
     ("k" or "jy"), and that unit as it is written."""
     from ..processing.maps import generate_flux_map, generate_tb_map
@@ -137,9 +143,8 @@ def load_frame_data(path, options):
         read = _read_ratio if uses_rms(stokes) else _read_planes
         plane = read(source, header, stokes, options)
         unit = product_unit(stokes, header.get("BUNIT"))
-        wanted = options.get("unit") or "native"
-        if wanted != "native" and not uses_rms(stokes):
-            factor, unit = _unit_factor(path, wanted)
+        if converts_unit(options):
+            factor, unit = unit_factor(path, options["unit"])
             plane = plane * plane.dtype.type(factor)
     except FrameError:
         raise
@@ -208,8 +213,8 @@ def drawn_data(path, options, data, header, report=None):
 
         background = read_background(frame_file(path, options))
         if background is not None and background.T.shape == data.shape:
-            if (options.get("unit") or "native") != "native":
-                background = background * _unit_factor(path, options["unit"])[0]
+            if converts_unit(options):
+                background = background * unit_factor(path, options["unit"])[0]
             data = (data - background.T).astype(np.float32)
             unit = f"{unit} less background".strip()
         elif report:

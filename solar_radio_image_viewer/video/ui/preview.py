@@ -4,40 +4,43 @@ the frame shown (drag a box on it), and its panel.
 """
 
 import logging
+import multiprocessing
 import os
+import threading
+from collections import OrderedDict
+from concurrent.futures import as_completed
+from concurrent.futures.process import BrokenProcessPool
+
+import numpy as np
+from PyQt5.QtCore import QObject, QRect, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
-    QVBoxLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
-    QToolButton,
-    QWidget,
-    QSlider,
     QSizePolicy,
+    QSlider,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5.QtCore import QRect, QSize, Qt, QObject, pyqtSignal
-from PyQt5.QtGui import QIcon, QImage, QPixmap
-from collections import OrderedDict
-from concurrent.futures import as_completed
-from concurrent.futures.process import BrokenProcessPool
-import threading
-import numpy as np
-import multiprocessing
-from ..lightcurve import (
-    line_plot_options,
-)
+
 from ...ui.activity import ActivityLabel
+from ...ui.icons import launcher_icon
+from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
 from ...ui.widgets import segmented
-
-
 
 logger = logging.getLogger(__name__)
 
+# Rendered frames are kept up to this much memory (100 frames of 1000 x 1000)
+FRAMES_KEPT_BYTES = 300e6
+
 
 def _setup_key(files, options):
-    """What a preview's shared setup depends on (not the frame shown)."""
-    return repr((files, sorted((k, repr(v)) for k, v in options.items())))
+    """What a preview's frames depend on (not which one is shown)."""
+    # (the times follow from the files)
+    return repr((files, sorted((k, repr(v)) for k, v in options.items() if k != "frame_times")))
 
 
 class PreviewRenderer(QObject):
@@ -46,12 +49,14 @@ class PreviewRenderer(QObject):
     Frames are made by the video code itself (prepare_video_options,
     process_image), in a worker process like the video's frames, so the
     preview frame is exactly the video frame (this process's matplotlib
-    settings follow the app's theme). The shared setup (timeline, global
-    range) and recent frames are kept, so stepping through frames and
-    replaying them is quick.
+    settings follow the app's theme). What was read of all frames (the global
+    range, the line plot's curves, steady contour levels) and recent frames
+    are kept, so stepping through frames, replaying them and changing their
+    look is quick.
     """
 
-    # request id, RGB frame or None, problems, geometry (see creator.process_image)
+    # request id, RGB frame or None, problems (without a frame: why there is
+    # none), geometry (see creator.process_image)
     rendered = pyqtSignal(int, object, object, object)
     status = pyqtSignal(int, str, int, int)  # request id, what is being done, done, total
 
@@ -60,7 +65,7 @@ class PreviewRenderer(QObject):
         self._condition = threading.Condition()
         self._request = None
         self._stopped = False
-        self._prepared = OrderedDict()  # setup key -> (options, global stats)
+        self._scans = OrderedDict()  # (scan, key) -> what it gave (see creator.scan_keys)
         # (setup key, frame index) -> (frame, problems, geometry)
         self._frames = OrderedDict()
         self._executor = None  # one worker process, started on first use
@@ -96,16 +101,22 @@ class PreviewRenderer(QObject):
         self.status.emit(request_id, text, done, total)
 
     def _run(self):
+        from ..creator import NothingToShow
+
         while True:
             with self._condition:
                 while self._request is None and not self._stopped:
                     self._condition.wait()
                 if self._stopped:
+                    self._frames.clear()  # (the window may be kept after it closed)
+                    self._scans.clear()
                     return
                 request, self._request = self._request, None
             request_id = request[0]
             try:
                 frame, problems, geometry = self._render(*request)
+            except NothingToShow as e:
+                frame, problems, geometry = None, [str(e)], {}
             except Exception as e:
                 if isinstance(e, BrokenProcessPool) and self._executor is not None:
                     # A worker died reading the frames: a new one next time
@@ -122,17 +133,18 @@ class PreviewRenderer(QObject):
     def _render(self, request_id, files, index, options):
         from ...processing.workers import process_pool_executor
         from ..creator import (
+            SCANS,
             calculate_global_stats,
             prepare_video_options,
             process_image_wrapper,
+            scan_keys,
         )
 
-        asked = _setup_key(files, options)
+        asked = scan_keys(files, options)
         if self.remote is not None:
             files, options = self._fetch(request_id, files, index, options)
 
-        setup_key = _setup_key(files, options)
-        frame_key = (setup_key, index)
+        frame_key = (_setup_key(files, options), index)
         if frame_key in self._frames:
             self._frames.move_to_end(frame_key)
             return self._frames[frame_key]
@@ -140,46 +152,42 @@ class PreviewRenderer(QObject):
         if self._executor is None:
             self._say(request_id, "Starting the preview renderer…")
             # Frames are rendered one at a time; reading all of them (range,
-            # timeline, steady levels) uses all the processes
+            # line plot, steady levels) uses all the processes
             self._workers = max(1, min(4, multiprocessing.cpu_count() - 1))
             self._executor = process_pool_executor(
                 self._workers, preload=["solar_radio_image_viewer.video.creator"]
             )
         self._convert(request_id, files, index, options)
+        scans = {(SCANS[scan], scan, key) for scan, key in scan_keys(files, options).items()}
         # The workers keep contour images between frames (one video id)
         options = dict(options, video_id=f"preview-{id(self)}")
+        for option, *scan in scans:
+            if tuple(scan) in self._scans:
+                options[option] = self._scans[tuple(scan)]
 
-        prepared = self._prepared.get(setup_key)
-        if prepared is None:
+        def progress(done, total):
+            # A newer request that needs this scan, too, now waits for it; any
+            # other does not
+            newer = self._request
+            if self._stopped or (
+                newer is not None and not asked.items() <= scan_keys(newer[1], newer[3]).items()
+            ):
+                return False
+            waiting = request_id if newer is None else newer[0]
+            self._say(waiting, f"Reading frames: {done} of {total}", done, total)
+            return True
 
-            def progress(done, total):
-                # A newer request for another frame of the same setup needs
-                # this scan, and now waits for it; any other does not
-                newer = self._request
-                if self._stopped or (
-                    newer is not None and _setup_key(newer[1], newer[3]) != asked
-                ):
-                    return False
-                waiting = request_id if newer is None else newer[0]
-                self._say(waiting, f"Reading frames: {done} of {total}", done, total)
-                return True
-
-            prepared_options = prepare_video_options(
-                files, dict(options), self._executor, progress
-            )
-            prepared = (
-                prepared_options,
-                calculate_global_stats(files, prepared_options),
-            )
-            self._prepared[setup_key] = prepared
-            while len(self._prepared) > 4:
-                self._prepared.popitem(last=False)
-            if self._superseded():
-                raise RuntimeError("Superseded")
-        prepared_options, global_stats = prepared
+        options = prepare_video_options(files, options, self._executor, progress)
+        global_stats = calculate_global_stats(files, options)
+        for option, *scan in scans:
+            self._scans[tuple(scan)] = options.get(option)
+            self._scans.move_to_end(tuple(scan))
+        while len(self._scans) > 12:
+            self._scans.popitem(last=False)
+        if self._superseded():
+            raise RuntimeError("Superseded")
 
         self._say(request_id, "Rendering…")
-        options = prepared_options
         try:
             _, frame, problems, geometry = self._executor.submit(
                 process_image_wrapper, (files[index], index, options, global_stats)
@@ -189,17 +197,22 @@ class PreviewRenderer(QObject):
             self._executor.shutdown(wait=False, cancel_futures=True)
             self._executor = None
             raise
-        self._frames[frame_key] = (frame, problems, geometry)
-        while len(self._frames) > 60:
-            self._frames.popitem(last=False)
+        self._keep_frame(frame_key, (frame, problems, geometry))
         return frame, problems, geometry
+
+    def _keep_frame(self, key, rendered):
+        self._frames[key] = rendered
+        kept = sum(frame.nbytes for frame, _, _ in self._frames.values() if frame is not None)
+        while kept > FRAMES_KEPT_BYTES and len(self._frames) > 1:
+            frame, _, _ = self._frames.popitem(last=False)[1]
+            kept -= frame.nbytes if frame is not None else 0
 
     def _fetch(self, request_id, files, index, options):
         """Fetch from the server what this preview needs (the sample frames
         and frame ``index``, or all of them with render_all); (files,
         options) with the local copies (where not fetched yet: where they
         will be, which can't be read)."""
-        from ..remote_video import frame_paths, localize, remote_times, sample_indices
+        from ..remote_video import frame_paths, localize, sample_indices
 
         remote = self.remote
         indices = range(len(files)) if self.render_all else sorted(
@@ -233,28 +246,21 @@ class PreviewRenderer(QObject):
         def local_of(path):
             return remote.cached(path) or str(remote.cache.get_cache_path(remote.host, path))
 
-        times = remote_times(remote, files)
         local_files, options = localize(files, options, local_of)
         available = sum(os.path.exists(p) for p in local_files)
         # With more frames fetched, the range and line plot are worked out again
-        return local_files, dict(options, frame_times=times, _fetched_frames=available)
+        return local_files, dict(options, _fetched_frames=available)
 
     def _convert(self, request_id, files, index, options):
         """Convert the images this preview reads to the video's coordinates,
         and export CASA images to FITS, in the worker (not in the app): the
-        first and shown frames, or all of them for a range or timeline over
-        all frames."""
+        first and shown frames, or all of them where all are read (see
+        creator.scan_keys)."""
         from ...processing.fits_io import is_casa_image
-        from ..creator import _convert_one
+        from ..creator import _convert_one, scan_keys
 
         target = options.get("coordinates") or "native"
-
-        everything = (
-            options.get("range_mode") == 2
-            or line_plot_options(options) is not None
-            or options.get("contour_level_mode", "frame") == "all"
-        )
-        indices = range(len(files)) if everything else sorted({0, index})
+        indices = range(len(files)) if scan_keys(files, options) else sorted({0, index})
         difference = options.get("difference_files") or []
         paths = [files[i] for i in indices] + [difference[i] for i in indices if i < len(difference)]
         paths = list(dict.fromkeys(paths))
@@ -286,25 +292,57 @@ class PreviewRenderer(QObject):
 
 
 class PreviewImage(QLabel):
-    """The preview frame; dragging a box on it emits ``dragged`` with the
-    box in pixels of the frame (left, top, right, bottom)."""
+    """The preview frame, as it will be written: on a ground of the theme,
+    with a thin edge, so that a white frame ends where it ends. Dragging a box
+    on it emits ``dragged`` with the box in pixels of the frame (left, top,
+    right, bottom). Without a frame it shows its text."""
 
     dragged = pyqtSignal(float, float, float, float)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.frame_size = None  # (width, height) of the frame shown
+        self._frame = None  # the frame, a QPixmap
+        self._fitted = None  # it, in the size it is shown
         self._start = None  # (widget point, frame point) where the drag began
         self._box = None  # QRect being dragged, in widget pixels
 
-    def _frame_point(self, pos):
-        """Point of the frame at widget position ``pos`` (the frame is drawn
-        scaled to fit, centred)."""
+    def show_frame(self, frame):
+        """Show ``frame``, rows of RGB pixels."""
+        frame = np.ascontiguousarray(frame)
+        height, width = frame.shape[:2]
+        image = QImage(frame.data, width, height, 3 * width, QImage.Format_RGB888)
+        self._frame, self._fitted = QPixmap.fromImage(image.copy()), None
+        self.frame_size = (width, height)
+        self.setText("")
+        self.setCursor(Qt.CrossCursor)  # (a box can be dragged)
+        self.update()
+
+    def show_text(self, text):
+        self._frame = self._fitted = self.frame_size = self._start = self._box = None
+        self.unsetCursor()
+        self.setText(text)
+
+    def pixmap(self):
+        """The frame shown, or None."""
+        return self._frame
+
+    def frame_rect(self):
+        """Where the frame is: whole, in the middle, clear of the edges."""
         width, height = self.frame_size
-        scale = min(self.width() / width, self.height() / height)
-        left = (self.width() - width * scale) / 2
-        top = (self.height() - height * scale) / 2
-        return (pos.x() - left) / scale, (pos.y() - top) / scale
+        room = QRectF(self.rect()).adjusted(SPACE_M, SPACE_M, -SPACE_M, -SPACE_M)
+        scale = min(room.width() / width, room.height() / height)
+        shown = QRectF(0, 0, width * scale, height * scale)
+        shown.moveCenter(room.center())
+        return QRectF(shown.toAlignedRect())  # (whole pixels: a sharp edge)
+
+    def _frame_point(self, pos):
+        """Point of the frame at widget position ``pos``."""
+        shown = self.frame_rect()
+        return (
+            (pos.x() - shown.left()) * self.frame_size[0] / shown.width(),
+            (pos.y() - shown.top()) * self.frame_size[1] / shown.height(),
+        )
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton and self.frame_size:
@@ -330,18 +368,32 @@ class PreviewImage(QLabel):
         super().mouseReleaseEvent(event)
 
     def paintEvent(self, event):
-        super().paintEvent(event)
-        if self._box is not None:
-            from PyQt5.QtGui import QColor, QPainter, QPen
-            from ...ui.styles import theme_manager
+        palette = theme_manager.palette
+        painter = QPainter(self)
+        painter.setPen(QColor(palette["border"]))
+        painter.setBrush(QColor(palette["surface"]))
+        painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        if self._frame is not None:
+            self._draw_frame(painter, palette)
+        painter.end()
+        super().paintEvent(event)  # (its text)
 
-            painter = QPainter(self)
-            colour = QColor(theme_manager.palette["highlight"])
+    def _draw_frame(self, painter, palette):
+        shown = self.frame_rect()
+        ratio = self.devicePixelRatioF()
+        size = (shown.size() * ratio).toSize()
+        if self._fitted is None or self._fitted.size() != size:
+            self._fitted = self._frame.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        painter.drawPixmap(shown, self._fitted, QRectF(self._fitted.rect()))
+        painter.setPen(QColor(palette["border"]))
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRect(shown.toRect().adjusted(-1, -1, 0, 0))
+        if self._box is not None:
+            colour = QColor(palette["highlight"])
             painter.setPen(QPen(colour, 2, Qt.DashLine))
             colour.setAlpha(40)
             painter.setBrush(colour)
             painter.drawRect(self._box)
-            painter.end()
 
 
 def frame_point_to_region(geometry, x, y):
@@ -383,41 +435,48 @@ class PreviewPanel(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 16, 16, 16)
-        layout.setSpacing(8)
+        layout.setContentsMargins(SPACE_S, SPACE_L, SPACE_L, SPACE_L)
+        layout.setSpacing(SPACE_S)
 
         header_row = QHBoxLayout()
+        header_row.setSpacing(SPACE_M)
         header = QLabel("Preview")
         header.setObjectName("SectionTitle")
         header_row.addWidget(header)
+        # What a drag on the frame is for, when it is not for the region
+        self.drag_hint = QLabel()
+        set_tone(self.drag_hint, "warning")
+        self.drag_hint.hide()
+        header_row.addWidget(self.drag_hint, 1)
         header_row.addStretch()
         # Zoom buttons as in the main window; they set the video's region
         self.zoom_buttons = {}
         self._zoom_icons = {}
+        self._zoom_tips = {}
         self.play_button = QToolButton()
-        for name, icon, tip in (
-            ("in", "zoom_in.png", "Zoom in: show the middle half of the region"),
-            ("out", "zoom_out.png", "Zoom out: show twice the region"),
-            ("reset", "reset.png", "Show the whole image (no region)"),
-            ("degree", "zoom_60arcmin.png", "1°×1°: show 1°×1° around the middle of the region"),
+        for name, icon, title, tip in (
+            ("in", "zoom_in.png", "Zoom in", "show the middle half of the region"),
+            ("out", "zoom_out.png", "Zoom out", "show twice the region"),
+            ("reset", "reset.png", "Whole image", "show all of it, no region"),
+            ("degree", "zoom_60arcmin.png", "1°×1°", "show 1°×1° around the middle of the region"),
         ):
             button = QToolButton()
             button.setAutoRaise(True)
-            self._zoom_icons[name] = icon
             button.setIconSize(QSize(16, 16))
-            button.setToolTip(tip)
+            button.setAccessibleName(title)
+            self._zoom_icons[name] = icon
+            self._zoom_tips[name] = f"{title}: {tip}"
             self.zoom_buttons[name] = button
         header_row.addWidget(segmented(list(self.zoom_buttons.values())))
         layout.addLayout(header_row)
+        self.set_zoomable(False)
         self._update_icons()
-        from ...ui.styles import theme_manager, set_tone
-
         theme_manager.register_callback(self._update_icons)
 
         self.image_label = PreviewImage()
         self.image_label.setObjectName("Hint")
         self.image_label.setWordWrap(True)
-        self.image_label.setToolTip("Drag a box to show only that part of the image")
+        self.image_label.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         self.image_label.setAlignment(Qt.AlignCenter)
         self.image_label.setMinimumSize(320, 240)
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
@@ -467,9 +526,10 @@ class PreviewPanel(QWidget):
         controls = QHBoxLayout()
         self.play_button.setCheckable(True)
         self.play_button.setAutoRaise(True)
+        self.play_button.setEnabled(False)
         self.play_button.setCursor(Qt.PointingHandCursor)
         self.play_button.setIconSize(QSize(15, 15))
-        self.play_button.setToolTip("Play the preview at the video's frame rate")
+        self.play_button.setAccessibleName("Play")
         self.play_button.toggled.connect(self._update_icons)
         controls.addWidget(self.play_button)
         self.slider = QSlider(Qt.Horizontal)
@@ -484,8 +544,7 @@ class PreviewPanel(QWidget):
         controls.addWidget(self.frame_label)
         layout.addLayout(controls)
 
-        self._pixmap = None
-        self.show_message("Choose input files to see the preview")
+        self.show_message("Choose the images on the Input tab to see the video's frames here")
 
     def show_working(self, text, done=0, total=0):
         """Something is under way for the preview: ``text``, a spinner, and a
@@ -513,52 +572,62 @@ class PreviewPanel(QWidget):
             "are rendered. The video uses all frames."
         )
 
-    def show_frame(self, frame):
-        frame = np.ascontiguousarray(frame)
-        height, width = frame.shape[:2]
-        image = QImage(frame.data, width, height, 3 * width, QImage.Format_RGB888)
-        self._pixmap = QPixmap.fromImage(image.copy())
-        self.image_label.frame_size = (width, height)
-        self._update_pixmap()
-
-    def _update_icons(self, *_):
-        """Icons for the current (light or dark) theme."""
-        from ...remote.browser_parts import icon
-        from ...ui.icons import themed_icon
-        from ...ui.styles import theme_manager
-
-        for name, button in self.zoom_buttons.items():
-            button.setIcon(QIcon(themed_icon(self._zoom_icons[name])))
-        self.play_button.setIcon(
-            icon("pause" if self.play_button.isChecked() else "play", theme_manager.palette)
+    def set_playable(self, reason=""):
+        """Offer Play, or say in its tooltip why not."""
+        if reason:
+            self.play_button.setChecked(False)
+        self.play_button.setEnabled(not reason)
+        self.play_button.setToolTip(
+            reason
+            or ("Pause" if self.play_button.isChecked() else "Play the preview at the video's frame rate")
         )
 
-    def release(self):
-        """Stop following theme changes (the window is closing)."""
-        from ...ui.styles import theme_manager
+    def set_zoomable(self, shown, on_sky=False):
+        """Enable the zoom buttons for a frame that is ``shown``, the 1°×1°
+        one if its image is ``on_sky``; else their tooltips say why not."""
+        for name, button in self.zoom_buttons.items():
+            reason = "" if shown else "There is no frame to zoom yet"
+            if shown and name == "degree" and not on_sky:
+                reason = "1°×1° needs images with sky coordinates"
+            button.setEnabled(not reason)
+            button.setToolTip(reason or self._zoom_tips[name])
 
-        theme_manager.unregister_callback(self._update_icons)
+    def ask_for_drag(self, text):
+        """Say, in the header, what the next drag on the frame is for ("" for
+        a region, as always)."""
+        self.drag_hint.setText(text)
+        self.drag_hint.setVisible(bool(text))
+        self._tell_drag()
+
+    def _tell_drag(self):
+        frame = self.image_label.frame_size is not None
+        self.image_label.setToolTip(
+            (self.drag_hint.text() or "Drag a box to show only that part of the image") if frame else ""
+        )
+
+    def show_frame(self, frame):
+        self.image_label.show_frame(frame)
+        self._tell_drag()
+
+    def show_message(self, text):
+        self.image_label.show_text(text)
+        self._tell_drag()
 
     def show_problems(self, problems):
         """List what could not be drawn (or hide the list if nothing)."""
         self.problems_label.setText("\n".join(message for message in problems))
         self.problems_label.setVisible(bool(problems))
 
-    def show_message(self, text):
-        self._pixmap = None
-        self.image_label.frame_size = None
-        self.image_label.clear()
-        self.image_label.setText(text)
+    def _update_icons(self, *_):
+        """Icons for the current (light or dark) theme."""
+        from ...remote.browser_parts import icon
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._update_pixmap()
+        for name, button in self.zoom_buttons.items():
+            button.setIcon(launcher_icon(self._zoom_icons[name]))
+        self.play_button.setIcon(
+            icon("pause" if self.play_button.isChecked() else "play", theme_manager.palette)
+        )
 
-    def _update_pixmap(self):
-        if self._pixmap is not None:
-            self.image_label.setPixmap(
-                self._pixmap.scaled(
-                    self.image_label.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation
-                )
-            )
-
+    def release(self):
+        """Stop following theme changes (the window is closing)."""
+        theme_manager.unregister_callback(self._update_icons)
