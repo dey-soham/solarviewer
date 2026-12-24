@@ -29,8 +29,9 @@ JOB_SECONDS = 0.15
 # How often a run looks whether it is still wanted
 LOOK_SECONDS = 0.05
 # After this many items in a row that ended their process each time, the
-# fault is not in the items
-MOST_LOST = 3
+# fault is not in the items: sooner when none has been done yet
+MOST_LOST = 10
+MOST_LOST_AT_FIRST = 3
 
 
 class _ShutDown(Exception):
@@ -87,7 +88,7 @@ class SeriesPool:
             while waiting or suspects or running:
                 if cancelled is not None and cancelled():
                     return
-                if lost >= MOST_LOST:
+                if lost >= (MOST_LOST_AT_FIRST if pace is None else MOST_LOST):
                     logger.error("The processes that read images end at once: giving up")
                     yield from ((place, None) for place in (*suspects, *waiting))
                     return
@@ -115,7 +116,9 @@ class SeriesPool:
                             continue
                         ended[places[0]] += 1
                         if ended[places[0]] < 2:
-                            suspects.append(places[0])
+                            # (at once: left to the end, the damaged ones
+                            # would come in a row)
+                            suspects.appendleft(places[0])
                         else:
                             lost += 1
                             yield places[0], None
