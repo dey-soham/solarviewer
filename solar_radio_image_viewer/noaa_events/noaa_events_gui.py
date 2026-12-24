@@ -1193,9 +1193,13 @@ class NOAAEventsViewer(
                 f"NASA DONKI begins in {DONKI_FIRST.year}" if day is not None and day < DONKI_FIRST
                 else "NASA DONKI could not be reached"
             )
-            self.cme_info_label.setText(
-                f"{counts}, from the CDAW LASCO catalogue. {why}, so their source and Earth direction are not known."
-            )
+            text = f"{counts}, from the CDAW LASCO catalogue. {why}, so their source and Earth direction are not known."
+            if getattr(cmes, "missing", ""):
+                text += (
+                    f" The catalogue's page for {cmes.missing} could not be fetched, "
+                    "so the CMEs of that month are not listed."
+                )
+            self.cme_info_label.setText(text)
         else:
             self.cme_info_label.setText(f"{counts}, from NASA DONKI.")
         self.cme_info_label.show()

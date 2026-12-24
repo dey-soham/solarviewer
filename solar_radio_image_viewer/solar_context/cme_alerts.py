@@ -73,6 +73,13 @@ class CMEEvent:
         return "—"
 
 
+class CMEList(list):
+    """The CMEs around a date. ``missing``: the month next to the date's whose
+    page could not be had, as "2003-05", so that its days are not in here."""
+
+    missing = ""
+
+
 def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]]:
     """
     Fetch CME data from NASA DONKI API.
@@ -251,7 +258,7 @@ def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEE
     first = event_date - timedelta(days=days_range)
     last = event_date + timedelta(days=days_range)
     months = {(day.year, day.month) for day in (first, last)}
-    events = []
+    events, missing = [], ""
     for year, month in sorted(months):
         url = CDAW_URL.format(year=year, month=month)
         page = fetch_list(url, event_date, lambda text: CDAW_MARK in text)
@@ -259,8 +266,13 @@ def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEE
             events += parse_cdaw_page(page, url)
         elif (year, month) == (event_date.year, event_date.month):
             return None if page is None else NotCovered(f"The CDAW catalogue has no page for {event_date:%Y-%m}")
-    events = [e for e in events if first <= e.start_time.date() <= last]
+        elif page is None:
+            missing = f"{year}-{month:02d}"
+    events = CMEList(e for e in events if first <= e.start_time.date() <= last)
+    if missing and not events:
+        return None  # not a week without CMEs
     events.sort(key=lambda e: e.start_time, reverse=True)
+    events.missing = missing
     return events
 
 

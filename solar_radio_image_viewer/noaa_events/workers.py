@@ -660,8 +660,8 @@ class FetchWorker(StoppableThread):
                     cmes = cme.fetch_and_parse_cme_events(self.event_date)
                     # (the stand-in apart, or DONKI's would never be fetched
                     # again; an empty list is DONKI's answer, once it had begun)
-                    if not self._to_keep(cmes, cache.load_cdaw_cmes):
-                        pass
+                    if getattr(cmes, "missing", "") or not self._to_keep(cmes, cache.load_cdaw_cmes):
+                        pass  # (nor one that lacks some of its days)
                     elif self.event_date < cme.DONKI_FIRST or cmes and cmes[0].source != "DONKI":
                         keep(cache.save_cdaw_cmes, self.event_date, cmes)
                     else:
@@ -721,7 +721,7 @@ class FetchWorker(StoppableThread):
                 conditions = cache.load_conditions(self.event_date) or conditions
             if cmes is None or (cmes and cmes[0].source != "DONKI"):
                 saved = self._or_saved("CMEs", None, cache.load_cmes)
-                if saved is None and not cmes:
+                if saved is None and (not cmes or getattr(cmes, "missing", "")):
                     saved = self._or_saved("CMEs", None, cache.load_cdaw_cmes)
                 cmes = cmes if saved is None else saved
 
