@@ -13,6 +13,8 @@ from PyQt5.QtWidgets import QLabel, QMessageBox
 
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
+ANNOTATION_NEEDED = "Select an annotation first, with the Annotate tool (A)"
+ANNOTATIONS_NEEDED = "There are no annotations on this image"
 
 
 def word_details_button(box):
@@ -73,7 +75,8 @@ def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question):
 
 
 def say_image_needed(widget):
-    """Say in the status bar of ``widget``'s window that a command needs an image."""
+    """Say in the status bar of the main window ``widget`` is in, or was
+    opened from, that a command needs an image."""
     _say(widget, IMAGE_NEEDED)
 
 
@@ -83,4 +86,7 @@ def say_region_needed(widget):
 
 
 def _say(widget, text):
-    widget.window().statusBar().showMessage(text, 8000)
+    window = widget.window()
+    while not hasattr(window, "statusBar"):
+        window = window.parentWidget().window()
+    window.statusBar().showMessage(text, 8000)

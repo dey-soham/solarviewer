@@ -10,7 +10,6 @@ from PyQt5.QtWidgets import (
     QDialog,
     QDoubleSpinBox,
     QLabel,
-    QMessageBox,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -22,6 +21,7 @@ from ..dialogs.form import field_label, form_block
 from ..dialogs.solar_disk_style import SolarDiskStyleWidget
 from ..processing.image_meta import casa_obs_time
 from ..shape_annotations import pixel_scales_deg
+from ..ui.errors import say_image_needed
 from ..ui.styles import SPACE_M, set_hand_cursor
 from ..ui.widgets import button_bar, dialog_layout
 
@@ -162,7 +162,7 @@ class SolarDiskMixin:
     def set_solar_disk_center(self):
         """Show non-modal solar disk settings dialog."""
         if self.current_image_data is None:
-            QMessageBox.warning(self, "No image", "Please load an image first.")
+            say_image_needed(self)
             return
 
         # If dialog already exists and is visible, just raise it

@@ -5,14 +5,30 @@ The main window's menu bar, and opening images from it (Open, Open Recent).
 import logging
 import os
 
-from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QWidget
 
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, REGION_NEEDED
 from ..ui.qt_exit import before_qt_exit
 from ..ui.styles import theme_manager
 
 logger = logging.getLogger(__name__)
+
+# The switches of the menus are kept in the settings, under these names
+SCROLL_ZOOM = "view/scroll_zoom"
+AUTO_PRESETS = "display/auto_presets"
+
+# What a command can need, in the words said where it is missing, and whether
+# a pane has it (all of them need an image too)
+NEEDS = {
+    IMAGE_NEEDED: lambda pane: pane.current_image_data is not None,
+    # (one selected, and on the image)
+    REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
+    ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
+    ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+}
 
 
 def tab_step(key, modifiers):
@@ -80,6 +96,7 @@ class MenusMixin:
 
     def create_menus(self):
         """File · View · Image · Tools · Download · Apps · Help."""
+        self._commands = {}  # what an action needs, and its own status tip
         menubar = self.menuBar()
         self._create_file_menu(menubar)
         self._create_view_menu(menubar)
@@ -109,8 +126,9 @@ class MenusMixin:
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
 
-    def _action(self, menu, text, slot, tip, shortcut=None):
-        """Add an action to ``menu``; ``shortcut`` is a key or a list of them."""
+    def _action(self, menu, text, slot, tip, shortcut=None, needs=None):
+        """Add an action to ``menu``; ``shortcut`` is a key or a list of
+        them; ``needs``, one of NEEDS, what it does not work without."""
         act = QAction(text, self)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
@@ -120,7 +138,53 @@ class MenusMixin:
         act.setStatusTip(tip)
         act.triggered.connect(slot)
         menu.addAction(act)
+        if needs:
+            self.needs(act, needs)
         return act
+
+    def _switch(self, menu, text, setting, tip):
+        """Add a switch to ``menu``, on at first, kept in the settings as
+        ``setting``."""
+        act = QAction(text, self, checkable=True)
+        act.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
+        act.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
+        act.setStatusTip(tip)
+        menu.addAction(act)
+        return act
+
+    def needs(self, action, what):
+        """``action`` is greyed, and says so, while the active pane lacks
+        ``what`` (one of NEEDS)."""
+        self._commands[action] = (what, action.statusTip())
+        # (a menu passes over its greyed entries, so the status bar does not
+        # say their tip: a tooltip does. The other entries have none.)
+        for menu in action.associatedWidgets():
+            menu.setToolTipsVisible(True)
+
+    def refresh_commands(self):
+        """Offer the commands that have what they need in the active pane;
+        the others are greyed, and say what is missing in the place of what
+        they do. Called when the tab, the pane, its image or its region
+        changes."""
+        pane = self.tab_widget.currentWidget()
+        if pane is None or not NEEDS[IMAGE_NEEDED](pane):
+            missing = dict.fromkeys(NEEDS, IMAGE_NEEDED)
+        else:
+            missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
+        for action, (what, tip) in self._commands.items():
+            action.setEnabled(not missing[what])
+            action.setStatusTip(missing[what] or tip)
+            action.setToolTip(missing[what])
+
+    def explain_shortcut(self, event):
+        """Qt passes the key of a greyed command on as any other: say in the
+        status bar what the command needs. Whether it was one."""
+        pressed = QKeySequence(int(event.modifiers()) | event.key())
+        for action in self._commands:
+            if not action.isEnabled() and pressed in action.shortcuts():
+                self.statusBar().showMessage(action.statusTip(), 8000)
+                return True
+        return False
 
     def _create_file_menu(self, menubar):
         """File: open, tabs, remote server, export, preferences, quit."""
@@ -159,22 +223,24 @@ class MenusMixin:
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"])
+                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
         export = menu.addMenu("Export image as")
+        self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image's data as a FITS file", "Ctrl+Shift+F")
+                     "Save the image's data as a FITS file", "Ctrl+Shift+F", IMAGE_NEEDED)
         self._action(export, "CASA image…", self.export_as_casa_image,
-                     "Save the image's data as a CASA image")
+                     "Save the image's data as a CASA image", needs=IMAGE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H")
+                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H", IMAGE_NEEDED)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
-                     "Convert the image to brightness temperature (K) and save it as FITS")
+                     "Convert the image to brightness temperature (K) and save it as FITS",
+                     needs=IMAGE_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
                      "Application preferences (UI scale, etc.)", "Ctrl+,")
         menu.addSeparator()
-        self._action(menu, "Exit", self.close, "Exit the application", "Ctrl+Q")
+        self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
         """View: theme, fullscreen, scroll zoom, log console."""
@@ -184,10 +250,9 @@ class MenusMixin:
             "Toggle between dark and light themes", "Ctrl+D")
         self.fullscreen_action = self._action(
             menu, "Toggle fullscreen", self._toggle_fullscreen, "Toggle fullscreen mode", "F11")
-        self.scroll_zoom_action = QAction("Interactive scroll zoom", self, checkable=True)
-        self.scroll_zoom_action.setChecked(True)
-        self.scroll_zoom_action.setStatusTip("Enable/disable zooming with the mouse wheel")
-        menu.addAction(self.scroll_zoom_action)
+        self.scroll_zoom_action = self._switch(
+            menu, "Scroll to zoom", SCROLL_ZOOM,
+            "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
         menu.addSeparator()
         self.log_console_action = self._action(
             menu, "Log console", self.show_log_console, "Show the application's log", "Ctrl+L")
@@ -200,32 +265,31 @@ class MenusMixin:
         display presets, annotations, fits and the selected region."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
-                     "The current image's header and details", "Ctrl+M")
+                     "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
         presets = menu.addMenu("Display presets")
-        self.auto_preset_act = QAction("Auto-apply instrument presets", self, checkable=True)
-        self.auto_preset_act.setChecked(True)
-        self.auto_preset_act.setStatusTip(
-            "Automatically apply colormaps and limits for known instruments (AIA, LASCO, etc.)"
-        )
-        presets.addAction(self.auto_preset_act)
+        self.auto_preset_act = self._switch(
+            presets, "Auto-apply instrument presets", AUTO_PRESETS,
+            "Open images of known instruments (AIA, HMI, LASCO…) with their usual colormap and range")
         presets.addSeparator()
         self._add_preset_actions(presets)
 
         # The Annotate tool's commands (tools/annotations.py)
-        self.setup_annotate_menu(menu.addMenu("Annotate"))
+        annotate = menu.addMenu("Annotate")
+        self.needs(annotate.menuAction(), IMAGE_NEEDED)
+        self.setup_annotate_menu(annotate)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
-                     "Fit a 2D Gaussian to the selected region", "Ctrl+G")
+                     "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the selected region as a new CASA image", "Ctrl+Shift+S")
+                     "Save the selected region as a new CASA image", "Ctrl+Shift+S", REGION_NEEDED)
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the selected region as a CASA region file", "Ctrl+R")
+                     "Save the selected region as a CASA region file", "Ctrl+R", REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them."""

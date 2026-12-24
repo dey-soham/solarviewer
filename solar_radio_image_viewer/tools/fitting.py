@@ -16,7 +16,7 @@ from PyQt5.QtCore import QTimer, Qt
 from PyQt5.QtWidgets import QApplication, QDialog, QLabel, QLayout, QMessageBox
 from ..dialogs.form import field_label, form_block
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
+from ..ui.errors import say_image_needed, say_region_needed, show_error
 from ..ui.widgets import button_bar, dialog_layout
 
 from ..processing.fits_io import readable_image_path
@@ -195,18 +195,14 @@ class FittingMixin:
         """Fit a 2D Gaussian to the current image using CASA's imfit task."""
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "Please load an image first.")
+            say_image_needed(self)
             return
 
         # A region selected (and on the image) to fit in
         has_visible_roi = current_tab.selected_region is not None and bool(current_tab.current_roi)
 
         if not has_visible_roi:
-            QMessageBox.warning(
-                self,
-                "No ROI",
-                "Please select a region of interest (ROI) first.\n\nUse the ROI tool to draw a box around the source.",
-            )
+            say_region_needed(self)
             return
 
         imagename = current_tab.imagename

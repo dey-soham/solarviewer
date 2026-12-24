@@ -7,15 +7,12 @@ import logging
 import os
 import traceback
 
-from PyQt5.QtWidgets import (
-    QMessageBox,
-    QDialog,
-)
+from PyQt5.QtWidgets import QDialog
 from PyQt5.QtCore import Qt
 from ..processing.metadata import get_image_metadata
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import say_image_needed, show_error
 
 logger = logging.getLogger(__name__)
 
@@ -65,7 +62,7 @@ class WindowDialogsMixin:
     def show_metadata(self):
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image loaded")
+            say_image_needed(self)
             return
 
         try:

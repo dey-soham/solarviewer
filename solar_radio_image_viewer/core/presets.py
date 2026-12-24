@@ -21,6 +21,7 @@ import numpy as np
 
 from ..processing.colormaps import ensure_solar_colormaps
 from ..ui.busy import busy
+from ..ui.errors import IMAGE_NEEDED
 
 logger = logging.getLogger(__name__)
 
@@ -530,7 +531,7 @@ class PresetMenuMixin:
 
     Host attributes/methods used:
 
-    ``tab_widget``
+    ``needs``, ``tab_widget``
     """
 
     def _apply_to_current_tab(self, method_name, *args):
@@ -550,6 +551,7 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
+            self.needs(action, IMAGE_NEEDED)
 
         for mode, auto in AUTO_RANGES.items():
             add_action(

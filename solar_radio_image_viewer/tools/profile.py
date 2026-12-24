@@ -13,7 +13,6 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
 )
 
@@ -25,7 +24,7 @@ logger = logging.getLogger(__name__)
 from ..dialogs.form import canvas_ground, field_label, form_block, stat_row
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
@@ -601,7 +600,7 @@ class ProfileMixin:
             is_radial: If True, distances are centered at 0 (from -half to +half)
         """
         if self.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data loaded")
+            say_image_needed(self)
             return
 
         # The dialog asking for it has closed: nothing shows until the plot opens

@@ -18,7 +18,6 @@ from PyQt5.QtWidgets import (
     QMainWindow,
     QWidget,
     QAction,
-    QMessageBox,
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
@@ -88,7 +87,7 @@ from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
-from .ui.errors import ask, show_error
+from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -547,7 +546,7 @@ class SolarRadioImageTab(
         saying why), None if the user cancelled loading.
         """
         if not hasattr(self, "imagename") or not self.imagename:
-            QMessageBox.warning(self, "No image", "Please open an image first.")
+            say_image_needed(self)
             return False
 
         label = self.load_label() if reload_data else "Updating the display…"
@@ -1562,21 +1561,21 @@ class SolarRadioImageViewerApp(
         self.update_window_title()
 
     def update_window_title(self, *args):
-        """Window title: the current tab's image, then the app name."""
+        """Window title: the current tab's image, then the app name. The
+        menus follow the image too."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             name = self.tab_widget.tabText(self.tab_widget.currentIndex())
             self.setWindowTitle(f"{name} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
+        self.refresh_commands()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(
-            f"Switched to {'Light' if new_theme == 'light' else 'Dark'} mode"
-        )
+        self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
     def _toggle_fullscreen(self):
         """Toggle fullscreen mode for the main window."""
@@ -1732,19 +1731,7 @@ class SolarRadioImageViewerApp(
             and self.tab_widget.currentWidget().handle_view_key(event)
         ):
             pass
-        elif event.key() == Qt.Key_F5:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("minmax")
-        elif event.key() == Qt.Key_F6:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("p1_99")
-        elif event.key() == Qt.Key_F7:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("p01_999")
-        else:
+        elif not self.explain_shortcut(event):
             super().keyPressEvent(event)
 
     def _close_other_windows(self):

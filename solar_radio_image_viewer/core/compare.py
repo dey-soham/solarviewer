@@ -1249,8 +1249,12 @@ class ImagePage(QWidget):
         )
 
     def regions_changed(self):
-        """A region drawn (or mirrored): the Compare tab's tables follow."""
+        """A region drawn (or mirrored): the Compare tab's tables follow,
+        and the window's commands on a region."""
         self._compare_panel.refresh_stats()
+        window = self.window()
+        if hasattr(window, "refresh_commands"):
+            window.refresh_commands()
 
     # --------------------------------------------------------- display
     def set_full_axes(self, on):

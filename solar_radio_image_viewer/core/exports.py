@@ -19,7 +19,7 @@ from ..processing.casa_tasks import (
 from ..processing.fits_io import is_fits
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import say_image_needed, say_region_needed, show_error
 
 COPY_CHUNK = 1024 * 1024
 
@@ -226,7 +226,7 @@ class ExportsMixin:
     def export_data(self):
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image to export")
+            say_image_needed(self)
             return
 
         path, chosen = QFileDialog.getSaveFileName(
@@ -252,7 +252,7 @@ class ExportsMixin:
         """Export current image data as FITS file with all metadata preserved."""
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data to export")
+            say_image_needed(self)
             return
 
         try:
@@ -391,7 +391,7 @@ class ExportsMixin:
         """Export/convert current image to CASA image format."""
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data to export")
+            say_image_needed(self)
             return
 
         try:
@@ -564,11 +564,7 @@ class ExportsMixin:
         """Save brightness temperature map as FITS file"""
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or current_tab.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data loaded")
-            return
-
-        if not hasattr(current_tab, "imagename") or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image file loaded")
+            say_image_needed(self)
             return
 
         # Check if TB conversion is available (units must be Jy/beam)
@@ -644,11 +640,7 @@ class ExportsMixin:
     def save_sub_image(self):
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.current_roi:
-            QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
-            return
-
-        if not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image loaded")
+            say_region_needed(self)
             return
 
         output_dir, _ = QFileDialog.getSaveFileName(
@@ -691,7 +683,7 @@ class ExportsMixin:
     def export_casa_region(self):
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.current_roi:
-            QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
+            say_region_needed(self)
             return
 
         path, _ = QFileDialog.getSaveFileName(
@@ -712,7 +704,7 @@ class ExportsMixin:
         """Export the current image as a helioprojective FITS file"""
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.imagename:
-            QMessageBox.warning(self, "No image", "No image loaded to export")
+            say_image_needed(self)
             return
 
         # Check if the image is already in helioprojective coordinates

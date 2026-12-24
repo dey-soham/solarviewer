@@ -26,6 +26,7 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QMenu, QMessageBox
 
+from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, say_image_needed
 from .annotation_model import (
     ARROW,
     DEFAULT_COLOR,
@@ -962,13 +963,14 @@ class AnnotationCommandsMixin:
 
     Host attributes/methods used:
 
-    ``statusBar``, ``tab_widget``
+    ``_action``, ``refresh_commands``, ``tab_widget``
     """
 
-    def _annotation_pane(self, need_image=True):
+    def _annotation_pane(self):
+        """The pane in use, if it has an image to annotate."""
         pane = self.tab_widget.currentWidget()
-        if pane is None or (need_image and pane.current_image_data is None):
-            self.statusBar().showMessage("Open an image first: annotations go on an image", 5000)
+        if pane is None or pane.current_image_data is None:
+            say_image_needed(self)
             return None
         return pane
 
@@ -999,39 +1001,34 @@ class AnnotationCommandsMixin:
         }
         for tool, name in TOOL_NAMES.items():
             self._action(menu, name, lambda _on=False, tool=tool: self.annotate_with(tool), tips[tool],
-                         shortcuts.get(tool))
+                         shortcuts.get(tool), IMAGE_NEEDED)
         radii = menu.addMenu("Solar radius circle")
         for multiplier in SOLAR_RADII:
             self._action(
                 radii, f"{multiplier:g} R☉",
                 lambda _on=False, m=multiplier: self.annotation_command("add_radius_circle", m),
                 f"Draw a circle at {multiplier:g} solar radii round the Sun's centre",
+                needs=IMAGE_NEEDED,
             )
         menu.addSeparator()
-        self.annotation_edit_action = self._action(
+        self._action(
             menu, "Edit selected…", lambda: self.annotation_command("edit_annotation"),
-            "Change the selected annotation: its text, place and look")
-        self.annotation_delete_action = self._action(
+            "Change the selected annotation: its text, place and look", needs=ANNOTATION_NEEDED)
+        self._action(
             menu, "Delete selected", lambda: self.annotation_command("delete_annotation"),
-            "Delete the selected annotation (the Delete key, with the Annotate tool)")
-        self.annotation_clear_action = self._action(
+            "Delete the selected annotation (the Delete key, with the Annotate tool)",
+            needs=ANNOTATION_NEEDED)
+        self._action(
             menu, "Delete all…", lambda: self.annotation_command("clear_annotations"),
-            "Delete every annotation on this image")
+            "Delete every annotation on this image", needs=ANNOTATIONS_NEEDED)
         menu.addSeparator()
-        self.annotation_undo_action = self._action(
+        # (not greyed when there is nothing to undo: their keys work without
+        # the menu being opened, which is when it would be found out)
+        self._action(
             menu, "Undo", lambda: self.annotation_command("undo_annotation"),
-            "Undo the last change to the annotations", "Ctrl+Z")
-        self.annotation_redo_action = self._action(
+            "Undo the last change to the annotations", "Ctrl+Z", IMAGE_NEEDED)
+        self._action(
             menu, "Redo", lambda: self.annotation_command("redo_annotation"),
-            "Redo the change to the annotations that was undone", ["Ctrl+Shift+Z", "Ctrl+Y"])
-        menu.aboutToShow.connect(self._refresh_annotate_menu)
-
-    def _refresh_annotate_menu(self):
-        pane = self.tab_widget.currentWidget()
-        has_image = pane is not None and pane.current_image_data is not None
-        selected = has_image and pane.annotating and pane.selected_annotation is not None
-        self.annotation_edit_action.setEnabled(bool(selected))
-        self.annotation_delete_action.setEnabled(bool(selected))
-        self.annotation_clear_action.setEnabled(bool(has_image and pane.annotation_count()))
-        # (Undo and Redo stay enabled: their shortcuts must work unseen)
+            "Redo the change to the annotations that was undone", ["Ctrl+Shift+Z", "Ctrl+Y"], IMAGE_NEEDED)
+        menu.aboutToShow.connect(self.refresh_commands)  # (the selected annotation, looked up now)
 

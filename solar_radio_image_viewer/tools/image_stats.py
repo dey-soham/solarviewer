@@ -18,6 +18,7 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import field_label, form_block
 from ..ui.busy import busy
+from ..ui.errors import say_image_needed
 from ..ui.geometry import fit_width_to_text
 from ..ui.styles import SPACE_L, set_hand_cursor
 from ..ui.widgets import button_bar, dialog_layout
@@ -306,18 +307,8 @@ class ImageStatsMixin:
 
     def apply_dialog_rms_box(self, dialog):
         """Apply the RMS box settings from the dialog and close it"""
-        # Early return if no valid image is loaded or if it's the splash image
-        is_splash = (
-            hasattr(self, "imagename")
-            and self.imagename
-            and self.imagename.endswith("splash.fits")
-        )
-        if self.current_image_data is None or is_splash:
-            QMessageBox.warning(
-                self,
-                "No image loaded",
-                "Please load an image before changing RMS box settings.",
-            )
+        if self.current_image_data is None:
+            say_image_needed(self)
             dialog.reject()
             return
         try:
