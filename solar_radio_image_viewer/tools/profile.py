@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import canvas_ground, field_label, form_block, readable_number, stat_row
+from ..processing.line_cut import Line, values_at
 from ..processing.stokes import product_unit
 from ..shape_annotations import pixel_scales_deg
 from ..ui.busy import busy
@@ -43,23 +44,8 @@ def values_along(data, x1, y1, x2, y2):
     to (x2, y2), in pixels: (xs, ys, values) at points a pixel or less
     apart, both ends included, each interpolated linearly between the
     middles of the pixels round it. NaN off the image, and beside a blank."""
-    points = max(math.ceil(math.hypot(x2 - x1, y2 - y1)), 1) + 1
-    xs, ys = np.linspace(x1, x2, points), np.linspace(y1, y2, points)
-    nx, ny = data.shape[:2]
-    # (the outer half of an edge pixel has that pixel's value)
-    x, y = np.clip(xs, 0, nx - 1), np.clip(ys, 0, ny - 1)
-    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
-    fx, fy = x - i, y - j
-    values = np.zeros(points)
-    for di, along_x in ((0, 1 - fx), (1, fx)):
-        for dj, along_y in ((0, 1 - fy), (1, fy)):
-            weight = along_x * along_y
-            corner = data[np.minimum(i + di, nx - 1), np.minimum(j + dj, ny - 1)].astype(float)
-            # (a blank that has no weight does not blank the point)
-            values += np.where(weight > 0, weight * corner, 0.0)
-    off = (xs < -0.5) | (xs > nx - 0.5) | (ys < -0.5) | (ys > ny - 0.5)
-    values[off] = np.nan
-    return xs, ys, values
+    line = Line([(x1, y1), (x2, y2)])
+    return line.x, line.y, values_at(data, line.x, line.y)
 
 
 def full_width(distances, values):
