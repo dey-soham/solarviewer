@@ -223,7 +223,6 @@ def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
 def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's contours on the radio image, as a new external contour
     layer that is loaded and switched on; the layer, or None."""
-    from .core.contours import LOAD_FAILED
     from .processing.contour_layers import new_contour_layer
 
     why_not = why_not_contours(opener)
@@ -247,7 +246,8 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
         if shown and not switch.isChecked():
             switch.setChecked(True)  # (a Cancel switches every contour off: those shown before stay)
         if say:
-            say(f"Could not read contours from {path.name}" if layer["loaded_path"] is LOAD_FAILED else "Cancelled")
+            why = layer.get("why_not")
+            say(f"Could not read contours from {path.name}: {why}" if why else "Cancelled")
         return None
     if switch is not None and not switch.isChecked():
         switch.setChecked(True)  # (draws the layers it has, this one loaded)
