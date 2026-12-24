@@ -1168,7 +1168,8 @@ def local_cpu_count():
 def _output_lines(proc, timeout):
     """The lines ``proc`` writes, until it has ended. A child that outlives it
     with the pipe open, or a worker stuck on a dead disk, holds up a read but
-    not this: the read is on a thread of its own. Raises TimeoutExpired."""
+    not this: the read is on a thread of its own. Raises TimeoutExpired after
+    ``timeout`` seconds without a line."""
     deadline = time.monotonic() + timeout
     lines = queue.Queue()
 
@@ -1192,8 +1193,9 @@ def _output_lines(proc, timeout):
             if ended:
                 return
             continue
+        deadline = time.monotonic() + timeout  # (many MS on a slow disk take long, one by one)
         if line is None:
-            proc.wait(max(deadline - time.monotonic(), 0))
+            proc.wait(timeout)
             return
         yield line
 
@@ -1238,7 +1240,7 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
             proc.wait(1)
         except subprocess.TimeoutExpired:
             pass  # it cannot die until the disk answers: nothing to wait for
-        raise RuntimeError("Reading the data took too long; is the disk reachable?")
+        raise RuntimeError("Reading the data took too long. Is the disk reachable?")
     if summary is None:
         raise RuntimeError(friendly_scan_error(" ".join(problems) or " ".join(other[-3:])))
     return summary
