@@ -385,6 +385,14 @@ class ImageLabel(ClickableLabel):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(CLICK_TILE)
 
+    def setText(self, text):
+        self.setMargin(SPACE_S)  # words keep off the edges that an image fills
+        super().setText(text)
+
+    def setPixmap(self, pixmap):
+        self.setMargin(0)
+        super().setPixmap(pixmap)
+
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:  # the right one opens the menu
             super().mouseReleaseEvent(event)
