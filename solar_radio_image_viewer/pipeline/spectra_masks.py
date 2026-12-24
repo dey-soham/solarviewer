@@ -159,7 +159,9 @@ class SpectraMasksMixin:
         slack = min(1e-3, 0.1 * self._sample_dt())  # (seconds: their days are rounded)
         t0 = int(np.searchsorted(times, saved["from_mjd"] * 86400.0 - slack, "left"))
         t1 = int(np.searchsorted(times, saved["to_mjd"] * 86400.0 + slack, "right"))
-        if "from_mhz" in saved and freqs is not None:
+        if "from_mhz" in saved:
+            if freqs is None:
+                return None  # (the channels are only numbered: those at its frequencies are not known)
             inside = np.flatnonzero((freqs >= saved["from_mhz"] - 1e-6) & (freqs <= saved["to_mhz"] + 1e-6))
             f0, f1 = (int(inside[0]), int(inside[-1]) + 1) if len(inside) else (0, 0)
         else:
@@ -210,6 +212,8 @@ class SpectraMasksMixin:
         try:
             with open(fileName) as f:
                 saved = json.load(f)
+            if not saved.keys() & {"regions", "keeps", "channels", "channels_mhz"}:
+                raise ValueError("it holds no masks")
             masks, keeps = (
                 [region for region in map(self._region_here, saved.get(kind, [])) if region is not None]
                 for kind in ("regions", "keeps")
@@ -460,8 +464,10 @@ class SpectraMasksMixin:
                 overlay = shares
             if o["share"]:
                 share = np.nanmean(shares, axis=0)
+                if freq_axis is None:  # (the channels are where their numbers are)
+                    freq_axis = np.arange(len(share))
         self.canvas.set_overlay(overlay)
-        self.canvas.set_channel_share(share, freq_axis if share is not None else None)
+        self.canvas.set_channel_share(share, freq_axis)
         self._show_keep_boxes(time_axis)
 
     def _show_keep_boxes(self, time_axis=None):
@@ -707,9 +713,9 @@ class SpectraMasksMixin:
         sample = self.canvas._index_at(x, y) if self.canvas._data is not None else None
         hits = []
         if sample is not None and self._shown_raw is not None and not self._previewing():
-            t, _, f, _ = self._file_ranges(sample[0], sample[0], sample[1], sample[1])
+            t0, t1, f0, f1 = self._file_ranges(sample[0], sample[0], sample[1], sample[1])
             regions = self._keeps if self.keepBtn.isChecked() else self._masks
-            hits = [r for r in regions if r[0] <= t < r[1] and r[2] <= f < r[3]]
+            hits = [r for r in regions if r[0] < t1 and t0 < r[1] and r[2] < f1 and f0 < r[3]]
         self._select_region(("keep" if self.keepBtn.isChecked() else "mask", hits[-1]) if hits else None)
         if hits:
             self.statusBar().showMessage("Selected: Delete removes it, Esc lets it go", 5000)

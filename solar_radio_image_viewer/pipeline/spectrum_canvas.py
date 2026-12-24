@@ -377,7 +377,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._drift_items = []
         self._drift_line = None  # from the start clicked to the cursor
         self._time_marker = None
-        self._extent = None
+        self._extent = None  # of the data the view was last fitted to: (low, width) of both axes
         self._layouts = None  # (_AxisLayout time, _AxisLayout freq) of the data
         self._freq_scale = "auto"  # the frequency axis asked for: auto, linear or log
         self._log_freq = False  # whether it is logarithmic, for the data shown
@@ -389,7 +389,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._share = None  # (flagged share per channel, frequencies), beside
         self._boxes = []  # outlines (Keep regions)
         self._extra_items = []  # images of further stretches (uneven axes)
-        self._auto_downsample = True  # data extent the view was last fitted to
+        self._auto_downsample = True  # each pixel of the screen the mean of its samples
         self._image_is_light = False  # the crosshair dark on it if so
 
         # Setup PyQtGraph
@@ -1079,8 +1079,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """Enable or disable ROI selection mode: a drag with the left button
         draws a region (``callback``), a click emits regionClicked. Scrolling
         zooms and the other buttons move the view as ever."""
-        self.roi_active = enable
         self.roi_callback = callback
+        if enable == self.roi_active:
+            return  # (its handlers are, or are not, in place already)
+        self.roi_active = enable
 
         if enable:
             self.setCursor(Qt.CrossCursor)
@@ -1092,15 +1094,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             # Save original mouseDragEvent before overriding
             self._orig_mouseDragEvent = self.plot_item.vb.mouseDragEvent
 
-            # Disconnect cross-section click handler during ROI mode
-            try:
-                self.plot_item.scene().sigMouseClicked.disconnect(self._on_mouse_click)
-            except Exception:
-                pass
-            try:
-                self.plot_item.scene().sigMouseClicked.connect(self._roi_click)
-            except TypeError:
-                pass
+            # A click is for the regions, not for the profiles
+            self.plot_item.scene().sigMouseClicked.disconnect(self._on_mouse_click)
+            self.plot_item.scene().sigMouseClicked.connect(self._roi_click)
 
             # Override mouseDragEvent — this is what PyQtGraph actually calls
             # during click-and-drag operations (not mouseMoveEvent)
@@ -1109,18 +1105,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.setCursor(Qt.ArrowCursor)
 
             # Restore normal mouse behavior
-            try:
-                self.plot_item.scene().sigMouseClicked.disconnect(self._roi_click)
-            except TypeError:
-                pass
-            try:
-                self.plot_item.scene().sigMouseClicked.connect(self._on_mouse_click)
-            except Exception:
-                pass
-
-            # Restore saved original handler
-            if hasattr(self, "_orig_mouseDragEvent"):
-                self.plot_item.vb.mouseDragEvent = self._orig_mouseDragEvent
+            self.plot_item.scene().sigMouseClicked.disconnect(self._roi_click)
+            self.plot_item.scene().sigMouseClicked.connect(self._on_mouse_click)
+            self.plot_item.vb.mouseDragEvent = self._orig_mouseDragEvent
 
             # Remove visual rects if exist
             if hasattr(self, "_roi_rect_item") and self._roi_rect_item is not None:
@@ -1367,6 +1354,19 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 self.show_popup(window)
         self._mark_profile()
 
+    def renew_profiles(self):
+        """The data shown changed (cleaned, averaged, a longer part of the
+        file): so do the curves in the window that follows the clicks."""
+        if self._follower is not None:
+            self._follower.renew()
+
+    def forget_profiles(self):
+        """Another spectrum is coming: the window that follows the clicks
+        keeps its curves, of the file before, until the next click."""
+        if self._follower is not None:
+            self._follower.spot = None
+            self._mark_profile()
+
     def _follow(self, window, on):
         """The profile ``window`` follows the clicks (then no other does),
         or no longer."""
@@ -1384,7 +1384,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if self._profile_mark is not None:
             self.plot_item.vb.removeItem(self._profile_mark)
             self._profile_mark = None
-        if self._follower is None or self._data is None:
+        if self._follower is None or self._follower.spot is None or self._data is None:
             return
         x, y = self._follower.spot[0], self._y_of(self._follower.spot[1])
         x_low, width, y_low, height = self._extent
@@ -1431,8 +1431,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 self.cursorSample.emit(*self._sample_values(time_idx, freq_idx))
             self._show_crosshair(x, y, val)
 
-        except Exception:
-            pass  # (e.g. the mouse left while data changed)
+        except Exception:  # (raised at every move of the mouse it would bury the window in reports)
+            self.logger.debug("Reading the sample under the cursor failed", exc_info=True)
 
     def _show_crosshair(self, x, y, val):
         """1px lines through (x, y) and, 8px down and right of it (left of

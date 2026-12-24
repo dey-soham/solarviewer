@@ -76,6 +76,7 @@ from .spectra_common import (
     clock,
     digits_apart,
     drift_rate,
+    folder_apart,
     listed,
     rebin,
     set_tip,
@@ -96,9 +97,11 @@ from ..ui.geometry import fit_to_screen
 class _ControlScroll(QScrollArea):
     """``blocks`` of controls, one under the other, scrolling up and down
     only: as wide as they need, ``least`` px at the least. The scroll bar
-    stands in their right margin, so nothing moves when it comes."""
+    stands in their right margin, so nothing moves when it comes. While
+    there is something to scroll, the wheel scrolls, whatever it is over."""
 
     SIDE = 14  # px left and right of the blocks
+    TURNED = (QComboBox, QSpinBox, QDoubleSpinBox, QSlider)  # what the wheel gives another value
 
     def __init__(self, blocks, least):
         super().__init__()
@@ -117,6 +120,11 @@ class _ControlScroll(QScrollArea):
         layout.addStretch()
         self.setWidget(body)
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
+        for control in body.findChildren(QWidget):
+            if isinstance(control, self.TURNED):
+                control.installEventFilter(self)
+                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
+                    control.setFocusPolicy(Qt.StrongFocus)
 
     def _bar_width(self):
         bar = self.verticalScrollBar()
@@ -129,6 +137,10 @@ class _ControlScroll(QScrollArea):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
             # (the blocks may need another width)
             self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
+        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self._bar_width():
+            # (what comes under the cursor would take another value)
+            QtWidgets.QApplication.sendEvent(self.verticalScrollBar(), event)
+            return True
         return super().eventFilter(watched, event)
 
 
@@ -639,7 +651,8 @@ class MainWindow(
         for path, name in zip(paths, names):
             shown = name if len(name) <= 60 else f"{name[:28]}…{name[-28:]}"
             if names.count(name) > 1:
-                shown += f"  ·  {os.path.basename(os.path.dirname(path))}"
+                alike = [other for other in paths if other != path and os.path.basename(other) == name]
+                shown += f"  ·  {folder_apart(path, alike)}"
             action = menu.addAction(shown.replace("&", "&&"))
             action.setToolTip(path)
             action.triggered.connect(lambda _=False, p=path: self.openFile(p))
@@ -1892,7 +1905,9 @@ class MainWindow(
         for popup in list(self.canvas._popups):  # (each leaves the list as it goes)
             popup.close()
         self.canvas.release_gl()
+        self._bin_timer.stop()
         self._stop_remote_reads(wait=True)
+        self.hdul = None  # (a page about to be read, or just read, starts no reading any more)
         if self._remote_files is not None:
             self._remote_files.close()
             self._remote_files.connection.disconnect()
@@ -2028,6 +2043,8 @@ class MainWindow(
         )
         self.canvas.draw_spectrum(fast=fast)
         self.levels.set_data(self._original_data, self.canvas._vmin, self.canvas._vmax)
+        if not fast:
+            self.canvas.renew_profiles()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None
@@ -2432,7 +2449,7 @@ class MainWindow(
         def speed(v):
             if v is None:
                 return "outside the model"
-            return f"{v:,.0f} km/s ({v / 299792.458:.2f} c)"
+            return f"{v:,.0f} km/s ({v / 299792.458:.2g} c)"
 
         # (in kHz where MHz would read as zero: the low-frequency receivers)
         df, rate = d["df"], d["rate"]
@@ -2466,6 +2483,7 @@ class MainWindow(
     def _forget_measurements(self):
         """Another spectrum is coming: nothing measured, and no time held."""
         self.canvas.forget_drift()
+        self.canvas.forget_profiles()
         self._clear_drift_panel()
         self._image_time = None
         self._unpin_image_time()

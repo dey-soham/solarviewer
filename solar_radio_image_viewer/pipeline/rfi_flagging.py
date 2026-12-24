@@ -66,6 +66,37 @@ def why_no_edges(freqs, count):
     return ""
 
 
+def _nearest(bad):
+    """Along axis 0, the index of the nearest that is not ``bad``, and how
+    far it is (the axis's length or more: there is none)."""
+    n = len(bad)
+    rows = np.arange(n, dtype=np.int32)[:, None]
+    before = np.maximum.accumulate(np.where(bad, -n, rows), axis=0)
+    after = np.minimum.accumulate(np.where(bad, 2 * n, rows)[::-1], axis=0)[::-1]
+    index = np.where(rows - before <= after - rows, before, after)
+    return index.clip(0, n - 1), np.abs(index - rows)
+
+
+def _filled(data):
+    """``data`` as positive power everywhere: a sample without any (blank, or
+    zero, as gaps are often filled) has that of the nearest that has some, in
+    its channel or at its time. So what lies beside a gap is compared with
+    its like, as at a page's edges, and not flagged for lying next to
+    nothing."""
+    x = np.asarray(data, dtype=np.float32)
+    bad = ~((x > 0) & np.isfinite(x))
+    if bad.all():
+        return np.zeros_like(x)
+    nt, nf = x.shape
+    while bad.any():  # (again for where a blank channel crosses a gap in time)
+        in_time, rows = _nearest(bad)
+        in_freq, channels = (a.T for a in _nearest(bad.T))
+        closer = np.where(channels < rows, np.take_along_axis(x, in_freq, 1), np.take_along_axis(x, in_time, 0))
+        x = np.where(bad, closer, x)
+        bad &= (rows >= nt) & (channels >= nf)
+    return x
+
+
 def _pass(data, weights, axis, mode):
     return correlate1d(data, np.asarray(weights, data.dtype), axis=axis, mode=mode, cval=0.0)
 
@@ -84,7 +115,7 @@ BLOCK_VALUES = 4_000_000  # values flagged at a time (bounds memory)
 
 def flag_rfi(data, factors=DEFAULT_FACTORS, padding="nearest"):
     """Boolean RFI flags of ``data`` ((time, freq), positive linear power or
-    log-scaled digits; NaN allowed, filled from its channel first).
+    log-scaled digits; gaps are first filled with what is next to them).
 
     ``padding``: "nearest" repeats the edge samples, so a page's first and
     last samples aren't flagged for lying next to nothing; "constant" pads
@@ -106,14 +137,7 @@ def flag_rfi(data, factors=DEFAULT_FACTORS, padding="nearest"):
 
 
 def _flag_block(data, factors, padding):
-    x = np.asarray(data, dtype=np.float32)
-    bad = ~np.isfinite(x)
-    if bad.any():
-        x = x.copy()
-        with np.errstate(all="ignore"):
-            fill = np.nanmedian(np.where(bad, np.nan, x), axis=0)
-        fill = np.where(np.isfinite(fill), fill, 0.0).astype(np.float32)
-        x[bad] = np.broadcast_to(fill, x.shape)[bad]
+    x = _filled(data)
     mode = "constant" if padding == "constant" else padding
     a0, a1, a2, a3 = (float(f) for f in factors)
 
@@ -161,8 +185,7 @@ def _block_background(x, axis, block=16):
     n = x.shape[-1]
     blocks = -(-n // block)
     padded = np.concatenate([x, np.repeat(x[..., -1:], blocks * block - n, axis=-1)], axis=-1)
-    with np.errstate(all="ignore"):
-        medians = np.nanmedian(padded.reshape(*x.shape[:-1], blocks, block), axis=-1)
+    medians = np.median(padded.reshape(*x.shape[:-1], blocks, block), axis=-1)
     if blocks == 1:
         return np.moveaxis(np.repeat(medians, n, axis=-1), -1, axis)
     # Linear between the blocks' centres, and beyond the outer ones
@@ -218,7 +241,7 @@ def sum_threshold(data, sensitivity=0.5):
     x = np.asarray(data, np.float32)
     k = 10.0 - 5.0 * min(max(float(sensitivity), 0.0), 1.0)
     with np.errstate(all="ignore"):
-        r = x / _block_background(x, 1) - 1.0
+        r = np.where((x > 0) & np.isfinite(x), x, np.nan) / _block_background(_filled(x), 1) - 1.0
     chi1 = k * _robust_sigma(r)
     return _sum_threshold_1d(r, 0, chi1) | _sum_threshold_1d(r, 1, chi1)
 
@@ -237,9 +260,11 @@ def noise_flags(data, stddev, sensitivity=0.5):
     a channel off all the time is found too."""
     with np.errstate(all="ignore"):
         q = np.asarray(stddev, np.float32) / np.asarray(data, np.float32)
-        q[~np.isfinite(q)] = np.nan
-        per_channel = np.nanmedian(q, axis=0)
-    expected = _block_background(per_channel[None, :], 1)[0]
+    q[~np.isfinite(q)] = np.nan
+    known = np.isfinite(q).any(axis=0)
+    per_channel = np.zeros(len(known), np.float32)
+    per_channel[known] = np.nanmedian(q[:, known], axis=0)
+    expected = _block_background(_filled(per_channel[None, :]), 1)[0]
     deviation = q - expected
     spread = _robust_sigma(deviation)
     k = 10.0 - 5.0 * min(max(float(sensitivity), 0.0), 1.0)
@@ -301,8 +326,9 @@ class RfiSettings:
 
 def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen: safe to share)
     """RFI flags of ``data`` ((time, freq), positive power) by the detectors
-    ``settings`` turns on, then filled and widened to whole channels/times.
-    ``stddev``: the page's noise image, if the file has one."""
+    ``settings`` turns on, then filled and widened to whole channels/times;
+    none where it has no values. ``stddev``: the page's noise image, if the
+    file has one."""
     s = settings.sensitivity
     flags = np.zeros(data.shape, bool)
     if settings.convrfi:
@@ -312,7 +338,7 @@ def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen:
     if settings.noise and stddev is not None and stddev.shape == data.shape:
         flags |= noise_flags(data, stddev, s)
     flags = fill_gaps(flags, settings.fill_gaps)
-    return flag_whole(flags, settings.channel_limit, settings.time_limit)
+    return flag_whole(flags, settings.channel_limit, settings.time_limit) & np.isfinite(data)
 
 
 # ---------------------------------------------------------------------------
