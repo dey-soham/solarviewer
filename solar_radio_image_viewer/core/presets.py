@@ -302,8 +302,8 @@ class PresetsMixin:
 
     Host attributes/methods used:
 
-    ``cmap_combo``, ``current_header``, ``current_image_data``,
-    ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
+    ``blank_product_note``, ``cmap_combo``, ``current_header``,
+    ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
     ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``vmax_entry``, ``vmin_entry``
@@ -374,6 +374,8 @@ class PresetsMixin:
             )
         if mode in AUTO_RANGES:
             said = f"Range {AUTO_RANGES[mode].name}: {self.range_words(vmin, vmax)}"
+            if np.isnan(vmin):
+                said, note = self.blank_product_note() or "No range to find: every pixel is blank", ""
             self.show_status_message(f"{said} ({note})" if note else said)
 
     def apply_instrument_preset(self, instrument, variant=None, vrange=None):
