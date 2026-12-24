@@ -943,6 +943,8 @@ class GoesDayWorker(GoesWorker):
             self.ready.emit(self.event_date, flux)
         except Stopped:
             pass
+        except NoGoesData:  # not saved: the archive may get to the date yet
+            self.ready.emit(self.event_date, [None] * MINUTES_PER_DAY)
         except Exception as e:
             logger.info("GOES 1-minute data for %s: %s", self.event_date, e)
             self.failed.emit(self.event_date, str(e))
@@ -975,9 +977,11 @@ class GoesDayWorker(GoesWorker):
                 return recent
         try:
             filed = self.fetch_file()
-        except Exception:
+        except Exception as e:
             if recent and any(recent):
                 return recent
+            if isinstance(e, NoGoesData) and recent is None and self.in_swpcs_week():
+                raise OSError("SWPC's file could not be had, and the archive has not got to the date") from e
             raise
         return recent if recent and known_minutes(recent) > known_minutes(filed) else filed
 

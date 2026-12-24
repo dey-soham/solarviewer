@@ -1073,7 +1073,8 @@ class NOAAEventsViewer(
         if ne.is_snapshot(events):
             summary_parts.append("same-day snapshot")
 
-        self.summary_label.setText(" · ".join(summary_parts) or self._no_list)
+        summary = " · ".join(summary_parts) or self._no_list
+        self.summary_label.setText(summary[:1].upper() + summary[1:])
 
     def on_fetch_error(self, error_msg):
         """Handle fetch error."""
