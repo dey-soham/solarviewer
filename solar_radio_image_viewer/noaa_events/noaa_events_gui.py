@@ -1226,6 +1226,7 @@ class NOAAEventsViewer(
                         NOTE_COLUMN: note,
                         PAGE_COLUMN: OPEN_CME_TIP.format(source="CDAW" if cdaw else "NASA DONKI") if page else "",
                     },
+                    {SPEED_CLASS_COLUMN: cme.speed or None},
                 )
                 row = self.cme_table.rowCount() - 1
                 self.cme_table.item(row, 0).setData(Qt.UserRole, cme.start_time)

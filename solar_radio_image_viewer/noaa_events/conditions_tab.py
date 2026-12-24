@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
     QTableWidget,
     QTableWidgetItem,
 )
-from ..solar_context.active_regions import region_number
+from ..solar_context.active_regions import RISK_LEVELS, region_number
 from ..solar_context.archives import NotCovered
 from ..ui.busy import busy
 from ..ui.download_parts import abandon
@@ -51,7 +51,8 @@ REGION_TIPS = {
     "C%": CHANCE_TIP,
     "M%": CHANCE_TIP,
     "X%": CHANCE_TIP,
-    "Forecast": "The three chances in a word: Very high from X 10%, High from M 50%, Moderate from M 20%, Low from C 50%",
+    "Forecast": "The three chances in a word: Very high from X 10%, High from M 50%, Moderate from M 20%, "
+                "Low from C 50%, Quiet below",
 }
 REGIONS_NOT_FETCHED = "The regions of this date have not been fetched yet. Press Fetch."
 CONDITIONS_VIEWS = ("Regions", "Indices")
@@ -321,6 +322,7 @@ class ConditionsTabMixin:
                 ],
                 tones,
                 {3: "" if spots == "Unknown" else spots, 5: tip},
+                {9: RISK_LEVELS.index(risk) or None},
             ))
 
         for key, flare in sorted(flares.items()):
@@ -333,12 +335,13 @@ class ConditionsTabMixin:
                 ],
                 {9: "text_secondary"},
                 {5: tip},
+                {9: -1},
             ))
 
         # What flared first: it is what the day's events are asking about
         with self.ar_table.filling():
-            for _order, values, tones, tooltips in sorted(rows, key=lambda row: row[0]):
-                self.ar_table.add_event_row(values, tones, tooltips)
+            for _order, *cells in sorted(rows, key=lambda row: row[0]):
+                self.ar_table.add_event_row(*cells)
 
         self.ar_table.scrollToTop()
 

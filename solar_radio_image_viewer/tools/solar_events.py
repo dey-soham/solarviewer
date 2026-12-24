@@ -22,7 +22,7 @@ class SolarEventsMixin:
 
     Host attributes/methods used:
 
-    ``current_header``, ``imagename``, ``parent``, ``show_status_message``
+    ``current_image_data``, ``imagename``, ``show_status_message``
     """
 
     def _observation_datetime(self):

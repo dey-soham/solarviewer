@@ -19,6 +19,7 @@ from .archives import NotCovered, may_reuse
 logger = logging.getLogger(__name__)
 
 SRS_MARK = "Regions with Sunspots"  # the heading of the list, there with regions in it or not
+RISK_LEVELS = ("—", "Quiet", "Low", "Moderate", "High", "Very high")  # of a flare from a region, the least first
 
 
 def region_number(number, day):
@@ -364,9 +365,8 @@ def get_ar_statistics(regions: List[ActiveRegion]) -> Dict[str, Any]:
         stats["max_area_region"] = max(regions, key=lambda r: r.area)
 
         # Find highest risk region
-        risk_order = {"Very high": 4, "High": 3, "Moderate": 2, "Low": 1, "Quiet": 0}
         stats["highest_risk_region"] = max(
-            regions, key=lambda r: risk_order.get(r.flare_risk_level, 0)
+            regions, key=lambda r: RISK_LEVELS.index(r.flare_risk_level)
         )
 
     return stats
