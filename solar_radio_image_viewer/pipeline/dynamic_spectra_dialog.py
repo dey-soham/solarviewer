@@ -66,15 +66,21 @@ from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, link_butto
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
-MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency columns when it averages
-MANY_MS = 16  # from this many subbands, "auto" is one column per subband
+MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency channels when it averages
+MANY_MS = 16  # from this many subbands, "auto" is one channel per subband
 # (both mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS; a test compares them)
 DIRECT_SERVER_CPUS = 8  # processes for a direct run on a shared login node
+# How fast the engine reads, in bytes per second: each process at best (as
+# remote_dynspec.THROUGHPUT_BYTES_PER_S_PER_CPU, measured), and all of them
+# together from a hard disk
+READ_BYTES_PER_S_PER_CPU = 68e6
+SLOW_DISK_BYTES_PER_S = 150e6
 DEFAULT_CHUNK_MB = 128
 SLURM_DEFAULT_CPUS = 8
 _MJD_EPOCH = datetime(1858, 11, 17)
 _TERMINAL = ("DONE", "FAILED", "CANCELLED")
 SCAN_CLOCK_AFTER_S = 3  # a scan shows how long it has been going after this long
+LONG_RUN_S = 20  # from this long, a run tells how fast this computer reads
 # How long "Opening the viewer…" lasts: the viewer gives no sign when it is up,
 # and its window takes this long at worst
 VIEWER_START_MS = 4000
@@ -374,8 +380,9 @@ def _range(d, lo_names, hi_names, pair_names):
 def normalize_summary(raw):
     """The engine's ``--list`` summary as one dict the window reads:
 
-    count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, tmin,
-    tmax in MJD seconds, bytes), nchan, nspw, fmin, fmax, tmin, tmax, bytes,
+    count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, windows
+    [[fmin, fmax, channels], ...] of its spectral windows, tmin, tmax in MJD
+    seconds, bytes, storage), nchan, nspw, fmin, fmax, tmin, tmax, bytes,
     rows, ncorr. Missing facts are None or 0.
     """
     raw = raw or {}
@@ -402,6 +409,8 @@ def normalize_summary(raw):
                 "tmin": tmin,
                 "tmax": tmax,
                 "bytes": int(_first(e, "bytes", "size", default=0) or 0),
+                "windows": e.get("windows") or [],
+                "storage": str(e.get("storage") or ""),
             }
         )
     fmin, fmax = _range(
@@ -450,91 +459,228 @@ def effective_chanavg(freqres, spin_value):
     return 1 if freqres == "channel" else None
 
 
-def _plan_units(summary):
-    """Channels of each distinct unit (MS or spectral window) as the engine
-    sees them: inputs at the same centre frequency (a run cut in time) share
-    their columns, so count once."""
+def _windows_of(item):
+    """[(fmin, fmax, channels)] of an MS's spectral windows; where the summary
+    has only its totals, the channels are shared out evenly."""
+    if item.get("windows"):
+        return [tuple(w) for w in item["windows"]]
+    nchan, nspw = item.get("nchan") or 0, max(1, item.get("nspw") or 1)
+    fmin, fmax = item.get("fmin"), item.get("fmax")
+    base, extra = divmod(nchan, nspw)
+    windows, first = [], 0
+    for i in range(nspw):
+        n = base + (1 if i < extra else 0)
+        if fmin is None or fmax is None:
+            windows.append((None, None, n))
+        else:
+            step = (fmax - fmin) / max(1, nchan - 1)
+            windows.append((fmin + first * step, fmin + max(first, first + n - 1) * step, n))
+        first += n
+    return windows
+
+
+def _channels_inside(window, start=None, end=None):
+    """How many of the evenly spaced channels of ``window`` (fmin, fmax,
+    channels) lie from ``start`` to ``end`` MHz (either None: no limit)."""
+    fmin, fmax, n = window
+    if fmin is None or n < 1 or (start is None and end is None):
+        return n
+    slack = 1e-6  # MHz, for ends given as a channel's own frequency
+    if n == 1 or fmax <= fmin:
+        inside = (start is None or fmin >= start - slack) and (end is None or fmin <= end + slack)
+        return n if inside else 0
+    step = (fmax - fmin) / (n - 1)
+    first = 0 if start is None else math.ceil((start - slack - fmin) / step)
+    last = n - 1 if end is None else math.floor((end + slack - fmin) / step)
+    return max(0, min(n - 1, last) - max(0, first) + 1)
+
+
+def _plan_units(summary, start=None, end=None):
+    """The channels used of each distinct unit (MS or spectral window) as the
+    engine sees them: inputs at the same centre frequency (a run cut in time)
+    share theirs, so count once, and one with no channel from ``start`` to
+    ``end`` MHz is left out."""
     seen = {}
     for n, item in enumerate(summary["items"]):
-        spw = max(1, item.get("nspw") or 1)
-        if item.get("fmin") is not None and item.get("fmax") is not None:
-            key = int(round((item["fmin"] + item["fmax"]) / 2.0 * 1e3))  # centre, kHz
-        else:
-            key = ("input", n)
-        if key not in seen:
-            seen[key] = (item.get("nchan") or 0, spw)
-    units = []
-    for nchan, spw in seen.values():
-        base, extra = divmod(nchan, spw)
-        units += [base + (1 if i < extra else 0) for i in range(spw)]
+        for k, window in enumerate(_windows_of(item)):
+            if window[0] is not None and window[1] is not None:
+                key = int(round((window[0] + window[1]) / 2.0 * 1e3))  # centre, kHz
+            else:
+                key = ("input", n, k)
+            seen.setdefault(key, window)
+    units = [_channels_inside(window, start, end) for window in seen.values()]
     if not units:
         n = max(summary["nspw"], summary["count"], 1)
         units = [max(1, (summary["nchan"] or n) // n)] * n
-    return units
+    return [n for n in units if n > 0]
 
 
-def auto_freq_plan(summary, freqres="auto", chanavg=None):
-    """(columns, text): how many frequency columns the output will have for
-    the chosen resolution, and a sentence saying so (as the engine decides:
-    chanavg None or 0 is auto, a number averages exactly that many channels)."""
-    units = _plan_units(summary)
+def auto_freq_plan(summary, freqres="auto", chanavg=None, start=None, end=None):
+    """(channels, text): how many frequency channels the output will have for
+    the chosen resolution and range, and a few words on how they are made (as
+    the engine decides: chanavg None or 0 is auto, a number averages exactly
+    that many channels)."""
+    units = _plan_units(summary, start, end)
+    if not units:
+        return 0, "no channel of the data lies in the frequency range"
     if freqres == "subband" or (freqres == "auto" and len(units) >= MANY_MS):
-        text = "one column per subband" if summary["count"] > 1 else "one column per spectral window"
-        return len(units), f"{len(units)} columns, {text}"
+        return len(units), "one per subband" if summary["count"] > 1 else "one per spectral window"
 
-    def columns(factor):
+    def channels(factor):
         return sum(-(-n // factor) for n in units)
 
     if chanavg and int(chanavg) >= 1:
         factor = int(chanavg)
     else:
         factor = 1
-        while columns(factor) > MAX_AUTO_COLUMNS:
-            factor = max(factor + 1, -(-factor * columns(factor) // MAX_AUTO_COLUMNS))
-    cols = columns(factor)
-    if factor == 1:
-        return cols, f"{cols} columns, every channel kept"
-    return cols, f"{cols} columns, {factor} channels averaged into one"
+        while channels(factor) > MAX_AUTO_COLUMNS:
+            factor = max(factor + 1, -(-factor * channels(factor) // MAX_AUTO_COLUMNS))
+    return channels(factor), "as in the data" if factor == 1 else f"each the mean of {factor}"
 
 
-def describe_summary(summary, freqres="auto", chanavg=None):
-    """[(label, text)] rows for the data card."""
+def _items_used(summary, p):
+    """The MS with a channel in the frequency range of the settings ``p``."""
+    start, end = p.get("startfreq"), p.get("endfreq")
+    return [i for i in summary["items"] if any(_channels_inside(w, start, end) for w in _windows_of(i))]
+
+
+def _typed_time(p, key):
+    """MJD seconds of a time in the settings ``p``; None for none, and for a
+    text that is no time (that is told when the spectrum is to be created)."""
+    try:
+        return parse_time_text(p.get(key))
+    except ValueError:
+        return None
+
+
+def _times_used(first, last, p):
+    """The part of ``first`` to ``last`` (MJD seconds) in the time range of
+    ``p``, or None where they do not meet."""
+    start, end = _typed_time(p, "tstart"), _typed_time(p, "tend")
+    first = first if start is None else max(first, start)
+    last = last if end is None else min(last, end)
+    return (first, last) if last >= first else None
+
+
+def time_bins(summary, p):
+    """How many time bins the output will have, counted as the engine does; 0
+    where the time range holds none of the data, None if it cannot be told."""
+    items = [i for i in _items_used(summary, p) if i["tmin"] is not None and i["tmax"] is not None]
+    width, slack = p.get("binwidth"), 1e-5  # (s, the engine's TIME_TOL_S)
+    if not items or not width:
+        return None
+    used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
+    if used is None:
+        return 0
+    start = math.floor((used[0] + slack) / width) * width
+    return max(1, math.floor((used[1] - start + slack) / width) + 1)
+
+
+def spectrum_text(summary, p):
+    """What the output will be, e.g. "14,401 times × 244 channels, one per subband"."""
+    channels, how = auto_freq_plan(
+        summary, p.get("freqres", "auto"), p.get("chanavg"), p.get("startfreq"), p.get("endfreq"))
+    if not channels:
+        return how
+    bins = time_bins(summary, p)
+    if bins == 0:
+        return "none of the data lies in the time range"
+    times = f"{bins:,} time{'s' if bins != 1 else ''} × " if bins else ""
+    return f"{times}{channels:,} channel{'s' if channels != 1 else ''}, {how}"
+
+
+def data_read(summary, p):
+    """(bytes, MS) that a run with the settings ``p`` reads, about: only the MS
+    with a channel in the frequency range are read, and of them the time range."""
+    nbytes, count = 0.0, 0
+    for item in _items_used(summary, p):
+        share = 1.0
+        if item["tmin"] is not None and item["tmax"] is not None and item["tmax"] > item["tmin"]:
+            used = _times_used(item["tmin"], item["tmax"], p)
+            if used is None:
+                continue
+            share = (used[1] - used[0]) / (item["tmax"] - item["tmin"])
+        if not item["storage"].lower().startswith("lofar"):  # (there the rows are read whole)
+            windows = _windows_of(item)
+            total = sum(w[2] for w in windows)
+            if total:
+                inside = sum(_channels_inside(w, p.get("startfreq"), p.get("endfreq")) for w in windows)
+                share *= inside / total
+        nbytes += share * item["bytes"]
+        count += 1
+    return nbytes, count
+
+
+def rough_duration(seconds):
+    """A duration that is only a guess: "under a minute", "about 9 min",
+    "about 1 h 20 min", "about 14 h"."""
+    minutes = seconds / 60.0
+    if minutes < 1:
+        return "under a minute"
+    step = 1 if minutes < 10 else 5 if minutes < 58 else 10 if minutes < 600 else 60
+    hours, rest = divmod(step * round(minutes / step), 60)
+    return "about " + " ".join(([f"{hours} h"] if hours else []) + ([f"{rest} min"] if rest else []))
+
+
+def local_run_time(nbytes, count, cpus, runs=()):
+    """How long a run on this computer will take, in words: at the speed of
+    the last ones (``runs`` [(bytes per second, processes), ...]) or, before
+    the first, between what a fast disk and a slow one allow."""
+    workers = max(1, min(cpus, max(count, 2)))
+    if runs:  # (with fewer processes than then it is slower; with more, not surely faster)
+        speeds = sorted(speed * min(1.0, workers / max(1, then)) for speed, then in runs)
+        return rough_duration(nbytes / speeds[len(speeds) // 2]) + ", at the speed of the last runs here"
+    fast = workers * READ_BYTES_PER_S_PER_CPU
+    least = rough_duration(nbytes / fast)
+    most = rough_duration(nbytes / min(fast, SLOW_DISK_BYTES_PER_S))
+    if least == most:
+        return least
+    most = most.replace("about ", "")
+    if least.startswith("under"):
+        return f"up to {most}, depending on the disk"
+    if " h" not in most:
+        least = least.replace(" min", "")  # ("about 5 to 35 min")
+    return f"{least} to {most}, depending on the disk"
+
+
+def describe_summary(summary, p=None):
+    """[(label, text)] rows for the data card; ``p`` the settings as the
+    window gathers them, for what the output will be."""
     count = summary["count"]
+    items = summary["items"]
+    channels = {i["nchan"] for i in items}
     if count == 1:
-        item = summary["items"][0] if summary["items"] else {}
+        item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
         layout = f"One MS with {summary['nchan'] or item.get('nchan', 0)} channels"
         if spw > 1:
             layout += f" in {spw} spectral windows"
-        layout += " (all frequencies in one file)"
     else:
-        layout = f"{count} Measurement Sets (one frequency band each)"
-        if summary["items"]:
-            nch = {i["nchan"] for i in summary["items"]}
-            if len(nch) == 1:
-                layout += f", {nch.pop()} channels each"
+        layout = f"{count} Measurement Sets"
+        if len(channels) == 1:
+            layout += f" of {channels.pop()} channels"
+        bands = len(_plan_units(summary))
+        if items and bands < count:  # an observation cut in time
+            layout += f", {bands} frequency bands" if bands > 1 else ", one frequency band"
     rows = [("Layout", layout)]
+    if summary.get("failed"):
+        n = len(summary["failed"])
+        rows.append(("Skipped", f"{n} of {count + n} could not be read and {'are' if n > 1 else 'is'} left out: "
+                                f"{summary['failed'][0]}" + (" …" if n > 1 else "")))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
-        rows.append(
-            (
-                "Time",
-                f"{mjd_seconds_to_text(summary['tmin'])} to "
-                f"{mjd_seconds_to_text(summary['tmax'])[11:]} UTC, "
-                f"{format_duration(summary['tmax'] - summary['tmin'])}",
-            )
-        )
+        start, end = mjd_seconds_to_text(summary["tmin"]), mjd_seconds_to_text(summary["tmax"])
+        if end[:10] == start[:10]:
+            end = end[11:]  # (the same day)
+        rows.append(("Time", f"{start} to {end} UTC, {format_duration(summary['tmax'] - summary['tmin'])}"))
     size = format_size(summary["bytes"]) if summary["bytes"] else "?"
     if summary["rows"]:
         size += f", {format_count(summary['rows'])} rows"
     if summary["ncorr"]:
         size += f", {summary['ncorr']} correlations"
     rows.append(("Size", size))
-    rows.append(("Spectrum", auto_freq_plan(summary, freqres, chanavg)[1]))
-    if summary.get("failed"):
-        n = len(summary["failed"])
-        rows.append(("Skipped", f"{n} could not be read: {summary['failed'][0]}" + (" …" if n > 1 else "")))
+    rows.append(("Spectrum", spectrum_text(summary, p or {})))
     return rows
 
 
@@ -1287,7 +1433,8 @@ class DynamicSpectraDialog(QDialog):
         self._last_container = ""
         self._result_path = None
         self._cancel_requested = False
-        self._raw_summary = None
+        self._summary_rows = []  # [(name label, value label)] of the summary, reused
+        self._reads = 0  # bytes the run under way reads, about
         self._params = {}
         self._p = {}
         self._final_status = False
@@ -1497,19 +1644,17 @@ class DynamicSpectraDialog(QDialog):
         grid.addWidget(QLabel("Time bin"), 0, 0)
         self.binwidth_spin = spin(0.01, 3600.0, 1.0, 2, " s", step=0.5)
         grid.addWidget(self.binwidth_spin, 0, 1)
-        grid.addWidget(QLabel("Columns"), 1, 0)
+        grid.addWidget(QLabel("Channels"), 1, 0)
         self.freqres_combo = QComboBox()
         for label, value in (
-            ("Auto", "auto"), ("One column per subband", "subband"),
-            ("Every channel", "channel"),
+            ("Auto", "auto"), ("One per subband", "subband"), ("Every channel", "channel"),
         ):
             self.freqres_combo.addItem(label, value)
         grid.addWidget(self.freqres_combo, 1, 1)
         grid.addWidget(QLabel("Average"), 2, 0)
         self.chanavg_spin = QSpinBox()
         self.chanavg_spin.setRange(1, 65536)
-        self.chanavg_spin.setSuffix(" channels")
-        self.chanavg_spin.setSpecialValueText("Auto")
+        self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
         grid.addWidget(self.chanavg_spin, 2, 1)
         left.addStretch()
 
@@ -1778,8 +1923,8 @@ class DynamicSpectraDialog(QDialog):
             self.endfreq_spin: "Highest frequency to include; Auto keeps everything.",
             self.tstart_edit: "First time to include (blank = from the start of the data).",
             self.tend_edit: "Last time to include (blank = to the end of the data).",
-            self.freqres_combo: "Auto: one column per subband for many MS, otherwise the channels (averaged if there are very many).",
-            self.chanavg_spin: "Average this many channels into one column. Auto lets the engine average only when there are very many (over 2048 columns); Every channel never averages. Ignored for one column per subband.",
+            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
+                                f"on, else keeps the data's own (averaged, if there are more than {MAX_AUTO_COLUMNS}).",
             self.ncpu_spin: "Processes working in parallel. Auto uses what this machine or job offers.",
             self.chunk_spin: "Data block read at once by each process (memory is about 3 times this per process); lower it if memory is short.",
             self.uv_all_check: "Do not cut by baseline length at all (sends 0 for both limits).",
@@ -1810,8 +1955,12 @@ class DynamicSpectraDialog(QDialog):
         self.output_browse_btn.clicked.connect(self._browse_output)
         self.download_browse_btn.clicked.connect(self._browse_download)
         self.download_check.toggled.connect(lambda on: self.download_edit.setEnabled(on))
-        self.freqres_combo.currentIndexChanged.connect(self._resolution_changed)
-        self.chanavg_spin.valueChanged.connect(self._resolution_changed)
+        for changed in (
+            self.freqres_combo.currentIndexChanged, self.chanavg_spin.valueChanged,
+            self.binwidth_spin.valueChanged, self.startfreq_spin.valueChanged,
+            self.endfreq_spin.valueChanged, self.tstart_edit.textChanged, self.tend_edit.textChanged,
+        ):
+            changed.connect(self._plan_changed)
         self.ncpu_spin.valueChanged.connect(self._cpus_changed)
         self.log_toggle.clicked.connect(self._toggle_log)
         self.now_btn.clicked.connect(lambda: self._mode_chosen("direct"))
@@ -1888,6 +2037,7 @@ class DynamicSpectraDialog(QDialog):
         self.time_edit.setText(limit if _TIME_LIMIT.match(limit.strip()) else "04:00:00")
         self._pref_run_on = _get("run_on", "local")
         self._pref_partition = _get("slurm_partition", "")
+        self._plan_changed()  # (what the resolution chosen leaves to set)
 
     def _save_settings(self):
         _put("binwidth", self.binwidth_spin.value())
@@ -2375,7 +2525,6 @@ class DynamicSpectraDialog(QDialog):
         if token != self._scan_token:
             return
         self._scanning = False
-        self._raw_summary = raw
         try:
             self._summary = normalize_summary(raw)
         except Exception as e:  # an unexpected shape of the summary
@@ -2385,10 +2534,9 @@ class DynamicSpectraDialog(QDialog):
             self._scan_failed(token, RuntimeError("no ms found"))
             return
         self._set_scan_text("", None)
-        self._fill_summary(self._summary)
         if not self._output_touched:
             self._fill_default_output()
-        self._recommend()
+        self._plan_changed()
         self._update_cpu_hint()
         self._update_state()
 
@@ -2409,32 +2557,88 @@ class DynamicSpectraDialog(QDialog):
         self._update_state()
 
     def _fill_summary(self, summary):
-        while self.summary_grid.count():
-            item = self.summary_grid.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.hide()
-                widget.setParent(None)
-                widget.deleteLater()
-        if not summary:
-            return
-        rows = describe_summary(
-            summary, self.freqres_combo.currentData(), self.chanavg_spin.value()
-        )
-        for r, (label, text) in enumerate(rows):
-            name = QLabel(label)
+        """The rows under the Data field: what the data is, what a run with
+        the settings as they are makes of it, and how long that takes."""
+        rows = []
+        if summary:
+            p = self._gather()
+            rows = describe_summary(summary, p)
+            run_time = self._run_time_text(summary, p)
+            if run_time:
+                rows.append(("Run time", run_time))
+        while len(self._summary_rows) < len(rows):
+            name = QLabel()
             name.setObjectName("Hint")
             name.setAlignment(Qt.AlignTop | Qt.AlignLeft)
-            value = QLabel(text)
+            value = QLabel()
             value.setWordWrap(True)
             value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            self.summary_grid.addWidget(name, r, 0)
-            self.summary_grid.addWidget(value, r, 1)
+            self.summary_grid.addWidget(name, len(self._summary_rows), 0)
+            self.summary_grid.addWidget(value, len(self._summary_rows), 1)
+            self._summary_rows.append((name, value))
+        for r, (name, value) in enumerate(self._summary_rows):
+            label, text = rows[r] if r < len(rows) else ("", "")
+            name.setText(label)
+            value.setText(text)
+            set_tone(value, "warning" if label == "Skipped" else None)
+            value.setToolTip(self._row_tip(label, summary))
+            name.setVisible(bool(label))
+            value.setVisible(bool(label))
 
-    def _resolution_changed(self, *_):
-        self.chanavg_spin.setEnabled(self.freqres_combo.currentData() != "subband")
+    @staticmethod
+    def _row_tip(label, summary):
+        if label == "Skipped":
+            return "\n".join(summary["failed"][:20]) + ("\n…" if len(summary["failed"]) > 20 else "")
+        return {
+            "Spectrum": "What the output will hold with the settings of the Spectrum tab.",
+            "Run time": "A guess from the size of the data: it can take half as long, or twice.",
+        }.get(label, "")
+
+    def _run_time_text(self, summary, p):
+        nbytes, count = data_read(summary, p)
+        if not nbytes:
+            return ""
+        if not p["remote"]:
+            return local_run_time(nbytes, count, p["ncpu"] or local_cpu_count(), self._local_runs())
+        if self._recommendation is None:
+            return ""
+        text = rough_duration(self._recommendation[2])
+        return text + (", after the wait in the queue" if p["mode"] == "slurm" else "")
+
+    @staticmethod
+    def _local_runs():
+        """[(bytes per second, processes)] of the last long runs on this computer."""
+        try:
+            return [(float(speed), int(n)) for speed, n in json.loads(_get("local_runs", "[]")) if speed > 0]
+        except (TypeError, ValueError):
+            return []
+
+    def _note_local_run(self):
+        """Keep how fast the run that just ended went, for the next guess (a
+        short one says little of the disk)."""
+        nbytes, seconds = self._reads, time.monotonic() - self._started
+        if nbytes and seconds >= LONG_RUN_S:
+            workers = self._runlog.info.get("ncpu") or 1
+            _put("local_runs", json.dumps((self._local_runs() + [(nbytes / seconds, workers)])[-5:]))
+
+    def _plan_changed(self, *_):
+        """A setting that decides what a run reads or makes has changed."""
+        self._average_changed()
         if self._summary:
+            self._recommend()
             self._fill_summary(self._summary)
+
+    def _average_changed(self):
+        """What Average can do for the channels chosen, and what 1 means there."""
+        channels = self.freqres_combo.currentData()
+        self.chanavg_spin.setEnabled(channels != "subband")
+        self.chanavg_spin.setSpecialValueText("None" if channels == "channel" else "Auto")
+        self.chanavg_spin.setToolTip({
+            "auto": "How many neighbouring channels are averaged into one. Auto averages only "
+                    f"when there would be more than {MAX_AUTO_COLUMNS}.",
+            "channel": "How many neighbouring channels are averaged into one; None keeps each as it is.",
+            "subband": "Nothing to set: all the channels of a subband are averaged into one.",
+        }[channels])
 
     def _fill_partitions(self, partitions):
         current = self._pref_partition or self._partition()
@@ -2508,28 +2712,20 @@ class DynamicSpectraDialog(QDialog):
         if not self._is_server() or not self._summary:
             return
         remote = self._remote()
+        nbytes, count = data_read(self._summary, self._gather())
         try:
-            self._recommendation = remote.recommend_mode(self._summary_raw_for_mode(), self._user_cpus())
+            self._recommendation = remote.recommend_mode(
+                {"total_bytes": nbytes, "count": count}, self.ncpu_spin.value() or None)
         except Exception:
             self._recommendation = None
         if self._recommendation:
             mode, reason, est = self._recommendation
-            if est and "estimate" not in reason.lower():
-                reason += f"  (a rough estimate: about {format_duration(est)}, give or take a factor of 2)"
             self.mode_reason.setText(reason)
             if not self._mode_touched:
                 (self.slurm_btn if mode == "slurm" else self.now_btn).setChecked(True)
             if est and not self._time_touched:
                 self.time_edit.setText(suggest_time_limit(est))
         self._cpus_changed()
-
-    def _summary_raw_for_mode(self):
-        """The summary as the engine gave it (recommend_mode reads that)."""
-        return self._raw_summary
-
-    def _user_cpus(self):
-        n = self.ncpu_spin.value()
-        return n or None
 
     def _mode(self):
         return "slurm" if self.slurm_btn.isChecked() else "direct"
@@ -2929,6 +3125,7 @@ class DynamicSpectraDialog(QDialog):
         params = self._engine_params(p)
         self._params = params
         self._p = p
+        self._reads = data_read(self._summary, p)[0] if self._summary else 0
         if not p["remote"]:
             cmd = local_command(params)
             self._log("Running on this computer: " + " ".join(shlex.quote(c) for c in cmd))
@@ -3064,6 +3261,7 @@ class DynamicSpectraDialog(QDialog):
         out = self._params["outfits"]
         self._runner = None
         if code == 0:  # finished, whatever Stop did a moment before
+            self._note_local_run()
             self._finish_ok(self._runlog.result or out)
         elif cancelled or self._stop_requested:
             self._finish_fail("Stopped.", cancelled=True)

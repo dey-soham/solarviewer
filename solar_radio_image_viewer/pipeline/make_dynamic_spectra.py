@@ -689,6 +689,8 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
             "name": i["name"], "path": i["path"], "nrow": i["nrow"],
             "nchan": i["nchan"], "nspw": i["nspw"],
             "fmin_mhz": i["fmin"] / 1e6, "fmax_mhz": i["fmax"] / 1e6,
+            "windows": [[f.min() / 1e6, f.max() / 1e6, len(f)] for f in  # of each spectral window
+                        {v["spw"]: v["freq"] for v in i["dd"].values() if len(v["freq"])}.values()],
             "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"],
             "bytes": i["bytes"],
             "ncorr": max([len(v["corr"]) for v in i["dd"].values()] or [0]),
