@@ -159,7 +159,9 @@ class SpectraMasksMixin:
         slack = min(1e-3, 0.1 * self._sample_dt())  # (seconds: their days are rounded)
         t0 = int(np.searchsorted(times, saved["from_mjd"] * 86400.0 - slack, "left"))
         t1 = int(np.searchsorted(times, saved["to_mjd"] * 86400.0 + slack, "right"))
-        if "from_mhz" in saved and freqs is not None:
+        if "from_mhz" in saved:
+            if freqs is None:
+                return None  # (the channels are only numbered: those at its frequencies are not known)
             inside = np.flatnonzero((freqs >= saved["from_mhz"] - 1e-6) & (freqs <= saved["to_mhz"] + 1e-6))
             f0, f1 = (int(inside[0]), int(inside[-1]) + 1) if len(inside) else (0, 0)
         else:
@@ -210,6 +212,8 @@ class SpectraMasksMixin:
         try:
             with open(fileName) as f:
                 saved = json.load(f)
+            if not saved.keys() & {"regions", "keeps", "channels", "channels_mhz"}:
+                raise ValueError("it holds no masks")
             masks, keeps = (
                 [region for region in map(self._region_here, saved.get(kind, [])) if region is not None]
                 for kind in ("regions", "keeps")
