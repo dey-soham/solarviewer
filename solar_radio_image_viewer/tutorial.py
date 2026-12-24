@@ -178,7 +178,7 @@ _MENU_KEYS = (
     ("F6", "{Image → Display presets → 1–99%}"),
     ("F7", "{Image → Display presets → 0.1–99.9%}"),
     ("F8", "{Image → Display presets → AIA → 171 Å}"),
-    ("F9", "{Image → Display presets → HMI}"),
+    ("F9", "{Image → Display presets → HMI → Magnetogram}"),
     ("Ctrl+T", "{Image → Annotate → Text}"),
     ("Ctrl+Shift+A", "{Image → Annotate → Arrow}"),
     ("Ctrl+Z", "{Image → Annotate → Undo}"),
@@ -392,7 +392,7 @@ SECTIONS = (
             "{Image → Display presets} has the colormap, stretch and range for images of AIA, HMI, "
             "SOHO/EIT, SOHO/LASCO, IRIS SJI, GOES SUVI and STEREO, as "
             "{Image → Display presets → AIA → 171 Å|F8} and "
-            "{Image → Display presets → HMI|F9}.",
+            "{Image → Display presets → HMI → Magnetogram|F9}.",
             "With {Image → Display presets → Auto-apply instrument presets} on (as it is at first), "
             "an image from a known instrument opens with its preset.",
             "{File → Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
@@ -1028,7 +1028,7 @@ SECTIONS = (
         Heading("Calibration table visualizer"),
         Bullets((
             Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
-                 "own **Load…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
+                 "own **Open…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
                  "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
                  "dropped on the window. It needs python-casacore.",
                  "Apps → Calibration table visualizer"),
