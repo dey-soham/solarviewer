@@ -248,16 +248,16 @@ class MenusMixin:
                      "Browse solar images from Helioviewer")
         menu.addSeparator()
         self._action(menu, "Dynamic spectrum viewer",
-                     lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer", "Dynamic Spectrum Viewer"),
+                     lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer"),
                      "View and clean dynamic spectra FITS files")
         self._action(menu, "Create dynamic spectra…",
-                     lambda: self._launch_pipeline_tool("create_dynamic_spectra", "Dynamic Spectra Creator"),
+                     lambda: self._launch_pipeline_tool("create_dynamic_spectra"),
                      "Create dynamic spectra FITS from MS files")
         self._action(menu, "Calibration table visualizer",
-                     lambda: self._launch_pipeline_tool("caltable_visualizer", "Calibration Table Visualizer"),
+                     lambda: self._launch_pipeline_tool("caltable_visualizer"),
                      "Visualize bandpass, selfcal, and crossphase calibration tables")
         self._action(menu, "Log viewer",
-                     lambda: self._launch_pipeline_tool("log_viewer", "Log Viewer"),
+                     lambda: self._launch_pipeline_tool("log_viewer"),
                      "View and filter pipeline log files")
 
     def _create_help_menu(self, menubar):

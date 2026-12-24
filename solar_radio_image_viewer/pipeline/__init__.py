@@ -52,13 +52,14 @@ if CALTABLE_MISSING:
 
 
 def caltable_missing_text(platform=None) -> str:
-    """Why the Calibration Table Visualizer cannot start here, and what
+    """Why the calibration table visualizer cannot start here, and what
     installs what it lacks; "" when it can."""
     if not CALTABLE_MISSING:
         return ""
+    names = [_PACKAGES.get(module, module) for module in CALTABLE_MISSING]
     text = (
-        f"Calibration Table Visualizer requires: {', '.join(CALTABLE_MISSING)}\n\n"
-        f"Install with:\n{install_hint(CALTABLE_MISSING, platform)}"
+        f"It needs {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
+        f"Install {'it' if len(names) == 1 else 'them'} and try again:\n{install_hint(CALTABLE_MISSING, platform)}"
     )
     if (platform or sys.platform) == "darwin" and "casacore" in CALTABLE_MISSING:
         text += (
@@ -131,7 +132,7 @@ def launch_caltable_visualizer(parent=None):
     if not CALTABLE_VISUALIZER_AVAILABLE:
         from PyQt5.QtWidgets import QMessageBox
 
-        QMessageBox.warning(parent, "Missing Dependencies", caltable_missing_text())
+        QMessageBox.warning(parent, "The calibration table visualizer cannot start", caltable_missing_text())
         return None
 
     from .caltable_visualizer import VisualizationApp

@@ -6,7 +6,11 @@ between python-casacore and casatasks/casatools:
 
     python -m solar_radio_image_viewer.pipeline.launch <tool> [theme] [file]
 
-A ``file`` is opened in the tool as it appears (the Dynamic Spectrum Viewer).
+A ``file`` is opened in the tool as it appears (the dynamic spectrum viewer).
+
+What the tool prints and logs is kept in a log of its own
+(~/.solarviewer/logs/<tool>.log), which the main window reads if the tool ends
+as it starts; an error in it is reported as in the main window (crash_handler).
 """
 
 import os
@@ -30,6 +34,13 @@ TITLES = {
     "log_viewer": "Log viewer",
     "create_dynamic_spectra": "Create dynamic spectra",
 }
+# (and as they are called in a sentence)
+NAMES = {
+    "dynamic_spectrum_viewer": "the dynamic spectrum viewer",
+    "caltable_visualizer": "the calibration table visualizer",
+    "log_viewer": "the log viewer",
+    "create_dynamic_spectra": "Create dynamic spectra",
+}
 
 
 def _starting_window(title):
@@ -47,6 +58,30 @@ def _starting_window(title):
     return window
 
 
+def _follow_main_window(tool, window):
+    """Let the SolarViewer window that started the tool bring ``window`` to the
+    front, give it its theme, and close it when it closes itself (which the
+    tool may ask about: a job running). The dynamic spectrum viewer has a link
+    of its own, for more than that."""
+    from ..ui.styles import theme_manager
+    from .viewer_link import ViewerLink
+
+    link = ViewerLink(tool, window)
+
+    def obey(message):
+        if message.get("raise"):
+            if window.isMinimized():
+                window.showNormal()
+            window.raise_()
+            window.activateWindow()
+        if message.get("theme") in (theme_manager.DARK, theme_manager.LIGHT):
+            theme_manager.set_theme(message["theme"])
+        if message.get("close"):
+            window.close()
+
+    link.message.connect(obey)
+
+
 def parse_args(argv):
     """(tool, theme, file to open or None) from the command line."""
     if not argv or argv[0] not in TOOLS:
@@ -59,6 +94,13 @@ def parse_args(argv):
 
 def main(argv=None):
     tool, theme, path = parse_args(sys.argv[1:] if argv is None else argv)
+
+    # First of all: what goes wrong from here on is to be read afterwards
+    from .. import app_logging, crash_handler
+
+    app_logging.setup(app_logging.tool_log(tool))
+    crash_handler.install_crash_handler(NAMES[tool])
+    crash_handler.trace_native_crashes()
 
     # Clear opencv Qt paths before importing PyQt5
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
@@ -77,7 +119,7 @@ def main(argv=None):
     app = create_app(theme)
     module_name, class_name, takes_theme = TOOLS[tool]
     starting = _starting_window(TITLES[tool])
-    with busy(f"Starting {TITLES[tool]}…", starting):
+    with busy(f"Starting {NAMES[tool]}…", starting):
         window_class = getattr(
             importlib.import_module(f".{module_name}", __package__), class_name
         )
@@ -85,6 +127,9 @@ def main(argv=None):
         window = window_class(theme=theme) if takes_theme else window_class()
     window.show()
     starting.close()
+    crash_handler.set_main_window(window)  # (from here on an error is told, and the window stays)
+    if not hasattr(window, "link"):
+        _follow_main_window(tool, window)
     if path and hasattr(window, "openFile"):
         # Once the window is on screen, so its wait cursor and messages show
         QTimer.singleShot(0, lambda: window.openFile(path))

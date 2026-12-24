@@ -1,6 +1,6 @@
 """
 Messages to the main window from SolarViewer's tools, which run as separate
-processes (e.g. the Dynamic Spectrum Viewer), over a local socket. A tool
+processes (e.g. the dynamic spectrum viewer), over a local socket. A tool
 learns the socket's name from SOLARVIEWER_LINK in its environment.
 
 Messages are JSON lines. From a tool: {"hello": "<tool>", "pid": n} as it
@@ -9,8 +9,8 @@ time>", "freq_mhz": f} shows, in the current tab, the image nearest that
 time (of those, the one nearest frequency ``f``, if given): of its folder,
 or of the frequency folder beside it nearest ``f`` (pipelines writing
 final_images/FREQ_*MHz/); {"open_image": path} opens an image here. To a
-tool that said hello: {"open": path, "raise": true}, {"theme": "light"},
-{"close": true}.
+tool that said hello: {"open": path, "raise": true} (the dynamic spectrum
+viewer), {"raise": true}, {"theme": "light"}, {"close": true} (all of them).
 """
 
 import itertools
@@ -20,11 +20,13 @@ import posixpath
 import re
 import time
 from datetime import datetime
+from typing import NamedTuple
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
-from PyQt5.QtNetwork import QLocalServer
+from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
+from ..processing.fits_io import is_fits
 from ..ui.activity import track_thread
 
 ENV = "SOLARVIEWER_LINK"
@@ -33,7 +35,6 @@ _link_numbers = itertools.count(1)
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
 _FREQ_IN_NAME = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
-_FITS = (".fits", ".fts", ".fit", ".fits.gz", ".fz")
 
 
 class _Times(QThread):
@@ -78,6 +79,14 @@ def _header_frequency(header):
     return None
 
 
+class _Tool(NamedTuple):
+    """A window of a tool, from its hello on."""
+
+    name: str
+    pid: int  # its process
+    socket: QLocalSocket
+
+
 class ToolLink(QObject):
     """The main window's end: a local server the tools send messages to."""
 
@@ -91,7 +100,7 @@ class ToolLink(QObject):
         self._request = 0  # the latest request (earlier ones are dropped)
         self._jobs = []
         self._remote_files = None
-        self._tools = {}  # tool name -> its socket, from its hello on
+        self._tools = []  # the _Tool of each window there, the latest last
         self._starting = {}  # tool name -> until when a launched one may say hello
         self._held = {}  # tool name -> message for it once it says hello
         QLocalServer.removeServer(self.name)  # left by a crashed run
@@ -110,9 +119,7 @@ class ToolLink(QObject):
                 self._read(socket)  # sent before this end was listening
 
     def _gone(self, socket):
-        for tool, held in list(self._tools.items()):
-            if held is socket:
-                del self._tools[tool]
+        self._tools = [held for held in self._tools if held.socket is not socket]
 
     # ---------- Tools that stay connected ----------
 
@@ -122,16 +129,36 @@ class ToolLink(QObject):
         another."""
         self._starting[tool] = (time.monotonic() + seconds, path)
 
+    def launch_failed(self, tool):
+        """The ``tool`` just started has ended instead: nothing is held for
+        it any more, and the next message starts another."""
+        self._starting.pop(tool, None)
+        self._held.pop(tool, None)
+
+    def _sockets(self, tool=None):
+        """The sockets of ``tool``'s windows (of every tool's), the latest last."""
+        return [
+            held.socket
+            for held in self._tools
+            if tool in (None, held.name) and not sip.isdeleted(held.socket) and held.socket.isValid()
+        ]
+
     def has(self, tool):
         """Whether ``tool`` is connected (it said hello and is still there)."""
-        socket = self._tools.get(tool)
-        return socket is not None and not sip.isdeleted(socket) and socket.isValid()
+        return bool(self._sockets(tool))
+
+    def heard(self, pid):
+        """Whether the tool whose process is ``pid`` is connected."""
+        return any(held.pid == pid for held in self._tools)
 
     def send(self, tool, message):
-        """Send ``message`` to ``tool``; False if it is not connected."""
-        if not self.has(tool):
-            return False
-        socket = self._tools[tool]
+        """Send ``message`` to ``tool`` (its latest window, if it has
+        several); False if it is not connected."""
+        sockets = self._sockets(tool)
+        return bool(sockets) and self._write(sockets[-1], message)
+
+    @staticmethod
+    def _write(socket, message):
         written = socket.write((json.dumps(message) + "\n").encode())
         socket.flush()  # as much as goes at once: the event loop sends the rest
         return written != -1
@@ -149,23 +176,23 @@ class ToolLink(QObject):
         return False
 
     def broadcast(self, message):
-        for tool in list(self._tools):
-            self.send(tool, message)
+        """Send ``message`` to every window of every tool."""
+        for socket in self._sockets():
+            self._write(socket, message)
 
     def close_tools(self):
         """Close the tools' windows (the main window is closing)."""
         self.broadcast({"close": True})
         # The event loop will not send it: a moment for that
-        for tool in list(self._tools):
-            if self.has(tool):
-                self._tools[tool].waitForBytesWritten(200)
+        for socket in self._sockets():
+            socket.waitForBytesWritten(200)
 
-    def _hello(self, tool, socket):
-        self._tools[tool] = socket
+    def _hello(self, tool, pid, socket):
+        self._tools.append(_Tool(tool, pid, socket))
         self._starting.pop(tool, None)
         held = self._held.pop(tool, None)
         if held is not None:
-            self.send(tool, held)
+            self._write(socket, held)
 
     def _read(self, socket):
         messages = []
@@ -179,7 +206,7 @@ class ToolLink(QObject):
         # is deleted when the tool disconnects
         for message in messages:
             if "hello" in message:
-                self._hello(str(message["hello"]), socket)
+                self._hello(str(message["hello"]), message.get("pid"), socket)
             if "show_time" in message:
                 QTimer.singleShot(
                     0,
@@ -324,7 +351,7 @@ class ToolLink(QObject):
             self._listings[key] = sorted(
                 p
                 for name, p, is_dir in self._listdir(remote, folder)
-                if name.lower().endswith(_FITS) or (is_dir and name.endswith(".image"))
+                if (is_dir and name.endswith(".image")) or (not is_dir and is_fits(name))
             )
         return self._listings[key]
 
