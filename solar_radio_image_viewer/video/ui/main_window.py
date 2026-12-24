@@ -12,8 +12,13 @@ from ..creator import pixels_in_view
 from .display_tab import PER_FRAME
 from .helpers import is_image, stretch_name, viewer_image, viewer_tab
 
-# The percentiles between which the main window's preset ranges lie
-PERCENTILES = {"minmax": (0, 100), "p1_99": (1, 99), "p01_999": (0.1, 99.9)}
+# The percentiles between which a range lies that one of the main window's
+# buttons has set
+PERCENTILES = {
+    "auto_minmax_button": (0, 100),
+    "auto_percentile_button": (1, 99),
+    "auto_wide_percentile_button": (0.1, 99.9),
+}
 
 
 class MainWindowMixin:
@@ -102,11 +107,9 @@ class MainWindowMixin:
 
     def _copy_viewer_settings(self, main_window):
         """Show the images as the main window's current tab shows its image:
-        the colormap, stretch, gamma and range (a preset's found again in each
-        frame, as it is in each image opened there), the Stokes product, the
+        the colormap, stretch, gamma and range (one a button set is found again
+        in each frame, as it is in each image opened there), the Stokes product, the
         filters, the coordinates and the unit."""
-        from ...core.panels import RANGE_PRESETS
-
         tab = viewer_tab(main_window)
         colormap = tab.cmap_combo.currentText()
         if self.colormap_combo.findText(colormap) < 0:
@@ -118,10 +121,9 @@ class MainWindowMixin:
         except ValueError:
             pass  # (half typed)
 
-        buttons = zip(RANGE_PRESETS, tab._preset_group.buttons())
-        preset = next((mode for (_, mode, _), button in buttons if button.isChecked()), None)
-        if preset and not tab.keep_range_switch.isChecked():
-            low, high = PERCENTILES[preset]
+        span = next((ends for name, ends in PERCENTILES.items() if getattr(tab, name).isChecked()), None)
+        if span and not tab.keep_range_switch.isChecked():
+            low, high = span
             self.lower_percentile_spinbox.setValue(low)
             self.upper_percentile_spinbox.setValue(high)
             self.range_mode_combo.setCurrentIndex(PER_FRAME)
