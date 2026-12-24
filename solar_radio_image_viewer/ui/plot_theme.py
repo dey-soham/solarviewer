@@ -57,13 +57,14 @@ def follow_theme(widget, figure, canvas, font_size=FONT_SIZE):
     themed(widget, restyle)
 
 
-def figure_toolbar(canvas, parent=None):
+def figure_toolbar(canvas, parent=None, coordinates=True):
     """Matplotlib's navigation toolbar at the application's icon size, its
-    icons tinted for the theme and following it."""
+    icons tinted for the theme and following it. ``coordinates``: whether it
+    shows where the cursor is, at its right end."""
     from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
     from PyQt5.QtCore import QSize
 
-    toolbar = NavigationToolbar2QT(canvas, parent)
+    toolbar = NavigationToolbar2QT(canvas, parent, coordinates)
     toolbar.setIconSize(QSize(16, 16))
 
     def retint(_palette):
@@ -71,7 +72,28 @@ def figure_toolbar(canvas, parent=None):
         for _text, _tip, image, callback in toolbar.toolitems:
             action = toolbar._actions.get(callback)
             if action is not None:
-                action.setIcon(toolbar._icon(image + ".png"))
+                action.setIcon(_faded_when_disabled(toolbar._icon(image + ".png")))
 
     themed(toolbar, retint)
     return toolbar
+
+
+def _faded_when_disabled(icon):
+    """``icon`` with a faint look for a button that can do nothing:
+    Matplotlib's are drawn alike on and off."""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtGui import QIcon, QPainter, QPixmap
+
+    result = QIcon()
+    for pixels in (16, 32):  # (32: for a screen of twice the scale)
+        pixmap = icon.pixmap(pixels, pixels)
+        faded = QPixmap(pixmap.size())
+        faded.setDevicePixelRatio(pixmap.devicePixelRatio())
+        faded.fill(Qt.transparent)
+        painter = QPainter(faded)
+        painter.setOpacity(0.35)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.end()
+        result.addPixmap(pixmap, QIcon.Normal)
+        result.addPixmap(faded, QIcon.Disabled)
+    return result
