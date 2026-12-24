@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QAbstractSpinBox,
     QButtonGroup,
@@ -1193,6 +1194,13 @@ class _SettingsTabs(QTabWidget):
             return True
         return super().eventFilter(watched, event)
 
+    def show_field(self, field):
+        """Bring the tab that ``field`` is on to the front, and the field into view."""
+        for i, page in enumerate(self.pages):
+            if page.isAncestorOf(field):
+                self.setCurrentIndex(i)
+                self.widget(i).ensureWidgetVisible(field)
+
     def _with_page(self, height):
         """The tabs' height round a page of ``height``."""
         areas = [self.widget(i).sizeHint().height() for i in range(self.count())]
@@ -1811,9 +1819,16 @@ class DynamicSpectraDialog(QDialog):
         self.container_edit.editingFinished.connect(self._container_changed)
         self.resume_btn.clicked.connect(self._resume)
         self.forget_btn.clicked.connect(self._forget_job)
-        for w in (self.startfreq_spin, self.endfreq_spin, self.tstart_edit, self.tend_edit):
-            sig = w.editingFinished if isinstance(w, QLineEdit) else w.valueChanged
-            sig.connect(self._clear_problem)
+        # A problem told is over as soon as any setting is changed (typing in a
+        # spin box or the partition's field is typing in the line edit inside it)
+        for page in self._pages:
+            for w in page.findChildren(QLineEdit):
+                w.textChanged.connect(self._clear_problem)
+            for w in page.findChildren(QComboBox):
+                w.currentIndexChanged.connect(self._clear_problem)
+            for w in page.findChildren(QAbstractButton):
+                if w.isCheckable():
+                    w.toggled.connect(self._clear_problem)
 
     # ---------------------------- settings --------------------------------
 
@@ -2733,8 +2748,12 @@ class DynamicSpectraDialog(QDialog):
         set_tone(self.problem_label, "error" if errors else "warning")
         self.problem_label.setVisible(True)
         if errors:
+            self._final_status = False  # (how the last run ended would read as part of it)
+            self.progress_bar.setVisible(False)
+            self._set_status("")
             widget = self._fields.get(errors[0][0])
             if widget is not None:
+                self.tabs.show_field(widget)
                 widget.setFocus()
 
     def _clear_problem(self, *_):
@@ -2907,7 +2926,6 @@ class DynamicSpectraDialog(QDialog):
         self.retry_btn.setVisible(False)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
-        self._clear_problem()
         params = self._engine_params(p)
         self._params = params
         self._p = p
@@ -3731,6 +3749,7 @@ class DynamicSpectraDialog(QDialog):
             self._hide_resume()
             return
         self.resume_bar.setVisible(False)
+        self._clear_problem()
         self._run_token += 1
         self._runlog = RunLog()
         self._tracker = ProgressTracker()
