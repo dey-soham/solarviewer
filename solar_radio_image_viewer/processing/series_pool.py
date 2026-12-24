@@ -1,0 +1,183 @@
+"""
+The worker processes a series of images is read in.
+
+A series is read in processes: CASA's tools may not be used from two threads
+at once, and the window stays free meanwhile. They are kept from one run to
+the next, since starting one takes half a second, and ended with
+``series_pool.shutdown()`` when the window closes.
+"""
+
+import importlib
+import logging
+import math
+import os
+import threading
+import time
+from collections import Counter, deque
+from concurrent.futures import FIRST_COMPLETED, CancelledError, wait
+from concurrent.futures.process import BrokenProcessPool
+
+from .workers import process_pool_executor
+
+logger = logging.getLogger(__name__)
+
+# How many processes read a series, unless the caller says
+WORKERS = max(1, min(5, (os.cpu_count() or 2) // 2))
+# A job is as many items as take about this long: results then come often
+# enough for a curve to grow with them, and sending them costs little
+JOB_SECONDS = 0.15
+# How often a run looks whether it is still wanted
+LOOK_SECONDS = 0.05
+# After this many items in a row that ended their process each time, the
+# fault is not in the items
+MOST_LOST = 3
+
+
+class _ShutDown(Exception):
+    """The pool was shut down while a run went on."""
+
+
+class SeriesPool:
+    """Runs functions over lists in a few worker processes. Several runs may
+    go on at a time, each on a thread of its own."""
+
+    def __init__(self):
+        self._executor = None
+        self._size = 0
+        self._shutdowns = 0
+        self._lock = threading.Lock()
+
+    @property
+    def shutdowns(self):
+        """How often it was shut down (see ``since`` of :meth:`run`)."""
+        return self._shutdowns
+
+    def run(self, module, name, items, *shared, most=16, workers=None, cancelled=None, since=None):
+        """Call the function ``name`` of ``module`` (imported in the workers)
+        as ``name(part, *shared)`` for parts of the list ``items``, each of up
+        to ``most``; it returns a list of as many results. Yields (place in
+        ``items``, result) as they come: a part in order, the parts in any.
+
+        ``workers`` is how many processes work on it at a time (None: WORKERS).
+        The result is None for an item whose process ended before it was done
+        (CASA crashed on it, or the memory was used up), twice and with
+        nothing else in it; the other items go on. The run ends early, without
+        the results it has not got yet, when ``cancelled()`` says so or at
+        ``shutdown()``: also one that was before it began, if ``since`` is what
+        ``shutdowns`` was at an earlier step of the same work. What the
+        function raises is raised here.
+        """
+        workers = max(1, int(workers or WORKERS))
+        shutdowns = self._shutdowns if since is None else since
+        waiting = deque(range(len(items)))
+        running = {}  # job -> (the places in it, its executor)
+        # The items that were in the pool when a process ended: they run again
+        # one at a time, which shows whose fault it was
+        suspects, alone = deque(), None
+        ended = Counter()
+        lost = 0  # in a row
+        pace = None  # seconds an item takes
+
+        def send(places):
+            part = [items[place] for place in places]
+            job, executor = self._submit(shutdowns, workers, _work, module, name, part, shared)
+            running[job] = places, executor
+
+        try:
+            while waiting or suspects or running:
+                if cancelled is not None and cancelled():
+                    return
+                if lost >= MOST_LOST:
+                    logger.error("The processes that read images end at once: giving up")
+                    yield from ((place, None) for place in (*suspects, *waiting))
+                    return
+                if suspects and not running:
+                    alone = suspects.popleft()
+                    send([alone])
+                # (as many jobs wait as run, so that no process idles)
+                room = 2 * workers if workers >= self._size else workers
+                while waiting and alone is None and not suspects and len(running) < room:
+                    count = max(1, most // 8) if pace is None else JOB_SECONDS / max(pace, 1e-6)
+                    # (small parts at the end, or one process works on alone)
+                    count = min(count, most, math.ceil(len(waiting) / (2 * workers)))
+                    send([waiting.popleft() for _ in range(max(1, int(count)))])
+
+                done, _ = wait(running, timeout=LOOK_SECONDS, return_when=FIRST_COMPLETED)
+                for job in done:
+                    places, executor = running.pop(job)
+                    was_alone, alone = places == [alone], None
+                    try:
+                        results, seconds = job.result()
+                    except (CancelledError, BrokenProcessPool):
+                        self._drop(executor)
+                        if not was_alone:
+                            suspects.extend(places)
+                            continue
+                        ended[places[0]] += 1
+                        if ended[places[0]] < 2:
+                            suspects.append(places[0])
+                        else:
+                            lost += 1
+                            yield places[0], None
+                        continue
+                    lost = 0
+                    took = seconds / len(places)
+                    pace = took if pace is None else min(took, 1.3 * pace)
+                    yield from zip(places, results)
+        except _ShutDown:
+            return
+        finally:
+            for job in running:
+                job.cancel()
+
+    def _submit(self, shutdowns, workers, *job):
+        """The future of ``job``, and the executor it is in: one with at
+        least ``workers`` processes. Raises _ShutDown for a run begun before
+        the last shutdown (it must not start the processes again)."""
+        for attempt in (1, 2):
+            with self._lock:
+                if self._shutdowns != shutdowns:
+                    raise _ShutDown
+                if self._executor is None or self._size < workers:
+                    if self._executor is not None:
+                        self._executor.shutdown(wait=False)  # (its jobs still end)
+                    self._executor = process_pool_executor(workers)
+                    self._size = workers
+                executor = self._executor
+            try:
+                return executor.submit(*job), executor
+            except RuntimeError:  # one of its processes has just ended, or it was replaced
+                self._drop(executor)
+                if attempt == 2:
+                    raise
+
+    def _drop(self, executor):
+        with self._lock:
+            if self._executor is executor:
+                self._executor = None
+
+    def shutdown(self):
+        """End the runs that go on, and the processes. A later run starts new
+        ones."""
+        with self._lock:
+            self._shutdowns += 1
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=False, cancel_futures=True)
+
+
+series_pool = SeriesPool()
+
+_gave_way = False
+
+
+def _work(module, name, part, shared):
+    """In a worker: the results of ``part``, and the seconds they took."""
+    global _gave_way
+    if not _gave_way and hasattr(os, "nice"):
+        os.nice(5)  # (the window's own process goes first)
+    _gave_way = True
+    function = getattr(importlib.import_module(module), name)
+    begun = time.perf_counter()
+    results = function(part, *shared)
+    return results, time.perf_counter() - begun
