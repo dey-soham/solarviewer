@@ -51,28 +51,28 @@ ESSENTIAL_INSTRUMENTS = [
         "AIA 304",
         "[SDO,AIA,AIA,304,1,100]",
         "SDO",
-        "304Å Chromosphere & Transition Region (He II)",
+        "304 Å Chromosphere & Transition Region (He II)",
         13,
     ),
     (
         "AIA 193",
         "[SDO,AIA,AIA,193,1,100]",
         "SDO",
-        "193Å Corona & Flare Plasma (Fe XII/XXIV)",
+        "193 Å Corona & Flare Plasma (Fe XII/XXIV)",
         11,
     ),
     (
         "AIA 171",
         "[SDO,AIA,AIA,171,1,100]",
         "SDO",
-        "171Å Upper Transition Region & Quiet Corona (Fe IX)",
+        "171 Å Upper Transition Region & Quiet Corona (Fe IX)",
         10,
     ),
     (
         "AIA 335",
         "[SDO,AIA,AIA,335,1,100]",
         "SDO",
-        "335Å Active Region Corona (Fe XVI)",
+        "335 Å Active Region Corona (Fe XVI)",
         14,
     ),
     (
@@ -107,28 +107,28 @@ ESSENTIAL_INSTRUMENTS = [
         "SUVI 171",
         "[GOES,SUVI,SUVI,171,1,100]",
         "GOES",
-        "171Å Upper Transition Region & Corona",
+        "171 Å Upper Transition Region & Corona",
         2002,
     ),
     (
         "SUVI 304",
         "[GOES,SUVI,SUVI,304,1,100]",
         "GOES",
-        "304Å Chromosphere & Transition Region",
+        "304 Å Chromosphere & Transition Region",
         2005,
     ),
     (
         "EUVI-A 171",
         "[STEREO_A,SECCHI,EUVI,171,1,100]",
         "STEREO_A",
-        "171Å Corona from STEREO-A (Far-side view)",
+        "171 Å Corona from STEREO-A (Far-side view)",
         20,
     ),
     (
         "EUVI-A 304",
         "[STEREO_A,SECCHI,EUVI,304,1,100]",
         "STEREO_A",
-        "304Å Chromosphere from STEREO-A (Far-side view)",
+        "304 Å Chromosphere from STEREO-A (Far-side view)",
         23,
     ),
 ]
@@ -136,18 +136,18 @@ ESSENTIAL_INSTRUMENTS = [
 
 # Layers that only ask for their images once their group is on
 EXTRA_INSTRUMENTS = [
-    ("AIA 94", "[SDO,AIA,AIA,94,1,100]", "SDO", "94Å Hot Flare Plasma (Fe XVIII)", 8),
-    ("AIA 131", "[SDO,AIA,AIA,131,1,100]", "SDO", "131Å Flare Plasma (Fe VIII/XXI)", 9),
-    ("AIA 211", "[SDO,AIA,AIA,211,1,100]", "SDO", "211Å Active Region Corona (Fe XIV)", 12),
-    ("SWAP 174", "[PROBA2,SWAP,174,1,100]", "PROBA2", "174Å Corona, wider field than AIA", 32),
+    ("AIA 94", "[SDO,AIA,AIA,94,1,100]", "SDO", "94 Å Hot Flare Plasma (Fe XVIII)", 8),
+    ("AIA 131", "[SDO,AIA,AIA,131,1,100]", "SDO", "131 Å Flare Plasma (Fe VIII/XXI)", 9),
+    ("AIA 211", "[SDO,AIA,AIA,211,1,100]", "SDO", "211 Å Active Region Corona (Fe XIV)", 12),
+    ("SWAP 174", "[PROBA2,SWAP,174,1,100]", "PROBA2", "174 Å Corona, wider field than AIA", 32),
     ("XRT Al-poly", "[Hinode,XRT,Al_poly,Open,1,100]", "Hinode", "Soft X-rays (Al-poly filter)", 48),
-    ("GONG H-alpha", "[GONG,GONG,H-alpha,6562,1,100]", "GONG", "6563Å Chromosphere, ground network", 94),
-    ("AIA 1600", "[SDO,AIA,AIA,1600,1,100]", "SDO", "1600Å Flare Ribbons & Upper Photosphere", 15),
+    ("GONG H-alpha", "[GONG,GONG,H-alpha,6562,1,100]", "GONG", "6563 Å Chromosphere, ground network", 94),
+    ("AIA 1600", "[SDO,AIA,AIA,1600,1,100]", "SDO", "1600 Å Flare Ribbons & Upper Photosphere", 15),
     ("KCor", "[MLSO,COSMO,KCor,735,1,100]", "MLSO", "Ground Coronagraph (1.05-3 R☉, Polarized Light)", 83),
     ("PUNCH", "[PUNCH,WFI+NFI,Total Brightness,1,100]", "PUNCH", "Wide Field Mosaic (out to about 180 R☉)", 131),
     ("COR2-A", "[STEREO_A,SECCHI,COR2,white-light,1,100]", "STEREO_A", "Coronagraph from STEREO-A (2.5-15 R☉)", 29),
-    ("FSI 174", "[SOLO,EUI,FSI,174,1,100]", "SOLO", "174Å Corona from Solar Orbiter (EUI)", 84),
-    ("FSI 304", "[SOLO,EUI,FSI,304,1,100]", "SOLO", "304Å Chromosphere from Solar Orbiter (EUI)", 85),
+    ("FSI 174", "[SOLO,EUI,FSI,174,1,100]", "SOLO", "174 Å Corona from Solar Orbiter (EUI)", 84),
+    ("FSI 304", "[SOLO,EUI,FSI,304,1,100]", "SOLO", "304 Å Chromosphere from Solar Orbiter (EUI)", 85),
 ]
 
 GROUPS = [
@@ -531,11 +531,11 @@ def _identify_instrument(img_type: str) -> Tuple[str, str]:
     code = img_type.lower()
     if "saia" in code:
         if "193" in code:
-            return "SDO AIA", "193Å (Corona)"
+            return "SDO AIA", "193 Å (Corona)"
         if "094" in code:
-            return "SDO AIA", "94Å (Hot Flare)"
+            return "SDO AIA", "94 Å (Hot Flare)"
         if "335" in code:
-            return "SDO AIA", "335Å (Active Region)"
+            return "SDO AIA", "335 Å (Active Region)"
         return "SDO AIA", "EUV Image"
     if "seit" in code:
         return "SOHO EIT", "EUV (Historical)"
@@ -548,7 +548,7 @@ def _identify_instrument(img_type: str) -> Tuple[str, str]:
     if "bbso" in code:
         return "BBSO", "H-Alpha"
     if "swap" in code:
-        return "Proba-2 SWAP", "174Å (Corona)"
+        return "Proba-2 SWAP", "174 Å (Corona)"
     if "trce" in code:
         return "TRACE", "EUV (Historical)"
     if "sxi" in code or "suvi" in code or "goes" in code:

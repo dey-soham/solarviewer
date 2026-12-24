@@ -26,7 +26,6 @@ try:
         QLineEdit,
         QFrame,
         QScrollArea,
-        QSizePolicy,
         QMessageBox,
         QTabWidget,
     )
@@ -63,7 +62,7 @@ from .context_images_tab import ContextImagesTabMixin
 from .day_axis import DayAxis, DayBand, flare_size
 from .day_records_view import VIEW_LABELS, DayRecordsMixin, view_switch
 from .radio_spectra_tab import RadioSpectraTabMixin
-from .widgets import SORT_ROLE, ElidedLabel, EventTable, set_source_note, source_note
+from .widgets import SORT_ROLE, ElidedLabel, EventTable, bring_up, set_source_note, source_note
 from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
@@ -83,6 +82,7 @@ logger = logging.getLogger(__name__)
 
 DATE_FORMAT = "%Y-%m-%d"
 CANCEL_NOTE_MS = 4000  # how long "Cancelled" stays beside the buttons
+NO_IMAGE = "No image is open. Open one in the main window, or pick a date here."
 COMPACT_HEIGHT = 720  # under this window height the day band's GOES lane shrinks
 BAD_DATE = "Enter the date as YYYY-MM-DD."
 NOT_FETCHED = "Nothing fetched for {day} yet. Press Fetch."
@@ -632,8 +632,7 @@ class NOAAEventsViewer(
         bar.addSpacing(SPACE_S)
         bar.addWidget(self.summary_label, 1)
 
-        self.activity_line = ActivityLabel()
-        self.activity_line.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.activity_line = ActivityLabel(label=ElidedLabel(mode=Qt.ElideMiddle))  # (a path keeps its file name)
         self.activity_line.hide()
         bar.addWidget(self.activity_line, 1)
 
@@ -1240,9 +1239,7 @@ class NOAAEventsViewer(
             # Get parent main window
             parent = self.parent()
             if parent is None:
-                QMessageBox.information(
-                    self, "No image", "No parent viewer found. Open an image first."
-                )
+                QMessageBox.information(self, "No image", NO_IMAGE)
                 return
 
             # The tab open now, whichever pane the window was opened from
@@ -1252,7 +1249,7 @@ class NOAAEventsViewer(
                 current_tab = host.tab_widget.currentWidget()
 
             if current_tab is None:
-                QMessageBox.information(self, "No image", "No image is currently open.")
+                QMessageBox.information(self, "No image", NO_IMAGE)
                 return
 
             extracted_date = None
@@ -1349,21 +1346,19 @@ class NOAAEventsViewer(
 
             if extracted_date:
                 if self.go_to(extracted_date if when is None else when):
-                    self.say(f"Date set to {extracted_date} from current image.", of_date=True)
+                    self.say(f"Date set to {extracted_date}, from the open image", of_date=True)
                 self.day_band.setFocus()  # the arrow keys stay on the cursor
+            elif not imagename:
+                QMessageBox.information(self, "No image", NO_IMAGE)
             else:
                 QMessageBox.information(
-                    self,
-                    "No date found",
-                    "Could not extract date from the current image.\n\n"
-                    "Supported formats:\n"
-                    "• FITS files with DATE-OBS header\n"
-                    "• CASA images with observation date\n"
-                    "• Files with date in filename (YYYYMMDD)",
+                    self, "No date found",
+                    "The open image has no date in its header or in its file name.\n\n"
+                    "Type the date, or pick it from the calendar.",
                 )
 
         except Cancelled:
-            self.summary_label.setText("Cancelled")
+            self.say("Cancelled")
         except Exception as e:
             show_error(self, "No date found", "Could not read the date of the current image.", e)
 
@@ -1450,8 +1445,7 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
         viewer.setAttribute(Qt.WA_DeleteOnClose)  # a parent outlives many openings, each with a date's images
         viewer.show()
     else:
-        viewer.raise_()
-        viewer.activateWindow()
+        bring_up(viewer)
         if initial_date and not viewer.go_to(initial_date):
             viewer.say(FETCH_HOLDS_DATE.format(day=viewer.date_edit.text()))
 

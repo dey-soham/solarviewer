@@ -93,7 +93,7 @@ from .spectra_reading import (
     print_of,
     read_context,
 )
-from .widgets import ElidedLabel, ImageZoomView, set_source_note, source_note
+from .widgets import ElidedLabel, ImageZoomView, bring_up, set_source_note, source_note
 from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources
 
 logger = logging.getLogger(__name__)
@@ -1734,8 +1734,7 @@ class RadioSpectraTabMixin:
         if self._spectrum_viewer is None:
             self._spectrum_viewer = SpectrumViewer(self)
         self._spectrum_viewer.show_source(source)
-        self._spectrum_viewer.show()
-        self._spectrum_viewer.raise_()
+        bring_up(self._spectrum_viewer)
 
     def spectrum_menu(self, source, position):
         info = BY_KEY[source]
@@ -1766,8 +1765,7 @@ class RadioSpectraTabMixin:
         if self._callisto_view is None:
             self._callisto_view = CallistoView(self)
         self._callisto_view.show_burst(day, burst)
-        self._callisto_view.show()
-        self._callisto_view.raise_()
+        bring_up(self._callisto_view)
 
     def save_lwa_fits(self, url, size):
         """OVRO-LWA's day as FITS, public and large: its size is said before
@@ -1867,11 +1865,16 @@ class RadioSpectraTabMixin:
         taken = [name for name in names.values() if os.path.exists(name)]
         if taken:
             box = QMessageBox(self)
-            box.setWindowTitle("Replace files?")
-            box.setText(f"{len(taken)} of these files are already in that folder. Replace them?")
-            box.setStandardButtons(QMessageBox.Yes | QMessageBox.Cancel)
-            box.setDefaultButton(QMessageBox.Cancel)
-            if box.exec_() != QMessageBox.Yes:
+            some = len(taken) > 1
+            box.setWindowTitle("Replace files?" if some else "Replace the file?")
+            box.setText(
+                f"{len(taken)} of these files are already in that folder. Replace them?" if some else
+                f"{os.path.basename(taken[0])} is already in that folder. Replace it?"
+            )
+            replace = box.addButton("Replace", QMessageBox.AcceptRole)
+            box.setDefaultButton(box.addButton(QMessageBox.Cancel))
+            box.exec_()
+            if box.clickedButton() is not replace:
                 return
         try:
             for source, name in names.items():
@@ -1879,7 +1882,7 @@ class RadioSpectraTabMixin:
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
-        self.say(f"Saved {len(names)} files to {folder}")
+        self.say(f"Saved {len(names)} file{'' if len(names) == 1 else 's'} to {folder}")
 
     def save_spectra_stack(self):
         day = self._spectra_date

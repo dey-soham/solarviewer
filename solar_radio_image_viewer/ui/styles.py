@@ -779,8 +779,8 @@ def get_stylesheet(palette, is_dark=True):
         border: 1px solid {p['divider']};
         border-radius: {RADIUS}px;
     }}
-    QFrame#ImageWell QLabel {{
-        color: {p['text_secondary']};
+    QFrame#ImageWell QLabel {{ /* on black in both themes */
+        color: {DARK_PALETTE['text_secondary']};
     }}
     QFrame#RecentRow {{
         background-color: transparent;

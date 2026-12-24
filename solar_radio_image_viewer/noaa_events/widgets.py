@@ -101,12 +101,22 @@ def megabytes_text(done, total):
     return f"{done / 1e6:.1f} MB"
 
 
+def bring_up(window):
+    """``window`` on screen and in front of the others, out of the taskbar too."""
+    window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
 class ElidedLabel(QLabel):
     """One line that gives way to what is beside it: cut short with an
-    ellipsis, the whole of it in its tooltip. ``text()`` stays whole."""
+    ellipsis in the ``mode``'s place, the whole of it in its tooltip.
+    ``text()`` stays whole."""
 
-    def __init__(self, *args):
+    def __init__(self, *args, mode=Qt.ElideRight):
         super().__init__(*args)
+        self.mode = mode
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setToolTip(self.text())
 
@@ -119,7 +129,7 @@ class ElidedLabel(QLabel):
         option = QStyleOption()
         option.initFrom(self)
         self.style().drawPrimitive(QStyle.PE_Widget, option, painter, self)
-        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.contentsRect().width())
+        text = self.fontMetrics().elidedText(self.text(), self.mode, self.contentsRect().width())
         self.style().drawItemText(
             painter, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(), text,
             self.foregroundRole(),

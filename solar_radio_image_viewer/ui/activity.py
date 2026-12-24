@@ -632,15 +632,17 @@ class Spinner(QWidget):
 
 class ActivityLabel(QWidget):
     """A spinner and a line of text, for where a label said "Loading…":
-    ``start(text)`` while the work goes on, ``stop(text)`` when it is over."""
+    ``start(text)`` while the work goes on, ``stop(text)`` when it is over.
+    ``label`` is one of the caller's own to show the text, such as one that
+    shortens it to fit."""
 
-    def __init__(self, text="", parent=None, diameter=14):
+    def __init__(self, text="", parent=None, diameter=14, label=None):
         super().__init__(parent)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
         self.spinner = Spinner(diameter, self)
-        self.label = QLabel(text, self)
+        self.label = label if label is not None else QLabel(text, self)
         layout.addWidget(self.spinner)
         layout.addWidget(self.label, 1)
 
