@@ -255,10 +255,10 @@ class MenusMixin:
                      "Create dynamic spectra FITS from MS files")
         self._action(menu, "Calibration table visualizer",
                      lambda: self._launch_pipeline_tool("caltable_visualizer", "Calibration Table Visualizer"),
-                     "Visualize bandpass, selfcal, and crossphase calibration tables")
+                     "Plot the gains of CASA bandpass and selfcal tables, and crossphase files")
         self._action(menu, "Log viewer",
                      lambda: self._launch_pipeline_tool("log_viewer", "Log Viewer"),
-                     "View and filter pipeline log files")
+                     "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
 
     def _create_help_menu(self, menubar):
         """Help: shortcuts, updates, about."""
