@@ -1869,7 +1869,7 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
         try:
             make_plot(times, spec, freq, tmp, False, fmt=pfmt, title=title)
             publish_file(tmp, pf, overwrite)
-            rep.log("plot saved as %s" % pf)
+            rep.log("Plot saved: %s" % pf)
         except Exception as e:
             rep.warn("plot failed: %s" % e)
         finally:

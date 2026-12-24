@@ -174,7 +174,7 @@ class RunLog:
             return "Warning: " + value
         if kind == "ERROR":
             self.errors.append(value)
-            return "ERROR: " + value
+            return "Error: " + value
         if kind == "RESULT":
             self.result = value
             return "Result: " + value
@@ -1064,7 +1064,7 @@ def validate_params(p, summary=None):
     if p.get("chanavg") is not None and p["chanavg"] < 1:
         err("chanavg", "Channel averaging must be 1 or more.")
     if p.get("chunkmb", DEFAULT_CHUNK_MB) < 8:
-        err("chunkmb", "The chunk size must be at least 8 MB.")
+        err("chunkmb", "The read block must be at least 8 MB.")
     if p.get("mode") == "slurm":
         m = _TIME_LIMIT.match((p.get("time_limit") or "").strip())
         if not m:
@@ -1247,8 +1247,12 @@ def local_scan(paths, python=None, script=None, timeout=180, on_start=None, on_p
 
 
 def _safe_cwd():
-    cwd = os.getcwd() if os.access(os.getcwd(), os.W_OK) else os.path.expanduser("~")
-    return cwd
+    """A folder to run in that can be written to: this one, which may be gone by now, or the home."""
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = ""
+    return cwd if os.access(cwd, os.W_OK) else os.path.expanduser("~")
 
 
 def viewer_command(theme, path):
@@ -2783,7 +2787,7 @@ class DynamicSpectraDialog(QDialog):
             self._scan_error = ("No software that can read Measurement Sets was found on the server.\n"
                                 f"{fixes}The field for its path is on the Processing tab (Container).\n\nTried:\n{tried}")
             self._set_scan_text(self._scan_error, "error")
-            self.runtime_label.setText("None that works was found: give the path of one here.")
+            self.runtime_label.setText("None that works was found: give the path of one here.", "warning")
             self._update_state()
         elif name == "summary":
             self._scan_done(token, value)
@@ -2806,7 +2810,7 @@ class DynamicSpectraDialog(QDialog):
         self.container_edit.setPlaceholderText(f"Auto ({posixpath.basename(used)})")
         self.container_edit.setToolTip(f"{self.CONTAINER_TIP}\nIn use: {used}")
         other = bool(asked) and not used.startswith(asked.rstrip("/"))
-        self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "")
+        self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "", "warning")
         key = self._host_key()
         if key and runtime.kind == "container" and runtime.container:
             _put(key, runtime.container)
@@ -3129,7 +3133,7 @@ class DynamicSpectraDialog(QDialog):
             said = f"The partition allows {format_duration(most)} at most: the job may never start."
         elif typed is not None and self._recommendation and typed < time_limit_seconds(auto):
             said = f"Less than Auto, which the estimate asks for ({auto})."
-        self.limit_hint.setText(said)
+        self.limit_hint.setText(said, "warning")
 
     def _mode(self):
         return "slurm" if self.slurm_btn.isChecked() else "direct"
@@ -3586,7 +3590,7 @@ class DynamicSpectraDialog(QDialog):
         self._leave()
         self.progress_bar.setVisible(False)
         self._set_status(text, "error")
-        self._log("ERROR: " + text)
+        self._log("Error: " + text)
         self._show_log(True)
         self._run_ended("Failed")
 
