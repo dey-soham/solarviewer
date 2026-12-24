@@ -48,7 +48,9 @@ def why_unreadable(path, error):
     the same way are then counted as one problem."""
     if not os.path.exists(path):
         return "is not there"
-    text = str(error).splitlines()[0].strip(" .") if str(error).strip() else type(error).__name__
+    text = str(error).splitlines()[0] if str(error).strip() else type(error).__name__
+    # (astropy's advice on which argument to give is for programs)
+    text = text.partition(" If this is really a FITS file")[0].strip(" .")
     if os.path.basename(os.path.normpath(path)) in text:
         logger.warning(f"{path}: {error}")
         text = getattr(error, "strerror", None) or type(error).__name__

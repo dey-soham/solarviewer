@@ -8,6 +8,7 @@ worker processes.
 """
 
 import logging
+import math
 from typing import NamedTuple
 
 import numpy as np
@@ -222,19 +223,29 @@ def drawn_data(path, options, data, header, report=None):
     mode = options.get("radial_filter") or "off"
     if mode != "off":
         # (the filter's arrays are x first)
-        data = apply(data.T, mode, _filter_centre(header, data.shape)).T
+        data = apply(data.T, mode, _filter_centre(path, header, data.shape)).T
         unit = MODES[mode][1]
     return data, unit
 
 
-def _filter_centre(header, shape):
-    """(x, y) the radial filter goes round, in pixels: the reference pixel
-    of the image, else its middle."""
+def _filter_centre(path, header, shape):
+    """(x, y) that the rings of the radial filter are around, in pixels: the
+    Sun, where the solar disk is drawn. Where that is not known, or far from
+    the image (one of another source), the reference pixel; the middle if
+    that is off the image."""
+    from .overlays import solar_disk_pixels
+
     rows, columns = shape
+    middle = (columns - 1) / 2, (rows - 1) / 2
+    try:
+        sun = solar_disk_pixels(header, path)[:2]
+    except Exception as e:  # (no coordinates, or no time)
+        logger.debug(f"{path}: the radial filter does not know where the Sun is: {e}")
+    else:
+        if math.dist(sun, middle) < 3 * math.hypot(columns, rows):
+            return sun
     try:
         x, y = float(header["CRPIX1"]) - 1, float(header["CRPIX2"]) - 1
     except (KeyError, TypeError, ValueError):
-        x = y = -1
-    if 0 <= x < columns and 0 <= y < rows:
-        return x, y
-    return (columns - 1) / 2, (rows - 1) / 2
+        return middle
+    return (x, y) if 0 <= x < columns and 0 <= y < rows else middle
