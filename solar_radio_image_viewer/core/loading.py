@@ -417,9 +417,9 @@ class LoadingMixin:
                             self.hpc_btn.setToolTip("Convert to helioprojective view")
 
                 except Exception as casa_err:
-                    logger.warning(f"[TB] CASA header extraction error: {casa_err}")
+                    logger.warning(f"The image's header could not be read: {casa_err}")
                     self.show_status_message(
-                        f"[TB] CASA header extraction error: {casa_err}"
+                        f"The image's header could not be read: {casa_err}"
                     )
                     self.current_header = None
                     self._current_bunit = ""
@@ -428,7 +428,7 @@ class LoadingMixin:
 
         except Exception as e:
             logger.error(f"Error loading header: {e}")
-            self.show_status_message(f"[TB] Error loading header: {e}")
+            self.show_status_message(f"The image's header could not be read: {e}")
             self.current_header = None
             self._current_bunit = ""
             if hasattr(self, "tb_btn"):

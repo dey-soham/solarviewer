@@ -599,7 +599,7 @@ SECTIONS = (
             "**RMS box**: where the noise of **Sigma** levels is measured: in **The image's RMS "
             "box**, or in one of the layer's own.",
             "**Options**, for all the layers: **Show legend** (where, its **Font size**, and whether to "
-            "**Include negative contours**), **Full extent** and **Downsample**.",
+            "**Name negative contours**), **Full extent** and **Downsample**.",
         )),
     )),
     Section("annotations", "Measure and annotate", "Annotations", (

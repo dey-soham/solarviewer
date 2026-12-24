@@ -276,9 +276,6 @@ class ContoursMixin:
         cached = self._contour_conversions.get(external_image)
         if cached and os.path.exists(cached):
             if self._get_coordinate_system_from_image(cached) == base_csys_type:
-                self.show_status_message(
-                    f"Using cached transformed contour ({contour_csys_type}→{base_csys_type})"
-                )
                 return cached
             # Converted for a base image in another coordinate system
             try:
@@ -323,14 +320,10 @@ class ContoursMixin:
 
         if transform_success and os.path.exists(transformed_path):
             self._contour_conversions[external_image] = transformed_path
-            self.show_status_message(
-                f"Contour transformed ({contour_csys_type}→{base_csys_type})"
-            )
             return transformed_path
-        logger.error(f"Transformation failed, using original: {external_image}")
-        self.show_status_message(
-            "Coordinate transformation failed, using original contour"
-        )
+        # (its contours are mapped onto the image as they are drawn, or that
+        # says why they cannot be)
+        logger.warning(f"{external_image} could not be reprojected for its contours")
         return external_image
 
     def remove_contour_conversions(self):

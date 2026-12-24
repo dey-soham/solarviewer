@@ -347,7 +347,7 @@ class CanvasMixin:
             else:
                 shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
                 self.show_status_message(
-                    f"Mode: {shape.capitalize()}: drag to draw a {shape} (Shift: a {even}); "
+                    f"Mode: {shape.capitalize()}: drag to draw one (Shift: a {even}); "
                     "click a region to select it, then drag it or its handles"
                 )
 

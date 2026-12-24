@@ -418,7 +418,7 @@ class ContourSettingsDialog(QDialog):
         self.legend_fontsize_spin.setRange(5, 24)
         self.legend_fontsize_spin.setValue(int(self.options["legend_fontsize"]))
         self.legend_fontsize_spin.setToolTip("Size of the legend's text, in points")
-        self.legend_negative_checkbox = QCheckBox("Include negative contours")
+        self.legend_negative_checkbox = QCheckBox("Name negative contours")
         self.legend_negative_checkbox.setChecked(self.options["legend_show_negative"])
         self.legend_negative_checkbox.setToolTip("Name the negative contours of each layer in the legend too")
         in_legend = (self.legend_loc_combo, size_label, self.legend_fontsize_spin, self.legend_negative_checkbox)

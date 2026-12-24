@@ -756,8 +756,8 @@ class PanelsMixin:
         self.downsample_toggle = QCheckBox("Fast load")
         self.downsample_toggle.setObjectName("Switch")
         self.downsample_toggle.setToolTip(
-            "Enable fast preview mode for quick image browsing.\n"
-            "Images are loaded at reduced resolution for faster display."
+            "Read large images at a lower resolution, to look through them quickly.\n"
+            "Values and statistics are then of the pixels read."
         )
         # Says "preview" while the image shown is the reduced one
         self.downsample_status = QLabel("")
