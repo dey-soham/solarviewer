@@ -6,6 +6,7 @@ server needs only SSH; the video is made on this computer.
 
 import posixpath
 
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QComboBox,
     QMessageBox,
@@ -17,6 +18,9 @@ from ...ui.background import Cancelled, run_in_thread
 from ..titles import file_name
 from .helpers import controls_row
 from .progress import run_with_dialog
+
+# A server's name fits beside Use current view, also in the smallest window
+SERVER_NAME_WIDTH = 260
 
 
 def _open_server(connection, cache, remote, folder):
@@ -49,6 +53,7 @@ class RemoteSourceMixin:
         self.images_on_combo = QComboBox()
         self.images_on_combo.addItem("This computer", "local")
         self.images_on_combo.addItem("Server", "server")
+        self.images_on_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.images_on_combo.setToolTip(
             "Images on an SSH server (the main window's connection; the server\n"
             "needs nothing but SSH): folders and headers are read there, the\n"
@@ -60,6 +65,7 @@ class RemoteSourceMixin:
 
         self.remote = None  # RemoteFiles while the images are on a server
         self.remote_connection = self.remote_cache = None  # for the contour dialog
+        self._folder_here = ""  # the folder on this computer, to come back to
         self.images_on_combo.currentIndexChanged.connect(self._on_images_on_changed)
         self._update_images_on()
         return controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
@@ -75,9 +81,10 @@ class RemoteSourceMixin:
 
     def _update_images_on(self):
         connection = self._main_connection()
-        self.images_on_combo.setItemText(
-            1, f"Server ({connection.connection_info})" if connection else "Server (not connected)"
-        )
+        combo = self.images_on_combo
+        text = f"Server ({connection.connection_info})" if connection else "Server (not connected)"
+        combo.setItemText(1, combo.fontMetrics().elidedText(text, Qt.ElideMiddle, SERVER_NAME_WIDTH))
+        combo.setItemData(1, text, Qt.ToolTipRole)
         self.connect_server_btn.setVisible(connection is None and self._main_window is not None)
         self.images_on_combo.blockSignals(True)
         self.images_on_combo.setCurrentIndex(1 if self.remote else 0)
@@ -120,6 +127,7 @@ class RemoteSourceMixin:
         if connection is None:
             if self.remote is not None:
                 self.remote.close()
+                folder = self._folder_here
             self.remote = None
             self.remote_connection = self.remote_cache = None
         else:
@@ -129,17 +137,20 @@ class RemoteSourceMixin:
                 self.preview_panel.show_idle("Cancelled")
                 self._update_images_on()
                 return False
-            if self.remote is not None and self.remote is not remote:
+            if self.remote is None:
+                self._folder_here = self.input_directory_edit.text()
+            elif self.remote is not remote:
                 self.remote.close()
             self.remote = remote
             self.remote_connection, self.remote_cache = connection, cache
         if folder is not None:
             self.input_directory_edit.setText(folder)
+            self._suggest_output(folder)
         self._planner.forget()
         self._preview_renderer.remote = self.remote
         self._end_render_all()
         self._update_images_on()
-        self.preview_panel.show_remote(self.remote is not None)
+        self.preview_panel.show_remote(False)  # (until there are frames of it)
         self.schedule_preview()
         return True
 

@@ -104,6 +104,9 @@ class InputTabMixin:
         form.addRow(hint("Pattern"), pattern_row)
         for edit in (self.input_directory_edit, self.input_pattern_edit):
             edit.returnPressed.connect(self.preview_input_files)
+        self.input_directory_edit.editingFinished.connect(
+            lambda: self._suggest_output(self.input_directory_edit.text().strip())
+        )
 
         self.sort_combo = QComboBox()
         self.sort_combo.addItems(["Filename", "Date/Time", "Extension"])
@@ -129,6 +132,7 @@ class InputTabMixin:
         self.files_found_label = ActivityLabel("No files found yet")
         self.files_found_label.label.setObjectName("SecondaryText")
         self.files_found_label.label.setWordWrap(True)
+        self._found_in = None  # (server, folder, pattern) that it is about
         form.addRow(hint(""), self.files_found_label)
 
         form.addRow(hint("Stokes"), self._create_stokes_row())
@@ -246,9 +250,7 @@ class InputTabMixin:
         )
         if folder:
             self.input_directory_edit.setText(folder)
-            # Set default output file if not already set
-            if not self.output_file_edit.text():
-                self.output_file_edit.setText(os.path.join(folder, "output_video.mp4"))
+            self._suggest_output(folder)
 
     def preview_input_files(self):
         """Find the images matching the input pattern and preview them: reads
@@ -273,6 +275,7 @@ class InputTabMixin:
         box if it found nothing."""
         scanning, self._scanning = self._scanning, False
         label = self.files_found_label
+        self._found_in = self.remote, self.input_directory_edit.text().strip(), self.input_pattern_edit.text()
         if plan.input_problem:
             title, text = plan.input_problem
             if scanning and self.remote is None:
@@ -286,6 +289,7 @@ class InputTabMixin:
         if not plan.input_files:
             label.stop("")  # (a single image)
             return
+
         def counted(number, what):
             return f"{number} {what}{'' if number == 1 else 's'}"
 

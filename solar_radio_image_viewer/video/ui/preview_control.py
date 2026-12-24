@@ -42,7 +42,10 @@ class PreviewMixin:
             self._plan = None
             self._boxes_are_in = self.coordinates_combo.currentData()
             self._plan_request += 1
-            self._planner.request(self._plan_request, self._plan_spec(self._video_options()))
+            spec = self._plan_spec(self._video_options())
+            if spec.remote is not None and self._found_in != (spec.remote, spec.folder, spec.pattern):
+                self.files_found_label.start(f"Reading the folder on {spec.remote.label}…")
+            self._planner.request(self._plan_request, spec)
         elif self._plan is not None:
             self._preview_plan(self._plan)
 
@@ -89,6 +92,7 @@ class PreviewMixin:
             self._preview_geometry = self._last_preview_frame = None
             self._update_estimate()
             panel.slider.setEnabled(False)
+            panel.show_remote(False)
             panel.set_playable("There are no frames to play")
             panel.set_zoomable(False)
             panel.frame_label.setText("")

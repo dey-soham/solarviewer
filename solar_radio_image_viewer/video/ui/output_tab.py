@@ -73,6 +73,7 @@ class OutputTabMixin:
         )
         self.format_combo.currentIndexChanged.connect(self._on_format_changed)
         self.output_file_edit.textChanged.connect(self._sync_format_to_path)
+        self._suggested_output = ""  # without its extension
         form.addRow(hint("Format"), self.format_combo)
 
         _, form = form_group("Video settings", layout)
@@ -152,6 +153,20 @@ class OutputTabMixin:
         elif ext == ".png":
             tip = "For the preview's Play and the length below: PNG frames have no speed of their own"
         self.fps_spinbox.setToolTip(tip)
+
+    def _suggest_output(self, folder):
+        """Until a file is chosen, the video goes in ``folder``, that of its
+        images, or in the home folder: for a server's images, and where
+        nothing can be written."""
+        edit = self.output_file_edit
+        if edit.text() and os.path.splitext(edit.text())[0] != self._suggested_output:
+            return
+        if self.remote is None and not os.path.isdir(folder):
+            return  # (half typed)
+        if self.remote is not None or not os.access(folder, os.W_OK):
+            folder = os.path.expanduser("~")
+        self._suggested_output = os.path.join(folder, "output_video")
+        edit.setText(self._suggested_output + self.format_combo.currentData())
 
     def browse_output_file(self):
         """Browse for output file"""

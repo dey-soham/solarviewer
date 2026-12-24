@@ -16,14 +16,6 @@ from .helpers import is_image, stretch_name, viewer_image, viewer_tab
 PERCENTILES = {"minmax": (0, 100), "p1_99": (1, 99), "p01_999": (0.1, 99.9)}
 
 
-def default_output(folder):
-    """The video's file until one is chosen: in the folder of the images, or
-    the home folder where nothing can be written there."""
-    if not os.access(folder, os.W_OK):
-        folder = os.path.expanduser("~")
-    return os.path.join(folder, "output_video.mp4")
-
-
 class MainWindowMixin:
     """Starting from the main window's image, view and display settings. Mixed into VideoCreationDialog."""
 
@@ -44,9 +36,7 @@ class MainWindowMixin:
         if path is not None:
             tab = viewer_tab(main_window)
             source = self._take_main_window_source(tab, path)
-            if source:  # a server's image
-                self.output_file_edit.setText(default_output(os.path.expanduser("~")))
-            elif source is None:
+            if source is None:
                 self._take_files(path)
             if source is not False:  # (connecting to its server cancelled)
                 self._copy_viewer_settings(main_window)
@@ -58,7 +48,7 @@ class MainWindowMixin:
             self.preview_input_files()
             return
         folder = self.get_smart_start_directory()  # (the working folder)
-        self.output_file_edit.setText(default_output(folder))
+        self._suggest_output(folder)
         self.input_directory_edit.setText(folder)
         names = os.listdir(folder)
         for pattern in ("*.fits", "*.fts"):
@@ -74,8 +64,7 @@ class MainWindowMixin:
         folder = os.path.dirname(path)
         self.input_directory_edit.setText(folder)
         self.input_pattern_edit.setText(_own_pattern(path))
-        if not self.output_file_edit.text():
-            self.output_file_edit.setText(default_output(folder))
+        self._suggest_output(folder)
 
     def _use_current_view(self):
         """Take the files, the display settings, the range, the visible area,

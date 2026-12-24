@@ -296,8 +296,8 @@ class FramePlanner(QObject):
         if self._superseded(job):
             raise _Superseded()
 
-    def _say(self, job, text, done=0, total=0):
-        if job.request_id is not None and time.monotonic() - job.begun >= QUIET_S:
+    def _say(self, job, text, done=0, total=0, at_once=False):
+        if job.request_id is not None and (at_once or time.monotonic() - job.begun >= QUIET_S):
             self.status.emit(job.request_id, text, done, total)
 
     def _plan(self, job):
@@ -332,7 +332,7 @@ class FramePlanner(QObject):
             path = spec.single_path
             on_disk = spec.remote.is_image if spec.remote is not None else is_image
             if spec.remote is not None:
-                self._say(job, f"Checking the image on {spec.remote.label}…")
+                self._say(job, f"Checking the image on {spec.remote.label}…", at_once=True)
             if not path or not on_disk(path):
                 result.problem = ("No image", "Choose the image shown in every frame.")
                 return result
@@ -534,7 +534,7 @@ class FramePlanner(QObject):
         key = (folder, pattern)
         if key not in self._lists:
             remote = job.spec.remote
-            self._say(job, f"Reading {folder} on {remote.label}…")
+            self._say(job, f"Reading {folder} on {remote.label}…", at_once=True)
             try:
                 paths = [p for p in remote.glob(folder, pattern) if remote.is_image(p)]
                 self._lists[key] = (paths, None)
@@ -601,7 +601,7 @@ class FramePlanner(QObject):
     def _facts_of_casa(self, job, path):
         signature = _signature(path)
         if self._casa.get(path, (None,))[0] != signature:
-            self._say(job, f"Reading {file_name(path)} (CASA)…")
+            self._say(job, f"Reading {file_name(path)} (CASA)…", at_once=True)
             self._casa[path] = signature, None
 
             def keep(path, facts):
@@ -636,6 +636,8 @@ class FramePlanner(QObject):
             except BrokenProcessPool:
                 lost.append(path)
         pending, count = set(futures), total - len(paths)
+        if total > 1:
+            self._say(job, f"Reading CASA images: {count} of {total}", count, total, at_once=True)
         try:
             while pending:
                 self._check(job)
