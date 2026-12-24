@@ -884,10 +884,18 @@ class SpectraMasksMixin:
         now, original = self._cleaning(), type(self._cleaning())()
         if now == original:
             return
+        masks = self._mask_words()
+        steps = {
+            f"the masks ({' · '.join(masks)})": masks,
+            "the RFI flags": now.rfi,
+            "the background step": now.background,
+            "the averaging": now.averaged != original.averaged,
+        }
+        gone = [name for name, on in steps.items() if on]
         if now != self._saved_cleaning and not self._agreed(
             "Revert to original", "Revert to the original?",
-            "This takes off the masks, Keep boxes, RFI flags, background and averaging, which no file "
-            "was saved with. Undo brings them back while this file is open.",
+            f"This takes off {listed(gone)}. No file was saved with the spectrum as it is now. "
+            "Undo brings everything back while this file is open.",
             "Revert",
         ):
             return
