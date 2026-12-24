@@ -39,8 +39,8 @@ from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, kicker, vrule
+from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
-from . import caltables
 from .spectra_icons import icon as spectra_icon
 
 PLOT_MIN_HEIGHT = 360  # a 3x3 page of plots still reads at this height
@@ -119,6 +119,10 @@ def read_table(parent, path):
     """The CalTable of ``path``, or None if it failed (said in a message) or
     was cancelled. A process does the reading, so Cancel can stop it."""
     name = os.path.basename(str(path).rstrip("/"))
+    missing = caltable_missing_text()
+    if missing:  # (the window opens without casacore: crossphase files need none)
+        show_error(parent, f"Could not load {name}", missing)
+        return None
     started = []
     try:
         return run_in_thread(
