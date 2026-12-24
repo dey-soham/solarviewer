@@ -152,9 +152,6 @@ class HelioAxis(DayAxis):
             self.cursor = hours
             self.cursor_changed.emit()
 
-    def set_cursor_time(self, when):
-        self.set_cursor(self.hours_of(when))
-
     def cursor_text(self):
         return "" if self.cursor is None else clock(self.cursor)
 
