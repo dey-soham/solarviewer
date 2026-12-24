@@ -1008,6 +1008,23 @@ class SolarRadioImageTab(
         from .dialogs import BeamSettingsDialog
 
         self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._show_settings_windows(True)
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # (a window that is minimized takes them with it)
+            self._show_settings_windows(False)
+
+    def _show_settings_windows(self, shown):
+        """The settings windows are there while the image they are about is:
+        over that of another tab, they would seem to be about it."""
+        for window in (*self.settings_windows.values(), self._annot_properties):
+            if window is not None:
+                window.setAttribute(Qt.WA_ShowWithoutActivating)
+                window.setVisible(shown)
+
 
     def show_grid_settings(self):
         from .dialogs import GridSettingsDialog
