@@ -1163,7 +1163,6 @@ class SpectraFilesMixin:
                 return
             self._cache_page(page_idx, *result)
             if page_idx == self._current_page:
-                self.statusBar().clearMessage()
                 self._completeLoad(page_idx, *result)
                 # The pages either side, ready for paging
                 # (from a server only the one ahead: the other is rarely
@@ -1181,7 +1180,8 @@ class SpectraFilesMixin:
                 self._pending_page = -1  # (nothing more comes)
                 self._update_status_summary()
                 preview = ". This is only its preview" if self._previewing() else ""
-                self.statusBar().showMessage(f"{self._reading(page_idx)} failed: {message}{preview}")
+                self._unread = f"{self._reading(page_idx)} failed: {message}{preview}"
+                self.statusBar().showMessage(self._unread)
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1241,6 +1241,7 @@ class SpectraFilesMixin:
         for read in list(self._remote_reads.values()):
             stop(read)
         self._remote_reads.clear()
+        self._pending_page = -1  # (nor is one read that was about to be)
 
     def _close_file(self):
         """Forget the open file (e.g. when showing it failed)."""

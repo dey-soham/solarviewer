@@ -351,6 +351,8 @@ class MainWindow(
         self._data_cache = {}  # cache of {page_index: (data, time_axis)}
         self._cache_limit = 2  # Reduced from 10 for memory efficiency
         self._pending_page = -1  # Track page undergoing full-res load
+        self._load = None  # the load of a page last asked for
+        self._unread = None  # what the status bar says of a page that could not be read
         self._full_lowres_data = None  # Downsampled full spectrum in RAM
         # (every k-th sample at first; then the mean of every block of k,
         # with its maximum for the overview strip: _start_overview_stats)

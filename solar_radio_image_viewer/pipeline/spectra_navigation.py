@@ -221,6 +221,8 @@ class SpectraNavigationMixin:
             return
         self._display_data(data, time_axis, freq_axis)
         self._pending_page = -1  # Completed
+        if self.statusBar().currentMessage() == self._unread:
+            self.statusBar().clearMessage()  # (no longer so; what else it says stays)
 
     def _loadFullRes(self, page_idx):
         """Perform the actual high-resolution load scheduled by loadSlice."""
@@ -267,17 +269,17 @@ class SpectraNavigationMixin:
         nf = self._shown_raw[0].shape[1]
         return t0, max(t1, t0 + 1), iymin * freq_bin, min((iymax + 1) * freq_bin, nf)
 
-    def _keep_mode(self, mode):
+    def _keep_mode(self, mode, waiting):
         """Stay in ``mode`` (another was chosen, then given up): the switch
         says so, and what was stopped for the other is done after all: the
-        page's read, or its flagging."""
+        read of the page ``waiting`` to be shown, or the flagging."""
         names = {"Full": "Full Spectrum", "Windowed": "Windowed", "Range": "Time Range"}
         self.navModeCombo.blockSignals(True)
         self.navModeCombo.setCurrentText(names[mode])
         self.navModeCombo.blockSignals(False)
         self._nav_mode = mode
         self._show_nav_mode()
-        if self._previewing():
+        if waiting or self._previewing():
             self.loadSlice()
         else:
             self._redisplay()
@@ -285,8 +287,8 @@ class SpectraNavigationMixin:
     def onNavModeChanged(self, mode):
         if not self.hdul:
             return
+        waiting = self._pending_page >= 0  # (for a page: see _keep_mode)
         self._stop_remote_reads()  # (reads of the previous mode's pages)
-        self._pending_page = -1  # (and those about to start)
         mode_before = self._nav_mode
         previous = self._page_bounds(self._current_page) if self._full_time_axis is not None else None
         self._nav_mode = "Windowed" if "Windowed" in mode else "Range" if "Range" in mode else "Full"
@@ -301,7 +303,7 @@ class SpectraNavigationMixin:
             self._set_range_edits(*self._range)
             if not self._show_range(*self._range):
                 self._range = range_before
-                self._keep_mode(mode_before)
+                self._keep_mode(mode_before, waiting)
                 self._updateNavigationStats()
                 return
             self._reveal_range_controls()
@@ -309,7 +311,7 @@ class SpectraNavigationMixin:
 
         if self._nav_mode == "Full":
             if not self._may_show(len(self._full_time_axis), "The whole file"):
-                self._keep_mode(mode_before)
+                self._keep_mode(mode_before, waiting)
                 return
 
             # Load full data into RAM (subject to memory limits)
@@ -324,7 +326,7 @@ class SpectraNavigationMixin:
                     self.statusBar().showMessage("Cancelled", 5000)
                 else:
                     show_error(self, "Could not show the whole file", "It could not be read.", e)
-                self._keep_mode(mode_before)
+                self._keep_mode(mode_before, waiting)
                 return
             self._display_data(data, self._full_time_axis, self._full_freq_axis)
             return
