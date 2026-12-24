@@ -208,7 +208,7 @@ class PanelsMixin:
         )
         self.dir_entry.setClearButtonEnabled(False)
         # (as wide as the bar's other controls leave at the window's least width)
-        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 29)
+        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 24)
         self.dir_entry.returnPressed.connect(self._open_entered_path)
         self.browse_action = self.dir_entry.addAction(
             QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
@@ -285,7 +285,7 @@ class PanelsMixin:
         self.cmap_combo = ColormapSelector(
             preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
         )
-        self.cmap_combo.setToolTip("Colormap")
+        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self.update_display)
         layout.addWidget(self.cmap_combo)
 
