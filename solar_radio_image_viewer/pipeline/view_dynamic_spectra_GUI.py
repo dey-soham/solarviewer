@@ -1424,7 +1424,7 @@ class MainWindow(
 
     def _describe_background(self):
         """The Background step's choice of times, named after the time bar's
-        mode, and what the two choices come to."""
+        mode, and what the step does as set."""
         page = self.bandpassScopeCombo.findData("page")
         self.bandpassScopeCombo.setItemText(
             page, {"Windowed": "Page", "Range": "Range"}.get(self._nav_mode, "Whole file")
@@ -1432,9 +1432,9 @@ class MainWindow(
         over = {"Windowed": "each page", "Range": "the range"}.get(self._nav_mode, "the whole file")
         if self._bandpass_scope == "file":
             over = "the whole file"
-        done = "divided out" if self._bandpass_method == "divide" else "subtracted"
+        does = "Divides each channel by its" if self._bandpass_method == "divide" else "Subtracts each channel's"
         blank = self._undivided_text()
-        self.bandpassDescription.setText(f"Median over {over}, {done}" + (f"\n{blank}" if blank else ""))
+        self.bandpassDescription.setText(f"{does} median over {over}" + (f"\n{blank}" if blank else ""))
 
     def _undivided_text(self):
         """How many of the channels shown Divide leaves blank, and why ("" if

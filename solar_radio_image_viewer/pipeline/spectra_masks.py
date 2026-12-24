@@ -393,7 +393,8 @@ class SpectraMasksMixin:
                 said.append(f"{self._rfi_share:.1%} of {part} flagged")
                 if self._rfi_share > self.MOST_FLAGGED:
                     said[-1] += ", most of it. A gentler sensitivity or other Settings flag less"
-        why = self._why_no_edges() if self._rfi_enabled and o["convrfi"] else ""
+        looked = self._rfi_enabled and o["convrfi"] and not self._rfi_refused
+        why = self._why_no_edges() if looked else ""
         if why:
             said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
         self.rfiNote.setText("\n".join(said))
