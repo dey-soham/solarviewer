@@ -1305,14 +1305,6 @@ class _Task(QThread):
             self.result.emit(value)
 
 
-def _close_channel(stream):
-    """Close the ssh channel behind a paramiko stream (best effort)."""
-    try:
-        stream.channel.close()
-    except Exception:
-        pass
-
-
 class _ServerScan(QThread):
     """Finds the software on the server, reads the data's summary and where
     the output can go; each part is reported as ``stage(name, value)`` as it
@@ -1365,13 +1357,8 @@ class _ServerScan(QThread):
                 home = conn.get_home_directory() or ""
             except Exception:
                 pass
-            cmd = f"if test -w {shlex.quote(folder)}; then printf %s yes; else printf %s no; fi"
-            _, stdout, _ = conn.exec_command(cmd, timeout=20)
-            try:
-                writable = stdout.read().decode(errors="replace").strip() == "yes"
-            finally:
-                _close_channel(stdout)
-            self.stage.emit("outdir", {"writable": writable, "home": home})
+            problem, _ = remote.check_output(conn, posixpath.join(folder, "x.fits"))
+            self.stage.emit("outdir", {"writable": problem == "ok", "home": home})
         except Exception:
             pass
         if self.want_partitions and self.current():
@@ -1645,7 +1632,6 @@ class DynamicSpectraDialog(QDialog):
         self._handle = None
         self._offset = 0
         self._poll_busy = False
-        self._unknown_polls = 0
         self._unknown_reason = ""  # why the job's state can't be read right now (not a failure)
         self._fetch = None
         self._runlog = RunLog()
@@ -1660,7 +1646,7 @@ class DynamicSpectraDialog(QDialog):
         self._scan_again = False  # ... and the data changed meanwhile
         self._partitions_asked = False
         self._outdir_redirected = False
-        self._slurm_state = ""
+        self._job_state = ""  # of a job on the server, as last told; "" before the first answer
         self._slurm_reason = ""
         self._offline_since = None
         self._offline_why = ""
@@ -2425,7 +2411,7 @@ class DynamicSpectraDialog(QDialog):
             if self._remote() is None:
                 QMessageBox.warning(self, "Server not available", self._server_unavailable_text())
                 kind = "local"
-            elif not self._connected():
+            elif self._conn is None:
                 self._switch_view("server")
                 if startup_params is not None:
                     self._connect_silently(startup_params)
@@ -2473,13 +2459,12 @@ class DynamicSpectraDialog(QDialog):
         self._end_local_scan()
         if not self.data_edit.text():
             self._set_scan_text("Choose the data to see what it holds.")
-        elif server and not self._connected():
+        elif server and self._conn is None:
             self._set_scan_text("")  # read once connected
         else:
             self._scan_begun = time.monotonic()
             self._scan_wait("Reading the data…")
         self._show_run_kind()
-        self._update_connection_label()
         self._update_output_hint()
         self._update_state()
 
@@ -2487,22 +2472,27 @@ class DynamicSpectraDialog(QDialog):
         """The server connected to, and what the link at the end of the row does."""
         server, connected = self._is_server(), self._connected()
         connecting = server and self._conn_connecting
-        host = self._conn.host if connected else ""
+        silent = self._state == REMOTE and self._offline_since is not None  # (each look at the job calls it again)
+        host = self._conn.host if self._conn is not None else ""
         shown = self.server_btn.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_WIDTH)
         self.server_btn.setText(f"Server ({shown})" if host else "Server")
         self.server_btn.setToolTip(
             f"The data is on {host or 'a server, reached over SSH,'} and is read there. Only the result comes here.")
         self.conn_spinner.setVisible(connecting)
         self.conn_label.setFullText(
-            "Connecting…" if connecting else "" if not server
-            else f"Connected as {self._conn.username}" if connected else "Not connected")
+            "Connecting…" if connecting else "" if not server else "No answer" if silent
+            else f"Connected as {self._conn.username}" if connected else "Connection lost" if host else "Not connected")
         text, tip = (
             ("Cancel", "Stop trying to connect.") if connecting
-            else ("Change…", "Sign in to another server.") if connected
-            else ("Connect…" if server else "Connect to a server…", "Sign in to a server over SSH, to read the data that is there."))
+            else ("Connect…" if server else "Connect to a server…",
+                  "Sign in to a server over SSH, to read the data that is there.") if not host
+            else ("Change…", "Sign in to another server.") if connected and not silent
+            else ("Sign in again…", "A lost connection is made again by itself when it is needed. If that fails, "
+                                     "the server may want a password or a code."))
         self.connect_btn.setText(text)
         self.connect_btn.setToolTip(tip)
-        self.connect_btn.setVisible(server or not connected)  # (else the Server button leads there)
+        self.connect_btn.setVisible(server or not host)  # (else the Server button leads there)
+        self.connect_btn.setEnabled(self._state == IDLE or silent)
 
     def _connect_silently(self, params):
         """Reuse the main window's server (keys or agent; no password asked)."""
@@ -2541,7 +2531,6 @@ class DynamicSpectraDialog(QDialog):
         if self._conn_connecting:
             self._drop_connect_attempt()
             if self._is_server():
-                self._update_connection_label()
                 self._set_scan_text("Cancelled. Use Connect… to sign in.")
                 self._update_state()
                 return
@@ -2550,7 +2539,6 @@ class DynamicSpectraDialog(QDialog):
     def _silent_failed(self, error):
         self._conn_connecting = False
         self._scan_timer.stop()  # (nothing to scan yet, and it would cover this)
-        self._update_connection_label()
         self._set_scan_text(
             f"Could not reuse the main window's server connection ({plain_error(error)}). "
             "Use Connect… to sign in.", "warning",
@@ -2567,22 +2555,52 @@ class DynamicSpectraDialog(QDialog):
             QMessageBox.warning(self, "Server not available", str(e))
             return
         dialog = ConnectionDialog(self)
+        followed = self._handle if self._state == REMOTE else None  # (a job whose server gives no answer)
         env = os.environ.get("SOLARVIEWER_SSH")
-        if env and self._conn is None:
+        if followed is not None or self._conn is not None and not self._connected():
+            dialog.connect_to(self._conn.connect_params)
+        elif env and self._conn is None:
             try:
                 dialog.connect_to(json.loads(env))
             except (ValueError, TypeError, AttributeError):
                 pass
-        if dialog.exec_() == QDialog.Accepted and dialog.get_connection() is not None:
-            self._connected_ok(dialog.get_connection())
-        else:
-            if not self._connected():
-                self._switch_view("local")
-                self._scan_soon()
+        conn = dialog.get_connection() if dialog.exec_() == QDialog.Accepted else None
+        if followed is not None:
+            if conn is not None:
+                self._signed_in_again(conn, followed)
+        elif conn is not None:
+            self._connected_ok(conn)
+        elif self._conn is None:
+            self._switch_view("local")
+            self._scan_soon()
+
+    def _signed_in_again(self, conn, handle):
+        """Go on following a job over a new connection to its server."""
+        if conn.host != handle.host:
+            QMessageBox.warning(self, "Another server", f"The job is on {handle.host}, not on {conn.host}: "
+                                                        "sign in to that one to follow it.")
+            _Task(conn.disconnect).start()
+            return
+        self._conn = conn
+        self._offline_since = None
+        self._poll_busy = False  # (the one under way waits for the old connection)
+        if self._state == REMOTE:  # (else the old one came back meanwhile, and the job has ended)
+            self._log("Signed in again.")
+            self._poll_timer.start(2000)
+            self._poll()
+            self._tick()
+        self._update_state()
 
     def _connected_ok(self, conn):
-        self._conn = conn
+        before, self._conn = self._conn, conn
         self._conn_connecting = False
+        if before is not None and self._is_server() and (before.host, before.username) == (conn.host, conn.username):
+            # a lost connection made again: the settings, and what was found there, stand
+            if self._summary is None:
+                self._scan_soon()
+            self._offer_resume()
+            self._update_state()
+            return
         self._runtime = None
         self._partitions = None
         self._partitions_asked = False
@@ -2723,7 +2741,7 @@ class DynamicSpectraDialog(QDialog):
             self._start_scan_thread(task)
             return
         remote = self._remote()
-        if not self._connected() or remote is None:
+        if self._conn is None or remote is None:
             self._scanning = False
             self._set_scan_text("Connect to a server to read data there.", "warning")
             self._update_state()
@@ -2778,6 +2796,8 @@ class DynamicSpectraDialog(QDialog):
             self._runtime = value
             self._show_runtime(value)
             self._scan_wait("Reading the data on the server…")
+        elif name == "runtime_error" and not isinstance(value, self._remote().RuntimeUnavailable):
+            self._scan_failed(token, value)
         elif name == "runtime_error":
             self._scanning = False
             self._runtime = None
@@ -2837,7 +2857,9 @@ class DynamicSpectraDialog(QDialog):
             return
         self._scanning = False
         self._summary = None
-        self._scan_error = friendly_scan_error(plain_error(error), remote=self._is_server())
+        self._scan_error = as_sentence(friendly_scan_error(plain_error(error), remote=self._is_server()))
+        if self._is_server() and not self._connected():
+            self._scan_error = self._scan_error.rstrip(".") + ".\nEnter in the field above tries again, or sign in again."
         self._set_scan_text(self._scan_error, "error")
         self._clear_recommendation()
         self._default_output = ""
@@ -3197,7 +3219,8 @@ class DynamicSpectraDialog(QDialog):
         ``start``, the folder the field has now, or where it was last."""
         if not self._connected():
             self._connect_dialog()
-            return ""
+            if not self._connected():
+                return ""
         from ..remote import RemoteFileBrowser, RemoteFileCache
 
         if start.startswith("/"):
@@ -3289,7 +3312,7 @@ class DynamicSpectraDialog(QDialog):
             return False, "One run at a time: this waits for the one under way."
         if self._is_server() and self._conn_connecting:
             return False, "Connecting to the server…"
-        if self._is_server() and not self._connected():
+        if self._is_server() and self._conn is None:
             return False, "Connect to a server first."
         if not self._paths():
             return False, self.NO_DATA
@@ -3303,9 +3326,10 @@ class DynamicSpectraDialog(QDialog):
 
     def _update_state(self):
         """The one place that decides what can be pressed, from the run state."""
+        self._update_connection_label()  # (a connection can drop at any time)
         ok, reason = self._can_create()
         # (what is the matter with the data is told under its field already)
-        footer = reason if self._is_server() and not self._connected() else ""
+        footer = reason if self._is_server() and self._conn is None else ""
         self.run_btn.setEnabled(ok)
         self.run_btn.setToolTip(reason or "Make it with the settings as they are (Enter).")
         busy = self._state != IDLE
@@ -3314,7 +3338,6 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.setClearButtonEnabled(not busy)  # (its cross does not grey)
         self.local_btn.setEnabled(not busy)
         self.server_btn.setEnabled(not busy)
-        self.connect_btn.setEnabled(not busy)
         self.resume_bar.setVisible(not busy and self._resume_handle is not None)
         if not busy and not self._final_status:
             self._set_status(footer)
@@ -3367,7 +3390,8 @@ class DynamicSpectraDialog(QDialog):
         if p["remote"]:
             task = _Task(lambda: self._remote_check(p))
             task.result.connect(lambda res, t=token: self._after_check(t, p, res))
-            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not reach the server: {plain_error(e)}"))
+            task.failed.connect(lambda e, t=token: self._start_failed(
+                t, f"Could not reach the server: {plain_error(e).rstrip('.')}.\nTry again, or sign in again."))
             task.start()
         else:  # a network filesystem can be slow: not on the GUI thread
             task = _Task(lambda: self._local_check(p))
@@ -3392,32 +3416,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _remote_check(self, p):
         """The same on the server (in a thread)."""
-        exists = []
-        sftp = self._conn.open_sftp()
-        try:
-            for path in self._output_files(p):
-                try:
-                    sftp.stat(path)
-                    exists.append(path)
-                except IOError:
-                    pass
-        finally:
-            try:
-                sftp.close()
-            except Exception:
-                pass
-        kind = ""
-        try:
-            path, folder = (shlex.quote(q) for q in (p["output"], posixpath.dirname(p["output"]) or "/"))
-            cmd = (f"if test -d {path}; then printf %s isdir; elif test ! -d {folder}; then printf %s nodir; "
-                   f"elif test ! -w {folder}; then printf %s nowrite; else printf %s ok; fi")
-            _, stdout, _ = self._conn.exec_command(cmd, timeout=20)
-            try:
-                kind = stdout.read().decode(errors="replace").strip()
-            finally:
-                _close_channel(stdout)
-        except Exception:
-            pass  # the engine checks again before it computes
+        kind, exists = self._remote().check_output(self._conn, p["output"], self._output_files(p))
         return {"problem": output_problem(kind, p["output"], remote=True), "exists": exists}
 
     def _after_check(self, token, p, res):
@@ -3562,10 +3561,9 @@ class DynamicSpectraDialog(QDialog):
 
     def _reset_run_view(self):
         self._ended = None
-        self._slurm_state = ""
+        self._job_state = ""
         self._slurm_reason = ""
         self._offline_since = None
-        self._unknown_polls = 0
         self._unknown_reason = ""
         self._unknown_since = None
         self._unknown_node = None
@@ -3682,12 +3680,18 @@ class DynamicSpectraDialog(QDialog):
         self._submitting = False
         self._handle = handle
         self._offset = 0
-        self._unknown_polls = 0
-        self._log(f"Job {handle.job_id} started on {handle.host} ({handle.mode}). Log: {handle.log_path}")
+        self._job_state = "PENDING" if handle.mode == "slurm" else "RUNNING"
+        self._log(f"{'Queued' if handle.mode == 'slurm' else 'Started'} on {self._where(handle)}")
         self._enter(REMOTE)
         self._tick()
         self._poll_timer.start(2000)
         self._poll()
+
+    @staticmethod
+    def _where(handle):
+        """Where a job is, for who looks for it on the server."""
+        slurm = f" (Slurm job {handle.pid_or_slurm_id})" if handle.mode == "slurm" else ""
+        return f"{handle.host}{slurm}. Its log: {handle.log_path}"
 
     def _cancel_late_job(self, handle):
         """A job that started after Stop: cancel it, and say what happened."""
@@ -3728,28 +3732,42 @@ class DynamicSpectraDialog(QDialog):
                     pass
                 return remote.poll(conn, handle, offset)
 
+        # (what a connection says that another has taken the place of is dropped)
         task = _Task(work)
-        task.result.connect(lambda status, h=handle: self._polled(status, h))
-        task.failed.connect(self._poll_failed)
+        task.result.connect(lambda status: conn is self._conn and self._polled(status, handle))
+        task.failed.connect(lambda e: conn is self._conn and self._poll_failed(e))
         task.start()
 
-    def _go_offline(self, why=""):
-        if self._offline_since is None:
-            self._offline_since = time.monotonic()
-        self._offline_why = why
+    def _silent_for(self):
+        """Seconds since the server first gave no answer about the job; 0 while it answers."""
+        return 0 if self._offline_since is None else time.monotonic() - self._offline_since
 
     def _poll_failed(self, error):
+        """The server gave no answer. The job goes on without it, for hours
+        maybe, and its result is wanted: the server is asked on and on."""
         self._poll_busy = False
         if self._closed or self._state != REMOTE:
             return
-        self._go_offline(plain_error(error))
-        self._maybe_give_up(self._offline_since)
+        if self._offline_since is None:
+            self._offline_since = time.monotonic()
+        self._offline_why = plain_error(error)
+        if self._silent_for() >= self.GIVE_UP_S and self._poll_timer.interval() != self.SILENT_POLL_MS:
+            self._poll_timer.setInterval(self.SILENT_POLL_MS)
+            self._log(f"No answer from the server for {format_duration(self._silent_for())} ({self._offline_why}). "
+                      f"It is asked again every {self.SILENT_POLL_MS // 1000} s.")
+            QApplication.alert(self)  # (it may want a password or a code)
         self._tick()
 
     def _polled(self, status, handle=None):
         self._poll_busy = False
         if self._closed or self._state != REMOTE or (handle is not None and handle is not self._handle):
             return
+        if status.no_answer:
+            self._poll_failed(status.reason)
+            return
+        if self._silent_for() >= self.GIVE_UP_S:
+            self._log(f"The server answers again, after {format_duration(self._silent_for())}.")
+        self._offline_since = None
         self._offset = status.offset
         if status.new_lines or (status.total and status.done > self._runlog.done):
             self._last_progress = time.monotonic()
@@ -3766,35 +3784,26 @@ class DynamicSpectraDialog(QDialog):
         if self._seed_elapsed and status.elapsed_s:
             self._seed_elapsed = False  # a job picked up again keeps its real age
             self._started = time.monotonic() - max(0.0, float(status.elapsed_s))
+        self._poll_timer.setInterval(5000 if state == "PENDING" else 2000)
         if state == "UNKNOWN":
-            self._unknown_polls += 1
-            self._unknown_reason = (status.reason or "").strip()
+            self._unknown_reason = status.reason.strip()
             if self._unknown_since is None:
                 self._unknown_since = time.monotonic()
             self._unknown_node = self._node_mismatch(status)
-            if self._unknown_polls >= 3 and not self._unknown_reason:
-                self._go_offline("the job's state can't be read")
-                self._maybe_give_up(self._offline_since)
-            elif not self._unknown_node:
-                # "gone", "no record", ...: the job may not exist any more, so this
-                # is not polled for ever
-                self._maybe_give_up(self._unknown_since)
+            if self._unknown_node is None:
+                self._maybe_give_up()
         else:
-            self._unknown_polls = 0
             self._unknown_reason = ""
             self._unknown_since = None
             self._unknown_node = None
             self._gave_up = False
             self._show_lost_buttons(False)
-            self._offline_since = None
             reason = (status.reason or "").strip()
-            self._slurm_state = state
+            self._job_state = state
             self._slurm_reason = "" if reason.lower() in ("none", "n/a") else reason
         if state == "PENDING":
-            self._poll_timer.setInterval(5000)
             self.progress_bar.setRange(0, 0)
         elif state == "RUNNING":
-            self._poll_timer.setInterval(2000)
             self._progress_update()
         elif state in _TERMINAL:
             self._progress_update()
@@ -3802,8 +3811,10 @@ class DynamicSpectraDialog(QDialog):
             return
         self._tick()
 
-    # an unreadable job state is waited for this long before checking stops
+    # a job that cannot be found is looked for this long, and a server without
+    # an answer for this long is asked less often
     GIVE_UP_S = 180
+    SILENT_POLL_MS = 30000
     # a job on another login node with no log activity this long gets a hint
     STALE_HINT_S = 300
 
@@ -3824,19 +3835,18 @@ class DynamicSpectraDialog(QDialog):
             return None
         return (job or "another node", here)
 
-    def _maybe_give_up(self, since):
-        if since is None or self._gave_up or self._state != REMOTE:
-            return
-        if time.monotonic() - since < self.GIVE_UP_S:
+    def _maybe_give_up(self):
+        """A job that is gone, or that Slurm has no record of, may not exist
+        any more: it is not asked about for ever."""
+        waited = time.monotonic() - self._unknown_since
+        if self._gave_up or waited < self.GIVE_UP_S:
             return
         self._gave_up = True
         self._poll_timer.stop()
         self._show_lost_buttons(True)
         QApplication.alert(self)  # (it waits for an answer now)
-        self._log("Checking stopped: the job's state could not be read for %s (%s). The job is still "
-                  "listed; Forget job or Keep checking." % (
-                      format_duration(time.monotonic() - since),
-                      self._unknown_reason or self._offline_why or "no answer"))
+        self._log(f"Checking stopped: the job's state could not be read for {format_duration(waited)} "
+                  f"({self._unknown_reason}).")
 
     def _show_lost_buttons(self, on):
         self.forget_job_btn.setVisible(bool(on))
@@ -3847,8 +3857,6 @@ class DynamicSpectraDialog(QDialog):
             return
         self._gave_up = False
         self._unknown_since = time.monotonic()
-        if self._offline_since is not None:
-            self._offline_since = time.monotonic()
         self._show_lost_buttons(False)
         self._log("Checking again.")
         self._poll_timer.start(2000)
@@ -3861,9 +3869,8 @@ class DynamicSpectraDialog(QDialog):
             return
         self._forget_persisted(handle)
         self._finish_fail(
-            f"Stopped tracking job {handle.job_id}: its state could not be read "
-            f"({self._unknown_reason or self._offline_why or 'no answer'}). If it still runs on the "
-            "server, it is not stopped.", cancelled=True)
+            f"Stopped tracking job {handle.job_id}: its state could not be read ({self._unknown_reason}). "
+            "If it still runs on the server, it is not stopped.", cancelled=True)
 
     def _remote_done(self, status):
         self._poll_timer.stop()
@@ -4134,35 +4141,50 @@ class DynamicSpectraDialog(QDialog):
         remote = self._state == REMOTE
         log = self._runlog
         elapsed = time.monotonic() - self._started
-        if self._stopping:
-            return f"Stopping… · elapsed {format_clock(elapsed)}", None
-        pending = remote and self._slurm_state == "PENDING"
-        lost = remote and self._offline_since is not None  # (all below is of the last answer)
+        known = not remote or self._job_state
+        pending = remote and self._job_state == "PENDING"
+        silent = remote and self._offline_since is not None
+        # (all below is of the last answer)
+        lost = silent or remote and self._unknown_reason and self._unknown_node is None
+        goes_on = known and not lost and not self._stopping
         stage = run_stage_text(log)
         parts = []
-        if pending:
+        if self._stopping:
+            parts.append("Stopping…")
+        elif pending:
             parts.append("Waiting in the Slurm queue" + (f" ({self._slurm_reason})" if self._slurm_reason else ""))
         elif stage:
             parts.append(stage)
         elif log.total > 0:
             parts.append(f"{100 * log.done / log.total:.0f}%" + (" when last seen" if lost else ""))
+        elif not known:  # (picked up again, and not answered for yet)
+            parts += [] if silent or self._gave_up else ["Asking the server about the job…"]
         elif remote:
             parts.append("Running on the server, preparing the data")
         else:
             parts.append("Starting…")
-        parts.append(f"elapsed {format_clock(elapsed)}")
-        if log.total > 0 and not pending and not lost:
+        if known:
+            parts.append(f"elapsed {format_clock(elapsed)}")
+        if log.total > 0 and goes_on and not pending:
             eta = self._tracker.eta() if self._tracker else None
             if eta is not None and log.done < log.total:
                 parts.append(f"about {format_duration(eta)} left")
-        if log.warnings:
+        if log.warnings and not self._stopping:
             parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
-        lines = [" · ".join(parts)]
+        lines = [" · ".join(parts)] if parts else []
         tone = None
-        if remote and not lost and not self._gave_up:
+        if remote and goes_on:
             lines.append(f"You can close this window: the job {'stays in the queue' if pending else 'goes on'}, "
                          "and is offered here the next time.")
-        if remote and self._unknown_reason:
+        if silent:
+            gone = self._silent_for()
+            again = f"asked again every {self.SILENT_POLL_MS // 1000} s" if gone >= self.GIVE_UP_S else "still trying"
+            lines.append(f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''} "
+                         f"({self._offline_why}); {again}."
+                         + (" The job does not need this connection: it "
+                            f"{'stays in the queue' if pending else 'goes on'}." if known and not self._stopping else ""))
+            tone = "warning"
+        elif remote and self._unknown_reason:
             if self._unknown_node:
                 # the job runs on the other login node: it is not affected by what
                 # this connection cannot see
@@ -4175,20 +4197,10 @@ class DynamicSpectraDialog(QDialog):
                                  f"Connect to {job} to see or stop the job.")
             elif self._gave_up:
                 lines.append(f"Cannot find the job: {self._unknown_reason}. Checking has stopped; the job "
-                             "may be gone. It stays listed until you choose: Forget job, or Keep checking.")
+                             "may be gone. Forget job, or Keep checking; it is also offered here the next time.")
             else:
                 lines.append(f"Cannot read the job's state: {self._unknown_reason}. Still checking; the "
                              "job may have ended or been removed.")
-            tone = "warning"
-        elif lost:
-            gone = time.monotonic() - self._offline_since
-            why = f" ({self._offline_why})" if self._offline_why else ""
-            silent = f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''}{why}"
-            if self._gave_up:
-                lines.append(f"{silent}. Checking has stopped; the job stays listed until you choose: "
-                             "Forget job, or Keep checking.")
-            else:
-                lines.append(f"{silent}; still trying. The job does not need this connection: it goes on.")
             tone = "warning"
         if self._note:
             lines.append(self._note[0])
@@ -4202,13 +4214,18 @@ class DynamicSpectraDialog(QDialog):
         if self._state not in (LOCAL, REMOTE):
             return
         self._set_status(*self._run_status())
+        self._update_connection_label()
         log = self._runlog
         if self._gave_up:
+            self._show_title("Job not found")
+        elif self._silent_for() >= self.GIVE_UP_S:
             self._show_title("No answer")
-        elif self._state == REMOTE and self._slurm_state == "PENDING":
+        elif self._state == REMOTE and self._job_state == "PENDING":
             self._show_title("Queued")
-        else:
-            self._show_title(f"{100 * log.done / log.total:.0f}%" if log.total else "Running")
+        elif log.total:
+            self._show_title(f"{100 * log.done / log.total:.0f}%")
+        elif self._state == LOCAL or self._job_state:
+            self._show_title("Running")
 
     # --- ending
 
@@ -4297,7 +4314,7 @@ class DynamicSpectraDialog(QDialog):
     def _offer_resume(self):
         """A job of this server started earlier and not yet collected is offered."""
         remote = self._remote() if self._is_server() else None
-        if remote is None or not self._connected():
+        if remote is None or self._conn is None:
             return
         host = self._conn.host
         found = []
@@ -4386,7 +4403,7 @@ class DynamicSpectraDialog(QDialog):
         handle = getattr(self, "_resume_handle", None)
         if handle is None or self._state != IDLE:
             return
-        if getattr(handle, "host", None) != getattr(self._conn, "host", None) or not self._connected():
+        if getattr(handle, "host", None) != getattr(self._conn, "host", None):
             self._hide_resume()
             return
         self._hide_resume()
@@ -4411,7 +4428,7 @@ class DynamicSpectraDialog(QDialog):
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
         self._enter(REMOTE)
-        self._log(f"Re-attached to job {handle.job_id} on {handle.host}.")
+        self._log(f"Re-attached to the job on {self._where(handle)}")
         self._tick()
         self._poll_timer.start(2000)
         self._poll()
@@ -4561,6 +4578,11 @@ class DynamicSpectraDialog(QDialog):
             super().closeEvent(event)  # (QDialog's calls reject(), which hides)
         finally:
             self._closing = False
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.ActivationChange:
+            self._update_connection_label()  # (it may have dropped while the computer slept)
 
     def showEvent(self, event):
         super().showEvent(event)

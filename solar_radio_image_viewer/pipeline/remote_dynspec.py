@@ -69,6 +69,10 @@ class RemoteError(RuntimeError):
     """A remote command failed (the message says how)."""
 
 
+class ConnectionLost(RemoteError):
+    """The connection is gone, and could not be made again."""
+
+
 # ---------------------------------------------------------------- helpers
 
 
@@ -226,7 +230,7 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
                         lost()
                     except Exception:
                         pass
-                raise TimeoutError("remote command timed out after %ss" % timeout) from e
+                raise TimeoutError("the server did not answer within %d s" % timeout) from e
             except Exception as e:
                 if not _is_connection_error(e):
                     raise  # bad arguments etc.: rebuilding the transport would not help
@@ -236,13 +240,10 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
             usable = _rebuild(conn)
             if attempt == 0 and retry and usable:
                 continue
-            if not usable:
-                why = getattr(conn, "last_error", "")
-                if why:
-                    last = "%s (reconnect: %s)" % (last, why)
             break
-        raise RemoteError("connection to the server failed: %s" % (last,)) from (
-            last if isinstance(last, BaseException) else None)
+        why = "" if usable else getattr(conn, "last_error", "")
+        raise (RemoteError if usable else ConnectionLost)("the connection was lost%s" % (
+            ", and could not be made again: %s" % why if why else ": %s" % (str(last) or type(last).__name__))) from last
     finally:
         lock.release()
 
@@ -516,6 +517,8 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
                 shlex.quote(py), shlex.quote(py), shlex.quote(probe))
         try:
             rc, out = _run(conn, script, timeout=_CHECK_TIMEOUT, stdin_data=_CHECK_SCRIPT)
+        except ConnectionLost:
+            raise  # (which says nothing of the candidate)
         except (TimeoutError, RemoteError) as e:
             details.append("%s: %s" % (path, e))
             continue
@@ -569,6 +572,17 @@ def list_partitions(conn):
 
 
 # ---------------------------------------------------------------- inspect
+
+
+def check_output(conn, path, files=()):
+    """(what stands in the way of writing ``path``: "isdir", "nodir" or
+    "nowrite", else "ok"; those of ``files`` that are there already)."""
+    p, folder = _q(path), _q(posixpath.dirname(path) or "/")
+    parts = ["if test -d %s; then echo @@KIND isdir; elif test ! -d %s; then echo @@KIND nodir; "
+             "elif test ! -w %s; then echo @@KIND nowrite; fi" % (p, folder, folder)]
+    parts += ["if test -e %s; then echo @@THERE%d; fi" % (_q(f), i) for i, f in enumerate(files)]
+    info = _parse_sections(_run(conn, "; ".join(parts), timeout=30)[1])[0]
+    return info.get("KIND", "ok"), [f for i, f in enumerate(files) if "THERE%d" % i in info]
 
 
 def _path_args(paths_or_dir):
@@ -709,6 +723,8 @@ class JobStatus:
     # state comes from the files on the shared file system only)
     node: str = ""
     other_node: bool = False
+    # UNKNOWN only because the server could not be asked (``reason``: why)
+    no_answer: bool = False
 
 
 # Every engine option a params dict can carry -> the engine's flag. Complete
@@ -1016,7 +1032,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
                 adopted = (pid, start, float(info.get("NOW", "0") or 0),
                            info.get("NODE", "").strip() or info.get("CUR", "").strip())
         except (TimeoutError, RemoteError) as e:
-            adopted = _find_started(lambda: _adopt_direct(conn, jobdir), e)
+            adopted = _find_started(lambda: _adopt_direct(conn, jobdir), e, jobdir)
             failure = RemoteError("could not start the job: %s; no job with id %s was found "
                                   "on the server" % (e, job_id))
         if adopted:
@@ -1040,11 +1056,11 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
             if rc != 0 or not sid:
                 failure = RemoteError("sbatch failed: %s" % " ".join(lines[1:])[:400])
                 if rc == 0 or sid:  # the output is unclear: the job may be queued
-                    adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), failure)
+                    adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), failure, jobdir)
             else:
                 adopted = (sid, float(lines[0]) if lines[0].isdigit() else 0.0)
         except (TimeoutError, RemoteError) as e:
-            adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), e)
+            adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), e, jobdir)
             failure = RemoteError("could not submit the job: %s; no job with id %s was found "
                                   "on the server" % (e, job_id))
         if adopted:
@@ -1061,16 +1077,16 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     return handle
 
 
-def _find_started(lookup, failure):
+def _find_started(lookup, failure, jobdir):
     """What ``lookup`` finds of a job whose launch ``failure`` left uncertain.
     None when the server confirms there is none; a RemoteError (not a blind
     retry) when the server cannot be asked."""
     try:
         return lookup()
     except (TimeoutError, RemoteError) as e:
-        raise RemoteError(
-            "could not tell whether the job started (%s); then the server could not be "
-            "asked either (%s). Look there whether it runs before starting it again" % (failure, e)) from e
+        why = str(e) if str(e) == str(failure) else "%s; then %s" % (failure, e)
+        raise RemoteError("could not tell whether the job started: %s. Look on the server whether it runs "
+                          "before you start it again; its folder is %s" % (why, jobdir)) from e
 
 
 # ---------------------------------------------------------------- status
@@ -1297,7 +1313,7 @@ def poll(conn, handle, offset=0):
     try:
         rc, out = _run(conn, _poll_script(handle, offset), timeout=60)
     except (TimeoutError, RemoteError) as e:
-        return JobStatus("UNKNOWN", offset=offset, reason="no answer from the server: %s" % e)
+        return JobStatus("UNKNOWN", offset=offset, reason=str(e), no_answer=True)
     if rc == 3:
         return JobStatus("UNKNOWN", offset=offset, reason="the job's folder is gone: %s" % handle.remote_dir)
     info, log = _parse_sections(out)
@@ -1500,8 +1516,7 @@ def cancel(conn, handle):
     try:
         return _cancel(conn, handle)
     except TimeoutError as e:
-        raise RemoteError("the server did not answer in time: %s; the job may still be "
-                          "running" % e) from e
+        raise RemoteError("%s; the job may still be running" % e) from e
 
 
 def _cancel(conn, handle):
@@ -1636,6 +1651,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
     remote = [handle.out_fits]
     if include_plot and handle.out_png:
         remote.append(handle.out_png)
+    _run(conn, ":", timeout=30)  # a connection lost since is made again (SFTP would wait on it for long)
     # Its own SFTP session, opened between commands (never during one), and the
     # transport marked as in use: a poll that fails meanwhile must not rebuild
     # (close) the transport under the transfer.
@@ -1644,6 +1660,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
         raise TimeoutError("another command is still running on this connection")
     try:
         sftp = conn.open_sftp()
+        sftp.get_channel().settimeout(_CHECK_TIMEOUT)  # (without data: the server is gone)
         using = _Using(conn)
         using.__enter__()
     finally:
