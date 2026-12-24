@@ -40,6 +40,7 @@ MOST_JPX_FRAMES = 1000  # the server thins a longer answer and says so in its me
 EVENT_TYPES = ("FL", "AR")
 EVENT_STEP = 10 * 60  # s between the instants flares are asked at
 MOST_EVENT_CALLS = 25
+SMALL_SIDE = 1024  # px left of an archive image for the viewer, at least, unless it is asked for whole
 FITS_HISTORY = "Helioviewer display values (8-bit log-scaled), not DN"
 HEADER_TIME = "%Y-%m-%dT%H:%M:%S"
 CLOSEST_TIME = "%Y-%m-%d %H:%M:%S"
@@ -113,6 +114,11 @@ def advice(e: Exception) -> str:
     if code and code >= 500:
         return "The fault is on its side: try again later."
     return "Try again in a moment."
+
+
+def explained(e: Exception) -> str:
+    """What went wrong and what to do about it, for a message box."""
+    return f"{plain_error(e)}. {advice(e)}"
 
 
 def no_way_there(e: Exception) -> bool:
@@ -549,15 +555,27 @@ def safe_name(text: str) -> str:
     return re.sub(r"[^A-Za-z0-9.+-]+", "_", text).strip("_")
 
 
-def fits_path(image_id: int, reduce: int = 2, folder: Optional[Path] = None) -> Path:
-    name = f"{int(image_id)}.fits" if not reduce else f"{int(image_id)}_r{int(reduce)}.fits"
-    return Path(folder or fits_folder()) / name
+def fits_path(name: str, observed: datetime, whole: bool = False, folder: Optional[Path] = None) -> Path:
+    """Where the FITS file of an instrument's image is kept. The viewer names
+    its tab after the file: ``AIA_171_20240514_164957.fits`` for the whole
+    image, ``…_small.fits`` for a reduced one."""
+    return Path(folder or fits_folder()) / f"{safe_name(name)}_{observed:%Y%m%d_%H%M%S}{'' if whole else '_small'}.fits"
 
 
-def fits_from_jp2(jp2: bytes, header, reduce: int = 2, history: str = FITS_HISTORY):
+def halvings(side: int) -> int:
+    """How often an archive image ``side`` pixels across is halved for the
+    viewer when it is not asked for whole: while ``SMALL_SIDE`` are left
+    (4096 gives 1024, 3040 gives 1520, 1024 stays as it is)."""
+    count = 0
+    while side >> (count + 1) >= SMALL_SIDE:
+        count += 1
+    return count
+
+
+def fits_from_jp2(jp2: bytes, header, reduce: Optional[int] = None, history: str = FITS_HISTORY):
     """A ``sunpy.map.Map`` of a JP2's pixels under its archive header.
     ``reduce`` is Pillow's: the number of JPEG 2000 resolution levels left
-    out, each halving the image (2 → 1024² from AIA's 4096²). The pixel
+    out, each halving the image (``halvings`` unless given). The pixel
     scale and reference pixel are corrected for it. The picture's first row
     is its top (solar north); FITS counts rows from the bottom, so the rows
     are turned over, as sunpy's own JP2 reader does."""
@@ -567,7 +585,7 @@ def fits_from_jp2(jp2: bytes, header, reduce: int = 2, history: str = FITS_HISTO
     from PIL import Image
 
     image = Image.open(io.BytesIO(jp2))
-    reduce = max(0, int(reduce or 0))
+    reduce = halvings(max(image.size)) if reduce is None else int(reduce)
     if reduce:
         image.reduce = reduce
     image.load()
@@ -591,12 +609,18 @@ def fits_from_jp2(jp2: bytes, header, reduce: int = 2, history: str = FITS_HISTO
     return sunpy.map.Map(data, header)
 
 
-def fits_for(frame, reduce: int = 2, folder: Optional[Path] = None) -> Path:
-    """A FITS file of ``frame``'s archive image, written once into ``folder``
-    (the cache's ``fits`` folder by default) and reused after. ``reduce`` as
-    ``fits_from_jp2`` takes it: 2 gives a quarter-size image, 0 the whole.
-    The frame's ``image_id`` is looked up from its observed time if it has
-    none, and set."""
+def fits_for(frame, name: str, whole: bool = False, folder: Optional[Path] = None, check: Optional[Callable[[], None]] = None) -> Path:
+    """A FITS file of the archive image behind ``frame`` of the instrument
+    ``name``, written once into ``folder`` (the cache's ``fits`` folder by
+    default) and reused after: the ``whole`` image, or one of about
+    ``SMALL_SIDE`` pixels. The frame's ``image_id`` is looked up from its
+    observed time if it has none, and set. ``check`` is called between
+    requests, to stop."""
+    path = fits_path(name, frame.observed, whole, folder)
+    if path.exists():
+        os.utime(path)  # used now: the cache's trim takes the oldest first
+        return path
+    check = check or (lambda: None)
     if getattr(frame, "image_id", None) is None:
         found = closest(frame.source_id, frame.observed)
         if found.id is None:
@@ -604,12 +628,12 @@ def fits_for(frame, reduce: int = 2, folder: Optional[Path] = None) -> Path:
         frame.image_id = found.id
         if found.date is not None and getattr(frame, "observed", None) != found.date:
             logger.info("Frame %s observed %s, archive image %s is of %s", frame.index, frame.observed, found.id, found.date)
-    path = fits_path(frame.image_id, reduce, folder)
-    if path.exists():
-        return path
+    check()
     jp2 = jp2_image(frame.image_id)
+    check()
     header = jp2_header(frame.image_id)
-    solar_map = fits_from_jp2(jp2, header, reduce)
+    check()
+    solar_map = fits_from_jp2(jp2, header, 0 if whole else None)
     path.parent.mkdir(parents=True, exist_ok=True)
     partial = path.with_name(f".{os.getpid():x}.{path.name}.part")
     try:

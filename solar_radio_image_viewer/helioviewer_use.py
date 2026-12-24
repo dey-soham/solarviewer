@@ -3,10 +3,10 @@ A Helioviewer frame in the viewer: the archive's JPEG 2000 image, written
 as a helioprojective FITS file (``helioviewer_api.fits_for``), opened as a
 new tab, beside the radio image, as a contour layer, or saved.
 
-The functions take the browser's ``parent`` (the pane or the main window
-it was opened from) and find the viewer from it; each fetches the FITS
-behind the existing work dialog, says its outcome through ``say`` and
-returns what it made, or None.
+The functions take the browser's ``opener`` (the pane or the main window it
+was opened from) and find the viewer from it; each fetches the FITS behind
+the existing work dialog (the ``whole`` image, or a smaller one), says its
+outcome through ``say`` and returns what it made, or None.
 """
 
 import logging
@@ -14,7 +14,7 @@ import os
 import shutil
 from pathlib import Path
 
-from PyQt5.QtWidgets import QApplication, QFileDialog, QWidget
+from PyQt5.QtWidgets import QApplication, QWidget
 
 from . import helioviewer_api as hv
 from .ui.errors import show_error
@@ -23,6 +23,7 @@ from .video.ui.progress import run_with_dialog
 logger = logging.getLogger(__name__)
 
 NOTE = "Helioviewer display values (8-bit, log-scaled), not DN"
+NO_RADIO_IMAGE = "Open a radio image in SolarViewer first"
 
 
 def describe(frame, name):
@@ -67,6 +68,36 @@ def pane_of(widget):
     return pane if hasattr(pane, "open_image_path") else None
 
 
+def why_not_tab(opener):
+    """Why there is no tab to open an image in, "" when there is."""
+    return "" if main_window(opener) is not None else "SolarViewer's main window is not open"
+
+
+def why_not_beside(opener):
+    """Why nothing can be opened beside the radio image, "" when it can."""
+    from .core.compare import MAX_PANES
+
+    pane = pane_of(opener)
+    if pane is None or not getattr(pane, "imagename", ""):
+        return NO_RADIO_IMAGE
+    page = getattr(pane, "page", None)
+    if page is not None and len(page.panes) >= MAX_PANES:
+        return f"The tab already shows {MAX_PANES} images, the most it can"
+    return ""
+
+
+def why_not_contours(opener):
+    """Why no contour layer can be added to the radio image, "" when one can."""
+    from .processing.contour_layers import MAX_CONTOUR_LAYERS
+
+    pane = pane_of(opener)
+    if pane is None or not getattr(pane, "imagename", ""):
+        return NO_RADIO_IMAGE
+    if len(pane.contour_layers) >= MAX_CONTOUR_LAYERS:
+        return f"The image already has {MAX_CONTOUR_LAYERS} contour layers, the most it can"
+    return ""
+
+
 # ---------------------------------------------------------------- the FITS file
 
 
@@ -75,26 +106,39 @@ def _widget(*candidates):
     return next((c for c in candidates if isinstance(c, QWidget)), None)
 
 
-def fits_file(parent, frame, name, reduce=2, say=None, dialog_parent=None):
+class _Cancelled(Exception):
+    """The user pressed Cancel between two requests."""
+
+
+def fits_file(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The FITS of ``frame``'s archive image, fetched and written behind a
     work dialog; its path, or None if that was cancelled or failed (said)."""
     what = f"{name} {frame.observed:%H:%M:%S} UTC"
-    dialog_parent = _widget(dialog_parent, parent)
+    dialog_parent = _widget(dialog_parent, opener)
+    trouble = []
+
+    def work(progress, cancelled):
+        def check():
+            if cancelled():
+                raise _Cancelled()
+
+        try:
+            return str(hv.fits_for(frame, name, whole, check=check))
+        except Exception as e:
+            trouble.append(e)
+            raise
+
     outcome = run_with_dialog(
         dialog_parent, "Preparing the FITS file",
-        f"Fetching the archive image of {what}…" if reduce else f"Fetching the whole archive image of {what}…",
-        lambda progress, cancelled: str(hv.fits_for(frame, reduce)),
+        f"Fetching the whole archive image of {what}…" if whole else f"Fetching the archive image of {what}…", work,
     )
-    if outcome.cancelled and not outcome.result:
+    if outcome.cancelled:
         if say:
             say("Cancelled")
         return None
-    if outcome.error or not outcome.result:
-        logger.warning("No FITS for %s (id %s): %r", what, frame.image_id, outcome.error)
-        show_error(
-            dialog_parent, "Could not get the archive image",
-            f"Helioviewer did not give the image of {what}. Try again in a moment.", outcome.error,
-        )
+    if trouble:
+        logger.warning("No FITS for %s (id %s): %r", what, frame.image_id, trouble[0])
+        show_error(dialog_parent, f"Could not get the archive image of {what}", hv.explained(trouble[0]), outcome.error)
         return None
     return Path(outcome.result)
 
@@ -113,24 +157,36 @@ def _tell(pane, text):
             logger.debug("No status message: %s", e)
 
 
+def _not_opened(loaded, path):
+    """What is said when the viewer did not show the file (``loaded`` is None
+    after a Cancel)."""
+    return "Cancelled" if loaded is None else f"The viewer could not open {path.name}"
+
+
 # ---------------------------------------------------------------- the actions
 
 
-def open_as_new_tab(parent, frame, name, reduce=2, say=None, dialog_parent=None):
+def open_as_new_tab(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame as a new tab of the viewer; the pane, or None."""
-    window = main_window(parent)
-    if window is None:
+    why_not = why_not_tab(opener)
+    if why_not:
         if say:
-            say("Open SolarViewer first: there is no window to open the image in")
+            say(why_not)
         return None
-    path = fits_file(parent, frame, name, reduce, say, dialog_parent)
+    path = fits_file(opener, frame, name, whole, say, dialog_parent)
     if path is None:
         return None
+    window = main_window(opener)
+    before = window.tab_widget.currentIndex()
     pane = window.add_new_tab(describe(frame, name))
+    page = pane.page
     loaded = window.open_path(str(path), tab=pane)
     if not loaded:
+        if page in window.tabs:  # no empty tab is left behind
+            window.close_tab(window.tabs.index(page))
+            window.tab_widget.setCurrentIndex(before)
         if say:
-            say(f"The viewer could not open {path.name}")
+            say(_not_opened(loaded, path))
         return None
     _tell(pane, source_note(frame, name))
     if say:
@@ -138,20 +194,22 @@ def open_as_new_tab(parent, frame, name, reduce=2, say=None, dialog_parent=None)
     return pane
 
 
-def open_beside(parent, frame, name, reduce=2, say=None, dialog_parent=None):
+def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame in a new pane of the radio image's page; the pane, or None."""
-    pane = pane_of(parent)
-    page = getattr(pane, "page", None) if pane is not None else None
-    if page is None:
-        return open_as_new_tab(parent, frame, name, reduce, say, dialog_parent)
-    path = fits_file(parent, frame, name, reduce, say, dialog_parent)
+    why_not = why_not_beside(opener)
+    if why_not:
+        if say:
+            say(why_not)
+        return None
+    page = pane_of(opener).page
+    path = fits_file(opener, frame, name, whole, say, dialog_parent)
     if path is None:
         return None
     before = list(page.panes)
     loaded = page.open_in_new_pane(str(path))
     if not loaded:
         if say:
-            say("The page is full, or the image could not be opened" if len(before) >= getattr(page, "MAX_PANES", 6) else f"The viewer could not open {path.name}")
+            say(_not_opened(loaded, path))
         return None
     new = next((p for p in page.panes if p not in before), page.active_pane)
     _tell(new, source_note(frame, name))
@@ -160,21 +218,18 @@ def open_beside(parent, frame, name, reduce=2, say=None, dialog_parent=None):
     return new
 
 
-def add_contour_layer(parent, frame, name, reduce=2, say=None, dialog_parent=None):
+def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's contours on the radio image, as a new external contour
     layer that is loaded and switched on; the layer, or None."""
-    from .processing.contour_layers import MAX_CONTOUR_LAYERS, new_contour_layer
+    from .processing.contour_layers import new_contour_layer
 
-    pane = pane_of(parent)
-    if pane is None or not getattr(pane, "imagename", ""):
+    why_not = why_not_contours(opener)
+    if why_not:
         if say:
-            say("Open a radio image in SolarViewer first: the contours go on it")
+            say(why_not)
         return None
-    if len(pane.contour_layers) >= MAX_CONTOUR_LAYERS:
-        if say:
-            say(f"The image already has {MAX_CONTOUR_LAYERS} contour layers")
-        return None
-    path = fits_file(parent, frame, name, reduce, say, dialog_parent)
+    pane = pane_of(opener)
+    path = fits_file(opener, frame, name, whole, say, dialog_parent)
     if path is None:
         return None
     layer = new_contour_layer(
@@ -197,16 +252,16 @@ def add_contour_layer(parent, frame, name, reduce=2, say=None, dialog_parent=Non
     return layer
 
 
-def save_fits(parent, frame, name, reduce=2, say=None, dialog_parent=None):
+def save_fits(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's FITS copied where the user says; the path, or None."""
-    stem = f"{name.replace(' ', '_')}_{frame.observed:%Y%m%d_%H%M%S}"
-    dialog_parent = _widget(dialog_parent, parent)
-    file_path, _ = QFileDialog.getSaveFileName(dialog_parent, "Save FITS", f"{stem}.fits", "FITS image (*.fits)")
+    from .helioviewer_export import ask_save_path, show_in_folder
+
+    dialog_parent = _widget(dialog_parent, opener)
+    default_name = f"{hv.safe_name(name)}_{frame.observed:%Y%m%d_%H%M%S}.fits"
+    file_path, _ = ask_save_path(dialog_parent, "Save FITS", default_name, "FITS image (*.fits)", ".fits", ".fit", ".fts")
     if not file_path:
         return None
-    if not file_path.lower().endswith((".fits", ".fit", ".fts")):
-        file_path += ".fits"
-    path = fits_file(parent, frame, name, reduce, say, dialog_parent)
+    path = fits_file(opener, frame, name, whole, say, dialog_parent)
     if path is None:
         return None
     try:
@@ -217,7 +272,5 @@ def save_fits(parent, frame, name, reduce=2, say=None, dialog_parent=None):
         show_error(dialog_parent, "Could not save the FITS file", f"The file could not be written:\n{file_path}", e)
         return None
     if say:
-        from .helioviewer_export import show_in_folder
-
         say(f"Saved {os.path.basename(file_path)}", ("Show in folder", lambda: show_in_folder(file_path)))
     return Path(file_path)

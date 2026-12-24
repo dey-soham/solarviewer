@@ -712,6 +712,8 @@ class HelioviewerExportMixin:
         archive's (OVRO-LWA's movie): no link, no FITS, no script (optional)
     ``opener()`` → the widget the window was opened from, or the viewer's
         main window: where "Use in viewer" puts a frame (optional)
+    ``original_side()`` → how many pixels across the archive's images of the
+        instrument are (optional; None when that is not known)
     ``_close_after_export`` and ``close()``
         The window's close deferred until an export's dialog has gone.
 
@@ -1018,9 +1020,15 @@ class HelioviewerExportMixin:
         if not file_path:
             return
 
+        trouble = []
+
         def work(progress, cancelled):
             progress("Asking Helioviewer for the script…")
-            text = hv.sci_script(source_ids, start, end, image_scale)
+            try:
+                text = hv.sci_script(source_ids, start, end, image_scale)
+            except Exception as e:
+                trouble.append(e)
+                raise
             partial = file_path + ".part"
             with open(partial, "w", encoding="utf-8") as f:
                 f.write(text)
@@ -1031,7 +1039,8 @@ class HelioviewerExportMixin:
         if self._after_job():
             return
         if outcome.error:
-            show_error(self, "Could not get the script", "Helioviewer did not give the script. Try again in a moment.", outcome.error)
+            why = hv.explained(trouble[0]) if trouble else "The script could not be saved. Check the folder and its permissions."
+            show_error(self, "Could not get the script" if trouble else "Could not save the script", why, outcome.error)
         elif outcome.result:
             self._said(f"Script saved: {os.path.basename(file_path)}", file_path)
 
@@ -1046,6 +1055,7 @@ class HelioviewerExportMixin:
             from . import helioviewer_use as use
 
             menu = QMenu("Use in viewer", self)
+            menu.setToolTipsVisible(True)  # (they say why an entry is off)
             self._use_actions = {
                 "tab": menu.addAction("Open as new tab", lambda: self._use(use.open_as_new_tab)),
                 "beside": menu.addAction("Open beside the radio image", lambda: self._use(use.open_beside)),
@@ -1054,16 +1064,13 @@ class HelioviewerExportMixin:
             menu.addSeparator()
             self._use_actions["save"] = menu.addAction("Save FITS…", lambda: self._use(use.save_fits))
             menu.addSeparator()
-            full = menu.addAction("Full size (4096 px)")
+            full = menu.addAction("Full size")  # (how many pixels that is: _refresh_use_menu)
             full.setCheckable(True)
             full.setChecked(_settings().value("helioviewer/fits_full_size", False, type=bool))
-            full.setToolTip("The whole archive image; otherwise a quarter-size 1024 px one")
             full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
             self._use_actions["full"] = full
             menu.addSeparator()
-            script = menu.addAction("Science-data script (sunpy/VSO)…", self.science_data_script)
-            script.setToolTip("A sunpy script that downloads the original science data behind the loaded frames")
-            self._use_actions["script"] = script
+            self._use_actions["script"] = menu.addAction("Science-data script (sunpy/VSO)…", self.science_data_script)
             menu.aboutToShow.connect(self._refresh_use_menu)
             self._use_menu = menu
         return self._use_menu
@@ -1071,27 +1078,25 @@ class HelioviewerExportMixin:
     def _refresh_use_menu(self):
         from . import helioviewer_use as use
 
-        frame = self.current_export_frame()
         opener = self._host("opener")
-        helioviewer = self._from_helioviewer()
-        has_frame = frame is not None and helioviewer
-        viewer = use.main_window(opener) is not None
-        pane = use.pane_of(opener)
         actions = self._use_actions
-        actions["tab"].setEnabled(has_frame and viewer)
-        actions["beside"].setEnabled(has_frame and pane is not None and getattr(pane, "page", None) is not None)
-        actions["contour"].setEnabled(has_frame and pane is not None and bool(getattr(pane, "imagename", "")))
-        actions["save"].setEnabled(has_frame)
-        actions["full"].setEnabled(helioviewer)
-        actions["script"].setEnabled(helioviewer and bool(self._frames()))
-        reasons = {"tab": "Open an image in SolarViewer first", "beside": "Open an image in SolarViewer first", "contour": "Open a radio image in SolarViewer first", "save": ""}
-        for key, reason in reasons.items():
-            if actions[key].isEnabled():
-                actions[key].setToolTip("")
-            elif not helioviewer:
-                actions[key].setToolTip(NOT_HELIOVIEWER)
-            else:
-                actions[key].setToolTip("Load a frame first" if frame is None else reason)
+        elsewhere = "" if self._from_helioviewer() else NOT_HELIOVIEWER
+        no_frame = elsewhere or ("" if self.current_export_frame() is not None else "Load a frame first")
+        side = self._host("original_side") or 0
+        small = side >> hv.halvings(side)
+        actions["full"].setText(f"Full size ({side} px)" if side else "Full size")
+        why_whole = f"The archive's images of {self._name()} are {side} px across: they always come whole" if side and small == side else ""
+        for key, why_not, tip in (
+            ("tab", no_frame or use.why_not_tab(opener), "The archive's image of this time in a tab of its own"),
+            ("beside", no_frame or use.why_not_beside(opener), "The two images in one tab, side by side"),
+            ("contour", no_frame or use.why_not_contours(opener), "Its contours drawn over the radio image"),
+            ("save", no_frame, "The archive's image of this time as a FITS file, with its coordinates"),
+            ("full", elsewhere or why_whole, f"The archive's image as it is; otherwise one of {small or hv.SMALL_SIDE} px, quicker to fetch and open"),
+            ("script", elsewhere or ("" if self._frames() else "Load frames first: the script covers their time range"),
+             "A Python script that downloads the original science data behind the loaded frames"),
+        ):
+            actions[key].setEnabled(not why_not)
+            actions[key].setToolTip(why_not or tip)
 
     def _use(self, action):
         frame = self.current_export_frame()
@@ -1101,5 +1106,9 @@ class HelioviewerExportMixin:
         if not self._from_helioviewer() or not getattr(frame, "from_helioviewer", True):
             self.say(NOT_HELIOVIEWER)
             return
-        reduce = 0 if self._use_actions["full"].isChecked() else 2
-        action(self._host("opener"), frame, self._name(), reduce=reduce, say=self.say, dialog_parent=self)
+        full = self._use_actions["full"]
+        whole = full.isChecked() or not full.isEnabled()  # (off: the archive's own are no larger)
+        try:
+            action(self._host("opener"), frame, self._name(), whole=whole, say=self.say, dialog_parent=self)
+        finally:
+            self._after_job()

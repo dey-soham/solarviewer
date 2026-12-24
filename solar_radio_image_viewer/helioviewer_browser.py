@@ -1108,7 +1108,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.addWidget(self.export_btn)
         self.use_btn = QPushButton("Use in viewer")
         self.use_btn.setProperty("labels", ("Use in viewer", "Use"))
-        self.use_btn.setToolTip("The frame shown as a FITS file in SolarViewer")
+        self.use_btn.setToolTip(
+            "The archive's image of this time as a FITS file, in SolarViewer or saved: the instrument's whole field, "
+            "without the region, the second layer or the difference shown here"
+        )
         self.use_btn.setMenu(self.use_in_viewer_menu())
         layout.addWidget(self.use_btn)
         self.link_btn = QPushButton("Copy Helioviewer link")
@@ -2731,6 +2734,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def frames_are_helioviewer(self):
         return not self.lwa_mode
+
+    def original_side(self) -> Optional[int]:
+        """How many pixels across the archive's own images are, by the first one's record."""
+        record = self.plan.closest if self.plan is not None else None
+        return max(record.width or 0, record.height or 0) or None if record is not None else None
 
     # ------------------------------------------------------------ the window
 
