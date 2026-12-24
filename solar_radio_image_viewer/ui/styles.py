@@ -1650,6 +1650,11 @@ def get_stylesheet(palette, is_dark=True):
     QAbstractItemView::item:hover:!selected {{
         background-color: {p['hover']};
     }}
+    /* (the part of a header past its last section) */
+    QHeaderView {{
+        background-color: transparent;
+        border: none;
+    }}
     QHeaderView::section {{
         background-color: transparent;
         color: {p['text_secondary']};
@@ -1812,6 +1817,10 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QScrollBar::add-page, QScrollBar::sub-page {{
         background: transparent;
+    }}
+    QAbstractScrollArea::corner {{
+        background: transparent;
+        border: none;
     }}
 """
 
