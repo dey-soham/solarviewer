@@ -2248,6 +2248,14 @@ class MainWindow(
             else f"Averaged: every {binning[0]} time samples × {binning[1]} channels", 5000
         )
 
+    def _apply_set(self):
+        """Averaging or a sensitivity just set, applied now and not in a
+        moment: what is saved or compared has it, all of it."""
+        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+            if timer.isActive():
+                timer.stop()
+                apply()
+
     def _redisplay_bandpass(self, enabled, scope, method=None):
         """Show the page with bandpass normalisation ``enabled`` (the median
         over ``scope``, divided or subtracted by ``method``)."""
