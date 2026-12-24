@@ -496,6 +496,20 @@ def discover_ms(path_or_paths):
 
 
 # ------------------------------ MS metadata --------------------------------
+def time_step(times):
+    """Seconds from one time of the rows to the next (their median), 0.0 if not known.
+
+    Times that only a few baselines have do not count (averaging leaves such where
+    data was missing), and times within 10 ms are one.
+    """
+    times, rows = np.unique(times, return_counts=True)
+    if not len(times):
+        return 0.0
+    steps = np.diff(times[rows > rows.max() / 2.0])
+    steps = steps[steps > 0.01]
+    return float(np.median(steps)) if len(steps) else 0.0
+
+
 def ms_info(path, datacolumn="DATA", with_bytes=False):
     """Metadata of one MS: rows, time range, spectral windows, correlations."""
     T = _tables()
@@ -542,6 +556,7 @@ def ms_info(path, datacolumn="DATA", with_bytes=False):
             if len(t):
                 tmin, tmax = min(tmin, float(t.min())), max(tmax, float(t.max()))
         info["tmin"], info["tmax"] = tmin, tmax
+        info["step"] = time_step(tb.getcol("TIME", startrow=0, nrow=min(200000, info["nrow"])))
         # data descriptions
         spw_tab = T.table(os.path.join(path, "SPECTRAL_WINDOW"), ack=False, readonly=True)
         try:
@@ -691,7 +706,7 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
             "fmin_mhz": i["fmin"] / 1e6, "fmax_mhz": i["fmax"] / 1e6,
             "windows": [[f.min() / 1e6, f.max() / 1e6, len(f)] for f in  # of each spectral window
                         {v["spw"]: v["freq"] for v in i["dd"].values() if len(v["freq"])}.values()],
-            "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"],
+            "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"], "step_s": i["step"],
             "bytes": i["bytes"],
             "ncorr": max([len(v["corr"]) for v in i["dd"].values()] or [0]),
             "corr": sorted(set(CORR_NAMES.get(c, str(c)) for v in i["dd"].values() for c in v["corr"])),
@@ -1374,6 +1389,10 @@ def _prepare(infos, args, rep):
         tmax = min(tmax, args["tend"])
     if tmin > tmax:
         raise EngineError("no data in the requested time range")
+    step, width = max(i["step"] for i in used), args["binwidth"]
+    if width < 0.95 * step:
+        rep.warn("the time bin (%g s) is shorter than the time step of the data (%.4g s): %.0f%% of the times "
+                 "have no data" % (width, step, 100 * (1 - width / step)))
     t0, nbins = time_grid(tmin, tmax, args["binwidth"])
     return used, col_freq, mode, factor, (t0, nbins)
 

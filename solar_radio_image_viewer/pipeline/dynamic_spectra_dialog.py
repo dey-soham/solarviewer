@@ -467,8 +467,9 @@ def normalize_summary(raw):
 
     count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, windows
     [[fmin, fmax, channels], ...] of its spectral windows, tmin, tmax in MJD
-    seconds, bytes, storage), nchan, nspw, fmin, fmax, tmin, tmax, bytes,
-    rows, corr (the correlations found). Missing facts are None, 0 or empty.
+    seconds, step (s) between its times, bytes, storage), nchan, nspw, fmin,
+    fmax, tmin, tmax, bytes, rows, corr (the correlations found). Missing
+    facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -493,6 +494,7 @@ def normalize_summary(raw):
                 "fmax": fmax,
                 "tmin": tmin,
                 "tmax": tmax,
+                "step": float(e.get("step_s") or 0),
                 "bytes": int(_first(e, "bytes", "size", default=0) or 0),
                 "windows": e.get("windows") or [],
                 "storage": str(e.get("storage") or ""),
@@ -661,6 +663,13 @@ def time_bins(summary, p):
     return max(1, math.floor((used[1] - start + slack) / width) + 1)
 
 
+def time_step(summary, p):
+    """(seconds between the times of the data, 0 if not known; the share of the
+    time bins that will be blank because they are shorter than that)."""
+    step, width = max([i["step"] for i in _items_used(summary, p)] or [0]), p.get("binwidth")
+    return step, 1 - width / step if width and width < 0.95 * step else 0
+
+
 def spectrum_text(summary, p):
     """What the output will be, e.g. "14,401 times × 244 channels, one per subband"."""
     channels, how = auto_freq_plan(
@@ -766,6 +775,10 @@ def describe_summary(summary, p=None):
         size += " of " + ", ".join(summary["corr"])
     rows.append(("Size", size))
     rows.append(("Spectrum", spectrum_text(summary, p or {})))
+    step, blank = time_step(summary, p or {})
+    if blank:
+        rows.append(("Blank", f"{percent(blank)} of the times: the time bin is {p['binwidth']:g} s, and the data is "
+                              f"sampled every {step:.4g} s"))
     return rows
 
 
@@ -1500,8 +1513,8 @@ def _put(key, value):
 
 
 class _QuietHint(QLabel):
-    """A hint in muted text, word-wrapped, that takes no room while it says
-    nothing."""
+    """A hint in muted text, or in the colour of a tone, word-wrapped, that
+    takes no room while it says nothing."""
 
     def __init__(self):
         super().__init__("")
@@ -1509,8 +1522,10 @@ class _QuietHint(QLabel):
         self.setWordWrap(True)
         self.setVisible(False)
 
-    def setText(self, text):
+    def setText(self, text, tone=None):
         super().setText(text)
+        self.setObjectName("Hint" if tone is None else "")  # (whose colour would outrank the tone's)
+        set_tone(self, tone)
         self.setVisible(bool(text))
 
 
@@ -1875,18 +1890,20 @@ class DynamicSpectraDialog(QDialog):
         grid.addWidget(QLabel("Time bin"), 0, 0)
         self.binwidth_spin = spin(0.01, 3600.0, 1.0, 2, " s", step=0.5)
         grid.addWidget(self.binwidth_spin, 0, 1)
-        grid.addWidget(QLabel("Channels"), 1, 0)
+        self.step_hint = _QuietHint()
+        grid.addWidget(self.step_hint, 1, 1)
+        grid.addWidget(QLabel("Channels"), 2, 0)
         self.freqres_combo = QComboBox()
         for label, value in (
             ("Auto", "auto"), ("One per subband", "subband"), ("Every channel", "channel"),
         ):
             self.freqres_combo.addItem(label, value)
-        grid.addWidget(self.freqres_combo, 1, 1)
-        grid.addWidget(QLabel("Average"), 2, 0)
+        grid.addWidget(self.freqres_combo, 2, 1)
+        grid.addWidget(QLabel("Average"), 3, 0)
         self.chanavg_spin = QSpinBox()
         self.chanavg_spin.setRange(1, 65536)
         self.chanavg_spin.setSuffix(" channels")  # (what 1 says, and the tooltip: _average_changed)
-        grid.addWidget(self.chanavg_spin, 2, 1)
+        grid.addWidget(self.chanavg_spin, 3, 1)
         left.addStretch()
 
         right.addWidget(kicker("Range (optional)"))
@@ -2142,7 +2159,8 @@ class DynamicSpectraDialog(QDialog):
             g.setColumnMinimumWidth(0, label_w)
 
         tips = {
-            self.binwidth_spin: "Width of one time pixel in the spectrum. Larger is smaller and smoother.",
+            self.binwidth_spin: "The time between two samples of the spectrum; the data in between is averaged. "
+                                "Longer bins make a smaller file with less noise.",
             self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
                             "Where one hand is flagged, Stokes I is the other alone.",
             self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
@@ -2836,10 +2854,11 @@ class DynamicSpectraDialog(QDialog):
         """The rows under the Data field: what the data is, what a run with
         the settings as they are makes of it, and how long that takes."""
         self._show_range(summary)
-        rows = []
+        rows, step, blank = [], 0, 0
         if summary:
             p = self._gather()
             rows = describe_summary(summary, p)
+            step, blank = time_step(summary, p)
             run_time = self._run_time_text(summary, p)
             if run_time:
                 rows.append(("Run time", run_time))
@@ -2857,10 +2876,14 @@ class DynamicSpectraDialog(QDialog):
             label, text = rows[r] if r < len(rows) else ("", "")
             name.setText(label)
             value.setText(text)
-            set_tone(value, "warning" if label == "Skipped" else None)
+            set_tone(value, "warning" if label in ("Skipped", "Blank") else None)
             value.setToolTip(self._row_tip(label, summary))
             name.setVisible(bool(label))
             value.setVisible(bool(label))
+        if blank:
+            self.step_hint.setText(f"The data is sampled every {step:.4g} s: a shorter bin leaves blanks.", "warning")
+        else:
+            self.step_hint.setText(f"The data is sampled every {step:.4g} s." if step else "")
 
     @staticmethod
     def _row_tip(label, summary):
@@ -2868,6 +2891,7 @@ class DynamicSpectraDialog(QDialog):
             return "\n".join(summary["failed"][:20]) + ("\n…" if len(summary["failed"]) > 20 else "")
         return {
             "Spectrum": "What the output will hold with the settings of the Spectrum tab.",
+            "Blank": "Make the time bin longer, on the Spectrum tab.",
             "Run time": "A guess from the size of the data: it can take half as long, or twice.",
         }.get(label, "")
 
