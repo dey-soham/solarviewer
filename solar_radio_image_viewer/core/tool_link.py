@@ -269,7 +269,7 @@ class ToolLink(QObject):
             return False
         folder = posixpath.dirname(source[1])
         tab._note_server_image(window, image, source[1])
-        tab._file_list = []
+        tab._file_list, tab._file_list_index = [], -1
 
         def listed():
             if tab._file_list:
@@ -431,7 +431,7 @@ class ToolLink(QObject):
 
     def _open_in_folder(self, tab, folder, images, index):
         """Load ``images[index]`` in ``tab``, which then steps through ``folder``."""
-        tab._file_list = list(images)
+        tab._file_list, tab._file_list_index = list(images), -1  # (till one of them shows)
         if getattr(tab, "_is_remote_mode", False):
             tab._load_file_index(index)
             # The tab's own listing (for its filter and playlist) of the folder
