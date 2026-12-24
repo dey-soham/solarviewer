@@ -151,13 +151,18 @@ class PresetsMixin:
             ),
         }
 
+    def _connected_to(self, server):
+        """Whether the main window is connected to the ``server`` that some
+        settings have their images on (their "images_on")."""
+        connection = self._main_connection()
+        return connection is not None and connection.host == server.get("host")
+
     def _apply_settings_state(self, state):
         """Show the settings ``state`` (see _settings_state; what one of an
         earlier version does not say is as in a new window)."""
         server = state.get("images_on")
-        connection = self._main_connection()
-        if server and connection is not None and connection.host == server.get("host"):
-            self._use_server(connection, folder="")
+        if server and self._connected_to(server):
+            self._use_server(self._main_connection(), folder="")
         elif server:
             self._use_server(None)
             QMessageBox.information(
@@ -253,11 +258,8 @@ class PresetsMixin:
         self._went_on_with = _as_text(self._settings_state())
 
     def _take_kept_settings(self, opened, settings):
-        same_view = _as_text(opened) == _as_text(self._opened_with)
-        server, connection = settings["images_on"], self._main_connection()
-        if server and (connection is None or connection.host != server["host"]):
-            same_view = False
-        if not same_view:
+        server = settings["images_on"]
+        if _as_text(opened) != _as_text(self._opened_with) or (server and not self._connected_to(server)):
             values = settings["widgets"]
             self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
         elif _as_text(settings) != _as_text(self._opened_with):

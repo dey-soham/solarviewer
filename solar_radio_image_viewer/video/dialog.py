@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.compare import is_own_copy
 from ..processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -63,6 +62,7 @@ from .ui.helpers import (
     is_image,
     line_up_forms,
     viewer_image,
+    viewer_tab,
 )
 from .ui.input_tab import InputTabMixin
 from .ui.main_window import MainWindowMixin
@@ -128,8 +128,9 @@ class VideoCreationDialog(
         )
         free_modal_dialogs(self)  # (its settings, browsers... move on their own)
         self._main_window = parent
-        # (never the main window's converted copy, in the temporary folder)
-        self.current_file = None if is_own_copy(current_file) else current_file
+        # (of the main window's image the file that was opened, never the
+        # converted copy it may show, which is in the temporary folder)
+        self.current_file = current_file if viewer_tab(parent) is None else viewer_image(parent)[0]
         self.reference_image = None  # the image of the frame shown
 
         self.setWindowTitle("Create video")

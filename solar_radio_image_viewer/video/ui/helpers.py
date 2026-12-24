@@ -231,7 +231,7 @@ def viewer_image(main_window):
     tab = viewer_tab(main_window)
     if not getattr(tab, "imagename", None):
         return None, "native", "native"
-    if hasattr(tab, "source_path"):
+    if hasattr(tab, "converted_to"):
         path, (frame, unit) = tab.source_path(), tab.converted_to()
     else:
         path, (frame, unit) = _opened_file(tab), tab._converted_view()[:2]
