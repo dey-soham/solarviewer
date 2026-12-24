@@ -40,14 +40,15 @@ def compute_range(data, mode):
 def display_range(vmin, vmax):
     """Make ``(vmin, vmax)`` usable as a colour range: finite, with vmax > vmin.
 
-    A constant map (vmin == vmax) gets a small range centred on its value; an
-    all-NaN map (e.g. Lfrac, Vfrac or PANG with everything below the
-    threshold) gets (0, 1).
+    A constant map (vmin and vmax alike in their first six digits, which is
+    as much as the range's fields say) gets a small range centred on its
+    value; an all-NaN map (e.g. Lfrac, Vfrac or PANG with everything below
+    the threshold) gets (0, 1).
     """
     vmin, vmax = float(vmin), float(vmax)
     if not (np.isfinite(vmin) and np.isfinite(vmax)):
         return 0.0, 1.0
-    if vmax <= vmin:
+    if vmax - vmin <= 1e-6 * max(abs(vmin), abs(vmax)):
         pad = abs(vmin) * 0.01 if vmin != 0 else 1.0
         return vmin - pad, vmin + pad
     return vmin, vmax

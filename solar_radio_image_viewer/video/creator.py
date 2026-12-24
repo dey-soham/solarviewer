@@ -283,8 +283,8 @@ def frame_size(options, data_shape):
 
 def get_norm(stretch_type, vmin, vmax, gamma=1.0, data=None):
     """Create a normalization object based on the stretch type. ZScale and
-    histogram equalization are fitted to ``data``, the frame to be drawn,
-    when it is given (before its colorbar is made)."""
+    histogram equalization are fitted to ``data``, the image, when it is
+    given (before its colorbar is made)."""
     norm = _new_norm(stretch_type, vmin, vmax, gamma)
     if data is not None and hasattr(norm, "fit"):
         norm.fit(data)
@@ -451,14 +451,15 @@ def process_image(
         # The region shown, and its lower left corner in the full image (for
         # WCS and contours)
         shift = _rotation_shift(options, header, report)
+        whole = data
         data, region_origin = crop_region(data, options, shift=shift)
         if not np.isfinite(data).any():
             return not_shown("the region shown is blank")
         width, height = options.get("frame_size") or frame_size(options, data.shape)
         with _frame_style():
             return _draw_frame(
-                file_path, options, frame_idx, image, header, data, unit, region_origin, shift,
-                (width, height), global_stats, frame_contours, report, geometry,
+                file_path, options, frame_idx, image, header, whole, data, unit, region_origin,
+                shift, (width, height), global_stats, frame_contours, report, geometry,
             )
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
@@ -467,12 +468,12 @@ def process_image(
 
 
 def _draw_frame(
-    file_path, options, frame_idx, image, header, data, unit, region_origin, shift, size,
+    file_path, options, frame_idx, image, header, whole, data, unit, region_origin, shift, size,
     global_range, frame_contours, report, geometry,
 ):
-    """The frame of ``size`` showing ``data`` (in ``unit``), the region at
-    ``region_origin`` of the image ``file_path``, which was read as ``image``
-    with ``header``. See process_image."""
+    """The frame of ``size`` showing ``data`` (in ``unit``): the region at
+    ``region_origin`` of ``whole``, which is what is drawn of the image
+    ``file_path`` (read as ``image`` with ``header``). See process_image."""
     show_axes = options.get("wcs_enabled", False)
     frame_wcs = _region_wcs(header, data.shape, region_origin) if show_axes else None
     line_plot = line_plot_options(options)
@@ -491,7 +492,8 @@ def _draw_frame(
 
     vmin, vmax = _colour_range(data, options, global_range)
     stretch = options.get("stretch", "linear").lower()
-    norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), data)
+    # (fitted, where it is, to the whole image as the main window has it, [x, y])
+    norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), whole.T)
     cmap = options.get("colormap", "viridis")
     if cmap not in plt.colormaps():
         ensure_solar_colormaps()
@@ -560,6 +562,9 @@ def _region_wcs(header, shape, region_origin):
     except Exception as e:
         logger.warning(f"No coordinates on the axes: {e}")
         return None
+    # (its size, too, of two axes: with those of frequency and Stokes still in
+    # it, a cut is taken as one of an image a pixel large)
+    wcs.pixel_shape = header["NAXIS1"], header["NAXIS2"]
     x0, y0 = region_origin
     return wcs[y0 : y0 + shape[0], x0 : x0 + shape[1]]
 
