@@ -43,12 +43,11 @@ if _missing:
     print(f"[pipeline] Dynamic Spectrum Viewer not available: no {', '.join(_missing)}")
 
 # (python-casacore is not installed with SolarViewer on macOS: see pyproject.toml)
-CALTABLE_MISSING = [m for m in ("casacore", "seaborn") if find_spec(m) is None]
+CALTABLE_MISSING = [m for m in ("casacore",) if find_spec(m) is None]
 CALTABLE_VISUALIZER_AVAILABLE = not CALTABLE_MISSING
 if CALTABLE_MISSING:
     print(f"[pipeline] Calibration Table Visualizer not available: no {', '.join(CALTABLE_MISSING)}")
     print("  Install with: " + install_hint(CALTABLE_MISSING).replace("\n", "  and  "))
-
 
 
 def caltable_missing_text(platform=None) -> str:
@@ -114,7 +113,7 @@ def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
     return window
 
 
-def launch_caltable_visualizer(parent=None):
+def launch_caltable_visualizer(parent=None, table=None):
     """
     Launch the Calibration Table Visualizer window.
 
@@ -122,6 +121,8 @@ def launch_caltable_visualizer(parent=None):
     ----------
     parent : QWidget, optional
         Parent widget for the viewer window
+    table : str, optional
+        Path to a calibration table to open automatically
 
     Returns
     -------
@@ -138,6 +139,13 @@ def launch_caltable_visualizer(parent=None):
 
     window = VisualizationApp()
     window.show()
+
+    if table:
+        # Once the window is on screen, so that it shows it is reading
+        from PyQt5.QtCore import QTimer
+
+        QTimer.singleShot(0, lambda: window.openFile(table))
+
     return window
 
 
