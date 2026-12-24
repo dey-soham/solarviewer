@@ -1490,7 +1490,6 @@ class DynamicSpectraDialog(QDialog):
         self._remote_result = None
         self._last_container = ""
         self._result_path = None
-        self._cancel_requested = False
         self._summary_rows = []  # [(name label, value label)] of the summary, reused
         self._reads = 0  # bytes the run under way reads, about
         self._params = {}
@@ -1519,6 +1518,7 @@ class DynamicSpectraDialog(QDialog):
         self._scan_timer = QTimer(self)
         self._scan_timer.setSingleShot(True)
         self._scan_timer.timeout.connect(self._scan_now)
+        self.data_edit.setFocus()  # (what a new spectrum begins with)
         QTimer.singleShot(0, self._startup)
 
     # ---------------------------- building --------------------------------
@@ -1577,7 +1577,9 @@ class DynamicSpectraDialog(QDialog):
         self.resume_label.setWordWrap(True)
         rl.addWidget(self.resume_label, 1)
         self.resume_btn = QPushButton("Re-attach")
+        self.resume_btn.setToolTip("Follow the job again, and fetch its result once it is there.")
         self.forget_btn = QPushButton("Forget")
+        self.forget_btn.setToolTip("Do not offer this job again. It is not stopped, and what it made stays on the server.")
         rl.addWidget(self.resume_btn)
         rl.addWidget(self.forget_btn)
         self.resume_bar.setVisible(False)
@@ -2146,19 +2148,17 @@ class DynamicSpectraDialog(QDialog):
 
     def _startup(self):
         env = os.environ.get("SOLARVIEWER_SSH")
-        want_server = False
         params = None
         if env:
             try:
                 params = json.loads(env)
-                want_server = True
             except (ValueError, TypeError):
-                params = None
-        if want_server:
+                pass
+        if params is not None:
             self._set_run_on("server", startup_params=params)
+        elif self._pref_run_on == "server" and self._remote() is not None:
+            self._switch_view("server")  # (as it was left; Connect… is there, and nothing pops up)
         else:
-            if self._pref_run_on == "server":
-                self.connect_btn.setText("Connect…")
             self._set_run_on("local")
 
     def _remote(self):
@@ -2205,6 +2205,7 @@ class DynamicSpectraDialog(QDialog):
                     self._connect_dialog()
                 return
         self._switch_view(kind)
+        self._offer_resume()
         self._scan_soon()
 
     def _sync_run_on_buttons(self):
@@ -2219,6 +2220,7 @@ class DynamicSpectraDialog(QDialog):
             _put("last_data_server" if previous == "server" else "last_data_local",
                  self.data_edit.text())
         self._last_view = kind
+        self._clear_outcome()
         if previous != kind:
             self._hide_resume()  # an offer made for the other view or server is not valid here
         self._scan_token += 1
@@ -2397,7 +2399,7 @@ class DynamicSpectraDialog(QDialog):
             self._scan_wait("Reading the data…")
         else:
             self._set_scan_text("Choose the data to see what it holds.")
-        self._final_status = False
+        self._clear_outcome()
         self._scan_timer.start(1000 if self._is_server() else 600)
         self._update_state()
 
@@ -3019,7 +3021,7 @@ class DynamicSpectraDialog(QDialog):
         self.local_btn.setEnabled(not busy)
         self.server_btn.setEnabled(not busy)
         self.connect_btn.setEnabled(not busy)
-        self.resume_bar.setEnabled(not busy)
+        self.resume_bar.setVisible(not busy and self._resume_handle is not None)
         if not busy and not self._final_status:
             self._set_status(footer)
 
@@ -3061,9 +3063,8 @@ class DynamicSpectraDialog(QDialog):
         self._save_settings()
         self._run_token += 1
         token = self._run_token
-        self._final_status = False
+        self._clear_outcome()
         self._submitting = False
-        self.retry_btn.setVisible(False)
         self._enter(STARTING)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
@@ -3203,12 +3204,9 @@ class DynamicSpectraDialog(QDialog):
         self._result_path = None
         self._remote_result = None
         self._handle = None  # nothing to stop or poll until the server has answered
-        self._cancel_requested = False
-        self._final_status = False
+        self._clear_outcome()
         self._reset_run_view()
         self.log_view.clear()
-        self.open_btn.setVisible(False)
-        self.retry_btn.setVisible(False)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
         params = self._engine_params(p)
@@ -3264,6 +3262,16 @@ class DynamicSpectraDialog(QDialog):
         text = str(e)
         told = isinstance(e, FileExistsError) or text.startswith("could not ")  # (what went wrong, on its own)
         return as_sentence(text) if told else f"Could not start the job: {text}"
+
+    def _clear_outcome(self):
+        """How the last run ended makes way for other data or a new run (its
+        log stays until that starts)."""
+        self._final_status = False
+        self.progress_bar.setVisible(False)
+        self.open_btn.setVisible(False)
+        if self.retry_btn.isVisibleTo(self):  # its result is still on the server
+            self.retry_btn.setVisible(False)
+            self._offer_resume()
 
     def _reset_run_view(self):
         self._slurm_state = ""
@@ -3326,6 +3334,7 @@ class DynamicSpectraDialog(QDialog):
         self.stop_btn.setVisible(False)
         self._show_lost_buttons(False)
         self._update_state()
+        self._offer_resume()  # (the others that were left on the server)
 
     def _log(self, text):
         self.log_view.appendPlainText(text)
@@ -3975,7 +3984,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _offer_resume(self):
         """A job of this server started earlier and not yet collected is offered."""
-        remote = self._remote()
+        remote = self._remote() if self._is_server() else None
         if remote is None or not self._connected():
             return
         host = self._conn.host
@@ -4015,7 +4024,11 @@ class DynamicSpectraDialog(QDialog):
             return ""
         if age < 0 or age > 10 * 365 * 86400:
             return ""
-        return f", started about {format_duration(age)} ago" if age >= 60 else ", started just now"
+        if age < 60:
+            return ", started just now"
+        if age < 48 * 3600:
+            return f", started {rough_duration(age)} ago"
+        return f", started {age / 86400:.0f} days ago"
 
     def _resume_found(self, alive, conn=None):
         conn = conn if conn is not None else self._conn
@@ -4024,6 +4037,8 @@ class DynamicSpectraDialog(QDialog):
         if not alive or not self._is_server() or conn is not self._conn or not host:
             return
         alive = [h for h in alive if getattr(h, "host", None) == host]
+        if self.retry_btn.isVisibleTo(self):  # (which fetches the result of the last run)
+            alive = [h for h in alive if h.job_id != self._handle.job_id]
         if not alive:
             return
 
@@ -4034,14 +4049,12 @@ class DynamicSpectraDialog(QDialog):
                 return 0.0
 
         self._resume_handle = max(alive, key=when)
-        extra = f" (+{len(alive) - 1} more)" if len(alive) > 1 else ""
+        extra = f", and {len(alive) - 1} more" if len(alive) > 1 else ""
         self.resume_label.setText(
-            f"A job from an earlier session is on {host}{extra}: "
-            f"{os.path.basename(str(self._resume_handle.out_fits))}"
-            f"{self._age_text(self._resume_handle)}. Re-attach to follow it and collect the "
-            "result, or Forget to drop it from this list."
+            f"An earlier job is on {host}: {posixpath.basename(str(self._resume_handle.out_fits))}"
+            f"{self._age_text(self._resume_handle)}{extra}."
         )
-        self.resume_bar.setVisible(True)
+        self._update_state()
 
     def _resume(self):
         handle = getattr(self, "_resume_handle", None)
@@ -4050,14 +4063,13 @@ class DynamicSpectraDialog(QDialog):
         if getattr(handle, "host", None) != getattr(self._conn, "host", None) or not self._connected():
             self._hide_resume()
             return
-        self.resume_bar.setVisible(False)
+        self._hide_resume()
+        self._clear_outcome()
         self._clear_problem()
         self._run_token += 1
         self._runlog = RunLog()
         self._tracker = ProgressTracker()
         self._started = time.monotonic()
-        self._cancel_requested = False
-        self._final_status = False
         self._handle = handle
         self._offset = 0
         self._reset_run_view()
@@ -4070,8 +4082,6 @@ class DynamicSpectraDialog(QDialog):
         }
         self._params = {"outfits": handle.out_fits}
         self.log_view.clear()
-        self.retry_btn.setVisible(False)
-        self.open_btn.setVisible(False)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
         self._enter(REMOTE)
