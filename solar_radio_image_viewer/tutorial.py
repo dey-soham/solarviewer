@@ -897,16 +897,21 @@ SECTIONS = (
         Steps((
             Item("{File → Remote server → Connect…|Ctrl+Shift+R}, or click **Not connected** at the "
                  "right of the status bar.", "File → Remote server → Connect…"),
-            "In **Connect to remote server**, type the host, port and username, and choose how to "
-            "**Sign in with**: **SSH agent**, **Key file** or **Password**. **Test connection** tries "
-            "without connecting. A server under **Saved servers** connects at once with a "
-            "double-click; **Import**, under the list, adds the hosts of %%~/.ssh/config%%.",
+            "In **Connect to remote server**, type the host and username, and choose how to **Sign in "
+            "with**: **SSH agent**, **Key file** or **Password**. The host can be a name of your "
+            "%%~/.ssh/config%%: its address, user, keys and gateways are then used as ssh uses them. "
+            "**Test connection** tries without connecting. A server under **Saved servers** connects "
+            "at once with a double-click; **Import…**, under the list, adds the hosts of "
+            "%%~/.ssh/config%%.",
             "Press **Connect**. The first time, SolarViewer shows the server's key fingerprint and "
-            "asks whether to trust it.",
-            "{File → Open image…|Ctrl+O} now shows the server's files (**Open remote image**), as "
-            "{File → Remote server → Open remote image…} does. **Local** switches to this computer's, "
-            "and **Read header** shows a file's header before it is downloaded.",
-            "`[` and `]` step through the server folder, downloading each image.",
+            "asks whether to trust it. A server that wants more than a key or a password, such as a "
+            "code, asks for it in a small window.",
+            "{File → Open image…|Ctrl+O} now shows the server's files, as {File → Remote server → "
+            "Open remote image…} does. At the top left, **This computer** switches to the files here "
+            "and the server's name back to its own; **Read header** shows a file's header before it "
+            "is downloaded.",
+            "`[` and `]` step through the images of the server's folder. Each is downloaded once, and "
+            "again only if it has changed there.",
         )),
         Bullets((
             "**Save to list** keeps the server for next time, under its **Name**. **Remember in "
@@ -914,7 +919,11 @@ SECTIONS = (
             "is greyed.",
             "While connected, the status bar button names the server; a click on it disconnects at "
             "once, as {File → Remote server → Disconnect} does.",
-            "If the connection drops, SolarViewer connects again by itself.",
+            "If the connection drops, that button says **Connection lost** and SolarViewer connects "
+            "again by itself; a click tries at once. If it says **Login refused**, a click asks for "
+            "the login again.",
+            "The path field shows where a server's image is, as %%me@server:/folder/image.fits%%. "
+            "While connected, a path typed or pasted like that opens too.",
             "The downloaded copies stay until {File → Manage cache…} clears them.",
             "**Create video** can take its images over the same connection (**Images on**). The "
             "dynamic spectrum viewer's **Open from server…** and **Create dynamic spectra** connect "

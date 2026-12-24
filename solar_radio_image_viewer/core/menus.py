@@ -98,9 +98,9 @@ class MenusMixin:
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
-    ``open_spectrum``, ``save_sub_image``, ``save_tb_map_as_fits``,
-    ``setup_annotate_menu``, ``show_about_dialog``, ``show_cache_manager``,
-    ``show_coordinate_transformation_dialog``,
+    ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
+    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
+    ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
@@ -226,6 +226,9 @@ class MenusMixin:
         self.connect_remote_act = self._action(
             remote, "Connect…", self.show_remote_connection_dialog,
             "Connect to a remote server via SSH", "Ctrl+Shift+R")
+        self.reconnect_remote_act = self._action(
+            remote, "Reconnect", self.reconnect_remote, "Make the lost connection to the server again")
+        self.reconnect_remote_act.setVisible(False)  # until a connection is lost
         self.browse_remote_act = self._action(
             remote, "Open remote image…", self.show_remote_file_browser,
             "Open a FITS file or CASA image from the connected server")

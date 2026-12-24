@@ -149,10 +149,11 @@ class RemoteSourceMixin:
         """(RemoteFiles, its cache, folder to start in: ``folder``, or the one
         last browsed, or the home folder). Raises Cancelled."""
         from ...remote import RemoteFileBrowser
+        from ...remote.file_cache import server_name
 
         current = self.remote if self.remote and self.remote.connection is connection else None
         if folder is None:
-            folder = RemoteFileBrowser._last_paths.get(connection.host) or None
+            folder = RemoteFileBrowser._last_paths.get(server_name(connection)) or None
         cache = getattr(self._main_window, "remote_cache", None)
         if current is not None and folder is not None:
             return current, self.remote_cache, folder
@@ -167,22 +168,19 @@ class RemoteSourceMixin:
         )
 
     def _take_main_window_source(self, tab):
-        """When the main window shows an image of a server (its remote
-        browser), the images here are that server's, in its folder: the
-        image, None if it is not on a server, False if connecting was
-        cancelled."""
-        folder = getattr(tab, "_remote_base_dir", None)
+        """When the main window shows an image of the server connected to,
+        the images here are that server's, in its folder: the image, None if
+        it is not on that server, False if connecting was cancelled."""
         connection = self._main_connection()
-        if not (getattr(tab, "_is_remote_mode", False) and folder and connection):
+        if not (getattr(tab, "_is_remote_mode", False) and connection and tab._server_connection()):
             return None
-        if not self._use_server(connection, folder):
+        path = tab._server_image.path
+        if not self._use_server(connection, posixpath.dirname(path)):
             return False
-        name = tab.shown_name()
-        if name:
-            self.input_pattern_edit.setText("*" + os.path.splitext(name)[1])
-            self.reference_image = posixpath.join(folder, name)
-            self.reference_image_edit.setText(self.reference_image)
-        return self.reference_image
+        self.input_pattern_edit.setText("*" + os.path.splitext(path)[1])
+        self.reference_image = path
+        self.reference_image_edit.setText(path)
+        return path
 
     # ---------- Picking and fetching ----------
 

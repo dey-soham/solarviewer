@@ -5,8 +5,10 @@ Opening files and stepping through a folder (of this computer or a server).
 import logging
 from contextlib import nullcontext
 import os
+import posixpath
 import threading
 import time
+from typing import NamedTuple
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
@@ -21,7 +23,7 @@ from ..processing.fits_io import (
     still_being_written,
 )
 from ..processing.image_meta import file_signature
-from ..ui.activity import track_thread
+from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
@@ -29,10 +31,10 @@ from ..ui.recent_files import forget_image, remember_image
 
 logger = logging.getLogger(__name__)
 
-# A server silent for this long (s) while listing a folder is given up on
-LISTING_TIMEOUT = 60
 # A key's step this soon after the last one ended (s) came in behind it
 STEP_BEHIND_S = 0.015
+# What a step gets from _load_file_index for a file that holds no image to show
+PASSED_OVER = "passed over"
 
 
 def _own_pattern(path):
@@ -152,6 +154,28 @@ class FolderLook(QObject):
         self.listed.emit(self, images)
 
 
+class ServerImage(NamedTuple):
+    """An image on a server, of which a tab shows the copy fetched here."""
+
+    server: str  # as its copies are kept (remote.file_cache.server_name)
+    account: str  # "me@server"
+    path: str  # on the server
+    copy: str  # here
+
+    @property
+    def place(self):
+        """Where it is, as the path field says it: "me@server:/data/a.fits"."""
+        return f"{self.account}:{self.path}"
+
+    @classmethod
+    def of(cls, connection, path, copy):
+        """The file ``path`` of the server ``connection`` is to, fetched to
+        ``copy``."""
+        from ..remote.file_cache import server_name
+
+        return cls(server_name(connection), connection.connection_info, path, copy)
+
+
 class FileNavigationMixin:
     """File selection, directory scanning, prev/next/first/last, filter and playlist.
 
@@ -164,9 +188,10 @@ class FileNavigationMixin:
     ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
-    ``show_status_message``, ``show_view``, ``source_folder``,
-    ``source_path``, ``stokes_combo``, ``threshold_entry``,
-    ``update_tab_name_from_path``, ``window``, ``with_range_note``
+    ``_server_image``, ``show_status_message``, ``show_view``,
+    ``source_folder``, ``source_path``, ``stokes_combo``,
+    ``threshold_entry``, ``update_tab_name_from_path``, ``window``,
+    ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
@@ -176,6 +201,7 @@ class FileNavigationMixin:
     # The download cancelled last, which stops only at its next data, so
     # kept likewise (see _await_ending_download)
     _ending_download = None
+    _arriving = None  # the ServerImage whose copy is being opened (_open_from)
     _last_step_end = 0.0  # when the last step ended
     _step_settling = False  # ...with the keys pressed during it yet to come
     _folder_look = None  # the FolderLook under way (refresh_file_list)
@@ -216,18 +242,13 @@ class FileNavigationMixin:
         """Show the local image ``path`` (a FITS file or CASA image) in this
         tab. Returns whether it loaded (None if the user cancelled); if so it
         goes first in Open Recent."""
-        import time
-
         start_time = time.time()
         # In a page, the image opens to the frame and view of the panes it
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         with page.sync.joining(self) if page is not None else nullcontext():
-            loaded = self.on_visualization_changed(dir_load=True, path=path)
+            loaded = self._open_from(path)
             if loaded:
-                self._is_remote_mode = False
-                self._remote_file_list = []
-                self._remote_base_dir = None
                 remember_image(path)
                 self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
@@ -246,12 +267,23 @@ class FileNavigationMixin:
         the one before. Its pixels and header follow at once (load_data)."""
         self._reset_hpc_state()
         self.imagename = path
-        self.dir_entry.setText(path)
+        if self._arriving is not None:
+            self._note_server_image(self._arriving)
+        else:
+            self._leave_server()
+            self.dir_entry.setText(path)
         self.invalidate_contours()
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
         self.figure.clear()
         self.update_tab_name_from_path(path)
+
+    def _leave_server(self):
+        """The tab steps through a folder of this computer from here on."""
+        self._server_image = None
+        self._is_remote_mode = False
+        self._remote_file_list = []
+        self._remote_base_dir = None
 
     def _name_unopened(self, path):
         """``path`` did not open, and the tab is as it was: the path field
@@ -291,10 +323,9 @@ class FileNavigationMixin:
                 cache=main_window.remote_cache,
                 parent=parent or main_window,
                 casa_mode=None,
-                can_switch_server=hasattr(main_window, "_on_remote_server_changed"),
+                can_switch_server=True,
             )
-            if hasattr(main_window, "_on_remote_server_changed"):
-                browser.serverChanged.connect(main_window._on_remote_server_changed)
+            browser.serverChanged.connect(main_window._on_remote_connected)
 
             def on_file_selected(local_path, is_remote):
                 if not local_path or not os.path.exists(local_path):
@@ -306,10 +337,7 @@ class FileNavigationMixin:
 
             browser.fileSelected.connect(on_file_selected)
             browser.exec_()
-            # (it may have reconnected)
-            for update in ("_update_remote_menu_state", "_update_remote_status_indicator"):
-                if hasattr(main_window, update):
-                    getattr(main_window, update)()
+            main_window._show_connection_state()  # (it may have reconnected)
 
         except Exception:
             import traceback
@@ -326,40 +354,30 @@ class FileNavigationMixin:
         local file picked in the remote browser, ``is_remote`` False), then
         step through that folder. Returns what on_visualization_changed
         does (True once shown)."""
-        import time
-
+        if not is_remote:
+            return self.open_image_path(local_path)
         start_time = time.time()
-        self._reset_hpc_state()
-        self.imagename = local_path
-        self.dir_entry.setText(local_path)
-        self.invalidate_contours()
-        self.figure.clear()
+        source = main_window.remote_cache.remote_source(local_path)
+        path = source[1] if source else posixpath.join(folder, os.path.basename(local_path))
+        image = ServerImage.of(main_window.remote_connection, path, local_path)
         # In a page, the image opens to the frame and view of the panes it
         # follows
         page = getattr(self, "page", None)
         with page.sync.joining(self) if page is not None else nullcontext():
-            loaded = self.on_visualization_changed(dir_load=True)
-            self.update_tab_name_from_path(local_path)
-
-        # Set mode based on what was selected
-        self._is_remote_mode = is_remote
-        elapsed = time.time() - start_time
-        basename = os.path.basename(local_path)
-        if is_remote:
-            self._remote_base_dir = folder
-            # Populate remote file list for navigation
-            self._populate_remote_file_list(
-                main_window, folder, os.path.isdir(local_path), local_path
-            )
-            self.show_status_message(f"Loaded remote file: {basename} ({elapsed:.2f}s)")
-        else:
-            # Clear remote state if we selected a local file
-            self._remote_base_dir = None
-            self._remote_file_list = []
-
-            # Scan local directory for navigation
-            self._scan_directory_files()
-            self.show_status_message(f"Loaded local file: {basename} ({elapsed:.2f}s)")
+            loaded = self._open_from(local_path, image)
+            if loaded:
+                self.show_status_message(self.with_range_note(
+                    f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
+                ))
+                # The folder's images named like it, as for a local image (and
+                # not those of the folder stepped through before, till this
+                # is listed)
+                self._file_filter_pattern = _own_pattern(path)
+                self._remote_file_list = []
+                self._filter_server_images()
+                self._populate_remote_file_list()
+        if not loaded:
+            self._name_unopened(image.place)
         return loaded
 
     def _shown_path(self):
@@ -373,6 +391,57 @@ class FileNavigationMixin:
         folder = str(folder or "").rstrip("/")
         return os.path.basename(folder) or folder or "the folder"
 
+    def open_server_place(self, place):
+        """Open the image at ``place``, written as the path field shows one
+        of the server connected to: "me@server:/data/a.fits". Returns whether
+        it was so written (the status bar then says what came of it)."""
+        main_window = self.window()
+        connection = getattr(main_window, "remote_connection", None)
+        if self._server_image is not None and place.startswith(f"{self._server_image.account}:/"):
+            if self._server_connection() is None:
+                self.show_status_message(self._why_away())
+                return True
+        if not connection or not place.startswith(f"{connection.connection_info}:/"):
+            return False
+        path = posixpath.normpath(place[len(connection.connection_info) + 1:])
+        copy = self._load_remote_file(path, connection)
+        if copy and fits_kind(copy) == SPECTRUM:
+            main_window.open_spectrum(copy)
+        elif copy:
+            self.show_remote_image(main_window, copy, True, posixpath.dirname(path))
+        return True
+
+    def _note_server_image(self, image):
+        """The tab shows the copy of ``image`` (a ServerImage): it steps
+        through the folder on the server, and the path field says where the
+        image is."""
+        self._server_image = image
+        self._is_remote_mode = True
+        self._remote_base_dir = posixpath.dirname(image.path)
+
+        field = self.dir_entry
+        if field.text() != image.place:
+            field.setText(image.place)
+            usual = field.toolTip()
+
+            def another():
+                field.textChanged.disconnect(another)
+                field.setToolTip(usual)
+
+            field.setToolTip(f"On the server. Its copy here is {image.copy}\n\n{usual}")
+            field.textChanged.connect(another)
+
+    def copy_is_here(self, path=None):
+        """Whether the file ``path``, the one shown unless given, is there to
+        be read again. The copy of a server's image may be gone (the cache was
+        cleared in another window): it is then fetched again, or the status
+        bar says why not."""
+        image = self._server_image
+        path = path or self.imagename
+        if image is None or path != image.copy or os.path.exists(path):
+            return True
+        return bool(self._load_remote_file(image.path))
+
     def _scan_directory_files(self, rescan_only=False):
         """List the images beside the one shown that match the filter
         pattern, to step through.
@@ -384,10 +453,7 @@ class FileNavigationMixin:
         if not path:
             return
 
-        # A folder of this computer from here on
-        self._is_remote_mode = False
-        self._remote_file_list = []
-        self._remote_base_dir = None
+        self._leave_server()
 
         # The folder holding the image (a CASA image is a folder itself)
         self._file_base_dir = os.path.dirname(path) or "."
@@ -568,29 +634,31 @@ class FileNavigationMixin:
         place = self._file_list_index
         before, after = self._neighbours()
         opened = bool(self._shown_path())
+        # Nothing to step to while the server of the images is not connected
+        away = self._why_away() if self._is_remote_mode and self._server_connection() is None else ""
         # At the end of a folder of this computer, a step looks there again
         looks = self._can_look_again()
         for button, key, there in (
             (self._first_file_btn, "{", total > 0 and place != 0),
             (self._prev_file_btn, "[", before >= 0),
         ):
-            button.setEnabled(there)
+            button.setEnabled(there and not away)
             tip = f"{button.accessibleName()} ({key})"
             if not there:
                 tip += ": this is the first one" if total else ", once an image is open"
-            button.setToolTip(tip)
+            button.setToolTip(away or tip)
         for button, key, there in (
             (self._next_file_btn, "]", after < total),
             (self._last_file_btn, "}", total > 0 and place != total - 1),
         ):
-            button.setEnabled(there or looks)
+            button.setEnabled((there or looks) and not away)
             tip = f"{button.accessibleName()} ({key})"
             if not there:
                 tip += (
                     ": looks for files written after this one" if looks
                     else ": this is the last one" if total else ", once an image is open"
                 )
-            button.setToolTip(tip)
+            button.setToolTip(away or tip)
 
         for button, use in (
             (self._filter_btn, f"which files to step through (now {self._file_filter_pattern})"),
@@ -601,7 +669,7 @@ class FileNavigationMixin:
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
-        where = f"{folder}\nFilter: {self._file_filter_pattern}"
+        where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")
         if place >= 0:
             self._file_pos_label.setText(f"{place + 1}/{total}")
             self._file_pos_label.setToolTip(
@@ -617,443 +685,152 @@ class FileNavigationMixin:
             self._file_pos_label.setToolTip("Which file of its folder the image is, once one is open")
         self._show_in_file_list()
 
-    def _populate_remote_file_list(
-        self, main_window, remote_dir, casa_mode, current_local_path, on_done=None
-    ):
-        """Populate the file list from a remote directory for navigation
-        (async). ``on_done()``, if given, is called when that has ended,
-        however it went."""
-        # Start async population - don't block UI
-        from PyQt5.QtCore import QThread, pyqtSignal
+    def _server_connection(self):
+        """The window's connection if it is to the server whose images this
+        tab steps through, else None."""
+        connection = getattr(self.window(), "remote_connection", None)
+        if not connection or not connection.is_connected():
+            return None
+        if self._server_image is not None:
+            from ..remote.file_cache import server_name
 
-        class PopulateThread(QThread):
-            listed = pyqtSignal(list, int)  # entries, current_index
-            error = pyqtSignal(str)
+            if server_name(connection) != self._server_image.server:
+                return None  # (the same path there is another file)
+        return connection
 
-            def __init__(self, connection, remote_dir, casa_mode, current_basename):
-                super().__init__()
-                self.connection = connection
-                self.remote_dir = remote_dir
-                self.casa_mode = casa_mode
-                self.current_basename = current_basename
-                self._sftp = None
+    def _why_away(self):
+        """Why this tab's images on a server cannot be stepped through now."""
+        connection = getattr(self.window(), "remote_connection", None)
+        if self._server_image is None:
+            return "Not connected to the server"
+        account = self._server_image.account
+        if connection and connection.is_connected():
+            return f"These images are on {account}, not on the server connected to now"
+        return f"Not connected to {account}, where these images are"
 
-            def run(self):
-                try:
-                    import json
-                    import shlex
+    def _populate_remote_file_list(self, on_done=None):
+        """List the server's folder the tab steps through, in a thread.
+        ``on_done()``, if given, is called when that has ended, however it
+        went."""
+        connection, folder = self._server_connection(), self._remote_base_dir
+        self._update_nav_buttons()
+        if connection is None:
+            if on_done is not None:
+                QTimer.singleShot(0, on_done)
+            return
+        from ..remote.remote_file_browser import ListDirectoryThread, RemoteFileBrowser, base_finished
 
-                    # FAST PATH: Try executing a python script on the remote server
-                    # This filters on the server side, avoiding huge loops for large directories
-                    py_script = """
-import os, json, sys, stat
-path = sys.argv[1]
-entries = []
-casa_mode = %s
+        # (the listing the image was just chosen from will do)
+        listed = RemoteFileBrowser.listed_lately(connection, folder)
+        if listed is not None:
+            self._populate_thread = None
+            self._take_server_listing(listed)
+            if on_done is not None:
+                QTimer.singleShot(0, on_done)
+            return
 
-try:
-    with os.scandir(path) as it:
-        for e in it:
-            name = e.name
-            if name.startswith('.'): continue
-            
-            is_dir = e.is_dir()
-            
-            include = False
-            if casa_mode:
-                if is_dir and (name.endswith('.image') or name.endswith('.im')):
-                    include = True
-            else:
-                is_fits = not is_dir and name.lower().endswith(('.fits', '.fts', '.fit'))
-                if is_fits: include = True
-            
-            if include:
-                s = e.stat()
-                entries.append({
-                    'n': name,
-                    'd': is_dir,
-                    's': s.st_size,
-                    'm': s.st_mtime
-                })
-    print(json.dumps(entries))
-except Exception:
-    print("[]")
-""" % ("True" if self.casa_mode else "False")
+        thread = ListDirectoryThread(connection, folder, sizes=False)
+        self._populate_thread = thread
 
-                    # Try python3 first, then python
-                    cmd = f"python3 -c {shlex.quote(py_script)} {shlex.quote(self.remote_dir)}"
-                    try:
-                        stdin, stdout, stderr = self.connection.exec_command(
-                            cmd, timeout=LISTING_TIMEOUT
-                        )
+        def current():
+            """Whether this is the newest listing (an older one may end
+            after it), of the folder the tab still steps through."""
+            return thread is self._populate_thread and self._remote_base_dir == folder
 
-                        # Read output
-                        out_data = stdout.read().decode("utf-8").strip()
-                    except Exception:
-                        out_data = ""  # (a server that runs no commands: SFTP only)
+        def on_listed(entries):
+            if current():
+                self._take_server_listing(entries)
 
-                    entries = []
-                    success = False
+        def on_error(reason):
+            if current():
+                logger.warning(f"Failed to list {folder} on the server: {reason}")
+                self._take_server_listing([])
+                self.show_status_message(f"Could not list {folder}: {reason}")
 
-                    if out_data and out_data.startswith("["):
-                        try:
-                            raw_entries = json.loads(out_data)
-                            from ..remote.ssh_manager import RemoteFileInfo
+        thread.finished.connect(on_listed)
+        thread.error.connect(on_error)
+        FileNavigationMixin._remote_listings.add(thread)
+        ended = base_finished(thread)
+        ended.connect(begin_activity(f"Listing {folder}…", self, blocking=False).finish)
+        ended.connect(lambda: FileNavigationMixin._remote_listings.discard(thread))
+        if on_done is not None:
+            ended.connect(on_done)
+        thread.start()
 
-                            for item in raw_entries:
-                                full_path = os.path.join(self.remote_dir, item["n"])
-                                info = RemoteFileInfo(
-                                    name=item["n"],
-                                    path=full_path,
-                                    is_dir=item["d"],
-                                    size=item["s"],
-                                    mtime=item["m"],
-                                )
-                                entries.append(info)
-                            success = True
-                        except Exception:
-                            pass
+    def _take_server_listing(self, entries):
+        """Step through the images among the ``entries`` of the server's
+        folder: what the remote browser calls one, FITS or CASA."""
+        from ..remote.browser_parts import IMAGES, kind_of
 
-                    # FALLBACK: If fast path failed (no python, etc), use slower SFTP loop
-                    if not success:
-                        if self.connection.is_connected():
-                            self._sftp = self.connection.open_sftp()
-                            self._sftp.get_channel().settimeout(LISTING_TIMEOUT)
-                        else:
-                            self.error.emit("Not connected")
-                            return
-
-                        import stat
-
-                        from ..remote.ssh_manager import RemoteFileInfo
-
-                        attrs = self._sftp.listdir_attr(self.remote_dir)
-
-                        for attr in attrs:
-                            name = attr.filename
-                            if name.startswith("."):
-                                continue
-
-                            st_mode = attr.st_mode
-                            is_dir = stat.S_ISDIR(st_mode)
-
-                            # Pre-filter check
-                            include_item = False
-                            if self.casa_mode:
-                                if is_dir and (
-                                    name.endswith(".image") or name.endswith(".im")
-                                ):
-                                    include_item = True
-                            else:
-                                # Check extension for FITS files OR CASA images
-                                is_fits = not is_dir and name.lower().endswith(
-                                    (".fits", ".fts", ".fit")
-                                )
-
-                                if is_fits:
-                                    include_item = True
-
-                            if include_item:
-                                full_path = os.path.join(self.remote_dir, name)
-                                info = RemoteFileInfo(
-                                    name=name,
-                                    path=full_path,
-                                    is_dir=is_dir,
-                                    size=attr.st_size,
-                                    mtime=attr.st_mtime,
-                                )
-                                entries.append(info)
-
-                    # Sort
-                    entries.sort(key=lambda x: x.name.lower())
-
-                    # Find current index
-                    current_idx = -1
-                    for i, e in enumerate(entries):
-                        if e.name == self.current_basename:
-                            current_idx = i
-                            break
-
-                    self.listed.emit(entries, current_idx)
-
-                except Exception as e:
-                    self.error.emit(str(e))
-                finally:
-                    if self._sftp:
-                        try:
-                            self._sftp.close()
-                        except Exception:
-                            pass
-
+        images = [e for e in entries if not e.name.startswith(".") and kind_of(e) in IMAGES]
+        self._remote_file_list = sorted(images, key=lambda e: e.name.lower())
+        self._filter_server_images()
         try:
-            if (
-                not main_window.remote_connection
-                or not main_window.remote_connection.is_connected()
-            ):
-                if on_done is not None:
-                    on_done()
-                return
-
-            current_basename = os.path.basename(current_local_path)
-
-            thread = PopulateThread(
-                main_window.remote_connection, remote_dir, casa_mode, current_basename
-            )
-            self._populate_thread = thread
-
-            def current():
-                """Whether this is the newest listing (an older one may end
-                after it), of the folder the tab still steps through."""
-                return thread is self._populate_thread and self._remote_base_dir == remote_dir
-
-            def on_listed(entries, current_idx):
-                if not current():
-                    return
-                try:
-                    self._remote_file_list = entries
-                    self._file_list = [e.path for e in entries]
-                    self._file_list_index = current_idx
-                    self._update_nav_buttons()
-                except RuntimeError:
-                    pass  # Widget deleted
-
-            def on_error(msg):
-                if not current():
-                    return
-                logger.warning(f"Failed to populate remote file list: {msg}")
-                self._remote_file_list = []
-                self._file_list = []
-                self._file_list_index = -1
-                try:
-                    self._update_nav_buttons()
-                    self.show_status_message(f"Could not list {remote_dir}: {msg}")
-                except RuntimeError:
-                    pass
-
-            thread.listed.connect(on_listed)
-            thread.error.connect(on_error)
-            track_thread(thread, f"Listing {remote_dir}…", self)
-            FileNavigationMixin._remote_listings.add(thread)
-            thread.finished.connect(
-                lambda t=thread: FileNavigationMixin._remote_listings.discard(t)
-            )
-            if on_done is not None:
-                thread.finished.connect(on_done)
-            thread.start()
-
-        except Exception as e:
-            logger.warning(f"Failed to start remote file list population: {e}")
-            self._remote_file_list = []
-            self._file_list = []
-            self._file_list_index = -1
             self._update_nav_buttons()
-            if on_done is not None:
-                on_done()
+        except RuntimeError:
+            pass  # (the tab was closed meanwhile)
 
-    def _load_remote_file(self, remote_path):
-        """Download and load a remote file for navigation. Returns what
-        on_visualization_changed does (True once shown, None if the user
-        cancelled), False if it could not be downloaded."""
+    def _filter_server_images(self):
+        """The file list: the images of the server's folder that match the
+        filter, and which of them is shown."""
+        import fnmatch
+
+        shown = self._server_image.path if self._server_image is not None else None
+        self._file_list = [
+            e.path for e in self._remote_file_list if fnmatch.fnmatch(e.name, self._file_filter_pattern)
+        ]
+        self._file_list_index = self._file_list.index(shown) if shown in self._file_list else -1
+
+    def _load_remote_file(self, remote_path, connection=None):
+        """The path of the copy here of the file ``remote_path`` of the server
+        whose images the tab steps through (or of ``connection``), fetched
+        unless it is up to date; None if the user cancelled, False if it
+        could not be fetched (the status bar says why)."""
+        connection = connection or self._server_connection()
+        if connection is None:
+            self.show_status_message(self._why_away())
+            return False
         # The download's dialog leaves the file list's window usable
         if getattr(self, "_loading_remote", False):
             self.show_status_message("Still loading the last image")
             return False
         self._loading_remote = True
         try:
-            return self._fetch_and_show_remote_file(remote_path)
+            return self._fetch_remote_file(remote_path, connection)
+        except (InterruptedError, Cancelled) as e:
+            self.show_status_message(str(e) or "Cancelled")
+            return None
+        except Exception as e:
+            logger.warning(f"Failed to load {remote_path} from the server: {e}")
+            self.show_status_message(f"Could not load {os.path.basename(remote_path)}: {e}")
+            return False
         finally:
             self._loading_remote = False
 
-    def _fetch_and_show_remote_file(self, remote_path):
-        from pathlib import Path
+    def _fetch_remote_file(self, remote_path, connection):
+        """As _load_remote_file, but what goes wrong is raised (Cancelled or
+        InterruptedError: the user stopped it)."""
+        from ..remote.download_thread import DownloadThread, look_up
+        from ..remote.transfer import wait_for_download
 
-        main_window = self.window()
-        if not main_window or not hasattr(main_window, "remote_connection"):
-            return False
-
-        if (
-            not main_window.remote_connection
-            or not main_window.remote_connection.is_connected()
-        ):
-            self.show_status_message("Not connected to the server")
-            return False
-
+        cache = self.window().remote_cache
+        self._await_ending_download()
+        # (on a thread: with the window held up here, the health check could
+        # not notice a dead connection)
+        name = os.path.basename(remote_path)
+        info, copy = run_in_thread(
+            self, f"Checking {name} on the server…", look_up, connection, cache, remote_path
+        )
+        if info.is_dir and info.table_type == "":
+            raise RuntimeError("it is a folder, not a CASA image")
+        if copy:
+            return copy
+        thread = DownloadThread(connection, cache, remote_path, info)
         try:
-            from PyQt5.QtCore import QEventLoop, Qt, QTimer
-            from PyQt5.QtWidgets import QProgressDialog
-
-            from ..remote.download_thread import DownloadThread
-
-            self._await_ending_download()
-
-            # Get the remote file info (on a thread: with the window held up
-            # here, the health check could not notice a dead connection)
-            name = os.path.basename(remote_path)
-            entry = run_in_thread(
-                self,
-                f"Checking {name} on the server…",
-                main_window.remote_connection.get_file_info,
-                remote_path,
-            )
-
-            # Check cache first
-            cached_path = main_window.remote_cache.get_cached_path(
-                main_window.remote_connection.host,
-                remote_path,
-                entry.mtime,
-                entry.size,
-            )
-
-            if cached_path:
-                local_path = str(cached_path)
-            else:
-                # Download the file with progress dialog (NON-BLOCKING Main Thread)
-                local_path = main_window.remote_cache.get_cache_path(
-                    main_window.remote_connection.host,
-                    remote_path,
-                )
-
-                # Create progress dialog
-                progress = QProgressDialog(
-                    f"Downloading {name}…",
-                    "Cancel",
-                    0,
-                    100,
-                    self,
-                )
-                progress.setWindowTitle("Downloading")
-                progress.setWindowModality(Qt.WindowModal)
-                progress.setMinimumDuration(0)
-                progress.setValue(0)
-
-                # Setup Download Thread
-                download_thread = DownloadThread(
-                    main_window.remote_connection,
-                    remote_path,
-                    str(local_path),
-                    is_directory=entry.is_dir,
-                )
-
-                # Store local variables to capture result
-                download_result = {"success": False, "error": None, "path": None}
-
-                # Create local event loop to wait for thread
-                loop = QEventLoop()
-
-                def on_progress(transferred, total):
-                    if total > 0:
-                        percent = int(100 * transferred / total)
-                        progress.setValue(percent)
-                        if total > 1024 * 1024:
-                            progress.setLabelText(
-                                f"Downloading {name}…\n"
-                                f"{transferred / (1024**2):.1f} / {total / (1024**2):.1f} MB"
-                            )
-                        else:
-                            progress.setLabelText(
-                                f"Downloading {name}…\n"
-                                f"{transferred / 1024:.1f} / {total / 1024:.1f} KB"
-                            )
-
-                def on_finished(path):
-                    download_result["success"] = True
-                    download_result["path"] = path
-                    loop.quit()
-
-                def on_error(msg):
-                    download_result["success"] = False
-                    download_result["error"] = msg
-                    loop.quit()
-
-                def on_cancel():
-                    # At once: the thread sees this only when data next
-                    # arrives, which on a stalled link may be never
-                    download_thread.cancel()
-                    download_result["cancelled"] = True
-                    loop.quit()
-
-                download_thread.progress.connect(on_progress)
-                download_thread.phase.connect(progress.setLabelText)
-                download_thread.finished.connect(on_finished)
-                download_thread.error.connect(on_error)
-                progress.canceled.connect(on_cancel)
-
-                # Safety watchdog: if download thread terminates without
-                # emitting finished/error (e.g. crash in native code, OS
-                # kill, etc.), force-quit the event loop so the UI doesn't
-                # hang forever.
-                safety_timer = QTimer()
-
-                def check_thread_health():
-                    if download_thread.isFinished() and loop.isRunning():
-                        download_result["success"] = False
-                        download_result["error"] = (
-                            "Download thread terminated unexpectedly. "
-                            "The connection may have been lost."
-                        )
-                        loop.quit()
-
-                safety_timer.timeout.connect(check_thread_health)
-                safety_timer.start(2000)  # Check every 2 seconds
-
-                # Start thread and show dialog
-                download_thread.start()
-                progress.show()
-
-                # Wait for completion
-                loop.exec_()
-
-                safety_timer.stop()
-                # (Closing the dialog is also heard as Cancel)
-                progress.canceled.disconnect(on_cancel)
-                download_thread.progress.disconnect(on_progress)
-                progress.close()
-                if download_result.get("cancelled"):
-                    FileNavigationMixin._ending_download = download_thread
-                else:
-                    download_thread.wait()  # Ensure thread is joined
-
-                if not download_result["success"]:
-                    if download_result["error"]:
-                        raise Exception(download_result["error"])
-                    else:
-                        raise InterruptedError("Download cancelled")  # User cancelled
-
-                local_path = download_result["path"]
-
-                # Mark as cached
-                main_window.remote_cache.mark_cached(
-                    main_window.remote_connection.host,
-                    remote_path,
-                    Path(local_path),
-                    entry.mtime,
-                    entry.size,
-                )
-
-            # Load the file: a dynamic spectrum in its own viewer
-            if fits_kind(local_path) == SPECTRUM:
-                return main_window.open_spectrum(local_path)
-            self._reset_hpc_state()
-            self.imagename = local_path
-            self.dir_entry.setText(local_path)
-            self.invalidate_contours()
-            self.figure.clear()
-            shown = self.on_visualization_changed(dir_load=True)
-            self.update_tab_name_from_path(local_path)
-
-            return shown
-
+            return wait_for_download(self, thread)
         except InterruptedError:
-            # User cancelled the download
-            self.show_status_message("Download cancelled")
-            return None
-        except Cancelled:
-            self.show_status_message("Cancelled")
-            return None
-        except Exception as e:
-            logger.error(f"Failed to load remote file: {e}")
-            self.show_status_message(f"Failed to load remote file: {e}")
-            return False
+            FileNavigationMixin._ending_download = thread
+            raise
 
     def _await_ending_download(self):
         """Wait for the download cancelled last, if it runs yet: it replaces
@@ -1070,24 +847,38 @@ except Exception:
         if not run_in_thread(self, "Stopping the last download…", thread.wait, limit_ms):
             raise RuntimeError("the last download has not stopped yet, try again in a moment")
 
-    def _load_file_index(self, new_index, done="Loaded", kind=None):
+    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False):
         """Load file ``new_index`` of the file list (as next/previous do);
         once it is shown, the status bar says ``done`` and its name. A
         dynamic spectrum in the list goes to the Dynamic Spectrum Viewer and
         the tab keeps its image. ``kind``: what the file holds (fits_kind),
-        where that has been read."""
-        new_path = self._file_list[new_index]
-        if not self._is_remote_mode:
-            try:
-                kind = kind or run_in_thread(self, self.load_label(new_path), fits_kind, new_path)
-            except Cancelled:
-                self.show_status_message(f"Loading {os.path.basename(new_path)} cancelled")
-                return None
-            if kind == SPECTRUM:
-                main_window = self.window()
-                if hasattr(main_window, "open_spectrum"):
-                    return main_window.open_spectrum(new_path)
-                return False
+        where that has been read. ``stepping``: a dynamic spectrum, or a
+        server's file that would not open before, is left alone, and
+        PASSED_OVER returned."""
+        listed_path = new_path = self._file_list[new_index]
+        server_image = None
+        if self._is_remote_mode:
+            connection = self._server_connection()
+            new_path = self._load_remote_file(listed_path)
+            if not new_path:
+                return new_path  # the image stays
+            if stepping and self._would_not_open(listed_path, new_path):
+                return PASSED_OVER
+            server_image = ServerImage.of(connection, listed_path, new_path)
+            # (the list may have changed under the download)
+            new_index = self._file_list.index(listed_path) if listed_path in self._file_list else -1
+        try:
+            kind = kind or run_in_thread(self, self.load_label(new_path), fits_kind, new_path)
+        except Cancelled:
+            self.show_status_message(f"Loading {os.path.basename(new_path)} cancelled")
+            return None
+        if kind == SPECTRUM:
+            if stepping:
+                return PASSED_OVER
+            main_window = self.window()
+            if hasattr(main_window, "open_spectrum"):
+                return main_window.open_spectrum(new_path)
+            return False
         before = (self._file_list_index, self.imagename)
         self._file_list_index = new_index
 
@@ -1104,18 +895,14 @@ except Exception:
         if held:
             self.canvas.setUpdatesEnabled(False)
         try:
-            if self._is_remote_mode:
-                shown = self._load_remote_file(new_path)
-            else:
-                shown = self.on_visualization_changed(dir_load=True, path=new_path)
+            shown = self._open_from(new_path, server_image)
             converted = not shown or self.show_view(frame, unit, quiet=True)
             if not shown and self.imagename == before[1]:
                 self._file_list_index = before[0]  # the image stayed
-            if not self._is_remote_mode:
-                self._note_readable(new_path, shown)
-                if self._file_list[new_index : new_index + 1] != [new_path]:
-                    # (the folder was looked at meanwhile: other places)
-                    self._file_list_index = self._place_of(new_path if shown else self._shown_path())
+            self._note_readable(listed_path, shown, new_path)
+            if server_image is None and self._file_list[new_index : new_index + 1] != [new_path]:
+                # (the folder was looked at meanwhile: other places)
+                self._file_list_index = self._place_of(new_path if shown else self._shown_path())
         finally:
             view, self._step_view = self._step_view, None
             self._step_display = None
@@ -1133,18 +920,37 @@ except Exception:
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
         return shown
 
-    def _note_readable(self, path, shown):
-        """The file at ``path`` opened (``shown``) or would not (False):
-        steps pass over it from now on, until it changes."""
+    def _open_from(self, path, server_image=None):
+        """Show the image at ``path``, the copy of ``server_image`` if it is
+        one of a server's, in the place of the one shown; returns what
+        on_visualization_changed does."""
+        self._arriving = server_image
+        try:
+            return self.on_visualization_changed(dir_load=True, path=path)
+        finally:
+            self._arriving = None
+
+    def _note_readable(self, listed_path, shown, path):
+        """The file ``listed_path`` of the file list, at ``path`` here, opened
+        (``shown``) or would not (False): steps pass over it from now on,
+        until it changes."""
         if self._unreadable is None:
             self._unreadable = {}
         if shown:
-            self._unreadable.pop(path, None)
+            self._unreadable.pop(listed_path, None)
         elif shown is False:
             try:
-                self._unreadable[path] = run_in_thread(self, self.load_label(path), file_signature, path)
+                self._unreadable[listed_path] = run_in_thread(
+                    self, self.load_label(path), file_signature, path
+                )
             except Cancelled:
                 pass  # (it is tried again)
+
+    def _would_not_open(self, listed_path, copy):
+        """Whether the server's file ``listed_path``, as it is in ``copy``,
+        has been tried and would not open."""
+        tried = (self._unreadable or {}).get(listed_path)
+        return tried is not None and tried == file_signature(copy)
 
     def _say_of_step(self, message):
         """The status bar says ``message`` of a step, unless the pane only
@@ -1168,7 +974,13 @@ except Exception:
             path, unfinished = self._first_image(kind)
         if path is not None:
             return path
+        self._say_no_image(kind, unfinished)
+        return None
 
+    def _say_no_image(self, kind, unfinished=""):
+        """The status bar says why a step finds no image to go to
+        (``unfinished``: a file on its way that is still being written)."""
+        forward = kind in ("next", "last")
         folder = self._folder_name()
         if unfinished:
             why = f"{os.path.basename(unfinished)} is still being written"
@@ -1182,9 +994,8 @@ except Exception:
         elif self._file_list:
             why = f"This is the {'last' if forward else 'first'} file in {folder}"
         else:
-            return None
+            return
         self._say_of_step(why)
-        return None
 
     def _places_ahead(self, kind):
         """The places in the file list a step looks for an image at, in its
@@ -1230,10 +1041,59 @@ except Exception:
         # have: compare_sync's stepping and frame_stepped)
         page = getattr(self, "page", None)
         with page.sync.stepping(self) if page is not None else nullcontext():
-            shown = self._load_file_index(self._file_list.index(path), done, IMAGE)
+            if self._is_remote_mode:
+                shown = self._step_on_server(kind, done)
+            else:
+                shown = self._load_file_index(self._file_list.index(path), done, IMAGE)
         if shown is not None:
             self._stepped(kind)
         return shown
+
+    def _step_on_server(self, kind, done):
+        """Load the first image a step (``kind``) comes to in the server's
+        folder, as _load_file_index. What a file there holds is known only
+        once it is fetched, unless its name and its header say it is a
+        dynamic spectrum: those are passed over unfetched."""
+        for path in [self._file_list[place] for place in self._places_ahead(kind)]:
+            spectrum = self._spectrum_on_server(path)
+            if spectrum is None:
+                return None  # cancelled
+            if spectrum or path not in self._file_list:
+                continue
+            shown = self._load_file_index(self._file_list.index(path), done, stepping=True)
+            if shown is not PASSED_OVER:
+                return shown
+        self._say_no_image(kind)
+        return False
+
+    def _spectrum_on_server(self, path):
+        """Whether the server's file ``path`` is known to hold a dynamic
+        spectrum: from its copy here, else, if it is named as one, from its
+        header (it can be large, and is only stepped over). None if the user
+        cancelled reading that."""
+        from ..remote.browser_parts import header_kind, kind_of
+        from ..remote.remote_file_browser import header_text
+
+        connection = self._server_connection()
+        if connection is None:
+            return False  # (loading it says so)
+        copy = self.window().remote_cache.copy_of(self._server_image.server, path)
+        if copy is not None:
+            return fits_kind(copy) == SPECTRUM
+        entry = next((e for e in self._remote_file_list if e.path == path), None)
+        if entry is None or kind_of(entry) != SPECTRUM:
+            return False
+        try:
+            text = run_in_thread(
+                self, f"Checking {entry.name} on the server…", header_text, path, connection
+            )
+            return header_kind(text) == SPECTRUM
+        except Cancelled:
+            self.show_status_message("Cancelled")
+            return None
+        except Exception as e:
+            logger.warning(f"Header of {path} on the server not read: {e}")
+            return False  # (fetching it says what is wrong)
 
     def step_by_key(self, kind):
         """One of the keys [ ] { }: a step ("prev", "next", "first" or
@@ -1295,26 +1155,9 @@ except Exception:
     def set_file_filter(self, pattern):
         """Step through the files matching the glob ``pattern`` (all of them
         with none)."""
-        import fnmatch
-
         self._file_filter_pattern = pattern or "*"
         if self._is_remote_mode:
-            # Filter the remote file list using the pattern
-            filtered = [
-                e
-                for e in self._remote_file_list
-                if fnmatch.fnmatch(e.name, self._file_filter_pattern)
-            ]
-            self._file_list = [e.path for e in filtered]
-
-            # Find current file in filtered list
-            current_basename = self.shown_name()
-            self._file_list_index = -1
-            for i, e in enumerate(filtered):
-                if e.name == current_basename:
-                    self._file_list_index = i
-                    break
-
+            self._filter_server_images()
             self._update_nav_buttons()
         else:
             self._scan_directory_files(rescan_only=True)

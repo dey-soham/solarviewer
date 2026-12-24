@@ -106,13 +106,19 @@ class ToolLink(QObject):
             # Made by Qt and held by its own handlers alone, it would go in
             # Python's next garbage collection, before the tool says hello
             socket.setParent(self)
-            socket.readyRead.connect(lambda socket=socket: self._read(socket))
-            socket.disconnected.connect(lambda socket=socket: self._gone(socket))
+            # (to methods of this object, not lambdas: Qt drops those when it
+            # goes, which closes the sockets that are left)
+            socket.readyRead.connect(self._hear)
+            socket.disconnected.connect(self._gone)
             socket.disconnected.connect(socket.deleteLater)
             if socket.bytesAvailable():
                 self._read(socket)  # sent before this end was listening
 
-    def _gone(self, socket):
+    def _hear(self):
+        self._read(self.sender())
+
+    def _gone(self):
+        socket = self.sender()
         self._tools = [held for held in self._tools if held.socket is not socket]
 
     # ---------- Tools that stay connected ----------
@@ -248,7 +254,12 @@ class ToolLink(QObject):
                 "To see the image at a spectrum's time, open an image from its folder first"
             )
             return
-        remote = bool(getattr(tab, "_is_remote_mode", False))
+        # (the server's name, also in what is kept: another may have a folder
+        # of the same path)
+        remote = tab._server_image.server if getattr(tab, "_is_remote_mode", False) else ""
+        if remote and tab._server_connection() is None:
+            self._status(tab._why_away())
+            return
         current = getattr(tab, "_file_list_index", -1)
         reference = files[current] if 0 <= current < len(files) else files[0]
         self._request += 1
@@ -274,6 +285,9 @@ class ToolLink(QObject):
         through the local cache (e.g. opened from its cached path), list the
         server's folder for it instead, and ask for ``iso`` again when that
         is done. True if it did."""
+        from ..remote.file_cache import server_name
+        from .file_navigation import ServerImage
+
         window = self.main_window
         connection = getattr(window, "remote_connection", None)
         cache = getattr(window, "remote_cache", None)
@@ -283,12 +297,11 @@ class ToolLink(QObject):
         if connection is None or not connection.is_connected():
             return False
         source = cache.remote_source(image)
-        if source is None or source[0] != connection.host:
+        if source is None or source[0] != server_name(connection):
             return False
         folder = posixpath.dirname(source[1])
-        tab._is_remote_mode = True
-        tab._remote_base_dir = folder
-        tab._file_list = []
+        tab._note_server_image(ServerImage.of(connection, source[1], image))
+        tab._file_list, tab._file_list_index = [], -1
 
         def listed():
             if tab._file_list:
@@ -296,7 +309,7 @@ class ToolLink(QObject):
             else:
                 self._status(f"Could not list {folder} on the server")
 
-        tab._populate_remote_file_list(window, folder, os.path.isdir(image), image, listed)
+        tab._populate_remote_file_list(listed)
         return True
 
     # (These run in the background: listing and headers may be on a server.)
@@ -450,16 +463,13 @@ class ToolLink(QObject):
 
     def _open_in_folder(self, tab, folder, images, index):
         """Load ``images[index]`` in ``tab``, which then steps through ``folder``."""
-        window = self.main_window
-        tab._file_list = list(images)
+        tab._file_list, tab._file_list_index = list(images), -1  # (till one of them shows)
         if getattr(tab, "_is_remote_mode", False):
-            tab._remote_base_dir = folder
-            tab._remote_file_list = []
             tab._load_file_index(index)
-            # The tab's own listing of the folder (for its filter and playlist)
-            tab._populate_remote_file_list(
-                window, folder, images[index].endswith(".image"), tab.source_path()
-            )
+            # The tab's own listing (for its filter and playlist) of the folder
+            # of the image it shows now: the one before, if this did not come
+            tab._remote_base_dir = posixpath.dirname(tab._server_image.path)
+            tab._populate_remote_file_list()
         else:
             tab._file_base_dir = folder
             tab._load_file_index(index)

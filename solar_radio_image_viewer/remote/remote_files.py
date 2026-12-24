@@ -26,8 +26,8 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 import paramiko
 
-from .file_cache import RemoteFileCache
-from .ssh_manager import SSHConnectionError
+from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
+from .ssh_manager import SSHConnectionError, image_date, plain_name
 
 logger = logging.getLogger(__name__)
 
@@ -93,13 +93,15 @@ class RemoteFiles:
         self._all_channels = []
         self._lock = threading.Lock()
         self._stats = {}  # remote path -> (mtime, size, is_dir)
+        self._dates = {}  # CASA image -> when it last changed (image_date)
         self._casa = {}  # remote folder -> is a CASA image
         self._headers = None  # (path, mtime, size) -> header text, once read
         self._headers_file = os.path.join(str(self.cache.cache_dir), "headers.json")
 
     @property
     def host(self):
-        return self.connection.host
+        """The server, as its copies are kept: "host", or "host:port"."""
+        return server_name(self.connection)
 
     @property
     def label(self):
@@ -116,7 +118,7 @@ class RemoteFiles:
         except queue.Empty:
             self.connection.ensure_connected()
             if self.connection.transport is None:
-                raise SSHConnectionError(self.connection.last_error or "Not connected to remote server")
+                raise SSHConnectionError(self.connection.last_error or "Not connected to the server")
             sftp = self.connection.transport.open_sftp_client()
             with self._lock:
                 self._all_channels.append(sftp)
@@ -158,7 +160,19 @@ class RemoteFiles:
             with self._sftp() as sftp:
                 attr = sftp.stat(path)
             self._stats[path] = (attr.st_mtime, attr.st_size, stat.S_ISDIR(attr.st_mode))
+            self._dates.pop(path, None)
         return self._stats[path]
+
+    def _version(self, path, refresh=False):
+        """(date, size) that a copy of ``path`` is kept by. For a CASA image,
+        the date of its newest file, which takes a listing of the folder."""
+        mtime, size, is_dir = self._stat(path, refresh)
+        if is_dir:
+            if path not in self._dates:
+                with self._sftp() as sftp:
+                    self._dates[path] = image_date(mtime, sftp.listdir_attr(path))
+            mtime = self._dates[path]
+        return mtime, size
 
     def _map(self, work, items, cancelled=None, done=None):
         """[work(item)] of ``items``, on ``workers`` threads at once, the
@@ -193,6 +207,7 @@ class RemoteFiles:
             path = posixpath.join(directory, attr.filename)
             is_dir = stat.S_ISDIR(attr.st_mode)
             self._stats[path] = (attr.st_mtime, attr.st_size, is_dir)
+            self._dates.pop(path, None)
             entries.append((attr.filename, path, is_dir))
         return sorted(entries)
 
@@ -315,14 +330,28 @@ class RemoteFiles:
 
     # ---------- Fetching ----------
 
-    def cached(self, path):
-        """The local copy of ``path`` if it is cached and up to date."""
+    def cached(self, path, ask=True):
+        """The local copy of ``path`` if it is cached and up to date, for all
+        that is known if not to ``ask`` the server: whether a CASA image has
+        changed takes a listing, which for hundreds of them is slow."""
+        copy = self.cache.copy_of(self.host, path)
+        if copy is None:
+            return None
+        if not ask:
+            stats = self._stats.get(path)
+            if stats is None or (stats[2] and path not in self._dates):
+                return copy
         try:
-            mtime, size, _ = self._stat(path)
+            mtime, size = self._version(path)
         except OSError:
             return None
         local = self.cache.get_cached_path(self.host, path, mtime, size)
         return str(local) if local else None
+
+    def unfetched(self, path):
+        """A local path for ``path`` while it is not ``cached``: of its name,
+        with nothing there (where its copy goes, an outdated one may be)."""
+        return str(self.cache.get_cache_path("not fetched", path))
 
     def fetch(self, paths, progress=None, cancelled=None, checking=None):
         """{path: local copy} of ``paths`` (files or CASA folders), fetched
@@ -335,13 +364,14 @@ class RemoteFiles:
         told of: for many files that is the longer part."""
         paths = list(dict.fromkeys(paths))
         self._map(
-            lambda path: self._stat(path, refresh=True), paths, cancelled,
+            lambda path: self._version(path, refresh=True), paths, cancelled,
             (lambda n: checking(n, len(paths))) if checking else None,
         )
         local = {}
         todo = []
         for path in paths:
-            mtime, size, is_dir = self._stat(path)
+            is_dir = self._stat(path)[2]
+            mtime, size = self._version(path)
             copy = self.cached(path)
             if copy:
                 local[path] = copy
@@ -353,6 +383,7 @@ class RemoteFiles:
         state = {"bytes": 0, "files": 0}
 
         def report(nbytes=0, files=0):
+            data()
             with self._lock:
                 state["bytes"] += nbytes
                 state["files"] += files
@@ -378,11 +409,12 @@ class RemoteFiles:
         if todo:
             if progress:
                 progress(0, total_bytes, 0, len(todo))
-            local.update(self._map(one, todo, cancelled))
+            with self.connection.transfer() as data:
+                local.update(self._map(one, todo, cancelled))
         return local
 
     def _get_file(self, path, target, report, cancelled):
-        partial = f"{target}.{os.getpid()}.{threading.get_ident()}.part"
+        partial = partial_path(target)
         seen = [0]
 
         def callback(transferred, _total):
@@ -394,10 +426,9 @@ class RemoteFiles:
         try:
             with self._sftp() as sftp:
                 sftp.get(path, partial, callback=callback)
-            os.replace(partial, target)
+            put_in_place(partial, target)
         except BaseException:
-            if os.path.exists(partial):
-                os.remove(partial)
+            discard(partial)
             raise
 
     # ---------- Uploading ----------
@@ -417,12 +448,13 @@ class RemoteFiles:
         partial = f"{path}.{os.getpid()}.part"
 
         def callback(transferred, total):
+            data()
             if progress:
                 progress(transferred, total)
             if cancelled and cancelled():
                 raise Cancelled()
 
-        with self._sftp() as sftp:
+        with self.connection.transfer() as data, self._sftp() as sftp:
             try:
                 sftp.put(local, partial, callback=callback)
                 sftp.posix_rename(partial, path)
@@ -433,18 +465,14 @@ class RemoteFiles:
         self._stats.pop(path, None)
 
     def _get_dir(self, path, target, report, cancelled):
-        import shutil
-
-        partial = f"{target}.{os.getpid()}.{threading.get_ident()}.part"
+        partial = partial_path(target)
         os.makedirs(partial, exist_ok=True)
         try:
             with self._sftp() as sftp:
                 self._copy_tree(sftp, path, partial, report, cancelled)
-            if os.path.exists(target):
-                shutil.rmtree(target)
-            os.replace(partial, target)
+            put_in_place(partial, target)
         except BaseException:
-            shutil.rmtree(partial, ignore_errors=True)
+            discard(partial)
             raise
 
     def _copy_tree(self, sftp, path, target, report, cancelled):
@@ -452,7 +480,7 @@ class RemoteFiles:
             if cancelled and cancelled():
                 raise Cancelled()
             remote = posixpath.join(path, attr.filename)
-            local = os.path.join(target, attr.filename)
+            local = os.path.join(target, plain_name(attr.filename))
             if stat.S_ISDIR(attr.st_mode):
                 os.makedirs(local, exist_ok=True)
                 self._copy_tree(sftp, remote, local, report, cancelled)

@@ -426,17 +426,17 @@ def inline_unit(entry, unit):
 class StatusDotButton(QPushButton):
     """A StatusButton led by a round dot, as modern status bars show a
     connection: green while ``on`` (``set_on``), quiet while off, the
-    state it rests in. Its text still names the state, so the dot's
-    colour is never the only sign of it."""
+    state it rests in, and red while ``lost``. Its text still names the
+    state, so the dot's colour is never the only sign of it."""
 
     def __init__(self, text="", parent=None):
         super().__init__(text, parent)
         self.setObjectName("StatusButton")
         self.setProperty("dot", "true")  # (the stylesheet leaves room for it)
-        self._on = False
+        self._colour = "text_faint"  # of the palette
 
-    def set_on(self, on):
-        self._on = bool(on)
+    def set_on(self, on, lost=False):
+        self._colour = "status_on" if on else "status_off" if lost else "text_faint"
         self.update()
 
     def paintEvent(self, event):
@@ -444,7 +444,7 @@ class StatusDotButton(QPushButton):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(theme_manager.palette["status_on" if self._on else "text_faint"]))
+        painter.setBrush(QColor(theme_manager.palette[self._colour]))
         radius = STATUS_DOT / 2
         # Where the text would begin without it (inside the 1px border),
         # level with the middle of the capitals

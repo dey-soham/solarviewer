@@ -309,6 +309,8 @@ class PanelsMixin:
         opened = False
         if os.path.exists(path):
             opened = self.open_path(path)
+        elif self.open_server_place(path):
+            return
         else:
             self.show_status_message(f"No such file or image: {path}")
         if opened is False and path_from_text(self.dir_entry.text()) == path:

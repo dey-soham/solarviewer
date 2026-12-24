@@ -1043,11 +1043,11 @@ class DHSpectraWorker(StoppableThread):
     def _source_done(self, source):
         """``source`` has been dealt with, unless told to stop."""
         self.check_stop()
-        with self._count_lock:
+        total = len(self._wanted())
+        with self._count_lock:  # (while told too, or 5 of 8 could be heard after 6 of 8)
             self._sources_done += 1
-            done = self._sources_done
-        self.source_ended.emit(source)
-        self.sources_done.emit(done, len(self._wanted()))
+            self.source_ended.emit(source)
+            self.sources_done.emit(self._sources_done, total)
 
     def _wanted(self):
         expected = expected_sources(self.event_datetime.date())

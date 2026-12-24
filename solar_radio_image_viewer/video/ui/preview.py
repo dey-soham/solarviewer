@@ -197,8 +197,8 @@ class PreviewRenderer(QObject):
     def _fetch(self, request_id, files, index, options):
         """Fetch from the server what this preview needs (the sample frames
         and frame ``index``, or all of them with render_all); (files,
-        options) with the local copies (where not fetched yet: where they
-        will be, which can't be read)."""
+        options) with the local copies (where not fetched yet: paths that
+        can't be read)."""
         from ..remote_video import frame_paths, localize, remote_times, sample_indices
 
         remote = self.remote
@@ -227,11 +227,15 @@ class PreviewRenderer(QObject):
                     total,
                 ),
             )
-        self.all_fetched = all(remote.cached(p) for p in frame_paths(files, options, range(len(files))))
-        self.fetched_frames = sum(bool(remote.cached(p)) for p in files)
+
+        def copy_of(path):
+            return remote.cached(path, ask=False)
+
+        self.all_fetched = all(map(copy_of, frame_paths(files, options, range(len(files)))))
+        self.fetched_frames = sum(bool(copy_of(p)) for p in files)
 
         def local_of(path):
-            return remote.cached(path) or str(remote.cache.get_cache_path(remote.host, path))
+            return copy_of(path) or remote.unfetched(path)
 
         times = remote_times(remote, files)
         local_files, options = localize(files, options, local_of)

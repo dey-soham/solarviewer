@@ -69,7 +69,6 @@ from .noaa_events.widgets import ElidedLabel, set_source_note, source_note
 from .ui.activity import ActivityLabel
 from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
-from .ui.download_parts import CloseWithViewer
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
 from .ui.icons import themed_icon, transport_icon
@@ -584,8 +583,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
         super().__init__(use.main_window(opener) if opener is not None else None)
         self._opener = weakref.ref(opener) if opener is not None else None
-        if self.parent() is not None:
-            CloseWithViewer(self, self.parent())  # (Qt closes no child window with its parent's)
         self.setWindowTitle("Helioviewer browser")
         self.target = target or Target()
         self.settings = settings if settings is not None else QSettings(*SETTINGS)
@@ -2815,13 +2812,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         super().resizeEvent(event)
         self._fit_labels()
 
+    def _export_dialog(self):
+        """The window of an export under way, or None."""
+        dialog = self.findChild(WorkDialog)
+        return dialog if dialog is not None and dialog.isVisible() else None
+
+    def work_to_stop(self):
+        """What closing the window stops, for SolarViewer to ask about as it closes."""
+        return "The Helioviewer browser is still exporting" if self._export_dialog() is not None else ""
+
     def closeEvent(self, event):
         if self._closing:  # closed once already: there is nothing left to stop
             event.accept()
             return
         # An export under way goes first: its dialog says it is stopping
-        dialog = self.findChild(WorkDialog)
-        if dialog is not None and dialog.isVisible():
+        dialog = self._export_dialog()
+        if dialog is not None:
             self._close_after_export = True
             dialog.reject()
             event.ignore()

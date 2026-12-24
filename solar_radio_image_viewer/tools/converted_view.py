@@ -80,8 +80,9 @@ class ConvertedViewMixin:
     (what its values were multiplied by for the copies in the other unit),
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
-    ``contour_layers``, ``current_image_data``, ``current_rms_box``,
-    ``imagename``, ``invalidate_contours``, ``_is_remote_mode``,
+    ``contour_layers``, ``copy_is_here``, ``current_image_data``,
+    ``current_rms_box``, ``imagename``, ``invalidate_contours``,
+    ``_is_remote_mode``,
     ``on_visualization_changed``, ``_opened_display``,
     ``show_status_message``, ``_shown_display``, ``_temp_file_id``,
     ``value_unit``, ``_view_kind``
@@ -135,8 +136,10 @@ class ConvertedViewMixin:
         view = (frame or shown[0], unit or shown[1])
         if view == shown:
             return True
-        to = view[0] if view[0] != shown[0] else view[1]
         source, before = self.source_path(), self.imagename
+        if not self.copy_is_here(source):
+            return False  # (a server's image, as is said)
+        to = view[0] if view[0] != shown[0] else view[1]
         looks = Kept(self._shown_display(), True), list(self.current_rms_box)
         back = view == self.native_view
         error = None
@@ -171,6 +174,8 @@ class ConvertedViewMixin:
     def reload_image(self):
         """Read the file again, which may have changed on disk; an image
         shown converted is converted from it again."""
+        if not self.copy_is_here(self.source_path()):
+            return
         if self.source_path() != self.imagename:
             view = self._view_kind()
             to = view[0] if view[0] != self.native_view[0] else view[1]
