@@ -348,5 +348,17 @@ class PresetsMixin:
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
             QMessageBox.warning(self, "Could not load settings", "This isn’t a file of video settings.")
             return
-        self._apply_settings_state(state)
+        before = self._settings_state()
+        try:
+            self._apply_settings_state(state)
+        except Exception as e:  # (a value of another kind than its setting's)
+            logger.warning(f"Settings of {path}: {type(e).__name__}: {e}")
+            self._apply_settings_state(before)
+            QMessageBox.warning(
+                self,
+                "Could not load settings",
+                f"{os.path.basename(path)} is damaged: some of its values are not those of video "
+                "settings. The settings are as they were.",
+            )
+            return
         self.show_status_message(f"Settings of {os.path.basename(path)}")
