@@ -2,102 +2,135 @@
 Profile cut tool for SolarViewer.
 """
 
+import csv
 import logging
+import math
+import os
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
+    QButtonGroup,
     QDialog,
     QDoubleSpinBox,
+    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QRadioButton,
 )
 
-from .geometry import snap_to_axis
-from .preview import contrast_colors, dashed_pen, halo, halo_pen, measure_preview
-
-logger = logging.getLogger(__name__)
-
-from ..dialogs.form import canvas_ground, field_label, form_block, stat_row
-from ..shape_annotations import pixel_scales_deg, world_degrees
+from ..dialogs.form import canvas_ground, field_label, form_block, readable_number, stat_row
+from ..processing.stokes import product_unit
+from ..shape_annotations import pixel_scales_deg
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
 from ..ui.widgets import button_bar, dialog_layout, segmented
+from .measuring import point_text, take_off
+from .preview import contrast_colors, halo, measure_preview
+
+logger = logging.getLogger(__name__)
+
+
+def values_along(data, x1, y1, x2, y2):
+    """The values of the image ``data`` [x, y] along the line from (x1, y1)
+    to (x2, y2), in pixels: (xs, ys, values) at points a pixel or less
+    apart, both ends included, each interpolated linearly between the
+    middles of the pixels round it. NaN off the image, and beside a blank."""
+    points = max(math.ceil(math.hypot(x2 - x1, y2 - y1)), 1) + 1
+    xs, ys = np.linspace(x1, x2, points), np.linspace(y1, y2, points)
+    nx, ny = data.shape[:2]
+    # (the outer half of an edge pixel has that pixel's value)
+    x, y = np.clip(xs, 0, nx - 1), np.clip(ys, 0, ny - 1)
+    i, j = np.floor(x).astype(int), np.floor(y).astype(int)
+    fx, fy = x - i, y - j
+    values = np.zeros(points)
+    for di, along_x in ((0, 1 - fx), (1, fx)):
+        for dj, along_y in ((0, 1 - fy), (1, fy)):
+            weight = along_x * along_y
+            corner = data[np.minimum(i + di, nx - 1), np.minimum(j + dj, ny - 1)].astype(float)
+            # (a blank that has no weight does not blank the point)
+            values += np.where(weight > 0, weight * corner, 0.0)
+    off = (xs < -0.5) | (xs > nx - 0.5) | (ys < -0.5) | (ys > ny - 0.5)
+    values[off] = np.nan
+    return xs, ys, values
+
+
+def full_width(distances, values):
+    """The one clear peak of a cut: (the level halfway between the lowest
+    and the highest value, the distances at which the cut crosses it on
+    either side). ValueError says why there is none."""
+    lowest, highest = np.nanmin(values), np.nanmax(values)
+    peak = int(np.nanargmax(values))
+    if highest - lowest < 0.2 * abs(lowest):
+        raise ValueError("the peak does not stand out enough")
+    if peak < len(values) * 0.05 or peak > len(values) * 0.95:
+        raise ValueError("the peak is too close to an end")
+    half = (highest + lowest) / 2
+    crossings = np.count_nonzero(np.diff((values > half).astype(int)))
+    if crossings != 2:
+        raise ValueError(f"no single peak ({crossings} crossings of the half level)")
+    # A peak falls off on both sides: a side that rises more often than it
+    # falls is not one
+    for side in (values[:peak], values[peak:][::-1]):
+        if len(side) > 3 and np.count_nonzero(np.diff(side) < 0) > (len(side) - 1) * 0.5:
+            raise ValueError("the values do not fall off from the peak")
+
+    def crossing(outside, inside):
+        """Where the line between two neighbouring points is at the half level."""
+        if np.isnan(values[outside]):
+            raise ValueError("the peak runs into blank pixels")
+        part = (half - values[outside]) / (values[inside] - values[outside])
+        return distances[outside] + part * (distances[inside] - distances[outside])
+
+    left = np.flatnonzero(~(values[:peak] > half))[-1]
+    right = peak + np.flatnonzero(~(values[peak:] > half))[0]
+    return half, crossing(left, left + 1), crossing(right, right - 1)
 
 
 class ProfileMixin:
-    """Flux profile cuts (line and radial) and the profile plot dialog.
+    """Profile cuts (along a line or through a point) and their plot.
 
     Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
 
     Host attributes/methods used:
 
-    ``canvas``, ``current_image_data``, ``current_wcs``, ``figure``,
-    ``profile_action``, ``region_mode``, ``region_tool_changed``,
-    ``set_region_mode``, ``share_tool``, ``show_status_message``
+    ``canvas``, ``current_image_data``, ``current_wcs``, ``imagename``,
+    ``_measured_image``, ``profile_action``, ``region_mode``,
+    ``region_tool_changed``, ``set_region_mode``, ``share_tool``,
+    ``show_status_message``, ``shown_name``, ``stokes_combo``,
+    ``value_unit``, MeasuringMixin and RulerMixin's ``_distance_text``
+
+    ``_profile_start`` is the first click of a line, ``{"x", "y"}``, until
+    the second; ``_profile_cut`` the cut on the image, ``{"x1", "y1", "x2",
+    "y2", "radial", "plotted"}``, chosen in ``_profile_dialog`` until it is
+    plotted; ``_profile_marks`` what is drawn of either.
     """
 
     def _toggle_profile_mode(self, checked):
-        """Toggle profile mode for flux profile cut"""
+        """Toggle profile mode for profile cuts"""
         self._profile_mode = checked
         self.region_tool_changed()  # (the regions are left be while measuring)
-        if checked:
-            self.canvas.setCursor(Qt.CrossCursor)
-            page = getattr(self, "page", None)
-            if page is not None and page.sharing_tool:
-                self._activate_profile_mode()  # (chosen in another pane, in its way)
-            else:
-                self._show_profile_mode_dialog()
-        else:
-            self.show_status_message("Profile mode off")
-            # Disconnect all profile events
-            for attr in ["_profile_click_cid", "_profile_motion_cid"]:
-                if hasattr(self, attr):
-                    try:
-                        self.canvas.mpl_disconnect(getattr(self, attr))
-                    except Exception:
-                        pass
-            # Clear profile graphics including center marker
+        if not checked:
+            self._disconnect_profile()
             self._clear_profile()
-            self._clear_crosshairs()
-            measure_preview(self).end()
-            # Also clear center marker
-            if (
-                hasattr(self, "_profile_center_marker")
-                and self._profile_center_marker is not None
-            ):
-                try:
-                    self._profile_center_marker.remove()
-                except Exception:
-                    pass
-                self._profile_center_marker = None
-            # Clear preview line if any
-            if (
-                hasattr(self, "_profile_preview_line")
-                and self._profile_preview_line is not None
-            ):
-                try:
-                    self._profile_preview_line.remove()
-                except Exception:
-                    pass
-                self._profile_preview_line = None
-            self.canvas.draw_idle()
+            self.show_status_message("Profile off")
+            return
+        self.canvas.setCursor(Qt.CrossCursor)
+        page = getattr(self, "page", None)
+        if page is not None and page.sharing_tool:
+            self._activate_profile_mode()  # (chosen in another pane, in its way)
+        else:
+            self._show_profile_mode_dialog()
 
     def _show_profile_mode_dialog(self):
         """Show dialog to select profile method"""
-        from PyQt5.QtWidgets import (
-            QButtonGroup,
-            QDialog,
-            QRadioButton,
-        )
-
         dialog = QDialog(self)
         dialog.setWindowTitle("Profile cut method")
         set_hand_cursor(dialog)
@@ -106,16 +139,14 @@ class ProfileMixin:
         # Radio buttons for method selection
         btn_group = QButtonGroup(dialog)
 
-        line_radio = QRadioButton(
-            "Line: click two points (hold Shift to snap H/V)"
-        )
+        line_radio = QRadioButton("Line: click its two ends")
+        line_radio.setToolTip("Shift keeps it along a row or a column of the image")
         line_radio.setChecked(self._profile_method == "line")
         btn_group.addButton(line_radio)
         layout.addWidget(line_radio)
 
-        radial_radio = QRadioButton(
-            "Radial: click the centre, set the angle (plots both directions)"
-        )
+        radial_radio = QRadioButton("Radial: click its centre, then set its angle and length")
+        radial_radio.setToolTip("The cut runs both ways from the centre")
         radial_radio.setChecked(self._profile_method == "radial")
         btn_group.addButton(radial_radio)
         layout.addWidget(radial_radio)
@@ -141,151 +172,156 @@ class ProfileMixin:
 
     def _activate_profile_mode(self):
         """Activate profile mode with selected method"""
-
-        if self._profile_method == "line":
-            self.show_status_message(
-                "Line profile: click the first point (Shift to snap H/V)"
-            )
-            # Connect click and motion events for line mode
-            self._profile_click_cid = self.canvas.mpl_connect(
-                "button_press_event", self._profile_line_on_click
-            )
-            self._profile_motion_cid = self.canvas.mpl_connect(
-                "motion_notify_event", self._profile_line_on_motion
-            )
-        else:  # radial
-            self.show_status_message("Radial profile: click the centre")
-            self._profile_click_cid = self.canvas.mpl_connect(
-                "button_press_event", self._profile_radial_on_click
-            )
+        self._disconnect_profile()
+        radial = self._profile_method == "radial"
+        self._profile_cids = [
+            self.canvas.mpl_connect(
+                "button_press_event", self._profile_radial_on_click if radial else self._profile_line_on_click
+            ),
+            self.canvas.mpl_connect("motion_notify_event", self._profile_line_on_motion),
+        ]
         self.share_tool()  # (on a compare page, every pane's)
-
-    def _clear_profile(self):
-        """Clear profile line from plot"""
-        if self._profile_line is not None:
-            try:
-                self._profile_line.remove()
-            except Exception:
-                pass
-            self._profile_line = None
-        self._profile_start = None
-        self.canvas.draw_idle()
-
-    def _clear_crosshairs(self):
-        """Clear crosshair overlays"""
-        for line in self._profile_crosshairs:
-            try:
-                line.remove()
-            except Exception:
-                pass
-        self._profile_crosshairs = []
-        if self._profile_preview_line is not None:
-            try:
-                self._profile_preview_line.remove()
-            except Exception:
-                pass
-            self._profile_preview_line = None
-        measure_preview(self).end()
-
-    def _profile_line_on_click(self, event):
-        """Handle click for line profile mode"""
-        if event.inaxes is None or event.button != 1:
-            return
-
-        from PyQt5.QtWidgets import QApplication
-
-        modifiers = QApplication.keyboardModifiers()
-        shift_held = bool(modifiers & Qt.ShiftModifier)
-
-        if self._profile_start is None:
-            # First click - set start point
-            self._clear_profile()
-            self._profile_start = (event.xdata, event.ydata)
-
-            ax = event.inaxes
-            line, shadow = contrast_colors(self)
-            (self._profile_line,) = ax.plot(
-                [event.xdata],
-                [event.ydata],
-                "o",
-                color=line,
-                markersize=6,
-                path_effects=halo(shadow, 0),
-            )
-            self.canvas.draw_idle()
-
-            self.show_status_message(
-                f"Start: ({event.xdata:.1f}, {event.ydata:.1f}) - move mouse, click to set end (Shift for snap)"
-            )
-        else:
-            # Second click - calculate end point (with shift snap if held)
-            x1, y1 = self._profile_start
-            x2, y2 = event.xdata, event.ydata
-
-            if shift_held:
-                x2, y2 = snap_to_axis(x1, y1, x2, y2)
-
-            measure_preview(self).end()
-
-            # Show coordinate editor dialog
-            self._show_profile_coordinate_dialog(x1, y1, x2, y2)
-
-    def _profile_line_on_motion(self, event):
-        """Handle mouse motion for live preview line"""
-        if self._profile_start is None or event.inaxes is None:
-            return
-
-        from PyQt5.QtWidgets import QApplication
-
-        modifiers = QApplication.keyboardModifiers()
-        shift_held = bool(modifiers & Qt.ShiftModifier)
-
-        x1, y1 = self._profile_start
-        x2, y2 = event.xdata, event.ydata
-
-        # Apply shift snap if held
-        if shift_held:
-            x2, y2 = snap_to_axis(x1, y1, x2, y2)
-
-        line, shadow = contrast_colors(self)
-        measure_preview(self).show_lines(
-            event.inaxes,
-            [((x1, y1), (x2, y2), dashed_pen(line, 1.2, 1.0))],
-            halo_pen(shadow, 1.2),
+        self.show_status_message(
+            "Radial profile: click its centre"
+            if radial
+            else "Line profile: click its two ends (Shift: along a row or a column)"
         )
 
-        # Calculate and show distance
-        pixel_dist = np.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
+    def _disconnect_profile(self):
+        for cid in self._profile_cids:
+            self.canvas.mpl_disconnect(cid)
+        self._profile_cids = []
+
+    def _clear_profile(self):
+        """No cut on the image, whole or half drawn, and no dialog on one."""
+        self._profile_start = self._profile_cut = None
+        take_off(self._profile_marks)
+        measure_preview(self).end()
+        dialog, self._profile_dialog = self._profile_dialog, None
+        if dialog is not None:
+            dialog.close()
+        self.canvas.draw_idle()
+
+    # ----------------------------------------------------------- the clicks
+    def _profile_line_on_click(self, event):
+        """The first end of a cut, or the second, which asks for its plot."""
+        point = self._measure_clicked(event)
+        if point is None:
+            return
+        if self._profile_start is None:
+            self._clear_profile()
+            self._profile_start = {"x": point[0], "y": point[1]}
+            self._measured_image = self.imagename
+            self._draw_profile_cut()
+            self.canvas.draw_idle()
+            self.show_status_message(
+                f"From pixel {point_text(*point)}: click the other end "
+                "(Shift: along a row or a column, Esc: give it up)"
+            )
+            return
+        line = self._line_to(self._profile_start, point, event)
+        if line[:2] == line[2:]:
+            return  # (a double click is one point)
+        self._profile_start = None
+        measure_preview(self).end()
+        self._show_profile_coordinate_dialog(*line)
+
+    def _profile_line_on_motion(self, event):
+        """The line follows the mouse from the first click to the second."""
+        line = self._following_line(self._profile_start, event)
+        if line is None:
+            return
+        x1, y1, x2, y2 = line
+        self._preview_lines([((x1, y1), (x2, y2), 1.2, 1.0)])
         self.show_status_message(
-            f"Distance: {pixel_dist:.1f} px | Shift for H/V snap | Click to confirm",
+            f"{self._distance_text(*line)}: click the other end "
+            "(Shift: along a row or a column, Esc: give it up)",
             flush=False,
         )
 
     def _profile_radial_on_click(self, event):
-        """Handle click for radial profile mode - click center, then show dialog"""
-        if event.inaxes is None or event.button != 1:
+        """The centre of a radial cut, new or (its dialog still open) moved."""
+        point = self._measure_clicked(event)
+        if point is None:
             return
+        if self._profile_dialog is not None:
+            self._profile_dialog.set_centre(*point)
+        else:
+            self._show_radial_profile_dialog(*point)
 
-        cx, cy = event.xdata, event.ydata
-
-        # Draw center marker
-        self._clear_profile()
-        ax = event.inaxes
-        line, shadow = contrast_colors(self)
-        (self._profile_line,) = ax.plot(
-            [cx], [cy], "*", color=line, markersize=12, path_effects=halo(shadow, 0)
-        )
+    # ------------------------------------------------------ the cut's dialogs
+    def _set_profile_cut(self, x1, y1, x2, y2, radial=False, plotted=False):
+        self._profile_cut = dict(x1=x1, y1=y1, x2=x2, y2=y2, radial=radial, plotted=plotted)
+        self._draw_profile_cut()
         self.canvas.draw_idle()
 
-        # Show radial input dialog
-        self._show_radial_profile_dialog(cx, cy)
+    def _draw_profile_cut(self):
+        """The first end of a cut, or the cut (dashed while its dialog is
+        open; a radial one with a star at its centre), on the image."""
+        take_off(self._profile_marks)
+        if self._nav_axes() is None:
+            return
+        if self._profile_start is not None:
+            self._profile_marks.append(self._point_mark(self._profile_start["x"], self._profile_start["y"]))
+            return
+        cut = self._profile_cut
+        if cut is None:
+            return
+        line, shadow = contrast_colors(self)
+        xs, ys = [cut["x1"], cut["x2"]], [cut["y1"], cut["y2"]]
+        self._profile_marks.append(
+            self._line_mark(
+                xs,
+                ys,
+                "-" if cut["plotted"] else "--",
+                color=line,
+                linewidth=1.5,
+                marker="o",
+                markersize=6,
+                path_effects=halo(shadow, 1.5),
+            )
+        )
+        if cut["radial"]:
+            self._profile_marks.append(self._point_mark(sum(xs) / 2, sum(ys) / 2, "*", 14, zorder=10))
+
+    def _cut_dialog(self, title):
+        """An empty dialog for choosing the cut; Cancel takes the cut away."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(title)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        set_hand_cursor(dialog)
+        dialog.rejected.connect(self._clear_profile)
+        self._profile_dialog = dialog
+        self._measured_image = self.imagename
+        return dialog, dialog_layout(dialog)
+
+    def _cut_buttons(self, dialog, ends, radial):
+        """Extract profile, which plots the cut with the ``ends()`` chosen,
+        and Cancel."""
+
+        def extract():
+            cut = ends()
+            self._profile_dialog = None
+            dialog.accept()
+            self._set_profile_cut(*cut, radial=radial, plotted=True)
+            self._extract_and_show_profile(*cut, is_radial=radial)
+
+        box, _ = button_bar(primary=("Extract profile", extract), secondary=("Cancel", dialog.reject))
+        return box
+
+    @staticmethod
+    def _pixel_spin(value, prefix=""):
+        """A position on the image, in pixels; a cut may start off it."""
+        spin = QDoubleSpinBox()
+        spin.setRange(-100000, 100000)
+        spin.setDecimals(1)
+        spin.setValue(value)
+        spin.setPrefix(prefix)
+        return spin
 
     def _show_profile_coordinate_dialog(self, x1, y1, x2, y2):
         """Show dialog to edit/confirm profile cut coordinates"""
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Profile cut coordinates")
-        set_hand_cursor(dialog)
-        layout = dialog_layout(dialog)
+        dialog, layout = self._cut_dialog("Profile cut coordinates")
 
         # Instructions
         hint = QLabel("The end points of the cut, in pixels. Correct them here if needed.")
@@ -295,100 +331,35 @@ class ProfileMixin:
 
         # Coordinate inputs
         coord_layout = form_block(layout, pairs=2)
+        spins = []
+        for index, (name, value) in enumerate((("Start X", x1), ("Start Y", y1), ("End X", x2), ("End Y", y2))):
+            row, column = divmod(index, 2)
+            coord_layout.addWidget(field_label(name), row, 2 * column)
+            spin = self._pixel_spin(value)
+            coord_layout.addWidget(spin, row, 2 * column + 1)
+            spins.append(spin)
 
-        coord_layout.addWidget(field_label("Start X"), 0, 0)
-        x1_spin = QDoubleSpinBox()
-        x1_spin.setRange(0, 10000)
-        x1_spin.setDecimals(1)
-        x1_spin.setValue(x1)
-        coord_layout.addWidget(x1_spin, 0, 1)
+        def ends():
+            return [spin.value() for spin in spins]
 
-        coord_layout.addWidget(field_label("Start Y"), 0, 2)
-        y1_spin = QDoubleSpinBox()
-        y1_spin.setRange(0, 10000)
-        y1_spin.setDecimals(1)
-        y1_spin.setValue(y1)
-        coord_layout.addWidget(y1_spin, 0, 3)
-
-        coord_layout.addWidget(field_label("End X"), 1, 0)
-        x2_spin = QDoubleSpinBox()
-        x2_spin.setRange(0, 10000)
-        x2_spin.setDecimals(1)
-        x2_spin.setValue(x2)
-        coord_layout.addWidget(x2_spin, 1, 1)
-
-        coord_layout.addWidget(field_label("End Y"), 1, 2)
-        y2_spin = QDoubleSpinBox()
-        y2_spin.setRange(0, 10000)
-        y2_spin.setDecimals(1)
-        y2_spin.setValue(y2)
-        coord_layout.addWidget(y2_spin, 1, 3)
-
-        def do_extract():
-            dialog.accept()
-            # Get final coordinates
-            fx1, fy1 = x1_spin.value(), y1_spin.value()
-            fx2, fy2 = x2_spin.value(), y2_spin.value()
-
-            # Draw final line on plot
-            ax = self.figure.axes[0] if self.figure.axes else None
-            if ax:
-                if self._profile_line is not None:
-                    try:
-                        self._profile_line.remove()
-                    except Exception:
-                        pass  # (the figure was redrawn while the dialog was open)
-                line, shadow = contrast_colors(self)
-                (self._profile_line,) = ax.plot(
-                    [fx1, fx2],
-                    [fy1, fy2],
-                    "-",
-                    color=line,
-                    linewidth=1.5,
-                    marker="o",
-                    markersize=6,
-                    path_effects=halo(shadow, 1.5),
-                )
-                self.canvas.draw_idle()
-
-            # Extract and show profile
-            self._extract_and_show_profile(fx1, fy1, fx2, fy2)
-
-        box, _ = button_bar(
-            primary=("Extract profile", do_extract), secondary=("Cancel", dialog.reject)
-        )
-        layout.addWidget(box)
-        dialog.rejected.connect(self._clear_profile)  # (the start point's dot)
-
-        # Reset for next measurement
-        self._profile_start = None
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        for spin in spins:
+            spin.valueChanged.connect(lambda _value: self._set_profile_cut(*ends()))
+        layout.addWidget(self._cut_buttons(dialog, ends, radial=False))
+        self._set_profile_cut(*ends())
         dialog.show()
 
     def _show_radial_profile_dialog(self, cx, cy):
         """Show dialog for radial profile - set angle and length from center"""
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Radial profile settings")
-        set_hand_cursor(dialog)
-        layout = dialog_layout(dialog)
+        dialog, layout = self._cut_dialog("Radial profile settings")
         form = form_block(layout)
 
         # Center coordinates (editable)
         center_layout = QHBoxLayout()
         center_layout.setSpacing(8)
-        cx_spin = QDoubleSpinBox()
-        cx_spin.setRange(0, 10000)
-        cx_spin.setDecimals(1)
-        cx_spin.setValue(cx)
-        cx_spin.setPrefix("X ")
-        center_layout.addWidget(cx_spin)
-        cy_spin = QDoubleSpinBox()
-        cy_spin.setRange(0, 10000)
-        cy_spin.setDecimals(1)
-        cy_spin.setValue(cy)
-        cy_spin.setPrefix("Y ")
-        center_layout.addWidget(cy_spin)
+        cx_spin, cy_spin = self._pixel_spin(cx, "X "), self._pixel_spin(cy, "Y ")
+        for spin in (cx_spin, cy_spin):
+            spin.setToolTip("In pixels; another click on the image moves the centre there")
+            center_layout.addWidget(spin)
         form.addWidget(field_label("Centre"), 0, 0)
         form.addLayout(center_layout, 0, 1)
 
@@ -397,10 +368,7 @@ class ProfileMixin:
         angle_spin.setRange(0, 180)
         angle_spin.setDecimals(1)
         angle_spin.setSuffix("°")
-        angle_spin.setValue(0)
-        angle_spin.setToolTip(
-            "0° = East-West, 90° = North-South (profile extends both ways from the centre)"
-        )
+        angle_spin.setToolTip("From the image's rows, anticlockwise: 90° runs up a column")
         form.addWidget(field_label("Angle"), 1, 0)
         form.addWidget(angle_spin, 1, 1)
 
@@ -408,16 +376,19 @@ class ProfileMixin:
         quick_buttons = []
         for angle in [0, 45, 90, 135, 180]:
             btn = QPushButton(f"{angle}°")
+            btn.setToolTip(f"Set the angle to {angle}°")
+            btn.setAutoDefault(False)
             btn.clicked.connect(lambda checked, a=angle: angle_spin.setValue(a))
             quick_buttons.append(btn)
         form.addWidget(segmented(quick_buttons, stretch=True), 2, 1)
 
         # Length input
         length_spin = QDoubleSpinBox()
-        length_spin.setRange(1, 5000)
+        length_spin.setRange(1, 100000)
         length_spin.setDecimals(1)
         length_spin.setSuffix(" px")
         length_spin.setValue(100)
+        length_spin.setToolTip("How far the cut runs from the centre, both ways")
         form.addWidget(field_label("Length"), 3, 0)
         form.addWidget(length_spin, 3, 1)
 
@@ -426,180 +397,33 @@ class ProfileMixin:
         note_label.setObjectName("Hint")
         form.addWidget(note_label, 4, 1)
 
-        def update_note():
-            L = length_spin.value()
-            note_label.setText(
-                f"±{L:.0f} px from the centre, {2 * L:.0f} px in all"
-            )
+        def ends():
+            """Both ends of the cut, either way from the centre."""
+            angle, length = math.radians(angle_spin.value()), length_spin.value()
+            dx, dy = length * math.cos(angle), length * math.sin(angle)
+            x, y = cx_spin.value(), cy_spin.value()
+            return x - dx, y - dy, x + dx, y + dy
 
-        length_spin.valueChanged.connect(update_note)
-        update_note()
-
-        # Preview update function (always shows preview)
-        _updating_preview = [False]  # Use list to allow modification in nested function
-
-        def update_preview():
-            if _updating_preview[0]:
-                return  # Prevent recursion
-            _updating_preview[0] = True
-            try:
-                ax = self.figure.axes[0] if self.figure.axes else None
-                if not ax:
-                    return
-
-                c_x, c_y = cx_spin.value(), cy_spin.value()
-                angle = np.radians(angle_spin.value())
-                length = length_spin.value()
-
-                # Calculate BOTH endpoints (bidirectional from center)
-                x1 = c_x - length * np.cos(angle)
-                y1 = c_y - length * np.sin(angle)
-                x2 = c_x + length * np.cos(angle)
-                y2 = c_y + length * np.sin(angle)
-
-                # Update line on plot
-                if self._profile_preview_line is not None:
-                    try:
-                        self._profile_preview_line.remove()
-                    except Exception:
-                        pass
-                line, shadow = contrast_colors(self)
-                (self._profile_preview_line,) = ax.plot(
-                    [x1, x2],
-                    [y1, y2],
-                    "--",
-                    color=line,
-                    linewidth=1.5,
-                    path_effects=halo(shadow, 1.5),
-                )
-                # Mark center
-                if (
-                    hasattr(self, "_profile_center_marker")
-                    and self._profile_center_marker is not None
-                ):
-                    try:
-                        self._profile_center_marker.remove()
-                    except Exception:
-                        pass
-                (self._profile_center_marker,) = ax.plot(
-                    [c_x],
-                    [c_y],
-                    "*",
-                    color=line,
-                    markersize=12,
-                    path_effects=halo(shadow, 0),
-                )
-                self.canvas.draw_idle()
-            finally:
-                _updating_preview[0] = False
-
-        # Connect spinboxes to update preview
-        angle_spin.valueChanged.connect(update_preview)
-        length_spin.valueChanged.connect(update_preview)
-        cx_spin.valueChanged.connect(update_preview)
-        cy_spin.valueChanged.connect(update_preview)
-
-        # Initial preview
-        update_preview()
-
-        def do_extract():
-            dialog.accept()
-            c_x, c_y = cx_spin.value(), cy_spin.value()
-            angle = np.radians(angle_spin.value())
+        def show_cut():
             length = length_spin.value()
+            note_label.setText(f"±{length:.0f} px from the centre, {2 * length:.0f} px in all")
+            self._set_profile_cut(*ends(), radial=True)
 
-            # Calculate BOTH endpoints (bidirectional from center)
-            x1 = c_x - length * np.cos(angle)
-            y1 = c_y - length * np.sin(angle)
-            x2 = c_x + length * np.cos(angle)
-            y2 = c_y + length * np.sin(angle)
+        def set_centre(x, y):
+            cx_spin.setValue(x)
+            cy_spin.setValue(y)
 
-            # Clear preview line only (keep center marker)
-            if self._profile_preview_line is not None:
-                try:
-                    self._profile_preview_line.remove()
-                except Exception:
-                    pass
-                self._profile_preview_line = None
-
-            ax = self.figure.axes[0] if self.figure.axes else None
-            if ax:
-                if self._profile_line is not None:
-                    try:
-                        self._profile_line.remove()
-                    except Exception:
-                        pass
-                # Draw final line AND redraw center marker
-                line, shadow = contrast_colors(self)
-                (self._profile_line,) = ax.plot(
-                    [x1, x2],
-                    [y1, y2],
-                    "-",
-                    color=line,
-                    linewidth=1.5,
-                    marker="o",
-                    markersize=6,
-                    path_effects=halo(shadow, 1.5),
-                )
-                # Redraw center marker on top
-                if (
-                    hasattr(self, "_profile_center_marker")
-                    and self._profile_center_marker is not None
-                ):
-                    try:
-                        self._profile_center_marker.remove()
-                    except Exception:
-                        pass
-                (self._profile_center_marker,) = ax.plot(
-                    [c_x],
-                    [c_y],
-                    "*",
-                    color=line,
-                    markersize=14,
-                    zorder=10,
-                    path_effects=halo(shadow, 0),
-                )
-                self.canvas.draw_idle()
-
-            # Extract profile (radial mode - center at 0)
-            self._extract_and_show_profile(x1, y1, x2, y2, is_radial=True)
-
-        box, _ = button_bar(
-            primary=("Extract profile", do_extract), secondary=("Cancel", dialog.reject)
-        )
-        layout.addWidget(box)
-
-        def on_reject():
-            # Clear preview line on cancel
-            if self._profile_preview_line is not None:
-                try:
-                    self._profile_preview_line.remove()
-                except Exception:
-                    pass
-                self._profile_preview_line = None
-            if (
-                hasattr(self, "_profile_center_marker")
-                and self._profile_center_marker is not None
-            ):
-                try:
-                    self._profile_center_marker.remove()
-                except Exception:
-                    pass
-                self._profile_center_marker = None
-            self._clear_profile()
-            self.canvas.draw_idle()
-
-        dialog.rejected.connect(on_reject)
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        for spin in (cx_spin, cy_spin, angle_spin, length_spin):
+            spin.valueChanged.connect(lambda _value: show_cut())
+        dialog.set_centre = set_centre
+        layout.addWidget(self._cut_buttons(dialog, ends, radial=True))
+        show_cut()
         dialog.show()
 
+    # ---------------------------------------------------------- the profile
     def _extract_and_show_profile(self, x1, y1, x2, y2, is_radial=False):
-        """Extract flux profile along line and show dialog
-
-        Args:
-            is_radial: If True, distances are centered at 0 (from -half to +half)
-        """
+        """The profile along a cut, in its own window; from its middle if
+        ``is_radial``, else from its first end."""
         if self.current_image_data is None:
             QMessageBox.warning(self, "No data", "No image data loaded")
             return
@@ -609,326 +433,204 @@ class ProfileMixin:
             self._extract_profile(x1, y1, x2, y2, is_radial)
 
     def _extract_profile(self, x1, y1, x2, y2, is_radial):
-        from scipy.ndimage import map_coordinates
+        xs, ys, profile = values_along(self.current_image_data, x1, y1, x2, y2)
+        if not np.isfinite(profile).any():
+            QMessageBox.information(
+                self, "No values", "Every pixel along the cut is blank, or off the image."
+            )
+            return
 
-        # Calculate number of points along the line
-        pixel_dist = np.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2)
-        num_points = max(int(np.ceil(pixel_dist)), 2)
-
-        # Create coordinates along the line
-        x_coords = np.linspace(x1, x2, num_points)
-        y_coords = np.linspace(y1, y2, num_points)
-
-        # Extract profile using bilinear interpolation
-        # Note: map_coordinates expects (row, col) = (y, x) for image data
-        # (NaN off the image: zeros there would be fake flux, and a fake
-        # baseline for the FWHM)
-        profile = map_coordinates(
-            self.current_image_data, [x_coords, y_coords], order=1, cval=np.nan
-        )
-
-        # Calculate distance array
+        length, dist_unit, world_coords = math.hypot(x2 - x1, y2 - y1), "pixels", None
         if self.current_wcs:
             try:
+                # Point by point: a point off the sky raises here, where
+                # CASA's toworldmany carries on and gives wrong numbers for
+                # the whole line
+                world_coords = np.array([self._sky_point(x, y) for x, y in zip(xs, ys)])
                 # (the pixels need not be square)
                 scale_x, scale_y = (v * 3600 for v in pixel_scales_deg(self.current_wcs))
-                length = np.hypot((x2 - x1) * scale_x, (y2 - y1) * scale_y)
-
-                if is_radial:
-                    # Radial mode: center at 0, from -half_dist to +half_dist
-                    half_dist = length / 2
-                    distances = np.linspace(-half_dist, half_dist, num_points)
-                else:
-                    # Line mode: from 0 to end
-                    distances = np.linspace(0, length, num_points)
-                dist_unit = "arcsec"
-
-                # Get WCS world coordinates for secondary axis
-                # Convert pixel coords to world coords, point by point: a point
-                # off the sky raises here, where toworldmany carries on and
-                # gives wrong numbers for the whole line
-                world_coords = np.array(
-                    [
-                        world_degrees(self.current_wcs, px, py)
-                        for px, py in zip(x_coords, y_coords)
-                    ]
-                )
-                wcs_available = True
-            except Exception as e:
-                self.show_status_message(f"WCS conversion error: {e}")
-                if is_radial:
-                    half_dist = pixel_dist / 2
-                    distances = np.linspace(-half_dist, half_dist, num_points)
-                else:
-                    distances = np.linspace(0, pixel_dist, num_points)
-                dist_unit = "pixels"
-                world_coords = None
-                wcs_available = False
-        else:
-            if is_radial:
-                half_dist = pixel_dist / 2
-                distances = np.linspace(-half_dist, half_dist, num_points)
-            else:
-                distances = np.linspace(0, pixel_dist, num_points)
-            dist_unit = "pixels"
-            world_coords = None
-            wcs_available = False
+                length, dist_unit = math.hypot((x2 - x1) * scale_x, (y2 - y1) * scale_y), "arcsec"
+            except Exception:
+                logger.info("Profile in pixels: part of the cut is off the sky", exc_info=True)
+        start = -length / 2 if is_radial else 0.0
+        distances = np.linspace(start, start + length, len(profile))
 
         self.show_status_message(
-            f"Extracted {num_points} points from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})"
+            f"Profile of {len(profile)} points from pixel {point_text(x1, y1)} to {point_text(x2, y2)}"
+            + ("" if world_coords is not None or not self.current_wcs else ", in pixels: it leaves the sky")
         )
-        self.show_status_message(
-            f"Flux range: {np.nanmin(profile):.4g} to {np.nanmax(profile):.4g}"
-        )
-
-        # Show profile dialog with dual x-axis (distance + WCS)
         self._show_profile_plot_dialog(
-            profile, distances, dist_unit, world_coords, wcs_available, x1, y1, x2, y2
+            profile, distances, dist_unit, world_coords, world_coords is not None, x1, y1, x2, y2
         )
+
+    def _profile_quantity(self):
+        """What the image's values are, and their unit: ("Flux", "Jy/beam"),
+        ("Brightness temperature", "K"), or a ratio or an angle by the name
+        of the product, ("Vfrac", "")."""
+        product, unit = self.stokes_combo.currentText(), self.value_unit()
+        if product_unit(product, "Jy") != "Jy":
+            return product, unit
+        kind = unit.upper()
+        if kind == "K":
+            return "Brightness temperature", unit
+        return ("Flux" if kind.startswith("JY") else "Value"), unit
 
     def _show_profile_plot_dialog(
         self, profile, distances, dist_unit, world_coords, wcs_available, x1, y1, x2, y2
     ):
-        """Show dialog with profile plot - single plot with dual x-axes (distance + WCS)"""
+        """The plot of a profile over the distance along the cut, with the
+        sky coordinate that changes most along it on top."""
+        quantity, unit = self._profile_quantity()
+        name = f"{quantity} ({unit})" if unit else quantity
         dialog = QDialog(self)
-        dialog.setWindowTitle("Flux profile")
+        dialog.setWindowTitle("Profile")
         set_hand_cursor(dialog)
         dialog.setMinimumSize(600, 400)
         fit_to_screen(dialog, 800, 600)
         layout = dialog_layout(dialog)
 
-        # Create figure with single plot
         # (constrained: the labels stay in the figure at any window size)
         fig = Figure(figsize=(8, 5), layout="constrained")
         canvas = FigureCanvas(fig)
         layout.addWidget(canvas, stretch=1)
 
-        # Main plot with distance on bottom x-axis
         ax = fig.add_subplot(111)
-        ax.plot(distances, profile, "b-", linewidth=1.5)
-        ax.fill_between(distances, profile, alpha=0.3)
+        (curve,) = ax.plot(distances, profile, "-", linewidth=1.5)
+        filled = ax.fill_between(distances, profile, alpha=0.25, linewidth=0)
         origin = "centre" if distances[0] < 0 else "start"
         ax.set_xlabel(f"Distance from {origin} ({dist_unit})")
-        ax.set_ylabel("Flux")
-        ax.set_title(f"Profile from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})")
+        ax.set_ylabel(name)
+        ax.set_title(
+            f"{self.shown_name()}, Stokes {self.stokes_combo.currentText()}: "
+            f"pixel {point_text(x1, y1)} to {point_text(x2, y2)}"
+        )
         ax.grid(True, alpha=0.3)
 
-        # Calculate FWHM (only for suitable single-peak profiles)
-        fwhm_value = None
-        fwhm_left = None
-        fwhm_right = None
-
+        width, half_marks, note = None, [], None
         try:
-            # Find max and baseline
-            max_val = np.nanmax(profile)
-            min_val = np.nanmin(profile)
-            half_max = (max_val + min_val) / 2
-            max_idx = np.nanargmax(profile)
-
-            # Validation: Check if profile is suitable for FWHM
-            # 1. Peak must be prominent (at least 20% above min)
-            prominence = (max_val - min_val) / (abs(min_val) + 1e-10)
-            if prominence < 0.2:
-                raise ValueError("Peak not prominent enough")
-
-            # 2. Peak should not be at the edges
-            if max_idx < len(profile) * 0.05 or max_idx > len(profile) * 0.95:
-                raise ValueError("Peak too close to edge")
-
-            # 3. Count number of crossings through half-max (should be exactly 2 for FWHM)
-            above_half = profile > half_max
-            crossings = np.sum(np.diff(above_half.astype(int)) != 0)
-            if crossings != 2:
-                raise ValueError(f"Multiple peaks detected ({crossings} crossings)")
-
-            # 4. Check monotonic decrease from peak to half-max on both sides
-            # Left side: profile should generally decrease from max to left crossing
-            left_half = profile[:max_idx]
-            if len(left_half) > 3:
-                # Check if left side is mostly increasing toward peak
-                left_diffs = np.diff(left_half)
-                if np.sum(left_diffs < 0) > len(left_diffs) * 0.5:
-                    raise ValueError("Non-monotonic left side")
-
-            # Right side: profile should generally decrease from max to right crossing
-            right_half = profile[max_idx:]
-            if len(right_half) > 3:
-                # Check if right side is mostly decreasing from peak
-                right_diffs = np.diff(right_half)
-                if np.sum(right_diffs > 0) > len(right_diffs) * 0.5:
-                    raise ValueError("Non-monotonic right side")
-
-            # Find left crossing point (from max going left)
-            left_indices = np.where(profile[:max_idx] <= half_max)[0]
-            if len(left_indices) > 0:
-                left_idx = left_indices[-1]
-                # Linear interpolation for better accuracy
-                if left_idx + 1 < len(profile):
-                    denom = profile[left_idx + 1] - profile[left_idx]
-                    if abs(denom) > 1e-10:
-                        frac = (half_max - profile[left_idx]) / denom
-                        fwhm_left = distances[left_idx] + frac * (
-                            distances[left_idx + 1] - distances[left_idx]
-                        )
-                    else:
-                        fwhm_left = distances[left_idx]
-                else:
-                    fwhm_left = distances[left_idx]
-
-            # Find right crossing point (from max going right)
-            right_indices = np.where(profile[max_idx:] <= half_max)[0]
-            if len(right_indices) > 0:
-                right_idx = max_idx + right_indices[0]
-                # Linear interpolation for better accuracy
-                if right_idx > 0:
-                    denom = profile[right_idx] - profile[right_idx - 1]
-                    if abs(denom) > 1e-10:
-                        frac = (half_max - profile[right_idx - 1]) / denom
-                        fwhm_right = distances[right_idx - 1] + frac * (
-                            distances[right_idx] - distances[right_idx - 1]
-                        )
-                    else:
-                        fwhm_right = distances[right_idx]
-                else:
-                    fwhm_right = distances[right_idx]
-
-            # Calculate FWHM if both crossing points found
-            if fwhm_left is not None and fwhm_right is not None:
-                fwhm_value = abs(fwhm_right - fwhm_left)
-
-                # Draw FWHM visualization
+            half, left, right = full_width(distances, profile)
+            width = right - left
+            half_marks = [
                 ax.axhline(
-                    y=half_max,
-                    color="red",
-                    linestyle="--",
-                    alpha=0.7,
-                    label=f"Half max = {half_max:.4g}",
-                )
-                ax.plot(
-                    [fwhm_left, fwhm_right],
-                    [half_max, half_max],
-                    "r-",
+                    half, linestyle="--", linewidth=1, alpha=0.7, label=f"Half maximum {readable_number(half)}"
+                ),
+                *ax.plot(
+                    [left, right],
+                    [half, half],
+                    "o-",
                     linewidth=2.5,
-                    label=f"FWHM = {fwhm_value:.3f} {dist_unit}",
-                )
-                ax.plot(
-                    [fwhm_left, fwhm_right], [half_max, half_max], "ro", markersize=8
-                )
-
-                # Add vertical lines at FWHM boundaries
-                ax.axvline(x=fwhm_left, color="red", linestyle=":", alpha=0.5)
-                ax.axvline(x=fwhm_right, color="red", linestyle=":", alpha=0.5)
-
-                ax.legend(loc="best", fontsize=9)
-
-                # Print to terminal professionally
-                print("\n" + "=" * 50)
-                print("         FLUX PROFILE FWHM MEASUREMENT")
-                print("=" * 50)
-                print(f"  {'Max Value':<20} {max_val:>15.6g}")
-                print(f"  {'Min Value':<20} {min_val:>15.6g}")
-                print(f"  {'Half Maximum':<20} {half_max:>15.6g}")
-                print(f"  {'Left Position':<20} {fwhm_left:>15.3f} {dist_unit}")
-                print(f"  {'Right Position':<20} {fwhm_right:>15.3f} {dist_unit}")
-                print(f"  {'FWHM':<20} {fwhm_value:>15.3f} {dist_unit}")
-                print("=" * 50 + "\n")
+                    markersize=7,
+                    label=f"FWHM {readable_number(width)} {dist_unit}",
+                ),
+                ax.axvline(left, linestyle=":", linewidth=1, alpha=0.7),
+                ax.axvline(right, linestyle=":", linewidth=1, alpha=0.7),
+            ]
+            self._log_full_width(profile, half, left, right, dist_unit)
         except ValueError as e:
             # Not a single clear peak: say why there is no FWHM
             note = ax.text(
-                0.99,
-                0.98,
-                f"No FWHM: {str(e)[0].lower()}{str(e)[1:]}",
-                transform=ax.transAxes,
-                ha="right",
-                va="top",
-                fontsize=8,
+                0.99, 0.98, f"No FWHM: {e}", transform=ax.transAxes, ha="right", va="top", fontsize=8
             )
-            themed(dialog, lambda palette: note.set_color(palette["text_secondary"]))
-        except Exception:
-            logger.exception("FWHM measurement failed")
 
-        # Add secondary x-axis at top with WCS coordinates
-        if wcs_available and world_coords is not None:
-            ax2 = ax.twiny()  # Create twin axis sharing y-axis
+        def colour(palette):
+            curve.set_color(palette["highlight"])
+            filled.set_facecolor(palette["highlight"])
+            for mark in half_marks:
+                mark.set_color(palette["warning"])
+            if half_marks:
+                ax.legend(loc="best", fontsize=9)  # (it copies the colours)
+            if note is not None:
+                note.set_color(palette["text_secondary"])
 
-            # Determine axis labels based on coordinate type
-            _hdr_ax = getattr(self, "_cached_fits_header", None) or {}
-            _ctype1_ax = str(_hdr_ax.get("CTYPE1", "")).upper()
-
-            # Use coord1 or coord2 based on which varies more
-            ra_range = abs(world_coords[-1, 0] - world_coords[0, 0])
-            dec_range = abs(world_coords[-1, 1] - world_coords[0, 1])
-
-            if ra_range >= dec_range:
-                wcs_vals = world_coords[:, 0]
-                if "SOLAR" in _ctype1_ax:
-                    # Convert deg to arcsec for SOLAR-X
-                    wcs_vals = wcs_vals * 3600.0
-                    ax2.set_xlabel("SOLAR-X (arcsec)")
-                elif "HPLN" in _ctype1_ax:
-                    # Unwrap helioprojective to [-180, 180] then to arcsec
-                    wcs_vals = ((wcs_vals + 180.0) % 360.0 - 180.0) * 3600.0
-                    ax2.set_xlabel("HPLN (arcsec)")
-                else:
-                    ax2.set_xlabel("RA (deg)")
-            else:
-                wcs_vals = world_coords[:, 1]
-                if "SOLAR" in _ctype1_ax:
-                    wcs_vals = wcs_vals * 3600.0
-                    ax2.set_xlabel("SOLAR-Y (arcsec)")
-                elif "HPLN" in _ctype1_ax:
-                    wcs_vals = ((wcs_vals + 180.0) % 360.0 - 180.0) * 3600.0
-                    ax2.set_xlabel("HPLT (arcsec)")
-                else:
-                    ax2.set_xlabel("Dec (deg)")
-
-            # Set the same data limits as main axis but mapped to WCS values
-            # (both without margins, or the two scales would not line up)
-            ax.set_xlim(distances[0], distances[-1])
-            ax2.set_xlim(wcs_vals[0], wcs_vals[-1])
-
+        ax.set_xlim(distances[0], distances[-1])
+        if wcs_available:
+            self._add_sky_scale(ax, world_coords)
+        themed(dialog, colour)
         follow_theme(dialog, fig, canvas)
         canvas_ground(canvas)
 
-        # Statistics with FWHM
-        stat_row(
+        stats = stat_row(
             [
-                ("Min", f"{np.nanmin(profile):.6g}"),
-                ("Max", f"{np.nanmax(profile):.6g}"),
-                ("Mean", f"{np.nanmean(profile):.6g}"),
-                ("Std", f"{np.nanstd(profile):.6g}"),
-                ("FWHM", f"{fwhm_value:.3f} {dist_unit}" if fwhm_value else "—"),
-                ("Points", str(len(profile))),
+                ("Min", readable_number(np.nanmin(profile))),
+                ("Max", readable_number(np.nanmax(profile))),
+                ("Mean", readable_number(np.nanmean(profile))),
+                ("Std dev", readable_number(np.nanstd(profile))),
+                ("FWHM", f"{readable_number(width)} {dist_unit}" if width else "—"),
+                ("Points", f"{len(profile):,}"),
             ],
             layout,
         )
+        stats["FWHM"].setToolTip(
+            "The width of the peak halfway between the lowest and the highest value of the cut"
+        )
 
         def save_csv():
-            from PyQt5.QtWidgets import QFileDialog
-
+            stem = os.path.splitext(self.shown_name())[0]
             filepath, _ = QFileDialog.getSaveFileName(
-                dialog, "Save the profile", "", "CSV files (*.csv)"
+                dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)"
             )
-            if filepath:
-                try:
-                    with open(filepath, "w") as f:
-                        f.write(
-                            f"# Profile from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})\n"
-                        )
-                        f.write(f"Distance_{dist_unit},Flux\n")
-                        for d, p in zip(distances, profile):
-                            f.write(f"{d},{p}\n")
-                except OSError as e:
-                    show_error(
-                        dialog, "Save failed", f"Could not save the profile:\n{e}"
-                    )
-                    return
-                self.show_status_message(f"Profile saved to {filepath}")
+            if not filepath:
+                return
+            columns = [distances, profile, np.linspace(x1, x2, len(profile)), np.linspace(y1, y2, len(profile))]
+            head = [
+                f"Distance_{dist_unit}",
+                "_".join(part for part in (quantity.replace(" ", "_"), unit) if part),
+                "X_pixel",
+                "Y_pixel",
+            ]
+            if wcs_available:
+                first, second, sky_unit = self._sky_axes()
+                head += [f"{first.replace(' ', '')}_{sky_unit}", f"{second.replace(' ', '')}_{sky_unit}"]
+                columns += [world_coords[:, 0], world_coords[:, 1]]
+            try:
+                with open(filepath, "w", newline="", encoding="utf-8") as f:
+                    f.write(f"# Profile from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})\n")
+                    writer = csv.writer(f, lineterminator="\n")
+                    writer.writerow(head)
+                    writer.writerows(zip(*(column.tolist() for column in columns)))
+            except OSError as e:
+                show_error(dialog, "Save failed", f"Could not save the profile:\n{e}")
+                return
+            self.show_status_message(f"Profile saved to {filepath}")
 
-        box, _ = button_bar(
+        box, buttons = button_bar(
             secondary=("Close", dialog.accept), extras=[("Save CSV…", save_csv)]
         )
+        buttons["Save CSV…"].setToolTip("The values with their distance, pixel and sky position, as a table")
         layout.addWidget(box)
 
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.show()
+
+    def _add_sky_scale(self, ax, world_coords):
+        """A second scale on top of the plot ``ax``: the sky coordinate that
+        changes the most along the cut."""
+        first, second, unit = self._sky_axes()
+        # (RA may pass through 0h along the cut)
+        along = np.unwrap(world_coords[:, 0], period=360) if unit == "deg" else world_coords[:, 0]
+        across = world_coords[:, 1]
+        name, values = (
+            (first, along) if abs(along[-1] - along[0]) >= abs(across[-1] - across[0]) else (second, across)
+        )
+        top = ax.twiny()
+        # (both without margins, or the two scales would not line up)
+        top.set_xlim(values[0], values[-1])
+        top.set_xlabel(f"{name} ({unit})")
+        if name == "RA" and not 0 <= min(values) <= max(values) <= 360:
+            top.xaxis.set_major_formatter(lambda value, _position: f"{value % 360:g}")
+
+    @staticmethod
+    def _log_full_width(profile, half, left, right, unit):
+        """The measurement as a table in the log console."""
+        print("\n" + "=" * 50)
+        print("         FLUX PROFILE FWHM MEASUREMENT")
+        print("=" * 50)
+        for name, value in (
+            ("Max Value", np.nanmax(profile)),
+            ("Min Value", np.nanmin(profile)),
+            ("Half Maximum", half),
+        ):
+            print(f"  {name:<20} {value:>15.6g}")
+        for name, value in (("Left Position", left), ("Right Position", right), ("FWHM", right - left)):
+            print(f"  {name:<20} {value:>15.3f} {unit}")
+        print("=" * 50 + "\n")

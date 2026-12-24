@@ -210,8 +210,9 @@ class CanvasMixin:
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
     ``annotation_picture_stale``, ``_annot_refresh``, ``init_annotations``,
     ``cursor_readout``, ``image_plot``, ``init_region_editor``, ``_is_panning``,
+    ``_in_measurement_mode``, ``_on_measure_key``,
     ``_profile_method``, ``_profile_mode``, ``profile_action``, ``ruler_action``,
-    ``_ruler_mode``, ``_ruler_start``, ``_profile_start``,
+    ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
     ``_update_beam_position``, ``_view_anim``, ``window``, ``_zoom_timer``
     """
@@ -251,12 +252,14 @@ class CanvasMixin:
         self.canvas.mpl_connect("motion_notify_event", self._region_motion)
         self.canvas.mpl_connect("button_release_event", self._region_release)
         self.canvas.mpl_connect("key_press_event", self._on_region_key)
+        self.canvas.mpl_connect("key_press_event", self._on_measure_key)
 
         self._pinch_filter = _PinchFilter(self)
         self.canvas.installEventFilter(self._pinch_filter)
 
         # Moving views show a picture until they settle; see _ViewPreview
         self._view_preview = _ViewPreview(self.canvas)
+        self.canvas.view_preview = self._view_preview  # (the ruler's line waits for it)
         # The regions, over everything else on the canvas
         self._region_layer = RegionLayer(self)
         # ...and the Annotate tool's handles (tools/annotations.py)
@@ -527,8 +530,8 @@ class CanvasMixin:
             self._set_view(ax, new_xlim, new_ylim)
 
     def _init_box_zoom(self, ax):
-        """Right-drag draws a box on ``ax`` and zooms to it, in every mode but
-        the measurement tools."""
+        """Right-drag draws a box on ``ax`` and zooms to it, whichever tool
+        is chosen."""
         from matplotlib.widgets import RectangleSelector
 
         old = getattr(self, "_zoom_box", None)
@@ -548,7 +551,7 @@ class CanvasMixin:
     def _zoom_to_box(self, press, release):
         """Zoom so the dragged box fills the view (grown to the view's shape)."""
         ax = self._nav_axes()
-        if ax is None or ax is not self._zoom_box.ax or self._in_measurement_mode():
+        if ax is None or ax is not self._zoom_box.ax:
             return
         if None in (press.xdata, press.ydata, release.xdata, release.ydata):
             return
@@ -800,19 +803,6 @@ class CanvasMixin:
     # Mouse
     # ------------------------------------------------------------------
 
-    def _in_measurement_mode(self):
-        return (hasattr(self, "_ruler_mode") and self._ruler_mode) or (
-            hasattr(self, "_profile_mode") and self._profile_mode
-        )
-
-    def _measuring_now(self):
-        """Whether a ruler or profile line is being drawn: from its first
-        click to its second its preview is over the canvas."""
-        return self._in_measurement_mode() and (
-            getattr(self, "_ruler_start", None) is not None
-            or getattr(self, "_profile_start", None) is not None
-        )
-
     def _in_pan_mode(self):
         return (
             getattr(self, "region_mode", None) == RegionMode.PAN
@@ -883,10 +873,6 @@ class CanvasMixin:
         if ax is None or event.inaxes is not ax:
             return
 
-        # The Ruler and Profile tools redraw badly if the view moves mid-measurement
-        if self._in_measurement_mode():
-            return
-
         pan_mode = self._in_pan_mode()
         if event.button == 1 and pan_mode and event.dblclick:
             shift = "shift" in getattr(event, "modifiers", ())
@@ -950,13 +936,6 @@ class CanvasMixin:
         if not steps:
             return
 
-        # The Ruler and Profile tools redraw badly if the view moves mid-measurement
-        if self._in_measurement_mode():
-            self.show_status_message(
-                "Scroll to zoom suspended in measurement mode", timeout=2000
-            )
-            return
-
         # Trackpads send many small steps; gliding each would lag behind the fingers
         animate = abs(steps) >= 1 and not self._is_panning
         self._zoom_about(
@@ -966,7 +945,7 @@ class CanvasMixin:
     def _on_pinch(self, event):
         """Trackpad pinch: zoom about the fingers."""
         ax = self._nav_axes()
-        if ax is None or self._in_measurement_mode():
+        if ax is None:
             return
         x, y = self.canvas.mouseEventCoords(event)
         if not ax.bbox.contains(x, y):

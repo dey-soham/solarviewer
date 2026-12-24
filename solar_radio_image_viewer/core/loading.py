@@ -41,7 +41,8 @@ class LoadingMixin:
 
     ``_is_already_hpc``, ``_tb_original_imagename``, ``_tb_temp_file``,
     ``contour_layers``, ``current_roi``, ``downsample_toggle``,
-    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``noaa_events_btn``,
+    ``give_up_measuring``, ``helioviewer_btn``, ``hpc_btn``, ``imagename``,
+    ``measured_points``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
     ``show_image_stats``, ``show_status_message``,
     ``stokes_combo``, ``tb_btn``, ``threshold_entry``
@@ -114,6 +115,7 @@ class LoadingMixin:
         ]
         keys += [(a, ("x", "y")) for a in self.text_annotations]
         keys += [(a, ("x1", "y1", "x2", "y2")) for a in self.arrow_annotations]
+        keys += self.measured_points()
         marks = [(item, dict(item)) for item, _keys in keys]
 
         def restore():
@@ -127,6 +129,7 @@ class LoadingMixin:
 
         if ratio != 1:
             self.forget_annotation_history()  # (in the pixels there were)
+            self.give_up_measuring()
             self.current_rms_box = [round(v * ratio) for v in rms_box]
             for region, box in corners:
                 region.corners = tuple(v * ratio for v in box)

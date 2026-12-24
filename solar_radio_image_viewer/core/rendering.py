@@ -175,7 +175,8 @@ class RenderingMixin:
     ``arrow_annotations``, ``beam_style``, ``canvas``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``draw_contours``,
     ``_draw_solar_disk``, ``figure``, ``grid_style``, ``imagename``,
-    ``init_region_editor``, ``plot_settings``, ``psf``, ``shape_annotations``,
+    ``init_region_editor``, ``measured_points``, ``plot_settings``, ``psf``,
+    ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_style``, ``text_annotations``
     """
@@ -679,6 +680,8 @@ class RenderingMixin:
         if stored_xlim is not None and stored_ylim is not None:
             ax.set_xlim(stored_xlim)
             ax.set_ylim(stored_ylim)
+        # (a line drawn over the edge of the image does not widen the view)
+        ax.set_autoscale_on(False)
 
         self._set_plot_title(ax, fits_flag, header, csys_record)
 
@@ -707,6 +710,7 @@ class RenderingMixin:
             self.draw_contours(ax)
 
         self.init_region_editor(ax)
+        self.redraw_measurements()
         self._init_box_zoom(ax)
 
         self._apply_layout_settings(tight_layout)
@@ -851,6 +855,8 @@ class RenderingMixin:
                                     pass
                     """
 
+                    self.redraw_measurements()
+
                     # Cache new params
                     self._last_norm_params = norm_params
                     self._shown_key = self.range_key()
@@ -885,8 +891,9 @@ class RenderingMixin:
 
     def _carry_marks(self, view, shape, wcs, header):
         """What is marked on the image the pane showed (``view``'s: the
-        regions and the shape, text and arrow annotations, all placed in
-        pixels) goes where it lies on the image drawn now, of ``shape``,
+        regions, the shape, text and arrow annotations, the ruler's and the
+        profile's lines, all placed in pixels) goes where it lies on the
+        image drawn now, of ``shape``,
         ``wcs`` and ``header``: sky_view's marks_map. Once for a view; an
         image only passed through leaves the marks for the next."""
         self._passing_image = False
@@ -905,9 +912,9 @@ class RenderingMixin:
             self._marks_carried = view
 
     def _move_marks(self, move):
-        """The regions and annotations where ``move`` (a marks_map) puts
-        them, turned and sized as the pixels under them are. One that
-        cannot be placed stays as it is."""
+        """The regions, annotations and measured lines where ``move`` (a
+        marks_map) puts them, turned and sized as the pixels under them are.
+        One that cannot be placed stays as it is."""
         self.forget_annotation_history()
         regions = list(getattr(self, "regions", []))
         boxes = [
@@ -956,11 +963,12 @@ class RenderingMixin:
                 shape["angle"] = angle
 
         texts = list(getattr(self, "text_annotations", []))
-        arrows = list(getattr(self, "arrow_annotations", []))
+        lines = list(getattr(self, "arrow_annotations", []))
+        lines += [line for line, _names in self.measured_points()]
         points = (
             [(text, "x", "y") for text in texts]
-            + [(arrow, "x1", "y1") for arrow in arrows]
-            + [(arrow, "x2", "y2") for arrow in arrows]
+            + [(line, "x1", "y1") for line in lines]
+            + [(line, "x2", "y2") for line in lines]
         )
         if points:
             xs, ys = move([mark[kx] for mark, kx, _ky in points], [mark[ky] for mark, _kx, ky in points])

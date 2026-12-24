@@ -44,6 +44,7 @@ from .version import __version__
 from .tools import (
     RegionMode,
     RoiStatsMixin,
+    MeasuringMixin,
     RulerMixin,
     ProfileMixin,
     TbModeMixin,
@@ -144,6 +145,7 @@ class SolarRadioImageTab(
     FileNavigationMixin,
     PresetsMixin,
     RoiStatsMixin,
+    MeasuringMixin,
     RulerMixin,
     ProfileMixin,
     TbModeMixin,
@@ -198,19 +200,23 @@ class SolarRadioImageTab(
         self._remote_base_dir = None  # Remote directory path
         self._is_remote_mode = False  # Whether current file is from remote
 
-        # Ruler/distance measurement state
+        # The Ruler (tools/ruler.py): its points, and what is drawn of them
         self._ruler_mode = False
-        self._ruler_start = None  # (x, y) pixel coords
-        self._ruler_line = None  # matplotlib line object
-        self._ruler_text = None  # matplotlib text annotation
+        self._ruler_start = None
+        self._ruler_ends = None
+        self._ruler_marks = []
+        self._ruler_cids = []
 
-        # Profile cut tool state
+        # The Profile tool (tools/profile.py), likewise
         self._profile_mode = False
         self._profile_method = "line"  # "line" or "radial"
-        self._profile_start = None  # (x, y) pixel coords
-        self._profile_line = None  # matplotlib line object
-        self._profile_crosshairs = []  # crosshair line objects
-        self._profile_preview_line = None  # live preview line
+        self._profile_start = None
+        self._profile_cut = None
+        self._profile_dialog = None
+        self._profile_marks = []
+        self._profile_cids = []
+
+        self._measured_image = None  # the image a line was begun on
 
         # Brightness temperature map state
         self._tb_mode = False  # Currently showing TB map?

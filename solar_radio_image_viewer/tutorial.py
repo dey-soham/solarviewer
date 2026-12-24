@@ -152,7 +152,8 @@ _IMAGE_KEYS = (
     (("Delete", "Backspace"), "Delete the selected region or annotation"),
     (("Space", "Enter"), "Redraw the image; with the **Annotate** tool, `Enter` changes the selected "
                          "annotation"),
-    ("Esc", "Leave a text field, so that the keys above reach the image; deselect"),
+    ("Esc", "Leave a text field, so that the keys above reach the image; deselect; give up a "
+            "half-drawn ruler or profile line"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -486,8 +487,8 @@ SECTIONS = (
              "in** (`+`), the zoom level, **Zoom out** (`-`), **Reset view** (`R`) and **1°×1° Zoom** "
              "(`1`). In a narrow window some buttons give way; their keys still work."),
         Bullets((
-            "While the **Ruler** or **Profile** tool is chosen, the mouse neither zooms nor moves the "
-            "image: choose **Pan** (`H`), zoom, then measure.",
+            "Scrolling, a middle-drag and a right-drag move the view whichever tool is chosen: also "
+            "between the two clicks of the **Ruler** or the **Profile**.",
             "{View → Toggle fullscreen|F11} gives the window the whole screen.",
             "The single-letter keys reach the image only when no text field has the keyboard: press "
             "`Esc` first.",
@@ -544,8 +545,8 @@ SECTIONS = (
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) in the bar under the image.",
-            "Click two points on the image (`Shift`: a horizontal or a vertical line). The distance "
-            "is drawn on the image and given in the status bar.",
+            "Click two points on the image (`Shift`: a horizontal or a vertical line; `Esc` gives up "
+            "the first). The distance is drawn on the image and given in the status bar.",
         )),
         Heading("Plot a profile"),
         Steps((
@@ -553,11 +554,11 @@ SECTIONS = (
             "**Continue**.",
             "Line: click the two ends of the cut (`Shift`: horizontal or vertical), correct them in "
             "**Profile cut coordinates** if needed, and press **Extract profile**.",
-            "Radial: click the centre; in **Radial profile settings** set the **Angle** (0° is "
-            "east-west) and the **Length** (100 px at first; the cut runs that far both ways), and "
-            "press **Extract profile**.",
-            "The **Flux profile** window plots the values along the cut, with the FWHM when there is "
-            "one clear peak. **Save CSV…** saves the values.",
+            "Radial: click the centre; in **Radial profile settings** set the **Angle** (0° is along "
+            "a row of the image) and the **Length** (100 px at first; the cut runs that far both "
+            "ways), and press **Extract profile**. The image shows the cut as you set it.",
+            "The **Profile** window plots the values along the cut, with the FWHM when there is one "
+            "clear peak. **Save CSV…** saves them with the pixel and the sky position of each point.",
         )),
         Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
             "until you choose another tool (`H` for **Pan** clears them)."),
@@ -1016,8 +1017,6 @@ SECTIONS = (
         Keys(_MENU_KEYS, "menu"),
         Heading("With the mouse"),
         Keys(_MOUSE, "mouse"),
-        Tip("With the **Ruler** or **Profile** tool, scrolling and dragging do not move the view: use "
-            "the keys (`+`, `-`, the arrow keys, `R`), or press `H` for **Pan**."),
     )),
     Section("troubleshooting", "Reference", "Troubleshooting", (
         Bullets((

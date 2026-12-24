@@ -96,7 +96,9 @@ class MeasurePreview(QWidget):
         canvas.mpl_connect("draw_event", self._on_canvas_drawn)
 
     def _on_canvas_drawn(self, event):
+        # (hidden until the mouse moves on: the canvas itself is what to see)
         self._picture = None
+        self.hide()
 
     def _take_picture(self):
         """Copy the canvas as drawn, without this widget over it."""
@@ -121,9 +123,13 @@ class MeasurePreview(QWidget):
 
     def show_lines(self, ax, lines, halo=None):
         """Show ``lines``, each ``((x0, y0), (x1, y1), pen)`` in data
-        coordinates of ``ax``, clipped to the axes, over a ``halo`` pen."""
-        self._halo = halo
+        coordinates of ``ax``, clipped to the axes, over a ``halo`` pen; not
+        while the view moves (the picture would be of the view before)."""
         canvas = self._canvas
+        if canvas.view_preview.isVisible():
+            self.hide()
+            return
+        self._halo = halo
         self._ax = ax
         fresh = self._picture is None or self.size() != canvas.size()
         if fresh:
@@ -164,11 +170,12 @@ class MeasurePreview(QWidget):
         self.hide()
 
     def paintEvent(self, event):
+        if self._picture is None:
+            return
         painter = QPainter(self)
-        if self._picture is not None:
-            painter.drawPixmap(0, 0, self._picture)
-        else:
-            painter.fillRect(event.rect(), self.palette().window())
+        # (the picture can end a fraction of a pixel short of the widget)
+        painter.fillRect(event.rect(), self.palette().window())
+        painter.drawPixmap(0, 0, self._picture)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setClipRect(self._clip)
         if self._halo is not None:

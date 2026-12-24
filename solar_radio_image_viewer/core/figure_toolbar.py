@@ -233,13 +233,13 @@ class FigureToolbarMixin:
         )
         self.ruler_action = self._tool_action(
             themed_icon("ruler.png"),
-            "Ruler (L): measure the angular distance between two points",
+            "Ruler (L): click two points to measure the angle between them",
             checkable=True,
         )
         self.ruler_action.toggled.connect(self._toggle_ruler_mode)
         self.profile_action = self._tool_action(
             themed_icon("profile.png"),
-            "Profile (P): plot the flux along a line cut",
+            "Profile (P): plot the values along a line, or through a point",
             checkable=True,
         )
         self.profile_action.toggled.connect(self._toggle_profile_mode)
