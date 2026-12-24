@@ -915,12 +915,16 @@ class SolarRadioImageTab(
             gamma = float(typed)
         except ValueError:
             gamma = math.nan
-        allowed = self.gamma_slider.value() / 20 if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
+        drawn = getattr(self, "_last_norm_params", None)
+        used = drawn[3] if drawn is not None else self.gamma_slider.value() / 20
+        allowed = used if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
         if allowed != gamma:
             self.gamma_entry.setText(f"{allowed:g}")
             self.show_status_message(
                 f"Gamma is a number from 0.05 to 3{f' (not “{typed}”)' if typed else ''}: it is {allowed:g}"
             )
+        elif allowed != used:
+            self.show_status_message(f"Gamma: {allowed:g}")
         self.gamma_slider.blockSignals(True)
         self.gamma_slider.setValue(round(allowed * 20))
         self.gamma_slider.blockSignals(False)
@@ -1004,10 +1008,6 @@ class SolarRadioImageTab(
         window.raise_()
         window.activateWindow()
 
-    def show_beam_settings(self):
-        from .dialogs import BeamSettingsDialog
-
-        self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
     def showEvent(self, event):
         super().showEvent(event)
         self._show_settings_windows(True)
@@ -1025,6 +1025,10 @@ class SolarRadioImageTab(
                 window.setAttribute(Qt.WA_ShowWithoutActivating)
                 window.setVisible(shown)
 
+    def show_beam_settings(self):
+        from .dialogs import BeamSettingsDialog
+
+        self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
 
     def show_grid_settings(self):
         from .dialogs import GridSettingsDialog
@@ -1578,7 +1582,7 @@ class SolarRadioImageViewerApp(
         ):
             current_tab = self.tab_widget.currentWidget()
             # (Enter in a field is that field's: it says itself what came of it)
-            if current_tab and not isinstance(QApplication.focusWidget(), QLineEdit):
+            if current_tab and not isinstance(self.focusWidget(), QLineEdit):
                 current_tab.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again
