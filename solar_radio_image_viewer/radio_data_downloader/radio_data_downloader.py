@@ -28,16 +28,20 @@ import os
 import re
 import shutil
 import socket
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta
 from struct import unpack
 from typing import List, Optional, Tuple
+from urllib.parse import urlsplit
 
 import numpy as np
 import pandas as pd
 from scipy import interpolate
 from scipy.signal import medfilt
+
+from ..utils.network import plain_reason
 
 
 class Cancelled(Exception):
@@ -46,6 +50,17 @@ class Cancelled(Exception):
 
 class ArchiveUnreachable(OSError):
     """The archive could not be asked (not: it has nothing)."""
+
+
+class NotSent(OSError):
+    """The archive lists the file but does not send it."""
+
+
+class Bursts(list):
+    """Reported bursts in time order; ``missing`` names the lists that could
+    not be read."""
+
+    missing = ()
 
 
 def _say(progress, message):
@@ -103,47 +118,45 @@ def _prefer_ipv4():
     _ipv4_preferred = True
 
 
-_pages = {}
-_listings = {}
+_pages = {}  # url -> (when it was read, its text)
+PAGE_KEPT_S = 600  # the archives add files while the application is open
 
 
 def _page(url):
-    """The text of a directory page of an archive, None when the archive has
-    no such directory. Raises ArchiveUnreachable when it cannot be asked.
-    Answers are kept for the session."""
-    if url in _pages:
-        return _pages[url]
+    """The text of a folder's page of an archive, None when the archive has
+    no such folder. Raises ArchiveUnreachable when it cannot be asked.
+    Answers are kept for ten minutes."""
+    read, html = _pages.get(url, (None, None))
+    if read is not None and time.monotonic() - read < PAGE_KEPT_S:
+        return html
     _prefer_ipv4()
     try:
         with urllib.request.urlopen(url, timeout=HTTP_TIMEOUT_S) as response:
             html = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            _pages[url] = None
-            return None
-        raise ArchiveUnreachable(f"{url}: HTTP {e.code}") from e
-    except (urllib.error.URLError, OSError) as e:
-        raise ArchiveUnreachable(f"{url}: {getattr(e, 'reason', e)}") from e
-    _pages[url] = html
+        if e.code != 404:
+            raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
+        html = None
+    except OSError as e:
+        raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
+    _pages[url] = (time.monotonic(), html)
     return html
 
 
 def _listing(url):
-    """The file and folder names a directory page links to; [] when the
-    archive has no such directory. Raises ArchiveUnreachable when it cannot
-    be asked. Answers are kept for the session."""
-    if url in _listings:
-        return _listings[url]
-    html = _page(url) or ""
-    names = [href.rstrip("/") for href in re.findall(r'href="([^"?/][^"?]*)"', html) if "://" not in href]
-    _listings[url] = names
-    return names
+    """The file and folder names a folder's page links to; [] when the
+    archive has no such folder. Raises ArchiveUnreachable when it cannot be
+    asked."""
+    hrefs = re.findall(r'href="([^"?/][^"?]*)"', _page(url) or "")
+    return [href.rstrip("/") for href in hrefs if "://" not in href]
 
 
 def fetch(url, path, should_stop=None, progress=None):
     """Download ``url`` to ``path``, unpacking a .gz on the way. The file
     appears only when complete (a part file until then), so a stopped or
-    failed download never leaves something that looks finished."""
+    failed download never leaves something that looks finished. Raises
+    NotSent when the archive refuses the file, ArchiveUnreachable when it
+    cannot be asked or stops in the middle."""
     _prefer_ipv4()
     part = path + ".part"
     try:
@@ -154,12 +167,19 @@ def fetch(url, path, should_stop=None, progress=None):
                 if not chunk:
                     break
                 out.write(chunk)
+            promised = response.headers.get("Content-Length")
+            if promised is not None and out.tell() != int(promised):  # (a lost connection just ends the reads)
+                raise ConnectionError(f"{out.tell()} of {promised} bytes came")
         if url.endswith(".gz"):
             unpacked = part + ".unpacked"
             with gzip.open(part, "rb") as f_in, open(unpacked, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
             os.replace(unpacked, part)
         os.replace(part, path)
+    except urllib.error.HTTPError as e:
+        raise NotSent(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
     finally:
         for leftover in (part, part + ".unpacked"):
             if os.path.exists(leftover):
@@ -463,11 +483,11 @@ def clean_rstn(times, freqs, levels, do_flag=True, flag_cal_time=True, bkg_sub=F
         for start, end in RSTN_BAD_CHANNELS:
             if start < data.shape[1] and end <= data.shape[1]:
                 data[:, start:end] = np.nan
-        if flag_cal_time and len(data) > 2:
-            y = np.nanmedian(data, axis=1)
-            c = y / medfilt(y, min(1001, len(y) // 2 * 2 + 1))
-            c_std = np.nanstd(c)
-            data[np.where(c > 1 + (10 * c_std)), :] = np.nan
+    if flag_cal_time and len(data) > 2:
+        y = np.nanmedian(data, axis=1)
+        c = y / medfilt(y, min(1001, len(y) // 2 * 2 + 1))
+        c_std = np.nanstd(c)
+        data[np.where(c > 1 + (10 * c_std)), :] = np.nan
 
     _say(progress, "Interpolating missing data…")
     for i in range(data.shape[0]):
@@ -556,7 +576,13 @@ def write_spectrum(path, data, times, freqs, telescope, instrument, history, bun
     folder = os.path.dirname(path)
     if folder:
         os.makedirs(folder, exist_ok=True)
-    hdul.writeto(path, overwrite=True)
+    part = path + ".part"  # (a full disk or a stop leaves nothing that looks finished)
+    try:
+        hdul.writeto(part, overwrite=True)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
     return path
 
 
@@ -583,12 +609,17 @@ def dataframe_to_fits(
 # ============================================================================
 
 
-def rstn_output_name(site, start, end, whole_day=None):
+def rstn_output_name(site, start, end, whole_day=None, do_flag=True, flag_cal_time=True, bkg_sub=False):
+    """The name of a spectrum: its station, its time and, where its
+    processing is not the usual one, what it is instead (two processings of
+    a window do not replace each other)."""
     slug = site.lower().replace(" ", "-")
+    how = {(True, True): "", (False, False): "_raw", (True, False): "_channels", (False, True): "_calibration"}[
+        bool(do_flag), bool(flag_cal_time)] + ("_relative" if bkg_sub else "")
     if whole_day is not None:
-        return f"{slug}_{whole_day:%Y%m%d}_day_spectrum.fits"
+        return f"{slug}_{whole_day:%Y%m%d}_day{how}_spectrum.fits"
     tail = f"{end:%H%M%S}" if end.date() == start.date() else f"{end:%Y%m%d_%H%M%S}"
-    return f"{slug}_{start:%Y%m%d_%H%M%S}-{tail}_spectrum.fits"
+    return f"{slug}_{start:%Y%m%d_%H%M%S}-{tail}{how}_spectrum.fits"
 
 
 def rstn_spectrum(
@@ -624,7 +655,8 @@ def rstn_spectrum(
         if not len(times):
             _say(progress, f"{item['name']} holds no records")
             continue
-        _say(progress, f"Cleaning {item['name']} ({len(times)} records, {times[0]} to {times[-1]})")
+        doing = "Cleaning" if do_flag or flag_cal_time or bkg_sub else "Reading"
+        _say(progress, f"{doing} {item['name']} ({len(times)} records, {times[0]} to {times[-1]})")
         times, freqs, data = clean_rstn(times, freqs, levels, do_flag, flag_cal_time, bkg_sub)
         if whole_day is None:
             inside = (times >= np.datetime64(start, "s")) & (times <= np.datetime64(end, "s"))
@@ -635,7 +667,7 @@ def rstn_spectrum(
             counts(i + 1, i + 1, total)
     if not pieces:
         first, last = RSTN_SITES[site]["hours"]
-        _say(progress, f"No {site} records in this window ({site} observes about {first:02d}-{last:02d} UT)")
+        _say(progress, f"No {site} records in this window ({site} observes about {first:02d}–{last:02d} UTC)")
         if not keep_raw:
             _remove(raw_paths)
         return None
@@ -645,9 +677,9 @@ def rstn_spectrum(
     times, data = times[order], data[order]
     unique = np.concatenate([[True], np.diff(times.astype("int64")) > 0])
     times, data = times[unique], data[unique]
-    path = os.path.join(output_dir, rstn_output_name(site, start, end, whole_day))
+    path = os.path.join(output_dir, rstn_output_name(site, start, end, whole_day, do_flag, flag_cal_time, bkg_sub))
     steps = ["flagged bad channels" if do_flag else None,
-             "flagged calibration periods" if do_flag and flag_cal_time else None,
+             "flagged calibration periods" if flag_cal_time else None,
              "each channel divided by its median" if bkg_sub else None]
     history = [f"Source: RSTN {site} Solar Radio Spectrograph ({', '.join(f['name'] for f in files)})"]
     if any(steps):
@@ -823,9 +855,10 @@ def read_callisto(path):
     return times, freqs[order], data[order].T, header
 
 
-def ecallisto_output_name(station, focus, start, end):
+def ecallisto_output_name(station, focus, start, end, subtract_background=False):
     tail = f"{end:%H%M%S}" if end.date() == start.date() else f"{end:%Y%m%d_%H%M%S}"
-    return f"{station}_{focus}_{start:%Y%m%d_%H%M%S}-{tail}_spectrum.fits"
+    how = "_bgsub" if subtract_background else ""  # (it does not replace the spectrum without)
+    return f"{station}_{focus}_{start:%Y%m%d_%H%M%S}-{tail}{how}_spectrum.fits"
 
 
 def _ecallisto_write(output_dir, station, focus, times, freqs, data, subtract_background, names):
@@ -835,7 +868,7 @@ def _ecallisto_write(output_dir, station, focus, times, freqs, data, subtract_ba
             data = data - np.nanmedian(data, axis=0)
     start = times[0].astype("datetime64[s]").astype(datetime)
     end = times[-1].astype("datetime64[s]").astype(datetime)
-    path = os.path.join(output_dir, ecallisto_output_name(station, focus, start, end))
+    path = os.path.join(output_dir, ecallisto_output_name(station, focus, start, end, subtract_background))
     history = [f"Source: e-CALLISTO {station} focus code {focus}"]
     history += [f"File: {name}" for name in names[:20]]
     if subtract_background:
@@ -851,7 +884,9 @@ def ecallisto_spectra(
     """Download ``station``'s files (every station's when None) for
     [start, end] (UT) and write dynamic spectra: with ``join``, one per
     receiver (focus code) joining its 15 min files, cut to the window with
-    ``crop``; otherwise one per file. Returns the FITS paths."""
+    ``crop``; otherwise one per file. Returns the FITS paths; a file that
+    does not arrive is said through ``progress`` and left out (raises when
+    none does)."""
     label = station or "every station"
     _say(progress, f"Asking the archive for {label}'s files…")
     files = ecallisto_files(start, end, station)
@@ -859,11 +894,11 @@ def ecallisto_spectra(
         _say(progress, f"The archive has no {label} files in this window")
         return []
     total = len(files)
-    _say(progress, f"Found {total} files")
+    _say(progress, f"Found {total} file{'s' if total > 1 else ''}")
     os.makedirs(output_dir, exist_ok=True)
     groups = {}
     raw_paths = []
-    fetched = 0
+    fetched, failure = 0, None
     for item in files:
         _check(should_stop)
         raw = os.path.join(output_dir, item["name"])
@@ -875,12 +910,15 @@ def ecallisto_spectra(
             raise
         except Exception as e:
             _say(progress, f"Could not download {item['name']}: {e}")
+            failure = e
             continue
         fetched += 1
         if counts:
             counts(fetched, 0, total)
         _say(progress, f"Downloaded {item['name']}")
         groups.setdefault((item["station"], item["focus"]), []).append((item, raw))
+    if failure is not None and not fetched:
+        raise failure
 
     outputs = []
     processed = 0
@@ -992,18 +1030,27 @@ def _hhmm(day, text, after=None):
     return t
 
 
+def has_callisto_list(day):
+    """Whether e-CALLISTO's burst list of that month is read: in the years
+    between there is none, or one in another form."""
+    return day.year in (2010, 2011) or day.year >= 2020
+
+
 def radio_bursts(day):
-    """The radio bursts reported on ``day``: dicts with start, end (UT
-    datetimes), type ("III", "II"...), stations (e-CALLISTO station names
-    or RSTN station names) and source ("e-CALLISTO" or "NOAA"). A list that
-    cannot be fetched gives nothing; raises OSError when neither could."""
+    """The radio bursts reported on ``day`` (see Bursts): dicts with start,
+    end (UT datetimes), type ("III", "II"...), stations (e-CALLISTO station
+    names or RSTN station names) and source ("e-CALLISTO" or "NOAA"). A list
+    that cannot be read is named in ``missing``; raises OSError when none
+    could."""
     from ..noaa_events import noaa_events
 
-    bursts = []
-    answered = False
+    bursts = Bursts()
+    asked = {"e-CALLISTO", "NOAA"} if has_callisto_list(day) else {"NOAA"}
+    missing = set(asked)
     try:
         raw = noaa_events.fetch_ecallisto_bursts_raw(day)
-        answered = bool(raw)
+        if raw:
+            missing.discard("e-CALLISTO")
         for b in noaa_events.parse_ecallisto_bursts(raw or "", day):
             start = _hhmm(day, b.begin_time)
             end = _hhmm(day, b.end_time, after=start)
@@ -1017,7 +1064,8 @@ def radio_bursts(day):
     try:
         names = {site["code"]: name for name, site in RSTN_SITES.items()}
         events = noaa_events.fetch_and_parse_events(day)
-        answered = answered or events is not None
+        if events is not None:
+            missing.discard("NOAA")
         for e in events or []:
             if e.event_type != "RSP" or e.observatory not in names or not e.begin_time:
                 continue
@@ -1030,9 +1078,11 @@ def radio_bursts(day):
                            "stations": [names[e.observatory]], "source": "NOAA"})
     except Exception:
         pass
-    if not answered:
+    if missing == asked:
         raise OSError(f"No burst list could be read for {day}")
-    return sorted(bursts, key=lambda b: b["start"])
+    bursts.sort(key=lambda b: b["start"])
+    bursts.missing = tuple(missing)
+    return bursts
 
 
 if __name__ == "__main__":

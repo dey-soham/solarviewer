@@ -49,13 +49,14 @@ import warnings
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from urllib.error import HTTPError, URLError
+from urllib.error import HTTPError
 
 import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
 from .lasco_calibration import whole_file
+from ..utils.network import plain_reason
 
 try:
     from aiapy.calibrate import register, update_pointing, correct_degradation
@@ -110,19 +111,6 @@ def _quiet():
 class ArchiveError(RuntimeError):
     """An archive could not be searched, or sent none of the files it lists.
     (One that was searched and holds nothing gives an empty list.)"""
-
-
-def _reason(error):
-    """Why something failed, in a few words: an exception, or the response
-    parfive keeps of a request that was refused."""
-    if isinstance(error, URLError) and not isinstance(error, HTTPError):
-        error = error.reason  # (often another exception)
-    if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
-        return "no answer in time"
-    if hasattr(error, "status") and hasattr(error, "reason"):
-        return f"HTTP {error.status} {error.reason or ''}".strip()
-    text = re.sub(r"\[Errno -?\d+\] ", "", " ".join(str(error).split()))
-    return text[:300] or type(error).__name__
 
 
 # ------------------------------------------------------------------ network
@@ -251,8 +239,7 @@ def robust_fido_fetch(
     results = result if isinstance(result, list) else [result]
     os.makedirs(output_dir, exist_ok=True)  # (made only now: a search that finds nothing leaves no folder)
     print(
-        f"Starting download with settings: max_conn={max_conn}, retries={max_retries}, "
-        f"timeout={timeout}s without data",
+        f"Fetching up to {max_conn} files at a time ({max_retries} more tries for one that fails or stalls for {timeout} s)",
         flush=True,
     )
     return _fetch(
@@ -275,7 +262,7 @@ def _report_errors(downloaded):
     if not failed:
         print(f"\nSuccessfully downloaded {len(downloaded)} files.", flush=True)
         return
-    reasons = Counter(_reason(error.exception) for error in downloaded.errors).most_common(5)
+    reasons = Counter(plain_reason(error.exception) for error in downloaded.errors).most_common(5)
     if not len(downloaded):
         none = "The file did not arrive" if failed == 1 else f"None of the {failed} files arrived"
         raise ArchiveError(f"{none}: {'; '.join(reason for reason, _ in reasons)}")
@@ -363,7 +350,7 @@ def _jsoc_query(record, key):
     try:
         return drms.Client().query(record, key=key)
     except Exception as e:
-        raise ArchiveError(f"JSOC could not be searched: {_reason(e)}") from e
+        raise ArchiveError(f"JSOC could not be searched: {plain_reason(e)}") from e
 
 
 def _jsoc_resolve(record, start_dt, end_dt):
@@ -968,8 +955,8 @@ def _search(label, *query, archive="The VSO"):
     try:
         result = Fido.search(*query)
     except Exception as e:
-        raise ArchiveError(f"{archive} could not be searched for {label}: {_reason(e)}") from e
-    reasons = "; ".join(_reason(error) for error in _search_errors(result)[:3])
+        raise ArchiveError(f"{archive} could not be searched for {label}: {plain_reason(e)}") from e
+    reasons = "; ".join(plain_reason(error) for error in _search_errors(result)[:3])
     if reasons and not result.file_num:
         raise ArchiveError(f"{archive} could not be searched for {label}: {reasons}")
     if reasons:
@@ -1207,7 +1194,7 @@ def _jsoc_export(record, email, output_dir, segment=None):
     except ValueError:
         raise ArchiveError(f"JSOC does not know the address {email}: register it at {JSOC_REGISTER}") from None
     except Exception as e:
-        raise ArchiveError(f"JSOC could not be asked for the export: {_reason(e)}") from e
+        raise ArchiveError(f"JSOC could not be asked for the export: {plain_reason(e)}") from e
     print(f"Requesting a JSOC export of {record}", flush=True)
     try:
         response = client.export(record, method="url", protocol="fits")
@@ -1215,7 +1202,7 @@ def _jsoc_export(record, email, output_dir, segment=None):
         response.wait()
         table = response.urls
     except Exception as e:
-        raise ArchiveError(f"JSOC did not do the export: {_reason(e)}") from e
+        raise ArchiveError(f"JSOC did not do the export: {plain_reason(e)}") from e
     if table is None or len(table) == 0:
         raise ArchiveError("JSOC's export holds no files")
     if segment:
@@ -1518,9 +1505,9 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
         pages = list(pool.map(read, jobs))
     errors = [error for *_, error in pages if error is not None]
     if errors and len(errors) == len(pages):
-        raise ArchiveError(f"NOAA's SUVI archive could not be read: {_reason(errors[0])}") from errors[0]
+        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
     if errors:
-        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({_reason(errors[0])})", flush=True)
+        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     by_satellite = {}
     for (sat, wave, _), url, page, _ in pages:
         for match in pattern.finditer(page):
