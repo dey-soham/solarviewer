@@ -315,7 +315,7 @@ def format_size(nbytes):
 
 
 def format_duration(seconds):
-    """E.g. 45 s, 3 min 20 s, 1 h 05 min."""
+    """E.g. 45 s, 3 min 20 s, 1 h 05 min, 5 days."""
     seconds = int(round(max(0.0, seconds)))
     if seconds < 60:
         return f"{seconds} s"
@@ -1588,8 +1588,9 @@ class DynamicSpectraDialog(QDialog):
 
     TITLE = "Create dynamic spectra"
     HOST_WIDTH = 260  # pixels for the name of a server, on its button
+    MIN_SIZE = (840, 480)  # (what Auto stands for still fits the fields of the range)
     NO_DATA = "Choose the data first."  # (why Create waits, before anything is chosen)
-    CLUSTER_DEFAULT = "Cluster default"  # (the partition when none is named)
+    DEFAULT_PARTITION = "Default"  # (the cluster's own, when none is named)
     UV_TIP = ("Only baselines with lengths between these limits (in wavelengths) are "
               "used; 0 is no limit. The default, 130 to 500 λ, is tuned for LOFAR "
               "solar data: short baselines see the whole Sun, so they keep the total "
@@ -1711,7 +1712,7 @@ class DynamicSpectraDialog(QDialog):
     def _setup_ui(self):
         self._show_title()
         self.resize(*self._default_size())
-        self.setMinimumSize(820, 480)
+        self.setMinimumSize(*self.MIN_SIZE)
         outer = dialog_layout(self)
 
         # --- Run on
@@ -1890,11 +1891,11 @@ class DynamicSpectraDialog(QDialog):
 
         right.addWidget(kicker("Range (optional)"))
         grid = form(right, ranges=True)
-        grid.addWidget(QLabel("Frequency"), 0, 0)
-        self.startfreq_spin = spin(0, 1e5, 0, 3, " MHz", special="Auto")
+        grid.addWidget(QLabel("Frequency (MHz)"), 0, 0)
+        self.startfreq_spin = spin(0, 1e5, 0, 3, special="Auto")
         grid.addWidget(self.startfreq_spin, 0, 1)
         grid.addWidget(to_label(), 0, 2)
-        self.endfreq_spin = spin(0, 1e5, 0, 3, " MHz", special="Auto")
+        self.endfreq_spin = spin(0, 1e5, 0, 3, special="Auto")
         grid.addWidget(self.endfreq_spin, 0, 3)
         grid.addWidget(QLabel("Time (UTC)"), 1, 0)
         self.tstart_edit = QLineEdit()
@@ -2005,6 +2006,7 @@ class DynamicSpectraDialog(QDialog):
         self.limit_hint = _QuietHint()
         sg.addWidget(self.limit_hint, 5, 1)
         right.addWidget(self.server_adv)
+        right.addWidget(QWidget())  # (without a server the column stays, so the fields keep the width of the other tabs)
         right.addStretch()
 
         outer.addWidget(self.tabs)
@@ -2223,7 +2225,7 @@ class DynamicSpectraDialog(QDialog):
         if screen is not None:
             avail = screen.availableGeometry()
             width, height = min(width, avail.width() - 40), min(height, avail.height() - 60)
-        return max(width, 820), max(height, 480)
+        return max(width, self.MIN_SIZE[0]), max(height, self.MIN_SIZE[1])
 
     @staticmethod
     def _num(key, default, cast=float, lo=None, hi=None):
@@ -2819,8 +2821,8 @@ class DynamicSpectraDialog(QDialog):
         known: the ends of the data, which are on another tab."""
         lo, hi, first, last = (summary[k] if summary else None for k in ("fmin", "fmax", "tmin", "tmax"))
         for w, value, what, end in ((self.startfreq_spin, lo, "Lowest", "begins"), (self.endfreq_spin, hi, "Highest", "ends")):
-            known = value is not None
-            auto = f"Auto ({value:.{1 if hi - lo >= 10 else 2}f})" if known else "Auto"
+            known = value is not None  # (four digits fit the field at the window's smallest)
+            auto = f"Auto ({value:.{2 if value < 100 else 1 if value < 1000 else 0}f})" if known else "Auto"
             if w.specialValueText() != auto:
                 w.setSpecialValueText(auto)
             w.setToolTip(f"{what} frequency to include. Auto is where the data {end}" + (f", {value:.3f} MHz." if known else "."))
@@ -2918,7 +2920,7 @@ class DynamicSpectraDialog(QDialog):
     def _reset_partitions(self):
         self.partition_combo.blockSignals(True)
         self.partition_combo.clear()
-        self.partition_combo.addItem(self.CLUSTER_DEFAULT, "")
+        self.partition_combo.addItem(self.DEFAULT_PARTITION, "")
         self.partition_combo.blockSignals(False)
 
     def _fill_partitions(self, partitions):
@@ -2926,9 +2928,10 @@ class DynamicSpectraDialog(QDialog):
         self._reset_partitions()
         self.partition_combo.blockSignals(True)
         for name, limit, state, default in partitions or []:
-            allows = f"up to {limit}" if time_limit_seconds(limit) else "no time limit"
+            most = time_limit_seconds(limit)
+            allows = f"up to {format_duration(most)}" if most else "no time limit"
             if default:
-                self.partition_combo.setItemText(0, f"{self.CLUSTER_DEFAULT}: {name} ({allows})")
+                self.partition_combo.setItemText(0, f"{self.DEFAULT_PARTITION} ({name}, {allows})")
             self.partition_combo.addItem(f"{name} ({allows}{'' if state == 'up' else ', ' + state})", name)
         i = self.partition_combo.findData(typed or self._pref_partition)
         self.partition_combo.setCurrentIndex(max(0, i))
@@ -2937,6 +2940,7 @@ class DynamicSpectraDialog(QDialog):
         elif i >= 0:
             self._pref_partition = ""  # (the field has it; one this server lacks is kept for the other)
         self.partition_combo.blockSignals(False)
+        self.partition_combo.lineEdit().home(False)  # (the start of a long name shows, not its end)
         self._plan_changed()
 
     def _partition(self):
