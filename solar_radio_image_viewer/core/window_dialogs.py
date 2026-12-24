@@ -141,8 +141,12 @@ class WindowDialogsMixin:
         dialog.show()
 
     def show_create_video_dialog(self):
-        """Show the dialog for creating videos from FITS files"""
+        """Show the dialog for creating videos from FITS files: the one that is
+        open, which keeps its settings, or a new one."""
         try:
+            if getattr(self, "_video_dialog", None) is not None and self._video_dialog.isVisible():
+                self._video_dialog.come_back()
+                return
             # Get current image name if available
             current_tab = self.tab_widget.currentWidget()
             current_file = current_tab.imagename if current_tab else None

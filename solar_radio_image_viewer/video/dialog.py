@@ -556,6 +556,16 @@ class VideoCreationDialog(
         worker.cancel()
         return True
 
+    def come_back(self):
+        """The window was asked for again: to the front, with what it holds."""
+        if self.isMinimized():
+            self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+        self.show_status_message(
+            "This window was open: Use current view (Input tab) takes what the main window shows now"
+        )
+
     def _release(self):
         """Stop what works for this window, without waiting for any of it."""
         if self._closed:
