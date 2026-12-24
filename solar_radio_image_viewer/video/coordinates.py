@@ -1,8 +1,8 @@
 """
 Videos in helioprojective or RA/Dec coordinates, whatever the images are in.
 
-Frames are converted the way the main window converts an image (its HPC /
-RA-Dec button): RA/Dec images to helioprojective with all Stokes kept, and
+Images are converted the way the main window converts an image (its RA/Dec |
+Solar XY control): RA/Dec images to helioprojective with all Stokes kept, and
 helioprojective ones back to RA/Dec. Converted files are kept in a cache
 folder, shared by the preview, the worker processes and later videos, so
 each image is converted once.
@@ -16,7 +16,6 @@ import tempfile
 from contextlib import contextmanager
 
 from ..processing.fits_io import fits_image_path
-from .utils import coordinate_type
 
 logger = logging.getLogger(__name__)
 
@@ -29,20 +28,56 @@ COORDINATE_NAMES = {
 }
 
 
-class ConversionError(Exception):
-    """A frame that can't be converted to the chosen coordinates."""
+class FrameError(ValueError):
+    """An image that cannot be shown as it was asked for. The message says
+    why, going on from ``image``, which says which one: "its image" "has no
+    Stokes V plane"."""
+
+    def __init__(self, why, image="its image"):
+        super().__init__(why)
+        self.image = image
+
+
+class ConversionError(FrameError):
+    """An image that can't be converted to the chosen coordinates."""
+
+
+def why_unreadable(path, error):
+    """What a FrameError says of an image that could not be read. Without the
+    file's name, which is said where the message is shown: frames that fail
+    the same way are then counted as one problem."""
+    if not os.path.exists(path):
+        return "is not there"
+    text = str(error).splitlines()[0].strip(" .") if str(error).strip() else type(error).__name__
+    if os.path.basename(os.path.normpath(path)) in text:
+        logger.warning(f"{path}: {error}")
+        text = getattr(error, "strerror", None) or type(error).__name__
+    return f"could not be read ({text})"
+
+
+def coordinate_type(header):
+    """'hpc', 'radec' or 'other': the sky coordinates of a FITS header."""
+    ctype = str((header or {}).get("CTYPE1", "")).upper()
+    if "HPLN" in ctype or "SOLAR" in ctype:
+        return "hpc"
+    if ctype.startswith("RA"):
+        return "radec"
+    return "other"
 
 
 def frame_file(path, options):
     """The FITS file to read for frame image ``path``: ``path`` itself (or
     its FITS export, for a CASA image), or a copy converted to
-    ``options["coordinates"]``. Raises ConversionError."""
+    ``options["coordinates"]``. Raises FrameError."""
     target = options.get("coordinates") or "native"
     if target == "native":
-        return fits_image_path(path)
+        try:
+            return fits_image_path(path)
+        except Exception as e:
+            raise FrameError(why_unreadable(path, e))
     cache_dir = options.get("coordinate_cache")
     if not cache_dir:
-        raise ConversionError("no folder for converted images")
+        raise ConversionError("could not be converted (there is no folder for converted images)")
     return converted_file(path, target, cache_dir)
 
 
@@ -55,14 +90,14 @@ def converted_file(path, target, cache_dir):
     try:
         source = fits_image_path(path)
         own = coordinate_type(fits_header(source))
+        stat = os.stat(source)
     except Exception as e:
-        raise ConversionError(f"cannot read {os.path.basename(os.path.normpath(path))} ({e})")
+        raise ConversionError(why_unreadable(path, e))
     if own == target:
         return source
     if own not in ("hpc", "radec"):
-        raise ConversionError(f"{os.path.basename(path)} has no sky coordinates to convert")
+        raise ConversionError("has no sky coordinates to convert")
 
-    stat = os.stat(source)
     key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}|{target}"
     name = hashlib.sha1(key.encode()).hexdigest()[:20] + ".fits"
     out = os.path.join(cache_dir, name)
@@ -89,9 +124,10 @@ def converted_file(path, target, cache_dir):
         if os.path.exists(partial):
             os.remove(partial)
         raise ConversionError(
-            f"{os.path.basename(path)} could not be converted to "
-            f"{'helioprojective' if target == 'hpc' else 'RA/Dec'} coordinates"
-            + (" (RA/Dec to helioprojective needs the telescope's position)" if target == "hpc" else "")
+            "could not be converted to helioprojective coordinates "
+            "(that needs its time and the telescope's position)"
+            if target == "hpc"
+            else "could not be converted to RA/Dec coordinates"
         )
     os.replace(partial, out)
     return out
@@ -99,12 +135,10 @@ def converted_file(path, target, cache_dir):
 
 @contextmanager
 def conversion_cache(options):
-    """Make sure ``options`` has a folder for converted frames while in the
+    """Make sure ``options`` has a folder for converted images while in the
     block; a folder made here is removed afterwards."""
     cache_dir = options.get("coordinate_cache")
-    if (options.get("coordinates") or "native") == "native" or (
-        cache_dir and os.path.isdir(cache_dir)
-    ):
+    if cache_dir and os.path.isdir(cache_dir):
         yield options
         return
     cache_dir = tempfile.mkdtemp(prefix=f"solarviewer-video-p{os.getpid()}-")

@@ -4,22 +4,17 @@
 import os
 import re
 import numpy as np
+from bisect import bisect_left
 from contextlib import contextmanager, suppress
 from datetime import datetime
+import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
-from matplotlib import rcParams
 from matplotlib.figure import Figure
-from matplotlib.gridspec import GridSpec
 from matplotlib.backends.backend_agg import FigureCanvasAgg as FigureCanvas
-from astropy.io import fits
 import imageio
 import time
 from multiprocessing import cpu_count
-from astropy.visualization import (
-    ImageNormalize,
-    LogStretch,
-)
 import warnings
 import logging
 
@@ -30,12 +25,29 @@ from ..processing.norms import (
     PowerNorm as CustomPowerNorm,
     ZScaleNorm,
     HistEqNorm,
+    log_norm,
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
-from ..processing.stokes import unit_name
+from ..processing.image_meta import fits_header
+from ..processing.plot_style import (
+    DEFAULT_PLOT_SETTINGS,
+    apply_plot_settings,
+    drop_outside_ticks,
+    font_params,
+    strip_beside,
+)
+from ..processing.ranges import compute_range, display_range
 from ..processing.workers import process_pool_executor
-from .coordinates import ConversionError, conversion_cache, frame_file
+from .coordinates import (
+    FrameError,
+    conversion_cache,
+    converted_file,
+    coordinate_type,
+    frame_file,
+    why_unreadable,
+)
+from .frame_data import drawn_data, image_facts, load_frame_data, why_blank, why_no_product
 from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
     MAX_CURVES,
@@ -47,14 +59,8 @@ from .lightcurve import (
     lightcurve_csv_path,
     sum_scale,
 )
-from .utils import (
-    frame_levels,
-    level_scale,
-    detect_coordinate_system,
-    get_wcs_axis_labels,
-    FrameContours,
-    layer_file,
-)
+from .titles import file_name, fit_lines, has_tenths, image_title
+from .utils import FrameContours, frame_levels, layer_file, level_scale
 
 logger = logging.getLogger(__name__)
 
@@ -111,106 +117,105 @@ def canvas_to_rgb_array(canvas):
         return img_data
 
 
-def create_error_frame(
-    options, error_msg="Error loading frame", frame_idx=0, filename=""
-):
-    """
-    Create a blank frame with axis and error message when data loading fails.
+def _frame_figure_of(width, height):
+    """An empty figure ``width`` by ``height`` pixels. Its letters and lines
+    keep their size relative to the frame, that of 100 dots per inch for one
+    of 1000 by 1000 pixels, but stay legible in a small one."""
+    dpi = 100 * max(0.7, (width * height) ** 0.5 / 1000)
+    # (a bit over the size: a canvas is as many whole pixels as fit in it)
+    fig = Figure(figsize=((width + 0.01) / dpi, (height + 0.01) / dpi), dpi=dpi)
+    return fig, FigureCanvas(fig)
 
-    This ensures the video continues with consistent frame count instead of
-    showing weird plots or skipping frames entirely.
-    """
-    dpi = 100
+
+@contextmanager
+def _frame_style():
+    """Matplotlib's own settings with the main window's letters, whatever
+    those of the process are that draws (the application's follow its theme)."""
+    with matplotlib.rc_context():
+        matplotlib.rcdefaults()
+        matplotlib.rcParams.update(font_params())
+        yield
+
+
+def create_error_frame(options, reason, frame_idx=0, name=""):
+    """The frame standing in for one that cannot be shown, saying why: the
+    video keeps its length, and the time its pace."""
+    import textwrap
+
     width, height = options.get("frame_size") or frame_size(options, (1, 1))
-    fig = Figure(figsize=(width / dpi, height / dpi), dpi=dpi)
-    canvas = FigureCanvas(fig)
-    ax = fig.add_subplot(111)
-
-    # Create a blank image (gray background)
-    blank_data = np.zeros((100, 100))
-    ax.imshow(blank_data, cmap="gray", vmin=0, vmax=1)
-
-    # Add error message in the center
-    ax.text(
-        0.5,
-        0.5,
-        error_msg,
-        transform=ax.transAxes,
-        ha="center",
-        va="center",
-        fontsize=12,
-        color="red",
-        bbox=dict(boxstyle="round", facecolor="white", alpha=0.8),
-    )
-
-    # Add frame info
-    if filename:
-        ax.set_title(f"Frame {frame_idx}: {filename}", fontsize=10)
-    else:
-        ax.set_title(f"Frame {frame_idx}", fontsize=10)
-
-    ax.set_xlabel("X")
-    ax.set_ylabel("Y")
-
-    # Render to image
-    fig.tight_layout()
-    canvas.draw()
-
-    # Convert to numpy array
-    image = canvas_to_rgb_array(fig.canvas)
-
-    plt.close(fig)
-
-    return image
-
-
-STOKES_CODES = {"I": 1, "Q": 2, "U": 3, "V": 4}
+    with _frame_style():
+        fig, canvas = _frame_figure_of(width, height)
+        letter = 11 * fig.dpi / 72  # pixels
+        fig.text(
+            0.5, 0.52, f"Frame {frame_idx + 1} not shown", ha="center", va="bottom",
+            fontsize=12, weight="bold", color="#333333",
+        )
+        room = max(12, int(width * 0.86 / (0.6 * letter)))
+        text = textwrap.fill(reason[:1].upper() + reason[1:], room)
+        if name:
+            text = f"{text}\n{fit_lines([name], width * 0.86, letter)[0]}"
+        fig.text(
+            0.5, 0.49, text, ha="center", va="top", fontsize=11, linespacing=1.5,
+            color="#666666", parse_math=False,
+        )
+        canvas.draw()
+        return canvas_to_rgb_array(canvas)
 
 
 def observation_time(header, filepath=None, plain_date=False):
-    """Observation time of an image as a datetime, or None if unknown.
+    """Observation time of an image as a datetime (UTC), or None if unknown.
 
     From the header (DATE-OBS and its variants, with a separate TIME-OBS if
-    the date has no time), else from a date in the file name. With
-    ``plain_date``, a source that gives no time gives a date, not its 00:00.
+    the date has no time), else from a date in the file name, else from DATE,
+    which should say when the file was written. With ``plain_date``, a source
+    that gives no time gives a date, not its 00:00.
     """
+    return (
+        _header_time(header, ("DATE-OBS", "DATE_OBS", "DATE-BEG", "STARTOBS"), plain_date)
+        or _name_time(filepath, plain_date)
+        or _header_time(header, ("DATE",), plain_date)
+    )
+
+
+def _header_time(header, keys, plain_date):
     from astropy.time import Time
 
-    if header is not None:
-        for key in ("DATE-OBS", "DATE_OBS", "DATE-BEG", "STARTOBS", "DATE"):
-            value = header.get(key)
-            if not value:
-                continue
-            text = str(value).strip().rstrip("Z").replace("/", "-")
-            if "T" not in text and " " not in text:
-                time_obs = header.get("TIME-OBS") or header.get("TIME_OBS")
-                if time_obs:
-                    text = f"{text}T{str(time_obs).strip()}"
-            try:
-                when = Time(text.replace(" ", "T")).to_datetime()
-            except Exception:
-                continue
-            timed = "T" in text or " " in text
-            return when.date() if plain_date and not timed else when
+    for key in keys:
+        value = (header or {}).get(key)
+        if not value:
+            continue
+        text = str(value).strip().rstrip("Z").replace("/", "-")
+        if "T" not in text and " " not in text:
+            time_obs = header.get("TIME-OBS") or header.get("TIME_OBS")
+            if time_obs:
+                text = f"{text}T{str(time_obs).strip()}"
+        try:
+            when = Time(text.replace(" ", "T")).to_datetime()
+        except Exception:
+            continue
+        timed = "T" in text or " " in text
+        return when.date() if plain_date and not timed else when
+    return None
 
-    if filepath:
-        filename = os.path.basename(filepath)
-        patterns = [
-            r"(\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2})",
-            r"(\d{8}[-_T]\d{6})",
-            r"(\d{4}[-_]\d{2}[-_]\d{2})",
-            r"(\d{8})",
-        ]
-        for pattern in patterns:
-            match = re.search(pattern, filename)
-            if match:
-                digits = re.sub(r"\D", "", match.group(1))
-                timed = len(digits) == 14
-                try:
-                    when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
-                except ValueError:
-                    continue
-                return when.date() if plain_date and not timed else when
+
+def _name_time(filepath, plain_date):
+    filename = os.path.basename(filepath or "")
+    patterns = [
+        r"(\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2})",
+        r"(\d{8}[-_T]\d{6})",
+        r"(\d{4}[-_]\d{2}[-_]\d{2})",
+        r"(\d{8})",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, filename)
+        if match:
+            digits = re.sub(r"\D", "", match.group(1))
+            timed = len(digits) == 14
+            try:
+                when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
+            except ValueError:
+                continue
+            return when.date() if plain_date and not timed else when
     return None
 
 
@@ -219,8 +224,6 @@ def _time_header(path):
     image just DATE-OBS, read without exporting it)."""
     if is_casa_image(path):
         return {"DATE-OBS": casa_observation_date(path)}
-    from ..processing.image_meta import fits_header
-
     return fits_header(path)
 
 
@@ -237,57 +240,16 @@ def observation_sort_key(filepath):
 def time_sort_key(filepath, when):
     """observation_sort_key of a file whose time ``when`` is known already."""
     if when is not None:
-        return (0, when.timestamp(), filepath)
+        return (0, when, filepath)
     return (1, os.path.getmtime(filepath), filepath)
 
 
-def _plane_index(header, ndim, stokes):
-    """Index selecting one Stokes plane and the first channel of every other
-    non-spatial axis of an ``ndim``-dimensional FITS image."""
-    if isinstance(stokes, (int, np.integer)):
-        stokes = "IQUV"[int(stokes)]
-    extra = ndim - 2  # numpy axes before the two spatial ones
-    ctypes = [str(header.get(f"CTYPE{ndim - axis}", "")).upper() for axis in range(extra)]
-    index = [0] * extra
-    if "STOKES" in ctypes:
-        axis = ctypes.index("STOKES")
-        fits_axis = ndim - axis
-        crval = header.get(f"CRVAL{fits_axis}", 1.0)
-        cdelt = header.get(f"CDELT{fits_axis}", 1.0) or 1.0
-        crpix = header.get(f"CRPIX{fits_axis}", 1.0)
-        plane = int(round((STOKES_CODES[stokes] - crval) / cdelt + crpix - 1))
-        if not 0 <= plane < header.get(f"NAXIS{fits_axis}", 1):
-            raise ValueError(f"no Stokes {stokes} plane in the image")
-        index[axis] = plane
-    elif not any(ctypes):
-        # No axis types: assume the first extra axis is Stokes (I, Q, U, V)
-        index[0] = "IQUV".index(stokes)
-    elif stokes != "I":
-        raise ValueError(f"no Stokes axis in the image for Stokes {stokes}")
-    return tuple(index)
-
-
-def load_fits_data(filepath, stokes="I"):
-    """One Stokes plane (first frequency channel) of a FITS or CASA image,
-    rows = y, and its header.
-
-    Images stored in an extension (e.g. tile-compressed) and CASA images are
-    read through fits_image_path; the Stokes axis is found from the CTYPE
-    keywords.
-    Returns (None, None) if the file or the Stokes plane can't be read.
-    """
-    try:
-        with fits.open(fits_image_path(filepath)) as hdul:
-            header = hdul[0].header
-            data = hdul[0].data
-            if data is None:
-                raise ValueError("no image data")
-            if data.ndim > 2:
-                data = data[_plane_index(header, data.ndim, stokes)]
-            return np.array(data), header
-    except Exception as e:
-        logger.error(f"Error loading {filepath}: {e}")
-        return None, None
+def name_sort_key(filepath):
+    """Sort key ordering files by name as one counts: image_2 before
+    image_10."""
+    parts = re.split(r"(\d+)", os.path.basename(os.path.normpath(filepath)).lower())
+    # (numbers are every second part)
+    return [(int(part), part) if i % 2 else part for i, part in enumerate(parts)], filepath
 
 
 def frame_size(options, data_shape):
@@ -328,10 +290,7 @@ def _new_norm(stretch_type, vmin, vmax, gamma=1.0):
         return Normalize(vmin=vmin, vmax=vmax)
 
     elif stretch_type == "log":
-        # Ensure positive values for log stretch
-        if vmin <= 0:
-            vmin = max(1e-10, np.min([1e-10, vmax / 1000]))
-        return ImageNormalize(vmin=vmin, vmax=vmax, stretch=LogStretch())
+        return log_norm(vmin, vmax)  # (as in the main window)
 
     elif stretch_type == "sqrt":
         return SqrtNorm(vmin=vmin, vmax=vmax)
@@ -363,36 +322,77 @@ def _frame_contour_file(options, frame_idx):
     return None
 
 
-def load_frame_data(path, options):
-    """(data, header) of frame image ``path`` in the video's coordinates
-    (options["coordinates"], see video.coordinates) and Stokes. Raises
-    ConversionError if it can't be converted."""
-    return load_fits_data(frame_file(path, options), stokes=options.get("stokes", "I"))
-
-
-def reference_range(path, options, mode):
-    """(vmin, vmax) of frame image ``path`` for a range preset: ``mode`` is
-    "minmax", "percentile" (1st and 99th) or "rms" (median ± 3×RMS). For a
-    worker process: the image stays there."""
-    data, _ = load_frame_data(path, options)
-    if data is None or not np.isfinite(data).any():
-        raise ValueError(f"{os.path.basename(path)} has no values to take a range from.")
-    if mode == "minmax":
-        return float(np.nanmin(data)), float(np.nanmax(data))
-    if mode == "percentile":
-        low, high = np.nanpercentile(data, [1, 99])
-        return float(low), float(high)
-    median = np.nanmedian(data)
-    rms = np.sqrt(np.nanmean(np.square(data - median)))
-    return float(median - 3 * rms), float(median + 3 * rms)
+def reference_range(path, options, mode, i=0):
+    """(vmin, vmax) of what frame ``i``, of image ``path``, shows, for a range
+    mode of processing.ranges.compute_range. Raises ValueError for an image
+    without values. For a worker process: the image stays there."""
+    try:
+        image, header = load_frame_data(path, options)
+        shown = crop_region(frame_values(i, path, options, image, header)[0], options, header)[0]
+        if not np.isfinite(shown).any():
+            raise FrameError(why_blank(options.get("stokes", "I"), options))
+    except FrameError as e:
+        raise ValueError(f"{file_name(path)} {e}.")
+    return tuple(float(v) for v in compute_range(shown, mode))
 
 
 def reference_shape(path, options):
-    """(rows, columns) of frame image ``path``, for a worker process."""
-    data, _ = load_frame_data(path, options)
-    if data is None:
-        raise ValueError(f"{os.path.basename(path)} could not be read.")
-    return tuple(data.shape)
+    """(rows, columns) of frame image ``path``, for a worker process. Raises
+    ValueError if it can't be read."""
+    try:
+        header = fits_header(frame_file(path, options))
+        return header["NAXIS2"], header["NAXIS1"]
+    except FrameError as e:
+        raise ValueError(f"{file_name(path)} {e}.")
+    except Exception as e:
+        raise ValueError(f"{file_name(path)} {why_unreadable(path, e)}.")
+
+
+def frame_values(i, path, options, image, header, report=None):
+    """(what frame ``i`` draws of its image ``path``, the unit of it): the
+    image read, ``image`` with ``header``, less its background and filtered
+    as chosen (frame_data.drawn_data), and in a difference movie less the
+    image subtracted from it (options["difference_files"]), drawn the same
+    way. Raises FrameError."""
+    data, unit = drawn_data(path, options, image, header, report)
+    difference_files = options.get("difference_files")
+    if not difference_files:
+        return data, unit
+    try:
+        other, other_header = load_frame_data(difference_files[i], options)
+        if other.shape != data.shape:
+            (rows, columns), (own_rows, own_columns) = other.shape, data.shape
+            raise FrameError(f"is {columns} × {rows} pixels, not {own_columns} × {own_rows}")
+        other = drawn_data(difference_files[i], options, other, other_header, report)[0]
+    except FrameError as e:
+        raise FrameError(str(e), "the image subtracted from it")
+    return data - other, unit
+
+
+def percentile_range(data, options):
+    """(low, high) of ``data`` between the percentiles chosen: the range of a
+    frame that has its own."""
+    return tuple(
+        float(v)
+        for v in np.nanpercentile(
+            data, (options.get("lower_percentile", 0), options.get("upper_percentile", 100))
+        )
+    )
+
+
+def _colour_range(data, options, global_range):
+    """(vmin, vmax) of a frame drawing ``data``: as typed (either way round),
+    its own, or that of all frames, ``global_range``."""
+    mode = options.get("range_mode", 1)
+    if mode == 0:
+        low, high = np.nanmin(data), np.nanmax(data)
+        return display_range(*sorted((options.get("vmin", low), options.get("vmax", high))))
+    low, high = global_range if mode == 2 and global_range else percentile_range(data, options)
+    if options.get("difference_files"):
+        # Symmetric about zero, so brightening and dimming look alike
+        high = max(abs(low), abs(high))
+        low = -high
+    return display_range(low, high)
 
 
 def process_image(
@@ -416,292 +416,212 @@ def process_image(
         if problems is not None and message not in problems:
             problems.append(message)
 
+    name = file_name(file_path)
+
+    def not_shown(reason):
+        logger.warning(f"Frame {frame_idx + 1} ({name}) not shown: {reason}")
+        report(f"Frame not shown: {reason}")
+        return create_error_frame(options, reason, frame_idx, name)
+
     try:
-        # Load FITS data (converted to the video's coordinates if chosen)
+        # The image, in the video's coordinates and unit, and what is drawn
+        # of it (contours are of the image, not of a difference)
         try:
-            data, header = load_frame_data(file_path, options)
-        except ConversionError as e:
-            report(f"Frame not shown: {e}")
-            return create_error_frame(
-                options, "Cannot convert coordinates", frame_idx, os.path.basename(file_path)
-            )
-
-        if data is None:
-            logger.warning(f"Could not load data from {file_path}")
-            report("Frame not shown: its image could not be read")
-            return create_error_frame(
-                options, "Could not load data", frame_idx, os.path.basename(file_path)
-            )
-
-        # Check for blank/all-NaN data
-        if np.all(np.isnan(data)) or np.nanmax(data) == np.nanmin(data):
-            logger.warning(f"Blank or constant data in {file_path}")
-            report("Frame not shown: its image is blank or constant")
-            return create_error_frame(
-                options, "Blank/constant data", frame_idx, os.path.basename(file_path)
-            )
-
-        # Contours of the image itself are of the image, not of a difference
-        full_data = data
-
-        # Difference movies: subtract the previous / first image
-        difference_files = options.get("difference_files")
-        if difference_files:
-            try:
-                other, _ = load_frame_data(difference_files[frame_idx], options)
-            except ConversionError:
-                other = None
-            if other is None or other.shape != data.shape:
-                return create_error_frame(
-                    options,
-                    "Cannot subtract: image missing or of another size",
-                    frame_idx,
-                    os.path.basename(file_path),
-                )
-            data = data - other
+            image, header = load_frame_data(file_path, options)
+            if not np.isfinite(image).any():
+                raise FrameError(why_blank(options.get("stokes", "I"), options))
+            if np.nanmax(image) == np.nanmin(image):
+                raise FrameError("has the same value everywhere")
+            data, unit = frame_values(frame_idx, file_path, options, image, header, report)
+        except FrameError as e:
+            return not_shown(f"{e.image} {e}")
 
         # The region shown, and its lower left corner in the full image (for
         # WCS and contours)
-        shift = _rotation_shift(options, header)
+        shift = _rotation_shift(options, header, report)
         data, region_origin = crop_region(data, options, shift=shift)
-
-        # Get filename for display
-        filename = os.path.basename(file_path)
-
-        # Figure (all frames of a video share one size)
+        if not np.isfinite(data).any():
+            return not_shown("the region shown is blank")
         width, height = options.get("frame_size") or frame_size(options, data.shape)
-
-        # Axes - use WCS projection if enabled: this frame's own WCS, cut to
-        # the region shown
-        wcs_enabled = options.get("wcs_enabled", False)
-        coord_info = options.get("coord_info", None)
-        frame_wcs = None
-        if wcs_enabled and coord_info and coord_info.get("wcs") is not None:
-            from astropy.wcs import WCS
-
-            try:
-                frame_wcs = WCS(header, naxis=2)
-            except Exception:
-                frame_wcs = coord_info["wcs"]
-            x0, y0 = region_origin
-            frame_wcs = frame_wcs[y0 : y0 + data.shape[0], x0 : x0 + data.shape[1]]
-
-        # The previous frame's figure when this one has the same layout
-        # (building axes and colorbar is a third of a frame's time)
-        line_plot = line_plot_options(options)
-        frame = _frame_figure(
-            (width, height, frame_wcs is not None, line_plot["height"] if line_plot else 0,
-             data.shape, bool(options.get("colorbar", False)),
-             repr(options.get("plot_settings"))),  # (colours and fonts a figure keeps)
-            frame_wcs,
-            options.get("reuse_figures", True),
-        )
-        fig, canvas, ax, timeline_ax = frame.fig, frame.canvas, frame.ax, frame.timeline_ax
-
-        # Determine min/max values based on range_mode
-        range_mode = options.get("range_mode", 1)  # Default to Auto Per Frame
-
-        if range_mode == 0:  # Fixed Range
-            vmin = options.get("vmin", np.nanmin(data))
-            vmax = options.get("vmax", np.nanmax(data))
-        elif range_mode == 1:  # Auto Per Frame
-            # Calculate percentiles for this frame
-            lower_percentile = options.get("lower_percentile", 0)
-            upper_percentile = options.get("upper_percentile", 100)
-            vmin = np.nanpercentile(data, lower_percentile)
-            vmax = np.nanpercentile(data, upper_percentile)
-        else:  # Global Auto
-            # Use pre-calculated global stats
-            if global_stats:
-                vmin, vmax = global_stats
-            else:
-                # Fallback to Auto Per Frame if global stats not available
-                lower_percentile = options.get("lower_percentile", 0)
-                upper_percentile = options.get("upper_percentile", 100)
-                vmin = np.nanpercentile(data, lower_percentile)
-                vmax = np.nanpercentile(data, upper_percentile)
-
-        # Difference images: a range symmetric about zero, so brightening
-        # and dimming look alike
-        if options.get("difference_files") and range_mode != 0:
-            limit = max(abs(vmin), abs(vmax))
-            vmin, vmax = -limit, limit
-
-        # Ensure min/max are proper
-        if vmin >= vmax:
-            vmax = vmin + 1.0
-
-        # Create normalization
-        stretch = options.get("stretch", "linear")
-        gamma = options.get("gamma", 1.0)
-        norm = get_norm(stretch, vmin, vmax, gamma, data)
-
-        # Display the image
-        cmap = options.get("colormap", "viridis")
-        if cmap not in plt.colormaps():
-            ensure_solar_colormaps()
-        if frame.img is None:
-            frame.img = ax.imshow(
-                data,
-                cmap=cmap,
-                norm=norm,
-                origin="lower",
-                interpolation="none",
+        with _frame_style():
+            return _draw_frame(
+                file_path, options, frame_idx, image, header, data, unit, region_origin, shift,
+                (width, height), global_stats, frame_contours, report, geometry,
             )
-        else:
-            frame.img.set_data(data)
-            frame.img.set_cmap(cmap)
-            frame.img.set_norm(norm)
-            frame.img.set_extent((-0.5, data.shape[1] - 0.5, -0.5, data.shape[0] - 0.5))
-        img = frame.img
-
-        # Draw the contour layers
-        layers = [l for l in options.get("contour_layers") or [] if l.get("enabled", True)]
-        if layers:
-            try:
-                (frame_contours or FrameContours()).draw(
-                    ax,
-                    layers,
-                    frame_idx,
-                    file_path,
-                    header,
-                    full_data,
-                    image_stokes=options.get("stokes", "I"),
-                    region_origin=region_origin,
-                    legend_options=options.get("contour_options"),
-                    report=report,
-                    level_scales=options.get("contour_level_scales"),
-                )
-            except Exception as e:
-                logger.error(f"Error drawing contours: {e}")
-                report(f"Contours not drawn: {e}")
-
-        # Solar disk, beam and grid, styled as in the main window
-        _draw_plot_overlays(ax, header, options, region_origin, report, file_path)
-
-        # The line plot's light-curve box
-        if line_plot:
-            _draw_curve_box(ax, line_plot, region_origin, shift)
-
-        # Handle axis labels based on WCS mode
-        if wcs_enabled and coord_info:
-            xlabel, ylabel = get_wcs_axis_labels(coord_info)
-            ax.set_xlabel(xlabel, fontsize=12)
-            ax.set_ylabel(ylabel, fontsize=12)
-            ax.tick_params(labelsize=12)
-        else:
-            # Turn off axis labels and ticks for pixel mode
-            ax.set_xticks([])
-            ax.set_yticks([])
-
-        # Add overlays if requested
-        overlay_text = []
-
-        # Add timestamp if requested
-        if options.get("timestamp", False):
-            when = observation_time(header, file_path)
-            text = when.strftime("%Y-%m-%d %H:%M:%S") if when else "unknown"
-            # Use "Colormap:" prefix in contour mode
-            contour_file = _frame_contour_file(options, frame_idx)
-            prefix = "Colormap" if contour_file else "Time"
-            overlay_text.append(f"{prefix}: {text}")
-
-            # Add the contour image's time when it has its own file
-            if contour_file:
-                try:
-                    c_header = _time_header(contour_file)
-                except Exception:
-                    c_header = None
-                c_when = observation_time(c_header, contour_file)
-                overlay_text.append(
-                    "Contour: "
-                    + (
-                        c_when.strftime("%Y-%m-%d %H:%M:%S")
-                        if c_when
-                        else os.path.basename(contour_file)
-                    )
-                )
-
-        # Add frame number if requested
-        if options.get("frame_number", False):
-            frame_num = options.get("current_frame", 0) + 1
-            total_frames = options.get("total_frames", 0)
-            overlay_text.append(f"Frame: {frame_num}/{total_frames}")
-
-        # Add filename if requested
-        if options.get("filename", False):
-            # With contours from their own files, name both images
-            contour_file = _frame_contour_file(options, frame_idx)
-            overlay_text.append(f"{'Colormap' if contour_file else 'File'}: {filename}")
-            if contour_file:
-                overlay_text.append(f"Contour: {os.path.basename(contour_file)}")
-
-        # Add text overlay
-        if overlay_text:
-            ax.set_title("\n".join(overlay_text))
-        else:
-            ax.set_title("")
-
-        # Add colorbar if requested
-        if options.get("colorbar", False):
-            import matplotlib.ticker as mticker
-
-            # Create colorbar with proper sizing that works with GridSpec
-            if frame.cbar is None:
-                frame.cbar = fig.colorbar(img, ax=ax, shrink=0.9, aspect=30, pad=0.05)
-            else:
-                frame.cbar.update_normal(img)
-            cbar = frame.cbar
-
-            # Format the colorbar nicely
-            cbar.ax.tick_params(labelsize=12)
-            formatter = mticker.ScalarFormatter(useMathText=True)
-            formatter.set_scientific(True)
-            formatter.set_powerlimits((-2, 3))
-            cbar.ax.yaxis.set_major_formatter(formatter)
-            cbar.ax.yaxis.get_offset_text().set_fontsize(12)
-            if cbar.ax.get_yscale() != "linear":
-                # Not the labels of ticks outside the range at the ends
-                from ..processing.plot_style import drop_outside_ticks
-
-                drop_outside_ticks(cbar, norm.vmin, norm.vmax)
-
-            # The unit, written as the main window writes it ("Jy/beam" for a file's "JY/BEAM")
-            cbar.set_label(unit_name(header["BUNIT"]) if header and "BUNIT" in header else "", fontsize=12)
-        else:
-            cbar = None
-
-        # Labels, fonts, colours, ticks and borders as in the main window
-        plot_settings = options.get("plot_settings")
-        if plot_settings:
-            _apply_frame_plot_settings(fig, ax, cbar, header, plot_settings, report)
-        else:
-            _tight_layout(fig)  # (the video's own look)
-
-        # The line plot under the image
-        light_curves = options.get("light_curves")
-        if light_curves is not None and timeline_ax is not None:
-            light_curves.draw(
-                timeline_ax, options.get("current_frame", 0), options.get("plot_settings")
-            )
-
-        # Adjust layout and render
-        _keep_labels_in_frame(fig, ax)
-        canvas.draw()
-        if geometry is not None:
-            geometry.update(
-                _frame_geometry(fig, ax, header, full_data.shape, region_origin, shift)
-            )
-
-        return canvas_to_rgb_array(canvas)
-
     except Exception as e:
-        logger.error(f"Error processing image {file_path}: {e}")
-        report(f"Frame not drawn: {e}")
+        logger.exception(f"Error drawing the frame of {file_path}")
         _frame_figures.clear()  # may be half drawn
-        return create_error_frame(
-            options, f"Error: {str(e)[:30]}", frame_idx, os.path.basename(file_path)
-        )
+        return not_shown(f"it could not be drawn ({e})")
+
+
+def _draw_frame(
+    file_path, options, frame_idx, image, header, data, unit, region_origin, shift, size,
+    global_range, frame_contours, report, geometry,
+):
+    """The frame of ``size`` showing ``data`` (in ``unit``), the region at
+    ``region_origin`` of the image ``file_path``, which was read as ``image``
+    with ``header``. See process_image."""
+    show_axes = options.get("wcs_enabled", False)
+    frame_wcs = _region_wcs(header, data.shape, region_origin) if show_axes else None
+    line_plot = line_plot_options(options)
+    # (as the main window's plot, unless it was customised there)
+    settings = dict(DEFAULT_PLOT_SETTINGS, **(options.get("plot_settings") or {}))
+
+    # The previous frame's figure when this one has the same layout
+    # (building axes and colorbar is a third of a frame's time)
+    frame = _frame_figure(
+        (*size, frame_wcs is not None, line_plot["height"] if line_plot else 0, data.shape,
+         bool(options.get("colorbar", False)), repr(settings)),  # (colours and fonts a figure keeps)
+        frame_wcs,
+        options.get("reuse_figures", True),
+    )
+    fig, ax = frame.fig, frame.ax
+
+    vmin, vmax = _colour_range(data, options, global_range)
+    stretch = options.get("stretch", "linear").lower()
+    norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), data)
+    cmap = options.get("colormap", "viridis")
+    if cmap not in plt.colormaps():
+        ensure_solar_colormaps()
+    if frame.img is None:
+        frame.img = ax.imshow(data, cmap=cmap, norm=norm, origin="lower", interpolation="none")
+    else:
+        frame.img.set_data(data)
+        frame.img.set_cmap(cmap)
+        frame.img.set_norm(norm)
+        frame.img.set_extent((-0.5, data.shape[1] - 0.5, -0.5, data.shape[0] - 0.5))
+
+    if options.get("contour_layers"):
+        try:
+            (frame_contours or FrameContours()).draw(
+                ax, options, frame_idx, file_path, header, image, region_origin, report
+            )
+        except Exception as e:
+            logger.exception("Error drawing contours")
+            report(f"Contours not drawn: {e}")
+
+    # Solar disk, beam and grid, styled as in the main window
+    _draw_plot_overlays(ax, header, options, region_origin, report, file_path)
+    if line_plot:
+        _draw_curve_box(ax, line_plot, region_origin, shift)
+
+    if show_axes:
+        _label_axes(ax, header, frame_wcs, data.shape, region_origin)
+    else:
+        ax.set_xticks([])
+        ax.set_yticks([])
+
+    title = _frame_title(file_path, header, options, frame_idx)
+    ax.set_title("\n".join(([settings["title"]] if settings["title"] else []) + title))
+    if options.get("colorbar", False):
+        frame.colorbar(vmin, vmax)
+    # Labels, fonts, colours, ticks and borders as in the main window's light
+    # theme (the title is on the axes already)
+    apply_plot_settings(
+        ax, frame.cbar, dict(settings, title=""), fig, bunit=unit, on_error=report
+    )
+
+    # The line plot under the image
+    light_curves = options.get("light_curves")
+    if light_curves is not None and frame.timeline_ax is not None:
+        light_curves.draw(frame.timeline_ax, options.get("current_frame", 0), settings)
+
+    frame.place(settings, show_axes)
+    frame.canvas.draw()
+    if geometry is not None:
+        geometry.update(_frame_geometry(fig, ax, header, image.shape, region_origin, shift))
+    return canvas_to_rgb_array(frame.canvas)
+
+
+def _region_wcs(header, shape, region_origin):
+    """The coordinates of the pixels shown of an image with ``header``: those
+    ``shape`` (rows, columns) at ``region_origin``. None without coordinates
+    on the sky."""
+    from astropy.wcs import WCS
+
+    if coordinate_type(header) == "other" and not str(header.get("CTYPE1", "")).startswith("GLON"):
+        return None
+    try:
+        wcs = WCS(header, naxis=2)
+    except Exception as e:
+        logger.warning(f"No coordinates on the axes: {e}")
+        return None
+    x0, y0 = region_origin
+    return wcs[y0 : y0 + shape[0], x0 : x0 + shape[1]]
+
+
+def _label_axes(ax, header, wcs, shape, region_origin):
+    """Name the axes of a frame as the main window names them, with ticks no
+    more precise than they are apart; pixels of the whole image without
+    coordinates on the sky (``wcs`` None)."""
+    if wcs is None:
+        from matplotlib.ticker import FixedLocator, FuncFormatter, MaxNLocator
+
+        for axis, first, length in zip((ax.xaxis, ax.yaxis), region_origin, shape[::-1]):
+            # (the region's first pixel is drawn at 0)
+            ticks = MaxNLocator(8, integer=True).tick_values(first, first + length - 1) - first
+            axis.set_major_locator(FixedLocator(ticks[(ticks >= 0) & (ticks < length)]))
+            axis.set_major_formatter(FuncFormatter(lambda x, _, first=first: f"{x + first:.0f}"))
+        ax.set_xlabel("Pixel X")
+        ax.set_ylabel("Pixel Y")
+        return
+
+    import astropy.units as u
+
+    kind = str(wcs.wcs.ctype[0]).upper()
+    for coord in (ax.coords[0], ax.coords[1]):
+        if coord.coord_type in ("longitude", "latitude"):
+            if kind.startswith("HPL"):
+                coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
+            elif kind.startswith("RA") and coord.coord_type == "longitude":
+                coord.set_format_unit(u.hourangle)
+        coord.set_ticklabel(exclude_overlapping=True)
+    if kind.startswith("GLON"):
+        names = "Galactic longitude", "Galactic latitude"
+    elif kind.startswith("RA"):
+        names = "Right Ascension (J2000)", "Declination (J2000)"
+    else:
+        unit = "arcsec" if kind.startswith("HPL") else str(header.get("CUNIT1", "") or "arcsec")
+        names = f"Solar X ({unit})", f"Solar Y ({unit})"
+    ax.set_xlabel(names[0])
+    ax.set_ylabel(names[1])
+
+
+def _frame_title(path, header, options, frame_idx):
+    """The lines over the image of a frame: those chosen among its time (with
+    what it was seen by), its number and its file. With contours from files
+    of their own, the lines say which image is which."""
+    lines = []
+    contour_file = _frame_contour_file(options, frame_idx)
+    image = "Image: " if contour_file else ""
+    if options.get("timestamp", False):
+        tenths = options.get("time_tenths", False)
+        when = observation_time(header, path, plain_date=True)
+        title = image_title(header, when, options.get("stokes", "I"), tenths)
+        lines.append(f"{image}{title or 'time not known'}")
+        if contour_file:
+            try:
+                contour_header = _time_header(contour_file)
+            except Exception:
+                contour_header = None
+            when = observation_time(contour_header, contour_file, plain_date=True)
+            lines.append(
+                f"Contours: {image_title({}, when, 'I', tenths) if when else file_name(contour_file)}"
+            )
+    if options.get("frame_number", False):
+        lines.append(f"Frame {options.get('current_frame', 0) + 1} of {options.get('total_frames', 0)}")
+    if options.get("filename", False):
+        lines.append(f"{image}{file_name(path)}")
+        if contour_file:
+            lines.append(f"Contours: {file_name(contour_file)}")
+    return lines
+
+
+# In points: what is left free at the edges of a frame, and the colorbar's
+# distance from the image and its width (the main window's)
+MARGIN_PT = 9
+CB_GAP_PT = 9
+CB_WIDTH_PT = 13
 
 
 class _FrameFigure:
@@ -709,32 +629,25 @@ class _FrameFigure:
     of the same layout."""
 
     def __init__(self, width, height, use_wcs, plot_height, frame_wcs):
-        dpi = 100
-        self.fig = Figure(figsize=(width / dpi, height / dpi), dpi=dpi)
-        self.canvas = FigureCanvas(self.fig)
-        self.timeline_ax = None
-        projection = frame_wcs if use_wcs else None
-        if plot_height:
-            # The line plot under the image, ``plot_height`` % of the frame
-            gs = GridSpec(
-                2, 1, height_ratios=[100 - plot_height, plot_height], hspace=0.25, figure=self.fig
-            )
-            self.ax = self.fig.add_subplot(gs[0], projection=projection)
-            self.timeline_ax = self.fig.add_subplot(gs[1])
-        else:
-            self.ax = self.fig.add_subplot(111, projection=projection)
+        self.fig, self.canvas = _frame_figure_of(width, height)
+        # (``place`` puts the axes where they belong)
+        self.ax = self.fig.add_axes(
+            [0.1, 0.1, 0.8, 0.8], label="image", projection=frame_wcs if use_wcs else None
+        )
+        # The line plot under the image, ``plot_height`` % of the frame
+        self.plot_height = plot_height
+        self.timeline_ax = (
+            self.fig.add_axes([0.1, 0.1, 0.8, 0.1], label="line plot") if plot_height else None
+        )
         self.img = None
         self.cbar = None
 
     def clear(self, frame_wcs):
         """Back to the state of a new figure, keeping the axes, image and
-        colorbar: what frames draw on top goes, and the layout is reset."""
+        colorbar: what frames draw on top goes."""
         from matplotlib.transforms import Bbox
 
         ax = self.ax
-        self.fig.subplots_adjust(
-            **{k: rcParams[f"figure.subplot.{k}"] for k in ("left", "right", "bottom", "top", "wspace", "hspace")}
-        )
         if frame_wcs is not None:
             ax.reset_wcs(frame_wcs)
         # (one at a time: removing contours removes their labels from ax.texts)
@@ -749,6 +662,119 @@ class _FrameFigure:
         ax.set_ylabel("")
         if self.timeline_ax is not None:
             self.timeline_ax.clear()
+
+    def colorbar(self, vmin, vmax):
+        """The colorbar beside the image, as tall as the image is drawn, for
+        the image's colours of now, which span ``vmin`` to ``vmax``."""
+        if self.cbar is None:
+            cax = self.fig.add_axes([0.9, 0.1, 0.02, 0.8], label="colorbar")
+            cax.set_axes_locator(strip_beside(self.ax, CB_GAP_PT, CB_WIDTH_PT))
+            self.cbar = self.fig.colorbar(self.img, cax=cax)
+        else:
+            self.cbar.update_normal(self.img)
+            self.cbar.ax.yaxis.get_offset_text().set_visible(True)
+        if self.cbar.ax.get_yscale() != "linear":
+            drop_outside_ticks(self.cbar, vmin, vmax)
+
+    def place(self, settings, show_axes):
+        """Give the image, and the line plot under it, the frame less the
+        room their titles, tick labels and colorbar take. That is worked out
+        from the font sizes, so it is the same in every frame of a video, or
+        is what the main window's margins were set to."""
+        width, height = self.fig.bbox.size
+        px = self.fig.dpi / 72.0  # pixels per point
+        free = MARGIN_PT * px
+        tick, label = settings["axis_tick_fontsize"], settings["axis_label_fontsize"]
+        # Tick labels and the axis's name, left of an axes and under it
+        beside = (tick * 0.65 * 8 + label * 2.0) * px + free
+        under = (tick * 1.4 + label * 1.6) * px + free
+        margins = {
+            "left": beside if show_axes else free,
+            "bottom": under if show_axes else free,
+            "right": free,
+        }
+        if self.cbar is not None:
+            ticks, name = settings["colorbar_tick_fontsize"], settings["colorbar_label_fontsize"]
+            margins["right"] = (CB_GAP_PT + CB_WIDTH_PT + ticks * 0.62 * 6 + name * 1.8 + 12) * px
+        custom = {
+            side: settings[f"pad_{side}"]
+            for side in ("left", "right", "top", "bottom")
+            if settings[f"pad_{side}"] != DEFAULT_PLOT_SETTINGS[f"pad_{side}"]
+            and not settings["use_tight_layout"]
+        }
+        if "left" in custom:
+            margins["left"] = custom["left"] * width
+        if "right" in custom:
+            margins["right"] = (1 - custom["right"]) * width
+        if "bottom" in custom:
+            margins["bottom"] = custom["bottom"] * height
+
+        # The title, centred over the image: in lines that fit in the frame
+        letter = settings["title_fontsize"] * px
+        middle = (margins["left"] + width - margins["right"]) / 2
+        title = self.ax.get_title()
+        if title:
+            room = 2 * (min(middle, width - middle) - free / 2)
+            title = "\n".join(fit_lines(title.split("\n"), room, letter))
+            self.ax.title.set_text(title)
+        lines = title.count("\n") + 1 if title else 0
+        margins["top"] = (
+            (1 - custom["top"]) * height if "top" in custom else letter * 1.5 * lines + free
+        )
+
+        floor = 0.0
+        if self.timeline_ax is not None:
+            floor = under + height * self.plot_height / 100
+            self._put(self.timeline_ax, max(margins["left"], beside), under, width - 2 * free, floor)
+            self._keep_in_frame([self.timeline_ax])
+            legend = self.timeline_ax.get_legend()
+            if legend is not None:  # (over the plot)
+                floor += legend.get_window_extent(self.canvas.get_renderer()).height + 2 * px
+        bottom = floor + margins["bottom"]
+        # (a small frame with large letters still shows its image)
+        room = height - bottom - margins["top"]
+        if room < 0.3 * height:
+            bottom = max(floor, bottom - (0.3 * height - room))
+        self._put(self.ax, margins["left"], bottom, width - margins["right"], height - margins["top"])
+        self._keep_in_frame([self.ax] + ([self.cbar.ax] if self.cbar is not None else []), floor)
+
+    def _put(self, ax, left, bottom, right, top):
+        """Place ``ax`` between these pixels of the frame, at least a few
+        apart."""
+        width, height = self.fig.bbox.size
+        right, top = max(right, left + 16), max(top, bottom + 16)
+        ax.set_position([left / width, bottom / height, (right - left) / width, (top - bottom) / height])
+
+    def _keep_in_frame(self, axes, floor=0.0):
+        """Make the first of ``axes`` smaller where its labels, or those of
+        the others beside it, stick out of the frame (long tick labels, large
+        letters), or below ``floor``."""
+        from matplotlib.transforms import Bbox
+
+        renderer = self.canvas.get_renderer()
+        width, height = self.fig.bbox.size
+        pad = 2 * self.fig.dpi / 72.0
+        for _ in range(3):  # (the image keeps its shape: it may not fill its place)
+            try:
+                boxes = [
+                    ax.get_tightbbox(renderer, bbox_extra_artists=(), for_layout_only=True)
+                    for ax in axes
+                ]
+            except Exception as e:
+                logger.debug(f"Could not measure a frame's labels: {e}")
+                return
+            box = Bbox.union([b for b in boxes if b is not None])
+            over = (
+                pad - box.x0, floor + pad - box.y0, box.x1 - (width - pad), box.y1 - (height - pad)
+            )
+            if max(over) <= 0.5:
+                return
+            left, bottom, right, top = (max(0.0, amount) for amount in over)
+            place = axes[0].get_position(original=True)
+            self._put(
+                axes[0], place.x0 * width + left, place.y0 * height + bottom,
+                place.x1 * width - right, place.y1 * height - top,
+            )
 
 
 # The last frame's figure in this process: (layout key, _FrameFigure)
@@ -801,35 +827,6 @@ def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
     }
 
 
-def _tight_layout(fig):
-    """Margins just wide enough for the labels (quietly left as they are if
-    matplotlib can't fit them)."""
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        try:
-            fig.tight_layout()
-        except Exception:
-            pass
-
-
-def _keep_labels_in_frame(fig, ax):
-    """Widen the left / bottom margin if the axis and tick labels of ``ax``
-    stick out of the frame (long tick labels, e.g. of a large field in
-    arcsec); frames whose labels fit are left as they are."""
-    try:
-        box = ax.get_tightbbox(fig.canvas.get_renderer())
-    except Exception:
-        return
-    if box is None:
-        return
-    pad = 4  # pixels
-    params = fig.subplotpars
-    left = params.left + max(0.0, pad - box.x0) / fig.bbox.width
-    bottom = params.bottom + max(0.0, pad - box.y0) / fig.bbox.height
-    if (left, bottom) != (params.left, params.bottom) and left < params.right and bottom < params.top:
-        fig.subplots_adjust(left=left, bottom=bottom)
-
-
 def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     """Solar disk, beam and coordinate grid, if chosen (video.overlays), and
     the main window's annotations (video.annotations). ``image`` is the
@@ -879,50 +876,6 @@ def _draw_curve_box(ax, line_plot, region_origin, shift):
             edgecolor=COLORS[users[0] % len(COLORS)], linewidth=1.5, linestyle="--",
         )
     )
-
-
-def _apply_frame_plot_settings(fig, ax, cbar, header, plot_settings, report):
-    """Plot customization settings of the main window on a frame. A custom
-    title goes above the time / frame / file lines; "auto" colours are
-    those of the light theme, and the layout is the main window's padding."""
-    from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, apply_plot_settings
-
-    settings = dict(DEFAULT_PLOT_SETTINGS, **plot_settings)
-    # Light theme backgrounds, not those of the process (the preview is
-    # rendered in the app, whose theme may be dark)
-    for key in ("plot_bg_color", "figure_bg_color"):
-        if settings.get(key) == "auto":
-            settings[key] = "white"
-    if settings.get("title") and ax.get_title():
-        settings["title"] = settings["title"] + "\n" + ax.get_title()
-    apply_plot_settings(
-        ax,
-        cbar,
-        settings,
-        fig,
-        dark=False,
-        bunit=(header or {}).get("BUNIT"),
-        on_error=report,
-    )
-    if settings.get("use_tight_layout"):
-        _tight_layout(fig)
-    else:
-        # The main window's padding leaves the right edge to its colorbar;
-        # without one, keep a margin there like the left one, or the plot
-        # runs off the frame
-        right = settings["pad_right"]
-        if cbar is None:
-            right = min(right, 1 - settings["pad_left"])
-        if right <= settings["pad_left"]:
-            right = settings["pad_right"]
-        fig.subplots_adjust(
-            left=settings["pad_left"],
-            right=right,
-            top=settings["pad_top"],
-            bottom=settings["pad_bottom"],
-            wspace=settings["pad_wspace"],
-            hspace=settings["pad_hspace"],
-        )
 
 
 def calculate_global_stats(files, options):
@@ -995,10 +948,8 @@ def _scan_one(args):
         return i, result  # e.g. not fetched from a server yet
     try:
         data, header = load_frame_data(path, options)
-    except Exception as e:
-        logger.warning(f"Could not read {os.path.basename(path)}: {e}")
-        return i, result
-    if data is None:
+    except FrameError as e:
+        logger.warning(f"{file_name(path)} {e}")
         return i, result
     shift = _rotation_shift(options, header) if needs & {"range", "curves"} else (0, 0)
 
@@ -1009,32 +960,21 @@ def _scan_one(args):
             if not layer.get("enabled", True) or layer.get("level_type") not in ("fraction", "sigma"):
                 continue
             try:
-                layer_data, _ = contours.layer_data(
-                    layer, i, path, header, data, options.get("stokes", "I")
-                )
+                layer_data, _ = contours.layer_data(layer, i, path, header, data, options)
                 if layer_data is not None:
                     scales[layer.get("id")] = level_scale(layer, layer_data)
             except Exception as e:
-                logger.warning(f"Contour levels of frame {i}: {e}")
+                logger.warning(f"Contour levels of frame {i + 1}: {e}")
 
     if "curves" in needs:
         result["curves"] = _curve_values(i, path, data, header, shift, options)
 
     if "range" in needs:
         try:
-            difference_files = options.get("difference_files")
-            if difference_files:
-                other, _ = load_frame_data(difference_files[i], options)
-                if other is None or other.shape != data.shape:
-                    return i, result
-                data = data - other
-            shown = crop_region(data, options, shift=shift)[0]
-            result["range"] = (
-                np.nanpercentile(shown, options.get("lower_percentile", 0)),
-                np.nanpercentile(shown, options.get("upper_percentile", 100)),
-            )
+            drawn, _ = frame_values(i, path, options, data, header)
+            result["range"] = percentile_range(crop_region(drawn, options, shift=shift)[0], options)
         except Exception as e:
-            logger.error(f"Error calculating stats for {path}: {e}")
+            logger.warning(f"Range of frame {i + 1}: {e}")
     return i, result
 
 
@@ -1142,25 +1082,22 @@ def file_times(paths):
 
 def _nearest_files(times, series_files, series_times):
     """For each of ``times``, the file of ``series_files`` nearest in time,
-    and the gap in seconds (None when times are unknown: then by order)."""
-    known = sorted(
-        ((t.timestamp(), f) for t, f in zip(series_times, series_files) if t is not None),
-        key=lambda item: item[0],
-    )
-    stamps = np.array([t for t, _ in known])
+    and how many seconds after it the file was seen, negative for before
+    (None when times are unknown: then by order)."""
+    known = sorted((t, f) for t, f in zip(series_times, series_files) if t is not None)
+    stamps = [t for t, _ in known]
     files, gaps = [], []
     for i, when in enumerate(times):
         if when is None or not known:
             files.append(series_files[min(i, len(series_files) - 1)])
             gaps.append(None)
             continue
-        t = when.timestamp()
-        j = int(np.searchsorted(stamps, t))
+        j = bisect_left(stamps, when)
         # The nearer of the neighbours either side (the earlier one on a tie)
         candidates = [k for k in (j - 1, j) if 0 <= k < len(known)]
-        k = min(candidates, key=lambda k: abs(stamps[k] - t))
+        k = min(candidates, key=lambda k: abs(stamps[k] - when))
         files.append(known[k][1])
-        gaps.append(abs(stamps[k] - t))
+        gaps.append((stamps[k] - when).total_seconds())
     return files, gaps
 
 
@@ -1180,8 +1117,8 @@ def frame_plan(
 
     Returns a dict with ``image_files``, ``times``, ``driver_files`` (the
     files frames follow), ``layers`` (copies, ``frame_files`` filled in for
-    series layers) and ``gaps`` (per series layer id: seconds between each
-    frame and its contour file).
+    series layers) and ``gaps`` (per series layer id: how many seconds after
+    each frame its contour file was seen).
     """
     series_layers = [
         layer for layer in layers
@@ -1342,8 +1279,8 @@ def apply_difference(files, options):
     """(files, options) for a difference movie (options["difference"]:
     "running" subtracts the previous image, so the video starts at the
     second; "base" subtracts the first). Records the image subtracted from
-    each frame in options["difference_files"]; series contour layers are
-    shifted along with the frames."""
+    each frame in options["difference_files"]; the frames' times, if given,
+    and series contour layers are shifted along with the frames."""
     mode = options.get("difference", "none")
     if "difference_files" in options or mode not in ("running", "base") or not files:
         return files, options
@@ -1354,6 +1291,8 @@ def apply_difference(files, options):
     if len(files) < 2:
         return files, options
     options["difference_files"] = list(files[:-1])
+    if options.get("frame_times"):
+        options["frame_times"] = options["frame_times"][1:]
     options["contour_layers"] = [
         dict(layer, frame_files=layer["frame_files"][1:]) if "frame_files" in layer else layer
         for layer in options.get("contour_layers") or []
@@ -1361,19 +1300,24 @@ def apply_difference(files, options):
     return list(files[1:]), options
 
 
-def _rotation_shift(options, header):
+def _rotation_shift(options, header, report=None):
     """(dx, dy) pixels by which a region following solar rotation has moved
-    in the image with ``header`` since the reference image."""
-    reference = options.get("track_reference")
-    if not reference or header is None:
+    in the image with ``header`` since the reference image. ``report(message)``
+    hears why it stays where it is."""
+    if not (options.get("track_rotation") and options.get("region_enabled")):
         return 0, 0
-    try:
-        import warnings
 
+    def stays(reason):
+        if report:
+            report(f"Region not moved with the Sun's rotation: {reason}")
+        return 0, 0
+
+    reference = options.get("track_reference")
+    if not reference:
+        return stays("the images are not in helioprojective coordinates")
+    try:
         from astropy.wcs import WCS
         from sunpy.physics.differential_rotation import solar_rotate_coordinate
-
-        from ..processing.image_meta import fits_header
 
         cx, cy = reference["center"]
         start = WCS(fits_header(reference["file"]), naxis=2).pixel_to_world(cx, cy)
@@ -1388,11 +1332,11 @@ def _rotation_shift(options, header):
                 moved = solar_rotate_coordinate(start, time=frame.obstime)
         x, y = wcs.world_to_pixel(moved)
         if not (np.isfinite(x) and np.isfinite(y)):
-            return 0, 0  # off the disk: no rotation to follow
+            return stays("its centre is not on the Sun")
         return int(round(float(x) - cx)), int(round(float(y) - cy))
     except Exception as e:
         logger.warning(f"Could not follow solar rotation: {e}")
-        return 0, 0
+        return stays(str(e))
 
 
 def region_bounds(options, shape, shift=(0, 0)):
@@ -1434,149 +1378,101 @@ def crop_region(data, options, header=None, shift=None):
     return data[y_min : y_max + 1, x_min : x_max + 1], (x_min, y_min)
 
 
-def _first_frame_file(files, options):
-    """The file to read for the first frame that can be shown in the video's
-    coordinates (frame size, region and axes come from it); frames that
-    can't be converted are reported when drawn. Raises ConversionError if
-    none can."""
+def _first_frame(files, options):
+    """(FITS file, header) of the first image that can be shown: the frame
+    size and the region come from it; those that can't are reported when
+    drawn. Raises ValueError if none can."""
     problem = None
     for path in files:
         try:
-            return frame_file(path, options)
-        except ConversionError as e:
-            problem = problem or e
-    raise problem or ConversionError("no images")
+            source = frame_file(path, options)
+            header = fits_header(source)
+            why = why_no_product(options.get("stokes", "I"), image_facts(header).stokes)
+            if not why:
+                return source, header
+        except FrameError as e:
+            why = str(e)
+        except Exception as e:
+            why = why_unreadable(path, e)
+        problem = problem or f"{file_name(path)} {why}"
+    raise ValueError(f"No image can be shown: {problem}" if problem else "There are no images")
 
 
 def prepare_video_options(files, options, executor=None, scan_progress=None):
     """Fill in ``options`` with what all frames of a video share: the frame
-    count, the region (with even dimensions), the frame size, the coordinate
-    system, and from one read of every frame (see _scan_frames; in
+    count, the region (with even dimensions), the frame size, how times are
+    written, and from one read of every frame (see _scan_frames; in
     ``executor``'s processes if given, telling ``scan_progress``) the global
-    colour range, the line plot's curves and steady contour levels. Used for
-    the video and its preview, so the preview frame is the video frame.
-    Returns ``options``.
+    colour range, the line plot's curves and steady contour levels, unless
+    ``options`` has them already. Used for the video and its preview, so the
+    preview frame is the video frame. Returns ``options``.
     """
     _layers_from_contour_mode(options)
+    options["total_frames"] = len(files)
+    source, header = _first_frame(files, options)
+    shape = header["NAXIS2"], header["NAXIS1"]
 
-    # Calculate total frames
-    total_frames = len(files)
-    options["total_frames"] = total_frames
-
-    # If region selection is enabled, pre-scan the first file to determine dimensions
     if options.get("region_enabled", False):
-        logger.info("Determining region dimensions...")
-
-        # Load the first file
-        first_data, _ = load_fits_data(
-            _first_frame_file(files, options), stokes=options.get("stokes", "I")
+        # The region as chosen (in order, inside the image), every frame's of
+        # one size, even as H.264 needs it: a pixel more where there is one
+        options.pop("region_width", None)
+        options.pop("region_height", None)
+        x_min, x_max, y_min, y_max = region_bounds(options, shape)
+        x_min, x_max = _even(x_min, x_max, shape[1])
+        y_min, y_max = _even(y_min, y_max, shape[0])
+        options.update(
+            x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
+            region_width=x_max - x_min + 1, region_height=y_max - y_min + 1,
         )
-
-        if first_data is not None:
-            # The region as chosen (in order, inside the image); its size is
-            # worked out here
-            options.pop("region_width", None)
-            options.pop("region_height", None)
-            x_min, x_max, y_min, y_max = region_bounds(options, first_data.shape)
-
-            # Calculate region dimensions
-            region_width = x_max - x_min + 1
-            region_height = y_max - y_min + 1
-
-            # Ensure dimensions are even (required for H.264 codec)
-            if region_width % 2 != 0:
-                # If width is odd, increase by 1 if possible
-                if x_max < first_data.shape[1] - 1:
-                    x_max += 1
-                    region_width += 1
-                elif x_min > 0:
-                    x_min -= 1
-                    region_width += 1
-
-            if region_height % 2 != 0:
-                # If height is odd, increase by 1 if possible
-                if y_max < first_data.shape[0] - 1:
-                    y_max += 1
-                    region_height += 1
-                elif y_min > 0:
-                    y_min -= 1
-                    region_height += 1
-
-            # Update the region coordinates in options
-            options["x_min"] = x_min
-            options["x_max"] = x_max
-            options["y_min"] = y_min
-            options["y_max"] = y_max
-
-            # Store dimensions for consistent region extraction
-            options["region_width"] = region_width
-            options["region_height"] = region_height
-
-            logger.info(
-                f"Region dimensions: {region_width}x{region_height} (adjusted to ensure even dimensions)"
-            )
-        else:
-            logger.warning("Could not determine region dimensions from first file")
+        shape = options["region_height"], options["region_width"]
+        logger.info(f"Region: {shape[1]}x{shape[0]} pixels")
 
     # A region following solar rotation: its centre in the first image
     options.pop("track_reference", None)
-    if options.get("track_rotation") and options.get("region_enabled") and files:
-        from ..processing.image_meta import fits_header
-        from .utils import coordinate_type
-
-        first = _first_frame_file(files, options)
-        if coordinate_type(fits_header(first)) == "hpc":
+    if options.get("track_rotation") and options.get("region_enabled"):
+        if coordinate_type(header) == "hpc":
             options["track_reference"] = {
-                "file": first,
+                "file": source,
                 "center": (
-                    (options.get("x_min", 0) + options.get("x_max", 0)) / 2,
-                    (options.get("y_min", 0) + options.get("y_max", 0)) / 2,
+                    (options["x_min"] + options["x_max"]) / 2,
+                    (options["y_min"] + options["y_max"]) / 2,
                 ),
             }
-        else:
-            logger.warning("Following solar rotation needs helioprojective images")
 
     # One frame size for the whole video, from the first image (or region)
     if "frame_size" not in options:
-        first_data, _ = load_fits_data(
-            _first_frame_file(files, options), stokes=options.get("stokes", "I")
-        )
-        shape = first_data.shape if first_data is not None else (1, 1)
-        if options.get("region_enabled", False) and "region_width" in options:
-            shape = (options["region_height"], options["region_width"])
         options["frame_size"] = frame_size(options, shape)
         logger.info(f"Frame size: {options['frame_size'][0]}x{options['frame_size'][1]}")
 
-    # Initialize WCS coordinate detection if enabled
-    if options.get("wcs_enabled", False):
-        logger.info("Detecting coordinate system from first file...")
-        coord_info = detect_coordinate_system(_first_frame_file(files, options))
-        options["coord_info"] = coord_info
-        logger.info(f"Coordinate system: {coord_info.get('type', 'unknown')}")
+    line_plot = line_plot_options(options)
+    if options.get("timestamp") or line_plot:
+        # (given when they are known already, e.g. from the headers on a server)
+        options["frame_times"] = options.get("frame_times") or file_times(files)
+        options["time_tenths"] = has_tenths(options["frame_times"])
 
     # One read of every frame for the global range, the line plot and steady
     # contour levels, whichever are needed
     needs = set()
     if options.get("range_mode", 1) == 2 and "global_range" not in options:
         needs.add("range")
-    line_plot = line_plot_options(options)
+    steady = options.get("contour_level_mode", "frame") != "frame"
+    if steady and "contour_level_scales" not in options and any(
+        layer.get("enabled", True) and layer.get("level_type") in ("fraction", "sigma")
+        for layer in options.get("contour_layers") or []
+    ):
+        needs.add("levels")
     later = []
     if line_plot and "light_curves" not in options:
         needs.add("curves")
         curves = line_plot["curves"][:MAX_CURVES]
         # Inside-contour values with steady levels need those levels first
-        if options.get("contour_level_mode", "frame") != "frame":
+        if "levels" in needs:
             later = [
                 k for k, c in enumerate(curves)
                 if c.get("source") != "image" and c.get("area") == "contour"
             ]
         options["_line_plot"] = line_plot
         options["_curves_now"] = [k for k in range(len(curves)) if k not in later]
-    if options.get("contour_level_mode", "frame") != "frame" and any(
-        layer.get("enabled", True) and layer.get("level_type") in ("fraction", "sigma")
-        for layer in options.get("contour_layers") or []
-    ):
-        needs.add("levels")
 
     if needs:
         logger.info(f"Reading all {len(files)} frames for: {', '.join(sorted(needs))}")
@@ -1595,13 +1491,21 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     return options
 
 
+def _even(first, last, size):
+    """The pixels ``first`` to ``last`` (inclusive) of ``size``, with one more
+    at an end if they are an odd number and there is one."""
+    if (last - first + 1) % 2:
+        if last < size - 1:
+            last += 1
+        elif first > 0:
+            first -= 1
+    return first, last
+
+
 def _curve_values(i, path, data, header, shift, options):
     """(values, units) of the line plot curves options["_curves_now"] in
-    frame ``i`` (image ``path`` with ``data``, before any difference); NaN
-    for the other curves and where a value can't be had."""
-    from ..processing.fits_io import fits_image_path
-    from ..processing.image_meta import fits_header
-
+    frame ``i`` (image ``path`` with ``data``, before any difference or
+    filter); NaN for the other curves and where a value can't be had."""
     line_plot = options["_line_plot"]
     curves = line_plot["curves"][:MAX_CURVES]
     values, units = [np.nan] * len(curves), [""] * len(curves)
@@ -1610,19 +1514,17 @@ def _curve_values(i, path, data, header, shift, options):
         curve = curves[k]
         quantity = curve.get("quantity", "max")
         try:
-            wcs = None
             if curve.get("source", "image") == "image":
                 image_header = header
                 if curve.get("area") == "box":
                     if not line_plot.get("box"):
                         continue
                     x_min, x_max, y_min, y_max = line_plot["box"]
-                    bounds = region_bounds(
+                    x0, x1, y0, y1 = region_bounds(
                         dict(region_enabled=True, x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max),
                         data.shape,
                         shift,
                     )
-                    x0, x1, y0, y1 = bounds
                     part = data[y0 : y1 + 1, x0 : x1 + 1]
                 else:
                     part = crop_region(data, options, shift=shift)[0]
@@ -1631,20 +1533,16 @@ def _curve_values(i, path, data, header, shift, options):
                 if layer is None or not layer.get("enabled", True):
                     continue
                 contours = _worker_frame_contours(options)
-                part, wcs = contours.layer_data(
-                    layer, i, path, header, data, options.get("stokes", "I")
-                )
+                part, image_header = contours.layer_data(layer, i, path, header, data, options)
                 if part is None:
                     continue
-                layer_path = layer_file(layer, i, path)
-                image_header = header if layer_path == path else fits_header(fits_image_path(layer_path))
                 if curve.get("area") == "contour":
                     scale = (options.get("contour_level_scales") or {}).get(layer.get("id"))
                     positive, _ = frame_levels(layer, part, scale)
                     part = part[part >= positive[0]] if positive else part[:0]
             value = curve_value(part, quantity)
             if quantity == "sum":
-                factor, unit = sum_scale(image_header, wcs)
+                factor, unit = sum_scale(image_header)
                 value *= factor
             else:
                 unit = curve_unit(quantity, image_header)
@@ -1668,8 +1566,7 @@ def _light_curves(files, options, line_plot, results, later, executor, progress)
     light_curves = LightCurves(
         line_plot,
         [curve_label(c, names) for c in curves],
-        # Given (e.g. read from a server), or from the files
-        options.get("frame_times") or file_times(files),
+        options["frame_times"],
         len(files),
     )
     for i, result in enumerate(results):
@@ -1752,15 +1649,13 @@ def _convert_one(args):
     a worker; failures are reported when the frame is drawn."""
     _quiet_warnings()
     path, target, cache_dir = args
-    from .coordinates import converted_file
-
     try:
         if target == "native":
             fits_image_path(path)
         else:
             converted_file(path, target, cache_dir)
     except Exception as e:
-        logger.warning(f"{os.path.basename(path)}: {e}")
+        logger.warning(f"{file_name(path)} {e}")
 
 
 def create_video(
@@ -1777,22 +1672,37 @@ def create_video(
         Output file path for the video.
     options : dict
         Dictionary of options:
-        - stokes : Stokes parameter to use (I, Q, U, V)
+        - stokes : Stokes product shown (I, Q, U, V, L, Lfrac, Vfrac, Q/I, RR...)
+        - threshold, rms_box, sun_radius : where the ratios are given (see
+          frame_data.load_frame_data)
+        - coordinates : "native", "hpc" or "radec"
+        - unit : "native", "k" or "jy"
+        - subtract_background, radial_filter : as in the main window (see
+          frame_data.drawn_data)
+        - difference : "none", "running" or "base" (see apply_difference)
         - colormap : Matplotlib colormap name
-        - stretch : Normalization stretch (linear, log, sqrt, power)
-        - gamma : Gamma value for power stretch
-        - range_mode : Range scaling mode (0:Fixed, 1:Auto Per Frame, 2:Global Auto)
-        - vmin, vmax : Fixed min/max values (for Fixed Range mode)
-        - lower_percentile, upper_percentile : Percentile values for auto scaling
-        - region_enabled : Whether to use region selection
-        - x_min, x_max, y_min, y_max : Region selection coordinates
-        - timestamp, frame_number, filename : Whether to show these overlays
-        - fps : Frames per second for the video
-        - quality : Video quality (0-10)
-        - width, height : Output frame size (0 for original size)
-        - colorbar : Whether to show a colorbar
-        - use_multiprocessing : Whether to use multiprocessing for frame generation
-        - cpu_count : Number of CPU cores to use (default: number of cores - 1)
+        - stretch : linear, log, sqrt, power, arcsinh, zscale or histogram
+          equalization
+        - gamma : of the power stretch
+        - range_mode : 0: vmin to vmax; 1: each frame's own; 2: all frames'
+        - vmin, vmax : the range of mode 0
+        - lower_percentile, upper_percentile : what modes 1 and 2 span
+        - region_enabled, x_min, x_max, y_min, y_max : only these pixels
+          (inclusive) of the images
+        - track_rotation : the region moves with the Sun's rotation
+        - timestamp, frame_number, filename : lines over the image
+        - show_solar_disk, show_beam, show_grid (and solar_disk_style...),
+          annotations, plot_settings, wcs_enabled (axes with coordinates),
+          colorbar : as in the main window
+        - contour_layers, contour_options, contour_level_mode : see
+          processing.contour_layers and prepare_video_options
+        - line_plot : see lightcurve.default_line_plot
+        - fps : frames per second
+        - quality : Low, Medium, High or Lossless
+        - width, height : frame size in pixels (0: from the other, or the
+          longer side 1000)
+        - use_multiprocessing : draw frames in several processes
+        - cpu_count : how many (default: number of cores - 1)
     progress_callback : callable, optional
         Callback function for progress updates. Takes two parameters:
         - current_frame : int, Current frame number
@@ -1979,7 +1889,7 @@ def main(argv=None):
         if args.files:
             parser.error("give either --preset or files, not both")
     elif args.files:
-        files = sorted(args.files)
+        files = sorted(args.files, key=name_sort_key)
         options = {"width": 0, "height": 0, "fps": 10, "timestamp": True, "colorbar": True}
     else:
         parser.error("give FITS files or --preset")

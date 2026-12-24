@@ -13,7 +13,7 @@ import numpy as np
 from astropy.wcs import WCS
 from matplotlib.patches import Circle, Ellipse
 
-from .utils import coordinate_type
+from .coordinates import coordinate_type
 
 logger = logging.getLogger(__name__)
 
@@ -142,7 +142,7 @@ def draw_grid(ax, style, report=None):
     """Coordinate grid (needs WCS axes, as in the main window)."""
     if not hasattr(ax, "coords"):
         if report:
-            report("Grid not drawn: it needs WCS coordinates (Display tab)")
+            report("Grid not drawn: the axes show no coordinates on the sky")
         return
     ax.coords.grid(
         True,

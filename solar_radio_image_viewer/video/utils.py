@@ -1,159 +1,28 @@
-#!/usr/bin/env python
-# -*- coding: utf-8 -*-
 """
-Video utilities for advanced video creation features.
-
-This module provides:
-- WCS coordinate detection and axes creation
-- Contour layers of video frames
+The contour layers of video frames.
 """
 
+import logging
 import os
+from collections import OrderedDict
 
 import numpy as np
-from astropy.io import fits
 from astropy.wcs import WCS
-import logging
+
+from ..processing.image_meta import file_signature
+from ..processing.stokes import uses_rms
+from .coordinates import FrameError, coordinate_type
+from .frame_data import image_header, load_frame_data
 
 logger = logging.getLogger(__name__)
 
 
-# =============================================================================
-# WCS Coordinate Detection and Axes
-# =============================================================================
-
-
-def detect_coordinate_system(fits_file):
-    """
-    Detect the coordinate system from a FITS file.
-
-    Parameters
-    ----------
-    fits_file : str
-        Path to the FITS file
-
-    Returns
-    -------
-    dict
-        Dictionary with:
-        - 'type': 'radec', 'helioprojective', or 'pixel'
-        - 'wcs': WCS object if available, None otherwise
-        - 'ctype1', 'ctype2': Coordinate type strings
-    """
+def _image_wcs(header):
+    """The sky coordinates of an image's pixels, or None."""
     try:
-        from ..processing.fits_io import fits_image_path
-
-        with fits.open(fits_image_path(fits_file)) as hdul:
-            header = hdul[0].header
-
-            try:
-                wcs_obj = WCS(header, naxis=2)
-            except Exception:
-                wcs_obj = None
-
-            ctype1 = header.get("CTYPE1", "").upper()
-            ctype2 = header.get("CTYPE2", "").upper()
-
-            # Detect coordinate system
-            if "HPLN" in ctype1 or "HPLT" in ctype1:
-                coord_type = "helioprojective"
-            elif "RA" in ctype1 or "DEC" in ctype1:
-                coord_type = "radec"
-            elif "GLON" in ctype1 or "GLAT" in ctype1:
-                coord_type = "galactic"
-            else:
-                coord_type = "pixel"
-
-            return {
-                "type": coord_type,
-                "wcs": wcs_obj,
-                "ctype1": ctype1,
-                "ctype2": ctype2,
-                "cunit1": header.get("CUNIT1", ""),
-                "cunit2": header.get("CUNIT2", ""),
-            }
-    except Exception as e:
-        logger.error(f"Error detecting coordinate system: {e}")
-        return {
-            "type": "pixel",
-            "wcs": None,
-            "ctype1": "",
-            "ctype2": "",
-        }
-
-
-def coordinate_type(header):
-    """'hpc', 'radec' or 'other': the sky coordinates of a FITS header."""
-    ctype = str((header or {}).get("CTYPE1", "")).upper()
-    if "HPLN" in ctype or "SOLAR" in ctype:
-        return "hpc"
-    if ctype.startswith("RA"):
-        return "radec"
-    return "other"
-
-
-def get_wcs_axis_labels(coord_info):
-    """
-    Get appropriate axis labels based on coordinate system.
-
-    Parameters
-    ----------
-    coord_info : dict
-        Dictionary from detect_coordinate_system()
-
-    Returns
-    -------
-    tuple
-        (xlabel, ylabel)
-    """
-    coord_type = coord_info.get("type", "pixel")
-    cunit1 = coord_info.get("cunit1", "")
-    cunit2 = coord_info.get("cunit2", "")
-
-    if coord_type == "helioprojective":
-        xlabel = f"Solar-X ({cunit1})" if cunit1 else "Solar-X (arcsec)"
-        ylabel = f"Solar-Y ({cunit2})" if cunit2 else "Solar-Y (arcsec)"
-    elif coord_type == "radec":
-        xlabel = "Right Ascension"
-        ylabel = "Declination"
-    elif coord_type == "galactic":
-        xlabel = "Galactic Longitude"
-        ylabel = "Galactic Latitude"
-    else:
-        xlabel = "X (pixels)"
-        ylabel = "Y (pixels)"
-
-    return xlabel, ylabel
-
-
-def create_wcs_axes(fig, wcs_obj, subplot_spec=111):
-    """
-    Create matplotlib axes with WCS projection.
-
-    Parameters
-    ----------
-    fig : matplotlib.figure.Figure
-        Figure to add axes to
-    wcs_obj : astropy.wcs.WCS
-        WCS object for projection
-    subplot_spec : int or SubplotSpec
-        Subplot specification
-
-    Returns
-    -------
-    matplotlib.axes.Axes
-        Axes with WCS projection
-    """
-    if wcs_obj is not None:
-        ax = fig.add_subplot(subplot_spec, projection=wcs_obj)
-    else:
-        ax = fig.add_subplot(subplot_spec)
-    return ax
-
-
-# =============================================================================
-# Contour Video Processor
-# =============================================================================
+        return WCS(header, naxis=2)
+    except Exception:
+        return None
 
 
 class FrameContours:
@@ -163,133 +32,73 @@ class FrameContours:
     with one more kind of source for videos: ``"series"``, whose file for
     each frame is in ``layer["frame_files"]``. A ``"same"`` layer contours
     the frame's own image, an ``"external"`` one a fixed file. The last few
-    contour images read (and converted) are kept, so a fixed one is read
-    once.
+    contour images read are kept, so a fixed one is read once.
     """
 
+    KEPT = 6
+
     def __init__(self):
-        # (path, stokes, coordinate system) -> (data, wcs), see contour_image
-        self._contour_images = {}
-        # Same keys -> why the image could not be read or converted
-        self._failures = {}
-
-    def contour_image(self, path, stokes, base_header, load_func=None):
-        """(data, wcs) of contour image ``path`` in the coordinate system of
-        the image it is drawn on (RA/Dec or helioprojective).
-
-        When the systems differ the image is converted the way the main
-        viewer converts contour images, so contours land in the same place
-        in videos as on screen. (None, None) if it can't be read. The last
-        few images are kept, so a fixed contour image is read only once.
-        """
-        target = coordinate_type(base_header)
-        key = (path, stokes, target)
-        if key in self._contour_images:
-            return self._contour_images[key]
-
-        if load_func is None:
-            from .creator import load_fits_data
-
-            load_func = load_fits_data
-
-        from ..processing.fits_io import fits_image_path
-
-        result = (None, None)
-        data, header = load_func(path, stokes=stokes)
-        if data is None:
-            self._failures[key] = f"could not read {os.path.basename(path)}"
-        else:
-            own = coordinate_type(header)
-            try:
-                if target == "hpc" and own == "radec":
-                    from ..coordinates.helioprojective import convert_to_hpc
-
-                    hpc_map, _, _ = convert_to_hpc(fits_image_path(path), Stokes=stokes)
-                    result = (np.asarray(hpc_map.data), hpc_map.wcs)
-                elif target == "radec" and own == "hpc":
-                    import tempfile
-
-                    from ..coordinates.helioprojective import convert_hpc_to_radec
-
-                    with tempfile.TemporaryDirectory() as tmp:
-                        converted = os.path.join(tmp, "radec.fits")
-                        if convert_hpc_to_radec(fits_image_path(path), converted):
-                            data, header = load_func(converted, stokes=stokes)
-                            result = (data, WCS(header, naxis=2))
-                        else:
-                            self._failures[key] = "could not convert it to RA/Dec"
-                else:
-                    result = (data, WCS(header, naxis=2))
-            except Exception as e:
-                self._failures[key] = f"could not convert {os.path.basename(path)} ({e})"
-
-        self._contour_images[key] = result
-        while len(self._contour_images) > 4:
-            self._contour_images.pop(next(iter(self._contour_images)))
-        return result
+        self._images = OrderedDict()  # how it was read -> (data, header), or why not
 
     def draw(
         self,
         ax,
-        layers,
+        options,
         frame_idx,
         image_path,
         image_header,
         image_data,
-        image_stokes="I",
         region_origin=(0, 0),
-        legend_options=None,
         report=None,
-        level_scales=None,
     ):
-        """Draw ``layers`` for frame ``frame_idx`` on ``ax``, which shows
-        ``image_data`` (the full image of ``image_path``, before any region
-        is cut out; ``region_origin`` is the region's lower left corner).
-        ``report(message)`` hears of layers that could not be drawn;
-        ``level_scales`` (layer id -> see level_scale) fixes levels.
+        """Draw the layers of the video's ``options`` for frame ``frame_idx``
+        on ``ax``, which shows ``image_path``: ``image_data`` is its full
+        image as read, before any region is cut out (``region_origin`` is the
+        region's lower left corner). ``report(message)`` hears of layers that
+        could not be drawn.
         """
         from ..processing.contour_layers import contour_layer_name, legend_handles
 
-        def problem(layer, reason):
-            message = f"Contours {contour_layer_name(layer, 'Image')} not drawn: {reason}"
-            logger.warning(f"Frame {frame_idx}: {message}")
-            if report:
-                report(message)
-
-        legend_options = legend_options or {}
-        target_wcs = None
-        if image_header is not None:
-            try:
-                target_wcs = WCS(image_header, naxis=2)
-            except Exception:
-                pass
-
+        legend_options = options.get("contour_options") or {}
+        scales = options.get("contour_level_scales") or {}
+        target_wcs = _image_wcs(image_header)
         handles = []
-        for layer in layers:
-            if not layer.get("enabled", True):
+        for layer in options.get("contour_layers") or []:
+            if not layer.get("enabled", True) or not layer_file(layer, frame_idx, image_path):
                 continue
-            path = layer_file(layer, frame_idx, image_path)
-            if not path:
+
+            name = contour_layer_name(layer, "Image")
+
+            def problem(reason, name=name):
+                message = f"Contours {name} not drawn: {reason}"
+                logger.warning(f"Frame {frame_idx + 1}: {message}")
+                if report:
+                    report(message)
+
+            try:
+                data, header = self.layer_data(
+                    layer, frame_idx, image_path, image_header, image_data, options
+                )
+            except FrameError as e:
+                problem(f"the image {e}")
                 continue
-            data, wcs = self.layer_data(
-                layer, frame_idx, image_path, image_header, image_data, image_stokes, target_wcs
-            )
-            if data is None:
-                key = (path, layer.get("stokes", "I"), coordinate_type(image_header))
+            if not np.isfinite(data).any():
                 problem(
-                    layer, self._failures.get(key, f"could not read {os.path.basename(path)}")
+                    "no pixel is above the threshold"
+                    if uses_rms(layer.get("stokes", "I"))
+                    else "the image is blank"
                 )
                 continue
             drawn = self._draw_layer(
                 ax,
                 layer,
                 data,
-                wcs,
+                _image_wcs(header),
                 target_wcs,
                 image_data.shape,
                 region_origin,
-                lambda reason, layer=layer: problem(layer, reason),
-                (level_scales or {}).get(layer.get("id")),
+                problem,
+                scales.get(layer.get("id")),
             )
             if not legend_options.get("legend_show_negative", False):
                 drawn = [sign for sign in drawn if sign == "pos"]
@@ -304,23 +113,61 @@ class FrameContours:
             )
             legend.set_zorder(10)
 
-    def layer_data(
-        self, layer, frame_idx, image_path, image_header, image_data, image_stokes, target_wcs=None
-    ):
-        """(data, wcs) ``layer`` contours on frame ``frame_idx`` (whose image
-        ``image_path`` has ``image_data`` and ``image_header``), in the
-        frame's coordinates; (None, None) if it has none or can't be read."""
+    def layer_data(self, layer, frame_idx, image_path, header, image_data, options):
+        """(data, header) of what ``layer`` contours on frame ``frame_idx``,
+        whose image ``image_path`` was read as ``image_data`` and ``header``
+        with the video's ``options``: in the frame's coordinates, rows = y.
+        (None, None) if the layer has no image there; raises FrameError if it
+        can't be read."""
         path = layer_file(layer, frame_idx, image_path)
         if not path:
             return None, None
-        if path == image_path and layer.get("stokes", "I") == image_stokes:
-            if target_wcs is None and image_header is not None:
-                try:
-                    target_wcs = WCS(image_header, naxis=2)
-                except Exception:
-                    pass
-            return image_data, target_wcs
-        return self.contour_image(path, layer.get("stokes", "I"), image_header)
+        stokes = layer.get("stokes", "I")
+        same = path == image_path
+        if same and stokes == options.get("stokes", "I") and not uses_rms(stokes):
+            return image_data, header
+
+        # Read as the main window reads it, with the layer's own threshold
+        # and RMS box
+        asked = {
+            "stokes": stokes,
+            "threshold": layer.get("threshold", 5.0),
+            "coordinate_cache": options.get("coordinate_cache"),
+        }
+        if "sun_radius" in options:
+            asked["sun_radius"] = options["sun_radius"]
+        if same:
+            asked.update(coordinates=options.get("coordinates"), unit=options.get("unit"))
+            shape = image_data.shape
+        else:
+            try:
+                own = image_header(path)
+            except Exception:
+                own = {}  # (load_frame_data says why)
+            target = coordinate_type(header)
+            if "other" not in (target, coordinate_type(own)):
+                asked["coordinates"] = target
+            shape = own.get("NAXIS2", 0), own.get("NAXIS1", 0)
+        asked["rms_box"] = _rms_box(layer, shape)
+        return self._read(path, asked)
+
+    def _read(self, path, asked):
+        # (a file changed, or fetched from a server since, is read again)
+        key = (path, file_signature(path), repr(asked))
+        if key in self._images:
+            self._images.move_to_end(key)
+        else:
+            try:
+                self._images[key] = load_frame_data(path, asked)
+            except FrameError as e:
+                logger.warning(f"Contour image {os.path.basename(path)} {e}")
+                self._images[key] = e
+            while len(self._images) > self.KEPT:
+                self._images.popitem(last=False)
+        found = self._images[key]
+        if isinstance(found, FrameError):
+            raise found
+        return found
 
     def _draw_layer(
         self,
@@ -394,16 +241,13 @@ def layer_file(layer, frame_idx, image_path):
     return image_path
 
 
-def _with_rms_box(layer, data):
-    """``layer`` with its RMS box for ``data`` (rows = y): the main viewer's
-    default box (5-95 % across, 5-20 % up) unless one was chosen."""
-    if layer.get("level_type") == "sigma" and layer.get("use_default_rms_region", True):
-        rows, cols = data.shape
-        layer = dict(
-            layer,
-            rms_box=(int(cols * 0.05), int(cols * 0.95), int(rows * 0.05), int(rows * 0.20)),
-        )
-    return layer
+def _rms_box(layer, shape):
+    """The RMS box of ``layer`` in an image of ``shape`` (rows, columns): the
+    one chosen, else the main viewer's (5-95 % across, 5-20 % up)."""
+    if not layer.get("use_default_rms_region", True):
+        return tuple(layer.get("rms_box", (0, 200, 0, 130)))
+    rows, cols = shape
+    return int(cols * 0.05), int(cols * 0.95), int(rows * 0.05), int(rows * 0.20)
 
 
 def level_scale(layer, data):
@@ -412,11 +256,12 @@ def level_scale(layer, data):
     from ..processing.contour_layers import box_rms
 
     kind = layer.get("level_type")
+    if not np.isfinite(data).any():
+        return None
     if kind == "fraction":
         return float(np.nanmax(np.abs(data)))
     if kind == "sigma":
-        layer = _with_rms_box(layer, data)
-        return float(box_rms(data.T, layer.get("rms_box", (0, 200, 0, 130))))
+        return float(box_rms(data.T, _rms_box(layer, data.shape)))
     return None
 
 
@@ -427,7 +272,7 @@ def frame_levels(layer, data, scale=None):
     relative to, e.g. the same in every frame."""
     from ..processing.contour_layers import contour_levels
 
-    layer = _with_rms_box(layer, data)
+    layer = dict(layer, rms_box=_rms_box(layer, data.shape))
     if scale is None:
         return contour_levels(layer, data.T)
     if layer.get("level_type") == "sigma":

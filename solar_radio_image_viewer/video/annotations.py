@@ -107,7 +107,7 @@ def draw_annotations(ax, annotations, header, region_origin=(0, 0), report=None)
         from astropy.wcs import WCS
         from astropy.wcs.utils import proj_plane_pixel_scales
 
-        from .utils import coordinate_type
+        from .coordinates import coordinate_type
 
         own = coordinate_type(header or {})
         if own != frame:

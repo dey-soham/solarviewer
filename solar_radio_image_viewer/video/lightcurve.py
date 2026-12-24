@@ -34,6 +34,8 @@ QUANTITIES = {
 IMAGE_AREAS = {"shown": "region shown", "box": "box"}
 LAYER_AREAS = {"all": "whole image", "contour": "inside lowest contour"}
 
+LEGEND_PT = 7
+
 # Okabe-Ito colours: told apart with all common colour vision deficiencies
 COLORS = ["#E69F00", "#56B4E9", "#009E73", "#CC79A7"]
 
@@ -185,12 +187,13 @@ class LightCurves:
     # ---------- Plot ----------
 
     def _x(self):
-        """x of every frame (matplotlib dates, or frame numbers) and label."""
-        if self.settings.get("x") == "time" and all(t is not None for t in self.times):
+        """x of every frame (matplotlib dates, or frame numbers if a time is
+        not known or all are the same) and label."""
+        if self.settings.get("x") == "time" and None not in self.times and len(set(self.times)) > 1:
             from matplotlib.dates import date2num
 
             return np.array([date2num(t) for t in self.times]), "Time (UT)"
-        return np.arange(self.total_frames, dtype=float), "Frame"
+        return np.arange(1.0, self.total_frames + 1), "Frame"
 
     def _y(self):
         """The curves as plotted (normalised, positive for log) and y label."""
@@ -253,8 +256,9 @@ class LightCurves:
 
         # Limits
         if self.total_frames > 1:
-            pad = (x[-1] - x[0]) * 0.01 if xlabel != "Frame" else 0.5
-            ax.set_xlim(x[0] - pad, x[-1] + pad)
+            first, final = x.min(), x.max()  # (sorted by name, times can go back)
+            pad = (final - first) * 0.01 if xlabel != "Frame" else 0.5
+            ax.set_xlim(first - pad, final + pad)
         finite = np.concatenate([v[np.isfinite(v)] for v in values]) if values else []
         if self.settings.get("log"):
             ax.set_yscale("log")
@@ -267,15 +271,18 @@ class LightCurves:
 
         self._style(ax, xlabel, ylabel, plot_settings)
         if len(self.labels) > 1:
+            # Over the plot, not on its curves, in as many columns as fit
+            letter = LEGEND_PT * ax.figure.dpi / 72.0
+            wide = max(len(label) for label in self.labels) * 0.56 * letter + 4.5 * letter
+            columns = max(1, min(len(self.labels), int(ax.bbox.width / wide)))
             legend = ax.legend(
-                loc="upper left", fontsize=7, frameon=False, ncol=min(len(self.labels), 4),
-                handlelength=1.5, borderaxespad=0.2,
+                loc="lower left", bbox_to_anchor=(0, 1), fontsize=LEGEND_PT, frameon=False,
+                ncol=columns, handlelength=1.5, borderpad=0.2, borderaxespad=0.1,
             )
-            if plot_settings:
-                text_color = plot_settings.get("text_color", "auto")
-                if text_color not in ("auto", "", None):
-                    for text in legend.get_texts():
-                        text.set_color(text_color)
+            text_color = (plot_settings or {}).get("text_color", "auto")
+            if text_color not in ("auto", "", None):
+                for text in legend.get_texts():
+                    text.set_color(text_color)
 
     def _style(self, ax, xlabel, ylabel, plot_settings):
         import matplotlib.pyplot as plt
@@ -295,13 +302,21 @@ class LightCurves:
             locator = AutoDateLocator(minticks=3, maxticks=6)
             ax.xaxis.set_major_locator(locator)
             ax.xaxis.set_major_formatter(ConciseDateFormatter(locator))
+        else:
+            ax.xaxis.set_major_locator(plt.MaxNLocator(8, integer=True))
         if not self.settings.get("log"):
             ax.yaxis.set_major_locator(plt.MaxNLocator(3))
-            formatter = ScalarFormatter(useMathText=True)
-            formatter.set_scientific(True)
-            formatter.set_powerlimits((-2, 3))
+            formatter = ScalarFormatter(useOffset=False)
             ax.yaxis.set_major_formatter(formatter)
-        ax.yaxis.get_offset_text().set_fontsize(8)
+            # Large and small values in a power of ten named with the unit
+            # ("10⁶ K"): over the plot, where Matplotlib puts it, is the legend
+            largest = max(abs(v) for v in ax.get_ylim())
+            power = 3 * math.floor(math.log10(largest) / 3) if largest > 0 else 0
+            if not -3 < power < 6:
+                formatter.set_powerlimits((power, power))
+                ax.yaxis.get_offset_text().set_visible(False)
+                factor = f"$10^{{{power}}}$"
+                ylabel = f"{ylabel} ({factor})" if ylabel in ("Value", "") else f"{factor} {ylabel}"
 
         params = dict(labelsize=tick_size, direction="in", length=3)
         if tick_color:
@@ -309,10 +324,14 @@ class LightCurves:
         if text_color:
             params["labelcolor"] = text_color
         ax.tick_params(**params)
-        for name, label in (("x", xlabel), ("y", ylabel)):
-            getattr(ax, f"set_{name}label")(label, fontsize=label_size, labelpad=2)
-            if text_color:
-                getattr(ax, f"{name}axis").label.set_color(text_color)
+        # (the date stands at the right end of a time axis: on a narrow one,
+        # there is no room for the name in the middle)
+        narrow = ax.bbox.width < 22 * label_size * ax.figure.dpi / 72.0
+        ax.set_xlabel(xlabel, fontsize=label_size, labelpad=2, loc="left" if narrow else "center")
+        ax.set_ylabel(ylabel, fontsize=label_size, labelpad=2)
+        if text_color:
+            ax.xaxis.label.set_color(text_color)
+            ax.yaxis.label.set_color(text_color)
         ax.spines["top"].set_visible(False)
         ax.spines["right"].set_visible(False)
         border = ps.get("border_color", "auto") if ps else "auto"

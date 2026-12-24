@@ -402,7 +402,7 @@ class DisplayTabMixin:
             return
 
         # 1st and 99th percentiles
-        limits = self._reference_job(reference_range, "percentile")
+        limits = self._reference_job(reference_range, "p1_99")
         if limits is None:
             return
         vmin, vmax = limits
@@ -421,7 +421,7 @@ class DisplayTabMixin:
             return
 
         # Median ± 3×RMS
-        limits = self._reference_job(reference_range, "rms")
+        limits = self._reference_job(reference_range, "median_rms")
         if limits is None:
             return
         vmin, vmax = limits
