@@ -1,8 +1,7 @@
 """
-Small geometry helpers shared by the interactive tools: which pixels a
-position and a span are of, snapping, boxes that are turned and resized by
-their handles (the regions, the shape annotations), and how near a point is
-to a line.
+Small geometry helpers shared by the interactive tools: which pixel a
+position is in, snapping, boxes that are turned and resized by their handles
+(the regions, the shape annotations), and how near a point is to a line.
 
 Pixel ``i`` of an image is centred on ``i`` and reaches half a pixel either
 way, as it is drawn (Matplotlib's imshow, the coordinate systems).

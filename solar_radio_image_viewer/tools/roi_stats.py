@@ -409,9 +409,9 @@ class RoiStatsMixin:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
     ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
-    ``region_mode``, ``_region_layer``, ``region_links_dot``, ``settings_windows``,
-    ``_region_uses``, ``regions``, ``selected_region``,
-    ``show_status_message``, ``stats_table``
+    ``region_mode``, ``_region_layer``, ``region_links_dot``,
+    ``remember_change``, ``settings_windows``, ``_region_uses``, ``regions``,
+    ``selected_region``, ``show_status_message``, ``stats_table``
     """
 
     def show_roi_stats(self, roi, place=""):
@@ -729,89 +729,81 @@ class RoiStatsMixin:
     # deleted; the selected one's statistics are shown
     # ------------------------------------------------------------------
 
-    def on_rectangle(self, eclick, erelease):
-        """A rectangle from ``eclick`` to ``erelease`` (anything with
-        ``xdata`` and ``ydata``) is added as a region."""
-        self.add_region("rect", (eclick.xdata, eclick.ydata, erelease.xdata, erelease.ydata))
-
-    def on_ellipse(self, eclick, erelease):
-        """The ellipse in the box from ``eclick`` to ``erelease`` is added as a region."""
-        self.add_region("ellipse", (eclick.xdata, eclick.ydata, erelease.xdata, erelease.ydata))
+    # A change the user makes comes with ``follow``: it can be undone, and
+    # the panes following this one get it too. Their copies are changed
+    # without it.
 
     def add_region(self, shape, corners, key=None, angle=0.0, follow=True, select=True):
         """Add a ``shape`` region in the box with ``corners``, turned by
-        ``angle``, and with ``select`` select it; with ``follow``, the panes
-        following this one get a copy."""
+        ``angle``, and with ``select`` select it."""
         if self.current_image_data is None or None in corners:
             return None
         region = Region(shape, corners, key, angle)
+        if follow:
+            self._region_checkpoint(region.key)
         self.regions.append(region)
         if select:
             self.select_region(region, follow=False)
         else:
             self._region_layer.refresh()
             self._refresh_region_controls()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_added(self, region)
+        if follow:
+            self._tell_followers("region_added", region)
         return region
 
     def edit_region(self, region, corners, angle=None, follow=True):
         """``region`` moved or resized to the box ``corners`` (and turned to
-        ``angle``, if given): measured again, and with ``follow`` its copies
-        in the panes following this one move with it."""
-        region.corners = _box(corners)
-        if angle is not None:
-            region.angle = float(angle)
+        ``angle``, if given), and measured again."""
+        corners = _box(corners)
+        angle = region.angle if angle is None else float(angle)
+        if follow and (corners, angle) != (region.corners, region.angle):
+            self._region_checkpoint(region.key)
+        region.corners, region.angle = corners, angle
         if region is self.selected_region:
             self._measure_selected()
         self._region_layer.refresh()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_changed(self, region)
+        if follow:
+            self._tell_followers("region_changed", region)
 
     def select_region(self, region, follow=True):
-        """Select ``region`` (or nothing, None): its statistics are shown,
-        and (with ``follow``) its copies are selected in the panes
-        following this one."""
+        """Select ``region`` (or nothing, None): its statistics are shown."""
         self.selected_region = region
         self._measure_selected()
         self._region_layer.refresh()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_selected(self, region)
+        if follow:
+            self._tell_followers("region_selected", region)
 
     def delete_region(self, region=None, follow=True):
-        """Delete ``region`` (the selected one by default), and with
-        ``follow`` its copies in the panes following this one."""
+        """Delete ``region`` (the selected one by default)."""
         region = region or self.selected_region
-        if region is None or region not in self.regions:
+        if region not in self.regions:
             return
-        self.regions.remove(region)
-        if region is self.selected_region:
-            self.select_region(None, follow=False)
-        else:
-            self._region_layer.refresh()
-            self._refresh_region_controls()
-        page = getattr(self, "page", None)
         if follow:
-            if page is not None:
-                page.sync.region_deleted(self, region.key)
-            self.show_status_message("Region deleted")
+            self._region_checkpoint(region.key)
+        self._take_region_off(region)
+        if follow:
+            self._tell_followers("region_deleted", region.key)
+            self.show_status_message("Region deleted (Ctrl+Z brings it back)")
 
-    def clear_regions(self, follow=True):
-        """Delete every region (and with ``follow`` their copies)."""
+    def clear_regions(self):
+        """Delete every region."""
+        keys = [region.key for region in self.regions]
+        if not keys:
+            return
+        self._region_checkpoint(*keys)
         for region in list(self.regions):
-            self.delete_region(region, follow=follow)
-        if follow:
-            self.show_status_message("Regions cleared")
+            self._take_region_off(region)
+            self._tell_followers("region_deleted", region.key)
+        self.show_status_message(
+            "Region deleted (Ctrl+Z brings it back)" if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
+        )
 
     def _confirm_clear_regions(self):
         count = len(self.regions)
         if count and QMessageBox.question(
             self,
-            "Clear regions",
-            f"Delete all {count} region{'s' * (count != 1)} on this image?",
+            "Delete regions",
+            f"Delete {'the region' if count == 1 else f'all {count} regions'} on this image?",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         ) == QMessageBox.Yes:
@@ -819,6 +811,56 @@ class RoiStatsMixin:
 
     def region_by_key(self, key):
         return next((region for region in self.regions if region.key == key), None)
+
+    def _take_region_off(self, region):
+        self.regions.remove(region)
+        if region is self.selected_region:
+            self.select_region(None, follow=False)
+        else:
+            self._region_layer.refresh()
+            self._refresh_region_controls()
+
+    def _tell_followers(self, what, *args):
+        """``what`` (region_added, region_changed, region_selected or
+        region_deleted) happened here: the panes following this one do it too."""
+        page = getattr(self, "page", None)
+        if page is not None:
+            getattr(page.sync, what)(self, *args)
+
+    def _region_checkpoint(self, *keys):
+        """The regions with ``keys`` are about to be added, changed or
+        deleted: how they are goes into the history (tools/annotations.py)."""
+        self.remember_change("Region", self._regions_as_they_are(keys))
+
+    def _regions_as_they_are(self, keys):
+        """What restore_regions goes back to: where the regions with ``keys``
+        are, {key: (shape, corners, angle), or None for one there is not},
+        and the key of the selected one."""
+        found = {key: self.region_by_key(key) for key in keys}
+        places = {key: region and (region.shape, region.corners, region.angle) for key, region in found.items()}
+        return places, self.selected_region and self.selected_region.key
+
+    def restore_regions(self, kept):
+        """The regions ``kept`` names are as it has them again, here and in
+        the panes following this one. Returns how they were till now."""
+        places, selected = kept
+        till_now = self._regions_as_they_are(places)
+        for key, place in places.items():
+            region = self.region_by_key(key)
+            if place is None:
+                if region is not None:
+                    self._take_region_off(region)
+                    self._tell_followers("region_deleted", key)
+                continue
+            shape, corners, angle = place
+            if region is None:
+                region = self.add_region(shape, corners, key, angle, follow=False, select=False)
+                self._tell_followers("region_added", region)
+            else:
+                self.edit_region(region, corners, angle, follow=False)
+                self._tell_followers("region_changed", region)
+        self.select_region(self.region_by_key(selected))
+        return till_now
 
     def _measure_selected(self):
         """The selected region's statistics, from the image as it is now."""
