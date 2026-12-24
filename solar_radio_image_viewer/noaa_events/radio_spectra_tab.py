@@ -78,6 +78,7 @@ from ..ui import widgets as shared
 from ..ui.widgets import button_bar, dialog_layout, empty_note, kicker, link_button, segmented
 
 from .cache import _noaa_cache, keep
+from .noaa_events import MANY_STATIONS
 from .spectra_reading import (
     CONTEXT_SIZE,
     SMALL_HOURS_UNPROVEN,
@@ -722,8 +723,7 @@ class SpectrumLane(TimeRow):
         self.image, self.registration = image, registration
         self.original, self.original_registration = original or (image, registration)
         self.sheet = sheet_image(self.source.key, self.original, self.original_registration)
-        note = registration.note if registration else ""
-        self.set_state(READY, "" if registration else NOT_ALIGNED, tooltip=note)
+        self.set_state(READY, "" if registration else NOT_ALIGNED)
 
     def band(self):
         """``(top, bottom, scale)`` of the lane: as its plot states them, if it does."""
@@ -733,10 +733,14 @@ class SpectrumLane(TimeRow):
                 stated and stated.scale or source.scale)
 
     def tip(self):
-        """What a click does here, under the band and scale: a narrow gutter cuts them short."""
+        """The band and scale, which a narrow gutter cuts short. On a spectrum
+        also what a click does and what its plot says of itself."""
         top, bottom, scale = self.band()
         edges = f"{bottom} to {top}" if top and bottom else ""
-        return f"{self.source.name}: {', '.join(part for part in (edges, scale) if part)}\n{LANE_TIP}"
+        lines = [f"{self.source.name}: {', '.join(part for part in (edges, scale) if part)}"]
+        if self.has_time():
+            lines += [LANE_TIP, self.registration.note]
+        return "\n".join(line for line in lines if line)
 
     def clear(self):
         self.image = self.sheet = self.registration = None
@@ -882,16 +886,13 @@ class CallistoLane(TimeRow):
     def set_bursts(self, bursts, message=NO_BURSTS):
         self.bursts, self.message = [], message
         for burst in bursts:
-            try:
-                begin, end = (int(t[:2]) + int(t[3:5]) / 60 for t in burst.time_range.split("-"))
-            except ValueError:
-                logger.info(f"e-CALLISTO burst without a time range: {burst}")
+            if burst.span is None:
+                logger.info("e-CALLISTO burst without a time range: %s", burst)
                 continue
-            stations = [s.strip() for s in burst.stations.split(",") if s.strip()]
-            count = f"{len(stations)} station{'' if len(stations) == 1 else 's'}"
+            begin, end = burst.span
             kind = burst.burst_type.strip("- ")  # the list has --- for a type not told
-            label = f"{kind} · {count}" if kind else count
-            self.bursts.append((begin, max(end, begin), label, ", ".join(stations)))
+            label = " · ".join(part for part in (kind, burst.stations_text) if part)
+            self.bursts.append((begin, max(end, begin), label, ", ".join(burst.stations_list)))
         self.update()
 
     def burst_at(self, x):
@@ -903,7 +904,9 @@ class CallistoLane(TimeRow):
     def event(self, event):
         if event.type() == QEvent.ToolTip:
             burst = self.burst_at(event.x())
-            tip = f"{burst[3]}\nDouble-click for a station's spectrum" if burst else ""
+            tip = ""
+            if burst:
+                tip = f"{burst[3]}\nDouble-click for a station's spectrum" if burst[3] else MANY_STATIONS
             QToolTip.showText(event.globalPos(), tip, self)
             return True
         return super().event(event)
@@ -1370,7 +1373,7 @@ class RadioSpectraTabMixin:
         for source in SOURCES:
             lane = self.spectrum_lanes[source.key]
             exists = source.key in keys
-            shown = exists and source.key not in NO_LANE and source.key not in self._lanes_hidden and not lane.unread()
+            shown = exists and self._on_stack(source.key) and not lane.unread()
             lane.setVisible(shown)
             lane.rule_above = shown and source.space and first_space
             first_space = first_space and not (shown and source.space)
@@ -1411,21 +1414,26 @@ class RadioSpectraTabMixin:
             notes.append("STEREO-B ended in 2014" if "stereo_a" in keys else "STEREO began in 2006")
         notes += [
             lane.registration.note for key, lane in self.spectrum_lanes.items()
-            if lane.registration and lane.registration.note and (on_sheet or key not in NO_LANE)
+            if lane.registration and lane.registration.note and (on_sheet or self._on_stack(key))
         ]
         day = self._spectra_date
         if not on_sheet and day and still_growing(day) and any(
-            lane.has_time() and lane.registration.gaps() for key, lane in self.spectrum_lanes.items() if key in NICT_LANES
+            lane.has_time() and lane.registration.gaps()
+            for key, lane in self.spectrum_lanes.items() if key in NICT_LANES and self._on_stack(key)
         ):
             notes.append(NOT_YET)
         unread = [
             f'<a href="{key}">{lane.source.name}</a>' for key, lane in self.spectrum_lanes.items()
-            if lane.unread() and key in keys and key not in NO_LANE and key not in self._lanes_hidden
+            if lane.unread() and key in keys and self._on_stack(key)
         ]
         if unread and not on_sheet:
             notes.insert(0, f"Not on the time axis: {', '.join(unread)}")
         set_source_note(self.spectra_note, " · ".join(dict.fromkeys(notes)))
         self.spectra_note.setVisible(bool(notes))
+
+    def _on_stack(self, key):
+        """Whether the source has a lane at all, and one not taken off the stack."""
+        return key not in NO_LANE and key not in self._lanes_hidden
 
     def _any_lane_in_use(self):
         return any(lane.state != IDLE for lane in self.spectrum_lanes.values())
@@ -1444,7 +1452,6 @@ class RadioSpectraTabMixin:
         return band
 
     def _show_spectra_page(self):
-        lanes = self.spectrum_lanes.values()
         self._say_spectra_notes()
         if not self._any_lane_in_use():
             page = self.spectra_empty
@@ -1452,7 +1459,8 @@ class RadioSpectraTabMixin:
             page = self.contact_sheet if self.originals_btn.isChecked() else self.spectra_stack
         self.spectra_pages.setCurrentWidget(page)
         self.save_stack_btn.setEnabled(
-            page is self.spectra_stack and any(lane.has_time() for lane in lanes)
+            page is self.spectra_stack
+            and any(lane.has_time() and self._on_stack(key) for key, lane in self.spectrum_lanes.items())
         )
         self.save_stack_btn.setToolTip(
             SAVE_STACK_TIP if self.save_stack_btn.isEnabled()
