@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-The Solar Data Downloader dialog: an 820×600 window in two columns.
-The left column holds the decisions in the order they are made (instrument,
-time range, where to save, processing); the right column says what those
-decisions will get, as a live estimate, and turns into progress and a log
-once the download runs. The download itself and the preparation of the
-files are solar_data_downloader's; this module only drives them.
+The Solar Data Downloader window. The left column holds the decisions in the
+order they are made (instrument, time range, where to save, processing); the
+right column says what those decisions will get, as the archive answers, and
+turns into progress and a log once the download runs (ui.download_window has
+what this window shares with the radio one). The download itself and the
+preparation of the files are solar_data_downloader's; this module only drives
+them.
 """
 
 import os
@@ -14,27 +15,18 @@ import signal
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from collections import Counter
+from datetime import date, datetime, timedelta
+from glob import escape, glob
 
 try:
-    from PyQt5.QtCore import Qt, QTimer, pyqtSignal, QThread, QSize
-    from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap
+    from PyQt5.QtCore import QRect, Qt, QThread, QSize, QUrl, pyqtSignal
+    from PyQt5.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
     from PyQt5.QtWidgets import (
-        QApplication,
         QCheckBox,
-        QComboBox,
-        QDialog,
-        QFileDialog,
-        QFrame,
-        QGraphicsOpacityEffect,
-        QGridLayout,
         QHBoxLayout,
-        QLabel,
         QLineEdit,
-        QProgressBar,
-        QPushButton,
-        QStackedWidget,
-        QTextEdit,
+        QSizePolicy,
         QVBoxLayout,
         QWidget,
     )
@@ -43,14 +35,10 @@ except ImportError:
     print("  pip install PyQt5")
     sys.exit(1)
 
-from . import solar_data_downloader as sdd  # noqa: F401 (the backend; the worker names its functions)
-from ..ui.activity import activity
-from ..ui.date_picker import attach_date_picker
+from . import solar_data_downloader as sdd  # the backend; the worker names its functions
+from .lasco_calibration import UNFINISHED
 from ..ui.download_parts import (
-    LOG_LINES_SHOWN,
-    CloseWithViewer,
-    Spinner,
-    Timeline,
+    SteadyCombo,
     _duration_text,
     _escape,
     _label,
@@ -61,12 +49,20 @@ from ..ui.download_parts import (
     _size_text,
     _switch,
     abandon,
-    render_log,
 )
-from ..ui.geometry import fit_to_screen
-from ..ui.icons import themed_icon
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from ..ui.widgets import kicker, kicker_row, link_button, rule
+from ..ui.download_window import (
+    CANCELLED,
+    IN_FUTURE,
+    DownloadWindow,
+    LinkText,
+    facts,
+    link,
+    plural,
+    show_downloader,
+    window_text,
+)
+from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
+from ..ui.widgets import kicker, kicker_row
 
 try:
     import sunpy  # noqa: F401 (availability check)
@@ -122,6 +118,10 @@ class Source:
         label,
         instrument,
         slug,
+        first,
+        last=None,
+        about="",
+        name=None,
         channels=(),
         channel_param="wavelength",
         channel_name="Channel",
@@ -131,28 +131,35 @@ class Source:
         description="",
         output="",
         params=None,
+        default_channel="",
         default_cadence=None,
         process_seconds=0.5,
-        unit="file",
+        unit=("image", "images"),
         variable=False,
+        changed=None,
         routes=None,
     ):
         self.label = label  # "SDO · AIA"
+        self.name = name or label.split(" · ")[-1]  # "AIA"
         self.instrument = instrument  # the backend's instrument name
         self.slug = slug  # the folder name: "aia" (the channel is appended)
+        self.first, self.last = first, last  # the days its images begin and, for one that has, end
+        self.about = about  # what its images show
         self.channels = list(channels)  # (label, value, ion or note)
         self.channel_param = channel_param
         self.channel_name = channel_name
         self.native = native  # seconds between images: a number, a dict by channel, or None
         self.size_mb = size_mb  # per downloaded file (or sequence)
         self.prepared = prepared  # "AIA level 1.5": what preparing gives
-        self.description = description
+        self.description = description  # what preparing does: a text, or one by channel (None: the others)
         self.output = output  # the summary's Output line
         self.params = params or {}
+        self.default_channel = default_channel
         self.default_cadence = default_cadence
         self.process_seconds = process_seconds
-        self.unit = unit  # what is counted: a file, a sequence or an observation
+        self.unit = unit  # what is counted: images, sequences or observations
         self.variable = variable  # True, or the channels whose native cadence changed over the mission
+        self.changed = changed or {}  # channel -> (the day its native cadence became another, the seconds since)
         self.routes = routes or {}  # channel -> "jsoc" or "vso" where only one of them has it
 
     def is_variable(self, channel):
@@ -165,10 +172,23 @@ class Source:
             return self.routes[channel]
         return "vso" if self.instrument in FIDO_ONLY_INSTRUMENTS else None
 
-    def native_seconds(self, channel):
+    def native_seconds(self, channel, day=None):
+        """Seconds between the images of ``channel``, on ``day`` where they
+        changed over the mission."""
+        since, seconds = self.changed.get(channel, (None, None))
+        if since is not None and day is not None and day >= since:
+            return seconds
         if isinstance(self.native, dict):
             return self.native.get(channel)
         return self.native
+
+    def description_of(self, channel):
+        if isinstance(self.description, dict):
+            return self.description.get(channel, self.description[None])
+        return self.description
+
+    def years(self):
+        return f"{self.first:%Y-%m} to " + (f"{self.last:%Y-%m}" if self.last else "now")
 
 
 # The main ion of each EUV/UV passband and the temperature it shows
@@ -195,35 +215,41 @@ def _wavelengths(*values):
 
 def _stereo(craft, detector):
     label = f"STEREO-{craft} · {detector}"
-    params = {"spacecraft": craft, "stereo_instrument": detector}
+    # (STEREO-B was lost on 2014-10-01)
+    common = dict(
+        name=f"STEREO-{craft} {detector}", first=date(2006, 12, 4), last=date(2014, 9, 27) if craft == "B" else None,
+        params={"spacecraft": craft, "stereo_instrument": detector},
+    )
     if detector == "EUVI":
         return Source(
             label,
             "STEREO",
             f"euvi_{craft.lower()}",
-            _wavelengths("171", "195", "284", "304"),
+            **common,
+            about="The disc and low corona, 1.6″ per pixel",
+            channels=_wavelengths("171", "195", "284", "304"),
             # as in 2024 (A) and 2012 (B); the programme changed many times
             native={"171": 150, "195": 150, "284": 600, "304": 150} if craft == "A" else {"171": 7200, "195": 300, "284": 7200, "304": 600},
             size_mb=8.4,
             prepared="level 1",
             description="On-board processing undone · bias, filter and flat corrected · counts/s · north up · the cadence changed over the mission",
             output="Level 1 FITS, counts/s",
-            params=params,
             process_seconds=2.0,
             variable=True,
         )
-    field = "1.4–4 R☉" if detector == "COR1" else "2.5–15 R☉"
+    field = "1.4 to 4 R☉" if detector == "COR1" else "2.5 to 15 R☉"
     return Source(
         label,
         "STEREO",
         f"{detector.lower()}_{craft.lower()}",
+        **common,
+        about=f"The white-light corona, {field}",
         native=300 if detector == "COR1" else 900,
         size_mb=6.3,
         prepared="level 1",
-        description=f"{field} · polarizer triplet → total brightness in mean solar brightness (SECCHI level 1) · north up · monthly background in a second HDU",
-        output="One level 1 FITS per sequence, mean solar brightness, with background",
-        params=params,
-        unit="sequence",
+        description="Three polarizer images → total brightness (SECCHI level 1) · north up · monthly background in a second HDU",
+        output="Level 1 FITS, mean solar brightness, with background",
+        unit=("sequence", "sequences"),
         process_seconds=4.0,
     )
 
@@ -233,7 +259,10 @@ SOURCES = [
         "SDO · AIA",
         "AIA",
         "aia",
-        _wavelengths("94", "131", "171", "193", "211", "304", "335", "1600", "1700", "4500"),
+        first=date(2010, 5, 13),
+        about="The whole disc and low corona, 0.6″ per pixel",
+        channels=_wavelengths("94", "131", "171", "193", "211", "304", "335", "1600", "1700", "4500"),
+        default_channel="171",
         native={**{w: 12 for w in ("94", "131", "171", "193", "211", "304", "335")}, "1600": 24, "1700": 24, "4500": 3600},
         size_mb=12,
         prepared="AIA level 1.5",
@@ -246,7 +275,9 @@ SOURCES = [
         "SDO · HMI",
         "HMI",
         "hmi",
-        [
+        first=date(2010, 5, 1),
+        about="The whole disc in Fe I 6173 Å, 0.5″ per pixel",
+        channels=[
             ("Magnetogram", "M_45s", "45 s"),
             ("Continuum", "Ic_45s", "45 s"),
             ("Doppler velocity", "V_45s", "45 s"),
@@ -261,7 +292,7 @@ SOURCES = [
         routes={series: "jsoc" for series in ("M_720s", "Ic_720s", "Ic_noLimbDark_720s", "V_720s")},
         size_mb=16,
         prepared="north up",
-        description="Fe I 6173 Å · north up · Sun-centred · native 0.504″/px",
+        description="Turned north up and Sun-centred · pixels and values as observed (0.504″)",
         output="North-up FITS, ready to open",
         default_cadence=300,
         process_seconds=3.0,
@@ -270,24 +301,31 @@ SOURCES = [
         "IRIS · SJI",
         "IRIS",
         "iris_sji",
-        [("1330 Å", "1330", "C II"), ("1400 Å", "1400", "Si IV"), ("2796 Å", "2796", "Mg II k"), ("2832 Å", "2832", "Mg II wing"), ("All channels", None, "")],
+        name="IRIS SJI",
+        first=date(2013, 7, 20),
+        about="Slit-jaw images of the small field IRIS pointed at, 0.33″ per pixel",
+        channels=[("1330 Å", "1330", "C II"), ("1400 Å", "1400", "Si IV"), ("2796 Å", "2796", "Mg II k"), ("2832 Å", "2832", "Mg II wing"), ("All channels", None, "")],
         size_mb=None,
         prepared="one file per exposure",
         description="One file per exposure · its own time and pointing · counts/s · north up",
         output="One FITS per exposure",
-        unit="observation",
+        unit=("observation", "observations"),
     ),
     Source(
         "SOHO · EIT",
         "SOHO",
         "eit",
-        _wavelengths("171", "195", "284", "304"),
+        first=date(1996, 1, 15),
+        about="The whole disc and low corona, 2.6″ per pixel",
+        channels=_wavelengths("171", "195", "284", "304"),
+        default_channel="195",
         # 195 Å every 12 min (CME watch) until mid-2010, four a day in the
         # other channels; two a day in each after that
         native={"171": 21600, "195": 720, "284": 21600, "304": 21600},
+        changed={channel: (date(2010, 8, 1), 43200) for channel in ("171", "195", "284", "304")},
         size_mb=2.1,
         prepared="level 1",
-        description="Level 1 where SDAC has it (dark, flat, degrid, degradation, exposure) · north up · 195 Å every 12 min until mid-2010, the other channels a few a day",
+        description="Level 1 where SDAC has it (dark, flat, grid, degradation, exposure) · north up",
         output="Level 1 FITS, ready to open",
         params={"soho_instrument": "EIT"},
         variable=True,
@@ -296,7 +334,9 @@ SOURCES = [
         "SOHO · LASCO",
         "SOHO",
         "lasco",
-        [("C2", "C2", "1.5–6 R☉"), ("C3", "C3", "3.7–30 R☉")],
+        first=date(1996, 1, 15),
+        about="The white-light corona, 1.5 to 30 R☉",
+        channels=[("C2", "C2", "1.5–6 R☉"), ("C3", "C3", "3.7–30 R☉")],
         channel_param="detector",
         channel_name="Detector",
         native={"C2": 720, "C3": 720},
@@ -311,7 +351,10 @@ SOURCES = [
         "SOHO · MDI",
         "SOHO",
         "mdi",
-        [
+        first=date(1996, 5, 1),
+        last=date(2011, 4, 11),
+        about="The whole disc in Ni I 6768 Å, 2″ per pixel",
+        channels=[
             ("Magnetogram", "M_96m", "96 min · JSOC"),
             ("Continuum", "Ic_6h", "6 h · JSOC"),
             ("Magnetogram", "magnetogram", "1 min where taken · VSO"),
@@ -322,7 +365,11 @@ SOURCES = [
         native={"M_96m": 5760, "Ic_6h": 21600, "magnetogram": 60, "continuum": 720},
         size_mb=2.1,
         prepared="north up",
-        description="Ni I 6768 Å · level 1.8.2 · north up · Sun-centred · the VSO is searched hour by hour, so long windows take a while · MDI ended in 2011",
+        description={
+            "M_96m": "Level 1.8.2 magnetograms · turned north up and Sun-centred",
+            "Ic_6h": "Intensity images · turned north up and Sun-centred",
+            None: "Turned north up and Sun-centred · the VSO is searched hour by hour, so long windows take a while",
+        },
         output="North-up FITS, ready to open",
         params={"soho_instrument": "MDI"},
         variable=("magnetogram", "continuum"),
@@ -332,7 +379,10 @@ SOURCES = [
         "GOES · SUVI",
         "GOES SUVI",
         "suvi",
-        _wavelengths("94", "131", "171", "195", "284", "304"),
+        first=date(2017, 2, 1),
+        about="The disc and corona to 1.6 R☉, 2.5″ per pixel",
+        channels=_wavelengths("94", "131", "171", "195", "284", "304"),
+        default_channel="171",
         native=240,
         size_mb=6.3,
         prepared="level 2 composites",
@@ -351,7 +401,9 @@ SOURCES = [
     #     "NSO · GONG",
     #     "GONG",
     #     "gong",
-    #     [("Synoptic magnetogram", "LOS_magnetic_field", "Carrington map · Gauss · hourly")],
+    #     first=date(2006, 9, 1),
+    #     about="The line-of-sight field of the whole Sun",
+    #     channels=[("Synoptic magnetogram", "LOS_magnetic_field", "Carrington map · Gauss · hourly")],
     #     channel_param="physobs",
     #     channel_name="Product",
     #     native=3600,
@@ -364,11 +416,15 @@ SOURCES = [
 # Seconds between SUVI images from one satellite: level 2 composites, and the
 # level 1b exposures of each channel (on average; they come in pairs)
 SUVI_NATIVE = {"2": 240, "1b": {"94": 40, "131": 80, "171": 120, "195": 35, "284": 120, "304": 60}}
-COUNT_DELAY_MS = 700  # the form settles this long before the archive is asked
 COUNT_TIMEOUT_S = 600  # an MDI day is searched hour by hour
 THROUGHPUT_MB_S = {"vso": 1.5, "jsoc": 4.0}
 JSOC_STAGING_S = 60
-TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+FOUND_FORMAT = "%Y-%m-%dT%H:%M:%S"  # of the times the archive's answer lists
+SETTINGS_GROUP = "SolarDownloader"
+# The missions' first and last days are not to the day those of the archive:
+# this near to them it is asked all the same
+ARCHIVE_SLACK = timedelta(days=90)
+EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]+")
 
 
 # Runs one downloader function in a separate process: argv[1] is the folder
@@ -396,8 +452,8 @@ except Exception as e:
 
 
 def _result_line(line):
-    """("files" or "failure", what it says) of a last line of
-    _DOWNLOAD_SCRIPT, (None, None) for any other line."""
+    """("files" or "failure", what it says) of the last line of
+    _DOWNLOAD_SCRIPT, (None, None) of any other line."""
     import json
 
     for start, kind in (("DOWNLOADED_FILES:", "files"), ("DOWNLOAD_FAILED:", "failure")):
@@ -479,6 +535,9 @@ class DownloadWorker(QThread):
                 """A parfive progress update (lines end in \\r or \\n)."""
                 nonlocal last_progress_update, last_stderr
                 clean_line = re.sub(r"\x1b\[[0-9;]*m", "", line).strip()
+                if clean_line.startswith("Warning: "):  # the calibrations say theirs here
+                    self.progress.emit(clean_line)
+                    return
                 if clean_line and "%" not in clean_line:
                     last_stderr = clean_line
                 current_time = time.time()
@@ -499,7 +558,8 @@ class DownloadWorker(QThread):
             while open_pipes:
                 if self._cancelled:
                     _stop_process(process)
-                    self.error.emit("Download cancelled by user")
+                    self._remove_unfinished()
+                    self.error.emit(CANCELLED)
                     return
                 try:
                     name, chunk = chunks.get(timeout=0.1)
@@ -542,6 +602,15 @@ class DownloadWorker(QThread):
 
     def _download_request(self):
         return download_request(self.params)
+
+    def _remove_unfinished(self):
+        """A process stopped while it wrote an image has left its half."""
+        folder = self.params.get("output_dir")
+        for path in glob(os.path.join(escape(folder), f"*{UNFINISHED}*")) if folder else ():
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
 
 def _stop_process(process):
@@ -690,84 +759,78 @@ def _dot_icon(color, size=10):
 
 
 def _cadence_text(seconds):
-    if seconds is None:
-        return "every image"
     if seconds < 60:
         return f"{int(seconds)} s"
-    if seconds < 3600:
+    if seconds < 3600 or (seconds < 7200 and seconds % 3600):  # (96 min, not 1.6 h)
         m = seconds / 60.0
         return f"{int(m)} min" if m == int(m) else f"{m:.1f} min"
     h = seconds / 3600.0
     return f"{int(h)} h" if h == int(h) else f"{h:.1f} h"
 
 
+def _first_up(text):
+    return text[:1].upper() + text[1:]
+
+
+class TimesFound(QWidget):
+    """The times of the images found, in columns: as many as its room holds,
+    and how many more there are."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.times = []
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        font = QFont(_monospace(self).font())
+        font.setPointSizeF(FONT_META)
+        self.setFont(font)
+
+    def show_times(self, times):
+        self.times = list(times)
+        self.update()
+
+    def cells(self):
+        """[(text, rect)] that fit."""
+        if not self.times:
+            return []
+        metrics = self.fontMetrics()
+        form = "%H:%M:%S" if self.times[0].date() == self.times[-1].date() else "%m-%d %H:%M:%S"
+        step, line = metrics.horizontalAdvance(self.times[0].strftime(form)) + SPACE_M, metrics.lineSpacing() + 2
+        columns = max((self.width() + SPACE_M) // step, 1)
+        room = columns * (self.height() // line)
+        texts = [t.strftime(form) for t in self.times[:room]]
+        if room and len(self.times) > room:
+            texts[-1] = f"+ {len(self.times) - room + 1:,}"
+        return [(text, QRect(i % columns * step, i // columns * line, step, line)) for i, text in enumerate(texts)]
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QColor(theme_manager.palette["text_secondary"]))
+        for text, rect in self.cells():
+            painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.end()
+
+
 # ------------------------------------------------------------------- dialog
-class SolarDataViewerGUI(QDialog):
+class SolarDataViewerGUI(DownloadWindow):
     """The Solar Data Downloader window."""
 
+    SETTINGS_GROUP = SETTINGS_GROUP
+    OPENS_IN = "SolarViewer"
+    OPEN_TEXT = "Open in SolarViewer"
+    OPEN_TIP = "Show the first image in a tab of its own;\nthe keys ] and [ step through the others"
+    RESULTS = ("image", "images")
+    SUMMARY_ROWS = ("Instrument", "Window", "Cadence", "Output")
+    PATTERNS = ("*.fits", "*.fts")
+    STOP_WAIT_MS = 2000  # (it ends the download process on its way out)
+
     def __init__(self, parent=None, initial_datetime=None):
-        # A window of its own, not owned by the viewer, so either can be in
-        # front and it shows in the task switcher
-        super().__init__(None)
-        self.setWindowTitle("Download solar data")
-        self.setWindowFlags(Qt.Window | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint)
-        self.setMinimumSize(820, 600)
-        fit_to_screen(self, 820, 600)
-        self.setModal(False)
-        self.viewer = parent if hasattr(parent, "open_path") else None
-        self.initial_datetime = initial_datetime
-        self.download_worker = None
-        self.files = []
-        self._started = None
-        self._log_file = None
-        self._fetched = self._processed = self._total = 0
-        self._waiting_for = ""  # what a download with no figures yet is waiting for
-        self._log_lines = []
-        self._estimate = {}
-        self._found = None  # (request key, ISO times) once the archive has answered
-        self._count_key = None  # the request the archive is being asked about
-        self._count_worker = None
-        self._updating = False
-        self._window_seconds = 3600
-        self._options_open = False
-        self._done = False  # the progress page shows a finished download
-        self._log_path = ""
-        self.base_dir = os.path.join(os.path.expanduser("~"), "solar_data")
-
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        body = QHBoxLayout()
-        body.setContentsMargins(0, 0, 0, 0)
-        body.setSpacing(0)
-        body.addWidget(self._build_form(), 5)
-        body.addWidget(self._build_side(), 3)
-        outer.addLayout(body, 1)
-        outer.addWidget(self._build_footer(), 0)
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(1000)
-        self._timer.timeout.connect(self._tick)
-        self._count_timer = QTimer(self)
-        self._count_timer.setSingleShot(True)
-        self._count_timer.setInterval(COUNT_DELAY_MS)
-        self._count_timer.timeout.connect(self._ask_archive)
-
-        self.on_instrument_changed(0)
-        themed(self, self._restyle)
-        try:
-            set_hand_cursor(self)
-        except Exception:
-            pass
-
-    def _restyle(self, _palette):
-        """Rich text and the log hold the theme's colours: they are written again."""
-        self._show_options_chevron()
-        self.update_summary()
-        if self.side_pages.currentIndex() == 1:
-            self._render_progress(self._done)
-            self._render_log()
-            self._say_log_path()
+        super().__init__("Download solar data", parent if hasattr(parent, "open_path") else None, initial_datetime)
+        self._chosen = {}  # source slug -> {"channel", "cadence", "archive"} as last chosen
+        self._instead = None  # a window that has images, where the form's can have none
+        self._begin()
+        self._assemble()
+        self.choose_source(self._setting("instrument", SOURCES[0].slug))
+        self._ready()
 
     # ------------------------------------------------------------ the form
     def _build_form(self):
@@ -776,28 +839,58 @@ class SolarDataViewerGUI(QDialog):
         layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         layout.setSpacing(SPACE_L)
 
-        # Instrument
+        # Instrument: its channel, and the archive the images come from
         block = QVBoxLayout()
         block.setSpacing(SPACE_S)
         block.addWidget(kicker("Instrument"))
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
-        self.instrument_combo = QComboBox()
-        for source in SOURCES:
-            self.instrument_combo.addItem(source.label)
+        self.instrument_combo = SteadyCombo("Instrument")
+        for i, source in enumerate(SOURCES):
+            years = f" · {source.first.year}–{source.last.year}" if source.last else ""
+            self.instrument_combo.addItem(source.label + years)
+            self.instrument_combo.setItemData(i, f"{source.about} · {source.years()}", Qt.ToolTipRole)
+        self.instrument_combo.setMaxVisibleItems(len(SOURCES))
+        self.instrument_combo.setToolTip("The instrument the images come from")
         self.instrument_combo.currentIndexChanged.connect(self.on_instrument_changed)
-        row.addWidget(self.instrument_combo, 14)
-        self.channel_combo = QComboBox()
+        row.addWidget(self.instrument_combo, 1)
+        self.channel_combo = SteadyCombo("Channel")
         self.channel_combo.setIconSize(QSize(10, 10))
+        self.channel_combo.setMaxVisibleItems(12)
         self.channel_combo.currentIndexChanged.connect(self.on_channel_changed)
-        row.addWidget(self.channel_combo, 10)
-        self.level_group, self.level_buttons = _segments(["L2", "L1b"])
-        self.level_buttons[0].setChecked(True)
-        self.level_buttons[0].setToolTip("Level 2: 4 min composites, calibrated")
-        self.level_buttons[1].setToolTip("Level 1b: single exposures")
+        row.addWidget(self.channel_combo, 1)
+        block.addLayout(row)
+        self.instrument_note = _label("", "Meta")
+        self.instrument_note.setWordWrap(True)
+        block.addWidget(self.instrument_note)
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_S)
+        row.addWidget(self._row_name("Archive"))
+        self.source_group, self.source_buttons = _segments(["VSO", "JSOC export"])
+        self.source_buttons[0].setChecked(True)
+        for button in self.source_buttons:
+            button.clicked.connect(lambda _=False, b=button: self._pick(self.source_buttons, b, self._archive_picked))
+        row.addWidget(self.source_group)
+        self.level_group, self.level_buttons = _segments(["Level 2", "Level 1b"])  # (of SUVI, which has one archive)
+        self.level_buttons[1 if self._setting("suvi_level", "2") == "1b" else 0].setChecked(True)
+        self.level_buttons[0].setToolTip("Composites of several exposures, one every 4 min")
+        self.level_buttons[1].setToolTip("The single exposures, short and long")
         for button in self.level_buttons:
             button.clicked.connect(lambda _=False, b=button: self._pick(self.level_buttons, b, self.on_channel_changed))
-        row.addWidget(self.level_group, 0)
+        row.addWidget(self.level_group)
+        self.source_hint = _label("", "Hint")
+        # (the row keeps its height when the VSO/JSOC choice is hidden, so
+        # the form below does not move with the instrument)
+        self.source_hint.setMinimumHeight(self.source_group.sizeHint().height())
+        row.addWidget(self.source_hint)
+        self.email_input = QLineEdit(self._setting("email", ""))
+        self.email_input.setPlaceholderText("email registered at JSOC")
+        self.email_input.setToolTip(f"JSOC exports only for addresses registered at\n{sdd.JSOC_REGISTER}\nKept in this computer's settings")
+        self.email_input.setAccessibleName("Email address registered at JSOC")
+        self.email_input.textChanged.connect(self.update_summary)
+        self.email_input.hide()
+        row.addWidget(self.email_input, 1)
+        row.addStretch()
         block.addLayout(row)
         layout.addLayout(block)
 
@@ -806,32 +899,18 @@ class SolarDataViewerGUI(QDialog):
         block.setSpacing(SPACE_S)
         head, _ = kicker_row("Time range", "UTC")
         block.addWidget(head)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(SPACE_S)
-        grid.setVerticalSpacing(SPACE_XS)
-        self.start_edit, self.end_edit = QLineEdit(), QLineEdit()
-        for col, (name, edit) in enumerate((("Start", self.start_edit), ("End", self.end_edit))):
-            grid.addWidget(_label(name, "Meta"), 0, col)
-            _monospace(edit)
-            edit.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
-            grid.addWidget(edit, 1, col)
-        # Yesterday by default: the archives hold nothing yet for the hour to come
-        start = self.initial_datetime or datetime.utcnow().replace(microsecond=0) - timedelta(days=1)
-        self.start_edit.setText(start.strftime(TIME_FORMAT))
-        self.end_edit.setText((start + timedelta(hours=1)).strftime(TIME_FORMAT))
-        self.start_edit.textEdited.connect(self._start_edited)
-        self.end_edit.textEdited.connect(self._end_edited)
-        attach_date_picker(self.start_edit, self._start_edited, band=lambda: self.times()[1])
-        attach_date_picker(self.end_edit, self._end_edited, band=lambda: self.times()[0])
-        block.addLayout(grid)
+        half = timedelta(minutes=30)
+        if self.initial_datetime is not None:  # around the image's time
+            middle = self.initial_datetime.replace(microsecond=0)
+        else:  # yesterday: the archives hold nothing yet for the hour to come
+            middle = datetime.utcnow().replace(minute=0, second=0, microsecond=0) - timedelta(days=1) + half
+        block.addLayout(self._time_fields(middle - half, middle + half))
         row = QHBoxLayout()
         row.setSpacing(SPACE_S)
-        label = _label("Cadence", "Hint")
-        label.setFixedWidth(60)
-        row.addWidget(label)
+        row.addWidget(self._row_name("Cadence"))
         self.cadence_group, self.cadence_buttons = _segments([text for text, _ in CADENCE_SEGMENTS])
         for button in self.cadence_buttons:
-            button.clicked.connect(lambda _=False, b=button: self._pick(self.cadence_buttons, b, self.update_summary))
+            button.clicked.connect(lambda _=False, b=button: self._pick(self.cadence_buttons, b, self._cadence_picked))
         row.addWidget(self.cadence_group)
         row.addStretch()
         block.addLayout(row)
@@ -841,47 +920,7 @@ class SolarDataViewerGUI(QDialog):
         block = QVBoxLayout()
         block.setSpacing(SPACE_S)
         block.addWidget(kicker("Save to"))
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        self.folder_field = QFrame()
-        self.folder_field.setObjectName("Field")
-        field_layout = QHBoxLayout(self.folder_field)
-        field_layout.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
-        self.folder_label = QLabel()
-        self.folder_label.setTextFormat(Qt.RichText)
-        field_layout.addWidget(self.folder_label)
-        row.addWidget(self.folder_field, 1)
-        browse = QPushButton("Browse…")
-        browse.setAutoDefault(False)
-        browse.clicked.connect(self.browse_output_dir)
-        row.addWidget(browse)
-        block.addLayout(row)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        label = _label("Source", "Hint")
-        label.setFixedWidth(60)
-        row.addWidget(label)
-        self.source_group, self.source_buttons = _segments(["VSO", "JSOC export"])
-        self.source_buttons[0].setChecked(True)
-        self.source_buttons[1].setToolTip(
-            "Export from JSOC with an email address registered there: the only source\n"
-            "of the HMI 720 s and MDI 96 min series, and the alternative when the VSO's SDO export is down"
-        )
-        for button in self.source_buttons:
-            button.clicked.connect(lambda _=False, b=button: self._pick(self.source_buttons, b, self.on_source_changed))
-        row.addWidget(self.source_group)
-        self.source_hint = _label("No account needed", "Meta")
-        # (the row keeps its height when the VSO/JSOC choice is hidden, so
-        # the form below does not move with the instrument)
-        self.source_hint.setMinimumHeight(self.source_group.sizeHint().height())
-        row.addWidget(self.source_hint)
-        self.email_input = QLineEdit()
-        self.email_input.setPlaceholderText("email registered at JSOC")
-        self.email_input.textChanged.connect(self.update_summary)
-        self.email_input.hide()
-        row.addWidget(self.email_input, 1)
-        row.addStretch()
-        block.addLayout(row)
+        block.addLayout(self._folder_row())
         layout.addLayout(block)
 
         # Processing (hidden for the sources whose files are kept as sent)
@@ -890,236 +929,62 @@ class SolarDataViewerGUI(QDialog):
         block.setContentsMargins(0, 0, 0, 0)
         block.setSpacing(SPACE_S)
         block.addWidget(kicker("Processing"))
-        # One card: the switch's row and, under it, its options
-        self.processing_row = QFrame()
-        self.processing_row.setObjectName("Surface")
-        card = QVBoxLayout(self.processing_row)
-        card.setContentsMargins(SPACE_M, SPACE_S, SPACE_M, SPACE_S)
-        card.setSpacing(SPACE_S)
-        row = QHBoxLayout()
-        row.setSpacing(SPACE_S)
-        card.addLayout(row)
-        self.calibrate_checkbox = _switch(True)
+        self.calibrate_checkbox = _switch(self._setting("prepare", True))
+        self.calibrate_checkbox.setAccessibleName("Prepare for SolarViewer")
+        self.calibrate_checkbox.setToolTip("Off: the files stay as the archive sends them")
         self.calibrate_checkbox.toggled.connect(self.on_calibration_changed)
-        row.addWidget(self.calibrate_checkbox, 0, Qt.AlignTop)
-        text = QVBoxLayout()
-        text.setSpacing(0)
-        self.processing_title = QLabel()
-        self.processing_title.setTextFormat(Qt.RichText)
-        self.processing_desc = _label("", "Meta")
-        self.processing_desc.setWordWrap(True)
-        self.processing_desc.setMinimumHeight(2 * self.processing_desc.fontMetrics().lineSpacing())
-        self.processing_desc.setAlignment(Qt.AlignLeft | Qt.AlignTop)  # (one line or two, under the title)
-        text.addWidget(self.processing_title)
-        text.addWidget(self.processing_desc)
-        row.addLayout(text, 1)
-        self.options_link = link_button("Options", self.toggle_options)
-        self.options_link.setLayoutDirection(Qt.RightToLeft)  # the chevron after the word
-        self.options_link.setIconSize(QSize(10, 10))
-        row.addWidget(self.options_link, 0, Qt.AlignTop)
-        block.addWidget(self.processing_row)
-        self.options_row = QWidget()
-        options = QGridLayout(self.options_row)
-        # (under the title, past the switch)
-        options.setContentsMargins(self.calibrate_checkbox.sizeHint().width() + SPACE_S, 0, 0, 0)
-        options.setHorizontalSpacing(SPACE_M)
-        options.setVerticalSpacing(SPACE_S)
+        block.addWidget(self._processing_card(self.calibrate_checkbox))
+        self.processing_title.setToolTip(self.calibrate_checkbox.toolTip())
         self.psf_checkbox = QCheckBox("PSF deconvolution")
-        self.psf_checkbox.setToolTip("Sharpen with the instrument point spread function. Slow: about a minute per image.")
+        self.psf_checkbox.setToolTip("Sharpen with the instrument's point spread function.\nSlow: about a minute per image")
         self.degradation_checkbox = QCheckBox("Degradation correction")
-        self.degradation_checkbox.setChecked(True)
+        self.degradation_checkbox.setToolTip("Make up for the channel's loss of sensitivity since launch")
         self.exposure_norm_checkbox = QCheckBox("Normalise to counts/s")
-        self.exposure_norm_checkbox.setChecked(True)
+        self.exposure_norm_checkbox.setToolTip("Divide by the exposure time, so that images compare")
         self.keep_originals_checkbox = QCheckBox("Keep downloaded files")
         self.keep_originals_checkbox.setToolTip("Leave the files as the archive sent them next to the prepared ones")
-        boxes = (self.psf_checkbox, self.degradation_checkbox, self.exposure_norm_checkbox, self.keep_originals_checkbox)
-        for i, box in enumerate(boxes):
+        self._options = {
+            "psf": (self.psf_checkbox, False), "degradation": (self.degradation_checkbox, True),
+            "exposure": (self.exposure_norm_checkbox, True), "keep_originals": (self.keep_originals_checkbox, False),
+        }
+        for i, (key, (box, default)) in enumerate(self._options.items()):
             box.setObjectName("SmallCheck")
+            box.setChecked(self._setting(key, default))
             box.toggled.connect(self.update_summary)
-            options.addWidget(box, i // 2, i % 2)
-        options.setColumnStretch(2, 1)
-        self.options_row.hide()
-        card.addWidget(self.options_row)
+            self.options_grid.addWidget(box, i // 2, i % 2)
         layout.addWidget(self.processing_group)
         layout.addStretch()
         return self.form
 
+    @staticmethod
+    def _row_name(text):
+        label = _label(text, "Hint")
+        label.setFixedWidth(60)
+        return label
+
     # ------------------------------------------------------ the side column
-    def _build_side(self):
-        side = QFrame()
-        side.setObjectName("SidePanel")
-        side.setMinimumWidth(300)
-        layout = QVBoxLayout(side)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self.side_pages = QStackedWidget()
-        self.side_pages.addWidget(self._build_summary())
-        self.side_pages.addWidget(self._build_progress())
-        layout.addWidget(self.side_pages)
-        return side
-
     def _build_summary(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)  # (as the progress page and Radio spectra's)
-        layout.setSpacing(SPACE_L)
-        layout.addWidget(kicker("You'll get"))
-        head = QVBoxLayout()
-        head.setSpacing(SPACE_XS)
-        self.count_label = _label("", "DialogTitle")
-        self.size_label = _label("", "Hint")
-        self.size_label.setWordWrap(True)
-        count_row = QHBoxLayout()
-        count_row.setSpacing(SPACE_S)
-        count_row.addWidget(self.count_label)
-        # sized to the count's capitals in the font the stylesheet gives it
-        self.count_label.ensurePolished()
-        self.archive_spinner = Spinner(max(12, int(self.count_label.fontMetrics().capHeight() * 0.9)))
-        self.archive_spinner.setToolTip("Asking the archive which images it holds")
-        count_row.addWidget(self.archive_spinner, 0, Qt.AlignVCenter)
-        count_row.addStretch()
-        head.addLayout(count_row)
-        head.addWidget(self.size_label)
-        layout.addLayout(head)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(SPACE_M)
-        grid.setVerticalSpacing(SPACE_XS)
-        self.summary_values = {}
-        for i, key in enumerate(("Instrument", "Window", "Cadence", "Output")):
-            grid.addWidget(_label(key, "Hint"), i, 0, Qt.AlignTop)
-            value = _label("", mono=(key == "Window"))
-            value.setTextFormat(Qt.RichText)
-            value.setWordWrap(True)
-            self.summary_values[key] = value
-            grid.addWidget(value, i, 1)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
-        layout.addWidget(rule())
-        timeline = QVBoxLayout()
-        timeline.setSpacing(SPACE_XS)
-        timeline.addWidget(_label("Timeline · one dot per file", "Meta"))
-        self.timeline = Timeline()
-        timeline.addWidget(self.timeline)
-        ends = QHBoxLayout()
-        self.timeline_start = _label("", "Meta", mono=True)
-        self.timeline_end = _label("", "Meta", mono=True)
-        ends.addWidget(self.timeline_start)
-        ends.addStretch()
-        ends.addWidget(self.timeline_end)
-        timeline.addLayout(ends)
-        layout.addLayout(timeline)
-        layout.addStretch()
-        self.native_note = _label("", "Meta")
-        self.native_note.setWordWrap(True)
-        self.native_note.setTextFormat(Qt.RichText)
-        self.native_note.linkActivated.connect(lambda _: self.use_native_cadence())
-        layout.addWidget(self.native_note)
+        page, layout = self._summary_head()
+        layout.addWidget(self._timeline_box())
+        self.times_view = TimesFound()
+        layout.addWidget(self.times_view, 1)
+        self.note_label = LinkText("Meta")
+        self.note_label.linkActivated.connect(self._summary_link)
+        layout.addWidget(self.note_label)
         return page
-
-    def _build_progress(self):
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
-        layout.setSpacing(SPACE_M)
-        head, self.elapsed_label = kicker_row("Downloading", "0:00 elapsed")
-        self.progress_kicker = head.findChild(QLabel, "Kicker")
-        _monospace(self.elapsed_label)
-        layout.addWidget(head)
-        block = QVBoxLayout()
-        block.setSpacing(SPACE_XS)
-        numbers = QHBoxLayout()
-        numbers.setSpacing(SPACE_S)
-        self.progress_count = _label("", "DialogTitle")
-        self.progress_count.setTextFormat(Qt.RichText)
-        self.progress_left = _label("", "Hint")
-        numbers.addWidget(self.progress_count)
-        numbers.addWidget(self.progress_left, 0, Qt.AlignBottom)
-        numbers.addStretch()
-        block.addLayout(numbers)
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setObjectName("ThinProgress")
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setRange(0, 100)
-        block.addWidget(self.progress_bar)
-        layout.addLayout(block)
-        tiles = QHBoxLayout()
-        tiles.setSpacing(SPACE_S)
-        self.tile_values = {}
-        for name in ("Fetched", "Processed"):
-            tile = QFrame()
-            tile.setObjectName("Tile")
-            tile_layout = QVBoxLayout(tile)
-            tile_layout.setContentsMargins(SPACE_S, SPACE_XS, SPACE_S, SPACE_XS)
-            tile_layout.setSpacing(0)
-            tile_layout.addWidget(_label(name, "Meta"))
-            value = _label("—", "Mono")
-            tile_layout.addWidget(value)
-            self.tile_values[name] = value
-            tiles.addWidget(tile, 1)
-        layout.addLayout(tiles)
-        layout.addWidget(rule())
-        self.log_view = QTextEdit()
-        self.log_view.setObjectName("QuietLog")
-        self.log_view.setReadOnly(True)
-        self.log_view.setFrameShape(QFrame.NoFrame)
-        self.log_view.setLineWrapMode(QTextEdit.WidgetWidth)
-        self.log_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        layout.addWidget(self.log_view, 1)
-        self.log_path_label = _label("", "Meta")
-        self.log_path_label.setTextFormat(Qt.RichText)
-        self.log_path_label.setWordWrap(True)
-        layout.addWidget(self.log_path_label)
-        return page
-
-    def _build_footer(self):
-        footer = QFrame()
-        footer.setObjectName("CanvasBar")
-        footer.setFixedHeight(52)
-        layout = QHBoxLayout(footer)
-        layout.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
-        layout.setSpacing(SPACE_S)
-        self.open_label = _label("Opens in SolarViewer when done", "Meta")
-        self.open_switch = _switch(True)
-        layout.addWidget(self.open_label)
-        layout.addWidget(self.open_switch)
-        if self.viewer is None:
-            self.open_label.hide()
-            self.open_switch.hide()
-            self.open_switch.setChecked(False)
-        layout.addStretch()
-        self.background_button = QPushButton("Run in background")
-        self.background_button.setObjectName("GhostButton")
-        self.background_button.setAutoDefault(False)
-        self.background_button.setToolTip("Hide this window; it comes back when the download is done")
-        self.background_button.clicked.connect(self.hide)
-        self.background_button.hide()
-        layout.addWidget(self.background_button)
-        self.cancel_button = QPushButton("Cancel")
-        self.cancel_button.setObjectName("GhostButton")
-        self.cancel_button.setAutoDefault(False)
-        self.cancel_button.clicked.connect(self.close)
-        layout.addWidget(self.cancel_button)
-        self.stop_button = QPushButton("Stop")
-        self.stop_button.setAutoDefault(False)
-        self.stop_button.clicked.connect(self.cancel_download)
-        self.stop_button.hide()
-        layout.addWidget(self.stop_button)
-        self.open_button = QPushButton("Open in SolarViewer")
-        self.open_button.setObjectName("PrimaryButton")
-        self.open_button.setAutoDefault(False)
-        self.open_button.clicked.connect(self.open_in_viewer)
-        self.open_button.hide()
-        layout.addWidget(self.open_button)
-        self.download_button = QPushButton("Download")
-        self.download_button.setObjectName("PrimaryButton")
-        self.download_button.setDefault(True)
-        self.download_button.clicked.connect(self.start_download)
-        layout.addWidget(self.download_button)
-        return footer
 
     # ------------------------------------------------------------- state
     @property
     def source(self):
         return SOURCES[self.instrument_combo.currentIndex()]
+
+    def choose_source(self, slug):
+        """Show the instrument ``slug`` (the first when there is none such)."""
+        index = next((i for i, source in enumerate(SOURCES) if source.slug == slug), 0)
+        if index != self.instrument_combo.currentIndex():
+            self.instrument_combo.setCurrentIndex(index)
+        else:
+            self.on_instrument_changed(index)
 
     def channel(self):
         """The chosen channel's value (wavelength, series, detector...)."""
@@ -1138,21 +1003,19 @@ class SolarDataViewerGUI(QDialog):
         if self.source.instrument == "GOES SUVI":
             native = SUVI_NATIVE[self.suvi_level()]
             return native.get(str(self.channel())) if isinstance(native, dict) else native
-        return self.source.native_seconds(self.channel())
+        start = self.times()[0]
+        return self.source.native_seconds(self.channel(), start.date() if start else None)
 
     def use_jsoc(self):
         route = self.source.route(self.channel())
         return route == "jsoc" or (route is None and self.source_buttons[1].isChecked())
 
+    def archive_name(self):
+        return "JSOC" if self.use_jsoc() else ("NOAA" if self.source.instrument == "GOES SUVI" else "the VSO")
+
     def times(self):
         """(start, end) as datetimes, None where a field does not parse."""
-        out = []
-        for edit in (self.start_edit, self.end_edit):
-            try:
-                out.append(datetime.strptime(edit.text().strip(), TIME_FORMAT))
-            except ValueError:
-                out.append(None)
-        return tuple(out)
+        return self.range_times()
 
     def output_dir(self):
         """The folder for this download: base / date / instrument_channel."""
@@ -1164,12 +1027,31 @@ class SolarDataViewerGUI(QDialog):
             slug += f"_l{self.suvi_level()}"
         return os.path.join(self.base_dir, date, slug)
 
-    @staticmethod
-    def _pick(buttons, chosen, then=None):
-        for button in buttons:
-            button.setChecked(button is chosen)
-        if then is not None:
-            then()
+    def request_name(self):
+        """What is downloaded, in a few words: "AIA 171 Å"."""
+        channel = self.channel_combo.currentText().split(" · ")[0] if self.source.channels else ""
+        if channel[1:2].islower():  # (a word, "Magnetogram", not a name like C2)
+            channel = channel[0].lower() + channel[1:]
+        return f"{self.source.name} {channel}".strip()
+
+    def kept_settings(self):
+        values = {
+            "instrument": self.source.slug, "prepare": self.calibrate_checkbox.isChecked(),
+            "suvi_level": self.suvi_level(), "email": self.email_input.text().strip(),
+        }
+        values.update({key: box.isChecked() for key, (box, _) in self._options.items()})
+        for slug, chosen in self._chosen.items():
+            values.update({f"{slug}/{key}": value for key, value in chosen.items()})
+        return values
+
+    def _remember(self, key, value):
+        """``value`` was chosen for this instrument: it is there again when
+        the instrument is."""
+        self._chosen.setdefault(self.source.slug, {})[key] = str(value)
+
+    def _remembered(self, key):
+        source = self.source.slug
+        return self._chosen.get(source, {}).get(key) or self._setting(f"{source}/{key}", "")
 
     # ------------------------------------------------------------- events
     def on_instrument_changed(self, index):
@@ -1185,18 +1067,20 @@ class SolarDataViewerGUI(QDialog):
                 self.channel_combo.addItem(text, value)
         self.channel_combo.setVisible(bool(source.channels))
         self.channel_combo.setToolTip(source.channel_name)
-        if source.instrument == "AIA":
-            self.channel_combo.setCurrentIndex(2)  # 171 Å
-        elif source.slug == "eit":
-            self.channel_combo.setCurrentIndex(1)  # 195 Å
+        wanted = self._remembered("channel") or source.default_channel
+        values = [str(value) for _, value, _ in source.channels]
+        self.channel_combo.setCurrentIndex(values.index(wanted) if wanted in values else (0 if values else -1))
         self.level_group.setVisible(source.instrument == "GOES SUVI")
         self.processing_group.setVisible(source.instrument not in UNPREPARED_INSTRUMENTS)
         # the VSO/JSOC choice shows for instruments JSOC serves
         jsoc_anywhere = source.instrument not in FIDO_ONLY_INSTRUMENTS or "jsoc" in source.routes.values()
         self.source_group.setVisible(jsoc_anywhere)
-        self._pick(self.source_buttons, self.source_buttons[0])  # each instrument starts on the VSO
-        index = CADENCE_VALUES.index(source.default_cadence) if source.default_cadence in CADENCE_VALUES else 0
+        self._pick(self.source_buttons, self.source_buttons[1 if self._remembered("archive") == "jsoc" else 0])
+        cadence = self._remembered("cadence") or str(source.default_cadence)
+        index = next((i for i, seconds in enumerate(CADENCE_VALUES) if str(seconds) == cadence), 0)
         self._pick(self.cadence_buttons, self.cadence_buttons[index])
+        for box in (self.psf_checkbox, self.degradation_checkbox, self.exposure_norm_checkbox):
+            box.setVisible(source.instrument == "AIA")
         self._updating = False
         self.on_channel_changed()
 
@@ -1204,14 +1088,24 @@ class SolarDataViewerGUI(QDialog):
         if self._updating:
             return
         source = self.source
+        self._remember("channel", self.channel())
         # a series only one of the VSO and JSOC serves (HMI 720 s, MDI 96 min: JSOC)
         route = source.route(self.channel())
-        self.source_buttons[0].setEnabled(route != "jsoc")
-        self.source_buttons[1].setEnabled(route != "vso")
+        channel = f"{self.request_name()} is only at "
+        tips = ("Virtual Solar Observatory: no account needed",
+                "JSOC exports for an email address registered there: the only source of the HMI 720 s\n"
+                "and MDI 96 min series, and the way to the others when the VSO does not deliver")
+        for button, tip, usable, other in zip(self.source_buttons, tips, (route != "jsoc", route != "vso"), ("JSOC", "the VSO")):
+            button.setEnabled(usable)
+            button.setToolTip(tip if usable else channel + other)
         if route is not None:
             self._pick(self.source_buttons, self.source_buttons[1 if route == "jsoc" else 0])
-        # cadence segments no coarser than a fixed native cadence change nothing
-        native = self.native_seconds()
+        self.on_source_changed()
+
+    def _show_cadences(self):
+        """How often the channel is taken, and the cadences that thin it out:
+        the others would change nothing."""
+        source, native = self.source, self.native_seconds()
         variable = source.is_variable(self.channel())
         about = "typically " if variable else ""
         self.cadence_buttons[0].setToolTip(
@@ -1220,55 +1114,39 @@ class SolarDataViewerGUI(QDialog):
         for button, seconds in zip(self.cadence_buttons[1:], CADENCE_VALUES[1:]):
             usable = not native or variable or seconds > native
             button.setEnabled(usable)
-            button.setToolTip("" if usable else f"{source.label.split(' · ')[-1]} takes one every {_cadence_text(native)}: use Every image")
+            button.setToolTip(f"One image every {_cadence_text(seconds)}, of those the archive has" if usable
+                              else f"{source.name} takes one every {_cadence_text(native)}: use Every image")
         chosen = [b for b in self.cadence_buttons if b.isChecked()]
         if not chosen or not chosen[0].isEnabled():
             self._pick(self.cadence_buttons, self.cadence_buttons[0])
+        taken = f"{about}one every {_cadence_text(native)}" if native else ""
+        self.instrument_note.setText(facts(" · ".join(part for part in (source.about, taken, source.years()) if part)))
+
+    def _archive_picked(self):
+        self._remember("archive", "jsoc" if self.source_buttons[1].isChecked() else "vso")
         self.on_source_changed()
+
+    def _cadence_picked(self):
+        self._remember("cadence", self.cadence_seconds())
+        self.update_summary()
 
     def on_source_changed(self):
         jsoc = self.use_jsoc()
-        fido_only = not self.source_group.isVisibleTo(self)
-        archive = "NOAA" if self.source.instrument == "GOES SUVI" else "VSO"  # (as the summary names it)
-        self.source_hint.setText(f"{archive} · no account needed" if fido_only else "No account needed")
+        one_archive = not self.source_group.isVisibleTo(self)
+        name = self.archive_name().rsplit(" ", 1)[-1]  # (without "the")
+        self.source_hint.setText(f"{name} · no account needed" if one_archive else "No account needed")
         self.source_hint.setVisible(not jsoc)
         self.email_input.setVisible(jsoc)
         self.update_summary()
 
     def on_calibration_changed(self, on):
-        self.options_row.setVisible(on and self._options_open)
+        self._show_options()
         for widget in (self.options_link, self.processing_desc, self.processing_title):
             widget.setEnabled(on)
         self.update_summary()
 
-    def toggle_options(self):
-        self._options_open = not self._options_open
-        self.options_row.setVisible(self._options_open)
-        self._show_options_chevron()
-
-    def _show_options_chevron(self):
-        self.options_link.setIcon(QIcon(themed_icon("spinbox_up.png" if self._options_open else "spinbox_down.png")))
-
-    def _start_edited(self, text):
-        start, _ = self.times()
-        if start is not None:  # the end keeps its distance
-            self.end_edit.setText((start + timedelta(seconds=self._window_seconds)).strftime(TIME_FORMAT))
-        self.update_summary()
-
-    def _end_edited(self, text):
-        start, end = self.times()
-        if start is not None and end is not None and end > start:
-            self._window_seconds = (end - start).total_seconds()
-        self.update_summary()
-
-    def use_native_cadence(self):
-        self._pick(self.cadence_buttons, self.cadence_buttons[0], self.update_summary)
-
-    def browse_output_dir(self):
-        dir_path = QFileDialog.getExistingDirectory(self, "Save downloads under", self.base_dir, QFileDialog.ShowDirsOnly)
-        if dir_path:
-            self.base_dir = dir_path
-            self.update_summary()
+    def _show_options(self):
+        self.options_row.setVisible(self._options_open and self.calibrate_checkbox.isChecked())
 
     # ------------------------------------------------------------ summary
     def estimate(self, found=None):
@@ -1296,148 +1174,186 @@ class SolarDataViewerGUI(QDialog):
                 if source.instrument == "AIA" and self.psf_checkbox.isChecked():
                     per_file *= 20
                 seconds += count * per_file / 2.0  # two at a time
-        elif count is not None:  # IRIS: the size of a cube varies
-            size = None
         native_count = native_size = None
         if count is not None and source.size_mb is not None and native and cadence and cadence > native:
             native_count = int(window // native) + 1
             native_size = native_count * source.size_mb
         return dict(
-            window=window, count=count, size_mb=size, seconds=seconds, native=native,
+            window=window, count=count, files=count, size_mb=size, seconds=seconds, native=native,
             native_count=native_count, native_size_mb=native_size, start=start, end=end,
         )
 
-    def update_summary(self, *args):
+    def _show_form(self):
+        """What the form says of itself: the cadences, the folder and the
+        processing."""
+        self._show_cadences()
+        self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
+        muted = theme_manager.palette["text_secondary" if self.processing_title.isEnabled() else "disabled"]
+        self.processing_title.setText("Prepare for SolarViewer" + _muted(f" · {self.source.prepared}", muted))
+        self.processing_desc.setText(facts(self.source.description_of(self.channel())))
+
+    def _why_nothing(self, slack=ARCHIVE_SLACK):
+        """(why there can be no image in the window, when to look instead or
+        None); ("", None) when the archive has to say: also less than
+        ``slack`` from the mission's first and last day."""
+        start, end = self.times()
         source = self.source
-        palette = theme_manager.palette
-        secondary, link = palette["text_secondary"], palette["link"]
-        key = self._request_key()
+        if start > datetime.utcnow():
+            return IN_FUTURE, None
+        if end.date() < source.first - slack:
+            other = datetime.combine(source.first + timedelta(days=365), start.time())
+            return f"{source.name}'s images begin in {source.first:%Y-%m}", (other, other + (end - start))
+        if source.last is not None and start.date() > source.last + slack:
+            other = datetime.combine(source.last - timedelta(days=60), start.time())
+            return f"{source.name} took its last images on {source.last:%Y-%m-%d}", (other, other + (end - start))
+        return "", None
+
+    def update_summary(self, *args):
+        if self._updating:
+            return
+        self._show_form()
+        if self._phase == "running" or self._show_ended():
+            return
+        source = self.source
+        bad = self._range_problem()
+        why, self._instead = self._why_nothing() if not bad else ("", None)
+        key = None if bad or why else self._request_key()
         if key != self._count_key:  # a new question for the archive
             self._stop_count()
-            self._count_key, self._found = key, None
+            self._count_key, self._found, self._failed = key, None, None
             if key is not None:
                 self._count_timer.start()
-        found = self._found[1] if self._found and self._found[0] == key else None
-        archive_failed = bool(self._found) and self._found[0] == key and found is None
+        found = self._found[1] if self._found and key is not None else None
+        failed = self._failed[1] if self._failed and key is not None else None
         est = self._estimate = self.estimate(found)
-        start, end = est["start"], est["end"]
-        bad_window = start is None or end is None or end <= start
-        set_tone(self.start_edit, None if start is not None else "error")
-        set_tone(self.end_edit, None if (end is not None and not bad_window) else "error")
-
-        # the folder
-        self.folder_label.setText(
-            _escape(_short_home(self.base_dir)) + _muted(self.output_dir()[len(self.base_dir):], secondary)
-        )
-
-        # the processing row
-        self.processing_title.setText("Prepare for SolarViewer " + _muted(f"· {source.prepared}", secondary))
-        self.processing_desc.setText(source.description)
-        is_aia = source.instrument == "AIA"
-        for box in (self.psf_checkbox, self.degradation_checkbox, self.exposure_norm_checkbox):
-            box.setVisible(is_aia)
+        count, where = est["count"], self.archive_name()
+        self.archive_spinner.setVisible(key is not None and found is None and failed is None)
 
         # the big number: the archive's count once it has answered, the
         # count the cadence gives until then
-        count = est["count"]
-        unit = source.unit
-        plural = lambda n: f"{n} {unit}{'s' if n != 1 else ''}"  # noqa: E731
-        where = "JSOC" if self.use_jsoc() else ("NOAA" if source.instrument == "GOES SUVI" else "VSO")
-        if bad_window:
-            state = ""
-        elif found is not None:
-            state = f"in the {where} archive"
-        elif archive_failed:
-            state = f"estimate · the {where} archive did not answer"
-        else:
-            state = "checking the archive…"
-        set_tone(self.size_label, "warning" if archive_failed else None)
-        self.archive_spinner.setVisible(not bad_window and found is None and not archive_failed)
-        if count is None:
-            self.count_label.setText("IRIS observations" if source.size_mb is None and not bad_window else "—")
-            self.size_label.setText(
-                "Set a start time and a later end time" if bad_window else f"one cube per observation · size varies · {state}"
-            )
-        elif found is not None and count == 0:
-            self.count_label.setText("Nothing found")
-            set_tone(self.size_label, "warning")
-            self.size_label.setText(f"The {where} archive has no images for this window and channel")
-        else:
-            prefix = "" if found is not None else "≈ "
-            self.count_label.setText(prefix + plural(count))
-            if est["size_mb"] is None:
-                self.size_label.setText(f"size varies · {state}")
-            else:
-                self.size_label.setText(f"≈ {_size_text(est['size_mb'])} · about {_duration_text(est['seconds'])} · {state}")
-
-        # the key/value list
-        channel_text = ""
-        if source.channels and self.channel_combo.currentIndex() >= 0:
-            channel_text = self.channel_combo.currentText().split(" · ")[0]
-            if channel_text == "All channels":
-                channel_text = "all channels"
-        self.summary_values["Instrument"].setText(_escape(f"{source.label.split(' · ')[-1]} {channel_text}".strip()))
-        if start is not None and end is not None:
-            if start.date() == end.date():
-                window_text = f"{start:%H:%M} → {end:%H:%M} UTC"
-            else:
-                window_text = f"{start:%m-%d %H:%M} → {end:%m-%d %H:%M} UTC"
-        else:
-            window_text = "—"
-        self.summary_values["Window"].setText(_escape(window_text))
-        cadence, native = self.cadence_seconds(), est["native"]
-        cadence_text = f"one every {_cadence_text(cadence)}" if cadence else "every image"
-        native_word = "typically" if source.is_variable(self.channel()) else "native"
-        extra = " " + _muted(f"({native_word} {_cadence_text(native)})", secondary) if native else ""
-        if found and len(found) > 1 and not cadence:  # what the archive holds here
-            stamps = sorted(datetime.strptime(t, "%Y-%m-%dT%H:%M:%S") for t in found)
-            gaps = sorted((b - a).total_seconds() for a, b in zip(stamps, stamps[1:]))
-            extra = " " + _muted(f"(about {_cadence_text(round(gaps[len(gaps) // 2]))} apart here)", secondary)
-        self.summary_values["Cadence"].setText(_escape(cadence_text) + extra)
-        prepared = self.calibrate_checkbox.isChecked() and source.instrument not in UNPREPARED_INSTRUMENTS
-        output = source.output if prepared else "Files as the archive sends them"
-        self.summary_values["Output"].setText(_escape(output))
-
-        # the timeline
-        if found is not None and not bad_window:
-            window = est["window"]
-            self.timeline.set_positions(
-                [(datetime.strptime(t, "%Y-%m-%dT%H:%M:%S") - start).total_seconds() / window for t in found]
-            )
-        else:
-            self.timeline.set_count(count or 0)
-        self.timeline_start.setText(f"{start:%H:%M}" if start else "")
-        self.timeline_end.setText(f"{end:%H:%M}" if end else "")
-
-        # the native-cadence note
-        if est["native_count"] and found is None:
-            span = "this hour" if abs(est["window"] - 3600) < 1 else "this window"
-            self.native_note.setText(
-                f"Every image ({_escape(_cadence_text(native))} apart) {span} would be ~{est['native_count']} "
-                f"{unit}{'s' if est['native_count'] != 1 else ''} / {_escape(_size_text(est['native_size_mb']))}. "
-                f"<a href='native' style='color:{link};text-decoration:none'>Use every image</a>"
-            )
-            self.native_note.show()
-        else:
-            self.native_note.hide()
-
-        # the download button
-        self.download_button.setText(f"Download {plural(count)}" if count else "Download")
-        reason = None
-        if bad_window:
-            reason = "Set a start time and a later end time (YYYY-MM-DD HH:MM:SS)"
+        about = ["Size varies"] if est["size_mb"] is None else [
+            f"≈ {_size_text(est['size_mb'])}", f"about {_duration_text(est['seconds'])}"]
+        tone = None
+        if bad or why:
+            head, tone = "—" if bad else f"No {source.unit[1]}", "error" if bad else "warning"
+            said = _escape(bad or why) + self._instead_link()
         elif found is not None and not found:
-            reason = "The archive has no images for this window; try another time or channel"
-        elif self.use_jsoc() and not self.email_input.text().strip():
-            reason = "A JSOC export needs an email address registered at JSOC"
+            head, tone = f"No {source.unit[1]}", "warning"
+            said = self._none_text(est)
         else:
-            probe = self.base_dir
-            while probe and not os.path.exists(probe):
-                probe = os.path.dirname(probe)
-            if not probe or not os.access(probe, os.W_OK):
-                reason = f"Cannot write to {_short_home(self.base_dir)}"
-        self.download_button.setEnabled(reason is None)
-        self.download_button.setToolTip(reason or "")
+            if count is None:
+                head = source.unit[1].capitalize()
+            else:
+                head = ("≈ " if found is None else "") + plural(count, source.unit)
+            short = self._short_of_space(est["size_mb"])
+            if failed is not None:
+                said = f"{_escape(' · '.join(about))}<br>{_escape(f'An estimate: {where} did not answer.')} " + link("ask", "Ask again")
+                tone = "warning"
+            else:
+                about.append(f"listed by {where}" if found is not None else f"asking {where}…")
+                said = _escape(" · ".join(about))
+            if short:
+                said, tone = f"{said}<br>{_escape(short)}", "warning"
+        self.count_label.setText(head)
+        set_tone(self.size_label, tone)
+        self.size_label.setText(said)
+        self.size_label.setToolTip(failed or "")
+
+        self._show_details(est, found, bad)
+        self._show_timeline(est, found, bool(bad or why))
+        nothing = bad or why or (f"{_first_up(where)} has none in this window" if found is not None and not found else "")
+        needed = "" if nothing else self._needed()
+        self._show_note(est, nothing, needed)
+        self.download_button.setText(f"Download {plural(count, source.unit)}" if found else "Download")
+        self.download_button.setEnabled(not (nothing or needed))
+        self.download_button.setToolTip(nothing or needed or f"Save to {_short_home(self.output_dir())}")
+
+    def _none_text(self, est):
+        """The archive has no image in the window: why, where that is known,
+        and what may help."""
+        why, self._instead = self._why_nothing(timedelta(0))
+        if why:
+            return _escape(why) + self._instead_link()
+        text = f"{_first_up(self.archive_name())} has none in this window."
+        if est["end"] > datetime.utcnow() - timedelta(days=3):
+            return _escape(f"{text} The newest may not be there yet")
+        if est["window"] < 86399 and (self.source.is_variable(self.channel()) or (est["native"] or 0) > est["window"]):
+            return _escape(text) + " " + link("day", "Try the whole day")
+        return _escape(text.rstrip("."))
+
+    def _instead_link(self):
+        return f". {link('instead', f'Go to {self._instead[0]:%Y-%m-%d}')}" if self._instead else ""
+
+    def _show_details(self, est, found, bad):
+        source, start, end = self.source, est["start"], est["end"]
+        self._put("Instrument", _escape(self.request_name()))
+        self._put("Window", "—" if bad else _escape(window_text(start, end)))
+        cadence, native = self.cadence_seconds(), est["native"]
+        text, extra = "every image" if source.unit[0] == "image" else f"all {source.unit[1]}", ""
+        if cadence:
+            text = f"one every {_cadence_text(cadence)}"
+        if found and len(found) > 1 and not cadence:  # what the archive holds here
+            stamps = sorted(datetime.strptime(t, FOUND_FORMAT) for t in found)
+            gaps = sorted((b - a).total_seconds() for a, b in zip(stamps, stamps[1:]))
+            extra = f" · about {_cadence_text(round(gaps[len(gaps) // 2]))} apart"
+        elif native and not cadence:
+            extra = f" · {'typically ' if source.is_variable(self.channel()) else ''}{_cadence_text(native)} apart"
+        self._put("Cadence", _escape(text) + _muted(extra, theme_manager.palette["text_secondary"]))
+        prepared = self.calibrate_checkbox.isChecked() and source.instrument not in UNPREPARED_INSTRUMENTS
+        self._put("Output", _escape(source.output if prepared else "Files as the archive sends them"))
+        if bad:
+            self._put("On disk", "")
+        else:
+            self._look_in_folder(start, end)
+
+    def _show_timeline(self, est, found, impossible):
+        """The images across the window, and the times of those found."""
+        times = sorted(datetime.strptime(t, FOUND_FORMAT) for t in found or ())
+        self.timeline_box.setVisible(not impossible and bool(times or (found is None and est["count"])))
+        self.timeline_name.setText(f"Timeline · one tick per {self.source.unit[0]}")
+        self.times_view.show_times(times)
+        if impossible:
+            return
+        start, end = est["start"], est["end"]
+        if found is not None:
+            self.timeline.set_positions(
+                [(t - start).total_seconds() / est["window"] for t in times], [f"{t:%Y-%m-%d %H:%M:%S}" for t in times])
+        else:
+            self.timeline.set_count(est["count"] or 0)
+        self._show_ends(start, end)
+
+    def _needed(self):
+        """What the form still needs before a download, or ""."""
+        if self.use_jsoc() and not EMAIL.fullmatch(self.email_input.text().strip()):
+            return "A JSOC export needs an email address registered there"
+        return self._folder_problem()
+
+    def _show_note(self, est, nothing, needed):
+        """At the foot of the summary: what the form still ``needed``, else
+        what every image would be."""
+        text = _escape(needed)
+        if needed and "email" in needed:
+            text += ". " + link("register", "Register one")
+        set_tone(self.note_label, "warning" if needed else None)
+        if not needed and not nothing and est["native_count"]:
+            size = _size_text(est["native_size_mb"])
+            text = _escape(f"Every image, {_cadence_text(est['native'])} apart, would be about "
+                           f"{est['native_count']:,} · {size}. ") + link("native", "Use every image")
+        self.note_label.setText(text)
+        self.note_label.setVisible(bool(text))
+
+    def _summary_link(self, target):
+        if target == "native":
+            self._pick(self.cadence_buttons, self.cadence_buttons[0], self._cadence_picked)
+        elif target == "day":
+            day = datetime.combine(self.times()[0].date(), datetime.min.time())
+            self.set_window(day, day + timedelta(days=1) - timedelta(seconds=1))
+        elif target == "instead":
+            self.set_window(*self._instead)
+        elif target == "register":
+            QDesktopServices.openUrl(QUrl(sdd.JSOC_REGISTER))
+        else:
+            super()._summary_link(target)
 
     # ------------------------------------------------------ archive count
     def _request_key(self):
@@ -1454,8 +1370,8 @@ class SolarDataViewerGUI(QDialog):
         return json.dumps([function, kwargs], sort_keys=True, default=str)
 
     def _ask_archive(self):
-        key = self._request_key()
-        if key is None or key != self._count_key or not self.isVisible():
+        key = self._count_key
+        if key is None or not self.isVisible():
             return
         self._stop_count()
         self._count_worker = ArchiveCount(key, self.get_download_parameters())
@@ -1463,28 +1379,21 @@ class SolarDataViewerGUI(QDialog):
         self._count_worker.start()
 
     def _archive_answered(self, key, times):
+        """``times`` of the images the archive has, None when it did not
+        answer."""
         if key != self._count_key:
             return
-        self._found = (key, times)
+        answered = times is not None
+        self._found = (key, times) if answered else None
+        self._failed = None if answered else (key, getattr(self._count_worker, "failure", "") or "No answer")
         self.update_summary()
 
     def _stop_count(self):
-        self._count_timer.stop()
+        super()._stop_count()
         if self._count_worker is not None:
             self._count_worker.stop()
             abandon(self._count_worker)  # it ends once its process has
             self._count_worker = None
-
-    def reject(self):
-        """Escape hides the window without a close event (a download goes on,
-        as with Run in background)."""
-        self._stop_count()
-        super().reject()
-
-    def showEvent(self, event):
-        super().showEvent(event)
-        if self._count_key is not None and self._found is None and self._count_worker is None:
-            self._count_timer.start()
 
     # ----------------------------------------------------------- download
     def get_download_parameters(self) -> dict:
@@ -1513,110 +1422,37 @@ class SolarDataViewerGUI(QDialog):
             params["level"] = self.suvi_level()
         return params
 
-    def start_download(self):
-        self.update_summary()
-        if not self.download_button.isEnabled():
-            return
-        self._stop_count()
-        params = self.get_download_parameters()
-        try:
-            os.makedirs(params["output_dir"], exist_ok=True)
-        except OSError as e:
-            set_tone(self.size_label, "error")
-            self.size_label.setText(f"Cannot create the folder: {e}")
-            return
-        self.files = []
-        self._fetched = self._processed = 0
-        self._waiting_for = ""
-        self._total = self._estimate.get("count") or 0
-        self._started = time.time()
-        self._log_lines = []
-        self.log_view.clear()
-        log_path = os.path.join(params["output_dir"], "download.log")
-        try:
-            self._log_file = open(log_path, "a", encoding="utf-8")
-            self._log_file.write(f"\n# {datetime.utcnow():%Y-%m-%d %H:%M:%S} UT  {params}\n")
-        except OSError:
-            self._log_file = None
-        self._log_path = log_path
-        self._say_log_path()
-        self._show_progress("Downloading")
-        self._set_form_locked(True)
-        self._tick()
-        self._timer.start()
-        self.download_worker = DownloadWorker(params)
-        self.download_worker.progress.connect(self.update_progress)
-        self.download_worker.done.connect(self.download_finished)
-        self.download_worker.error.connect(self.download_error)
-        self.download_worker.start()
+    def _make_worker(self, params):
+        worker = DownloadWorker(params)
+        worker.progress.connect(self.update_progress)
+        worker.done.connect(self.download_finished)
+        worker.error.connect(self.download_error)
+        return worker
 
-    def _say_log_path(self):
-        self.log_path_label.setText("Full log → " + _muted(_short_home(self._log_path), theme_manager.palette["link"]))
+    def _begin(self):
+        self._lost = self._unprepared = 0  # files that did not arrive, that could not be prepared
+        self._why_lost = []
+        self._warnings = Counter()  # what else went wrong, and how often
 
-    def _show_progress(self, kicker_text):
-        self.progress_kicker.setText(kicker_text.upper())
-        self.side_pages.setCurrentIndex(1)
-        self.cancel_button.hide()
-        self.download_button.hide()
-        self.open_button.hide()
-        self.background_button.show()
-        self.stop_button.show()
-        self._render_progress()
+    def _steps(self):
+        return 2 if self.calibrate_checkbox.isChecked() else 1
 
-    def _set_form_locked(self, locked):
-        self.form.setEnabled(not locked)
-        if locked:
-            effect = QGraphicsOpacityEffect(self.form)
-            effect.setOpacity(0.45)
-            self.form.setGraphicsEffect(effect)
-        else:
-            self.form.setGraphicsEffect(None)
+    def _seconds_left(self, total):
+        left = super()._seconds_left(total)
+        if left is not None and self.calibrate_checkbox.isChecked():
+            left += (time.time() - self._started) / self._fetched * (total - self._processed) * 0.3
+        return left
 
-    def _tick(self):
-        if self._started is None:
-            return
-        elapsed = int(time.time() - self._started)
-        self.elapsed_label.setText(f"{elapsed // 60}:{elapsed % 60:02d} elapsed")
-
-    def _render_progress(self, done=False):
-        self._done = done
-        secondary = theme_manager.palette["text_secondary"]
-        total = max(self._total, self._fetched, self._processed)
-        preparing = self.calibrate_checkbox.isChecked()
-        if done:
-            n = len(self.files)
-            self.progress_count.setText(f"{n}" + _muted(f" / {n} · done", secondary))
-            self.progress_left.setText("")
-            self.progress_bar.setRange(0, 100)
-            self.progress_bar.setValue(100)
-        else:
-            self.progress_count.setText(f"{self._fetched}" + _muted(f" / {total}" if total else " so far", secondary))
-            if total and self._started and self._fetched:
-                per_file = (time.time() - self._started) / float(self._fetched)
-                left = per_file * (total - self._fetched) + (per_file * (total - self._processed) * 0.3 if preparing else 0)
-                self.progress_left.setText(f"≈ {_duration_text(left)} left" if left > 5 else "almost done")
-            else:
-                self.progress_left.setText(self._waiting_for)
-            steps = self._fetched + (self._processed if preparing else 0)
-            if self._started is not None and not steps:  # at 0 % it would look stuck
-                self.progress_bar.setRange(0, 0)  # busy
-            else:
-                self.progress_bar.setRange(0, 100)
-                self.progress_bar.setValue(int(100 * steps / (2.0 * total if preparing else total)) if total else 0)
+    def _render_tiles(self):
         size_mb = self._fetched * (self.source.size_mb or 0)
-        self.tile_values["Fetched"].setText(f"{self._fetched}" + (f" · {_size_text(size_mb)}" if size_mb else ""))
-        short = {"AIA level 1.5": "L1.5", "level 1": "L1", "level 2 composites": "L2"}.get(self.source.prepared, "prepped")
-        self.tile_values["Processed"].setText(f"{self._processed} · {short}" if preparing else "—")
+        self.tile_values["Fetched"].setText(f"{self._fetched}" + (f" · ≈ {_size_text(size_mb)}" if size_mb else ""))
+        short = {"AIA level 1.5": "L1.5", "level 1": "L1", "level 2 composites": "L2"}.get(self.source.prepared, "prepared")
+        prepared = self._processed - self._unprepared
+        self.tile_values["Processed"].setText(f"{prepared} · {short}" if self.calibrate_checkbox.isChecked() else "—")
 
     def update_progress(self, message):
         """A status line from the download: read for its figures, then
         logged, newest on top."""
-        if self._log_file is not None:
-            try:
-                self._log_file.write(message + "\n")
-                self._log_file.flush()
-            except OSError:
-                pass
         if message.startswith("Waiting for the JSOC export"):
             self._waiting_for = "JSOC is preparing the files…"
         m = re.match(r"Found (\d+) files", message)
@@ -1633,136 +1469,71 @@ class SolarDataViewerGUI(QDialog):
         m = re.match(r"Successfully downloaded (\d+) files", message)
         if m:
             self._fetched = int(m.group(1))
-        status = ""
+        whole, status = message, ""
         m = re.match(r"\[(\d+)/(\d+)\] Processed (.+?) -> (.+)", message)
         if m:
             self._processed = int(m.group(1))
             message, status = m.group(4).split(", ")[0], "processed"
-        m = re.match(r"\[(\d+)/(\d+)\] Warning: could not process (.+?):", message)
+        m = re.match(r"\[(\d+)/(\d+)\] Warning: could not process (.+?): (.*)", message)
         if m:
-            message, status = m.group(3), "not processed"
+            self._processed = int(m.group(1))
+            self._unprepared += 1
+            message, status = f"{m.group(3)}: {m.group(4)}", "not prepared"
+        self._note_trouble(whole)
         self._render_progress()
-        self._log(message, status)
+        self._log(message, status, whole=whole)
 
-    def _log(self, message, status=""):
-        """Add a line on top of the log: the time, the message and a short
-        status at the right."""
-        entry = (datetime.utcnow().strftime("%H:%M"), message, status)
-        self._log_lines.insert(0, entry)
-        del self._log_lines[LOG_LINES_SHOWN:]
-        self._render_log()
+    def _note_trouble(self, message):
+        """What a line of the download says went wrong, for its end."""
+        m = re.match(r"WARNING: (\d+) files failed to download", message)
+        if m:
+            self._lost = int(m.group(1))
+        elif "DISABLED (aiapy" in message:
+            self._warnings["aiapy is not installed: the images are as downloaded (pip install aiapy)"] += 1
+        elif re.match(r"(- )?Warning: ", message):  # (without the file it is about: they are counted)
+            said = re.sub(r"^(\S+\.f(it|t)s\S*:? )+", "", message.split("Warning: ", 1)[1])
+            self._warnings[said[:1].upper() + said[1:]] += 1
+        elif message.startswith("- ") and self._lost:  # (the lines after the count)
+            self._why_lost.append(message[2:])
 
-    def _render_log(self):
-        render_log(self.log_view, self._log_lines)
-
-    def is_downloading(self):
-        return self.download_worker is not None and self.download_worker.isRunning()
-
-    def cancel_download(self):
-        if self.download_worker is not None and self.download_worker.isRunning():
-            self.download_worker.cancel()
-            self.update_progress("Stopping…")
-
-    def _finish(self, kicker_text):
-        self._timer.stop()
-        self._tick()
-        self._started = None
-        self._waiting_for = ""
-        if self._log_file is not None:
-            try:
-                self._log_file.close()
-            except OSError:
-                pass
-            self._log_file = None
-        self._set_form_locked(False)
-        self.progress_kicker.setText(kicker_text.upper())
-        self.background_button.hide()
-        self.stop_button.hide()
-        self.cancel_button.setText("Close")
-        self.cancel_button.show()
-        self.download_button.setText("Download again")
-        self.download_button.show()
-        if not self.isVisible():  # run in the background: come back
-            self.show()
-            self.raise_()
+    def _trouble(self):
+        """What went wrong in a download that has ended, in sentences."""
+        said = []
+        if self._lost:
+            reasons = self._why_lost
+            if len(reasons) == 1:  # (it is that of all of them)
+                reasons = [re.sub(r" \(\d+ files\)$", "", reasons[0])]
+            why = f" ({'; '.join(reasons)})" if reasons else ""
+            said.append(f"{plural(self._lost, ('file', 'files'))} did not arrive{why}")
+        if self._unprepared:
+            said.append(f"{plural(self._unprepared, ('file', 'files'))} could not be prepared: kept as downloaded")
+        for text, n in self._warnings.most_common(2):
+            said.append(text + (f" ({n} times)" if n > 1 else ""))
+        if len(self._warnings) > 2:
+            said.append("More warnings in the log")
+        return ". ".join(said)
 
     def download_finished(self, files):
-        self.files = list(files)
+        self.files = sorted(files)  # (as the viewer steps through the folder)
+        trouble = self._trouble()
+        if not files:
+            self._finish("Nothing found", f"{_first_up(self.archive_name())} has no images for this window", "warning")
+            return
         self._fetched = max(self._fetched, len(files))
         if self.calibrate_checkbox.isChecked():
             self._processed = max(self._processed, len(files))
-        self._render_progress(done=True)
-        search_failed = not files and any("SEARCH FAILED" in str(line[1]) for line in self._log_lines)
-        self._finish("Done" if files else ("Search failed" if search_failed else "Nothing downloaded"))
-        if search_failed:
-            self.update_progress("The data provider could not be reached; try again later.")
-            self.download_button.setText("Try again")
-        elif not files:
-            self.update_progress("No files were downloaded.")
-        elif self.viewer is not None:
-            self.open_button.show()
-            if self.open_switch.isChecked():
-                self.open_in_viewer()
+        bad = self._lost + self._unprepared
+        self._finish(f"Done · {bad} failed" if bad else "Done", trouble, "warning" if trouble else None, "Download again")
+        self._open_when_done()
 
-    def download_error(self, error_message):
-        self.update_progress(f"Error: {error_message}")
-        self._finish("Stopped" if "cancel" in error_message.lower() else "Failed")
-        self._render_progress()
-        self.download_button.setText("Try again")
-
-    def open_in_viewer(self):
-        """Open the first downloaded file in the viewer that owns this
-        dialog (the rest follow with its next and previous file keys)."""
-        if self.viewer is None or not self.files:
-            return
-        try:
-            with activity(f"Opening {os.path.basename(self.files[0])} in SolarViewer…", self, blocking=False):
-                self.viewer.open_path(self.files[0])
-            self.viewer.raise_()
-        except Exception as e:
-            self.update_progress(f"Could not open in SolarViewer: {e}")
-
-    def closeEvent(self, event):
-        """Stop a running download when the window is closed."""
-        self._stop_count()
-        if self.is_downloading():
-            # Its signals go too: the end of the download would reopen the window
-            abandon(self.download_worker)
-            self.download_worker.wait(2000)  # it ends the download process on its way out
-            self.download_worker = None
-            self._timer.stop()
-            self._started = None
-        if self._log_file is not None:
-            try:
-                self._log_file.close()
-            except OSError:
-                pass
-            self._log_file = None
-        super().closeEvent(event)
+    def _show_in_viewer(self, path):
+        self.viewer.open_path(path, new_tab=True)
+        self.viewer.raise_()
 
 
 def launch_gui(parent=None, initial_datetime=None) -> SolarDataViewerGUI:
-    """Show the Solar Data Downloader window (its own application when run
-    without a parent). A viewer keeps one window: opening it again brings
-    that one to the front."""
-    app = QApplication.instance() or QApplication(sys.argv)
-    window = getattr(parent, "_solar_downloader", None) if parent is not None else None
-    if window is not None and not window.isVisible() and not window.is_downloading():
-        window.deleteLater()  # closed earlier: start afresh from the current image's date
-        window = None
-    if window is None:
-        window = SolarDataViewerGUI(parent, initial_datetime=initial_datetime)
-        if parent is not None:
-            parent._solar_downloader = window
-            CloseWithViewer(window, parent)
-    if window.isMinimized():
-        window.showNormal()
-    window.show()
-    window.raise_()
-    window.activateWindow()
-    if parent is None:
-        sys.exit(app.exec_())
-    return window
+    """Show the Solar Data Downloader window (see show_downloader)."""
+    return show_downloader(SolarDataViewerGUI, "_solar_downloader", parent, initial_datetime)
 
 
 if __name__ == "__main__":

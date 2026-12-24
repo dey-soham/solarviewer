@@ -591,6 +591,8 @@ class BatchWindow(QDialog):
         return page
 
     def _build_progress(self):
+        from .download_parts import render_log
+        from .styles import themed
         from .widgets import kicker_row, rule
 
         page = QWidget()
@@ -637,6 +639,8 @@ class BatchWindow(QDialog):
         self.log_view.setFrameShape(QFrame.NoFrame)
         self.log_view.setLineWrapMode(QTextEdit.WidgetWidth)
         self.log_view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        # (its lines are written in colours of the theme)
+        themed(self.log_view, lambda _palette: render_log(self.log_view, self._log_lines))
         layout.addWidget(self.log_view, 1)
         return page
 
@@ -770,10 +774,10 @@ class BatchWindow(QDialog):
     # ------------------------------------------------------------- the log
     def log(self, message, status=""):
         """A line in the run's log, shown newest first."""
-        from .download_parts import render_log
+        from .download_parts import add_log_line
 
         self._log_lines.insert(0, (datetime.now().strftime("%H:%M"), message, status))
-        render_log(self.log_view, self._log_lines[:500])
+        add_log_line(self.log_view, self._log_lines[0])
 
     def log_text(self):
         """The log, oldest line first, as plain text."""
