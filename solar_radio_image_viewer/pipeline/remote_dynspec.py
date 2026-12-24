@@ -585,6 +585,13 @@ def check_output(conn, path, files=()):
     return info.get("KIND", "ok"), [f for i, f in enumerate(files) if "THERE%d" % i in info]
 
 
+def make_folder(conn, path):
+    """Make the folder ``path`` on the server, and those above it."""
+    rc, out = _run(conn, "mkdir -p -- %s" % _q(path), timeout=30)
+    if rc != 0:
+        raise RemoteError(_text(out).strip().rsplit(": ", 1)[-1] or "mkdir failed")
+
+
 def _path_args(paths_or_dir):
     if isinstance(paths_or_dir, (list, tuple)):
         paths = [_abs_path(p, "MS path") for p in paths_or_dir]

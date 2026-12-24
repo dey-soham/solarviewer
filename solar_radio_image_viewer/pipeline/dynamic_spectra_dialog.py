@@ -3386,18 +3386,22 @@ class DynamicSpectraDialog(QDialog):
         self._enter(STARTING)
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setVisible(True)
+        self._check_output(token, p)
+
+    def _check_output(self, token, p):
+        """Look where the output is to go (not on the GUI thread, a network
+        filesystem can be slow), and go on from there."""
         self._set_status("Checking the output location…")
-        if p["remote"]:
-            task = _Task(lambda: self._remote_check(p))
-            task.result.connect(lambda res, t=token: self._after_check(t, p, res))
-            task.failed.connect(lambda e, t=token: self._start_failed(
-                t, f"Could not reach the server: {plain_error(e).rstrip('.')}.\nTry again, or sign in again."))
-            task.start()
-        else:  # a network filesystem can be slow: not on the GUI thread
-            task = _Task(lambda: self._local_check(p))
-            task.result.connect(lambda res, t=token: self._after_check(t, p, res))
-            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not check the output location: {plain_error(e)}"))
-            task.start()
+
+        def failed(e):
+            why = plain_error(e).rstrip(".")
+            self._start_failed(token, f"Could not reach the server: {why}.\nTry again, or sign in again." if p["remote"]
+                               else f"Could not check the output location: {why}.")
+
+        task = _Task(lambda: self._remote_check(p) if p["remote"] else self._local_check(p))
+        task.result.connect(lambda res: self._after_check(token, p, res))
+        task.failed.connect(failed)
+        task.start()
 
     @staticmethod
     def _output_files(p):
@@ -3422,7 +3426,10 @@ class DynamicSpectraDialog(QDialog):
     def _after_check(self, token, p, res):
         if token != self._run_token or self._state != STARTING or self._closed:
             return
-        if res.get("problem"):
+        if res["problem"]:
+            if res["problem"] == output_problem("nodir", p["output"], p["remote"]):
+                self._offer_folder(token, p, res["problem"])
+                return
             self._cancel_start("")
             self._show_problems([("output", res["problem"], "error")])
             return
@@ -3448,6 +3455,30 @@ class DynamicSpectraDialog(QDialog):
                 return
             p["overwrite"] = True
         self._begin(p)
+
+    def _offer_folder(self, token, p, problem):
+        """The output's folder is not there: make it, if that was meant."""
+        folder = (posixpath if p["remote"] else os.path).dirname(p["output"])
+        self.progress_bar.setVisible(False)  # the question waits for the user, not for work
+        self._set_status("The output folder does not exist.")
+        reply = QMessageBox.question(
+            self, "Make the folder?",
+            f"This folder does not exist {'on the server' if p['remote'] else 'on this computer'}:\n\n{folder}\n\nMake it?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        )
+        if token != self._run_token or self._state != STARTING:
+            return
+        if reply != QMessageBox.Yes:
+            self._cancel_start("")
+            self._show_problems([("output", problem, "error")])
+            return
+        self.progress_bar.setVisible(True)
+        self._set_status("Making the folder…")
+        remote, conn = self._remote(), self._conn
+        task = _Task(lambda: remote.make_folder(conn, folder) if p["remote"] else os.makedirs(folder, exist_ok=True))
+        task.result.connect(lambda _: self._check_output(token, p))
+        task.failed.connect(lambda e: self._start_failed(token, f"The folder could not be made: {plain_error(e)}"))
+        task.start()
 
     def _engine_params(self, p):
         params = {
