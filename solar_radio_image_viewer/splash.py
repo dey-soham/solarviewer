@@ -311,9 +311,14 @@ class ModernSplashScreen(QSplashScreen):
             corona.setColorAt(0.65, glow3)
             corona.setColorAt(1, Qt.transparent)
 
+        painter.save()
+        card = QPainterPath()
+        card.addRoundedRect(QRectF(rect), 14, 14)
+        painter.setClipPath(card)  # (at its largest the glow reaches past the edge)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QBrush(corona))
         painter.drawEllipse(QPointF(center_x, center_y), corona_size, corona_size)
+        painter.restore()
 
     def _draw_icon(self, painter, rect, center_y):
         """Draw the app icon with circular clip to remove background."""

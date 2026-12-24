@@ -498,14 +498,16 @@ def report_advice(reports):
     home = str(Path.home())
     if len(reports) == 1:
         text = f"A crash report was saved to:<br>{escape(str(reports[0]).replace(home, '~'))}"
+        which = "the report"
     else:
         text = f"{len(reports)} crash reports were saved to:<br>{escape(str(CRASH_REPORTS_DIR).replace(home, '~'))}"
+        which = "the latest"
     try:
         from .utils.update_checker import ISSUES_PAGE
     except ImportError:
         return text  # (whatever is broken here, the message must come)
     return (
-        f"{text}<br><br>To have it fixed, attach the report to an <a href='{ISSUES_PAGE}'>issue on GitHub</a>, "
+        f"{text}<br><br>To have it fixed, attach {which} to an <a href='{ISSUES_PAGE}'>issue on GitHub</a>, "
         "with a few words on what you were doing. Look through it first: it ends with the log, which names your files."
     )
 
