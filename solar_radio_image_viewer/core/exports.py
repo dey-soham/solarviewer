@@ -10,6 +10,7 @@ import threading
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..processing.casa_tasks import (
+    CasaMissing,
     HPC_MODULE,
     CasaTask,
     write_sub_image,
@@ -202,13 +203,14 @@ def _export_failed(parent, what, error):
     """Say that saving ``what`` failed (called while handling ``error``)."""
     import traceback
 
-    show_error(
-        parent,
-        "Export failed",
-        f"Could not save {what}: {error}\n\nCheck that the folder exists, that "
-        "you can write to it, and that the disk is not full.",
-        traceback.format_exc(),
-    )
+    if isinstance(error, CasaMissing):
+        message = f"Could not save {what}. {error}"
+    else:
+        message = (
+            f"Could not save {what}: {error}\n\nCheck that the folder exists, that "
+            "you can write to it, and that the disk is not full."
+        )
+    show_error(parent, "Export failed", message, traceback.format_exc())
 
 
 class ExportsMixin:

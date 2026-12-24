@@ -10,8 +10,9 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .dependencies import CASA_AVAILABLE, IA
-from .fits_io import is_fits, readable_image_path
+from .casa_tasks import CasaMissing
+from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
+from .fits_io import is_casa_image, is_fits, readable_image_path
 from .image_meta import (
     CasaInfo,
     casa_info,
@@ -125,7 +126,7 @@ def get_pixel_values_from_image(
     """
 
     if not CASA_AVAILABLE:
-        raise RuntimeError("CASA is not available")
+        raise CasaMissing(CASA_ERROR)
 
     signature = file_signature(imagename)
     try:
@@ -311,7 +312,8 @@ def read_image(
     that too (an image of LL alone shows LL). FITS files CASA cannot read
     are read with astropy, without coordinates or beam.
 
-    Raises StokesUnavailable, or ImageUnreadable if neither reader can read it.
+    Raises StokesUnavailable, ImageUnreadable if neither reader can read it,
+    or CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
@@ -333,6 +335,8 @@ def read_image(
         # showing another plane under this one's name
         raise
     except Exception as e:
+        if isinstance(e, CasaMissing) and is_casa_image(imagename):
+            raise
         from astropy.io import fits
 
         # FITS files CASA cannot read

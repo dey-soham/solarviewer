@@ -82,7 +82,9 @@ from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
 from .ui.busy import busy
+from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, new_contour_layer
+from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
@@ -433,8 +435,13 @@ class SolarRadioImageTab(
 
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why the kept range was
-        not kept if it was not, and that the image is blank if it is."""
-        notes = (getattr(self, "_range_note", ""), self.blank_product_note())
+        not kept if it was not, that the image is blank if it is, and why it
+        has no coordinates where there is no CASA."""
+        notes = (
+            getattr(self, "_range_note", ""),
+            self.blank_product_note(),
+            "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
+        )
         return " · ".join([message, *filter(None, notes)])
 
     def blank_product_note(self):
@@ -718,6 +725,8 @@ class SolarRadioImageTab(
                     "or a CASA image, and that it is complete (not still being "
                     "copied or downloaded)."
                 )
+            elif isinstance(e, CasaMissing):
+                message = f"{name} could not be read. {e}"
             else:
                 message = (
                     f"Something went wrong loading or drawing {name}:\n\n{e}\n\n"
@@ -1747,7 +1756,9 @@ class SolarRadioImageViewerApp(
         others = [
             window
             for window in QApplication.topLevelWidgets()
-            if window is not self and window.isVisible() and window.windowType() in (Qt.Window, Qt.Dialog)
+            if window.isVisible()
+            and window.windowType() in (Qt.Window, Qt.Dialog)
+            and not isinstance(window, SolarRadioImageViewerApp)
         ]
         work = [window.work_to_stop() for window in others if hasattr(window, "work_to_stop")]
         work = [sentence for sentence in work if sentence]

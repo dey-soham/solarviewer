@@ -156,8 +156,9 @@ class FileNavigationMixin:
             self.update_tab_name_from_path(path)  # Update tab name
             if loaded:
                 remember_image(path)
+                name = os.path.basename(path.rstrip("/"))
                 self.show_status_message(
-                    f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
+                    self.with_range_note(f"Loaded {name} in {time.time() - start_time:.2f} s")
                 )
             elif loaded is False:  # unreadable (None: the user cancelled)
                 forget_image(path)
