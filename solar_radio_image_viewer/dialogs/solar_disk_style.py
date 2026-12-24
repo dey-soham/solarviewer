@@ -149,6 +149,7 @@ class SolarDiskDialog(QDialog):
             grid.addWidget(field_label(name), row, 0)
             grid.addWidget(field, row, 1)
             self.fields.append(field)
+        self._diameter_tip = field.toolTip()
         return content
 
     def show_image(self, *_):
@@ -156,6 +157,11 @@ class SolarDiskDialog(QDialog):
         viewer, auto = self._viewer, self.auto_checkbox.isChecked()
         for field in self.fields:
             field.setEnabled(not auto)
+        diameter_field, scaled = self.fields[2], viewer.current_wcs is not None
+        diameter_field.setEnabled(not auto and scaled)
+        diameter_field.setToolTip(
+            self._diameter_tip if scaled else "This image has no scale on the sky: the disk is drawn a quarter of it wide"
+        )
         centre, diameter, words = viewer.sun_on_image()
         there = centre is not None and all(map(math.isfinite, centre))
         if auto:
