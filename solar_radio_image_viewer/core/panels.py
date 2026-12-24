@@ -169,7 +169,7 @@ class PanelsMixin:
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
     ``current_image_data``, ``imagename``, ``invalidate_contours``,
-    ``launch_helioprojective_viewer``, ``on_checkbox_changed``,
+    ``launch_helioprojective_viewer``, ``offer_zoom``, ``on_checkbox_changed``,
     ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
     ``on_stokes_changed``, ``on_stretch_changed``,
     ``on_visualization_changed``, ``open_helioviewer_with_time``,
@@ -178,7 +178,8 @@ class PanelsMixin:
     ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
     ``show_plot_customization_dialog``, ``show_rms_box_dialog``,
-    ``update_display``, ``update_gamma_slider``, ``update_gamma_value``
+    ``update_display``, ``update_gamma_slider``,
+    ``update_gamma_slider_state``, ``update_gamma_value``
     """
 
     # ------------------------------------------------------------ top bar
@@ -327,6 +328,11 @@ class PanelsMixin:
         self.statistics_page = _scroll(self._statistics_page())
         self.cursor_readout = CursorReadout()
         self.inspector_tabs = None  # the page's Display/Statistics tabs
+        # What does nothing without an image, and its tooltip
+        self._image_button_tips = {
+            button: button.toolTip()
+            for button in (self.reset_display_btn, self.rms_settings_btn, self.plot_button)
+        }
         self.show_image_context(None)
 
     def _inspector_header(self):
@@ -410,7 +416,11 @@ class PanelsMixin:
         self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
-        self.plot_button.setEnabled(loaded)
+        for button, tip in self._image_button_tips.items():
+            button.setEnabled(loaded)
+            button.setToolTip(tip if loaded else f"{tip}\nOpen an image first")
+        self.update_gamma_slider_state()
+        self.offer_zoom(loaded)
         if not loaded:
             self.show_image_summary()
         self.observation_time = time if loaded else None

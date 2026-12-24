@@ -933,9 +933,9 @@ class SolarRadioImageTab(
             self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
     def update_gamma_slider_state(self):
-        """Grey what the stretch does not use: Gamma is the power
-        stretch's alone, and zscale finds its own range in the image,
-        whatever Min and Max say."""
+        """Grey what does nothing: Gamma is the power stretch's alone,
+        zscale finds its own range in the image, whatever Min and Max say,
+        and without an image there is no range to set."""
         stretch = self.stretch_combo.currentText()
         is_power = stretch == "power"
         for widget in (self.gamma_slider, self.gamma_entry):
@@ -944,8 +944,12 @@ class SolarRadioImageTab(
                 "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
                 if is_power else "Only the Power stretch has a gamma"
             )
-        uses_range = stretch != "zscale"
-        note = f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
+        loaded = self.current_image_data is not None
+        uses_range = loaded and stretch != "zscale"
+        note = (
+            f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
+            if loaded else "Open an image first"
+        )
         for widget, tip in getattr(self, "_range_controls", {}).items():
             widget.setEnabled(uses_range)
             if widget is not self.levels:
@@ -1086,13 +1090,13 @@ class SolarRadioImageTab(
 
         # Update toolbar actions (in the figure toolbar)
         if hasattr(self, "zoom_in_action"):
-            self.zoom_in_action.setIcon(QIcon(themed_icon("zoom_in.png")))
+            self.zoom_in_action.setIcon(launcher_icon("zoom_in.png"))
         if hasattr(self, "zoom_out_action"):
-            self.zoom_out_action.setIcon(QIcon(themed_icon("zoom_out.png")))
+            self.zoom_out_action.setIcon(launcher_icon("zoom_out.png"))
         if hasattr(self, "zoom_60arcmin_action"):
-            self.zoom_60arcmin_action.setIcon(QIcon(themed_icon("zoom_60arcmin.png")))
+            self.zoom_60arcmin_action.setIcon(launcher_icon("zoom_60arcmin.png"))
         if hasattr(self, "reset_view_action"):
-            self.reset_view_action.setIcon(QIcon(themed_icon("reset.png")))
+            self.reset_view_action.setIcon(launcher_icon("reset.png"))
         if hasattr(self, "pan_action"):
             self.pan_action.setIcon(QIcon(themed_icon("pan.png")))
         if hasattr(self, "rect_action"):

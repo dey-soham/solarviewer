@@ -332,8 +332,20 @@ class FigureToolbarMixin:
             lambda: self.reset_view(show_status_message=True, animate=True),
         )
         self.zoom_60arcmin_action = self._tool_action(
-            get_resource_path("assets/zoom_60arcmin.png"), "Show 1° × 1° of the sky, about the middle of the view (1)", self.zoom_60arcmin
+            get_resource_path("assets/zoom_60arcmin.png"),
+            "Show 1° × 1° of the sky, about the middle of the view (1)",
+            self.zoom_60arcmin,
         )
+        self._zoom_tips = {
+            action: action.toolTip()
+            for action in (
+                self.zoom_in_action,
+                self.zoom_out_action,
+                self.reset_view_action,
+                self.zoom_60arcmin_action,
+            )
+        }
+        self.offer_zoom(False)
         self.zoom_label = QLabel("—")
         self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
@@ -357,3 +369,9 @@ class FigureToolbarMixin:
         self.page_controls_slot.setSpacing(SPACE_S)
         layout.addLayout(self.page_controls_slot)
         return bar
+
+    def offer_zoom(self, offered):
+        """The zoom buttons, greyed while there is no image to zoom."""
+        for action, tip in self._zoom_tips.items():
+            action.setEnabled(offered)
+            action.setToolTip(tip if offered else f"{tip}\nOpen an image first")
