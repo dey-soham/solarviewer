@@ -1411,11 +1411,11 @@ def compute(infos, args, rep):
     ncpu_req = args["ncpu"] if args["ncpu"] and args["ncpu"] > 0 else ncpu_avail
     ncpu = ncpu_req
     if ncpu > ncpu_avail:
-        rep.warn("limiting ncpu from %d to the %d available here" % (ncpu, ncpu_avail))
+        rep.log("limiting ncpu from %d to the %d available here" % (ncpu, ncpu_avail))
         ncpu = ncpu_avail
     tasks, rows_total = make_tasks(used, grid, args, ncpu)
     if len(tasks) < ncpu:
-        rep.log("only %d task(s) for %d workers: using %d worker(s)" % (len(tasks), ncpu, max(1, len(tasks))))
+        rep.log("using %d of %d CPUs: the reading divides into no more parts" % (max(1, len(tasks)), ncpu))
     ncpu = max(1, min(ncpu, len(tasks)))
     datacols = sorted(set(i["datacol"] for i in used))
     rep.info({

@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QAbstractSpinBox,
+    QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -164,7 +165,7 @@ class RunLog:
             return None
         if kind == "INFO":
             self.info.update(value)
-            return "Info: " + ", ".join(f"{k} = {_short(v)}" for k, v in value.items())
+            return info_text(value)
         if kind == "WARN":
             self.warnings.append(value)
             return "Warning: " + value
@@ -191,13 +192,62 @@ def run_stage_text(log):
         return "Writing the FITS file…"
     if stage == "plotting":
         return "Drawing the plot…"
+    if stage == "done":
+        return "Finishing…"
     if log.total > 0:
         return "Finishing the spectrum…" if log.done >= log.total else ""
     if stage == "reading":
-        return f"Opening {log.info.get('found', 'the')} Measurement Set(s)…"
+        return f"Opening {count_sets(log.info.get('found'))}…"
     if stage in ("inputs", "plan"):
         return "Preparing the data…"
     return ""
+
+
+def count_sets(n):
+    """"the Measurement Set" or "18 Measurement Sets"."""
+    return f"{n} Measurement Sets" if n and n != 1 else "the Measurement Set" if n else "the Measurement Sets"
+
+
+def info_text(info):
+    """An INFO of the engine in words, for the log."""
+    try:
+        stage = info["stage"]
+        if stage == "reading":
+            return f"Opening {count_sets(info['found'])}."
+        if stage == "inputs":
+            names = info["first"] + (f" to {info['last']}" if info["readable"] > 1 else "")
+            return f"Opened {info['readable']} of {info['found']}: {names}, {info['rows']:,} rows."
+        if stage == "plan":
+            how = "one for each subband" if info["freqres"] == "subband" else (
+                f"{info['chanavg']} averaged into each" if info["chanavg"] > 1 else "as in the data")
+            what = ("Stokes " if info["pol"] in ("I", *STOKES) else "") + info["pol"]
+            only = ", of the autocorrelations alone" if info["autocorr"] else ""
+            return (f"Making {info['ntime']:,} times of {info['binwidth']:g} s × {info['nfreq']:,} channels ({how}), "
+                    f"{info['fmin_mhz']:.3f} to {info['fmax_mhz']:.3f} MHz, in {what}{only}, from the "
+                    f"{' and '.join(info['datacol'])} column of {count_sets(info['ms'])}, on {info['ncpu']} "
+                    f"CPU{'s' if info['ncpu'] != 1 else ''}.")
+        if stage == "writing":
+            return "Writing the FITS file."
+        if stage == "plotting":
+            return "Drawing the plot."
+        if stage == "done":
+            read, uvcut = info["samples"], info["uvcut"]
+            cut = f", and {percent(uvcut / read)} outside the UV range" if uvcut else ""
+            return (f"Of {read:,} samples (rows × channels), {percent(info['flagged'] / read)} were flagged{cut}. "
+                    f"The spectrum is {percent(info['filled_fraction'])} filled.")
+    except (KeyError, TypeError, ZeroDivisionError):
+        pass  # (part of it: as it came)
+    return "Info: " + ", ".join(f"{k} = {_short(v)}" for k, v in info.items())
+
+
+def percent(share):
+    """E.g. "12%", "0.4%"; what is not quite all or nothing is not rounded to it."""
+    if share <= 0 or share >= 1:
+        return "none" if share <= 0 else "100%"
+    value = 100 * share
+    if value < 0.1 or value > 99.9:
+        return "less than 0.1%" if value < 0.1 else "more than 99.9%"
+    return f"{value:.1f}%" if value < 1 or value > 99 else f"{value:.0f}%"
 
 
 def _short(value):
@@ -269,7 +319,7 @@ def format_duration(seconds):
     if seconds < 3600:
         return f"{seconds // 60} min {seconds % 60:02d} s" if seconds % 60 else f"{seconds // 60} min"
     hours, rest = divmod(seconds, 3600)
-    return f"{hours} h {rest // 60:02d} min"
+    return f"{hours} h {rest // 60:02d} min" if rest >= 60 else f"{hours} h"
 
 
 def format_clock(seconds):
@@ -453,7 +503,7 @@ def normalize_summary(raw):
                            default=sum(i["nrow"] for i in items)) or 0),
         "corr": [c for c in PRODUCTS if any(c in (e.get("corr") or ()) for e in entries)],
         "failed": [
-            f"{os.path.basename(str(f.get('path', f)))}: {f.get('error', '')}" if isinstance(f, dict) else str(f)
+            f"{os.path.basename(f['path'])}: {f['error'].replace(f['path'], os.path.basename(f['path']))}"
             for f in (raw.get("failed") or [])
         ],
     }
@@ -827,6 +877,43 @@ def failure_hint(reason):
         if key in up:
             return hint
     return ""
+
+
+def done_text(log, took, fits, plot="", server=""):
+    """(text, tone) for a run that made its output: where it is, and what it
+    lacks. ``log`` is its RunLog, ``took`` how long it ran (s, None if not
+    known), ``plot`` the plot's path or ""; ``server`` the host when the files
+    are on it only."""
+    info = log.info
+    if any(w.startswith("plot failed: ") for w in log.warnings):
+        plot = ""  # (one that is there is of an earlier run)
+    lines = [f"Done{f' in {format_duration(took)}' if took and took >= 1 else ''}. "
+             f"{f'Saved on {server}:' if server else 'Saved'} {fits}"
+             + (f" and its plot {os.path.basename(plot)}" if plot else "")]
+    tone = "success"
+    failed = info.get("failed_inputs") or []
+    for part, what in (  # (one that was opened has rows that were to be read)
+        ([f for f in failed if "rows" not in f], "could not be opened and {} left out"),
+        ([f for f in failed if "rows" in f], "could not be read to the end, which leaves blanks"),
+    ):
+        if part:
+            names = [os.path.basename(f["path"].rstrip("/")) for f in part]
+            more = f" and {len(names) - 3} more" if len(names) > 4 else ""
+            who = "The data" if info.get("found") == 1 else f"{len(part)} of {count_sets(info.get('found'))}"
+            lines.append(f"{who} {what.format('are' if len(part) > 1 else 'is')}: "
+                         f"{', '.join(names[:3] if more else names)}{more}. The log says why.")
+            tone = "warning"
+    filled = info.get("filled_fraction")
+    if filled is not None and filled < 0.999:
+        why = ["no data"] + ["flagged"] * bool(info.get("flagged")) + ["outside the UV range"] * bool(info.get("uvcut"))
+        why = " or ".join([", ".join(why[:-1])] + why[-1:] if len(why) > 1 else why)
+        lines.append(f"{percent(1 - filled)} of the spectrum is blank: {why}.")
+        tone = "warning" if filled < 0.5 else tone
+    for warning in log.warnings:  # (those of the inputs that failed are told above)
+        if not re.match(r"cannot read |\S+ failed: ", warning) or warning.startswith("plot failed: "):
+            lines.append(as_sentence(warning) + ".")
+            tone = "warning"
+    return "\n".join(lines), tone
 
 
 def suggest_time_limit(est_seconds, most=None):
@@ -1457,6 +1544,7 @@ class _SettingsTabs(QTabWidget):
 class DynamicSpectraDialog(QDialog):
     """Create a dynamic spectrum from Measurement Sets, here or on a server."""
 
+    TITLE = "Create dynamic spectra"
     NO_DATA = "Choose the data first."  # (why Create waits, before anything is chosen)
     CLUSTER_DEFAULT = "Cluster default"  # (the partition when none is named)
     CONTAINER_TIP = ("What reads the data on the server: a Singularity or Apptainer image (.sif) with "
@@ -1573,7 +1661,7 @@ class DynamicSpectraDialog(QDialog):
         return label
 
     def _setup_ui(self):
-        self.setWindowTitle("Create dynamic spectra")
+        self._show_title()
         self.resize(*self._default_size())
         self.setMinimumSize(820, 480)
         outer = dialog_layout(self)
@@ -2090,15 +2178,10 @@ class DynamicSpectraDialog(QDialog):
         """The first size of the window: wide enough for the settings column
         without a scrollbar, and inside the screen."""
         width, height = 1000, 600
-        try:
-            from PyQt5.QtWidgets import QApplication
-
-            screen = QApplication.primaryScreen()
-            if screen is not None:
-                avail = screen.availableGeometry()
-                width, height = min(width, avail.width() - 40), min(height, avail.height() - 60)
-        except Exception:
-            pass
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            width, height = min(width, avail.width() - 40), min(height, avail.height() - 60)
         return max(width, 820), max(height, 480)
 
     @staticmethod
@@ -3116,6 +3199,7 @@ class DynamicSpectraDialog(QDialog):
         self.problem_label.setVisible(True)
         if errors:
             self._final_status = False  # (how the last run ended would read as part of it)
+            self._show_title()
             self.progress_bar.setVisible(False)
             self._set_status("")
             widget = self._fields.get(errors[0][0])
@@ -3333,6 +3417,7 @@ class DynamicSpectraDialog(QDialog):
         """How the last run ended makes way for other data or a new run (its
         log stays until that starts)."""
         self._final_status = False
+        self._show_title()
         self.progress_bar.setVisible(False)
         self.open_btn.setVisible(False)
         self.folder_btn.setVisible(False)
@@ -3370,6 +3455,7 @@ class DynamicSpectraDialog(QDialog):
         self._set_status(text, "error")
         self._log("ERROR: " + text)
         self._show_log(True)
+        self._run_ended("Failed")
 
     def _cancel_start(self, text):
         """Give up before the run exists (Stop pressed, or the output not to be replaced)."""
@@ -3379,6 +3465,7 @@ class DynamicSpectraDialog(QDialog):
         self._leave()
         self.progress_bar.setVisible(False)
         self._set_status(text)
+        self._show_title()
 
     def _enter(self, state):
         self._state = state
@@ -3610,6 +3697,7 @@ class DynamicSpectraDialog(QDialog):
         self._gave_up = True
         self._poll_timer.stop()
         self._show_lost_buttons(True)
+        QApplication.alert(self)  # (it waits for an answer now)
         self._log("Checking stopped: the job's state could not be read for %s (%s). The job is still "
                   "listed; Forget job or Keep checking." % (
                       format_duration(time.monotonic() - since),
@@ -3698,6 +3786,7 @@ class DynamicSpectraDialog(QDialog):
     def _download(self, remote_path):
         self._remote_result = remote_path
         self._enter(DOWNLOADING)
+        self._show_title("Downloading")
         self._set_status("Downloading the result…")
         self.progress_bar.setVisible(True)
         self.progress_bar.setRange(0, 0)  # the first bytes can be a while: the connection may be busy
@@ -3902,7 +3991,7 @@ class DynamicSpectraDialog(QDialog):
         log = self._runlog
         elapsed = time.monotonic() - self._started
         if self._stopping:
-            return f"Stopping… Elapsed {format_clock(elapsed)}", None
+            return f"Stopping… · elapsed {format_clock(elapsed)}", None
         pending = remote and self._slurm_state == "PENDING"
         stage = run_stage_text(log)
         parts = []
@@ -3916,14 +4005,14 @@ class DynamicSpectraDialog(QDialog):
             parts.append("Running on the server, preparing the data")
         else:
             parts.append("Starting…")
-        parts.append(f"Elapsed {format_clock(elapsed)}")
+        parts.append(f"elapsed {format_clock(elapsed)}")
         if log.total > 0 and not pending:
             eta = self._tracker.eta() if self._tracker else None
             if eta is not None and log.done < log.total:
                 parts.append(f"about {format_duration(eta)} left")
         if log.warnings:
-            parts.append(f"{len(log.warnings)} warning(s), see the log")
-        lines = [" - ".join(parts)]
+            parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
+        lines = [" · ".join(parts)]
         tone = None
         if remote and not self._gave_up:
             lines.append("You can close this window; the job stays queued." if pending
@@ -3963,10 +4052,17 @@ class DynamicSpectraDialog(QDialog):
     def _tick(self):
         if self._state == STARTING and self._submitting:
             elapsed = time.monotonic() - self._started
-            self._set_status(f"{self._start_text} Elapsed {format_clock(elapsed)}")
+            self._set_status(f"{self._start_text} · elapsed {format_clock(elapsed)}")
         if self._state not in (LOCAL, REMOTE):
             return
         self._set_status(*self._run_status())
+        log = self._runlog
+        if self._gave_up:
+            self._show_title("No answer")
+        elif self._state == REMOTE and self._slurm_state == "PENDING":
+            self._show_title("Queued")
+        else:
+            self._show_title(f"{100 * log.done / log.total:.0f}%" if log.total else "Running")
 
     # --- ending
 
@@ -3976,40 +4072,28 @@ class DynamicSpectraDialog(QDialog):
         self.progress_bar.setRange(0, 1000)
         self.progress_bar.setValue(1000)
         self._result_path = None if remote else path
-        info = self._runlog.info
-        try:
-            failed = int(info.get("failed") or 0)
-        except (TypeError, ValueError):
-            failed = 0
-        saved = f"Saved {path}" if not remote else f"The result is on the server: {path}"
-        plot = ""
-        if (self._p or {}).get("saveplot"):
-            plot = plot_path_for(path, remote)
-            if not remote and not os.path.exists(plot):
-                plot = ""
-        if plot:
-            saved += f"\nPlot: {plot}"
-        if failed:
-            names = [str(n) for n in (info.get("failed_inputs") or [])]
-            total = info.get("inputs") or info.get("n_inputs") or (self._summary or {}).get("count")
-            of = f" of {total}" if total else ""
-            text = f"Done - {failed}{of} inputs failed (their columns are left blank).\n{saved}"
-            if names:
-                text += "\nFailed: " + ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
-            text += "\nThe log has the reason for each."
-            tone = "warning"
-        else:
-            text = "Done. " + saved
-            tone = "success"
+        plot = plot_path_for(path, remote) if (self._p or {}).get("saveplot") else ""
+        if plot and not remote and not os.path.exists(plot):
+            plot = ""
+        text, tone = done_text(
+            self._runlog, self._took(), path, plot, server=getattr(self._conn, "host", "") if remote else "")
         self._set_status(text, tone)
         self._log(text)
-        if failed:
+        if tone == "warning":
             self._show_log(True)
+        self._run_ended("Done")
         for button in (self.open_btn, self.folder_btn):
             button.setVisible(not remote)
         self.open_btn.setEnabled(not remote)
         if not remote:
             self.open_btn.setFocus()
+
+    def _took(self):
+        """How long the run took (s), or None: of a Slurm job the work alone,
+        without its wait in the queue."""
+        if (self._p or {}).get("mode") == "slurm" or getattr(self._handle, "mode", "") == "slurm":
+            return self._runlog.info.get("seconds")
+        return time.monotonic() - self._started if self._started else None
 
     def _finish_fail(self, text, cancelled=False):
         self._final_status = True
@@ -4017,10 +4101,21 @@ class DynamicSpectraDialog(QDialog):
         self.progress_bar.setVisible(False)
         text = as_sentence(text)
         self._set_status(text if cancelled else "Failed. " + text, None if cancelled else "error")
+        self._show_title()
         if cancelled or not self._runlog.errors:  # (else the log has it in the engine's words)
             self._log(text)
         if not cancelled:
             self._show_log(True)
+            self._run_ended("Failed")
+
+    def _run_ended(self, how):
+        """A run takes long enough to do something else meanwhile: the title
+        says how it ended, and the window asks to be looked at."""
+        self._show_title(how)
+        QApplication.alert(self)
+
+    def _show_title(self, how=""):
+        self.setWindowTitle(f"{how} · {self.TITLE}" if how else self.TITLE)
 
     # ---------------------------- persistence of jobs ---------------------
 
