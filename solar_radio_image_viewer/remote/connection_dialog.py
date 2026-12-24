@@ -65,6 +65,7 @@ from .ssh_config import hops, host_names, look_up, read_config
 from .ssh_manager import (
     ConnectionProfile,
     HostKeyChanged,
+    LoginRefused,
     SSHConnection,
     SSHConnectionError,
     UnknownHostKey,
@@ -160,13 +161,16 @@ def _default_key_path():
 
 def _short_reason(error, params, timeout):
     """Why a connection failed, in a few words for the footer (an error of a
-    gateway names it, and is said as it is)."""
+    gateway names it, and is said as it is, as is what only the user can put
+    right)."""
     text = str(error).strip() or type(error).__name__
     lowered = text.lower()
     user = params.get("username") or getpass.getuser()
     if isinstance(error, HostKeyChanged):
         return "Server key has changed"
-    if getattr(error, "gateway", "") or "sign in" in lowered:
+    if getattr(error, "gateway", "") or (
+        isinstance(error, LoginRefused) and not lowered.startswith("authentication failed")
+    ):
         return text
     if "timed out" in lowered or "timeout" in lowered:
         return f"Timed out after {timeout:.0f} s"
@@ -194,6 +198,19 @@ def _short_reason(error, params, timeout):
     return first if len(first) <= 160 else first[:157] + "…"
 
 
+class _Question:
+    """What ``server`` asks while it is signed in to, besides a key or
+    password: ``questions``, (question, whether what is typed shows), under
+    ``text``. A thread waits for the answers."""
+
+    def __init__(self, server, text, questions):
+        self.server = server
+        self.text = text
+        self.questions = questions
+        self.answers = None
+        self.answered = threading.Event()
+
+
 class _ConnectThread(QThread):
     """Connects with ``params`` (the form's), in a thread: connecting can take
     the whole timeout, longer over a stalled network. A test then finds the
@@ -201,6 +218,7 @@ class _ConnectThread(QThread):
 
     succeeded = pyqtSignal(object)  # the SSHConnection (a test: the home folder)
     failed = pyqtSignal(object)  # the exception (UnknownHostKey: to confirm)
+    asked = pyqtSignal(object)  # a _Question
 
     def __init__(self, params, timeout, test):
         super().__init__()
@@ -214,7 +232,7 @@ class _ConnectThread(QThread):
     def run(self):
         connection = self.connection
         try:
-            connection.connect(**self.params, timeout=self.timeout)
+            connection.connect(**self.params, timeout=self.timeout, ask=self._ask)
             if self.test:
                 started = time.perf_counter()
                 result = connection.get_home_directory()
@@ -231,6 +249,15 @@ class _ConnectThread(QThread):
             connection.disconnect()
         if not self._cancelled:
             self.succeeded.emit(result)
+
+    def _ask(self, server, text, questions):
+        """The user's answers to what ``server`` asks, or None (in a thread of
+        the connection, which waits for them)."""
+        question = _Question(server, text, questions)
+        self.asked.emit(question)
+        while not question.answered.wait(0.1) and not self._cancelled:
+            pass
+        return question.answers
 
     def cancel(self):
         """Its result is not wanted: the connection is closed as soon as
@@ -283,6 +310,7 @@ class ConnectionDialog(SnugDialog):
 
         self._ssh_connection: Optional[SSHConnection] = None
         self._attempt: Optional[_ConnectThread] = None  # connecting now
+        self._asking: Optional[AskDialog] = None  # with what the server asks
         self._profiles: List[ConnectionProfile] = []
         self._selected = -1  # the profile's index in _profiles, -1: a new connection
         self._loading = False  # the form being filled: its changes are not edits
@@ -863,7 +891,8 @@ class ConnectionDialog(SnugDialog):
             self._start(test)
         elif not saved and self.connect_btn.hasFocus():
             self._put_focus()
-
+        elif self.password_edit.hasFocus():
+            self.password_edit.selectAll()  # (to be typed over)
 
     # -------------------------------------------------------------- auth
 
@@ -1491,6 +1520,14 @@ class ConnectionDialog(SnugDialog):
         self.show_server(params)
         self._connect()
 
+    def sign_in_again(self, connection):
+        """Show the server of ``connection``, which refused its login when it
+        was to be made again, and why."""
+        if self._attempt is None:
+            self.show_server(connection.connect_params)
+            self._put_focus()
+            self._show_failure(connection.login_refused, connection.connect_params, connection.timeout)
+
     def _test_connection(self):
         """Test the connection without closing the dialog."""
         self._start(test=True)
@@ -1585,6 +1622,7 @@ class ConnectionDialog(SnugDialog):
             return
         thread.succeeded.connect(self._on_succeeded)
         thread.failed.connect(self._on_failed)
+        thread.asked.connect(self._on_asked)
         ConnectionDialog._running.add(thread)
         thread.finished.connect(lambda t=thread: ConnectionDialog._running.discard(t))
         self._attempt = thread
@@ -1656,11 +1694,31 @@ class ConnectionDialog(SnugDialog):
         self.connectionEstablished.emit(result)
         self.accept()
 
+    def _on_asked(self, question):
+        """The server asks for more than the key or password: a code, say."""
+        thread = self.sender()
+        if thread is not self._attempt:
+            return
+        self._asking = AskDialog(
+            f"Sign in to {question.server}",
+            question.text or f"{question.server} asks for more to sign in.", "Sign in",
+            [(text.strip().rstrip(":"), "", not shown) for text, shown in question.questions],
+            parent=self,
+        )
+        if self._asking.exec_() == QDialog.Accepted:
+            question.answers = self._asking.texts()
+        elif thread is self._attempt:  # (and the time for it was not up)
+            self._cancel()
+        self._asking = None
+        question.answered.set()
+
     def _on_failed(self, error):
         thread = self.sender()
         if thread is not self._attempt:
             return
         self._attempt = None
+        if self._asking is not None:
+            self._asking.reject()
         if isinstance(error, UnknownHostKey):
             self._set_result("idle", "Check the server’s key to go on")  # (the wait is now on the user)
             if self._trust(error):
@@ -1674,7 +1732,10 @@ class ConnectionDialog(SnugDialog):
             self._set_result("failed", "Server key not trusted", str(error))
             return
         self._mark_profile(thread, failed=True)
-        self._set_result("failed", _short_reason(error, thread.params, thread.timeout), str(error))
+        self._show_failure(error, thread.params, thread.timeout)
+
+    def _show_failure(self, error, params, timeout):
+        self._set_result("failed", _short_reason(error, params, timeout), str(error))
         if isinstance(error, HostKeyChanged):
             show_warning(self, "The server’s key has changed", str(error))
         elif "Password rejected" in self.result_label.text():
@@ -1704,7 +1765,7 @@ class ConnectionDialog(SnugDialog):
         thread, self._attempt = self._attempt, None
         if thread is None:
             return
-        for signal in (thread.succeeded, thread.failed):
+        for signal in (thread.succeeded, thread.failed, thread.asked):
             try:
                 signal.disconnect()
             except TypeError:

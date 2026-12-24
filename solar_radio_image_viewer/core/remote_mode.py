@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
+from ..ui.errors import ask, show_error
 from ..ui.styles import set_hand_cursor, set_tone
 
 logger = logging.getLogger(__name__)
@@ -335,7 +335,8 @@ class RemoteModeMixin:
     _shown_state = ""  # the connection's state the window shows
 
     def show_remote_connection_dialog(self):
-        """Show the SSH connection dialog."""
+        """Show the SSH connection dialog; gives it (None if it could not be
+        opened, as is said)."""
         try:
             from PyQt5.QtCore import Qt
 
@@ -346,7 +347,7 @@ class RemoteModeMixin:
                 if isinstance(dialog, ConnectionDialog):
                     dialog.raise_()
                     dialog.activateWindow()
-                    return
+                    return dialog
 
             dialog = ConnectionDialog(self)
             dialog.connectionEstablished.connect(self._on_remote_connected)
@@ -366,6 +367,7 @@ class RemoteModeMixin:
 
             self._open_dialogs.append(dialog)
             dialog.show()
+            return dialog
 
         except ImportError as e:
             show_error(
@@ -443,14 +445,13 @@ class RemoteModeMixin:
         if connection is None:
             return
         server = connection.connection_info
-        if connection.transferring and QMessageBox.question(
+        if connection.transferring and not ask(
             self,
             f"Disconnect from {server}?",
             "Files are being fetched from it, or sent to it. Disconnecting stops that, and a "
             "video being made of them.",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
-        ) != QMessageBox.Yes:
+            "Disconnect",
+        ):
             return
         self._drop_connection()
         self._show_connection_state()
@@ -458,11 +459,13 @@ class RemoteModeMixin:
 
     def reconnect_remote(self):
         """Make the lost connection again, now. A login the server refused is
-        not repeated: the connection dialog asks for it again."""
-        if self.remote_connection.login_refused:
-            self.show_remote_connection_dialog()
-        else:
+        not repeated: the connection dialog says why, and asks for it again."""
+        if not self.remote_connection.login_refused:
             self._reconnect_in_background()
+            return
+        dialog = self.show_remote_connection_dialog()
+        if dialog is not None:
+            dialog.sign_in_again(self.remote_connection)
 
     def _connection_state(self):
         """"" with no connection, else "connected", "lost", "refused" (lost,

@@ -11,6 +11,7 @@ import contextlib
 import logging
 import getpass
 import os
+import re
 import shlex
 import socket
 import stat
@@ -47,6 +48,12 @@ except ImportError:
 
 # SFTP channels a folder (a CASA image) is fetched over at once
 DOWNLOAD_CHANNELS = 4
+
+# The user has this long (s) to answer what a server asks while signing in
+# (most servers hang up after two minutes)
+ANSWER_LIMIT = 300
+# A question that is not for the password: for the code of a two-factor login
+CODE_ASKED = re.compile(r"code|token|otp|one.?time|pin\b|verif|factor|authenticat", re.IGNORECASE)
 
 
 def close_later(channel):
@@ -186,6 +193,82 @@ if HAS_PARAMIKO:
         def missing_host_key(self, client, hostname, key):
             raise UnknownHostKey(hostname, key)
 
+    class _Transport(paramiko.Transport):
+        """Hands what a server asks besides a key or password (a code, a
+        second password) to ``ask(text, [(question, shown), ...])``, which
+        gives the answers, or None if the user gives up. (paramiko by itself
+        asks on the terminal, and takes a password that is the first of two
+        steps for the whole.) Without ``ask`` the login ends there."""
+
+        ask = None
+        used_password = False  # whether the password given was sent
+        _asked = False  # whether the user was
+
+        def auth_interactive(self, username, handler, submethods=""):
+            if self.ask is not None:  # (the user takes longer than the server)
+                self.auth_timeout = ANSWER_LIMIT
+            try:
+                return super().auth_interactive(username, handler, submethods)
+            except paramiko.BadAuthenticationType:
+                raise
+            except (paramiko.SSHException, OSError) as e:
+                if not self._asked:
+                    raise
+                late = not self.is_active() or "timeout" in str(e)  # (the server hangs up first)
+                raise LoginRefused(
+                    "The login was not completed in time. Try again." if late
+                    else "The server did not accept what was typed."
+                ) from e
+
+        def auth_password(self, username, password, event=None, fallback=True):
+            try:
+                more = super().auth_password(username, password, fallback=False)
+                self.used_password = True
+            except paramiko.BadAuthenticationType as e:
+                if "keyboard-interactive" not in e.allowed_types:
+                    raise
+                return self.auth_interactive(username, self._answering(password))
+            return self.auth_interactive_dumb(username) if more else more
+
+        def auth_interactive_dumb(self, username, handler=None, submethods=""):
+            """The step after a key or password that was right but not all."""
+            try:
+                return self.auth_interactive(username, self._answering())
+            except paramiko.BadAuthenticationType as e:
+                if "password" not in e.allowed_types:
+                    raise
+                [password] = self._answers("", [("Password", False)])
+                return super().auth_password(username, password, fallback=False)
+
+        def _answering(self, password=""):
+            """What answers the server's questions: the first for a password
+            with ``password``, the others as the user does."""
+            unused = [password] if password else []
+
+            def answer(title, instructions, questions):
+                known = {}
+                for number, (question, shown) in enumerate(questions):
+                    if unused and not shown and not CODE_ASKED.search(question):
+                        known[number] = unused.pop()
+                        self.used_password = True
+                others = [q for number, q in enumerate(questions) if number not in known]
+                text = "\n".join(filter(None, (title.strip(), instructions.strip())))
+                typed = iter(self._answers(text, others) if others else ())
+                return [known[n] if n in known else next(typed) for n in range(len(questions))]
+
+            return answer
+
+        def _answers(self, text, questions):
+            self._asked = True
+            answers = self.ask(text, questions) if self.ask is not None else None
+            if answers is None:
+                self.set_log_channel(_ABORTED_LOG)  # (ended on purpose)
+                raise LoginRefused(
+                    f"The server asks for more than the key or password to sign in: "
+                    f"“{questions[0][0].strip()}”"
+                )
+            return answers
+
 
 def trust_host_key(hostname, key):
     """Remember ``key`` as ``hostname``'s host key, in SolarViewer's
@@ -237,6 +320,19 @@ def _as_connection_error(error, gateway=""):
         plain = SSHConnectionError(f"Connection failed: {error}")
     plain.gateway = gateway
     return plain
+
+
+def _transport_for(server, ask):
+    """Makes paramiko's connections to ``server``, whose questions go to
+    ``ask(server, text, questions)`` (see _Transport), if given."""
+
+    def make(*args, **kwargs):
+        transport = _Transport(*args, **kwargs)
+        if ask is not None:
+            transport.ask = lambda text, questions: ask(server, text, questions)
+        return transport
+
+    return make
 
 
 def _dialling(target, timeout, sock=None):
@@ -319,12 +415,15 @@ class SSHConnection:
         self._gateways: list = []
         self._proxies: list = []
         self._node: str = ""  # the host name that counts instead of the server's (connect_node)
-        self._login_method: str = ""
+        self._ask: Optional[Callable] = None  # connect()'s
+        # Whether a key was enough the last time: one of ~/.ssh is tried
+        # before a password is sent, as by ssh
+        self.signed_in_by_key: bool = False
         self._last_home: str = ""  # Cached home directory for non-blocking access
         self.last_error: str = ""  # why the last reconnect() failed
-        # Why, if the server refused the login of the last reconnect():
+        # The error, if the server refused the login of the last reconnect():
         # nothing then connects again by itself (see ensure_connected)
-        self.login_refused: str = ""
+        self.login_refused: Optional[Exception] = None
         # One reconnect() at a time: a health check, the browser's Reconnect
         # and a failed transfer may all try at once, each tearing down the
         # connection the other is making
@@ -412,6 +511,7 @@ class SSHConnection:
                 passphrase=passphrase or None,
                 allow_agent=True,
                 look_for_keys=True,
+                transport_factory=_transport_for(hop.name, self._ask),
             )
         except Exception as e:
             raise self._failure(e, hop, gateway=hop.name) from e
@@ -451,6 +551,7 @@ class SSHConnection:
         key_path: str = None,
         timeout: float = 30.0,
         passphrase: str = None,
+        ask: Callable = None,
     ) -> None:
         """
         Connect to a remote SSH server.
@@ -463,6 +564,8 @@ class SSHConnection:
             key_path: Path to private key file (optional, uses SSH agent/default keys if not specified)
             timeout: Connection timeout in seconds
             passphrase: Passphrase of the key file, if it is encrypted
+            ask: ask(server, text, [(question, shown), ...]) has the user answer what a
+                server asks besides (a code), and returns the answers, or None to give up
 
         Raises:
             SSHConnectionError: If connection fails
@@ -474,6 +577,7 @@ class SSHConnection:
                 username = parsed_user
 
         target = self._resolve_host(host, port, username, self._node or None)
+        self._ask = ask
         # (a key only named by ~/.ssh/config may be one the agent holds unlocked)
         keys = target.keys if key_path is None else [os.path.expanduser(key_path)]
         keys = [key for key in keys if os.path.exists(key)]
@@ -497,7 +601,7 @@ class SSHConnection:
                 connect_kwargs["allow_agent"] = True
 
             self._client = self._new_client()
-            self._client.connect(**connect_kwargs)
+            self._client.connect(**connect_kwargs, transport_factory=_transport_for(target.name, ask))
 
             # Configure keep-alive to prevent connection timeout
             transport = self._client.get_transport()
@@ -527,7 +631,7 @@ class SSHConnection:
             self._host = target.hostname
             self._port = target.port
             self._username = connect_kwargs["username"]
-            self._login_method = getattr(getattr(transport, "auth_handler", None), "auth_method", "")
+            self.signed_in_by_key = not getattr(transport, "used_password", True)
             self._connected = True
             self._connections_made += 1
 
@@ -621,17 +725,17 @@ class SSHConnection:
 
                 # Reconnect with stored params
                 self.connect(**self._connect_params)
-                self.last_error = self.login_refused = ""
+                self.last_error, self.login_refused = "", None
                 return True
             except SSHConnectionError as e:
                 logger.warning(f"[SSH] Reconnection failed: {e}")
                 self.last_error = str(e)
-                self.login_refused = str(e) if _login_refused(e) else ""
+                self.login_refused = e if _login_refused(e) else None
                 return False
             except Exception as e:
                 logger.warning(f"[SSH] Reconnection error: {e}")
                 self.last_error = str(e)
-                self.login_refused = ""
+                self.login_refused = None
                 return False
 
     @property
@@ -671,7 +775,7 @@ class SSHConnection:
             # check and every read, it gets an account locked or an
             # address banned (fail2ban) on a shared server: reconnect(),
             # which the user asks for, tries it once more
-            self.last_error = self.login_refused
+            self.last_error = str(self.login_refused)
             return False
 
         # Try to reconnect
@@ -704,12 +808,6 @@ class SSHConnection:
     @property
     def port(self) -> int:
         return self._port
-
-    @property
-    def signed_in_by_key(self) -> bool:
-        """Whether the server took a key (one of ~/.ssh is tried before a
-        password is sent, as by ssh)."""
-        return self._login_method == "publickey"
 
     @property
     def timeout(self) -> float:
