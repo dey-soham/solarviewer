@@ -40,8 +40,9 @@ from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.icons import launcher_icon, themed_icon
-from ..ui.looks import RADIO_COLORMAPS, STRETCHES
+from ..ui.looks import RADIO_COLORMAPS
 from ..ui.stokes_picker import StokesPicker
+from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import set_tone
 from ..ui.widgets import (
     PathEdit,
@@ -288,11 +289,7 @@ class PanelsMixin:
         self.cmap_combo.colormapSelected.connect(self.update_display)
         layout.addWidget(self.cmap_combo)
 
-        self.stretch_combo = QComboBox()
-        for index, (stretch, tooltip) in enumerate(STRETCHES.items()):
-            self.stretch_combo.addItem(stretch)
-            self.stretch_combo.setItemData(index, tooltip, Qt.ToolTipRole)
-        self.stretch_combo.setToolTip("Stretch")
+        self.stretch_combo = StretchCombo()
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
         layout.addWidget(self.stretch_combo)
         return bar

@@ -38,6 +38,7 @@ from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
 from .ui.document_tabs import DocumentTabs
+from .ui.stretch_combo import stretch_name
 from .ui.widgets import StatusDotButton, button_bar
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
 from .version import __version__
@@ -939,7 +940,7 @@ class SolarRadioImageTab(
         if self.current_image_data is not None:
             self.schedule_plot()
         if self.window():
-            self.show_status_message(f"Changed stretch to {stretch}")
+            self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
     def update_gamma_slider_state(self):
         """Grey what the stretch does not use: Gamma is the power
@@ -950,7 +951,7 @@ class SolarRadioImageTab(
         self.gamma_slider.setEnabled(is_power)
         self.gamma_entry.setEnabled(is_power)
         uses_range = stretch != "zscale"
-        note = "Not used by zscale: it finds its own range in the image."
+        note = f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
         for widget, tip in getattr(self, "_range_controls", {}).items():
             widget.setEnabled(uses_range)
             if widget is not self.levels:

@@ -34,13 +34,13 @@ from ..ui.looks import (
     GAMMA_MAX,
     GAMMA_MIN,
     RADIO_COLORMAPS,
-    STRETCHES,
     USUAL_CMAP,
     USUAL_GAMMA,
     USUAL_STRETCH,
     usual_look,
 )
 from ..ui.searchable_combobox import ColormapSelector
+from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import (
     CONTROL_HEIGHT,
     SPACE_L,
@@ -274,10 +274,7 @@ class PreferencesDialog(QDialog):
         self._keep(USUAL_CMAP[0], self.cmap.currentText)
 
         grid.addWidget(field_label("Stretch"), 1, 0)
-        self.stretch = QComboBox()
-        for index, (name, tip) in enumerate(STRETCHES.items()):
-            self.stretch.addItem(name)
-            self.stretch.setItemData(index, tip, Qt.ToolTipRole)
+        self.stretch = StretchCombo()
         self.stretch.setCurrentText(stretch)
         self.stretch.setToolTip("The stretch such an image opens with")
         self._keep(USUAL_STRETCH[0], self.stretch.currentText)
@@ -290,18 +287,18 @@ class PreferencesDialog(QDialog):
         gamma_label = field_label("Gamma")
         gamma_label.setMinimumWidth(0)
 
-        def follow_stretch(stretch):
-            power = stretch == "power"
+        def follow_stretch():
+            power = self.stretch.currentText() == "power"
             gamma_label.setEnabled(power)
             self.gamma.setEnabled(power)
             self.gamma.setToolTip(
-                "The power of the power stretch: below 1 brings out what is faint"
+                "The power of the Power stretch: below 1 brings out what is faint"
                 if power
-                else "Only the power stretch has a gamma"
+                else "Only the Power stretch has a gamma"
             )
 
-        self.stretch.currentTextChanged.connect(follow_stretch)
-        follow_stretch(stretch)
+        self.stretch.currentIndexChanged.connect(follow_stretch)
+        follow_stretch()
         row = QHBoxLayout()
         row.setSpacing(SPACE_M)
         row.addWidget(self.stretch, 1)

@@ -1,24 +1,13 @@
 """
-What an image can look like: the stretches, the colormaps offered first, and
-the look of an image that no preset (core/presets.py) is for, which is chosen
-in Preferences.
+What an image can look like: the colormaps offered first, and the look of an
+image that no preset (core/presets.py) is for, which is chosen in Preferences.
 """
 
 import matplotlib
 from PyQt5.QtCore import QSettings
 
 from ..processing.colormaps import ensure_solar_colormaps
-
-# The stretches, with what each does
-STRETCHES = {
-    "linear": "Linear stretch - no transformation",
-    "sqrt": "Square root stretch - enhances faint features",
-    "log": "Logarithmic stretch - enhances very faint features",
-    "arcsinh": "Arcsinh stretch - similar to log but handles negative values",
-    "power": "Power law stretch - adjustable using gamma",
-    "zscale": "ZScale stretch - automatic contrast based on image statistics",
-    "histeq": "Histogram equalization - enhances contrast by redistributing intensities",
-}
+from .stretch_combo import STRETCHES
 
 # The colormaps offered first; a search finds the others
 RADIO_COLORMAPS = (
