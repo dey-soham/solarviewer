@@ -176,11 +176,12 @@ class PanelsMixin:
     ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
     ``on_stokes_changed``, ``on_stretch_changed``,
     ``on_visualization_changed``, ``open_helioviewer_with_time``,
-    ``open_path``, ``reset_view``, ``select_file_or_directory``,
-    ``set_solar_disk_center``, ``show_beam_settings``,
-    ``show_contour_settings``, ``show_grid_settings``,
+    ``open_path``, ``_pixels_read``, ``_rescale_for_fast_load``,
+    ``select_file_or_directory``, ``set_solar_disk_center``,
+    ``show_beam_settings``, ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
     ``show_plot_customization_dialog``, ``show_rms_box_dialog``,
+    ``_show_same_part``, ``show_status_message``, ``_view_shown``,
     ``update_display``, ``update_gamma_slider``,
     ``update_gamma_slider_state``, ``update_gamma_value``
     """
@@ -772,6 +773,7 @@ class PanelsMixin:
             # Contour data is reloaded at the new resolution
             self.invalidate_contours()
             if self.current_image_data is not None and self.imagename:
+                view = self._view_shown()
                 factor, restore = self._rescale_for_fast_load()
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
@@ -786,7 +788,8 @@ class PanelsMixin:
                     self.downsample_toggle.blockSignals(False)
                     self.downsample_status.setText("" if checked else "preview")
                     return
-                self.reset_view()
+                self._show_same_part(view)
+                self.show_status_message(self._pixels_read())
 
         self.downsample_toggle.stateChanged.connect(update_fast_load_status)
         row.addWidget(self.downsample_toggle)
