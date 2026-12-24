@@ -1617,6 +1617,7 @@ class DynamicSpectraDialog(QDialog):
         self._runlog = RunLog()
         self._tracker = None
         self._started = 0.0
+        self._ended = None  # when a job on the server ended (its download goes on)
         self._state = IDLE  # IDLE, STARTING, LOCAL, REMOTE, DOWNLOADING: the one run state
         self._run_token = 0  # bumped by every start and every cancel; callbacks of an old one are dropped
         self._closed = False
@@ -2043,8 +2044,8 @@ class DynamicSpectraDialog(QDialog):
         self.folder_btn = QPushButton("Show folder")
         self.folder_btn.setToolTip("Open the folder the files were saved in.")
         self.folder_btn.clicked.connect(self._show_folder)
-        self.retry_btn = QPushButton("Retry download")
-        self.retry_btn.setToolTip("Fetch the result again, to the folder set on the Data tab.")
+        self.retry_btn = QPushButton()  # (its text: _offer_download)
+        self.retry_btn.setToolTip("Copy the result to this computer, into the folder set on the Data tab.")
         self.retry_btn.clicked.connect(self._retry_download)
         # offered when the server stops answering about the job for good
         self.forget_job_btn = QPushButton("Forget job")
@@ -3511,6 +3512,7 @@ class DynamicSpectraDialog(QDialog):
             self._offer_resume()
 
     def _reset_run_view(self):
+        self._ended = None
         self._slurm_state = ""
         self._slurm_reason = ""
         self._offline_since = None
@@ -3816,6 +3818,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _remote_done(self, status):
         self._poll_timer.stop()
+        self._ended = time.monotonic()
         handle = self._handle
         if status.state == "DONE":
             path = status.result_path or self._runlog.result or handle.out_fits
@@ -3927,7 +3930,7 @@ class DynamicSpectraDialog(QDialog):
         self.retry_btn.setVisible(False)
         self._final_status = False
         self._p["download_dir"] = self.download_edit.text().strip() or self._p.get("download_dir", "")
-        self._log("Retrying the download.")
+        self._log("Downloading the result.")
         self._download(self._remote_result)
 
     def _stop(self):
@@ -4179,15 +4182,18 @@ class DynamicSpectraDialog(QDialog):
         for button in (self.open_btn, self.folder_btn):
             button.setVisible(not remote)
         self.open_btn.setEnabled(not remote)
-        if not remote:
+        if remote:
+            self._offer_download("Download")
+        else:
             self.open_btn.setFocus()
 
     def _took(self):
         """How long the run took (s), or None: of a Slurm job the work alone,
-        without its wait in the queue."""
+        without its wait in the queue; never the download, which may be asked
+        for much later."""
         if (self._p or {}).get("mode") == "slurm" or getattr(self._handle, "mode", "") == "slurm":
             return self._runlog.info.get("seconds")
-        return time.monotonic() - self._started if self._started else None
+        return (self._ended or time.monotonic()) - self._started if self._started else None
 
     def _finish_fail(self, text, cancelled=False):
         self._final_status = True
@@ -4305,13 +4311,27 @@ class DynamicSpectraDialog(QDialog):
             except (TypeError, ValueError):
                 return 0.0
 
-        self._resume_handle = max(alive, key=when)
+        self._resume_handle = handle = max(alive, key=when)
+        name = posixpath.basename(str(handle.out_fits))
         extra = f", and {len(alive) - 1} more" if len(alive) > 1 else ""
-        self.resume_label.setText(
-            f"An earlier job is on {host}: {posixpath.basename(str(self._resume_handle.out_fits))}"
-            f"{self._age_text(self._resume_handle)}{extra}."
-        )
+
+        def say(stands):
+            self.resume_label.setText(f"An earlier job {stands}: {name}{self._age_text(handle)}{extra}.")
+
+        def answered(status):
+            if handle is self._resume_handle and status.state in self.JOB_STANDS:
+                share = f", {100 * status.done / status.total:.0f}% done" if status.state == "RUNNING" and status.total else ""
+                say(self.JOB_STANDS[status.state] + share)
+
+        say("is on this server")
         self._update_state()
+        remote = self._remote()
+        task = _Task(lambda: remote.poll(conn, handle, 0))
+        task.result.connect(answered)
+        task.start()
+
+    JOB_STANDS = {"PENDING": "waits in the queue", "RUNNING": "is running", "DONE": "has finished",
+                  "FAILED": "has failed", "CANCELLED": "was cancelled"}
 
     def _resume(self):
         handle = getattr(self, "_resume_handle", None)
