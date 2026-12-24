@@ -763,7 +763,7 @@ class PanelsMixin:
             "Read large images at a lower resolution, to look through them quickly.\n"
             "Values and statistics are then of the pixels read."
         )
-        # Says "preview" while the image shown is the reduced one (load_data)
+        # Says "preview" while the image shown is a reduced one (show_image_stats)
         self.downsample_status = QLabel("")
         self.downsample_status.setObjectName("Hint")
         set_tone(self.downsample_status, "success")

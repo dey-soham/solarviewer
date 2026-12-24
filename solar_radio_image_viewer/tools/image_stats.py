@@ -31,10 +31,11 @@ class ImageStatsMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``current_image_data``, ``current_rms_box``,
-    ``image_info_label``, ``image_stats_table``, ``imagename``,
-    ``on_visualization_changed``, ``settings_window``,
-    ``settings_windows``, ``show_image_summary``, ``show_status_message``
+    ``_downsample``, ``contour_layers``, ``current_image_data``,
+    ``current_rms_box``, ``downsample_status``, ``image_info_label``,
+    ``image_stats_table``, ``image_summary_meta``, ``on_visualization_changed``,
+    ``settings_window``, ``settings_windows``, ``show_image_summary``,
+    ``show_status_message``
     """
 
     def show_image_stats(self):
@@ -77,6 +78,7 @@ class ImageStatsMixin:
         self.show_image_summary(f"{size} · {share}", found)
         for label in (self.image_info_label, self.image_summary_meta):
             label.setToolTip(tip)
+        self.downsample_status.setText("preview" if (getattr(self, "_downsample", 1) or 1) > 1 else "")
         window = self.settings_windows.get("RMS box")
         if window is not None:
             window.show_image()

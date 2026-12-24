@@ -43,7 +43,7 @@ class LoadingMixin:
     Host attributes/methods used:
 
     ``_is_already_hpc``, ``_tb_original_imagename``, ``_tb_temp_file``,
-    ``contour_layers``, ``current_roi``, ``downsample_status``, ``downsample_toggle``,
+    ``contour_layers``, ``current_roi``, ``downsample_toggle``,
     ``give_up_measuring``, ``helioviewer_btn``, ``hpc_btn``, ``imagename``,
     ``measured_points``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
@@ -265,7 +265,6 @@ class LoadingMixin:
             self.psf = None
             self._full_image_shape = pix.shape
             self._downsample = 1
-        self.downsample_status.setText("preview" if self._downsample > 1 else "")
 
         if pix is not None:
             nx, ny = pix.shape  # the image is indexed [x, y]
