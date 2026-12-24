@@ -207,10 +207,9 @@ class FileNavigationMixin:
                 cache=main_window.remote_cache,
                 parent=parent or main_window,
                 casa_mode=None,
-                can_switch_server=hasattr(main_window, "_on_remote_server_changed"),
+                can_switch_server=True,
             )
-            if hasattr(main_window, "_on_remote_server_changed"):
-                browser.serverChanged.connect(main_window._on_remote_server_changed)
+            browser.serverChanged.connect(main_window._on_remote_connected)
 
             def on_file_selected(local_path, is_remote):
                 if not local_path or not os.path.exists(local_path):
@@ -222,10 +221,7 @@ class FileNavigationMixin:
 
             browser.fileSelected.connect(on_file_selected)
             browser.exec_()
-            # (it may have reconnected)
-            for update in ("_update_remote_menu_state", "_update_remote_status_indicator"):
-                if hasattr(main_window, update):
-                    getattr(main_window, update)()
+            main_window._show_connection_state()  # (it may have reconnected)
 
         except Exception:
             import traceback

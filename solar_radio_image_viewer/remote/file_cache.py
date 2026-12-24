@@ -101,8 +101,11 @@ class RemoteFileCache:
     METADATA_FILE = "cache_metadata.json"
     PIECES_DIR = "pieces"  # slices of files read in pieces (remote_fits)
 
-    def __init__(self, cache_dir: Optional[Path] = None):
+    def __init__(self, cache_dir: Optional[Path] = None, in_use=tuple):
+        """``in_use()`` gives the copies that are on screen (asked on the
+        window's thread), which clearing the cache is to spare."""
         self.cache_dir = cache_dir or self.DEFAULT_CACHE_DIR
+        self.in_use = in_use
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self._metadata: Dict[str, CacheEntry] = {}
         # Measuring and clearing are slow, and run off the GUI thread

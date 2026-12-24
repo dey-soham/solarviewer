@@ -7,6 +7,7 @@ Provides SSH/SFTP connectivity using paramiko, with support for:
 - Connection pooling and automatic reconnection
 """
 
+import contextlib
 import logging
 import getpass
 import os
@@ -245,7 +246,10 @@ class SSHConnection:
         # connection the other is making
         self._reconnecting = threading.Lock()
         self._connections_made = 0
-        # When a download last received data (time.monotonic())
+        # Files on their way over the connection (see transfer), and when
+        # data of one last came or went (time.monotonic())
+        self._transfers = 0
+        self._counting = threading.Lock()
         self._last_data = 0.0
 
         # Store connection parameters for auto-reconnect
@@ -616,21 +620,34 @@ class SSHConnection:
             raise SSHConnectionError("Not connected to the server")
         return self._client.open_sftp()
 
-    def receiving(self, within: float = 10.0) -> bool:
-        """Whether a download has received data in the last ``within``
-        seconds: a connection that busy is alive, however long a health
-        check's ping waits behind its data."""
-        return time.monotonic() - self._last_data < within
+    @contextlib.contextmanager
+    def transfer(self):
+        """Files are fetched or sent over the connection until the block
+        ends; it is given the function to call each time data has come or
+        gone."""
 
-    def _noting_data(self, progress_callback):
-        """``progress_callback`` (if any), noting each time data arrives."""
-
-        def progress(transferred, total):
+        def data():
             self._last_data = time.monotonic()
-            if progress_callback is not None:
-                progress_callback(transferred, total)
 
-        return progress
+        with self._counting:
+            self._transfers += 1
+        try:
+            yield data
+        finally:
+            with self._counting:
+                self._transfers -= 1
+
+    @property
+    def transferring(self) -> bool:
+        """Whether files are being fetched or sent, which disconnecting
+        would stop."""
+        return self._transfers > 0
+
+    def receiving(self, within: float = 10.0) -> bool:
+        """Whether a transfer has had data in the last ``within`` seconds: a
+        connection that busy is alive, however long a health check's ping
+        waits behind its data."""
+        return time.monotonic() - self._last_data < within
 
     def mark_lost(self) -> None:
         """Record that the server stopped answering (seen by a health check),
@@ -764,10 +781,16 @@ class SSHConnection:
             raise SSHConnectionError("Not connected to the server")
         os.makedirs(os.path.dirname(local_path), exist_ok=True)
         partial = partial_path(local_path)
-        with self._session:  # (one stopped just before this ends first)
+        with self._session, self.transfer() as data:  # (one stopped just before this ends first)
+
+            def progress(transferred, total):
+                data()
+                if progress_callback is not None:
+                    progress_callback(transferred, total)
+
             self._waited_on, self._stopped = [], False
             try:
-                fetch(partial, self._noting_data(progress_callback))
+                fetch(partial, progress)
                 put_in_place(partial, local_path)
                 return local_path
             except Exception as e:

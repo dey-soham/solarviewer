@@ -383,6 +383,7 @@ class RemoteFiles:
         state = {"bytes": 0, "files": 0}
 
         def report(nbytes=0, files=0):
+            data()
             with self._lock:
                 state["bytes"] += nbytes
                 state["files"] += files
@@ -408,7 +409,8 @@ class RemoteFiles:
         if todo:
             if progress:
                 progress(0, total_bytes, 0, len(todo))
-            local.update(self._map(one, todo, cancelled))
+            with self.connection.transfer() as data:
+                local.update(self._map(one, todo, cancelled))
         return local
 
     def _get_file(self, path, target, report, cancelled):
@@ -446,12 +448,13 @@ class RemoteFiles:
         partial = f"{path}.{os.getpid()}.part"
 
         def callback(transferred, total):
+            data()
             if progress:
                 progress(transferred, total)
             if cancelled and cancelled():
                 raise Cancelled()
 
-        with self._sftp() as sftp:
+        with self.connection.transfer() as data, self._sftp() as sftp:
             try:
                 sftp.put(local, partial, callback=callback)
                 sftp.posix_rename(partial, path)

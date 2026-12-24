@@ -1803,18 +1803,21 @@ class RemoteFileBrowser(QDialog):
             return
         from .browser_parts import size_text
 
+        # (the images on screen are read again from their copies)
+        keep = self.cache.in_use()
         files = "1 file" if count == 1 else f"{count} files"
         answer = QMessageBox.question(
             self, "Clear cache",
             f"Delete the copies of {files} ({size_text(size)}) fetched from servers?\n\n"
-            "They are fetched again when next opened.",
+            "They are fetched again when next opened."
+            + (f" The {len(keep)} on screen stay." if keep else ""),
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
         )
         if answer != QMessageBox.Yes:
             return
         # Nothing is opened meanwhile: the copies are going
         self.places.show_cache_work("Clearing the cache…")
-        thread = CallThread(self.cache.clear_cache)
+        thread = CallThread(self.cache.clear_cache, keep)
         thread.done.connect(lambda _result: self._on_cache_cleared())
         thread.failed.connect(self._on_cache_cleared)
         self._clear_thread = thread
@@ -1827,7 +1830,7 @@ class RemoteFileBrowser(QDialog):
             return
         self._clear_thread = None
         self._hold(False)
-        self.model.set_cached(set())
+        self.model.set_cached(self._cached_paths(self.model.entries()))
         self._update_cache()
         self._refresh_details()
         self._update_open_button()

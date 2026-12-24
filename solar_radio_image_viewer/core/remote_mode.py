@@ -3,13 +3,13 @@ Main-window remote (SSH) mode: connection, browser, status, cache.
 """
 
 import logging
-import os
 import shutil
 import threading
+import time
 import traceback
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, pyqtSignal
+from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
@@ -199,11 +199,12 @@ def _sunpy_folders_text(format_size):
     return "\n".join(lines)
 
 
-def _clear_cache(key, remote_cache):
-    """Clear the cache ``key``; True if that went well."""
+def _clear_cache(key, remote_cache, keep=()):
+    """Clear the cache ``key``, but the copies ``keep`` of servers' files;
+    True if that went well."""
     try:
         if key == "remote":
-            remote_cache.clear_cache()
+            remote_cache.clear_cache(keep)
         else:
             folders = {
                 "pieces": [_pieces_dir()],
@@ -253,6 +254,63 @@ class _Measured(QObject):
     done = pyqtSignal(object)  # bytes (Qt's int stops at 2 GB), or None
 
 
+# A silent server is given this long (s) to answer a health check's ping
+PING_LIMIT = 10
+
+
+class _ConnectionThread(QThread):
+    """Asks something of ``connection`` that may wait on the network:
+    ``done(ok)`` with the answer. Kept until it has ended (a QThread dropped
+    while it runs aborts the application)."""
+
+    done = pyqtSignal(bool)
+    _running: set = set()
+
+    def __init__(self, connection):
+        super().__init__()
+        self.connection = connection
+        self.since = time.monotonic()
+        self.finished.connect(lambda: self._running.discard(self))
+
+    def start(self):
+        self._running.add(self)
+        super().start()
+
+    def ask(self):
+        raise NotImplementedError
+
+    def run(self):
+        try:
+            ok = self.ask()
+        except Exception as e:
+            logger.warning(f"[SSH] {type(self).__name__.strip('_')}: {e}")
+            ok = False
+        self.done.emit(bool(ok))
+
+
+class _Ping(_ConnectionThread):
+    given_up = False  # whether the connection was closed under it
+
+    def ask(self):
+        # Quick passive check first
+        transport = self.connection.transport if self.connection.is_connected() else None
+        if transport is None or not transport.is_active():
+            return False
+        # A request the server answers itself, as ssh's ServerAliveInterval
+        # sends: the answer shows the connection alive, and nothing is
+        # started there. (An SFTP channel starts a process, which a busy
+        # login node can take longer than PING_LIMIT to do.)
+        transport.global_request("keepalive@openssh.com", wait=True)
+        return transport.is_active()
+
+
+class _Reconnect(_ConnectionThread):
+    task = None  # the Activity that says so
+
+    def ask(self):
+        return self.connection.ensure_connected()
+
+
 class RemoteModeMixin:
     """SSH connection, remote file browser, status indicator, health check and
     cache manager.
@@ -264,10 +322,17 @@ class RemoteModeMixin:
 
     Host attributes/methods used:
 
-    ``browse_remote_act``, ``clear_cache_act``, ``connect_remote_act``,
-    ``disconnect_remote_act``, ``_open_dialogs``, ``remote_status_btn``,
-    ``statusBar``, ``tab_widget``
+    ``all_panes``, ``browse_remote_act``, ``clear_cache_act``,
+    ``connect_remote_act``, ``disconnect_remote_act``, ``_open_dialogs``,
+    ``reconnect_remote_act``, ``remote_cache``, ``remote_connection``,
+    ``remote_status_btn``, ``statusBar``, ``tab_widget``
     """
+
+    _ping = None  # the last health check of the connection (a _Ping)
+    _reconnect_thread = None  # the _Reconnect making the connection again now
+    _reconnect_failures = 0  # in a row
+    _reconnect_not_before = 0.0  # (time.monotonic(): see RECONNECT_WAITS)
+    _shown_state = ""  # the connection's state the window shows
 
     def show_remote_connection_dialog(self):
         """Show the SSH connection dialog."""
@@ -318,144 +383,149 @@ class RemoteModeMixin:
             )
 
     def _on_remote_connected(self, connection):
-        """Handle successful remote connection."""
-        from ..remote import RemoteFileCache
-
+        """``connection`` is the window's from now on, in place of any
+        other."""
+        self._drop_connection(unless=connection)
         self.remote_connection = connection
-        if self.remote_cache is None:
-            self.remote_cache = RemoteFileCache()
-
-        self._update_remote_menu_state()
-        self._update_remote_status_indicator()
+        self._open_remote_cache()
+        self._show_connection_state()
 
         # Start periodic health check
         self._start_connection_health_timer()
-
-    def show_remote_file_browser(self):
-        """Show the remote file browser dialog (a connection lost since can
-        be made again from it)."""
-        if not self.remote_connection:
-            QMessageBox.warning(
-                self, "Not connected", "Please connect to a remote server first."
-            )
-            return
-
-        try:
-            from ..remote import RemoteFileBrowser
-
-            # Either kind of image: a FITS file or a CASA image folder
-            browser = RemoteFileBrowser(
-                self.remote_connection,
-                cache=self.remote_cache,
-                parent=self,
-                casa_mode=None,
-                can_switch_server=True,
-            )
-            browser.fileSelected.connect(
-                lambda local_path, is_remote: self._on_remote_file_selected(
-                    local_path, is_remote, browser
-                )
-            )
-            browser.serverChanged.connect(self._on_remote_server_changed)
-            browser.exec_()
-            # (it may have reconnected)
-            self._update_remote_menu_state()
-            self._update_remote_status_indicator()
-
-        except Exception:
-            show_error(
-                self,
-                "Could not open the remote browser",
-                "The window could not be opened. Check the connection and try again.",
-                traceback.format_exc(),
-            )
-
-    def _on_remote_server_changed(self, connection):
-        """The remote browser connected to another server: it replaces the
-        one connected to."""
-        old = self.remote_connection
-        if old is not None and old is not connection:
-            self._stop_connection_health_timer()
-            threading.Thread(target=_disconnect, args=(old,), daemon=True).start()
-        self._on_remote_connected(connection)
-
-    def _on_remote_file_selected(self, local_path: str, is_remote=False, browser=None):
-        """Handle file selected from remote browser (now downloaded locally)."""
-        if not local_path or not os.path.exists(local_path):
-            return
-        from ..processing.fits_io import SPECTRUM, fits_kind
-
-        if fits_kind(local_path) == SPECTRUM:
-            self.open_spectrum(local_path)
-            return
-
-        # Into the active pane (as its own Open)
-        current_tab = self.tab_widget.currentWidget()
-        if current_tab:
-            folder = browser.current_path if browser is not None else None
-            current_tab.show_remote_image(self, local_path, is_remote and browser is not None, folder)
-
-    def disconnect_remote(self):
-        """Disconnect from the remote server."""
-        # Stop health check timer
-        self._stop_connection_health_timer()
-
-        if self.remote_connection:
-            host_info = self.remote_connection.connection_info
-            threading.Thread(
-                target=_disconnect, args=(self.remote_connection,), daemon=True
-            ).start()
-            self.statusBar().showMessage(f"Disconnected from {host_info}", 3000)
-            self.remote_connection = None
-
-        self._update_remote_menu_state()
-        self._update_remote_status_indicator()
-
-    def _update_remote_menu_state(self):
-        """Update the enabled state of remote menu items."""
-        connected = (
-            self.remote_connection is not None and self.remote_connection.is_connected()
+        self.statusBar().showMessage(
+            f"Connected to {connection.connection_info}: Open image… (Ctrl+O) shows its files", 8000
         )
 
-        # Update menu actions
-        if hasattr(self, "connect_remote_act"):
-            self.connect_remote_act.setEnabled(not connected)
-            if connected:
-                self.connect_remote_act.setText(
-                    f"Connected: {self.remote_connection.connection_info}"
-                )
-            else:
-                self.connect_remote_act.setText("Connect…")
+    def _open_remote_cache(self):
+        """The copies of servers' files, those the tabs show marked as in use."""
+        if self.remote_cache is None:
+            from ..remote import RemoteFileCache
 
-        if hasattr(self, "browse_remote_act"):
-            self.browse_remote_act.setVisible(connected)
+            self.remote_cache = RemoteFileCache(in_use=self._copies_in_use)
+        return self.remote_cache
 
-        if hasattr(self, "disconnect_remote_act"):
-            self.disconnect_remote_act.setVisible(connected)
+    def _copies_in_use(self):
+        """The copies of servers' files that are on screen, as images or as
+        contours: read again when something about them changes, they stay when
+        the cache is cleared."""
+        from .compare import image_path
 
-    def _update_remote_status_indicator(self):
-        """Update the permanent status bar indicator for remote connection."""
-        if hasattr(self, "remote_status_btn"):
-            connected = self.remote_connection and self.remote_connection.is_connected()
-            if connected:
-                self.remote_status_btn.setText(
-                    self.remote_connection.connection_info
-                )
-                self.remote_status_btn.setToolTip(
-                    "Click to disconnect from remote server"
-                )
-            else:
-                self.remote_status_btn.setText("Not connected")
-                self.remote_status_btn.setToolTip("Click to connect to a remote server")
-            self.remote_status_btn.set_on(connected)
+        shown = set()
+        for pane in self.all_panes():
+            shown.add(image_path(pane))
+            shown.update(layer.get("external_image") for layer in pane.contour_layers)
+        sources = [self.remote_cache.remote_source(path) for path in shown if path]
+        return {self.remote_cache.copy_of(*source) for source in sources if source} - {None}
+
+    def show_remote_file_browser(self):
+        """The server's files, to open one in the active pane (a connection
+        lost since can be made again from there)."""
+        if self.remote_connection is not None:
+            self.tab_widget.currentWidget()._select_remote_file(self)
+
+    def _drop_connection(self, unless=None):
+        """Let go of the window's connection (but not of ``unless``), and of
+        what waits on it. Closing it waits on the network: on a thread."""
+        self._stop_connection_health_timer()
+        connection = self.remote_connection
+        if connection is None or connection is unless:
+            return
+        self.remote_connection = None
+        self._ping = None
+        if self._reconnect_thread is not None:
+            self._reconnect_thread.task.finish()
+            self._reconnect_thread = None
+        threading.Thread(target=_disconnect, args=(connection,), daemon=True).start()
+
+    def disconnect_remote(self):
+        """Disconnect from the server."""
+        connection = self.remote_connection
+        if connection is None:
+            return
+        server = connection.connection_info
+        if connection.transferring and QMessageBox.question(
+            self,
+            f"Disconnect from {server}?",
+            "Files are being fetched from it, or sent to it. Disconnecting stops that, and a "
+            "video being made of them.",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        ) != QMessageBox.Yes:
+            return
+        self._drop_connection()
+        self._show_connection_state()
+        self.statusBar().showMessage(f"Disconnected from {server}", 3000)
+
+    def reconnect_remote(self):
+        """Make the lost connection again, now. A login the server refused is
+        not repeated: the connection dialog asks for it again."""
+        if self.remote_connection.login_refused:
+            self.show_remote_connection_dialog()
+        else:
+            self._reconnect_in_background()
+
+    def _connection_state(self):
+        """"" with no connection, else "connected", "lost", "refused" (lost,
+        and the server refused the login when it was made again) or, while it
+        is being made again, "reconnecting"."""
+        connection = self.remote_connection
+        if connection is None:
+            return ""
+        if self._reconnect_thread is not None:
+            return "reconnecting"
+        if connection.is_connected():
+            return "connected"
+        return "refused" if connection.login_refused else "lost"
+
+    def _show_connection_state(self):
+        """The File menu, the status bar and the tabs follow the connection."""
+        state = self._shown_state = self._connection_state()
+        server = self.remote_connection.connection_info if state else ""
+        connected, away = state == "connected", state not in ("", "connected")
+
+        self.connect_remote_act.setText(f"Connected: {server}" if connected else "Connect…")
+        self.connect_remote_act.setEnabled(not connected)
+        self.browse_remote_act.setVisible(bool(state))
+        self.disconnect_remote_act.setVisible(bool(state))
+        self.reconnect_remote_act.setVisible(away)
+        self.reconnect_remote_act.setEnabled(state != "reconnecting")
+        self.reconnect_remote_act.setText(
+            {"refused": f"Sign in to {server} again…", "reconnecting": f"Reconnecting to {server}…"}.get(
+                state, f"Reconnect to {server}"
+            )
+        )
+
+        button = self.remote_status_btn
+        text, tip = {
+            "": ("Not connected", "Connect to a server, to open the images on it (Ctrl+Shift+R)"),
+            "connected": (server, f"Connected to {server}. Click to disconnect"),
+            "lost": (
+                "Connection lost",
+                f"The connection to {server} was lost. It is tried again now and then; click to try now",
+            ),
+            "refused": ("Connection lost", f"{server} refused the login. Click to sign in again"),
+            "reconnecting": (
+                "Reconnecting…",
+                f"Connecting to {server} again. File > Remote server > Disconnect gives up",
+            ),
+        }[state]
+        button.setText(text)
+        button.setToolTip(tip)
+        button.set_on(connected, lost=state in ("lost", "refused"))
+        button.setEnabled(state != "reconnecting")
+
+        for pane in self.all_panes():
+            pane._update_nav_buttons()  # (a server's images need it connected)
 
     def _on_remote_status_clicked(self):
-        """Handle click on the remote status button."""
-        if self.remote_connection and self.remote_connection.is_connected():
-            # Already connected - disconnect
+        """The status bar's button: connect, disconnect at once, or make the
+        lost connection again."""
+        state = self._connection_state()
+        if state == "connected":
             self.disconnect_remote()
+        elif state:
+            self.reconnect_remote()
         else:
-            # Not connected - show connection dialog
             self.show_remote_connection_dialog()
 
     def _start_connection_health_timer(self):
@@ -498,10 +568,7 @@ class RemoteModeMixin:
             return
 
         # Calculate cache sizes
-        if self.remote_cache is None:
-            from ..remote import RemoteFileCache
-
-            self.remote_cache = RemoteFileCache()
+        self._open_remote_cache()
         try:
             cache_info = run_in_thread(
                 self, "Measuring the caches…", _measure_caches, self.remote_cache
@@ -653,8 +720,9 @@ class RemoteModeMixin:
                 for number, key in enumerate(selected_keys, 1):
                     name = _CLEARED_NAMES[key]
                     clearing = f"Clearing {name} ({number} of {len(selected_keys)})…"
-                    if run_in_thread(dialog, clearing, _clear_cache, key, self.remote_cache):
-                        cleared.append(name)
+                    keep = self._copies_in_use() if key == "remote" else ()
+                    if run_in_thread(dialog, clearing, _clear_cache, key, self.remote_cache, keep):
+                        cleared.append(f"{name} (but for {len(keep)} on screen)" if keep else name)
             except Cancelled:
                 # A deletion under way cannot be stopped; the rest is spared
                 self.statusBar().showMessage(
@@ -750,105 +818,47 @@ class RemoteModeMixin:
             self.clear_cache_act.setText(f"Manage cache ({self._format_size(total_size)})…")
 
     def _check_connection_health(self):
-        """Periodically check connection health and auto-reconnect if needed."""
-
-        if not self.remote_connection:
-            return
-
-        # Run ping in background thread to avoid blocking UI
-        from PyQt5.QtCore import QThread, pyqtSignal
-
-        # A reconnection is under way
-        if getattr(self, "_reconnect_thread", None) is not None:
+        """Ask the server for a sign of life; if there is none, connect again."""
+        connection = self.remote_connection
+        if connection is None or self._reconnect_thread is not None:
             return
 
         # A download receiving data shows the connection alive. (A ping would
-        # wait behind its data: over a slow link longer than the 10 s below,
-        # and closing the connection then would end the download.)
-        if self.remote_connection.receiving():
+        # wait behind its data: over a slow link longer than PING_LIMIT, and
+        # closing the connection then would end the download.)
+        if connection.is_connected() and connection.receiving():
             return
 
-        # If previous ping is still running after 10s, assume connection is dead
-        if (
-            hasattr(self, "_ping_thread")
-            and self._ping_thread
-            and self._ping_thread.isRunning()
-        ):
-            if hasattr(self, "_ping_start_time"):
-                import time
-
-                elapsed = time.time() - self._ping_start_time
-                if elapsed > 10 and not self._ping_thread.given_up:
-                    # Connection is dead - the ping is stuck. Closing the
-                    # connection ends whatever waits on it, the ping too,
-                    # which then reports it lost and a reconnect follows.
-                    # (Never terminate() the thread: killed while waiting on
-                    # a Python lock, it leaves the lock pointing at its dead
-                    # stack, and the next release of that lock crashes.)
-                    self._ping_thread.given_up = True
-                    self._ping_thread.connection.mark_lost()
-                    if self.remote_connection:
-                        self.statusBar().showMessage(
-                            "Remote connection lost - click status to reconnect",
-                            10000,
-                        )
-                        self._update_remote_status_indicator()
-                        self._update_remote_menu_state()
+        ping = self._ping
+        if ping is not None and ping.isRunning():
+            if time.monotonic() - ping.since > PING_LIMIT and not ping.given_up:
+                # Closing the connection ends whatever waits on it, the ping
+                # too, which then reports it lost and a reconnect follows.
+                # (Never terminate() the thread: killed while waiting on a
+                # Python lock, it leaves the lock pointing at its dead stack,
+                # and the next release of that lock crashes.)
+                ping.given_up = True
+                connection.mark_lost()
+                self.statusBar().showMessage(f"{connection.connection_info} stopped answering", 10000)
+                self._show_connection_state()
             return
 
-        class PingThread(QThread):
-            result = pyqtSignal(bool)
-
-            def __init__(self, connection):
-                super().__init__()
-                self.connection = connection
-                self.given_up = False  # (the connection was closed under it)
-
-            def run(self):
-                try:
-                    # Quick passive check first
-                    if not self.connection.is_connected():
-                        self.result.emit(False)
-                        return
-
-                    transport = self.connection.transport
-                    if transport is None or not transport.is_active():
-                        self.result.emit(False)
-                        return
-
-                    # A request the server answers itself, as ssh's
-                    # ServerAliveInterval sends: the answer shows the
-                    # connection alive, and nothing is started there. (An
-                    # SFTP channel starts a process, which a busy login node
-                    # can take longer than the 10 s allowed to do.)
-                    transport.global_request("keepalive@openssh.com", wait=True)
-                    alive = transport.is_active()
-                    if not alive:
-                        logger.warning("[SSH] Ping failed: the connection closed")
-                    self.result.emit(alive)
-
-                except Exception as e:
-                    logger.warning(f"[SSH] Ping error: {e}")
-                    self.result.emit(False)
-
-        connection = self.remote_connection
-
-        def on_ping_result(is_alive):
+        def on_answer(alive):
             if connection is not self.remote_connection:
                 return  # (another server was connected meanwhile: this one was closed)
-            if is_alive:
+            if alive:
                 self._reconnect_failures = 0
                 self._reconnect_not_before = 0.0
             elif self._may_reconnect(connection):
                 logger.warning("[SSH] Health check: Connection lost, attempting reconnect...")
                 self._reconnect_in_background()
+            # (another window may have made it again, or found it lost)
+            if self._connection_state() != self._shown_state:
+                self._show_connection_state()
 
-        import time
-
-        self._ping_start_time = time.time()
-        self._ping_thread = PingThread(self.remote_connection)
-        self._ping_thread.result.connect(on_ping_result)
-        self._ping_thread.start()
+        self._ping = _Ping(connection)
+        self._ping.done.connect(on_answer)
+        self._ping.start()
 
     def _may_reconnect(self, connection):
         """Whether the health check may connect again by itself now: not
@@ -856,68 +866,49 @@ class RemoteModeMixin:
         again, and a login repeated every few seconds locks an account on
         a shared server), and after a failed try only once its wait is
         over (RECONNECT_WAITS)."""
-        import time
-
-        if getattr(connection, "login_refused", ""):
+        if connection.login_refused:
             return False
-        return time.monotonic() >= getattr(self, "_reconnect_not_before", 0.0)
+        return time.monotonic() >= self._reconnect_not_before
 
     def _reconnect_in_background(self):
         """Connect again to the server, in a thread: it can take as long as
         the connection's timeout, too long for the window to wait."""
         connection = self.remote_connection
-        if connection is None or getattr(self, "_reconnect_thread", None) is not None:
+        if connection is None or self._reconnect_thread is not None:
             return
-        from PyQt5.QtCore import QThread, pyqtSignal
-
-        class ReconnectThread(QThread):
-            done = pyqtSignal(bool)
-
-            def run(self):
-                try:
-                    ok = connection.ensure_connected()
-                except Exception as e:
-                    logger.warning(f"[SSH] Reconnect error: {e}")
-                    ok = False
-                self.done.emit(bool(ok))
+        server = connection.connection_info
+        thread = _Reconnect(connection)
 
         def on_done(ok):
             if connection is not self.remote_connection:
-                return  # (another server was connected meanwhile)
+                # (disconnected meanwhile, or another server connected to)
+                threading.Thread(target=_disconnect, args=(connection,), daemon=True).start()
+                return
+            self._reconnect_thread = None
             if ok:
                 logger.info("[SSH] Health check: Reconnected successfully")
                 self._reconnect_failures = 0
                 self._reconnect_not_before = 0.0
-                self.statusBar().showMessage("Remote connection restored", 5000)
-            elif getattr(connection, "login_refused", ""):
+                self.statusBar().showMessage(f"Connected to {server} again", 5000)
+            elif connection.login_refused:
                 logger.warning("[SSH] Health check: the server refused the login; not trying again")
                 self.statusBar().showMessage(
-                    "Remote connection lost, and the server refused the login: "
-                    "not trying again - click status to connect",
-                    0,
+                    f"{server} refused the login and is not tried again: click Connection lost to sign in", 0
                 )
             else:
-                import time
-
-                failures = self._reconnect_failures = getattr(self, "_reconnect_failures", 0) + 1
-                wait = RECONNECT_WAITS[min(failures, len(RECONNECT_WAITS)) - 1]
+                self._reconnect_failures += 1
+                wait = RECONNECT_WAITS[min(self._reconnect_failures, len(RECONNECT_WAITS)) - 1]
                 self._reconnect_not_before = time.monotonic() + wait
                 logger.warning(f"[SSH] Health check: Reconnect failed; next try in {wait} s")
                 self.statusBar().showMessage(
-                    f"Remote connection lost - trying again in {_wait_text(wait)} "
-                    "(click status to reconnect)",
+                    f"No connection to {server}: trying again in {_wait_text(wait)} "
+                    "(click Connection lost to try now)",
                     10000,
                 )
-            self._update_remote_status_indicator()
-            self._update_remote_menu_state()
+            self._show_connection_state()
 
-        def on_finished():
-            self._reconnect_thread = None
-
-        thread = ReconnectThread()
         thread.done.connect(on_done)
-        thread.finished.connect(on_finished)  # (kept until it has ended)
         self._reconnect_thread = thread
-        track_thread(thread, f"Reconnecting to {connection.connection_info}…", self)
-        self.remote_status_btn.setText("Reconnecting…")
+        thread.task = track_thread(thread, f"Reconnecting to {server}…", self)
+        self._show_connection_state()
         thread.start()
