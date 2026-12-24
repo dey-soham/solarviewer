@@ -214,11 +214,6 @@ def is_image(path):
     )
 
 
-def stretch_name(stretch):
-    """The Display tab's name of a stretch as the main window names it."""
-    return {"zscale": "ZScale", "histeq": "Histogram equalization"}.get(stretch, stretch.capitalize())
-
-
 def viewer_tab(main_window):
     """The main window's current tab, or None."""
     tab_widget = getattr(main_window, "tab_widget", None)

@@ -312,7 +312,7 @@ def _new_norm(stretch_type, vmin, vmax, gamma=1.0):
     elif stretch_type == "zscale":
         return ZScaleNorm(vmin=vmin, vmax=vmax)
 
-    elif stretch_type == "histogram equalization":
+    elif stretch_type in ("histeq", "histogram equalization"):  # (the second in settings of 1.3)
         return HistEqNorm(vmin=vmin, vmax=vmax)
 
     else:
@@ -1802,8 +1802,7 @@ def create_video(
           frame_data.drawn_data)
         - difference : "none", "running" or "base" (see apply_difference)
         - colormap : Matplotlib colormap name
-        - stretch : linear, log, sqrt, power, arcsinh, zscale or histogram
-          equalization
+        - stretch : linear, log, sqrt, power, arcsinh, zscale or histeq
         - gamma : of the power stretch
         - range_mode : 0: vmin to vmax; 1: each frame's own; 2: all frames'
         - vmin, vmax : the range of mode 0

@@ -276,7 +276,7 @@ class VideoCreationDialog(
             "sun_radius": self.sun_radius_edit.value(),
             "rms_box": self.rms_box,
             "colormap": self.colormap_combo.currentText(),
-            "stretch": self.stretch_combo.currentText().lower(),
+            "stretch": self.stretch_combo.currentText(),
             "gamma": self.gamma_spinbox.value(),
             "range_mode": self.range_mode_combo.currentIndex(),  # 0: Fixed Range, 1: Auto Per Frame, 2: Global Auto
             "colorbar": self.colorbar_check.isChecked(),

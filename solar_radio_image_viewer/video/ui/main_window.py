@@ -10,7 +10,7 @@ from ...core.file_navigation import _own_pattern
 from ...processing.image_data import default_rms_box
 from ..creator import pixels_in_view
 from .display_tab import PER_FRAME
-from .helpers import is_image, stretch_name, viewer_image, viewer_tab
+from .helpers import is_image, viewer_image, viewer_tab
 
 # The percentiles between which a range lies that one of the main window's
 # buttons has set
@@ -115,7 +115,7 @@ class MainWindowMixin:
         if self.colormap_combo.findText(colormap) < 0:
             self.colormap_combo.addItem(colormap)
         self.colormap_combo.setCurrentText(colormap)
-        self.stretch_combo.setCurrentText(stretch_name(tab.stretch_combo.currentText()))
+        self.stretch_combo.setCurrentText(tab.stretch_combo.currentText())
         try:
             self.gamma_spinbox.setValue(float(tab.gamma_entry.text()))
         except ValueError:

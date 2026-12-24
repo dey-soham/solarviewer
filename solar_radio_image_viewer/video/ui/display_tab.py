@@ -2,7 +2,6 @@
 Display tab: colours, range, stretch, size, coordinates and unit.
 """
 
-from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -17,6 +16,7 @@ from ...core.presets import RADIO_COLORMAPS, get_preset, resolve_cmap
 from ...processing.colormaps import ensure_solar_colormaps
 from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
+from ...ui.stretch_combo import StretchCombo
 from ...ui.widgets import segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
@@ -31,18 +31,7 @@ from .helpers import (
     hint,
     same_width,
     set_item_enabled,
-    stretch_name,
     tab_page,
-)
-
-STRETCHES = (
-    ("Linear", "Values as they are"),
-    ("Log", "By their logarithm: brings out very faint features"),
-    ("Sqrt", "By their square root: brings out faint features"),
-    ("Power", "By a power of them, the gamma below"),
-    ("Arcsinh", "Like the logarithm for large values, and right for negative ones"),
-    ("ZScale", "From a range of its own, found in each frame's statistics"),
-    ("Histogram equalization", "So that every colour covers as many pixels"),
 )
 
 # The main window's names of the ranges it finds: (text, mode of
@@ -88,11 +77,7 @@ class DisplayTabMixin:
         )
         form.addRow(hint("Colormap"), self.colormap_combo)
 
-        self.stretch_combo = QComboBox()
-        for index, (name, tip) in enumerate(STRETCHES):
-            self.stretch_combo.addItem(name)
-            self.stretch_combo.setItemData(index, tip, Qt.ToolTipRole)
-        self.stretch_combo.setToolTip("How the values of the range are spread over the colours")
+        self.stretch_combo = StretchCombo()
         form.addRow(hint("Stretch"), self.stretch_combo)
 
         self.gamma_spinbox = QDoubleSpinBox()
@@ -278,11 +263,11 @@ class DisplayTabMixin:
         say why the rest is off."""
         enable_with_reason(
             self.gamma_spinbox,
-            self.stretch_combo.currentText() == "Power",
+            self.stretch_combo.currentText() == "power",
             "The power: below 1 brings out faint features, above 1 bright ones",
             "Used by the Power stretch only",
         )
-        own = "ZScale finds its own range in each frame" if self.stretch_combo.currentText() == "ZScale" else ""
+        own = "ZScale finds its own range in each frame" if self.stretch_combo.currentText() == "zscale" else ""
         mode = self.range_mode_combo.currentIndex()
         enable_with_reason(self.range_mode_combo, not own, self._range_mode_tip, own)
         for edit, end in ((self.vmin_spinbox, "lowest"), (self.vmax_spinbox, "highest")):
@@ -368,7 +353,7 @@ class DisplayTabMixin:
         if limits is None:
             return
         self.colormap_combo.setCurrentText(resolve_cmap(preset, self.colormap_combo.currentText()))
-        self.stretch_combo.setCurrentText(stretch_name(preset.stretch))
+        self.stretch_combo.setCurrentText(preset.stretch)
         if preset.gamma is not None:
             self.gamma_spinbox.setValue(preset.gamma)
         self._set_fixed_range(limits)

@@ -215,6 +215,9 @@ class PresetsMixin:
             widget, value = getattr(self, name), values[name]
             if name == "stokes_combo":
                 self._show_product(value)
+            elif name == "stretch_combo":
+                key = "histeq" if value.lower() == "histogram equalization" else value.lower()
+                widget.setCurrentIndex(max(0, widget.findData(key)))  # (1.3 kept the names)
             elif isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
                 widget.setText(value)
             elif isinstance(widget, QComboBox):
