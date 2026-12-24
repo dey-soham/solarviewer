@@ -12,6 +12,7 @@ connection's stream).
 """
 
 import contextlib
+import errno
 import fnmatch
 import gzip
 import json
@@ -19,7 +20,6 @@ import logging
 import os
 import posixpath
 import queue
-import socket
 import stat
 import threading
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
@@ -27,7 +27,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 import paramiko
 
 from .file_cache import RemoteFileCache, discard, partial_path, put_in_place, server_name
-from .ssh_manager import SSHConnectionError, image_date, plain_name
+from .ssh_manager import ConnectionLost, SSHConnectionError, image_date, plain_name
 
 logger = logging.getLogger(__name__)
 
@@ -112,27 +112,44 @@ class RemoteFiles:
 
     @contextlib.contextmanager
     def _sftp(self):
-        """An SFTP channel of the pool, for this thread until the block ends."""
+        """An SFTP channel of the pool, for this thread until the block ends.
+        Raises ConnectionLost, not an OSError as for a file that is not
+        there, if the connection ended meanwhile."""
+        sftp, broken = None, False
         try:
-            sftp = self._channels.get_nowait()
-        except queue.Empty:
-            self.connection.ensure_connected()
-            if self.connection.transport is None:
-                raise SSHConnectionError(self.connection.last_error or "Not connected to the server")
-            sftp = self.connection.transport.open_sftp_client()
-            with self._lock:
-                self._all_channels.append(sftp)
-        broken = False
-        try:
+            sftp = self._channel()
             yield sftp
-        except (EOFError, socket.error, paramiko.SSHException):
-            broken = True  # the channel (or connection) failed
+        except (EOFError, OSError, paramiko.SSHException) as e:
+            # ("no such file" and "not allowed" are answers: the channel is fine)
+            broken = getattr(e, "errno", None) not in (errno.ENOENT, errno.EACCES)
+            if broken and not self.connection.is_connected():
+                raise ConnectionLost() from e
             raise
         finally:
-            if broken or sftp.sock.closed:
-                self._drop(sftp)
-            else:
-                self._channels.put(sftp)
+            if sftp is not None:
+                if broken or sftp.sock.closed:
+                    self._drop(sftp)
+                else:
+                    self._channels.put(sftp)
+
+    def _channel(self):
+        """An idle channel, or a new one. (Those of a connection that was lost
+        and made again are closed.)"""
+        while True:
+            try:
+                sftp = self._channels.get_nowait()
+            except queue.Empty:
+                break
+            if not sftp.sock.closed:
+                return sftp
+            self._drop(sftp)
+        self.connection.ensure_connected()
+        if self.connection.transport is None:
+            raise SSHConnectionError(self.connection.last_error or "Not connected to the server")
+        sftp = self.connection.transport.open_sftp_client()
+        with self._lock:
+            self._all_channels.append(sftp)
+        return sftp
 
     def _drop(self, sftp):
         with self._lock:
@@ -276,7 +293,8 @@ class RemoteFiles:
         extension's cards when the image isn't in the primary HDU), read
         without fetching the image; for a CASA image the header of its
         fetched copy (which ``cancelled()`` returning True stops: raises
-        Cancelled). None if it can't be read."""
+        Cancelled). None if it can't be read; without the server it is not
+        known, and raises."""
         from astropy.io import fits
 
         try:
@@ -295,7 +313,7 @@ class RemoteFiles:
                     text = fits.getheader(fits_image_path(local)).tostring()
                 else:
                     text = self._read_header(path)
-            except Cancelled:
+            except (Cancelled, SSHConnectionError):
                 raise
             except Exception as e:
                 logger.warning(f"Header of {path} not read: {e}")
@@ -322,10 +340,12 @@ class RemoteFiles:
                 found[path] = self.header(path, cancelled)
 
         done = (lambda n: progress(n, len(found))) if progress else None
-        with contextlib.suppress(Cancelled):
-            self._map(one, list(found), cancelled, done)
-        if len(self._headers) != known:
-            self._save_headers()
+        try:
+            with contextlib.suppress(Cancelled):
+                self._map(one, list(found), cancelled, done)
+        finally:
+            if len(self._headers) != known:
+                self._save_headers()
         return found
 
     # ---------- Fetching ----------
