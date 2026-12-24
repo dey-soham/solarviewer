@@ -11,6 +11,7 @@ from .coordinate_transform import CoordinateTransformationDialog
 from .plot_customization import PlotCustomizationDialog
 from .beam_settings import BeamSettingsDialog
 from .grid_settings import GridSettingsDialog
+from .sun_overlay_settings import ScaleBarSettingsDialog, SunGridSettingsDialog
 from .preferences import PreferencesDialog
 from .update_dialog import UpdateDialog, UpdateCheckThread
 from .unit_conversion import UnitConversionDialog
@@ -27,6 +28,8 @@ __all__ = [
     "PlotCustomizationDialog",
     "BeamSettingsDialog",
     "GridSettingsDialog",
+    "SunGridSettingsDialog",
+    "ScaleBarSettingsDialog",
     "PreferencesDialog",
     "UpdateDialog",
     "UpdateCheckThread",

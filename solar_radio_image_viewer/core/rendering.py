@@ -178,7 +178,8 @@ class RenderingMixin:
 
     ``arrow_annotations``, ``beam_style``, ``canvas``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``draw_contours``,
-    ``_draw_solar_disk``, ``figure``, ``grid_style``, ``imagename``,
+    ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
+    ``grid_style``, ``imagename``,
     ``init_region_editor``, ``_labels_were_of``, ``measured_points``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
@@ -204,6 +205,8 @@ class RenderingMixin:
             "show_beam": self.show_beam_checkbox.isChecked(),
             "show_grid": self.show_grid_checkbox.isChecked(),
             "show_solar_disk": self.show_solar_disk_checkbox.isChecked(),
+            "show_sun_grid": self.show_sun_grid_checkbox.isChecked(),
+            "show_scale_bar": self.show_scale_bar_checkbox.isChecked(),
             "show_contours": self.show_contours_checkbox.isChecked(),
             "compact": self.compact_plot,
             "pane_axes": self.pane_axes,
@@ -224,6 +227,7 @@ class RenderingMixin:
         state["grid_settings"] = str(self.grid_style)
         state["beam_settings"] = str(self.beam_style)
         state["solar_disk_settings"] = str(self.solar_disk_style)
+        state["sun_overlay_settings"] = str((self.sun_grid_style, self.scale_bar_style))
         state["plot_settings"] = str(self.plot_style())
         state["shape_annotations"] = str(self.shape_annotations)
         state["text_annotations"] = str(self.text_annotations)
@@ -699,6 +703,7 @@ class RenderingMixin:
         self._draw_beam(ax)
 
         self._draw_solar_disk(ax)
+        self._draw_sun_overlays(ax)
 
         # Draw shape, text, and arrow annotations
         from ..shape_annotations import draw_annotations

@@ -1,7 +1,8 @@
 """
 Plot appearance shared by the main window and videos: the default styles of
-the solar disk, beam and grid overlays, and the plot customization settings
-(labels, fonts, colours, ticks, borders) with the code applying them.
+the overlays (solar disk, beam, coordinate grid, Sun grid, scale bar), and the
+plot customization settings (labels, fonts, colours, ticks, borders) with the
+code applying them.
 
 No Qt here, so video frames rendered in worker processes look like the
 main window's plot.
@@ -62,6 +63,27 @@ DEFAULT_GRID_STYLE = {
     "color": "white",
     "linestyle": "--",
     "alpha": 0.5,
+}
+
+# The lines of heliographic longitude ("frame": Stonyhurst's or Carrington's)
+# and latitude on the Sun's disk, "spacing" degrees apart ("auto": by how
+# large the disk is on screen)
+DEFAULT_SUN_GRID_STYLE = {
+    "frame": "stonyhurst",
+    "spacing": "auto",
+    "color": "white",
+    "linewidth": 0.8,
+    "alpha": 0.5,
+    "labels": True,
+    "limb": True,
+}
+
+# "unit": "auto", or one of sun_artists.ARC, RADII and MEGAMETRES
+DEFAULT_SCALE_BAR_STYLE = {
+    "unit": "auto",
+    "corner": "lower right",
+    "color": "white",
+    "compass": True,
 }
 
 DEFAULT_PLOT_SETTINGS = {

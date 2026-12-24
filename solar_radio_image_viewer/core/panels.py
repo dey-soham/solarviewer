@@ -47,6 +47,7 @@ from ..ui.looks import RADIO_COLORMAPS
 from ..ui.stokes_picker import StokesPicker
 from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import set_tone
+from ..tools.sun_overlays import SCALE_BAR_TIP, SUN_GRID_TIP
 from ..ui.widgets import (
     PathEdit,
     ScrollPage,
@@ -175,7 +176,8 @@ class PanelsMixin:
     ``show_beam_settings``, ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
     ``show_plot_customization_dialog``, ``show_rms_box_dialog``,
-    ``_show_same_part``, ``show_status_message``, ``_view_shown``,
+    ``_show_same_part``, ``show_scale_bar_settings``,
+    ``show_status_message``, ``show_sun_grid_settings``, ``_view_shown``,
     ``update_display``, ``update_gamma_slider``,
     ``update_gamma_slider_state``, ``update_gamma_value``
     """
@@ -516,11 +518,30 @@ class PanelsMixin:
             "Contour settings: of which image, their levels and look", self.show_contour_settings
         )
 
+        self.show_sun_grid_checkbox = QCheckBox("Sun grid")
+        self.show_sun_grid_checkbox.setObjectName("Switch")
+        self.show_sun_grid_checkbox.setToolTip(SUN_GRID_TIP)
+        self.show_sun_grid_checkbox.stateChanged.connect(self.on_checkbox_changed)
+        self.sun_grid_settings_button = _settings_button(
+            "Sun grid settings: Stonyhurst or Carrington, how far apart its lines are, its look",
+            self.show_sun_grid_settings,
+        )
+
+        self.show_scale_bar_checkbox = QCheckBox("Scale bar")
+        self.show_scale_bar_checkbox.setObjectName("Switch")
+        self.show_scale_bar_checkbox.setToolTip(SCALE_BAR_TIP)
+        self.show_scale_bar_checkbox.stateChanged.connect(self.on_checkbox_changed)
+        self.scale_bar_settings_button = _settings_button(
+            "Scale bar settings: its unit, corner and compass", self.show_scale_bar_settings
+        )
+
         self._overlay_rows = [
             toggle_row(self.show_beam_checkbox, self.beam_settings_button),
             toggle_row(self.show_grid_checkbox, self.grid_settings_button),
             toggle_row(self.show_solar_disk_checkbox, self.solar_disk_center_button),
+            toggle_row(self.show_sun_grid_checkbox, self.sun_grid_settings_button),
             toggle_row(self.show_contours_checkbox, self.contour_settings_button),
+            toggle_row(self.show_scale_bar_checkbox, self.scale_bar_settings_button),
         ]
         for index, row in enumerate(self._overlay_rows):
             grid.addWidget(row, index // 2, index % 2)
