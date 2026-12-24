@@ -77,6 +77,7 @@ READ_BYTES_PER_S_PER_CPU = 68e6
 SLOW_DISK_BYTES_PER_S = 150e6
 DEFAULT_CHUNK_MB = 128
 SLURM_DEFAULT_CPUS = 8
+DEFAULT_LIMIT_S = 4 * 3600  # a Slurm job's time limit where there is no estimate
 _MJD_EPOCH = datetime(1858, 11, 17)
 _TERMINAL = ("DONE", "FAILED", "CANCELLED")
 SCAN_CLOCK_AFTER_S = 3  # a scan shows how long it has been going after this long
@@ -780,16 +781,28 @@ def failure_hint(reason):
     return ""
 
 
-def suggest_time_limit(est_seconds):
-    """A Slurm time limit "HH:MM:SS" with room over the estimate."""
+def suggest_time_limit(est_seconds, most=None):
+    """A Slurm time limit "HH:MM:SS" with room over the estimate, and no more
+    than ``most`` seconds (what the partition allows) if given."""
     secs = max(3600.0, 3.0 * (est_seconds or 0))
     secs = min(secs, 48 * 3600.0)
-    half_hours = int(-(-secs // 1800))
-    hours, half = divmod(half_hours, 2)
-    return f"{hours:02d}:{30 * half:02d}:00"
+    minutes = 30 * int(-(-secs // 1800))
+    if most:
+        minutes = min(minutes, max(1, int(most // 60)))
+    return f"{minutes // 60:02d}:{minutes % 60:02d}:00"
 
 
 _TIME_LIMIT = re.compile(r"^(?:(\d+)-)?(\d{1,3}):([0-5]\d):([0-5]\d)$")
+
+
+def time_limit_seconds(text):
+    """The seconds of a Slurm time limit ("04:00:00", "5-00:00:00", "30:00"),
+    or None for no limit ("infinite") and for what is not one."""
+    m = re.match(r"^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$", (text or "").strip())
+    if m is None:
+        return None
+    days, hours, minutes, seconds = (int(g or 0) for g in m.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
 
 
 def validate_params(p, summary=None):
@@ -1376,6 +1389,9 @@ class DynamicSpectraDialog(QDialog):
     """Create a dynamic spectrum from Measurement Sets, here or on a server."""
 
     NO_DATA = "Choose the data first."  # (why Create waits, before anything is chosen)
+    CLUSTER_DEFAULT = "Cluster default"  # (the partition when none is named)
+    CONTAINER_TIP = ("What reads the data on the server: a Singularity or Apptainer image (.sif) with "
+                     "python-casacore, or a Python that has it. Remembered for each server.")
 
     def __init__(self, parent=None, theme="dark"):
         super().__init__(parent)
@@ -1395,6 +1411,7 @@ class DynamicSpectraDialog(QDialog):
         self._output_touched = False
         self._recommendation = None  # (mode, reason, est_seconds)
         self._mode_touched = False
+        self._cpus = {}  # the CPUs set for each kind of run (see _run_kind)
         self._runner = None
         self._handle = None
         self._offset = 0
@@ -1413,7 +1430,6 @@ class DynamicSpectraDialog(QDialog):
         self._scan_again = False  # ... and the data changed meanwhile
         self._partitions_asked = False
         self._outdir_redirected = False
-        self._time_touched = False
         self._slurm_state = ""
         self._slurm_reason = ""
         self._offline_since = None
@@ -1745,17 +1761,10 @@ class DynamicSpectraDialog(QDialog):
         self.mode_reason = _QuietHint()
         self.mode_reason.setWordWrap(True)
         sr.addWidget(self.mode_reason, 1, 1)
-        self.runtime_label = _QuietHint()
-        self.runtime_label.setWordWrap(True)
-        sr.addWidget(self.runtime_label, 2, 1)
         grid.addWidget(self.server_run_box, 0, 0, 1, 2)
         grid.addWidget(QLabel("CPUs"), 1, 0)
-        self.ncpu_spin = QSpinBox()
-        self.ncpu_spin.setRange(0, 4096)
-        self.ncpu_spin.setSpecialValueText("Auto")
+        self.ncpu_spin = QSpinBox()  # (its range and what 0 says: _show_run_kind)
         grid.addWidget(self.ncpu_spin, 1, 1)
-        self.cpu_hint = self._hint("")
-        grid.addWidget(self.cpu_hint, 2, 1)
         grid.addWidget(QLabel("Read block"), 3, 0)
         self.chunk_spin = QSpinBox()
         self.chunk_spin.setRange(8, 65536)
@@ -1774,23 +1783,28 @@ class DynamicSpectraDialog(QDialog):
         sg = form(sv)
         sg.addWidget(QLabel("Container"), 0, 0)
         self.container_edit = PathEdit()
-        self.container_edit.setPlaceholderText("Auto-detected; e.g. /project/.../image.sif")
+        self.container_edit.setPlaceholderText("Auto")
         sg.addWidget(self.container_edit, 0, 1)
-        sg.addWidget(QLabel("Slurm partition"), 1, 0)
+        self.runtime_label = _QuietHint()
+        self.runtime_label.setWordWrap(True)
+        sg.addWidget(self.runtime_label, 1, 1)
+        sg.addWidget(QLabel("Slurm partition"), 2, 0)
         self.partition_combo = QComboBox()
         self.partition_combo.setEditable(True)
-        self.partition_combo.addItem("(cluster default)", "")
-        sg.addWidget(self.partition_combo, 1, 1)
-        sg.addWidget(QLabel("Slurm memory"), 2, 0)
+        self.partition_combo.addItem(self.CLUSTER_DEFAULT, "")
+        sg.addWidget(self.partition_combo, 2, 1)
+        sg.addWidget(QLabel("Slurm memory"), 3, 0)
         self.mem_spin = QSpinBox()
         self.mem_spin.setRange(0, 4096)
         self.mem_spin.setSuffix(" GB")
         self.mem_spin.setSpecialValueText("Default")
-        sg.addWidget(self.mem_spin, 2, 1)
-        sg.addWidget(QLabel("Slurm time limit"), 3, 0)
-        self.time_edit = QLineEdit("04:00:00")
-        self.time_edit.setPlaceholderText("HH:MM:SS")
-        sg.addWidget(self.time_edit, 3, 1)
+        sg.addWidget(self.mem_spin, 3, 1)
+        sg.addWidget(QLabel("Slurm time limit"), 4, 0)
+        self.time_edit = QLineEdit()  # (what an empty one means: _show_limit)
+        sg.addWidget(self.time_edit, 4, 1)
+        self.limit_hint = _QuietHint()
+        self.limit_hint.setWordWrap(True)
+        sg.addWidget(self.limit_hint, 5, 1)
         right.addWidget(self.server_adv)
         right.addStretch()
 
@@ -1925,18 +1939,23 @@ class DynamicSpectraDialog(QDialog):
             self.tend_edit: "Last time to include (blank = to the end of the data).",
             self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
                                 f"on, else keeps the data's own (averaged, if there are more than {MAX_AUTO_COLUMNS}).",
-            self.ncpu_spin: "Processes working in parallel. Auto uses what this machine or job offers.",
             self.chunk_spin: "Data block read at once by each process (memory is about 3 times this per process); lower it if memory is short.",
             self.uv_all_check: "Do not cut by baseline length at all (sends 0 for both limits).",
             self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
                                  "measures by itself. No baseline is used, so there is no UV range to set.",
-            self.container_edit: "The Singularity/Apptainer image (.sif) with casacore on the server, or a python path. Remembered per server.",
-            self.time_edit: "Wall-time limit asked from Slurm.",
-            self.mem_spin: "Memory asked from Slurm (Default = the cluster's).",
+            self.container_edit: self.CONTAINER_TIP,
             self.download_check: "Copy the FITS file (and plot) to this computer once the job finishes.",
         }
         for w, t in tips.items():
             w.setToolTip(t)
+        self._slurm_tips = {  # (while they count: _show_run_kind)
+            self.partition_combo: "The queue the job goes to, with the longest time it allows. "
+                                  "A name that is not in the list can be typed.",
+            self.mem_spin: "Memory for the whole job; Default asks for none, and gets what the cluster gives. "
+                           "A run needs about three read blocks for each CPU.",
+            self.time_edit: "Slurm ends the job after this long, finished or not. Auto is three times the "
+                            "estimate, and 1 hour at least; to set it, type hours:minutes:seconds.",
+        }
 
     def _wire(self):
         self.local_btn.clicked.connect(lambda: self._set_run_on("local"))
@@ -1948,7 +1967,8 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.textChanged.connect(self._data_changed)
         self.data_edit.returnPressed.connect(self._scan_soon)
         self.output_edit.textEdited.connect(lambda _: setattr(self, "_output_touched", True))
-        self.time_edit.textEdited.connect(lambda _: setattr(self, "_time_touched", True))
+        self.time_edit.textChanged.connect(self._show_limit)
+        self.partition_combo.currentTextChanged.connect(self._show_limit)
         self.uv_all_check.toggled.connect(self._uv_all_toggled)
         self.autocorr_check.toggled.connect(self._uv_all_toggled)
         self.output_edit.textChanged.connect(self._update_output_hint)
@@ -2026,15 +2046,23 @@ class DynamicSpectraDialog(QDialog):
         i = self.freqres_combo.findData(_get("freqres", "auto"))
         self.freqres_combo.setCurrentIndex(max(0, i))
         self.chanavg_spin.setValue(num("chanavg", 1, int, 1, 65536))
-        self.ncpu_spin.setValue(num("ncpu_local", 0, int, 0, 4096))
+        # (one number stood for both kinds of run on a server, where the Auto
+        # of one became the 1 of the other)
+        before = num("ncpu_server", 0, int, 0, 4096)
+        self._cpus = {
+            "local": num("ncpu_local", 0, int, 0, 4096),
+            "direct": num("ncpu_direct", 0, int, 0, DIRECT_SERVER_CPUS),
+            "slurm": num("ncpu_slurm", before if before > 1 else SLURM_DEFAULT_CPUS, int, 1, 4096),
+        }
+        self._show_run_kind()
         self.chunk_spin.setValue(num("chunkmb", DEFAULT_CHUNK_MB, int, 8, 65536))
         self.plot_check.setChecked(_get("saveplot", True, bool))
         self.download_check.setChecked(_get("download", True, bool))
         self.download_edit.setText(str(_get("download_dir", default_download_dir())))
         self.download_edit.setEnabled(self.download_check.isChecked())
         self.mem_spin.setValue(num("slurm_mem", 0, int, 0, 4096))
-        limit = str(_get("slurm_time", "04:00:00"))
-        self.time_edit.setText(limit if _TIME_LIMIT.match(limit.strip()) else "04:00:00")
+        limit = str(_get("slurm_limit", ""))
+        self.time_edit.setText(limit if _TIME_LIMIT.match(limit) else "")
         self._pref_run_on = _get("run_on", "local")
         self._pref_partition = _get("slurm_partition", "")
         self._plan_changed()  # (what the resolution chosen leaves to set)
@@ -2048,13 +2076,14 @@ class DynamicSpectraDialog(QDialog):
         _put("pol", self.pol_combo.currentData())
         _put("freqres", self.freqres_combo.currentData())
         _put("chanavg", self.chanavg_spin.value())
-        _put("ncpu_server" if self._is_server() else "ncpu_local", self.ncpu_spin.value())
+        for kind, n in self._cpus.items():
+            _put(f"ncpu_{kind}", n)
         _put("chunkmb", self.chunk_spin.value())
         _put("saveplot", self.plot_check.isChecked())
         _put("download", self.download_check.isChecked())
         _put("download_dir", self.download_edit.text())
         _put("slurm_mem", self.mem_spin.value())
-        _put("slurm_time", self.time_edit.text())
+        _put("slurm_limit", self.time_edit.text().strip())
         _put("slurm_partition", self._partition())
         _put("run_on", "server" if self._is_server() else "local")
         _put("last_data_server" if self._is_server() else "last_data_local", self.data_edit.text())
@@ -2147,10 +2176,6 @@ class DynamicSpectraDialog(QDialog):
         if previous != kind:
             _put("last_data_server" if previous == "server" else "last_data_local",
                  self.data_edit.text())
-            if previous == "server":
-                _put("ncpu_server", self.ncpu_spin.value())
-            else:
-                _put("ncpu_local", self.ncpu_spin.value())
         self._last_view = kind
         if previous != kind:
             self._hide_resume()  # an offer made for the other view or server is not valid here
@@ -2166,12 +2191,6 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
         self.data_edit.blockSignals(False)
-        self.ncpu_spin.blockSignals(True)
-        self.ncpu_spin.setValue(
-            self._num("ncpu_server", SLURM_DEFAULT_CPUS, int, 0, 4096) if server
-            else self._num("ncpu_local", 0, int, 0, 4096)
-        )
-        self.ncpu_spin.blockSignals(False)
         self._summary = None
         self._scan_error = ""
         self._output_touched = False
@@ -2186,7 +2205,7 @@ class DynamicSpectraDialog(QDialog):
         else:
             self._scan_begun = time.monotonic()
             self._scan_wait("Reading the data…")
-        self._cpus_changed()
+        self._show_run_kind()
         self._update_connection_label()
         self._update_output_hint()
         self._update_state()
@@ -2321,6 +2340,8 @@ class DynamicSpectraDialog(QDialog):
         self._summary = None
         self._scan_error = ""
         self._clear_recommendation()
+        if self._mode() == "direct":
+            self._mode_touched = False  # (Run now was chosen for the data of before, this may be too much)
         if not self._output_touched:
             self.output_edit.blockSignals(True)
             self.output_edit.clear()
@@ -2512,11 +2533,14 @@ class DynamicSpectraDialog(QDialog):
             self._fill_partitions(value)
 
     def _show_runtime(self, runtime):
-        if runtime.kind == "container":
-            text = f"Using container {runtime.container}"
-        else:
-            text = f"Using {runtime.python} on the server (no container)"
-        self.runtime_label.setText(text)
+        """What the server reads the data with, in the Container field: its
+        placeholder, or under it when it is not what was asked for."""
+        used = runtime.container if runtime.kind == "container" else runtime.python
+        asked = self.container_edit.text().strip()
+        self.container_edit.setPlaceholderText(f"Auto ({posixpath.basename(used)})")
+        self.container_edit.setToolTip(f"{self.CONTAINER_TIP}\nIn use: {used}")
+        other = bool(asked) and not used.startswith(asked.rstrip("/"))
+        self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "")
         key = self._host_key()
         if key and runtime.kind == "container" and runtime.container:
             _put(key, runtime.container)
@@ -2537,7 +2561,6 @@ class DynamicSpectraDialog(QDialog):
         if not self._output_touched:
             self._fill_default_output()
         self._plan_changed()
-        self._update_cpu_hint()
         self._update_state()
 
     def _scan_failed(self, token, error):
@@ -2624,8 +2647,8 @@ class DynamicSpectraDialog(QDialog):
     def _plan_changed(self, *_):
         """A setting that decides what a run reads or makes has changed."""
         self._average_changed()
+        self._recommend()
         if self._summary:
-            self._recommend()
             self._fill_summary(self._summary)
 
     def _average_changed(self):
@@ -2644,16 +2667,14 @@ class DynamicSpectraDialog(QDialog):
         current = self._pref_partition or self._partition()
         self.partition_combo.blockSignals(True)
         self.partition_combo.clear()
-        self.partition_combo.addItem("(cluster default)", "")
-        for entry in partitions or []:
-            try:
-                name, limit, state = entry[0], entry[1], entry[2]
-            except (IndexError, TypeError):
-                continue
-            self.partition_combo.addItem(f"{name}  (limit {limit}, {state})", name)
+        self.partition_combo.addItem(self.CLUSTER_DEFAULT, "")
+        for name, limit, state in partitions:
+            allows = f"up to {limit}" if time_limit_seconds(limit) else "no time limit"
+            self.partition_combo.addItem(f"{name} ({allows}{'' if state == 'up' else ', ' + state})", name)
         i = self.partition_combo.findData(current)
         self.partition_combo.setCurrentIndex(max(0, i))
         self.partition_combo.blockSignals(False)
+        self._plan_changed()
 
     def _partition(self):
         text = self.partition_combo.currentText()
@@ -2707,59 +2728,85 @@ class DynamicSpectraDialog(QDialog):
             where += ". The data folder is read-only, so the file goes to your home folder."
         self.output_where.setText(where)
 
+    def _run_kind(self):
+        """"local", or on a server "direct" (at once, on the login node) or "slurm"."""
+        return self._mode() if self._is_server() else "local"
+
+    def _show_run_kind(self):
+        """The fields as the kind of run chosen takes them: each kind has a
+        number of CPUs of its own, and only a Slurm job the Slurm settings."""
+        kind = self._run_kind()
+        spin = self.ncpu_spin
+        spin.blockSignals(True)
+        spin.setRange(1 if kind == "slurm" else 0, DIRECT_SERVER_CPUS if kind == "direct" else 4096)
+        spin.setSpecialValueText({
+            "local": f"Auto (all {local_cpu_count()})", "direct": f"Auto (up to {DIRECT_SERVER_CPUS})", "slurm": "",
+        }[kind])
+        spin.setSuffix(" requested" if kind == "slurm" else "")
+        spin.setValue(self._cpus[kind])
+        spin.blockSignals(False)
+        spin.setToolTip({
+            "local": "Processes working at once. Auto uses all the CPUs of this computer; "
+                     "fewer leave some for other work.",
+            "direct": f"Processes working at once, {DIRECT_SERVER_CPUS} at most: the login node is there for everybody.",
+            "slurm": "CPUs asked from Slurm; the job uses all of them. More than 8, or than there "
+                     "are Measurement Sets, hardly make it faster.",
+        }[kind])
+        for w, tip in self._slurm_tips.items():
+            w.setEnabled(kind == "slurm")
+            w.setToolTip(tip if kind == "slurm" else "Only a Slurm job uses this.")
+
     def _recommend(self):
+        """Run now or a Slurm job (unless the user has said which), and how
+        long that takes with the CPUs set."""
         self._clear_recommendation()
-        if not self._is_server() or not self._summary:
-            return
-        remote = self._remote()
-        nbytes, count = data_read(self._summary, self._gather())
-        try:
-            self._recommendation = remote.recommend_mode(
-                {"total_bytes": nbytes, "count": count}, self.ncpu_spin.value() or None)
-        except Exception:
-            self._recommendation = None
-        if self._recommendation:
-            mode, reason, est = self._recommendation
-            self.mode_reason.setText(reason)
+        nbytes, count = data_read(self._summary, self._gather()) if self._is_server() and self._summary else (0, 0)
+        if nbytes:
+            remote = self._remote()
+            data = {"total_bytes": nbytes, "count": count}
+            mode, why, _ = remote.recommend_mode(data)
+            if self._partitions == []:
+                mode, why = "direct", "no Slurm queue was found on this server"
             if not self._mode_touched:
                 (self.slurm_btn if mode == "slurm" else self.now_btn).setChecked(True)
-            if est and not self._time_touched:
-                self.time_edit.setText(suggest_time_limit(est))
-        self._cpus_changed()
+                self._show_run_kind()
+            cpus = self.ncpu_spin.value() or DIRECT_SERVER_CPUS
+            est = remote.recommend_mode(data, cpus)[2]
+            self._recommendation = (mode, why, est)
+            takes = rough_duration(est)
+            self.mode_reason.setText(
+                f"{'A Slurm job' if mode == 'slurm' else 'Running now'} is recommended: {why}. "
+                f"{takes[0].upper()}{takes[1:]} on {cpus} CPU{'s' if cpus > 1 else ''}"
+                f"{', once it starts' if self._mode() == 'slurm' else ''}."
+            )
+        self._show_limit()
+
+    def _auto_limit(self):
+        """The time limit of a Slurm job when none is typed: room over the
+        estimate, within what the partition allows."""
+        limits = {name: time_limit_seconds(limit) for name, limit, _ in self._partitions or []}
+        est = self._recommendation[2] if self._recommendation else 0
+        return suggest_time_limit(est or DEFAULT_LIMIT_S / 3, limits.get(self._partition()))
+
+    def _show_limit(self, *_):
+        auto = self._auto_limit()
+        self.time_edit.setPlaceholderText(f"Auto ({auto})")
+        typed = time_limit_seconds(self.time_edit.text())
+        short = self._recommendation and typed is not None and typed < time_limit_seconds(auto)
+        self.limit_hint.setText(f"Less than Auto, which the estimate asks for ({auto})." if short else "")
 
     def _mode(self):
         return "slurm" if self.slurm_btn.isChecked() else "direct"
 
     def _mode_chosen(self, mode):
         self._mode_touched = True
-        self._cpus_changed()
+        self._show_run_kind()
+        self._plan_changed()
         self._update_state()
 
-    def _cpus_changed(self, *_):
-        server = self._is_server()
-        slurm = server and self._mode() == "slurm"
-        self.ncpu_spin.setSpecialValueText("" if slurm else "Auto")
-        self.ncpu_spin.setMinimum(1 if slurm else 0)
-        self.ncpu_spin.setSuffix(" requested" if slurm else "")
-        for w in (self.mem_spin, self.time_edit, self.partition_combo):
-            w.setEnabled(slurm)
-            w.setToolTip(w.toolTip() if slurm else "Only used for Slurm jobs.")
-        self._update_cpu_hint()
-
-    def _update_cpu_hint(self):
-        server = self._is_server()
-        auto = self.ncpu_spin.value() == 0
-        if server and self._mode() == "slurm":
-            text = "CPUs asked from Slurm; the job uses all of them."
-        elif server:
-            text = (
-                f"Auto = up to {DIRECT_SERVER_CPUS} processes (the login node is shared)"
-                if auto else ""
-            )
-        else:
-            text = f"Auto = all {local_cpu_count()} cores of this computer" if auto else ""
-        self.cpu_hint.setText(text)
-        self.cpu_hint.setVisible(bool(text))
+    def _cpus_changed(self, value):
+        self._cpus[self._run_kind()] = value
+        self._plan_changed()
 
     def _toggle_log(self):
         self._show_log(not self.log_view.isVisible())
@@ -2895,7 +2942,7 @@ class DynamicSpectraDialog(QDialog):
             "saveplot": self.plot_check.isChecked(),
             "overwrite": self.overwrite_check.isChecked(),
             "mode": self._mode() if server else "local",
-            "time_limit": self.time_edit.text().strip(),
+            "time_limit": self.time_edit.text().strip() or self._auto_limit(),
             "download": self.download_check.isChecked(),
             "download_dir": self.download_edit.text().strip(),
         }

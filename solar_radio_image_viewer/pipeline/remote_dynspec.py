@@ -46,7 +46,6 @@ logger = logging.getLogger(__name__)
 # workers = min(cpus, SCALING_CPUS, number of tasks where known).
 THROUGHPUT_BYTES_PER_S_PER_CPU = 68e6
 SCALING_CPUS = 8
-ESTIMATE_FACTOR = 2  # the estimate is rough: reality was within this factor
 # A job is "direct" (login node) only below these limits
 DIRECT_MAX_BYTES = 10e9
 DIRECT_MAX_SECONDS = 300.0
@@ -645,28 +644,22 @@ def _summary_tasks(summary):
 def recommend_mode(summary, user_cpus=None):
     """(mode, reason, estimated seconds). "direct" (login node) only for small
     jobs: <= DIRECT_MAX_BYTES of input and an estimate <= DIRECT_MAX_SECONDS on
-    <= DIRECT_MAX_CPUS cpus; otherwise "slurm". The estimate is rough (see
-    ESTIMATE_FACTOR) and does not include the Slurm queue and start-up time."""
+    <= DIRECT_MAX_CPUS cpus; otherwise "slurm". The estimate is rough (reality
+    was within a factor of 2) and does not include the Slurm queue and start-up
+    time."""
     nbytes = _summary_bytes(summary)
     cpus = max(1, int(user_cpus or DIRECT_MAX_CPUS))
     tasks = _summary_tasks(summary)
-    gb = nbytes / 1e9
+    size = "%.1f GB" % (nbytes / 1e9) if nbytes >= 1e8 else "%.1f MB" % (nbytes / 1e6)
 
     def estimate(n):
         workers = min(n, SCALING_CPUS, tasks or n)
         return nbytes / (THROUGHPUT_BYTES_PER_S_PER_CPU * workers)
 
-    direct_cpus = min(cpus, DIRECT_MAX_CPUS)
-    est = estimate(direct_cpus)
-    rough = "rough estimate, +-%dx" % ESTIMATE_FACTOR
+    est = estimate(min(cpus, DIRECT_MAX_CPUS))
     if nbytes <= DIRECT_MAX_BYTES and est <= DIRECT_MAX_SECONDS:
-        return ("direct", "%.1f GB of input, about %d s on %d cpus (%s): small enough "
-                "for the login node" % (gb, round(est), direct_cpus, rough), est)
-    est = estimate(cpus)
-    return ("slurm", "%.1f GB of input, about %d min on %d cpus (%s, without the time "
-            "waiting in the queue and about a minute to start): submit it to the "
-            "Slurm queue instead of loading the login node"
-            % (gb, round(est / 60), cpus, rough), est)
+        return "direct", "%s is small enough for the login node" % size, est
+    return "slurm", "%s is too much for the login node, which is shared" % size, estimate(cpus)
 
 
 # ---------------------------------------------------------------- jobs
