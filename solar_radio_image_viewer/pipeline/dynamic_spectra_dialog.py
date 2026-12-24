@@ -1610,9 +1610,11 @@ class DynamicSpectraDialog(QDialog):
         outer.addWidget(self.log_view, 1)
         self._outer = outer
 
+        # (given the window, which then knows the main button for its default)
         box, buttons = button_bar(
             primary=("Create dynamic spectrum", self._create),
             secondary=("Close", self.close),
+            parent=self,
         )
         self.run_btn = buttons["Create dynamic spectrum"]
         self.close_btn = buttons["Close"]
@@ -1667,6 +1669,9 @@ class DynamicSpectraDialog(QDialog):
         ]
         for a, b in zip(order, order[1:]):
             self.setTabOrder(a, b)
+        for button in self.findChildren(QPushButton):
+            if button is not self.run_btn:
+                button.setAutoDefault(False)  # Enter in a field is for the main button
 
         # The form's labels, as on every kicker form
         for label in self.setup.findChildren(QLabel):
@@ -3719,6 +3724,19 @@ class DynamicSpectraDialog(QDialog):
             self._viewer_opening.finish()
             self._viewer_opening = None
             self.open_btn.setEnabled(True)
+
+    def keyPressEvent(self, event):
+        """Enter presses the button in focus; in the Data and Container
+        fields it only reads what was typed (the fields see to that); anywhere
+        else it creates the spectrum."""
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            focus = self.focusWidget()
+            if focus in (self.data_edit, self.container_edit):
+                return
+            if isinstance(focus, QPushButton):
+                focus.click()
+                return
+        super().keyPressEvent(event)
 
     def reject(self):
         """Esc and the window's close go the same way as the Close button."""
