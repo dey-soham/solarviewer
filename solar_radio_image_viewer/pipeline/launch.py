@@ -6,7 +6,7 @@ between python-casacore and casatasks/casatools:
 
     python -m solar_radio_image_viewer.pipeline.launch <tool> [theme] [file]
 
-A ``file`` is opened in the tool as it appears (the Dynamic Spectrum Viewer).
+A ``file`` is opened in the tool as it appears (all but Create Dynamic Spectra).
 """
 
 import os
