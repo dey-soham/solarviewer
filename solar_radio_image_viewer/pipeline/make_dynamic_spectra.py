@@ -1612,20 +1612,10 @@ def _pad_nan(a, mult, axis):
     return np.concatenate([a.astype(np.float64, copy=False), np.full(shape, np.nan)], axis=axis)
 
 
-def _block_axis(x, f):
-    """Mean of x in blocks of f (the last block may be shorter)."""
-    x = np.asarray(x, dtype=np.float64)
-    if f == 1:
-        return x
-    return np.nanmean(_pad_nan(x, f, 0).reshape(-1, f), axis=1)
-
-
-def block_mean(a, max_t=2000, max_f=1000):
-    """nanmean down-sampling of (time, freq) for plotting (partial last blocks kept)."""
-    ft = max(1, int(np.ceil(a.shape[0] / float(max_t))))
-    ff = max(1, int(np.ceil(a.shape[1] / float(max_f))))
+def block_mean(a, ft, ff):
+    """nanmean of (time, freq) in blocks of ft by ff cells (partial last blocks kept)."""
     if ft == 1 and ff == 1:
-        return a, ft, ff
+        return a
     b = _pad_nan(_pad_nan(a, ft, 0), ff, 1)
     b = b.reshape(b.shape[0] // ft, ft, b.shape[1] // ff, ff)
     with np.errstate(all="ignore"):
@@ -1633,7 +1623,36 @@ def block_mean(a, max_t=2000, max_f=1000):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
-            return np.nanmean(b, axis=(1, 3)), ft, ff
+            return np.nanmean(b, axis=(1, 3))
+
+
+PLOT_GAP = 8.0  # a frequency step this many times the one beside it is a gap (as in SolarViewer's viewer)
+
+
+def plot_bands(freq_hz):
+    """[(first, end, edges)] of the runs of columns with no gap inside.
+
+    Nothing was observed in a gap, so the plot leaves it blank. A column reaches
+    halfway to its neighbours; at a gap and at the ends, as far as on its other
+    side.  edges are the end - first + 1 limits of the columns in Hz.
+    """
+    f = np.asarray(freq_hz, dtype=np.float64)
+    if len(f) == 1:
+        return [(0, 1, f[0] + np.array([-0.5e6, 0.5e6]))]
+    step = np.diff(f)
+    before, after = np.append(np.inf, step[:-1]), np.append(step[1:], np.inf)
+    gap = step > PLOT_GAP * np.minimum(before, after)
+    joined = np.where(gap, np.nan, step)
+    lower, upper = np.append(np.nan, joined), np.append(joined, np.nan)  # the step to each side of a column
+    usual = np.median(step)
+    bounds = np.concatenate(([0], np.flatnonzero(gap) + 1, [len(f)]))
+    bands = []
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        low = upper[a] if b - a > 1 else usual
+        high = lower[b - 1] if b - a > 1 else usual
+        bands.append((int(a), int(b), np.concatenate(
+            ([f[a] - low / 2], (f[a:b - 1] + f[a + 1:b]) / 2, [f[b - 1] + high / 2]))))
+    return bands
 
 
 def display_available():
@@ -1656,7 +1675,7 @@ def plot_format(path):
     return ext
 
 
-def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title="Dynamic Spectrum"):
+def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title="Dynamic spectrum"):
     """Save and/or show the dynamic spectrum (matplotlib is imported here only).
 
     Saving always uses the Agg backend (works without a display).  Showing needs
@@ -1671,7 +1690,8 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.dates import DateFormatter, date2num
+    from matplotlib.dates import UTC, AutoDateLocator, date2num, num2date
+    from matplotlib.ticker import FuncFormatter
     from astropy.time import Time
 
     if show:
@@ -1679,24 +1699,37 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
             plt.switch_backend(matplotlib.rcParamsDefault["backend"])
         except Exception:
             pass
-    img, ft, ff = block_mean(spectrum)
-    tt = _block_axis(times_s, ft)
-    fr = _block_axis(freq_hz, ff) / 1e6
-    x = date2num(Time(tt / 86400.0, format="mjd", scale="utc").to_datetime())
-    fig, ax = plt.subplots(figsize=(10, 6))
-    good = img[np.isfinite(img)]
+
+    def blocks(edges, n):
+        """The limits of blocks of n cells (the last block may be shorter)."""
+        return np.append(edges[:-1:n], edges[-1])
+
+    ft, ff = (max(1, -(-n // most)) for n, most in zip(spectrum.shape, (2000, 1000)))
+    bin_s = times_s[1] - times_s[0] if len(times_s) > 1 else 1.0
+    x = blocks(np.append(times_s, times_s[-1] + bin_s) - bin_s / 2, ft)
+    x = date2num(Time(x / 86400.0, format="mjd", scale="utc").to_datetime())
+    bands = [(blocks(edges, ff) / 1e6, block_mean(spectrum[:, a:b], ft, ff)) for a, b, edges in plot_bands(freq_hz)]
+    good = np.concatenate([img[np.isfinite(img)] for _, img in bands])
     vmin, vmax = (np.percentile(good, [1, 99]) if good.size else (None, None))
-    if len(fr) > 1:
-        mesh = ax.pcolormesh(x, fr, img.T, shading="nearest", cmap="viridis", vmin=vmin, vmax=vmax)
-    else:
-        mesh = ax.pcolormesh(x, [fr[0] - 0.5, fr[0] + 0.5], np.vstack([img.T, img.T]),
-                             shading="auto", cmap="viridis", vmin=vmin, vmax=vmax)
-    ax.set_xlabel("Time (UTC)")
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for y, img in bands:
+        mesh = ax.pcolormesh(x, y, img.T, cmap="viridis", vmin=vmin, vmax=vmax)
     ax.set_ylabel("Frequency (MHz)")
     ax.set_title(title)
     fig.colorbar(mesh, label="Amplitude")
-    ax.xaxis.set_major_formatter(DateFormatter("%Y-%m-%d\n%H:%M:%S"))
-    fig.autofmt_xdate()
+    # Ticks at round times, with no more of the time than tells them apart
+    length = (x[-1] - x[0]) * 86400
+    first, last = (num2date(v, UTC).strftime("%Y-%m-%d") for v in (x[0], x[-2]))
+    dates = first if first == last else "%s to %s" % (first, last)
+    if length >= 2 * 86400:
+        clock, cut, dates = "%Y-%m-%d\n%H:%M", None, ""
+    elif length >= 6:
+        clock, cut = "%H:%M" if length >= 600 else "%H:%M:%S", None
+    else:
+        clock, cut = "%H:%M:%S.%f", -5 if length >= 1 else -3  # (of the microseconds)
+    ax.xaxis.set_major_locator(AutoDateLocator(UTC))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: num2date(v, UTC).strftime(clock)[:cut]))
+    ax.set_xlabel("Time (UTC)" + (", " + dates if dates else ""))
     if path:
         fig.savefig(path, format=fmt or plot_format(path), dpi=150, bbox_inches="tight")
     if show:
@@ -1805,7 +1838,8 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
     stats["failed_inputs"] = [{"path": p, "error": e} for p, e in failed] + stats["failed_inputs"]
     rep.info({"stage": "writing"})
     write_fits(times, spec, freq, outfits, args, stats, overwrite=overwrite)
-    title = "Dynamic Spectrum (autocorrelations)" if args["autocorr"] else "Dynamic Spectrum"
+    title = "Dynamic spectrum, %s%s%s" % ("Stokes " if args["pol"] in ("I", "Q", "U", "V") else "", args["pol"],
+                                          ", autocorrelations only" if args["autocorr"] else "")
     if pf:
         rep.info({"stage": "plotting"})
         tmp = temp_name(pf)
