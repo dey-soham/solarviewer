@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 PACKAGE = "solarviewer"
 REPOSITORY = "dey-soham/solarviewer"  # where the release notes are read from
+ISSUES_PAGE = f"https://github.com/{REPOSITORY}/issues"  # and problems are reported
 CHECK_AT_STARTUP = "updates/check_at_startup"  # the settings: whether to look when SolarViewer starts,
 SKIPPED = "updates/skipped"  # and the version the user asked not to be told of again
 NOTES_FILE = "RELEASE_NOTES.md"

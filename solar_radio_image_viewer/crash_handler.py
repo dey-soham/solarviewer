@@ -6,15 +6,24 @@ import traceback
 import subprocess
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 from .version import __version__
 
 CRASH_REPORTS_DIR = Path.home() / ".solarviewer" / "crash_reports"
+MAIN_PROGRAM = "SolarViewer"
+# What runs in this process: SolarViewer, or one of its tools ("The log
+# viewer"), as install_crash_handler was told
+_program = MAIN_PROGRAM
 # How much of the log a report keeps (a GitHub issue takes 65,536 characters)
 LOG_TAIL_CHARS = 15000
 
 
 def get_library_versions():
-    """Collect versions of key scientific libraries."""
+    """Versions of key scientific libraries, as installed. None is imported
+    for it: CASA would look for newer data first, and in a tool's process it
+    would come to sit beside python-casacore."""
+    from importlib.metadata import PackageNotFoundError, version
+
     libraries = [
         "PyQt5",
         "numpy",
@@ -29,32 +38,11 @@ def get_library_versions():
     versions = {}
     for lib in libraries:
         try:
-            import importlib
-            module = importlib.import_module(lib)
-            
-            # Strategy 1: __version__ (Standard)
-            if hasattr(module, "__version__"):
-                versions[lib] = str(module.__version__)
-            # Strategy 2: version_string() or version() (CASA specific)
-            elif hasattr(module, "version_string") and callable(module.version_string):
-                versions[lib] = str(module.version_string())
-            elif hasattr(module, "version") and callable(module.version):
-                versions[lib] = str(module.version())
-            # Strategy 3: PyQt5 specific
-            elif lib == "PyQt5":
-                from PyQt5.QtCore import PYQT_VERSION_STR
-                versions[lib] = PYQT_VERSION_STR
-            else:
-                # Strategy 4: importlib.metadata (Python 3.8+)
-                try:
-                    from importlib.metadata import version
-                    versions[lib] = version(lib)
-                except Exception:
-                    versions[lib] = "unknown"
-        except ImportError:
-            versions[lib] = "not installed"
-        except Exception as e:
-            versions[lib] = f"error: {str(e)}"
+            versions[lib] = version(lib)
+        except PackageNotFoundError:
+            # (a conda package need not leave the record pip does)
+            loaded = getattr(sys.modules.get(lib), "__version__", "")
+            versions[lib] = str(loaded) or "not installed"
     return versions
 
 
@@ -128,31 +116,35 @@ def scrub(text):
 
 
 def generate_crash_report(exctype, value, tb, fatal=True):
-    """Generate a detailed crash report and save it to a file.
+    """Save a detailed crash report to a file, and say so in the log, with
+    the traceback. Returns the report's path, None if it could not be saved.
 
     ``fatal`` records whether the application exited because of the error.
     """
     now = datetime.now()
-    report_path = _new_report_path(now)
 
     # Get traceback
     traceback_details = "".join(traceback.format_exception(exctype, value, tb))
 
+    report_path = None
     try:
+        path = _new_report_path(now)
         _write_report(
-            report_path,
+            path,
             now,
             "Yes" if fatal else "No (the application kept running)",
             traceback_details,
         )
-        if fatal:
-            print("\nCRITICAL: SolarViewer encountered an unhandled exception.")
-        else:
-            print("\n[ERROR] SolarViewer encountered an unhandled exception (continuing).")
-        print(f"A detailed crash report has been saved to: {report_path}")
+        report_path = path
     except Exception as e:
-        print(f"CRITICAL: Application crashed and failed to save report: {e}")
-        print(traceback_details)
+        print(f"[ERROR] A crash report could not be saved: {e}")
+    if fatal:
+        print(f"\nCRITICAL: {_program} stopped on an unhandled exception.")
+    else:
+        print(f"\n[ERROR] An unhandled exception. {_program} keeps running.")
+    print(traceback_details)
+    if report_path is not None:
+        print(f"A detailed crash report has been saved to: {report_path}")
 
     return report_path
 
@@ -172,12 +164,13 @@ def _new_report_path(when):
 
 
 def _write_report(report_path, when, fatal, details, notes=(), language="python",
-                  modules=None, version=__version__):
+                  modules=None, version=__version__, program=None, log=None):
     """Write a crash report of an error at ``when`` to ``report_path``.
 
     ``fatal`` is the report's Fatal line and ``notes`` lines after it;
     ``details`` (in ``language``) is what went wrong, a traceback; ``modules``
-    replaces the list of the modules loaded (this process's).
+    replaces the list of the modules loaded (this process's); ``program`` is
+    what it happened in and ``log`` its log file, if not this process.
     """
     timestamp = when.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -185,9 +178,9 @@ def _write_report(report_path, when, fatal, details, notes=(), language="python"
     # text must not be read here: the error may come from another thread)
     logs = "Logs unavailable."
     try:
-        from .app_logging import LOG_FILE
+        from .app_logging import current_log
 
-        with open(LOG_FILE, "rb") as f:
+        with open(log or current_log(), "rb") as f:
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 4 * LOG_TAIL_CHARS))  # UTF-8: up to 4 bytes a character
             logs = f.read().decode("utf-8", errors="replace")
@@ -198,6 +191,7 @@ def _write_report(report_path, when, fatal, details, notes=(), language="python"
     report_lines = [
         "# SolarViewer Crash Report",
         f"\n**Timestamp:** {timestamp}",
+        f"**Program:** {program or _program}",
         f"**App Version:** {version}",
         f"**Fatal:** {fatal}",
         *notes,
@@ -268,31 +262,63 @@ NATIVE_TRACE_PREFIX = ".native_trace_"
 _native_trace = None  # (this session's, open while it runs)
 
 
+class NativeCrash(NamedTuple):
+    """A native crash of an earlier session, or of a tool."""
+
+    report: Path  # the crash report written
+    program: str  # what crashed ("SolarViewer", "The log viewer")
+
+
 def watch_for_native_crashes():
     """Report the native crashes of earlier sessions, and have this
     session's written down should it crash.
 
     Call once at start up, before the log file is written to (its end is
-    then the crashed session's). Returns the paths of the reports written.
+    then the crashed session's). Returns the NativeCrash of each report
+    written.
     """
-    global _native_trace
+    if _native_trace is not None:
+        return []
+    crashes = report_native_crashes()
+    trace_native_crashes()
+    return crashes
+
+
+def report_native_crashes():
+    """Write the report of each native crash whose session has ended, and
+    return them: at start up those of earlier sessions, and once a tool has
+    ended, its own."""
     try:
         import fcntl
     except ImportError:
         return []  # (Windows)
+    crashes = []
+    try:
+        for path in sorted(CRASH_REPORTS_DIR.glob(NATIVE_TRACE_PREFIX + "*.txt")):
+            crash = _report_native_crash(path, fcntl)
+            if crash is not None:
+                crashes.append(crash)
+    except OSError as e:
+        print(f"[WARNING] Could not look for earlier crashes: {e}")
+    return crashes
+
+
+def trace_native_crashes():
+    """Have this session's stacks written down should it crash natively."""
+    global _native_trace
+    try:
+        import fcntl
+    except ImportError:
+        return
     import atexit
     import faulthandler
 
+    from .app_logging import current_log
+
     if _native_trace is not None:
-        return []
-    reports = []
+        return
     try:
         CRASH_REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-        for path in sorted(CRASH_REPORTS_DIR.glob(NATIVE_TRACE_PREFIX + "*.txt")):
-            report = _report_native_crash(path, fcntl)
-            if report is not None:
-                reports.append(report)
-
         path = CRASH_REPORTS_DIR / f"{NATIVE_TRACE_PREFIX}{os.getpid()}.txt"
         trace = open(path, "a", encoding="utf-8")
         try:
@@ -300,7 +326,9 @@ def watch_for_native_crashes():
             # of a session that has ended
             fcntl.flock(trace, fcntl.LOCK_EX | fcntl.LOCK_NB)
             trace.truncate(0)
-            trace.write(f"SolarViewer {__version__}, started {datetime.now():%Y-%m-%d %H:%M:%S}\n")
+            tool = f" ({_program})" if _program != MAIN_PROGRAM else ""
+            started = f"{datetime.now():%Y-%m-%d %H:%M:%S}"
+            trace.write(f"SolarViewer {__version__}{tool}, started {started}, log {current_log()}\n")
             trace.flush()
         except OSError:
             trace.close()
@@ -310,7 +338,6 @@ def watch_for_native_crashes():
         atexit.register(_end_native_trace, path)
     except Exception as e:
         print(f"[WARNING] A native crash would leave no crash report: {e}")
-    return reports
 
 
 def _end_native_trace(path):
@@ -328,9 +355,9 @@ def _end_native_trace(path):
 
 
 def _report_native_crash(path, fcntl):
-    """The crash report of an ended session's trace file ``path``, if that
-    session crashed (else None); the file is then removed. That of a session
-    still running is left alone."""
+    """The NativeCrash of an ended session's trace file ``path``, its report
+    written, if that session crashed (else None); the file is then removed.
+    That of a session still running is left alone."""
     try:
         with open(path, encoding="utf-8", errors="replace") as trace:
             try:
@@ -340,11 +367,14 @@ def _report_native_crash(path, fcntl):
             if os.fstat(trace.fileno()).st_nlink == 0:
                 return None  # (removed meanwhile, by its session or another start)
             header, _, details = trace.read().partition("\n")
-            report_path = None
+            crash = None
             if details.strip():
                 when = datetime.fromtimestamp(os.fstat(trace.fileno()).st_mtime)
-                started = re.match(r"SolarViewer (\S+), started (.+)", header)
-                version, started = started.groups() if started else ("unknown", "unknown")
+                session = re.match(
+                    r"SolarViewer (\S+?)(?: \((.+?)\))?, started ([^,]+)(?:, log (.+))?$", header
+                )
+                version, program, started, log = session.groups() if session else ("unknown", None, "unknown", None)
+                program = program or MAIN_PROGRAM
                 error = re.search(r"Fatal Python error: (.+)", details)
                 modules = re.search(r"^Extension modules: (.+)\n?", details, re.M)
                 if modules:
@@ -357,17 +387,20 @@ def _report_native_crash(path, fcntl):
                     details.strip(),
                     notes=(
                         f"**Session Started:** {started}",
-                        f"**Reported:** {datetime.now():%Y-%m-%d %H:%M:%S}, at the "
-                        "next start (sections 2 to 4 describe that one)",
+                        f"**Reported:** {datetime.now():%Y-%m-%d %H:%M:%S}, by {_program} "
+                        "(sections 2 to 4 describe that session)",
                     ),
                     language="",
                     modules="Those with native code, besides Python's own: "
                     + (f"`{modules.group(1).strip()}`" if modules else "none."),
                     version=version,
+                    program=program,
+                    log=log,
                 )
-                print(f"SolarViewer crashed in an earlier session; a crash report has been saved to: {report_path}")
+                crash = NativeCrash(report_path, program)
+                print(f"{program} crashed; a crash report has been saved to: {report_path}")
             os.remove(path)
-            return report_path
+            return crash
     except Exception as e:
         print(f"[WARNING] Could not report the crash recorded in {path}: {e}")
         return None
@@ -387,8 +420,9 @@ _notifier = None
 def set_main_window(window):
     """Make unhandled exceptions non-fatal from now on.
 
-    Call once the main window is shown. Before that (during startup) an
-    unhandled exception still exits the application after writing a report.
+    Call once the main window (or the tool's) is shown. Before that (during
+    startup) an unhandled exception still exits the application after writing
+    a report.
     """
     global _main_window, _notifier
     _main_window = window
@@ -430,50 +464,68 @@ def _restore_cursor():
 
 def _notify_user(exctype, value, tb, report_path):
     """Show a non-blocking message about the error (one at a time)."""
+    said = f"{exctype.__name__}: {value}"
+    if len(said) > 300:
+        said = said[:300] + "…"  # (the details have it whole)
     _show_message(
-        "Unexpected Error",
-        "Something went wrong. SolarViewer is still running, but the last "
-        "action may not have completed.",
-        f"{exctype.__name__}: {value}\n\nA crash report was saved to:\n{report_path}",
+        "Something went wrong",
+        [
+            f"{_program} is still running, but what it was doing may not have finished.",
+            said,
+            report_advice([report_path] if report_path else []),
+        ],
         "".join(traceback.format_exception(exctype, value, tb)),
     )
 
 
-def show_native_crash_reports(reports):
-    """Tell the user an earlier session crashed, where ``reports`` (from
-    :func:`watch_for_native_crashes`) are. Call once the main window is up."""
-    if not reports:
+def show_native_crash_reports(crashes):
+    """Tell the user of the crashes of earlier sessions, whose reports were
+    just written (``crashes``, see watch_for_native_crashes)."""
+    if not crashes:
         return
+    _show_message(
+        f"{crashes[-1].program} stopped unexpectedly the last time it ran",
+        [report_advice([crash.report for crash in crashes])],
+    )
+
+
+def report_advice(reports):
+    """Where the crash ``reports`` are, and what to do with them (rich text)."""
+    from html import escape
+
+    if not reports:
+        return "No report of it could be saved; the details say what went wrong."
+    home = str(Path.home())
     if len(reports) == 1:
-        where = f"A crash report was saved to:\n{reports[0]}"
+        text = f"A crash report was saved to:<br>{escape(str(reports[0]).replace(home, '~'))}"
     else:
-        where = f"{len(reports)} crash reports were saved to:\n{CRASH_REPORTS_DIR}"
-    _show_message("SolarViewer Crashed", "SolarViewer stopped unexpectedly the last time it ran.", where)
+        text = f"{len(reports)} crash reports were saved to:<br>{escape(str(CRASH_REPORTS_DIR).replace(home, '~'))}"
+    try:
+        from .utils.update_checker import ISSUES_PAGE
+    except ImportError:
+        return text  # (whatever is broken here, the message must come)
+    return (
+        f"{text}<br><br>To have it fixed, attach the report to an <a href='{ISSUES_PAGE}'>issue on GitHub</a>, "
+        "with a few words on what you were doing. Look through it first: it ends with the log, which names your files."
+    )
 
 
-def _show_message(title, text, informative, detailed=None):
-    """A non-blocking warning over the main window (one at a time)."""
+def _show_message(title, paragraphs, detailed=None):
+    """A non-blocking warning over the main window (one at a time). The last
+    of the ``paragraphs`` is rich text (report_advice)."""
     global _error_dialog
     if _error_dialog is not None:
         return  # Already showing one; the report is saved regardless
 
+    from html import escape
+
     from PyQt5.QtCore import Qt
     from PyQt5.QtWidgets import QMessageBox
 
-    from .ui.errors import word_details_button
+    from .ui.errors import message_box
 
-    dialog = QMessageBox(_main_window)
-    dialog.setIcon(QMessageBox.Warning)
-    dialog.setWindowTitle(title)
-    dialog.setText(text)
-    dialog.setInformativeText(informative)
-    if detailed:
-        dialog.setDetailedText(detailed)
-        word_details_button(dialog)
-    dialog.setTextInteractionFlags(Qt.TextSelectableByMouse)
-    dialog.setStandardButtons(QMessageBox.Ok)
-    dialog.setDefaultButton(QMessageBox.Ok)  # (not Show Details, which comes first)
-    dialog.setWindowModality(Qt.NonModal)
+    text = "<br><br>".join([escape(paragraph) for paragraph in paragraphs[:-1]] + paragraphs[-1:])
+    dialog = message_box(_main_window, QMessageBox.Warning, title, text, detailed, modality=Qt.NonModal)
     dialog.setAttribute(Qt.WA_DeleteOnClose)
 
     def on_finished(_result):
@@ -591,8 +643,11 @@ def thread_excepthook(args):
         traceback.print_exception(args.exc_type, args.exc_value, args.exc_traceback)
 
 
-def install_crash_handler():
-    """Enable the crash handler for both main and worker threads."""
+def install_crash_handler(program=MAIN_PROGRAM):
+    """Enable the crash handler for both main and worker threads. ``program``
+    is what the reports and messages call this process ("the log viewer")."""
+    global _program
+    _program = program[0].upper() + program[1:]
     sys.excepthook = crash_excepthook
 
     # Also catch unhandled exceptions in non-main threads (Python 3.8+)

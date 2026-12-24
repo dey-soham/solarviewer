@@ -248,9 +248,8 @@ Examples:
 
         show_error(
             None,
-            "Startup error",
-            "SolarViewer failed to start. Check that all dependencies are installed "
-            "and try again; the details say what went wrong.",
+            "SolarViewer could not start",
+            "Check that all dependencies are installed and try again; the details say what went wrong.",
             error_msg,
         )
         sys.exit(1)

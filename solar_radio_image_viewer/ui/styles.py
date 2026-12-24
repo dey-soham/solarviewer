@@ -1422,6 +1422,22 @@ def get_stylesheet(palette, is_dark=True):
     }}
 
     /* ===== Qt's own dialogs: its stock icons in the theme's colours ===== */
+    /* (a message box with a subject and a detail under it: the subject
+       stands out, and gets a line of its own however short it is. The
+       labels' names are Qt's) */
+    QMessageBox[informativeText] QLabel#qt_msgbox_label {{
+        font-size: {FONT_SECTION}pt;
+        font-weight: 600;
+    }}
+    QMessageBox QLabel#qt_msgbox_informativelabel {{
+        min-width: 340px;
+    }}
+    /* (the line over the details: a QFrame::HLine, white in the dark theme) */
+    QMessageBox QFrame[frameShape="4"] {{
+        background-color: {p['divider']};
+        border: none;
+        max-height: 1px;
+    }}
     QMessageBox {{
         messagebox-critical-icon: {icon('msg_error')};
         messagebox-warning-icon: {icon('msg_warning')};
