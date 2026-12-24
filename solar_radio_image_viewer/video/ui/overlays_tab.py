@@ -253,8 +253,8 @@ class OverlaysTabMixin:
         self.choose_box_btn = QPushButton("Choose on preview")
         self.choose_box_btn.setCheckable(True)
         self.choose_box_btn.setToolTip(
-            "Drag the box that curves of a “box” are worked out from on the preview\n"
-            "(press again, or Esc, to leave it)"
+            "Drag a box on the preview, which the curves of “Box” are then worked out\n"
+            "from (press again, or Esc, to leave it)"
         )
         self.choose_box_btn.toggled.connect(self._ask_for_curve_box)
         self.clear_box_btn = QPushButton("Clear")
@@ -326,7 +326,7 @@ class OverlaysTabMixin:
             curve["source"] = source.currentData()
             quantity = QComboBox()
             for key, text in QUANTITIES.items():
-                quantity.addItem(text, key)
+                quantity.addItem(text[:1].upper() + text[1:], key)
             quantity.setCurrentIndex(max(quantity.findData(curve.get("quantity", "max")), 0))
             curve["quantity"] = quantity.currentData()
             quantity.setToolTip(
@@ -336,7 +336,7 @@ class OverlaysTabMixin:
             area.setToolTip("The pixels it is worked out from")
             areas = IMAGE_AREAS if curve["source"] == "image" else LAYER_AREAS
             for key, text in areas.items():
-                area.addItem(text, key)
+                area.addItem(text[:1].upper() + text[1:], key)
             area.setCurrentIndex(max(area.findData(curve.get("area")), 0))
             curve["area"] = area.currentData()
             remove = QToolButton()

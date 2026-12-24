@@ -98,12 +98,13 @@ class PreviewMixin:
             return
 
         if files != self._preview_files:
+            place = self._place_in(files)
             self._preview_files = files
             # Other frames: fetch only the sample until asked for all again
             self._end_render_all()
             panel.slider.blockSignals(True)
             panel.slider.setRange(0, len(files) - 1)
-            panel.slider.setValue(files.index(self.reference_image) if self.reference_image in files else 0)
+            panel.slider.setValue(place)
             panel.slider.blockSignals(False)
         panel.slider.setEnabled(len(files) > 1)
 
@@ -115,6 +116,16 @@ class PreviewMixin:
 
         self._preview_request += 1
         self._preview_renderer.request(self._preview_request, files, index, options)
+
+    def _place_in(self, files):
+        """Which frame of the new ``files`` to show: that of the image shown,
+        or of the next one after it that is still there; else the first."""
+        old, at = self._preview_files, self.preview_panel.slider.value()
+        if at < len(files) and files[at] == self.reference_image:
+            return at  # (a single image is in every frame)
+        places = {path: place for place, path in reversed(list(enumerate(files)))}
+        near = (self.reference_image, *old[at:], *reversed(old[:at]))
+        return next((places[path] for path in near if path in places), 0)
 
     def _on_preview_status(self, request_id, text, done, total):
         if request_id == self._preview_request:
@@ -257,7 +268,9 @@ class PreviewMixin:
 
     # ---------- Going through the frames ----------
 
-    def _on_preview_slider(self, _value):
+    def _on_preview_slider(self, place):
+        if place < len(self._preview_files):
+            self.reference_image = self._preview_files[place]
         self._preview_timer.start(0)  # the same frames: no need to plan them
 
     def _toggle_play(self, playing):

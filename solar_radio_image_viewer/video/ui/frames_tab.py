@@ -4,7 +4,7 @@ Frames tab: which frames make the video.
 
 from contextlib import nullcontext
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -33,14 +33,24 @@ def gap_text(gap):
 
 class _FramesTable(QTableWidget):
     """The frames and their ticks: Space changes that of the current row (a
-    click in a row makes another cell of it current)."""
+    click in a row makes another cell of it current). ``rowChosen`` is of a
+    row clicked beside its tick, or gone to with the keys."""
+
+    rowChosen = pyqtSignal(int)
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.cellClicked.connect(lambda row, column: column != TICK and self.rowChosen.emit(row))
 
     def keyPressEvent(self, event):
-        tick = self.item(self.currentRow(), TICK)
+        row = self.currentRow()
+        tick = self.item(row, TICK)
         if event.key() == Qt.Key_Space and tick is not None:
             tick.setCheckState(Qt.Unchecked if tick.checkState() == Qt.Checked else Qt.Checked)
-        else:
-            super().keyPressEvent(event)
+            return
+        super().keyPressEvent(event)
+        if self.currentRow() != row:
+            self.rowChosen.emit(self.currentRow())
 
 
 class FramesTabMixin:
@@ -51,10 +61,7 @@ class FramesTabMixin:
         scroll, layout = tab_page()
 
         _, form = form_group("Which frames", layout)
-        self.frame_start_edit = QLineEdit()
-        self.frame_start_edit.setPlaceholderText("2023-03-10 13:25:00, or empty: from the first")
-        self.frame_end_edit = QLineEdit()
-        self.frame_end_edit.setPlaceholderText("2023-03-10 13:29:50, or empty: to the last")
+        self.frame_start_edit, self.frame_end_edit = QLineEdit(), QLineEdit()
         for edit, name, end in (
             (self.frame_start_edit, "From", "first"), (self.frame_end_edit, "To", "last")
         ):
@@ -82,6 +89,7 @@ class FramesTabMixin:
         self._excluded_frames = set()
         self._shown_frame_rows = None  # what the table holds
         self._subtracted_row = None  # the frame that is only subtracted
+        self._rows_in = []  # those of the video's frames
         self.frames_table = _FramesTable(0, 4)
         self.frames_table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours"])
         for column, tip in (
@@ -96,6 +104,7 @@ class FramesTabMixin:
             self.frames_table.horizontalHeaderItem(column).setToolTip(tip)
         self.frames_table.verticalHeader().setVisible(False)
         self.frames_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.frames_table.setWordWrap(False)
         self.frames_table.setTextElideMode(Qt.ElideMiddle)  # (long names differ at their end)
         self.frames_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         header = self.frames_table.horizontalHeader()
@@ -109,10 +118,11 @@ class FramesTabMixin:
         header.setSectionResizeMode(CONTOURS, QHeaderView.Stretch)
         header.setStretchLastSection(False)
         self.frames_table.setToolTip(
-            "Untick a frame to leave it out of the video. With several rows selected\n"
-            "(Shift or Ctrl and a click), a tick is that of all of them."
+            "Click a frame to preview it. Untick it to leave it out of the video: with\n"
+            "several rows selected (Shift or Ctrl and a click), a tick is that of all of them."
         )
         self.frames_table.itemChanged.connect(self._on_frame_ticked)
+        self.frames_table.rowChosen.connect(self._preview_row)
         self.frames_table.setMinimumHeight(220)
         layout.addWidget(self.frames_table, 1)
 
@@ -167,10 +177,21 @@ class FramesTabMixin:
 
     # ---------- The table ----------
 
+    def _name_ends(self, times=()):
+        """From and To say, while empty, which images they stand for: at which
+        of the ``times`` (None for one that is not known), also to show how a
+        time is written."""
+        known, tenths = [when for when in times if when is not None], has_tenths(times)
+        for edit, end, at in ((self.frame_start_edit, "first", min), (self.frame_end_edit, "last", max)):
+            example = time_text(at(known), tenths) if known else "a time such as 2023-03-10 13:25:00"
+            edit.setPlaceholderText(f"the {end}: {example}" if known else f"the {end}, or {example}")
+
     def _show_no_frames(self, why):
         self._shown_frame_rows = self._subtracted_row = None
+        self._rows_in = []
         self.frames_table.setRowCount(0)
         self.frames_table.setColumnHidden(CONTOURS, True)
+        self._name_ends()
         self.frames_summary_label.setText(why)
         self._offer_include_all()
 
@@ -183,6 +204,7 @@ class FramesTabMixin:
             with busy(f"Listing {len(rows)} frames…", self) if len(rows) > 1000 else nullcontext():
                 self._fill_frames_table(plan, rows)
             self._shown_frame_rows = shown
+            self._name_ends(plan["times"])
         self._show_which_are_in(running)
 
     def _fill_frames_table(self, plan, rows):
@@ -216,6 +238,11 @@ class FramesTabMixin:
         table.blockSignals(False)
         self._subtracted_row = None
 
+    def _preview_row(self, row):
+        """Show the frame of the table's ``row`` in the preview, if it is one."""
+        if row in self._rows_in:
+            self.preview_panel.slider.setValue(self._rows_in.index(row))
+
     def _show_which_are_in(self, running):
         """Tick the frames that are in the video, and count them."""
         table = self.frames_table
@@ -240,7 +267,8 @@ class FramesTabMixin:
             self._subtracted_row = subtracted
         table.blockSignals(False)
         table.viewport().update()
-        text = f"{len(used) - (subtracted is not None)} of {len(ticks)} frames in the video"
+        self._rows_in = used[1:] if subtracted is not None else used
+        text = f"{len(self._rows_in)} of {len(ticks)} frames in the video"
         if subtracted is not None:
             text += " (the first is only subtracted from the second)"
         self.frames_summary_label.setText(text)
