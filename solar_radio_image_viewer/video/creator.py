@@ -403,6 +403,9 @@ def _colour_range(data, options, global_range):
     return display_range(low, high)
 
 
+NOT_SHOWN = "Frame not shown: "  # begins the problem of a frame that is an error frame
+
+
 def process_image(
     file_path,
     options,
@@ -429,7 +432,7 @@ def process_image(
 
     def not_shown(reason):
         logger.warning(f"Frame {frame_idx + 1} ({name}) not shown: {reason}")
-        report(f"Frame not shown: {reason}")
+        report(NOT_SHOWN + reason)
         return create_error_frame(options, reason, frame_idx, name)
 
     try:
@@ -1924,25 +1927,31 @@ def _render_video(
 
     # Render and write the frames in order, one at a time
     render_start = time.time()
-    written = 0
+    written = shown = 0
+    why_not = None  # the first reason why a frame is an error frame
     frames = _frames_in_order(
         files, options, global_stats, frame_contours, executor, max(workers, 1)
     )
     try:
         with video_writer(output_file, options) as writer:
             for i, frame, frame_problems in frames:
+                missing = [m[len(NOT_SHOWN):] for m in frame_problems if m.startswith(NOT_SHOWN)]
                 for message in frame_problems:
                     if problems is not None:
                         problems[message] = problems.get(message, 0) + 1
                 if frame is not None:
                     writer.append_data(ensure_even_dimensions(frame))
                     written += 1
+                    shown += not missing
+                    why_not = why_not or (missing[0] if missing else None)
                 else:
                     logger.warning(f"Could not process frame {i} ({files[i]})")
                 if progress_callback and not progress_callback(i + 1, total_frames):
                     raise _Cancelled()
             if not written:
                 raise RuntimeError("no frame could be drawn")
+            if not shown:
+                raise NothingToShow(f"None of the frames can be shown: {why_not}")
             # Closing the writer can take as long as a good many frames
             if status_callback:
                 status_callback("Finishing the video file…", 0, 0)
