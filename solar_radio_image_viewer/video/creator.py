@@ -452,7 +452,10 @@ def process_image(
         # WCS and contours)
         shift = _rotation_shift(options, header, report)
         whole = data
-        data, region_origin = crop_region(data, options, shift=shift)
+        try:
+            data, region_origin = crop_region(data, options, shift=shift)
+        except FrameError as e:
+            return not_shown(f"{e.image} {e}")
         if not np.isfinite(data).any():
             return not_shown("the region shown is blank")
         width, height = options.get("frame_size") or frame_size(options, data.shape)
@@ -1423,7 +1426,8 @@ def region_bounds(options, shape, shift=(0, 0)):
     """(x_min, x_max, y_min, y_max), inclusive, of the region shown in an
     image of ``shape`` (rows, columns), moved by ``shift`` pixels; None if
     the whole image is shown. With region_width / region_height (set by
-    prepare_video_options) every frame's region has that size."""
+    prepare_video_options) every frame's region has that size. Raises
+    FrameError for an image that has none of it."""
     if not options.get("region_enabled", False):
         return None
     rows, cols = shape[:2]
@@ -1433,12 +1437,10 @@ def region_bounds(options, shape, shift=(0, 0)):
     x_min, x_max, y_min, y_max = x_min + dx, x_max + dx, y_min + dy, y_max + dy
 
     if "region_width" in options and "region_height" in options:
-        width, height = options["region_width"], options["region_height"]
-        if x_min >= cols or y_min >= rows:
-            logger.warning("Region outside the image: showing its lower left corner")
-            x_min, y_min = 0, 0
-        x_max = x_min + width - 1
-        y_max = y_min + height - 1
+        x_max = x_min + options["region_width"] - 1
+        y_max = y_min + options["region_height"] - 1
+    if x_min >= cols or y_min >= rows or x_max < 0 or y_max < 0:
+        raise FrameError(f"has nothing in the region shown (it is {cols}×{rows} pixels)")
 
     x_min, x_max = (max(0, min(v, cols - 1)) for v in (x_min, x_max))
     y_min, y_max = (max(0, min(v, rows - 1)) for v in (y_min, y_max))
@@ -1541,7 +1543,10 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         # one size, even as H.264 needs it: a pixel more where there is one
         options.pop("region_width", None)
         options.pop("region_height", None)
-        x_min, x_max, y_min, y_max = region_bounds(options, shape)
+        try:
+            x_min, x_max, y_min, y_max = region_bounds(options, shape)
+        except FrameError as e:
+            raise NothingToShow(f"The first image {e}.")
         x_min, x_max = _even(x_min, x_max, shape[1])
         y_min, y_max = _even(y_min, y_max, shape[0])
         options.update(
