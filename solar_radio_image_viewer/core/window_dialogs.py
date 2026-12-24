@@ -30,19 +30,15 @@ class WindowDialogsMixin:
     """
 
     def show_log_console(self):
-        """Show the embedded log console dialog."""
-        try:
-            from ..log_console import LogConsole
+        """What SolarViewer prints and logs, in one window for the whole run."""
+        from ..log_console import LogConsole
 
-            console = LogConsole.get_instance()
-            console.show()
-            console.raise_()
-            console.activateWindow()
-        except ImportError:
-            self.statusBar().showMessage("Could not open the log console: its module is missing")
-        except Exception as e:
-            logger.error(f"Failed to open log console: {e}")
-            self.statusBar().showMessage(f"Could not open the log console: {e}")
+        console = LogConsole.get_instance()
+        if console.isMinimized():
+            console.showNormal()
+        console.show()
+        console.raise_()
+        console.activateWindow()
 
     def show_batch_dialog(self):
         from ..dialogs import BatchProcessDialog

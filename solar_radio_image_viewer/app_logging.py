@@ -11,6 +11,7 @@ with a log file of its own beside it (:func:`tool_log`).
 """
 
 import logging
+import re
 import sys
 import threading
 from logging.handlers import RotatingFileHandler
@@ -18,6 +19,8 @@ from pathlib import Path
 
 LOG_FILE = Path.home() / ".solarviewer" / "logs" / "solarviewer.log"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"  # (starts each line of the file, with a space after it)
+# The colours and cursor moves that programs write for a terminal
+TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 _installed = False
 _log_file = LOG_FILE  # this process's (see setup)
@@ -52,7 +55,7 @@ class _LineFile:
             lines = (self._partial + text).split("\n")
             self._partial = lines.pop()
         for line in lines:
-            line = line.rsplit("\r", 1)[-1].rstrip()
+            line = TERMINAL_CODES.sub("", line).rstrip().rsplit("\r", 1)[-1]
             if line:
                 self.handler.handle(logging.makeLogRecord({"msg": line}))
 
