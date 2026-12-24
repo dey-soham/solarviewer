@@ -913,7 +913,7 @@ SECTIONS = (
         Bullets((
             Item("{Apps → Helioviewer browser} opens on the image in the current tab, as the sun button in "
                  "its inspector header does: it loads the images of half an hour either side of its time "
-                 "at once, and marks that time on the band (**Radio image**). Without an image, it opens "
+                 "at once, and marks that time on the band (**Your image**). Without an image, it opens "
                  "on the last range used.",
                  "Apps → Helioviewer browser"),
             "Double-click an instrument in the list at the left to load it (hold `Ctrl` and click a second "
