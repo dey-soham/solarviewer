@@ -1405,11 +1405,10 @@ class RadioSpectraTabMixin:
         keys = self._spectra_keys()
         on_sheet = self.originals_btn.isChecked()  # every image has its tile there: only what a plot hides is said
         notes = []
-        if not on_sheet and self._any_lane_in_use():  # why a lane that other dates have is not on this stack
-            if "stereo_a" not in keys and "stereo_a" not in self._lanes_hidden:
-                notes.append("STEREO began in 2006")
-            elif "stereo_b" not in keys and "stereo_b" not in self._lanes_hidden:
-                notes.append("STEREO-B ended in 2014")
+        # Why a lane that other dates have is not on this stack
+        gone = [key for key in ("stereo_a", "stereo_b") if key not in keys and key not in self._lanes_hidden]
+        if gone and not on_sheet and self._any_lane_in_use():
+            notes.append("STEREO-B ended in 2014" if "stereo_a" in keys else "STEREO began in 2006")
         notes += [
             lane.registration.note for key, lane in self.spectrum_lanes.items()
             if lane.registration and lane.registration.note and (on_sheet or key not in NO_LANE)

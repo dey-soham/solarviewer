@@ -235,10 +235,11 @@ class KpStrip(IndexStrip):
             painter.fillRect(bar, colour)
             label = " ".join(part for part in (kp_text(value), g_level(value)) if part)
             painter.setPen(QColor(palette["text"]))
-            # Clear of the line: at the foot of the bar, or over the two of them where they are low
+            # Clear of the line: at the foot of the bar, or over the two of them
+            # where they are low. (As a storm begins the line is both)
             near = [value, *(v for v in (self.hp30 or ())[index * 6:index * 6 + 6] if v is not None)]
-            foot = body.bottom() - 1 - LABEL_HEIGHT
-            place = foot if y(min(near)) <= foot else y(max(near)) - LABEL_HEIGHT
+            foot, over = body.bottom() - 1 - LABEL_HEIGHT, y(max(near)) - LABEL_HEIGHT
+            place = foot if y(min(near)) <= foot or over < body.top() else over
             if painter.fontMetrics().horizontalAdvance(label) + SPACE_XS <= right - left:
                 painter.drawText(QRectF(left, place, right - left, LABEL_HEIGHT), Qt.AlignCenter, label)
         if self.hp30:
