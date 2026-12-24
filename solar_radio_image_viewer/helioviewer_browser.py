@@ -617,6 +617,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.lwa_notes: List[str] = []
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
+        self._range_shown = None  # the Start and End that the frames shown are of
         self.region: Optional[hvw.Region] = None  # the reframed field, None for the full one
         self.overlay: Optional[Tuple[catalog.Source, int]] = None  # the composite's second layer and its opacity
         self.radio_fov = self.target.fov
@@ -1976,7 +1977,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def load(self):
         """Find the images of the range and download them, those nearest the
-        time of interest first (the first ones, when the range has none)."""
+        time of interest first (the first ones, when the range has none).
+        For the range shown already (another instrument of it, another field,
+        a region) that is the time looked at."""
         self._fields_committed()  # Return in a field loads before the field says it was edited
         got = self.range_fields()
         if got is None:
@@ -1990,6 +1993,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._remember(start, end)
         self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
         at = self._focus if self._focus is not None and start <= self._focus <= end else None
+        if self.frames and self.current is not None and self._range_shown == (start, end):
+            at = self.frames[self.current].wanted
         self._stop_everything()
         if isinstance(source, catalog.Source):
             self._load_helioviewer(source, at, start, end)
@@ -2086,6 +2091,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.lwa_mode = False
         self._leave_lwa_look()
         self.plan, self.loaded = plan, request
+        self._range_shown = (plan.start, plan.end)
         self._take_frames(plan.frames)
         self._set_region(request.region)
         self.view.set_observer(source.observatory)
@@ -2356,6 +2362,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         entry, at = request[:2]
         self._lwa_known, self._lwa_request = True, request
+        self._range_shown = self._filled if request[-1] is not None else request[2:4]  # (a day's movie filled the fields itself)
         self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
         self.plan = self.loaded = None
         self.lwa_mode = True
