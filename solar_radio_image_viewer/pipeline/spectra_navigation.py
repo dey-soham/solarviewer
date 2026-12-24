@@ -59,32 +59,15 @@ class SpectraNavigationMixin:
         return max(0, start), min(start + window, total)
 
     def _sample_dt(self):
-        """The typical spacing of the time axis, in seconds."""
+        """The typical spacing of the time axis, in seconds (not just that of
+        the first two samples: cadences can be uneven, with gaps); 1 for a
+        sample alone. (A microsecond at least: the times tell no less.)"""
         sample = self._full_time_axis[:100_001]
-        return float(np.median(np.abs(np.diff(sample))))
+        return max(1e-6, float(np.median(np.diff(sample)))) if len(sample) > 1 else 1.0
 
     def _calculate_window_samples(self):
-        """Safely calculate window samples from time axis and duration."""
-        if self._full_time_axis is None or len(self._full_time_axis) < 2:
-            return 1
-
-        # The typical spacing (not just the first two samples': cadences
-        # can be uneven, with gaps)
-        dt = self._sample_dt()
-        if dt == 0:
-            self.logger.warning(
-                "Zero time delta detected in time axis. Using total samples as window."
-            )
-            # Return total samples to avoid infinite pages/invalid windowing
-            return len(self._full_time_axis)
-
-        try:
-            val = (self._window_duration_min * 60.0) / dt
-            if np.isinf(val) or np.isnan(val):
-                return len(self._full_time_axis)
-            return max(1, int(val))
-        except (ZeroDivisionError, OverflowError, ValueError):
-            return len(self._full_time_axis)
+        """How many samples a page of the length set holds."""
+        return max(1, int(self._window_duration_min * 60.0 / self._sample_dt()))
 
     # -------------------------- Paging & Navigation -----------------------------
     def _show_nav_mode(self):
@@ -414,8 +397,7 @@ class SpectraNavigationMixin:
         sample = self._full_time_axis[:1000]
         if np.abs(sample - np.round(sample)).max() < 1e-3:
             return 0
-        dt = self._sample_dt() if len(sample) > 1 else 1.0
-        return int(np.clip(np.ceil(1 - np.log10(dt)), 2, 6)) if dt > 0 else 6
+        return int(np.clip(np.ceil(1 - np.log10(self._sample_dt())), 2, 6))
 
     def _runs_on(self):
         """Whether the file runs into another day: its times need a date."""
@@ -485,7 +467,7 @@ class SpectraNavigationMixin:
         if t1 < t0 and t1 + 86400 <= times[-1] and "-" not in self.rangeToEdit.text():
             t1 += 86400  # (from 23:00 to 01:00: of the next day)
         t0, t1 = sorted((t0, t1))
-        slack = 0.1 * self._sample_dt() if len(times) > 1 else 0.0  # (the boxes' times are rounded)
+        slack = 0.1 * self._sample_dt()  # (the boxes' times are rounded)
         start = int(np.searchsorted(times, t0 - slack, "left"))
         stop = int(np.searchsorted(times, t1 + slack, "right"))
         if stop <= start:

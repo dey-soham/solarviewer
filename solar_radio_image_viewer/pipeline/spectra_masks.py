@@ -56,11 +56,11 @@ class SpectraMasksMixin:
     ``_cleaning``, ``_do``, ``_file_ranges``, ``_full_freq_axis``,
     ``_full_time_axis``, ``_image``, ``_image_index``, ``_images``, ``_part``,
     ``_previewing``, ``_redisplay``, ``_remote``, ``_rfi_cache``,
-    ``_rfi_options``, ``_save_folder``, ``_saved_cleaning``, ``_shown_raw``,
-    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``,
-    ``canvas``, ``current_filename``, ``extendMaskBtn``,
-    ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
-    ``rfiNote``, ``rfiSlider``, ``roiButton``
+    ``_rfi_options``, ``_sample_dt``, ``_save_folder``, ``_saved_cleaning``,
+    ``_shown_raw``, ``_spectrum_index``, ``_time_dim``,
+    ``_update_status_summary``, ``canvas``, ``current_filename``,
+    ``extendMaskBtn``, ``extendSelectedAct``, ``keepBtn``, ``logger``,
+    ``maskSummary``, ``rfiNote``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less
@@ -155,8 +155,9 @@ class SpectraMasksMixin:
         (None: none of it)."""
         times, freqs = self._full_time_axis, self._full_freq_axis
         nf = self._channel_count()
-        t0 = int(np.searchsorted(times, saved["from_mjd"] * 86400.0 - 1e-3, "left"))
-        t1 = int(np.searchsorted(times, saved["to_mjd"] * 86400.0 + 1e-3, "right"))
+        slack = min(1e-3, 0.1 * self._sample_dt())  # (seconds: their days are rounded)
+        t0 = int(np.searchsorted(times, saved["from_mjd"] * 86400.0 - slack, "left"))
+        t1 = int(np.searchsorted(times, saved["to_mjd"] * 86400.0 + slack, "right"))
         if "from_mhz" in saved and freqs is not None:
             inside = np.flatnonzero((freqs >= saved["from_mhz"] - 1e-6) & (freqs <= saved["to_mhz"] + 1e-6))
             f0, f1 = (int(inside[0]), int(inside[-1]) + 1) if len(inside) else (0, 0)

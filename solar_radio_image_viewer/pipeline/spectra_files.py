@@ -52,6 +52,60 @@ class _NoDataImage:
         return self[...].T
 
 
+class _InOrder:
+    """An image whose rows or columns the file does not list in the order of
+    their times or frequencies (a band after a higher one, pieces put
+    together that overlap), read in that order. ``rows`` and ``columns``:
+    the file's, as they follow each other; None where they do already."""
+
+    def __init__(self, data, rows, columns):
+        self._data, self._orders = data, (rows, columns)
+        self.shape, self.ndim, self.size, self.dtype = data.shape, data.ndim, data.size, data.dtype
+
+    def __getitem__(self, key):
+        rows, columns = (part if order is None else order[part] for part, order in zip(key, self._orders))
+        if isinstance(rows, np.ndarray) and isinstance(columns, np.ndarray):
+            return self._data[np.ix_(rows, columns)]
+        return self._data[rows, columns]
+
+
+def in_order(image, time_dim, orders):
+    """``image`` with its time samples and its channels in the ``orders``
+    (of the one, of the other) that ``order_of`` gave."""
+    if orders[0] is None and orders[1] is None:
+        return image
+    return _InOrder(image, *(orders if time_dim == 0 else orders[::-1]))
+
+
+def order_of(values, either_way=False):
+    """The order in which ``values`` rise; None when the file has them so
+    (or falling, if ``either_way`` will do)."""
+    steps = np.diff(values)
+    if (steps >= 0).all() or (either_way and (steps <= 0).all()):
+        return None
+    return np.argsort(values, kind="stable")
+
+
+def times_of_each(times):
+    """``times`` (seconds) with one of its own for each sample: one that has
+    none (NaN), or that of the sample before (a file may give them to the
+    second only), follows that by as much as samples do here, or by less
+    where the next is nearer. None if they tell one instant at the most."""
+    times = np.asarray(times, dtype=np.float64)
+    given = np.flatnonzero(np.isfinite(times))
+    given = given[np.r_[True, np.diff(times[given]) != 0][: len(given)]]
+    if len(given) == len(times):
+        return times
+    if len(given) < 2:
+        return None
+    steps = np.diff(times[given]) / np.diff(given)
+    usual = np.median(np.abs(steps))
+    step = np.sign(np.median(steps)) * np.r_[np.minimum(np.abs(steps), usual), usual]
+    rows = np.arange(len(times))
+    before = np.maximum(np.searchsorted(given, rows, "right") - 1, 0)  # the time given that each follows
+    return times[given[before]] + (rows - given[before]) * step[before]
+
+
 class Plane(NamedTuple):
     """One plane of an image cube in the file, e.g. a Stokes parameter."""
 
@@ -286,11 +340,13 @@ class SpectraFilesMixin:
                 header.append(card)
         return header
 
-    def _image(self, index=None):
+    def _image(self, index=None, time_dim=None):
         """The image shown: the spectrum, or another of the file's images of
-        the same shape (View > Data shown), e.g. a noise image; or ``index``."""
+        the same shape (View > Data shown), e.g. a noise image; or ``index``.
+        Its time samples (along ``time_dim``) and channels in order."""
         index = self._image_index if index is None else index
-        return self._image_data(self.hdul[index.hdu if isinstance(index, Plane) else index], index)
+        image = self._image_data(self.hdul[index.hdu if isinstance(index, Plane) else index], index)
+        return in_order(image, self._time_dim if time_dim is None else time_dim, self._orders)
 
     def _fill_image_menu(self):
         """View > Data shown: the file's images that can be shown in place of
@@ -451,10 +507,10 @@ class SpectraFilesMixin:
     def swapTimeAndFrequency(self):
         """Take the image's other axis as time (square images the header
         doesn't describe; of others the lengths say it)."""
-        data = self._image() if self.hdul else None
+        time_dim = 1 - self._time_dim
+        data = self._image(time_dim=time_dim) if self.hdul else None
         if data is None or data.shape[0] != data.shape[1]:
             return
-        time_dim = 1 - self._time_dim
         try:
             view = self._read_view("Reading the image…", data, time_dim)
             self._time_dim = time_dim
@@ -563,7 +619,7 @@ class SpectraFilesMixin:
 
     def _interpret_time_column(self, t_raw, header):
         """Interpret a raw TIME column from a FITS binary table."""
-        t_first = float(t_raw[0])
+        t_first = float(t_raw[np.isfinite(t_raw)][0])
 
         # Each candidate: (label, conversion_func producing MJD-seconds)
         candidates = [
@@ -679,7 +735,10 @@ class SpectraFilesMixin:
     def _open(self, fileName, remote):
         """Read the file off the GUI thread (a file that can't be read, or
         Cancel, leaves the one shown, its masks and its undo history as they
-        are), then show it."""
+        are), then show it. Raises NotSliceable for one on a server that
+        only a whole copy will show."""
+        from ..remote.remote_fits import NotSliceable
+
         shown = os.path.basename(fileName)
         opened = []
 
@@ -698,6 +757,8 @@ class SpectraFilesMixin:
         label = f"Reading {shown} from the server…" if remote else f"Opening {shown}…"
         try:
             hdul, file = self._server_work(label, read)
+        except NotSliceable:
+            raise
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Opening cancelled", 5000)
@@ -740,6 +801,8 @@ class SpectraFilesMixin:
 
         progress(stage="Reading the time and frequency axes…")
         time_axis, freq_axis, assumed_unit = self._read_axes(hdul, header, data_ref)
+        times_given = time_axis
+        time_axis = None if times_given is None else times_of_each(times_given)
         if time_axis is None:
             raise NotASpectrum(
                 "it does not give its times (a TIME_AXIS table, a TIME column or a time axis in the header)"
@@ -752,6 +815,9 @@ class SpectraFilesMixin:
         time_dim = self._guess_time_dim(data_ref, header, nt)
         nf = data_ref.shape[1 - time_dim]
         notes = []  # what the user should know of how it was read
+        without = np.count_nonzero(time_axis != times_given)
+        if without:
+            notes.append(f"{without} of its {nt} samples have no time of their own: spread between the others")
         if freq_axis is None:
             notes.append("it gives no frequencies, so its channels are numbered")
         elif len(freq_axis) != nf or not np.isfinite(freq_axis).all() or (nf > 1 and np.ptp(freq_axis) == 0):
@@ -759,6 +825,20 @@ class SpectraFilesMixin:
             freq_axis = None
         elif assumed_unit:
             notes.append(f"its frequencies have no unit: taken as {assumed_unit}")
+
+        # Whatever is looked up by its time or its frequency (the rows of a
+        # mask, of a page) relies on the samples being in their order
+        orders = order_of(time_axis), None if freq_axis is None else order_of(freq_axis, either_way=True)
+        if any(order is not None for order in orders):
+            if hasattr(data_ref, "min_step"):  # (on a server, where only slices of it can be read)
+                from ..remote.remote_fits import NotSliceable
+
+                raise NotSliceable("its samples are not in the order of their times and frequencies")
+            data_ref = in_order(data_ref, time_dim, orders)
+            if orders[0] is not None:
+                time_axis = times_of_each(time_axis[orders[0]])
+            if orders[1] is not None:
+                freq_axis = freq_axis[orders[1]]
 
         progress(stage="Reading the spectrum…" if not is_large else "Reading the overview…")
         return SimpleNamespace(
@@ -768,6 +848,7 @@ class SpectraFilesMixin:
             is_large=is_large,
             time_axis=time_axis,
             freq_axis=freq_axis,
+            orders=orders,
             notes=notes,
             time_dim=time_dim,
             view=read_view(data_ref, time_dim, nt, not is_large),
@@ -789,7 +870,7 @@ class SpectraFilesMixin:
                     time_axis = self._table_time_axis(hdu)
                 elif "TIME" in columns:
                     t_raw = np.array(hdu.data["TIME"].tolist()).flatten()
-                    if len(t_raw) > 0:
+                    if np.isfinite(t_raw).any():
                         time_axis = self._interpret_time_column(t_raw, header)
             column = next((c for c in columns.values() if _FREQUENCY_COLUMN.match(c.name)), None)
             if column is not None and freq_axis is None:
@@ -828,6 +909,7 @@ class SpectraFilesMixin:
         self._full_time_axis = file.time_axis
         self._full_freq_axis = file.freq_axis
         self._time_dim = file.time_dim
+        self._orders = file.orders
         if before is not None:
             before.close()
 
@@ -936,6 +1018,7 @@ class SpectraFilesMixin:
                 f"Reading {posixpath.basename(path)} from the server…",
                 lambda *_: RemoteFits(files, path),
             )
+            self.openFile(name, remote=remote)
         except NotSliceable as e:
             # Only a whole copy will do
             try:
@@ -974,15 +1057,12 @@ class SpectraFilesMixin:
                     show_error(self, "Could not download the file", f"{name} could not be copied here.", e)
                 return
             self.openFile(local)
-            return
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Opening cancelled", 5000)
             else:
                 self.logger.exception(f"Failed to open {name}")
                 show_error(self, "Could not open the file", f"{name} could not be read.", e)
-            return
-        self.openFile(name, remote=remote)
 
     def _server_work(self, label, work, parent=None):
         """``work(progress, cancelled)`` on a thread, the window drawing and

@@ -315,6 +315,7 @@ class MainWindow(
         self._working = 0  # work being waited for (see _server_work)
         self._spectrum_index = 0  # the spectrum: the first 2-D image (its HDU, or a Plane)
         self._time_dim = 0  # the image's time axis (numpy order)
+        self._orders = (None, None)  # of its time samples and channels, if the file has them in another
         self._image_index = 0  # the image shown (_image)
         self._selected_region = None  # ("mask"|"keep", region) for Delete
         self._goto_time = None  # time to center on once its page is shown
