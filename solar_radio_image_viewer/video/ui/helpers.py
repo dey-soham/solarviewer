@@ -30,6 +30,8 @@ OUTPUT_FORMATS = [
 ]
 
 
+OWN_TIP = Qt.UserRole + 1  # an item's tooltip while it is offered (set_item_enabled)
+
 SIZE_PRESETS = [
     ("Auto (1000 px)", 0),
     ("720 px tall", 720),
@@ -253,13 +255,15 @@ def _opened_file(tab):
 
 
 def set_item_enabled(combo, index, enabled, reason=""):
-    """Offer the item ``index`` of ``combo``, or grey it with a tooltip that
-    says why it is not. Quietly: the item chosen stays."""
+    """Offer the item ``index`` of ``combo``, with its own tooltip, or grey it
+    with one that says why it is not. Quietly: the item chosen stays."""
     item = combo.model().item(index)
     flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
     was_blocked = combo.blockSignals(True)
     try:
+        if item.data(OWN_TIP) is None:
+            item.setData(item.toolTip(), OWN_TIP)
         item.setFlags(item.flags() | flags if enabled else item.flags() & ~flags)
-        item.setToolTip("" if enabled else reason)
+        item.setToolTip(item.data(OWN_TIP) if enabled else reason)
     finally:
         combo.blockSignals(was_blocked)
