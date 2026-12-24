@@ -91,15 +91,16 @@ class SpectraMasksMixin:
             self.logger.warning(f"Masks not kept: {e}")
 
     def _restore_masks(self):
-        """The masks kept from the last time this file was open."""
+        """The masks kept from the last time this file was open; what to
+        say of them ("" without any)."""
         path = self._masks_file()
         if path is None or not os.path.exists(path):
-            return
+            return ""
         try:
             with open(path) as f:
                 saved = json.load(f)
         except (OSError, ValueError):
-            return
+            return ""
         nt = len(self._full_time_axis)
         nf = self._image().shape[1 - self._time_dim]
         masks = [
@@ -111,16 +112,14 @@ class SpectraMasksMixin:
             tuple(k) for k in saved.get("keeps", [])
             if len(k) == 4 and 0 <= k[0] < k[1] <= nt and 0 <= k[2] < k[3] <= nf
         ]
-        if masks or channels or keeps:
-            self._keeps = keeps
-            self._masks = masks
-            self._global_masked_freq_indices = channels
-            self._mask_version += 1
-            self._update_mask_summary()
-            self.statusBar().showMessage(
-                f"Restored the masks from last time ({len(masks)} regions, {len(channels)} channels, "
-                f"{len(keeps)} kept); Clear removes them.", 8000
-            )
+        if not masks and not channels and not keeps:
+            return ""
+        self._keeps = keeps
+        self._masks = masks
+        self._global_masked_freq_indices = channels
+        self._mask_version += 1
+        self._update_mask_summary()
+        return f"with the masks from last time ({self.maskSummary.text()}; Clear removes them)"
 
     def saveMasks(self):
         """Save the masks as times and frequencies (for this file or others)."""

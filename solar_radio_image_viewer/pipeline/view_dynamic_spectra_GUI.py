@@ -1658,6 +1658,7 @@ class MainWindow(
                 self._draw_data(data, time_axis, freq_axis, fast)
 
     LARGE_DRAW = 10_000_000  # samples: from here a draw takes a noticeable time
+    LARGE_FILE = 10_000_000  # samples: from here a file opens in pages
 
     def _draw_data(self, data, time_axis, freq_axis, fast):
         self._shown_raw = (data, time_axis, freq_axis, fast)

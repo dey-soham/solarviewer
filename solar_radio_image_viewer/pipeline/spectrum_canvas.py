@@ -331,18 +331,45 @@ class _AxisLayout:
 
 
 class TimeAxisItem(pg.AxisItem):
-    """A custom AxisItem that formats MJD seconds into UTC HH:MM:SS strings."""
+    """The time axis: MJD seconds, labelled in UTC at round times of the
+    clock (13:05, 13:10), with the date when they run into another day.
+    ``numbered``: the samples have no times, only their numbers."""
+
+    # Seconds between labels, from which the first with room is taken
+    STEPS = (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+    ROOM = 100  # px from a label to the next, at least
+
+    numbered = False
+
+    def tickSpacing(self, minVal, maxVal, size):
+        least = abs(maxVal - minVal) * self.ROOM / max(size, 1)
+        if self.numbered or not least > 0:
+            return super().tickSpacing(minVal, maxVal, size)
+        if self.STEPS[0] <= least <= self.STEPS[-1]:
+            return [(next(step for step in self.STEPS if step >= least), 0)]
+        unit = self.STEPS[-1] if least > self.STEPS[-1] else 1.0  # (days, or parts of a second)
+        power = 10.0 ** np.floor(np.log10(least / unit))
+        return [(unit * next(m * power for m in (1, 2, 5, 10) if m * power * unit >= least), 0)]
 
     def tickStrings(self, values, scale, spacing):
+        if self.numbered:
+            return [f"{v:g}" for v in values]
         try:
             # MJD 0 = 1858-11-17
             times = [datetime(1858, 11, 17) + timedelta(seconds=float(v)) for v in values]
         except (OverflowError, ValueError):
             return [f"{v:.0f}" for v in values]
+        if spacing >= 86400:
+            return [f"{t:%Y-%m-%d}" for t in times]
         # With the date when the ticks span more than a day
-        days = {t.date() for t in times}
-        fmt = "%m-%d %H:%M" if len(days) > 1 else "%H:%M:%S"
-        return [t.strftime(fmt) for t in times]
+        day = "%m-%d " if len({t.date() for t in times}) > 1 else ""
+        if spacing >= 1:
+            return [t.strftime(day + ("%H:%M" if spacing >= 60 else "%H:%M:%S")) for t in times]
+        # (parts of a second, as many digits as they need, rounded: a time
+        # is good to a microsecond)
+        cut = 6 - min(6, int(np.ceil(-np.log10(spacing) - 1e-9)))
+        half = timedelta(microseconds=5 * 10 ** (cut - 1)) if cut else timedelta(0)
+        return [(t + half).strftime(day + "%H:%M:%S.%f")[: -cut or None] for t in times]
 
 
 class FrequencyAxisItem(pg.AxisItem):
@@ -441,7 +468,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._layouts = None  # (_AxisLayout time, _AxisLayout freq) of the data
         self._freq_scale = "auto"  # the frequency axis asked for: auto, linear or log
         self._log_freq = False  # whether it is logarithmic, for the data shown
-        self._freq_unit = "MHz"  # what its values read in
+        self._freq_unit = "MHz"  # what its values read in ("Channel" without frequencies)
         self._box_specs = ([], "#3ddc84")  # the outlines asked for (set_boxes)
         self._selected_spec = None
         self._overlay = None  # flagged share of each sample (0..1), tinted
@@ -489,7 +516,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
         # Main plot with custom time axis; no title (the file's name is in
         # the menu bar) and no autoscale button (Reset view in the toolbar)
         self.freq_axis_item = FrequencyAxisItem(orientation="left")
-        self.plot_item = self.graphics_widget.addPlot(row=0, col=0, axisItems={"left": self.freq_axis_item})
+        self.time_axis_item = TimeAxisItem(orientation="bottom")
+        self.time_axis_item.enableAutoSIPrefix(False)
+        self.plot_item = self.graphics_widget.addPlot(
+            row=0, col=0, axisItems={"left": self.freq_axis_item, "bottom": self.time_axis_item}
+        )
         self.plot_item.hideButtons()
         self.plot_item.setMenuEnabled(False)
         self.plot_item.setLabel("left", "MHz")
@@ -709,17 +740,17 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _make_layouts(self):
         """Where the samples of the data are along time and frequency, the
         frequencies on a linear or a logarithmic axis as asked."""
-        data, time_axis, freq_axis = self._data, self._time_axis, self._freq_axis
-        if time_axis is None or freq_axis is None:
-            self._log_freq, self._freq_unit = False, "MHz"
-            self._layouts = (_AxisLayout(None, data.shape[0]), _AxisLayout(None, data.shape[1]))
+        data, freq_axis = self._data, self._freq_axis
+        time_layout = _AxisLayout(self._time_axis, data.shape[0])
+        if freq_axis is None:  # (the file gives none: channels by their number)
+            self._log_freq, self._freq_unit = False, "Channel"
+            self._layouts = (time_layout, _AxisLayout(None, data.shape[1]))
             return
         freqs = np.asarray(freq_axis, dtype=np.float64)
         wanted = self._freq_scale == "log" or (self._freq_scale == "auto" and prefers_logarithmic(freqs))
         self._log_freq = wanted and can_be_logarithmic(freqs)
         known = freqs[np.isfinite(freqs)]
         self._freq_unit = "kHz" if known.size and np.abs(known).max() < 1 else "MHz"
-        time_layout = _AxisLayout(time_axis, data.shape[0])
         columns = len(time_layout.grid[0]) if time_layout.grid is not None else data.shape[0]
         cells = min(self.GRID_CELLS, self.GRID_PIXELS // max(columns, 1))
         self._layouts = (
@@ -812,21 +843,19 @@ class PyQtGraphSpectrumCanvas(QWidget):
         extent = (x_low, width, y_low, height)
         refit = extent != self._extent
         self._extent = extent
-        if self._time_axis is not None and self._freq_axis is not None:
-            # Set zoom limits to prevent zooming beyond data
-            # Use explicit float casting to avoid numpy.float64 issues in Py3.13
-            self.plot_item.setLimits(
-                xMin=float(x_low),
-                xMax=float(x_low + width),
-                yMin=float(y_low),
-                yMax=float(y_low + height),
-                minXRange=min(1.0, float(width)),  # at most 1 second
-                # at most 1 MHz (a decade), or four of the narrowest channels
-                minYRange=min(1.0, float(height), 4 * freq_layout.finest()),
-            )
-
-            # Format time axis with UTC labels
-            self._setup_time_axis()
+        # Set zoom limits to prevent zooming beyond data
+        # Use explicit float casting to avoid numpy.float64 issues in Py3.13
+        self.plot_item.setLimits(
+            xMin=float(x_low),
+            xMax=float(x_low + width),
+            yMin=float(y_low),
+            yMax=float(y_low + height),
+            # at most 1 second, or four of the shortest samples
+            minXRange=min(1.0, float(width), 4 * time_layout.finest()),
+            # at most 1 MHz (a decade), or four of the narrowest channels
+            minYRange=min(1.0, float(height), 4 * freq_layout.finest()),
+        )
+        self._setup_time_axis()
         if refit:
             self.plot_item.vb.setRange(
                 xRange=(x_low, x_low + width), yRange=(y_low, y_low + height), padding=0
@@ -1053,15 +1082,31 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return ti, fi
 
     def _sample_labels(self, ti, fi):
-        """(time, frequency) labels of sample (ti, fi)."""
-        if self._time_axis is None or self._freq_axis is None:
-            return f"idx {ti}", f"idx {fi}"
+        """(time, frequency) labels of sample (ti, fi): its number along an
+        axis the file does not give."""
+        freq_label = f"channel {fi}" if self._freq_axis is None else frequency_text(float(self._freq_axis[fi]))
+        if self._time_axis is None:
+            return f"sample {ti}", freq_label
         try:
             utc = datetime(1858, 11, 17) + timedelta(seconds=float(self._time_axis[ti]))
             time_label = utc.strftime("%H:%M:%S.%f")[:-4]
+            if self._crosses_days():
+                time_label = f"{utc:%m-%d} {time_label}"
         except (OverflowError, ValueError):
             time_label = f"{self._time_axis[ti]:.2f}"
-        return time_label, frequency_text(float(self._freq_axis[fi]))
+        return time_label, freq_label
+
+    def _sample_values(self, ti, fi):
+        """(time in MJD seconds, frequency in MHz or NaN if the file gives
+        none) of sample (ti, fi)."""
+        freq = float("nan") if self._freq_axis is None else float(self._freq_axis[fi])
+        return float(self._time_axis[ti]), freq
+
+    def _crosses_days(self):
+        """Whether the data shown runs into another day: a time of day alone
+        would not say which."""
+        times = self._time_axis
+        return times is not None and len(times) > 1 and times[0] // 86400 != times[-1] // 86400
 
     def _apply_scaling(self, data):
         """Apply intensity scaling (Linear/Log/Sqrt/Gamma) and return normalized float [0, 1]."""
@@ -1085,29 +1130,24 @@ class PyQtGraphSpectrumCanvas(QWidget):
         return data_norm
 
     def _setup_time_axis(self):
-        """Configure time axis with custom TimeAxisItem for automatic UTC labels."""
-        if self._time_axis is None or len(self._time_axis) < 2:
-            return
-
-        try:
-            # Check if we already have a TimeAxisItem
-            ax = self.plot_item.getAxis("bottom")
-            if not isinstance(ax, TimeAxisItem):
-                time_axis = TimeAxisItem(orientation="bottom")
-                self.plot_item.setAxisItems({"bottom": time_axis})
-                ax = time_axis
-
-            # Format the label with the reference date
-            dt = datetime(1858, 11, 17) + timedelta(seconds=float(self._time_axis[0]))
-            start_date = dt.strftime("%Y-%m-%d")
-
-            ax.setHeight(self.AXIS_HEIGHT)
-            ax.enableAutoSIPrefix(False)
-            self._date_text = f"UTC · {start_date}"
-            self._style_date_label()
-
-        except Exception as e:
-            self.logger.warning(f"Failed to setup time axis: {e}")
+        """The time axis in UTC, with the date (or the first and the last)
+        under it; by sample number without times."""
+        ax = self.time_axis_item
+        ax.numbered = self._time_axis is None
+        ax.picture = None  # (drawn again, though the view may stay)
+        ax.update()
+        self._date_text = "Sample"
+        if self._time_axis is not None and len(self._time_axis):
+            try:
+                first, last = (
+                    datetime(1858, 11, 17) + timedelta(seconds=float(self._time_axis[i])) for i in (0, -1)
+                )
+                self._date_text = f"UTC · {first:%Y-%m-%d}"
+                if last.date() != first.date():
+                    self._date_text += f" – {last:%Y-%m-%d}"
+            except (OverflowError, ValueError) as e:
+                self.logger.warning(f"The times are no dates: {e}")
+        self._style_date_label()
 
     def set_scale_mode(self, mode):
         """Set the intensity scaling mode."""
@@ -1409,18 +1449,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
     def _on_mouse_click(self, event):
         """Handle mouse clicks for cross-section, drift-rate and time-pick modes."""
-        if (
-            event.button() == Qt.LeftButton
-            and self._data is not None
-            and self._time_axis is not None
-            and self._freq_axis is not None
-        ):
+        if event.button() == Qt.LeftButton and self._data is not None and self._time_axis is not None:
             point = self.plot_item.vb.mapSceneToView(event.scenePos())
             sample = self._index_at(point.x(), point.y())
             if sample is not None:
-                self.samplePicked.emit(
-                    float(self._time_axis[sample[0]]), float(self._freq_axis[sample[1]])
-                )
+                self.samplePicked.emit(*self._sample_values(*sample))
         if self.drift_active and self._data is not None:
             self._drift_click(event)
             return
@@ -1428,8 +1461,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             point = self.plot_item.vb.mapSceneToView(event.scenePos())
             sample = self._index_at(point.x(), point.y())
             if sample is not None:
-                t = float(self._time_axis[sample[0]])
-                f = float(self._freq_axis[sample[1]]) if self._freq_axis is not None else float("nan")
+                t, f = self._sample_values(*sample)
                 self.mark_time(t)
                 self.timePicked.emit(t, f)
             return
@@ -1633,10 +1665,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
             # Emit signal for UI update
             self.hoverChanged.emit(time_str, freq_str, val)
-            if self._time_axis is not None and self._freq_axis is not None:
-                self.cursorSample.emit(
-                    float(self._time_axis[time_idx]), float(self._freq_axis[freq_idx])
-                )
+            if self._time_axis is not None:
+                self.cursorSample.emit(*self._sample_values(time_idx, freq_idx))
             self._show_crosshair(x, y, time_str, freq_str, val)
 
         except Exception:
@@ -1849,13 +1879,16 @@ class OverviewStrip(QWidget):
             self._span = f"{seconds:.0f} s"
         self.update()
 
-    def set_full_data(self, data_downsampled):
-        """The file's overview, (freq, time): each channel divided by its
-        median, percentile limits (1-99 unless set_percentiles), linear, in inferno; no more columns
-        than 2000, each the maximum of those it stands for (so short bursts
-        stay)."""
+    def set_full_data(self, data_downsampled, freqs=None):
+        """The file's overview, (freq, time), its channels at ``freqs`` (the
+        highest at the top, whichever way the file lists them): each channel
+        divided by its median, percentile limits (1-99 unless
+        set_percentiles), linear, in inferno; no more columns than 2000,
+        each the maximum of those it stands for (so short bursts stay)."""
         self._image = None
         if data_downsampled is not None and data_downsampled.size:
+            if freqs is not None:
+                data_downsampled = data_downsampled[np.argsort(freqs, kind="stable")]
             med = _channel_medians(data_downsampled.T)[:, None]
             med[np.isnan(med)] = 1e-20
             med[med == 0] = 1e-20

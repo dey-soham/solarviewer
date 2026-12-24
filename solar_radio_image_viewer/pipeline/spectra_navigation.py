@@ -313,18 +313,9 @@ class SpectraNavigationMixin:
             return
 
         if self._nav_mode == "Full":
-            # Warning for very large files
-            if self._is_large_file:
-                reply = QMessageBox.warning(
-                    self,
-                    "Large data",
-                    "Loading the full spectrum for a very large file may consume significant memory. Continue?",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                )
-                if reply == QMessageBox.No:
-                    self._keep_mode(mode_before)
-                    return
+            if not self._may_show(len(self._full_time_axis), "The whole file"):
+                self._keep_mode(mode_before)
+                return
 
             # Load full data into RAM (subject to memory limits)
             raw_data, time_dim = self._image(), self._time_dim
@@ -347,6 +338,30 @@ class SpectraNavigationMixin:
         self._data_cache.clear()
         self._current_page = 0
         self.loadSlice()
+
+    MANY_VALUES = 50_000_000  # from here the user is asked before they are read into memory
+
+    def _channel_count(self):
+        """How many channels the spectrum has."""
+        if self._full_freq_axis is not None:
+            return len(self._full_freq_axis)
+        return self._image().shape[1 - self._time_dim]
+
+    def _may_show(self, rows, what):
+        """Whether to hold ``rows`` time samples of the file in memory
+        (``what``: "This range"); the user is asked when that is a lot."""
+        values = rows * self._channel_count()
+        if values <= self.MANY_VALUES:
+            return True
+        reply = QMessageBox.warning(
+            self,
+            "Show all of it?",
+            f"{what} holds {values / 1e6:.0f} million values, "
+            f"{_size_text(values * 4)} in memory while it is shown. Show it?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.No,
+        )
+        return reply == QMessageBox.Yes
 
     def showRangeControls(self):
         """Time Range mode, with its From/To boxes in view and focused."""
@@ -402,21 +417,9 @@ class SpectraNavigationMixin:
     def _show_range(self, start, stop):
         """Show rows ``start``..``stop`` of the file (Time Range mode); False
         if the user would rather not (what is shown stays)."""
-        nf = len(self._full_freq_axis) if self._full_freq_axis is not None else 1
-        values = (stop - start) * nf
-        if values > 50_000_000:
-            reply = QMessageBox.warning(
-                self,
-                "Large range",
-                f"This range holds {values / 1e6:.0f} million values "
-                f"({_size_text(values * 4)} in memory). Show it?\n\n"
-                "(Averaging time samples keeps what is drawn small.)",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            if reply != QMessageBox.Yes:
-                self._updateNavigationStats()  # (the overview's outline, if dragged)
-                return False
+        if not self._may_show(stop - start, "This range"):
+            self._updateNavigationStats()  # (the overview's outline, if dragged)
+            return False
         self._range = (start, stop)
         self._set_range_edits(start, stop)
         self._stop_remote_reads()

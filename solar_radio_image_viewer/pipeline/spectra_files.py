@@ -8,6 +8,7 @@ import os
 import gc
 import json
 import posixpath
+import re
 import threading
 import time
 from concurrent.futures import Future
@@ -86,6 +87,30 @@ _SECONDS_PER = {"d": 86400.0, "h": 3600.0, "min": 60.0, "ms": 0.001}
 _SECOND_NAMES = ("s", "sec", "second", "seconds")
 
 
+_MHZ_PER = {"hz": 1e-6, "khz": 1e-3, "mhz": 1.0, "ghz": 1e3}
+
+# A table's column of frequencies, its unit in its name or not: FREQ_MHz,
+# FREQ, FREQUENCY, "Frequency [MHz]"
+_FREQUENCY_COLUMN = re.compile(r"^FREQ(S|UENCY|UENCIES)?[ _]*[\[(]?([KMG]?HZ)?[\])]?$", re.IGNORECASE)
+
+
+def frequencies_in_mhz(values, *said):
+    """(``values`` in MHz, the unit assumed). ``said``: where the file may
+    give their unit, the first that does counts: a unit (CUNIT, TUNIT) or a
+    name that holds it ("Frequency [MHz]", "FREQ_MHz"). When none does,
+    FITS means Hz, but e-CALLISTO and others write MHz: values that would be
+    100 GHz and more in MHz are taken as Hz, the rest as MHz, and the unit
+    taken is returned (None when the file gives it)."""
+    values = np.asarray(values, dtype=np.float64)
+    for text in said:
+        found = re.search(r"(?<![A-Z])[KMG]?HZ(?![A-Z])", str(text or "").upper())
+        if found:
+            return values * _MHZ_PER[found.group().lower()], None
+    known = np.abs(values[np.isfinite(values)])
+    unit = "Hz" if known.size and known.max() >= 1e5 else "MHz"
+    return values * _MHZ_PER[unit.lower()], unit
+
+
 def observation_start(header):
     """DATE-OBS as an astropy Time, completed by TIME-OBS when DATE-OBS is
     the date alone (as e-CALLISTO and Yamagawa files write them), or None.
@@ -107,16 +132,17 @@ def observation_start(header):
 
 
 def axes_from_header(header, naxis1, naxis2):
-    """(time axis in MJD seconds, frequency axis in MHz) of a spectrum
-    described by its header's CTYPE, CRVAL, CDELT, CRPIX and CUNIT (either
-    None if the header does not describe that axis).
+    """(time axis in MJD seconds, frequency axis in MHz, the frequencies'
+    unit if it had to be assumed) of a spectrum described by its header's
+    CTYPE, CRVAL, CDELT, CRPIX and CUNIT (either axis None if the header
+    does not describe it).
 
     A CRPIX of 0 is taken as 0-based (pixel 0 at CRVAL: e-CALLISTO and
     Yamagawa files). A time CRVAL is Unix seconds, a JD or an MJD in days,
     or seconds: of the day of DATE-OBS (the instant TIME-OBS or DATE-OBS
     itself names, when it equals it) or from DATE-OBS.
     """
-    time_axis = freq_axis = None
+    time_axis = freq_axis = assumed = None
     for ax_idx, naxis in ((1, naxis1), (2, naxis2)):
         ctype = str(header.get(f"CTYPE{ax_idx}", "")).upper()
         cunit = str(header.get(f"CUNIT{ax_idx}", "")).strip().lower()
@@ -125,14 +151,7 @@ def axes_from_header(header, naxis1, naxis2):
         crpix = float(header.get(f"CRPIX{ax_idx}", 1))
         offsets = np.arange(naxis) - (crpix - 1 if crpix != 0 else 0)
         if "FREQ" in ctype:
-            freqs = crval + offsets * cdelt
-            if cunit == "hz":
-                freqs /= 1e6
-            elif cunit == "khz":
-                freqs /= 1000.0
-            elif cunit == "ghz":
-                freqs *= 1000.0
-            freq_axis = freqs
+            freq_axis, assumed = frequencies_in_mhz(crval + offsets * cdelt, cunit, ctype)
         elif "TIME" in ctype:
             per_second = _SECONDS_PER.get(cunit, 1.0)
             in_seconds = cunit in _SECOND_NAMES
@@ -160,7 +179,7 @@ def axes_from_header(header, naxis1, naxis2):
                 else:
                     ref_s = (day_s if date_only else start_s) + crval_s
             time_axis = ref_s + offsets * cdelt * per_second
-    return time_axis, freq_axis
+    return time_axis, freq_axis, assumed
 
 
 class _HeaderTable(QTableWidget):
@@ -366,7 +385,7 @@ class SpectraFilesMixin:
         self._full_lowres_data = overview
 
         # Minimap makes its own copy internally, so pass view directly
-        self.minimap.set_full_data(overview.T)
+        self.minimap.set_full_data(overview.T, self._full_freq_axis)
         # Then, in the background, from every sample (a burst shorter than
         # a block shows in the strip, as its maximum)
         self._overview_exact = False
@@ -486,7 +505,7 @@ class SpectraFilesMixin:
                 return
             self._full_lowres_data = np.ascontiguousarray(mean, dtype=np.float32)
             self._cached_bandpass_profile = None
-            self.minimap.set_full_data(np.ascontiguousarray(peak.T))
+            self.minimap.set_full_data(np.ascontiguousarray(peak.T), self._full_freq_axis)
             self._updateNavigationStats()
             self.statusBar().showMessage(
                 "Overview built from every sample (the strip shows each block's maximum)", 5000
@@ -707,11 +726,11 @@ class SpectraFilesMixin:
                 images.append((i, hdu.name or f"HDU {i}"))
         header = self._header_of(spectrum, hdul)
 
-        # Detect if large (e.g., > 10^7 pixels)
-        is_large = data_ref.size > 1e7 or data_ref.shape[0] > 10000
+        # (by the values it holds: a long file of few channels is small)
+        is_large = data_ref.size > self.LARGE_FILE
 
         progress(stage="Reading the time and frequency axes…")
-        time_axis, freq_axis = self._read_axes(hdul, header, data_ref)
+        time_axis, freq_axis, assumed_unit = self._read_axes(hdul, header, data_ref)
         if time_axis is None:
             raise ValueError(
                 "it does not give its times: no TIME_AXIS table, TIME column or time axis in the header"
@@ -720,6 +739,15 @@ class SpectraFilesMixin:
         if nt not in data_ref.shape:
             raise ValueError(f"it has {nt} times, but the image's shape is {data_ref.shape}")
         time_dim = self._guess_time_dim(data_ref, header, nt)
+        nf = data_ref.shape[1 - time_dim]
+        notes = []  # what the user should know of how it was read
+        if freq_axis is None:
+            notes.append("it gives no frequencies, so its channels are numbered")
+        elif len(freq_axis) != nf or not np.isfinite(freq_axis).all() or (nf > 1 and np.ptp(freq_axis) == 0):
+            notes.append(f"its frequencies do not fit its {nf} channels, so these are numbered")
+            freq_axis = None
+        elif assumed_unit:
+            notes.append(f"its frequencies have no unit: taken as {assumed_unit}")
 
         progress(stage="Reading the spectrum…" if not is_large else "Reading the overview…")
         return SimpleNamespace(
@@ -730,33 +758,35 @@ class SpectraFilesMixin:
             is_large=is_large,
             time_axis=time_axis,
             freq_axis=freq_axis,
+            notes=notes,
             time_dim=time_dim,
             shape=data_ref.shape,
             view=read_view(data_ref, time_dim, nt, not is_large),
         )
 
     def _read_axes(self, hdul, header, data_ref):
-        """(time axis, frequency axis) of the file: from its tables, else
-        from its header (either None if neither has it)."""
-        time_axis = None
-        freq_axis = None
+        """(time axis, frequency axis, the frequencies' unit if it had to be
+        assumed) of the file: from its tables (TIME_AXIS and FREQ_AXIS
+        first), else from its header; either axis None if neither has it."""
+        time_axis = freq_axis = assumed = None
+        ctypes = [str(header.get(f"CTYPE{i}", "")) for i in (1, 2)]
+        named = next((c for c in ctypes if "FREQ" in c.upper()), "")  # ("Frequency [MHz]")
 
-        for hdu in hdul:
-            if hdu.name.upper() == "TIME_AXIS":
-                time_axis = self._table_time_axis(hdu)
-            elif hdu.name.upper() == "FREQ_AXIS":
-                freq_axis = hdu.data["FREQ_MHz"]
-            elif isinstance(hdu, fits.BinTableHDU):
-                cols = [c.name.upper() for c in hdu.columns]
-                if "TIME" in cols and time_axis is None:
+        tables = [hdu for hdu in hdul if getattr(hdu, "columns", None) is not None]
+        for hdu in sorted(tables, key=lambda hdu: hdu.name.upper() not in ("TIME_AXIS", "FREQ_AXIS")):
+            columns = {c.name.upper(): c for c in hdu.columns}
+            if time_axis is None:
+                if "TIME_MJD" in columns:
+                    time_axis = self._table_time_axis(hdu)
+                elif "TIME" in columns:
                     t_raw = np.array(hdu.data["TIME"].tolist()).flatten()
                     if len(t_raw) > 0:
                         time_axis = self._interpret_time_column(t_raw, header)
-                column = next((c for c in ("FREQ", "FREQUENCY") if c in cols), None)
-                if column and freq_axis is None:
-                    f_raw = np.array(hdu.data[column].tolist()).flatten()
-                    if len(f_raw) > 0:
-                        freq_axis = f_raw
+            column = next((c for c in columns.values() if _FREQUENCY_COLUMN.match(c.name)), None)
+            if column is not None and freq_axis is None:
+                f_raw = np.array(hdu.data[column.name].tolist()).flatten()
+                if len(f_raw) > 0:
+                    freq_axis, assumed = frequencies_in_mhz(f_raw, column.unit, column.name, named)
 
         if time_axis is None or freq_axis is None:
             try:
@@ -765,14 +795,14 @@ class SpectraFilesMixin:
                     data_ref.shape[1] if len(data_ref.shape) > 1 else 0,
                 )
                 naxis2 = header.get("NAXIS2", data_ref.shape[0])
-                header_time, header_freq = axes_from_header(header, int(naxis1), int(naxis2))
+                header_time, header_freq, unit = axes_from_header(header, int(naxis1), int(naxis2))
                 if time_axis is None:
                     time_axis = header_time
                 if freq_axis is None:
-                    freq_axis = header_freq
+                    freq_axis, assumed = header_freq, unit
             except Exception as wcs_err:
                 self.logger.warning(f"Axis extraction error: {wcs_err}")
-        return time_axis, freq_axis
+        return time_axis, freq_axis, assumed
 
     def _show_file(self, fileName, remote, hdul, file):
         """The file read by ``_read_file`` replaces the one shown."""
@@ -809,14 +839,15 @@ class SpectraFilesMixin:
         self._time_dim = file.time_dim
 
         self._fill_image_menu(file.shape)
-        self._restore_masks()
+        restored = self._restore_masks()
         self._show_view(file.view, choose_mode=True)
 
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._update_undo_actions()
         gc.collect()  # Force memory release
-        self.statusBar().showMessage(f"Loaded {os.path.basename(fileName)}", 5000)
+        said = [f"Loaded {os.path.basename(fileName)}", *file.notes, *([restored] if restored else [])]
+        self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
         if remote is None:
             remember_spectrum(fileName)
 
