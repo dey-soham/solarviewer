@@ -1514,10 +1514,14 @@ class RadioSpectraTabMixin:
             day = self.selected_date()
             if day is None:
                 return
+        if sources is None:
+            # A Try again pressed while the lists were on their way: this asks for
+            # its source as well, or its source is of the date before
+            self.stop_dh_spectra()
+        elif self.dh_worker and self.dh_worker.isRunning():
+            return
         if only_cached:
             self._show_cached_spectra(day)
-            return
-        if self.dh_worker and self.dh_worker.isRunning():
             return
 
         self._spectra_date = day
@@ -1616,9 +1620,9 @@ class RadioSpectraTabMixin:
     def stop_dh_spectra(self):
         """Stop a running fetch, if any, nothing more said about it. True if
         there was one."""
-        if not self.dh_worker or not self.dh_worker.isRunning():
+        if self.dh_worker is None:
             return False
-        abandon(self.dh_worker)
+        abandon(self.dh_worker)  # (its last word can still be in the queue with its thread gone)
         self.dh_worker = None
         self.end_job("spectra")
         for key, lane in self.spectrum_lanes.items():
