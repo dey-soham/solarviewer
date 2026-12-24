@@ -1,37 +1,15 @@
-#!/usr/bin/env python3
 """
 Solar Data Downloader: an interactive terminal menu for downloading images
 from SDO, IRIS, SOHO, GOES and STEREO and preparing them for SolarViewer.
+Shown by python -m solar_radio_image_viewer.solar_data_downloader without
+options.
 """
 
 import os
 import sys
-import datetime
-from pathlib import Path
+from datetime import datetime, timedelta
 
-try:
-    from . import solar_data_downloader as sdd
-except ImportError:
-    script_dir = os.path.dirname(os.path.abspath(__file__))
-    if script_dir not in sys.path:
-        sys.path.append(script_dir)
-    try:
-        import solar_data_downloader as sdd
-    except ImportError:
-        print("Error: Could not import the solar_data_downloader module.")
-        sys.exit(1)
-
-try:
-    import sunpy  # noqa: F401 (availability check)
-    import drms  # noqa: F401 (availability check)
-    import astropy  # noqa: F401 (availability check)
-except ImportError as e:
-    print(f"Error: Missing required package: {e.name}")
-    print("Please install the required packages with:")
-    print("  pip install sunpy drms astropy")
-    print("For AIA level 1.5 calibration, also install:")
-    print("  pip install aiapy")
-    sys.exit(1)
+from . import solar_data_downloader as sdd
 
 
 CADENCES = [
@@ -90,7 +68,7 @@ def get_date_input(prompt, default=None):
         else:
             user_input = input(f"{prompt} (YYYY.MM.DD): ")
         try:
-            return datetime.datetime.strptime(user_input.strip(), "%Y.%m.%d").strftime("%Y.%m.%d")
+            return datetime.strptime(user_input.strip(), "%Y.%m.%d").strftime("%Y.%m.%d")
         except ValueError:
             print("Error: Invalid date format. Please use YYYY.MM.DD.")
 
@@ -104,22 +82,25 @@ def get_time_input(prompt, default=None):
         else:
             user_input = input(f"{prompt} (HH:MM:SS): ")
         try:
-            return datetime.datetime.strptime(user_input.strip(), "%H:%M:%S").strftime("%H:%M:%S")
+            return datetime.strptime(user_input.strip(), "%H:%M:%S").strftime("%H:%M:%S")
         except ValueError:
             print("Error: Invalid time format. Please use HH:MM:SS.")
 
 
 def get_datetime_range():
-    """(start, end) as 'YYYY.MM.DD HH:MM:SS' strings."""
+    """(start, end) as 'YYYY.MM.DD HH:MM:SS' strings, the end after the start."""
     # Yesterday by default: the archives hold nothing yet for the hour to come
-    now = datetime.datetime.utcnow() - datetime.timedelta(days=1)
+    now = datetime.utcnow() - timedelta(days=1)
     print("\nTime range (UTC):")
     start_date = get_date_input("  Start date", now.strftime("%Y.%m.%d"))
-    start_time = get_time_input("  Start time", now.strftime("%H:%M:%S"))
-    end_date = get_date_input("  End date", start_date)
-    default_end = (now + datetime.timedelta(hours=1)).strftime("%H:%M:%S") if end_date == start_date else start_time
-    end_time = get_time_input("  End time", default_end)
-    return f"{start_date} {start_time}", f"{end_date} {end_time}"
+    start = f"{start_date} {get_time_input('  Start time', now.strftime('%H:%M:%S'))}"
+    hour_later = (datetime.strptime(start, sdd.TIME_FORMAT) + timedelta(hours=1)).strftime(sdd.TIME_FORMAT)
+    while True:
+        end_date = get_date_input("  End date", hour_later[:10])
+        end = f"{end_date} {get_time_input('  End time', hour_later[11:])}"
+        if end > start:
+            return start, end
+        print(f"The end has to be after the start ({start}).")
 
 
 def get_cadence(default="1"):
@@ -127,12 +108,9 @@ def get_cadence(default="1"):
     return choose("Select cadence", CADENCES, default)
 
 
-def get_output_directory(instrument):
-    default_dir = f"./{instrument.lower()}_data"
-    user_input = input(f"\nOutput directory [default: {default_dir}]: ").strip()
-    output_dir = user_input or default_dir
-    Path(output_dir).mkdir(parents=True, exist_ok=True)
-    return output_dir
+def get_output_folder(instrument):
+    default = f"./{instrument.lower()}_data"
+    return os.path.expanduser(input(f"\nFolder to save in [default: {default}]: ").strip() or default)
 
 
 def get_processing(processing):
@@ -146,7 +124,7 @@ def get_processing(processing):
 def get_jsoc_email():
     email = input("\nEmail address registered at JSOC: ").strip()
     if not email:
-        print("A JSOC export needs a registered email (jsoc.stanford.edu/ajax/register_email.html).")
+        print(f"A JSOC export needs a registered email ({sdd.JSOC_REGISTER}).")
     return email or None
 
 
@@ -163,7 +141,7 @@ def run(download, **kwargs):
     print("\nDownloading data...")
     try:
         files = download(**kwargs)
-        print(f"\n{len(files) if files else 0} files in {kwargs['output_dir']}")
+        print(f"\n{len(files)} files in {kwargs['output_dir']}" if files else "\nNothing was downloaded.")
     except Exception as e:
         print(f"\nError during download: {e}")
     input("\nPress Enter to return to the main menu...")
@@ -195,7 +173,7 @@ def download_aia_data():
     start_time, end_time = get_datetime_range()
     print("\nAIA takes an EUV image every 12 s: an hour at every image is about 300 files of 12 MB.")
     sample = get_cadence("4")
-    output_dir = get_output_directory("AIA")
+    output_dir = get_output_folder("AIA")
     print("\nSource:")
     use_jsoc = choose(
         "Select source",
@@ -214,7 +192,7 @@ def download_aia_data():
             f"Wavelength: {wavelength} Å",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
             f"Source: {'JSOC export' if use_jsoc else 'VSO'}",
             f"Preparation: {'level 1.5' + (' with PSF deconvolution' if psf else '') if not processing['skip_calibration'] else 'none'}",
         ]
@@ -253,7 +231,7 @@ def download_hmi_data():
     )
     start_time, end_time = get_datetime_range()
     sample = get_cadence("4")
-    output_dir = get_output_directory("HMI")
+    output_dir = get_output_folder("HMI")
     if "720" in series:
         use_jsoc = True
         print("\nThe 720 s series come from JSOC.")
@@ -271,7 +249,7 @@ def download_hmi_data():
             f"Series: {series}",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
             f"Source: {'JSOC export' if use_jsoc else 'VSO'}",
         ]
     ):
@@ -302,7 +280,7 @@ def download_iris_data():
     start_time, end_time = get_datetime_range()
     print("\nThe cadence thins the exposures of each observation.")
     sample = get_cadence()
-    output_dir = get_output_directory("IRIS")
+    output_dir = get_output_folder("IRIS")
     processing = get_processing("one file per exposure with its own time and pointing, counts per second, north up")
     if not summary(
         [
@@ -310,7 +288,7 @@ def download_iris_data():
             f"Channel: {wavelength or 'all'}",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
         ]
     ):
         print("\nDownload cancelled.")
@@ -358,7 +336,7 @@ def download_soho_data():
         processing = "north up with the Sun centred"
     start_time, end_time = get_datetime_range()
     sample = get_cadence()
-    output_dir = get_output_directory(f"SOHO_{instrument}")
+    output_dir = get_output_folder(f"SOHO_{instrument}")
     email = get_jsoc_email() if physobs in sdd.MDI_SERIES else None
     options = get_processing(processing)
     if not summary(
@@ -367,7 +345,7 @@ def download_soho_data():
             f"{'Wavelength: ' + wavelength + ' Å' if wavelength else 'Detector: ' + detector if detector else 'Product: ' + physobs}",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
         ]
     ):
         print("\nDownload cancelled.")
@@ -409,7 +387,7 @@ def download_suvi_data():
     level = choose("Select level", [("Level 2 (4 min composites, calibrated)", "2"), ("Level 1b (single exposures)", "1b")])
     start_time, end_time = get_datetime_range()
     sample = get_cadence()
-    output_dir = get_output_directory("SUVI")
+    output_dir = get_output_folder("SUVI")
     options = get_processing("the image into the primary HDU" + ("" if level == "2" else ", north up"))
     if not summary(
         [
@@ -418,7 +396,7 @@ def download_suvi_data():
             f"Level: {level}",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
         ]
     ):
         print("\nDownload cancelled.")
@@ -457,7 +435,7 @@ def download_stereo_data():
         processing = "polarizer triplets calibrated to mean solar brightness (SECCHI level 1), north up, monthly background in a second HDU"
     start_time, end_time = get_datetime_range()
     sample = get_cadence()
-    output_dir = get_output_directory(f"STEREO_{spacecraft}_{instrument}")
+    output_dir = get_output_folder(f"STEREO_{spacecraft}_{instrument}")
     options = get_processing(processing)
     if not summary(
         [
@@ -465,7 +443,7 @@ def download_stereo_data():
             f"Wavelength: {wavelength} Å" if wavelength else "Polarizer sequences",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
         ]
     ):
         print("\nDownload cancelled.")
@@ -489,13 +467,13 @@ def download_gong_data():
     print("one about every hour, kept as the archive sends them. NSO's server is not always reachable.")
     start_time, end_time = get_datetime_range()
     sample = get_cadence()
-    output_dir = get_output_directory("GONG")
+    output_dir = get_output_folder("GONG")
     if not summary(
         [
             "Instrument: NSO/GONG synoptic magnetogram",
             f"Time range: {start_time} to {end_time}",
             f"Cadence: {cadence_label(sample)}",
-            f"Output directory: {output_dir}",
+            f"Folder: {output_dir}",
         ]
     ):
         print("\nDownload cancelled.")
@@ -531,9 +509,13 @@ def main_menu():
             input("\nPress Enter to continue...")
 
 
-if __name__ == "__main__":
+def main():
     try:
         main_menu()
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, EOFError):
         print("\n\nExiting Solar Data Downloader. Goodbye!")
-        sys.exit(0)
+        return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
