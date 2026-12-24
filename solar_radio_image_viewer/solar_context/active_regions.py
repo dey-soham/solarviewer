@@ -8,10 +8,26 @@ Data sources:
 - arm_ar_summary: Recent flare activity per region
 """
 
+import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
 from typing import List, Optional, Dict, Any
+
+from .archives import NotCovered, may_reuse
+
+logger = logging.getLogger(__name__)
+
+SRS_MARK = "Regions with Sunspots"  # the heading of the list, there with regions in it or not
+
+
+def region_number(number, day):
+    """NOAA's number of a region in full: its lists print the last four digits
+    of it, and the numbers passed 10000 in June 2002."""
+    text = str(number or "").strip()
+    if day is not None and day.year >= 2002 and text.isdigit() and int(text) < 9000:
+        return str(10000 + int(text))
+    return text
 
 
 @dataclass
@@ -47,9 +63,12 @@ class ActiveRegion:
 
     @property
     def flare_risk_level(self) -> str:
-        """Assess overall flare risk based on probabilities."""
+        """Assess overall flare risk based on probabilities, "—" with no
+        forecast to go by."""
+        if self.prob_c is None and self.prob_m is None and self.prob_x is None:
+            return "—"
         if self.prob_x and self.prob_x >= 10:
-            return "Very High"
+            return "Very high"
         if self.prob_m and self.prob_m >= 50:
             return "High"
         if self.prob_m and self.prob_m >= 20:
@@ -112,7 +131,7 @@ def fetch_srs_data(event_date: date) -> Optional[str]:
         event_date: The date to fetch data for
 
     Returns:
-        Raw text content or None if fetch failed
+        Raw text content, "" if there is no such file, or None if fetch failed
     """
     year = event_date.strftime("%Y")
     month = event_date.strftime("%m")
@@ -127,13 +146,13 @@ def fetch_srs_data(event_date: date) -> Optional[str]:
         from ..utils import get_global_session
 
         session = get_global_session()
-        response = session.get(url)
+        response = session.get(url, use_cache=may_reuse(event_date))
         return response.text
     except Exception as e:
         if hasattr(e, "response") and e.response is not None:
             if e.response.status_code == 404:
-                return None
-        print(f"Error fetching SRS data: {e}")
+                return ""
+        logger.warning("The region summary of %s could not be fetched: %s", event_date, e)
         return None
 
 
@@ -158,10 +177,10 @@ def fetch_forecast_data(event_date: date) -> Optional[str]:
         from ..utils import get_global_session
 
         session = get_global_session()
-        response = session.get(url)
+        response = session.get(url, use_cache=may_reuse(event_date))
         return response.text
     except Exception as e:
-        print(f"Error fetching ARM forecast: {e}")
+        logger.warning("The flare forecast of %s could not be fetched: %s", event_date, e)
         return None
 
 
@@ -182,7 +201,7 @@ def parse_srs_data(raw_text: str) -> List[ActiveRegion]:
         line = line.strip()
 
         # Detect section start
-        if "Regions with Sunspots" in line:
+        if SRS_MARK in line:
             in_sunspot_section = True
             continue
 
@@ -283,11 +302,14 @@ def fetch_and_parse_active_regions(event_date: date) -> Optional[List[ActiveRegi
         event_date: The date to fetch data for
 
     Returns:
-        List of ActiveRegion objects with probabilities, or None if fetch failed
+        List of ActiveRegion objects with probabilities, a ``NotCovered`` if
+        there is no summary of the date, or None if fetch failed
     """
     # Fetch SRS data
     srs_text = fetch_srs_data(event_date)
-    if srs_text is None:
+    if srs_text == "":
+        return NotCovered("SolarMonitor has no region summary for this date")
+    if srs_text is None or SRS_MARK not in srs_text:  # (a web page sent in its place)
         return None
 
     # Parse regions
@@ -342,7 +364,7 @@ def get_ar_statistics(regions: List[ActiveRegion]) -> Dict[str, Any]:
         stats["max_area_region"] = max(regions, key=lambda r: r.area)
 
         # Find highest risk region
-        risk_order = {"Very High": 4, "High": 3, "Moderate": 2, "Low": 1, "Quiet": 0}
+        risk_order = {"Very high": 4, "High": 3, "Moderate": 2, "Low": 1, "Quiet": 0}
         stats["highest_risk_region"] = max(
             regions, key=lambda r: risk_order.get(r.flare_risk_level, 0)
         )

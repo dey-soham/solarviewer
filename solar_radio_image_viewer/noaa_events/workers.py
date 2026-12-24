@@ -20,6 +20,7 @@ from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt, QThread, pyq
 from PyQt5.QtGui import QImage, QImageReader
 from . import noaa_events as ne
 
+from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -30,6 +31,8 @@ THUMBNAIL_SIZE = 320
 CACHED_SIDE = 640  # the widest thumbnail kept on disk, from a far larger original
 MOST_PIXELS = 100_000_000  # no image here comes near it
 MOVIE_NO_STILL = "Click to open the movie"
+NO_ANSWER = "Could not reach the archive"
+CUT = "The connection was cut before the end of the file"
 MOVIE_LENGTH = re.compile(r"Duration: (\d+):(\d+):(\d+\.\d+)")
 STILL_AT = 0.4  # of the way through: about 19 UT of a movie from 14 UT to 02 UT, on its own date
 CHUNK_BYTES = 64 * 1024
@@ -153,13 +156,6 @@ def whole_on_disk(path):
     return whole_file(head + tail)
 
 
-def _still_growing(day):
-    """Whether the lists for ``day`` can still gain entries: SWPC's for today
-    and a CME window of three days to either side. The observatories' daily
-    plots settle in about the same time."""
-    return (datetime.utcnow().date() - day).days <= 3
-
-
 def saved_early(path, day):
     """Whether the file ``path`` of ``day`` was saved while that day could
     still grow, so that it can be partial: one saved after that is final, and
@@ -168,7 +164,7 @@ def saved_early(path, day):
         saved = datetime.utcfromtimestamp(os.path.getmtime(path)).date()
     except OSError:
         return False
-    return _still_growing(day) or (saved - day).days <= 3
+    return still_growing(day) or (saved - day).days <= GROWING_DAYS
 
 
 def _asked_now(path):
@@ -239,7 +235,7 @@ class ImageUrlResolver(StoppableThread):
         try:
             url = ci.resolve_full_image_url(self.url)
         except Exception as e:
-            print(f"Failed to resolve high-res: {e}")
+            logger.info("No full image at %s: %s", self.url, e)
             url = None
         self.found.emit(url or "")
 
@@ -283,7 +279,7 @@ class ImageLoader(StoppableThread):
                 if resolved:
                     target_url = resolved
             except Exception as e:
-                print(f"Failed to resolve high-res: {e}")
+                logger.info("No full image at %s: %s", self.page_url, e)
 
         data = bytearray()
         self.stream(target_url, data.extend)
@@ -291,7 +287,7 @@ class ImageLoader(StoppableThread):
             raise RuntimeError(ci.refusal(target_url))
         self.refuse_another_date()
         if cut_short(data):  # no Content-Length to tell by
-            raise RuntimeError("The connection was cut before the end of the file")
+            raise RuntimeError(CUT)
         return bytes(data)
 
     def refuse_another_date(self):
@@ -312,23 +308,29 @@ class ImageLoader(StoppableThread):
         along it is and stopping when told to."""
         import requests
 
-        with requests.get(
-            url, timeout=60, headers={"User-Agent": f"SolarViewer/{__version__} (python-requests)"}, stream=True
-        ) as response:
-            if response.status_code != 200:
-                from ..solar_context import context_images as ci
+        try:
+            with requests.get(
+                url, timeout=60, headers={"User-Agent": f"SolarViewer/{__version__} (python-requests)"}, stream=True
+            ) as response:
+                if response.status_code != 200:
+                    from ..solar_context import context_images as ci
 
-                raise RuntimeError(ci.refusal(url, response.status_code))
-            self.file_name = response.headers.get("Content-Disposition", "")
-            total = int(response.headers.get("Content-Length") or 0)
-            done = 0
-            for chunk in response.iter_content(CHUNK_BYTES):
-                self.check_stop()
-                write(chunk)
-                done += len(chunk)
-                self.received.emit(done, max(total, done) if total else 0)
-            if done < total and "Content-Encoding" not in response.headers:
-                raise RuntimeError("The connection was cut before the end of the file")
+                    raise RuntimeError(ci.refusal(url, response.status_code))
+                self.file_name = response.headers.get("Content-Disposition", "")
+                total = int(response.headers.get("Content-Length") or 0)
+                done = 0
+                for chunk in response.iter_content(CHUNK_BYTES):
+                    self.check_stop()
+                    write(chunk)
+                    done += len(chunk)
+                    self.received.emit(done, max(total, done) if total else 0)
+                if done < total and "Content-Encoding" not in response.headers:
+                    raise RuntimeError(CUT)
+        except requests.exceptions.ChunkedEncodingError as e:
+            raise RuntimeError(CUT) from e
+        except (requests.ConnectionError, requests.Timeout) as e:
+            logger.info("%s: %s", url, e)
+            raise RuntimeError(NO_ANSWER) from e
 
 
 def _decoded(data):
@@ -409,7 +411,7 @@ class ThumbnailLoader(ImageLoader):
         try:
             _noaa_cache.save_thumbnail(self.event_date, self.title, data)
         except Exception as e:
-            print(f"Failed to cache thumbnail: {e}")
+            logger.warning("Could not keep the thumbnail of %s: %s", self.title, e)
 
 
 class MovieStillLoader(ThumbnailLoader):
@@ -555,7 +557,7 @@ class FetchWorker(StoppableThread):
         self.event_date = event_date
         self.only_cached = only_cached
         # The lists of the last days still grow: what was saved then is partial
-        self.force_refresh = not only_cached and (force_refresh or _still_growing(event_date))
+        self.force_refresh = not only_cached and (force_refresh or still_growing(event_date))
         self._stage = 0
 
     def _say(self, message, stage=None):
@@ -567,6 +569,13 @@ class FetchWorker(StoppableThread):
 
     def _image_looked_up(self, done, total):
         self._say(f"Fetching context images, {done} of {total}…")
+
+    def _stands(self, name, cached_status):
+        """Whether the date's saved ``name`` can be shown without asking again.
+        One saved while the date could still grow can lack its end."""
+        if self.force_refresh or not cached_status[name]:
+            return False
+        return self.only_cached or not saved_early(_noaa_cache.saved_path(self.event_date, f"{name}.json"), self.event_date)
 
     def run(self):
         try:
@@ -593,7 +602,7 @@ class FetchWorker(StoppableThread):
 
             # === Active Regions ===
             active_regions = None
-            if not self.force_refresh and cached_status['active_regions']:
+            if self._stands('active_regions', cached_status):
                 self._say("Loading active regions from cache…", 2)
                 active_regions = cache.load_active_regions(self.event_date)
             
@@ -602,14 +611,15 @@ class FetchWorker(StoppableThread):
                     self._say("Fetching active regions…", 2)
                     from ..solar_context import active_regions as ar
                     active_regions = ar.fetch_and_parse_active_regions(self.event_date)
-                    if active_regions:
-                        cache.save_active_regions(self.event_date, active_regions)
+                    # (an empty list is an answer too: a day with no sunspots)
+                    if active_regions is not None and not isinstance(active_regions, NotCovered):
+                        keep(cache.save_active_regions, self.event_date, active_regions)
                 except Exception as ar_err:
-                    print(f"Active regions fetch failed: {ar_err}")
+                    logger.warning("The active regions could not be fetched: %s", ar_err)
 
             # === Conditions ===
             conditions = None
-            if not self.force_refresh and cached_status['conditions']:
+            if self._stands('conditions', cached_status):
                 self._say("Loading conditions from cache…", 3)
                 conditions = cache.load_conditions(self.event_date)
             
@@ -618,15 +628,15 @@ class FetchWorker(StoppableThread):
                     self._say("Fetching solar conditions…", 3)
                     from ..solar_context import realtime_data as rt
                     conditions = rt.fetch_conditions_for_date(self.event_date)
-                    # (it comes back empty, not None, when the sources fail)
+                    # (empty where the files do not have the date, or not yet)
                     if conditions and (conditions.kp_index is not None or conditions.f107_flux is not None):
-                        cache.save_conditions(self.event_date, conditions)
+                        keep(cache.save_conditions, self.event_date, conditions)
                 except Exception as cond_err:
-                    print(f"Solar conditions fetch failed: {cond_err}")
+                    logger.warning("The solar conditions could not be fetched: %s", cond_err)
 
             # === CMEs ===
             cmes = None
-            if not self.force_refresh and cached_status['cmes']:
+            if self._stands('cmes', cached_status):
                 self._say("Loading CMEs from cache…", 4)
                 cmes = cache.load_cmes(self.event_date)
             
@@ -635,17 +645,18 @@ class FetchWorker(StoppableThread):
                     self._say("Fetching CME alerts…", 4)
                     from ..solar_context import cme_alerts as cme
                     cmes = cme.fetch_and_parse_cme_events(self.event_date)
-                    # (the stand-in apart, or DONKI's would never be fetched again)
-                    if cmes and cmes[0].source == "DONKI":
-                        cache.save_cmes(self.event_date, cmes)
-                    elif cmes:
-                        cache.save_cdaw_cmes(self.event_date, cmes)
+                    # (the stand-in apart, or DONKI's would never be fetched
+                    # again; an empty list is DONKI's answer)
+                    if cmes and cmes[0].source != "DONKI":
+                        keep(cache.save_cdaw_cmes, self.event_date, cmes)
+                    elif cmes is not None:
+                        keep(cache.save_cmes, self.event_date, cmes)
                 except Exception as cme_err:
-                    print(f"CME fetch failed: {cme_err}")
+                    logger.warning("The CMEs could not be fetched: %s", cme_err)
 
             # === Context Images ===
             images = None
-            if not self.force_refresh and cached_status['images']:
+            if self._stands('images', cached_status):
                 self._say("Loading context images from cache…", 5)
                 images = cache.load_images(self.event_date)
                 
@@ -666,41 +677,36 @@ class FetchWorker(StoppableThread):
                     if any(ci.image_day(image) is not None for image in images):
                         keep(cache.save_images, self.event_date, images)
                 except Exception as img_err:
-                    print(f"Context images fetch failed: {img_err}")
+                    logger.warning("The context images could not be looked up: %s", img_err)
             
             if images is None:
                 images = cache.load_images(self.event_date) or []
 
             # === e-CALLISTO Bursts ===
-            ecallisto_bursts = None
-            if not self.force_refresh and cached_status.get('ecallisto_bursts'):
+            ecallisto_bursts = ne.ecallisto_not_covered(self.event_date)
+            if ecallisto_bursts is None and self._stands('ecallisto_bursts', cached_status):
                 self._say("Loading e-CALLISTO bursts from cache…", 6)
                 ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date)
             
             if ecallisto_bursts is None and not self.only_cached:
                 try:
-                    # Check if within supported range (2010, 2011, 2020+)
-                    if self.event_date.year in [2010, 2011] or self.event_date.year >= 2020:
-                        self._say("Fetching e-CALLISTO radio bursts…", 6)
-                        ecallisto_bursts = ne.fetch_and_parse_ecallisto_bursts(self.event_date)
-                        if ecallisto_bursts:
-                            keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
-                    else:
-                        ecallisto_bursts = []
+                    self._say("Fetching e-CALLISTO radio bursts…", 6)
+                    ecallisto_bursts = ne.fetch_and_parse_ecallisto_bursts(self.event_date)
+                    if ecallisto_bursts is not None and not isinstance(ecallisto_bursts, NotCovered):
+                        keep(cache.save_ecallisto_bursts, self.event_date, ecallisto_bursts)
                 except Exception as eb_err:
-                    print(f"e-CALLISTO bursts fetch failed: {eb_err}")
+                    logger.warning("The e-CALLISTO bursts could not be fetched: %s", eb_err)
 
             # What was saved earlier beats nothing when a refresh fails
-            if ecallisto_bursts is None:
-                ecallisto_bursts = cache.load_ecallisto_bursts(self.event_date) or []
+            ecallisto_bursts = self._or_saved(ecallisto_bursts, cache.load_ecallisto_bursts)
+            active_regions = self._or_saved(active_regions, cache.load_active_regions)
             if conditions is None or (conditions.kp_index is None and conditions.f107_flux is None):
                 conditions = cache.load_conditions(self.event_date) or conditions
             if events is None:
                 events = cache.load_events(self.event_date)
-            if active_regions is None:
-                active_regions = cache.load_active_regions(self.event_date)
             if cmes is None or (cmes and cmes[0].source != "DONKI"):
-                cmes = cache.load_cmes(self.event_date) or cmes or cache.load_cdaw_cmes(self.event_date)
+                saved = cache.load_cmes(self.event_date)
+                cmes = saved if saved is not None else cmes or cache.load_cdaw_cmes(self.event_date)
 
             self.check_stop()
             self.done.emit(events, active_regions, conditions, cmes, images, ecallisto_bursts)
@@ -708,6 +714,13 @@ class FetchWorker(StoppableThread):
             pass
         except Exception as e:
             self.error.emit(str(e))
+
+    def _or_saved(self, found, load):
+        """``found``, or what ``load`` has where the archive gave no list."""
+        if found is not None and not isinstance(found, NotCovered):
+            return found
+        saved = load(self.event_date)
+        return found if saved is None else saved
 
 
 class GOESPlotWorker(StoppableThread):
@@ -887,7 +900,7 @@ class GoesDayWorker(StoppableThread):
         """The fuller of SWPC's file of the last week, the only one to reach the
         last hours, and the archive's daily file, which can stop short for days."""
         recent = None
-        if (datetime.utcnow().date() - self.event_date).days <= SWPC_XRAY_DAYS:
+        if (utc_today() - self.event_date).days <= SWPC_XRAY_DAYS:
             recent = self.fetch_recent()
             self.check_stop()
             if known_minutes(recent) >= GOES_WHOLE_DAY:
@@ -956,7 +969,8 @@ class DayRecords(StoppableThread):
     def one_record(self, dr, key):
         saved = _noaa_cache.load_day_record(self.day, key)  # a bad file reads as none, so it is asked for again
         if saved is not None and (
-            self.only_cached or saved["record"].get("settled") or saved["asked"] == date.today().isoformat()
+            self.only_cached or saved["record"].get("settled")
+            or (saved["asked"] == utc_today().isoformat() and not still_growing(self.day))
         ):
             self.found.emit(self.day, key, saved["record"])
             return
@@ -969,7 +983,7 @@ class DayRecords(StoppableThread):
         except dr.NoRecord as e:
             # Old dates will not change, the last days can
             # (only an archive's own answer gets here: a refusal is a RecordProblem)
-            record = {"said": str(e), "settled": (date.today() - self.day).days > RECORD_SETTLE_DAYS}
+            record = {"said": str(e), "settled": (utc_today() - self.day).days > RECORD_SETTLE_DAYS}
         except Exception as e:
             logger.info("%s of %s: %s", key, self.day, e)
             if saved is not None:
@@ -1164,7 +1178,7 @@ class DHSpectraWorker(StoppableThread):
         its own date, whatever the day on show, and only if it is whole."""
         cached = _noaa_cache.load_spectra(day, source)
         cached = cached if cached and whole_on_disk(cached) else None
-        settled = not _still_growing(day)
+        settled = not still_growing(day)
         if cached and settled and not self.force_refresh:
             return cached
         try:
@@ -1203,7 +1217,7 @@ class DHSpectraWorker(StoppableThread):
         is shown from the cache. Not an answer is no answer, and a lane says less."""
         day = self.event_datetime.date()
         with self._latest_lock:
-            if self._latest_asked or (datetime.utcnow().date() - day).days > LATEST_DAYS:
+            if self._latest_asked or (utc_today() - day).days > LATEST_DAYS:
                 return
             self._latest_asked = True
             latest = {}
@@ -1640,5 +1654,5 @@ class DHSpectraWorker(StoppableThread):
             return img_byte_arr.getvalue()
             
         except Exception as e:
-            print(f"Stitching failed: {e}")
+            logger.warning("The hours could not be joined: %s", e)
             return None

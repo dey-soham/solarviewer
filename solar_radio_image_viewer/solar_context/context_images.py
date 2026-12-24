@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 
 from .. import helioviewer_api as hv
 from .. import helioviewer_catalog as catalog
+from .archives import may_reuse
 
 logger = logging.getLogger(__name__)
 
@@ -350,6 +351,9 @@ def fetch_from_helioviewer(
         found = _closest_image(nickname, date_str, source_id)
 
         image_date = found.date if found is not None else None
+        # The addresses name the image found: on a day under way, another one
+        # is the nearest to noon an hour later
+        shown = image_date or date_str
 
         view = ""
         if nickname in OTHER_VIEW_TITLES and found is not None and found.id is not None:
@@ -362,8 +366,8 @@ def fetch_from_helioviewer(
         images.append(
             ContextImage(
                 title=nickname,
-                thumb_url=hv.screenshot_url(layer_path, date_str, hv.fov_scale(fov, THUMB_SIZE), 0, 0, THUMB_SIZE),
-                page_url=hv.screenshot_url(layer_path, date_str, hv.fov_scale(fov, full_size), 0, 0, full_size),
+                thumb_url=hv.screenshot_url(layer_path, shown, hv.fov_scale(fov, THUMB_SIZE), 0, 0, THUMB_SIZE),
+                page_url=hv.screenshot_url(layer_path, shown, hv.fov_scale(fov, full_size), 0, 0, full_size),
                 instrument=observatory,
                 description=description,
                 credits="Helioviewer",
@@ -397,7 +401,7 @@ def fetch_from_solarmonitor(event_date: date) -> List[ContextImage]:
     session = get_global_session()
 
     try:
-        response = session.get(index_url)
+        response = session.get(index_url, use_cache=may_reuse(event_date))
 
         if response.status_code != 200:
             logger.warning("SolarMonitor index fetch failed: %s", response.status_code)

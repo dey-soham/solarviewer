@@ -19,7 +19,6 @@ from .realtime_data import (
     F107FluxData,
     SolarConditions,
     fetch_conditions_for_date,
-    fetch_current_conditions,
 )
 
 from .cme_alerts import (
@@ -35,7 +34,6 @@ __all__ = [
     "F107FluxData",
     "SolarConditions",
     "fetch_conditions_for_date",
-    "fetch_current_conditions",
     "CMEEvent",
     "fetch_and_parse_cme_events",
 ]

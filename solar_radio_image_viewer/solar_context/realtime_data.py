@@ -11,10 +11,14 @@ The solar wind of a date comes from day_records.py.
 Note: For dates older than 30 days, data may not be available from SWPC.
 """
 
-import json
+import logging
 from dataclasses import dataclass
 from datetime import datetime, date, timedelta
-from typing import Optional, Dict, Any, List, Tuple
+from typing import Optional, Dict, List, Tuple
+
+from .archives import may_reuse, utc_today
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -92,7 +96,7 @@ class F107FluxData:
     def activity_level(self) -> str:
         """Categorize solar activity based on F10.7."""
         if self.flux_value < 70:
-            return "Very Low"
+            return "Very low"
         elif self.flux_value < 90:
             return "Low"
         elif self.flux_value < 120:
@@ -102,7 +106,7 @@ class F107FluxData:
         elif self.flux_value < 200:
             return "High"
         else:
-            return "Very High"
+            return "Very high"
 
 
 @dataclass
@@ -144,33 +148,23 @@ def g_scale(kp: float) -> int:
 
 
 def storm_words(kp: float) -> str:
+    """The storm level of a Kp; below G1, SWPC's word for how far below."""
     level = g_scale(kp)
-    return f"G{level} ({G_NAMES[level]})" if level else "Quiet"
+    if level:
+        return f"G{level} ({G_NAMES[level]})"
+    return {4: "Active, below G1", 3: "Unsettled, below G1"}.get(round(kp), "Quiet")
 
 
-def fetch_json(url: str, timeout: int = 30) -> Optional[Any]:
-    """Fetch and parse JSON from URL."""
-    try:
-        from ..utils import get_global_session
-
-        session = get_global_session()
-        response = session.get(url)
-        return json.loads(response.text)
-    except Exception as e:
-        print(f"Error fetching {url}: {e}")
-        return None
-
-
-def fetch_text(url: str, timeout: int = 30) -> Optional[str]:
+def fetch_text(url: str, use_cache: bool = True) -> Optional[str]:
     """Fetch text content from URL."""
     try:
         from ..utils import get_global_session
 
         session = get_global_session()
-        response = session.get(url)
+        response = session.get(url, use_cache=use_cache)
         return response.text
     except Exception as e:
-        print(f"Error fetching {url}: {e}")
+        logger.warning("%s could not be fetched: %s", url, e)
         return None
 
 
@@ -277,9 +271,10 @@ def parse_daily_solar_indices(text: str) -> Dict[date, F107FluxData]:
     return results
 
 
-def fetch_conditions_for_date(event_date: date) -> SolarConditions:
+def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
     """
-    Fetch comprehensive solar conditions for a specific date.
+    Fetch comprehensive solar conditions for a specific date, or None if no
+    file of theirs could be had.
 
     Strategy:
     1. Geomagnetic & Solar Indices:
@@ -290,15 +285,15 @@ def fetch_conditions_for_date(event_date: date) -> SolarConditions:
     f107_data = None
     data_source = "NOAA SWPC daily indices (30-day archive)"
 
-    today = date.today()
-    days_ago = (today - event_date).days
+    days_ago = (utc_today() - event_date).days
 
     # Fetch Kp/F10.7 Indices
     # Fetch from daily files (last 30 days)
     if 0 <= days_ago <= 35:
         # Fetch geomagnetic indices (Kp)
+        use_cache = may_reuse(event_date)
         geo_text = fetch_text(
-            "https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt"
+            "https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt", use_cache
         )
         if geo_text:
             kp_dict = parse_daily_geomagnetic_indices(geo_text)
@@ -306,12 +301,14 @@ def fetch_conditions_for_date(event_date: date) -> SolarConditions:
 
         # Fetch solar indices (F10.7)
         solar_text = fetch_text(
-            "https://services.swpc.noaa.gov/text/daily-solar-indices.txt"
+            "https://services.swpc.noaa.gov/text/daily-solar-indices.txt", use_cache
         )
         if solar_text:
             f107_dict = parse_daily_solar_indices(solar_text)
             f107_data = f107_dict.get(event_date)
 
+        if geo_text is None and solar_text is None:
+            return None
         return SolarConditions(
             event_date=event_date,
             kp_index=kp_data,
@@ -333,7 +330,8 @@ def fetch_conditions_for_date(event_date: date) -> SolarConditions:
                     data_source="NOAA SWPC FTP Archive",
                 )
         except Exception as e:
-            print(f"FTP fetch error: {e}")
+            logger.warning("The daily indices of %s could not be fetched: %s", event_date, e)
+            return None
 
     # Fallback / No data found
     return SolarConditions(
@@ -359,9 +357,10 @@ def fetch_historical_from_ftp(
     - YYYYQx_DGD.txt (Geomagnetic)
     - YYYYQx_DSD.txt (Solar/F10.7)
 
-    Legacy might be YYYY_DGD.txt
+    Legacy might be YYYY_DGD.txt. An archive that cannot be asked raises, and
+    one without the date gives (None, None).
     """
-    from ftplib import FTP
+    from ftplib import FTP, error_perm
     import io
 
     year = event_date.year
@@ -409,7 +408,7 @@ def fetch_historical_from_ftp(
                     ftp.retrbinary(f"RETR {filename}", bio.write)
                     dgd_content = bio.getvalue().decode("utf-8", errors="ignore")
                     break  # Success
-                except Exception:
+                except error_perm:  # no such file
                     continue
 
             if dgd_content:
@@ -428,7 +427,7 @@ def fetch_historical_from_ftp(
                     ftp.retrbinary(f"RETR {filename}", bio.write)
                     dsd_content = bio.getvalue().decode("utf-8", errors="ignore")
                     break  # Success
-                except Exception:
+                except error_perm:  # no such file
                     continue
 
             if dsd_content:
@@ -439,31 +438,21 @@ def fetch_historical_from_ftp(
         ftp.quit()
 
     except Exception as e:
-        print(f"FTP connection failed: {e}")
-        return None, None
+        if kp_data is None and f107_data is None:
+            raise  # nothing was learnt of the date
+        logger.warning("Part of the daily indices of %s could not be fetched: %s", event_date, e)
 
     return kp_data, f107_data
 
 
-# Legacy function for backwards compatibility
-def fetch_current_conditions() -> SolarConditions:
-    """
-    Fetch current solar conditions (today's data).
-
-    Returns:
-        SolarConditions object with today's data
-    """
-    return fetch_conditions_for_date(date.today())
-
-
 if __name__ == "__main__":
-    from datetime import date, timedelta
-
     # Test with a recent date
-    test_date = date.today() - timedelta(days=3)
+    test_date = utc_today() - timedelta(days=3)
     print(f"Fetching solar conditions for {test_date}...")
 
     conditions = fetch_conditions_for_date(test_date)
+    if conditions is None:
+        raise SystemExit("The indices could not be fetched")
 
     print(f"\nDate: {conditions.event_date}")
     print(f"Data Source: {conditions.data_source}")

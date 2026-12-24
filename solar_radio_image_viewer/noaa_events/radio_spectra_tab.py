@@ -93,7 +93,7 @@ from .spectra_reading import (
     read_context,
 )
 from .widgets import ElidedLabel, ImageZoomView, set_source_note, source_note
-from .workers import DHSpectraWorker, FileSaver, StoppableThread, _still_growing, expected_sources
+from .workers import DHSpectraWorker, FileSaver, StoppableThread, expected_sources, still_growing
 
 logger = logging.getLogger(__name__)
 
@@ -1392,7 +1392,7 @@ class RadioSpectraTabMixin:
             if lane.registration and lane.registration.note and (on_sheet or key not in NO_LANE)
         ]
         day = self._spectra_date
-        if not on_sheet and day and _still_growing(day) and any(
+        if not on_sheet and day and still_growing(day) and any(
             lane.has_time() and lane.registration.gaps() for key, lane in self.spectrum_lanes.items() if key in NICT_LANES
         ):
             notes.append(NOT_YET)
@@ -1611,7 +1611,7 @@ class RadioSpectraTabMixin:
         latest = _noaa_cache.load_archive_latest(day).get(source)
         if latest is not None and day > latest:
             return f"Not processed yet: {BY_KEY[source].name}'s latest date was {latest} when asked"
-        return NOT_READY if _still_growing(day) else final
+        return NOT_READY if still_growing(day) else final
 
     def _say_no_file(self, source):
         lane = self.spectrum_lanes[source]
@@ -1848,7 +1848,7 @@ class RadioSpectraTabMixin:
         figure shows what it shows, and says nothing of what it left out."""
         notes = [part for lane in lanes for part in getattr(getattr(lane, "registration", None), "note", "").split(" · ")]
         day = self._spectra_date
-        if day and _still_growing(day) and any(
+        if day and still_growing(day) and any(
             lane.registration.gaps() for lane in lanes if lane in [self.spectrum_lanes[key] for key in NICT_LANES]
         ):
             notes.append(NOT_YET_FIGURE)

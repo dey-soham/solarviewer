@@ -13,6 +13,7 @@ import typing
 from datetime import datetime, date
 from typing import Optional
 from . import noaa_events as ne
+from ..solar_context.archives import utc_today
 import json
 from pathlib import Path
 
@@ -226,6 +227,10 @@ class NOAAEventsCache:
         """Get full path for a cached file."""
         return self.get_date_cache_dir(event_date) / filename
     
+    def saved_path(self, event_date: date, filename: str) -> Path:
+        """Where a file of ``event_date`` is, if it is there: to ask leaves no folder."""
+        return self.cache_dir / event_date.strftime("%Y/%m/%d") / filename
+
     # === Events ===
     def save_events(self, event_date: date, events: list):
         """Save solar events to cache, with which file they are from."""
@@ -261,7 +266,7 @@ class NOAAEventsCache:
                 events.append(_checked(again[0] if len(again) == 1 else ne.SolarEvent(**d)))
             return events
         except Exception as e:
-            print(f"Error loading events cache: {e}")
+            logger.warning("Error loading events cache: %s", e)
             return None
     
     # === Active Regions ===
@@ -281,7 +286,7 @@ class NOAAEventsCache:
             from ..solar_context import active_regions as ar_module
             return [_checked(ar_module.ActiveRegion(**d)) for d in _entries(data)]
         except Exception as e:
-            print(f"Error loading active regions cache: {e}")
+            logger.warning("Error loading active regions cache: %s", e)
             return None
     
     # === Conditions ===
@@ -332,7 +337,7 @@ class NOAAEventsCache:
                 solar_wind=solar_wind
             ))
         except Exception as e:
-            print(f"Error loading conditions cache: {e}")
+            logger.warning("Error loading conditions cache: %s", e)
             return None
     
     # === CMEs ===
@@ -355,10 +360,12 @@ class NOAAEventsCache:
                 # Convert datetime strings back to datetime objects
                 d['start_time'] = _when(d.get('start_time'))
                 d['earth_arrival_time'] = _when(d.get('earth_arrival_time') or None)
+                if d.get('longitude') is None and d.get('is_earth_directed') is False:
+                    d['is_earth_directed'] = None  # saved before "not known" was told from no
                 cmes.append(_checked(cme_module.CMEEvent(**d)))
             return cmes
         except Exception as e:
-            print(f"Error loading CMEs cache: {e}")
+            logger.warning("Error loading CMEs cache: %s", e)
             return None
 
     def save_cdaw_cmes(self, event_date: date, cmes: list):
@@ -376,7 +383,7 @@ class NOAAEventsCache:
         _write_json(path, flux)
 
     def goes_day_path(self, event_date: date) -> Path:
-        return self.cache_dir / event_date.strftime("%Y/%m/%d") / "goes_1m.json"
+        return self.saved_path(event_date, "goes_1m.json")
 
     def load_goes_day(self, event_date: date) -> Optional[list]:
         path = self._get_cache_path(event_date, "goes_1m.json")
@@ -409,7 +416,7 @@ class NOAAEventsCache:
                 data = json.load(f)
             return [_checked(ne.ECallistoBurst(**d)) for d in _entries(data)]
         except Exception as e:
-            print(f"Error loading e-CALLISTO bursts cache: {e}")
+            logger.warning("Error loading e-CALLISTO bursts cache: %s", e)
             return None
 
     # === Context Images ===
@@ -428,7 +435,7 @@ class NOAAEventsCache:
                 data = json.load(f)
             return [self._image_from(d) for d in _entries(data)]
         except Exception as e:
-            print(f"Error loading images cache: {e}")
+            logger.warning("Error loading images cache: %s", e)
             return None
 
     @staticmethod
@@ -450,7 +457,7 @@ class NOAAEventsCache:
     def save_radio_images(self, event_date: date, images: list, notes: dict):
         """What the radio archives had for a date, and what they said."""
         record = {
-            "asked": date.today().isoformat(),
+            "asked": utc_today().isoformat(),
             "images": [_serialize_obj(image) for image in images],
             "notes": notes,
         }
@@ -563,7 +570,7 @@ class NOAAEventsCache:
 
     def save_no_file_answers(self, event_date: date, sources: list):
         """The spectra sources that said they have no file for this date."""
-        record = {"asked": date.today().isoformat(), "no_file": sources}
+        record = {"asked": utc_today().isoformat(), "no_file": sources}
         _write_json(self._get_cache_path(event_date, "spectra_answers.json"), record)
 
     def load_no_file_answers(self, event_date: date, settle_days: int) -> list:
@@ -581,8 +588,8 @@ class NOAAEventsCache:
         if not _has_keys(record, ("asked", "no_file")) or not _fits(record["no_file"], typing.List[str]):
             logger.warning("The spectra answers of %s cannot be read", event_date)
             return []
-        old = (date.today() - event_date).days > settle_days
-        return record["no_file"] if old or record["asked"] == date.today().isoformat() else []
+        old = (utc_today() - event_date).days > settle_days
+        return record["no_file"] if old or record["asked"] == utc_today().isoformat() else []
 
     def save_archive_latest(self, event_date: date, latest: dict):
         """How far EOVSA and OVRO-LWA said they had got when ``event_date`` was asked."""
@@ -688,7 +695,7 @@ class NOAAEventsCache:
     def save_day_record(self, event_date: date, key: str, record: dict):
         """Saved under the date it was asked for, with the day it was asked."""
         path = self._get_cache_path(event_date, f"record_{key}.json")
-        _write_json(path, {"asked": date.today().isoformat(), "record": record})
+        _write_json(path, {"asked": utc_today().isoformat(), "record": record})
 
     def load_day_record(self, event_date: date, key: str) -> Optional[dict]:
         """``{"asked", "record"}``, or None, as for a file that cannot be shown:

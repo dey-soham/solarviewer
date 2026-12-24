@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Dict, List, Optional
 
 from ..version import __version__
+from .archives import utc_today as _utc_today
 
 USER_AGENT = f"SolarViewer/{__version__} (python-requests)"
 TIMEOUT = 30
@@ -108,10 +109,6 @@ def _json(response):
         return response.json()
     except ValueError as e:
         raise RecordProblem("sent something that could not be read") from e
-
-
-def _utc_today():
-    return datetime.now(timezone.utc).date()
 
 
 def strip_html(text):
