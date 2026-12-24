@@ -15,13 +15,15 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QFileDialog, QPushButton
 
+from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_S
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.widgets import button_bar, dialog_layout, link_button
 
 from .cache import _noaa_cache
+from .radio_spectra_tab import hhmm
 from .widgets import ImageZoomView
 from .workers import Stopped, StoppableThread
 
@@ -129,6 +131,7 @@ class CallistoSpectrumWorker(StoppableThread):
 
     def __init__(self, day, begin, end, station):
         super().__init__()
+        self.nothing_there = False  # the archive's own answer: another try will not change it
         self.day, self.station = day, station
         midnight = datetime(day.year, day.month, day.day)
         self.begin = midnight + timedelta(hours=begin, minutes=-PAD_MINUTES)
@@ -142,6 +145,7 @@ class CallistoSpectrumWorker(StoppableThread):
         except Stopped:
             pass
         except LookupError as e:
+            self.nothing_there = True
             self.failed.emit(str(e))
         except ArchiveUnreachable:
             self.failed.emit("Could not reach the e-CALLISTO archive")
@@ -221,11 +225,17 @@ class CallistoView(QDialog):
         top.setSpacing(SPACE_S)
         top.addWidget(QLabel("Station"))
         self.stations = QComboBox()
+        self.stations.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # the next burst's names can be longer
+        self.stations.setToolTip("The stations that reported this burst, those less sure of it last")
         self.stations.activated.connect(lambda _index: self.fetch())
         top.addWidget(self.stations)
-        self.status = QLabel()
-        self.status.setObjectName("Hint")
-        top.addWidget(self.status, 1)
+        self.status = ActivityLabel()
+        self.status.label.setObjectName("Hint")
+        top.addWidget(self.status)
+        self.again = link_button("Try again", self.fetch)
+        self.again.setToolTip("Ask the archive for this station's files once more")
+        top.addWidget(self.again)
+        top.addStretch()
         layout.addLayout(top)
         self.view = ImageZoomView(self)
         layout.addWidget(self.view, 1)
@@ -233,17 +243,16 @@ class CallistoView(QDialog):
         bar.setSpacing(SPACE_S)
         self.save_btn = QPushButton("Save…")
         self.save_btn.clicked.connect(self.save)
-        self.save_btn.setEnabled(False)
         bar.addWidget(self.save_btn)
         bar.addStretch()
         buttons, _ = button_bar(secondary=("Close", self.reject))
         bar.addWidget(buttons)
         layout.addLayout(bar)
-        self.image = None
+        self._show_image(None)
 
     def show_burst(self, day, burst):
         self.day, self.burst = day, burst
-        self.setWindowTitle(f"e-CALLISTO · {day} · {burst[2].split(' · ')[0]} at {int(burst[0]):02d}:{int(burst[0] * 60) % 60:02d}")
+        self.setWindowTitle(f"e-CALLISTO · {day} · {burst[2].split(' · ')[0]} at {hhmm(burst[0])}")
         self.stations.clear()
         self.stations.addItems(burst_stations(burst[3]))
         self.fetch()
@@ -253,29 +262,36 @@ class CallistoView(QDialog):
             abandon(self.worker)
             self.worker = None
 
+    def _show_image(self, image, said="", again=False):
+        """``image`` (``None``: nothing), what is ``said`` of it, and whether
+        to offer another try."""
+        self.image = image
+        self.view.set_image(image or QImage())
+        self.status.stop(said)
+        self.again.setVisible(again)
+        self.save_btn.setEnabled(image is not None)
+        self.save_btn.setToolTip("Save this plot as a PNG" if image else "There is no plot to save yet")
+
     def fetch(self):
         self._leave_worker()
         station = self.stations.currentText()
-        self.image = None
-        self.save_btn.setEnabled(False)
-        self.view.set_image(QImage())
         if not station:
-            self.status.setText("The list names no station for this burst")
+            self._show_image(None, "The list names no station for this burst")
             return
-        self.worker = CallistoSpectrumWorker(self.day, self.burst[0], self.burst[1], station)
-        self.worker.progress.connect(self.status.setText)
-        self.worker.ready.connect(self.on_ready)
-        self.worker.failed.connect(self.status.setText)
-        self.worker.start()
+        self._show_image(None)
+        worker = self.worker = CallistoSpectrumWorker(self.day, self.burst[0], self.burst[1], station)
+        worker.progress.connect(lambda text: worker is self.worker and self.status.start(text))
+        worker.ready.connect(lambda image, text: self._on_end(worker, image, text))
+        worker.failed.connect(lambda reason: self._on_end(worker, None, reason))
+        worker.start()
 
-    def on_ready(self, image, text):
-        self.image = image
-        self.view.set_image(image)
-        self.status.setText(text)
-        self.save_btn.setEnabled(True)
+    def _on_end(self, worker, image, said):
+        if worker is self.worker:  # (not one left behind, for the station before)
+            self._show_image(image, said, again=image is None and not worker.nothing_there)
 
     def save(self):
-        name = f"eCALLISTO_{self.stations.currentText()}_{self.day:%Y%m%d}_{int(self.burst[0] * 60):04d}.png"
+        time = hhmm(self.burst[0]).replace(":", "")
+        name = f"eCALLISTO_{self.stations.currentText()}_{self.day:%Y%m%d}_{time}.png"
         target, _ = QFileDialog.getSaveFileName(self, "Save spectrum", name, "PNG image (*.png)")
         if not target:
             return

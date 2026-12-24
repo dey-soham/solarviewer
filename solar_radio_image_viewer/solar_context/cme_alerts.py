@@ -5,15 +5,22 @@ CME Alerts Parser - Fetches Coronal Mass Ejection data from NASA DONKI API.
 Data source:
 - NASA DONKI (Space Weather Database of Notifications, Knowledge, Information)
 - Endpoint: kauai.ccmc.gsfc.nasa.gov/DONKI/WS/get/CME
-- CDAW LASCO CME catalogue, when DONKI cannot be reached
+- CDAW LASCO CME catalogue, when DONKI cannot be reached, and for the years before it
 """
 
 import json
+import logging
 import re
 from dataclasses import dataclass
 from datetime import datetime, date, timedelta
 from typing import List, Optional, Dict
 
+from .archives import NotCovered, may_reuse
+
+logger = logging.getLogger(__name__)
+
+DONKI_FIRST = date(2010, 4, 3)  # its first CME: it knows of none before
+CDAW_FIRST = date(1996, 1, 1)
 CDAW_URL = (
     "https://cdaw.gsfc.nasa.gov/CME_list/UNIVERSAL_ver2/"
     "{year}_{month:02d}/univ{year}_{month:02d}.html"
@@ -28,8 +35,8 @@ class CMEEvent:
     start_time: datetime
     source_location: str  # e.g., "S17W72"
     active_region: Optional[str]
-    speed: float  # km/s
-    half_angle: float  # degrees (half the angular width)
+    speed: float  # km/s, 0 if not measured
+    half_angle: float  # degrees (half the angular width), 0 if not measured
     latitude: Optional[float]
     longitude: Optional[float]
     is_earth_directed: Optional[bool]  # None: not known
@@ -40,7 +47,9 @@ class CMEEvent:
 
     @property
     def speed_category(self) -> str:
-        """Categorize CME speed."""
+        """Categorize CME speed, "—" where it was not measured."""
+        if not self.speed:
+            return "—"
         if self.speed < 500:
             return "Slow"
         elif self.speed < 1000:
@@ -49,13 +58,6 @@ class CMEEvent:
             return "Fast"
         else:
             return "Extreme"
-
-    @property
-    def tone(self) -> str:
-        """Get the tone for the speed and Earth-directed status."""
-        if self.is_earth_directed:
-            return "error" if self.speed >= 1500 else "warning"
-        return "success"
 
     @property
     def start_time_str(self) -> str:
@@ -90,14 +92,24 @@ def fetch_cme_data(event_date: date, days_range: int = 3) -> Optional[List[Dict]
         from ..utils import get_global_session
 
         session = get_global_session()
-        response = session.get(url)
+        response = session.get(url, use_cache=may_reuse(event_date))
         return json.loads(response.text)
     except Exception as e:
         if hasattr(e, "response") and e.response is not None:
             if e.response.status_code == 404:
                 return []
-        print(f"CME fetch error: {e}")
+        logger.warning("DONKI's CMEs around %s could not be fetched: %s", event_date, e)
         return None
+
+
+def _cme_start(cme: Dict) -> Optional[datetime]:
+    """When a CME of DONKI's was first seen: its name says so, and a field."""
+    for text in (cme.get("activityID"), cme.get("startTime")):
+        try:
+            return datetime.fromisoformat((text or "").split("-CME-")[0].replace("Z", ""))
+        except ValueError:
+            continue
+    return None
 
 
 def parse_cme_events(raw_data: List[Dict]) -> List[CMEEvent]:
@@ -115,58 +127,39 @@ def parse_cme_events(raw_data: List[Dict]) -> List[CMEEvent]:
     for cme in raw_data:
         try:
             activity_id = cme.get("activityID", "Unknown")
-            start_time_str = (
-                activity_id.split("-CME-")[0] if "-CME-" in activity_id else None
-            )
-
-            if start_time_str:
-                try:
-                    start_time = datetime.fromisoformat(start_time_str)
-                except ValueError:
-                    start_time = datetime.now()
-            else:
-                start_time = datetime.now()
-
-            # Get the most accurate analysis
-            analyses = cme.get("cmeAnalyses") or []
-            best_analysis = None
-            for analysis in analyses:
-                if analysis.get("isMostAccurate"):
-                    best_analysis = analysis
-                    break
-            if not best_analysis and analyses:
-                best_analysis = analyses[0]
-
-            if not best_analysis:
+            start_time = _cme_start(cme)
+            if start_time is None:
+                logger.warning("No time for the CME %s of DONKI's", activity_id)
                 continue
+
+            # Get the most accurate analysis; one just seen has none yet
+            analyses = cme.get("cmeAnalyses") or [{}]
+            best_analysis = next((a for a in analyses if a.get("isMostAccurate")), analyses[0])
 
             speed = best_analysis.get("speed", 0) or 0
             half_angle = best_analysis.get("halfAngle", 0) or 0
             latitude = best_analysis.get("latitude")
             longitude = best_analysis.get("longitude")
-            note = best_analysis.get("note", "") or ""
-            analysis_link = best_analysis.get("link", "")
+            note = best_analysis.get("note") or cme.get("note") or ""
+            analysis_link = best_analysis.get("link") or cme.get("link") or ""
 
-            # Check for Earth impact
-            is_earth_directed = False
+            # Check for Earth impact: a model run or a position can say no,
+            # and with neither it is not known
+            enlil_list = best_analysis.get("enlilList") or []
+            is_earth_directed = False if enlil_list or longitude is not None else None
             earth_arrival_time = None
 
-            enlil_list = best_analysis.get("enlilList") or []
             for enlil in enlil_list:
-                if enlil.get("isEarthGB") or enlil.get("isEarthMinorImpact"):
+                # A run's own arrival is the one at Earth; the list is for other places too
+                impacts = [i for i in enlil.get("impactList") or [] if "Earth" in (i.get("location") or "")]
+                arrivals = [enlil.get("estimatedShockArrivalTime"), *(i.get("arrivalTime") for i in impacts)]
+                if impacts or any(arrivals) or enlil.get("isEarthGB") or enlil.get("isEarthMinorImpact"):
                     is_earth_directed = True
-                impact_list = enlil.get("impactList") or []
-                for impact in impact_list:
-                    if "Earth" in impact.get("location", ""):
-                        is_earth_directed = True
-                        arrival_str = impact.get("arrivalTime")
-                        if arrival_str:
-                            try:
-                                earth_arrival_time = datetime.fromisoformat(
-                                    arrival_str.replace("Z", "")
-                                )
-                            except ValueError:
-                                pass
+                for text in filter(None, arrivals):
+                    try:
+                        earth_arrival_time = datetime.fromisoformat(text.replace("Z", ""))
+                    except ValueError:
+                        pass
 
             # Determine if likely Earth-directed based on longitude
             # (the analysis may give no position)
@@ -175,7 +168,7 @@ def parse_cme_events(raw_data: List[Dict]) -> List[CMEEvent]:
 
             # Format source location
             if latitude is None or longitude is None:
-                source_location = "—"
+                source_location = cme.get("sourceLocation") or "—"
             else:
                 lat_hem = "N" if latitude >= 0 else "S"
                 lon_hem = "E" if longitude <= 0 else "W"
@@ -199,12 +192,12 @@ def parse_cme_events(raw_data: List[Dict]) -> List[CMEEvent]:
                     longitude=longitude,
                     is_earth_directed=is_earth_directed,
                     earth_arrival_time=earth_arrival_time,
-                    note=note[:200] + "..." if len(note) > 200 else note,
+                    note=note,
                     analysis_link=analysis_link,
                 )
             )
         except Exception as e:
-            print(f"Error parsing CME: {e}")
+            logger.warning("A CME of DONKI's could not be read: %s", e)
             continue
 
     # Sort by start time
@@ -254,29 +247,36 @@ def parse_cdaw_page(html: str, page_url: str = "") -> List[CMEEvent]:
 
 def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEEvent]]:
     """The CMEs around ``event_date`` from the CDAW catalogue, newest first,
-    or None if none of its pages could be had. A page appears some months
-    after the fact."""
+    or None if the page of its month could not be had: that of the month next
+    to it says nothing of the date. A page appears some months after the fact."""
     from ..utils import get_global_session
 
     first = event_date - timedelta(days=days_range)
     last = event_date + timedelta(days=days_range)
     months = {(day.year, day.month) for day in (first, last)}
     session = get_global_session()
-    events = None
+    events = []
     for year, month in sorted(months):
         url = CDAW_URL.format(year=year, month=month)
         try:
             response = session.get(url)
             response.raise_for_status()
         except Exception as e:
-            print(f"CDAW CME catalogue fetch error: {e}")
+            logger.warning("CDAW's page %s could not be fetched: %s", url, e)
+            if (year, month) == (event_date.year, event_date.month):
+                return None
             continue
-        events = (events or []) + parse_cdaw_page(response.text, url)
-    if events is None:
-        return None
+        events += parse_cdaw_page(response.text, url)
     events = [e for e in events if first <= e.start_time.date() <= last]
     events.sort(key=lambda e: e.start_time, reverse=True)
     return events
+
+
+def cmes_not_covered(event_date: date, days_range: int = 3) -> Optional[NotCovered]:
+    """A ``NotCovered`` for a date before both catalogues, else None."""
+    if event_date + timedelta(days=days_range) >= CDAW_FIRST:
+        return None
+    return NotCovered(f"The CME catalogues begin in {CDAW_FIRST.year}")
 
 
 def fetch_and_parse_cme_events(
@@ -284,7 +284,7 @@ def fetch_and_parse_cme_events(
 ) -> Optional[List[CMEEvent]]:
     """
     Fetch and parse CME events for a date range: from DONKI, or the CDAW
-    catalogue when DONKI cannot be reached.
+    catalogue when DONKI cannot be reached or had not begun.
 
     Args:
         event_date: Center date to search around
@@ -293,11 +293,12 @@ def fetch_and_parse_cme_events(
     Returns:
         List of CMEEvent objects or None if fetch failed
     """
+    if event_date < DONKI_FIRST:
+        return fetch_cdaw_cmes(event_date, days_range)
     raw_data = fetch_cme_data(event_date, days_range)
     if raw_data is None:
-        return fetch_cdaw_cmes(event_date, days_range)
-    if not raw_data:
-        return []
+        # (an empty page of CDAW's is one not filled in yet, not a quiet week)
+        return fetch_cdaw_cmes(event_date, days_range) or None
     return parse_cme_events(raw_data)
 
 

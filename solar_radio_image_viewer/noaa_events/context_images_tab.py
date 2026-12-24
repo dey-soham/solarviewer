@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 import numpy as np
 from PyQt5.QtWidgets import (
     QBoxLayout,
-    QPushButton,
+    QCheckBox,
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
@@ -25,16 +25,17 @@ from PyQt5.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices, QImage, QPainter, QPixmap
 from ..solar_context import context_images as ci
 from ..solar_context import radio_images as ri
+from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import show_error
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
-from ..ui.widgets import empty_note, link_button, segmented
+from ..ui.widgets import chips, empty_note, link_button
 
 from .cache import _noaa_cache, keep
-from .widgets import ClickableLabel, ElidedLabel, FullImageViewer, megabytes_text, source_note
+from .widgets import ClickableLabel, ElidedLabel, FullImageViewer, image_problem, megabytes_text, source_note
 from .workers import (
-    ImageSaver, MOVIE_NO_STILL, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, thumbnail_image,
+    ImageSaver, MovieStillLoader, StoppableThread, Stopped, ThumbnailLoader, saved_early, thumbnail_image,
 )
 logger = logging.getLogger(__name__)
 
@@ -144,12 +145,14 @@ def tile_title(image):
     return f"{image.title} · not from Earth" if image.title in ci.OTHER_VIEW_TITLES else image.title
 
 
-def thumbnail_key(image, when):
-    """What ``image``'s thumbnail is cached under: the noon list's have the
-    title alone, and what does not change with the time has a key of its own."""
-    if image.key:
-        return image.key
-    return f"{image.title} {when:%H%M}" if when else image.title
+def thumbnail_key(image):
+    """What ``image``'s thumbnail is cached under: with the time it was taken,
+    as the list of a day under way moves on to later images. What does not
+    change with the time has a key of its own."""
+    moment = ci.image_moment(image)
+    if image.key or moment is None:
+        return image.key or image.title
+    return f"{image.title} {moment:%H%M%S}"
 
 
 def load_image_groups():
@@ -272,18 +275,20 @@ class RadioImages(StoppableThread):
 
     found = pyqtSignal(object, object, object)  # day, images, notes
 
-    def __init__(self, day, only_cached=False):
+    def __init__(self, day, only_cached=False, refresh=False):
         super().__init__()
         self.day = day
         self.only_cached = only_cached
+        self.refresh = refresh  # a press of Fetch, which asks again for a date that can still grow
+        self.saved = None  # what the cache has, for a source that cannot be asked
 
     def _settled(self, record):
         """Whether what was saved can stand: an old date with no source in
         trouble, or a recent one that was asked today."""
-        if record is None or record["notes"].get("trouble"):
+        if record is None or record["notes"].get("trouble") or (self.refresh and still_growing(self.day)):
             return False
-        old = date.today() - self.day > timedelta(days=RECENT_DAYS)
-        return old or record.get("asked") == date.today().isoformat()
+        old = utc_today() - self.day > timedelta(days=RECENT_DAYS)
+        return old or record.get("asked") == utc_today().isoformat()
 
     def run(self):
         try:
@@ -292,6 +297,7 @@ class RadioImages(StoppableThread):
                 if record is not None:
                     self.found.emit(self.day, record["images"], record["notes"])
                 return
+            self.saved = record
             images, notes = self.ask()
             self.check_stop()
             keep(_noaa_cache.save_radio_images, self.day, images, notes)
@@ -304,22 +310,25 @@ class RadioImages(StoppableThread):
 
     def ask(self):
         images, said, notes = [], [], {}
+        troubles = {}  # what went wrong, with the sources it went wrong with
+        saved = self.saved or {"images": [], "notes": {}}
 
         def source(name, ask):
-            """Each source on its own: one in trouble leaves the others."""
+            """Each source on its own: one in trouble leaves the others, and
+            what it gave before."""
             self.check_stop()
             try:
                 return ask()
             except ri.RadioProblem as e:
-                said.append(f"{name}: {e}")
-                notes["trouble"] = True
+                trouble = str(e)
             except Exception as e:
                 logger.warning("%s failed: %s", name, e)
-                said.append(f"{name}: could not be read")
-                notes["trouble"] = True
+                trouble = "could not be read"
+            troubles.setdefault(trouble, []).append(name)
+            images.extend(image for image in saved["images"] if image.credits == name)
             return None
 
-        index = source("SunDish index", sundish_index)
+        index = source("SunDish", sundish_index)
         if index is not None:
             rows, stale = index
             maps, note = ri.sundish_for_date(rows, self.day)
@@ -347,6 +356,8 @@ class RadioImages(StoppableThread):
             notes["srh_stamps"] = stamps
             if not stamps:
                 said.append("No SRH images for this date")
+        elif saved["notes"].get("srh_stamps"):
+            notes["srh_stamps"] = saved["notes"]["srh_stamps"]
 
         movie = source("OVRO-LWA", lambda: ri.fetch_lwa_movie(self.day))
         if movie is not None:
@@ -354,7 +365,10 @@ class RadioImages(StoppableThread):
             if movie[1]:
                 said.append(movie[1])
 
-        notes["said"] = said
+        if troubles:
+            notes["trouble"] = True
+        # The troubles first, and with no connection one line for them all
+        notes["said"] = [f"{', '.join(names)}: {trouble}" for trouble, names in troubles.items()] + said
         return images, notes
 
 
@@ -371,9 +385,13 @@ class ImageLabel(ClickableLabel):
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip(CLICK_TILE)
 
-    def mouseReleaseEvent(self, event):
-        if event.button() == Qt.LeftButton:  # the right one opens the menu
-            super().mouseReleaseEvent(event)
+    def setText(self, text):
+        self.setMargin(SPACE_S)  # words keep off the edges that an image fills
+        super().setText(text)
+
+    def setPixmap(self, pixmap):
+        self.setMargin(0)
+        super().setPixmap(pixmap)
 
 
 class ImageTile(QWidget):
@@ -560,15 +578,16 @@ class ContextImagesTabMixin:
 
     Host attributes/methods used:
 
-    ``begin_job``, ``day_axis``, ``download_queue``, ``end_job``, ``go_to``,
-    ``image_downloads``, ``image_savers``, ``image_viewers``, ``say``,
-    ``shown_date``, ``tabs``, ``update_job``
+    ``begin_job``, ``day_axis``, ``day_band``, ``download_queue``, ``end_job``,
+    ``fetch_data``, ``go_to``, ``image_downloads``, ``image_savers``,
+    ``image_viewers``, ``say``, ``shown_date``, ``tabs``, ``update_job``
     """
 
     def _create_context_images_tab(self):
         """Context Images tab."""
         self.images_lookup = None  # the look-up of the images at the cursor
         self.day_images = None  # the list fetched for the date, as it came
+        self.images_fetched = True  # False: the date came from the cache, and asked for nothing
         self.images_at = {}  # (date, time) -> the list looked up, for the session
         self.images_shown = []  # the images with a tile
         self.images_when = None  # the time they were looked up for, None for noon
@@ -591,14 +610,13 @@ class ContextImagesTabMixin:
 
         self.group_buttons = {}
         for key, name in ci.GROUPS:
-            button = QPushButton(name)
-            button.setCheckable(True)
+            button = QCheckBox(name)
             button.setChecked(key in self.image_groups)
             button.setToolTip(self._group_tip(key))
             button.clicked.connect(lambda _on, k=key: self._group_toggled(k))
             self.group_buttons[key] = button
         chooser = QHBoxLayout()
-        chooser.addWidget(segmented(list(self.group_buttons.values())))
+        chooser.addWidget(chips(list(self.group_buttons.values())))
         chooser.addStretch()
         images_layout.addLayout(chooser)
 
@@ -644,7 +662,8 @@ class ContextImagesTabMixin:
         self.images_note = ElidedLabel()
         self.images_note.setObjectName("Hint")
         self.images_note.hide()
-        footer.addWidget(self.images_note, 1)
+        footer.addWidget(self.images_note, 100)
+        footer.addStretch(1)  # with no note, the sources stay together
         images_layout.addLayout(footer)
 
         self.tabs.addTab(images_tab, "Context images")
@@ -694,21 +713,22 @@ class ContextImagesTabMixin:
             abandon(lookup)
             self.end_job("images_more")
 
-    def _ask_groups(self, only_cached=False):
-        """Ask for what the groups that are on have yet to show."""
+    def _ask_groups(self, only_cached=False, refresh=False):
+        """Ask for what the groups that are on have yet to show. ``refresh``:
+        on a Fetch, which asks again for a date that can still grow."""
         day = self.shown_date
-        again = not only_cached and self.radio_notes.get("trouble")  # a Fetch tries once more
+        again = not only_cached and (self.radio_notes.get("trouble") or (refresh and still_growing(day)))
         if "radio" in self.image_groups and (self.radio_day != day or again):
-            self._ask_radio(day, only_cached)
+            self._ask_radio(day, only_cached, refresh)
         if not only_cached:
             self._ask_more_layers(day)
 
-    def _ask_radio(self, day, only_cached):
+    def _ask_radio(self, day, only_cached, refresh=False):
         if self.radio_worker is not None:
             if self.radio_worker.day == day and not self.radio_worker.only_cached:
                 return
             self._leave_radio()
-        self.radio_worker = RadioImages(day, only_cached)
+        self.radio_worker = RadioImages(day, only_cached, refresh)
         self.radio_worker.found.connect(self._on_radio_found)
         self.radio_worker.finished.connect(lambda worker=self.radio_worker: self._on_radio_ended(worker))
         if not only_cached:
@@ -783,7 +803,7 @@ class ContextImagesTabMixin:
         # A layer that could not be looked up has no date, and is asked for again
         unknown = [image.title for image in images if ci.image_day(image) is None]
         images = [image for image in images if ci.image_day(image) is not None]
-        if unknown:
+        if unknown and any(ci.image_day(image) for image in images + (self.day_images or [])):
             self.say(f"Could not reach Helioviewer for {', '.join(unknown)}. Press Fetch to ask again.")
         self.layers_asked |= {(day, when, image.title) for image in images}
         if when:
@@ -811,12 +831,16 @@ class ContextImagesTabMixin:
             empty = f"Finding the radio images of {day}…"
         elif self.image_groups == {"radio"} and self.radio_day != day:
             empty = f"The radio images of {day} are not fetched. Press Fetch to load them"
+        elif self.image_groups == {"radio"} and self.radio_notes.get("trouble"):
+            empty = f"Could not fetch the radio images of {day}. Check the connection and press Fetch."
         elif self.image_groups == {"radio"}:
             empty = f"No radio images from {day}"
         elif any(ci.image_day(image) for image in left_out):
             empty = f"No context images from {day}"
         elif left_out:
             empty = f"The dates of the images for {day} could not be confirmed. Check the connection and press Fetch."
+        elif not self.images_fetched:
+            empty = f"The context images of {day} are not fetched. Press Fetch to load them"
         else:
             empty = f"Could not fetch the context images for {day}. Check the connection and press Fetch."
         self._show_tiles(kept, left_out, when, empty)
@@ -831,10 +855,11 @@ class ContextImagesTabMixin:
         here: stepping days compares the same clock time. Not ``fetched`` is
         a date stepped through, which asks no archive of its own."""
         self.day_images = images
+        self.images_fetched = fetched
         self._leave_more_lookup()
         if fetched:  # a fresh list has only the essentials: what the last one gained is asked for again
             self.layers_asked = {asked for asked in self.layers_asked if asked[:2] != (self.shown_date, None)}
-        self._ask_groups(only_cached=not fetched)  # first: the tiles say that they are coming
+        self._ask_groups(only_cached=not fetched, refresh=fetched)  # first: the tiles say that they are coming
         self._show_fetched(images)
 
     def _show_fetched(self, images):
@@ -884,15 +909,16 @@ class ContextImagesTabMixin:
                 lambda pos, t=tile, i=img: self._show_tile_menu(t, pos, i)
             )
             tiles.append(tile)
-            key = thumbnail_key(img, when)
             # On disk it shows at once: a thread for each would blank the tiles
-            image = self._cached_thumbnail(key)
+            image = self._cached_thumbnail(img)
             if image is not None:
                 self._show_tile_image(tile.label, image)
                 self.images_loaded += 1
             else:
                 tile.label.start_loading("Waiting…")
-                self.download_queue.append((img.thumb_url, tile.label, img.page_url, key, self.shown_date))
+                self.download_queue.append(
+                    (img.thumb_url, tile.label, img.page_url, thumbnail_key(img), self.shown_date)
+                )
         self._set_grid(images, tiles)
 
         credits = {img.credits for img in images} or {"Helioviewer"}
@@ -904,9 +930,14 @@ class ContextImagesTabMixin:
             self._show_images_progress()
             self._process_download_queue()
 
-    def _cached_thumbnail(self, key):
+    def _cached_thumbnail(self, img):
         """A file that cannot be read is no thumbnail: it is fetched again."""
-        cached = _noaa_cache.load_thumbnail(self.shown_date, key)
+        cached = _noaa_cache.load_thumbnail(self.shown_date, thumbnail_key(img))
+        if cached is None and not img.key:
+            # Saved before the time was part of the name: of this image, if the day was over
+            cached = _noaa_cache.load_thumbnail(self.shown_date, img.title)
+            if cached is not None and saved_early(cached, self.shown_date):
+                cached = None
         try:
             return thumbnail_image(cached.read_bytes()) if cached else None
         except OSError as e:
@@ -1113,7 +1144,7 @@ class ContextImagesTabMixin:
         elif self.images_failed:
             self.images_status.stop(f"{self.images_loaded} of {self.images_total} images loaded")
         else:
-            self.images_status.stop(f"{self.images_total} images loaded")
+            self.images_status.stop(f"{self.images_total} image{'' if self.images_total == 1 else 's'} loaded")
 
     def show_high_res_image(self, img_obj):
         """Open dialog to show full resolution image."""
@@ -1265,20 +1296,6 @@ class ContextImagesTabMixin:
         self.images_failed += 1
         try:
             label.stop_loading()
-            # shorten error message
-            short = (
-                "Connection error"
-                if "101" in error_msg or "Unreachable" in str(error_msg)
-                else "Could not load this image"
-            )
-            if error_msg.startswith(("Google Drive", "Not shown", "The archive sent", "The connection", MOVIE_NO_STILL)):
-                short = error_msg  # already a sentence for the tile
-            elif error_msg == "HTTP 404":
-                short = "Not in the archive for this date"
-            elif error_msg.startswith("HTTP 5"):
-                short = f"The archive had a fault ({error_msg})"
-            elif error_msg.startswith("HTTP "):
-                short = f"The archive refused ({error_msg})"
-            label.setText(short)
+            label.setText(image_problem(error_msg))
         except RuntimeError:
             pass

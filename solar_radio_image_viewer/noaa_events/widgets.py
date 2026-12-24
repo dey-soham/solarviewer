@@ -4,6 +4,7 @@ view, the full-size image viewer and the events table.
 """
 
 import logging
+import re
 from contextlib import contextmanager
 from PyQt5.QtWidgets import (
     QGraphicsLineItem,
@@ -28,7 +29,7 @@ from ..ui.download_parts import abandon
 from ..ui.styles import CONTROL_HEIGHT, SPACE_L, SPACE_M, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import button_bar, dialog_layout, empty_note
 
-from .workers import ImageLoader, ImageUrlResolver
+from .workers import MOVIE_NO_STILL, NO_ANSWER, ImageLoader, ImageUrlResolver
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +38,7 @@ from ..ui.geometry import fit_to_screen
 TONE_ROLE = Qt.UserRole + 1  # the palette key of a table cell's text
 SORT_ROLE = Qt.UserRole + 2  # what a cell sorts by, when not its text
 GIVE_WAY_WIDTH = 120  # the narrowest a column giving way goes
+NUMBER = re.compile(r"([-−]?\d[\d,]*(?:\.\d+)?(?:[Ee][+-]?\d+)?)(?:–[\d.,]+)?(?:\s*([^\d\s:/.–-].*))?")  # and its unit
 
 
 def source_note(html):
@@ -78,6 +80,20 @@ def follow_cell_tones(table):
     themed(table, style)
 
 
+def image_problem(error):
+    """Why an image did not come, for the place it would have: what a worker
+    says in words as it is, a server's number put in words."""
+    if error == "HTTP 404":
+        return "Not in the archive for this date"
+    if error.startswith("HTTP 5"):
+        return f"The archive had a fault ({error})"
+    if error.startswith("HTTP "):
+        return f"The archive refused ({error})"
+    if error.startswith(("Google Drive", "Not shown", "The archive sent", "The connection", NO_ANSWER, MOVIE_NO_STILL)):
+        return error
+    return "Could not load this image"
+
+
 def megabytes_text(done, total):
     """How much of a download has come, ``total`` 0 if that is not known."""
     if total:
@@ -85,12 +101,22 @@ def megabytes_text(done, total):
     return f"{done / 1e6:.1f} MB"
 
 
+def bring_up(window):
+    """``window`` on screen and in front of the others, out of the taskbar too."""
+    window.setWindowState(window.windowState() & ~Qt.WindowMinimized)
+    window.show()
+    window.raise_()
+    window.activateWindow()
+
+
 class ElidedLabel(QLabel):
     """One line that gives way to what is beside it: cut short with an
-    ellipsis, the whole of it in its tooltip. ``text()`` stays whole."""
+    ellipsis in the ``mode``'s place, the whole of it in its tooltip.
+    ``text()`` stays whole."""
 
-    def __init__(self, *args):
+    def __init__(self, *args, mode=Qt.ElideRight):
         super().__init__(*args)
+        self.mode = mode
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.setToolTip(self.text())
 
@@ -103,7 +129,7 @@ class ElidedLabel(QLabel):
         option = QStyleOption()
         option.initFrom(self)
         self.style().drawPrimitive(QStyle.PE_Widget, option, painter, self)
-        text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, self.contentsRect().width())
+        text = self.fontMetrics().elidedText(self.text(), self.mode, self.contentsRect().width())
         self.style().drawItemText(
             painter, self.contentsRect(), int(self.alignment()), self.palette(), self.isEnabled(), text,
             self.foregroundRole(),
@@ -120,9 +146,18 @@ class ClickableLabel(QLabel):
     def __init__(self, *args):
         super().__init__(*args)
         self.loading = None
+        self._pressed = False
+
+    def mousePressEvent(self, event):
+        self._pressed = event.button() == Qt.LeftButton  # the right one opens a menu
+
+    def mouseDoubleClickEvent(self, event):
+        """Nothing more: the first of its two clicks has been heard."""
 
     def mouseReleaseEvent(self, event):
-        self.clicked.emit()
+        if self._pressed and self.rect().contains(event.pos()):
+            self.clicked.emit()
+        self._pressed = False
 
     def start_loading(self, text):
         self.clear()
@@ -337,7 +372,7 @@ class FullImageViewer(QDialog):
         try:
             if self.isVisible():
                 self.img_label.stop_loading()
-                self.img_label.setText(f"Error: {error_msg}")
+                self.img_label.setText(image_problem(error_msg))
         except RuntimeError:
             pass  # Widget was deleted
 
@@ -359,28 +394,37 @@ class FullImageViewer(QDialog):
 
 
 def _sort_key(text):
-    """Numbers (45%, 120°, 1.5E-02, 90 min) in order of size, before any text."""
-    try:
-        return (0, float(text.removesuffix(" min").rstrip("%°")), "")
-    except ValueError:
-        return (1, 0.0, text)
+    """Numbers (45%, 120°, 1.5E-02 J/m², 90 min, 12,287 counts) in order of
+    size, unit by unit, before any text. A range goes by its first number."""
+    found = NUMBER.fullmatch(text)
+    if found is None:
+        return (1, text, 0.0)
+    return (0, found.group(2) or "", float(found.group(1).replace(",", "").replace("−", "-")))
 
 
 class _EventItem(QTableWidgetItem):
     def __lt__(self, other):
         mine, theirs = self.data(SORT_ROLE), other.data(SORT_ROLE)
+        if self.is_empty() != other.is_empty():  # at the foot whichever way the column is sorted
+            order = self.tableWidget().horizontalHeader().sortIndicatorOrder()
+            return other.is_empty() if order == Qt.AscendingOrder else self.is_empty()
         if mine is not None and theirs is not None:
             return mine < theirs
         return _sort_key(self.text()) < _sort_key(other.text())
+
+    def is_empty(self):
+        return self.data(SORT_ROLE) is None and self.text().startswith("—")
 
 
 class EventTable(QTableWidget):
     """Custom table widget for displaying events."""
 
-    def __init__(self, columns: list, parent=None, empty_text=""):
+    def __init__(self, columns: list, parent=None, empty_text="", tips=None):
         super().__init__(parent)
         self.setColumnCount(len(columns))
         self.setHorizontalHeaderLabels(columns)
+        for name, tip in (tips or {}).items():
+            self.horizontalHeaderItem(columns.index(name)).setToolTip(tip)
         self.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         self.horizontalHeader().setSectionResizeMode(QHeaderView.Fixed)
         self._filling = False
@@ -411,6 +455,13 @@ class EventTable(QTableWidget):
 
     def _show_empty_note(self):
         self.empty_note.setVisible(all(self.isRowHidden(row) for row in range(self.rowCount())))
+
+    def hide_empty_columns(self):
+        """A column the source has nothing for stays out of the way."""
+        for col in range(self.columnCount()):
+            cells = [self.item(row, col).text() for row in range(self.rowCount())]
+            self.setColumnHidden(col, bool(cells) and all(text == "—" for text in cells))
+        self.fit_columns()
 
     def fit_columns(self):
         """Each column as wide as what it holds, and what is left of the width
@@ -469,7 +520,7 @@ class EventTable(QTableWidget):
             item = _EventItem(str(value))
             if tones and tones.get(col):
                 set_cell_tone(item, tones[col])
-            if tooltips and col in tooltips:
+            if tooltips and tooltips.get(col):
                 item.setToolTip(str(tooltips[col]))
             if keys and keys.get(col) is not None:
                 item.setData(SORT_ROLE, keys[col])

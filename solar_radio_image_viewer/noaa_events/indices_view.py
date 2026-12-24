@@ -15,9 +15,15 @@ from .radio_spectra_tab import TimeRow, _font
 STRIP_GAP = 2
 GUTTER_LINE = 15
 KP_HEIGHT = 56
+LABEL_HEIGHT = 14  # of a bar's
 STRIP_HEIGHT = 42
 LINE_COLOUR = "link"  # data on the page's ground, as the band's radio lane
 KP_MOST = 9
+
+
+def true_minus(number):
+    """A number's text with a minus sign, not the hyphen a format gives it."""
+    return number.replace("-", "−")
 
 
 def kp_text(value):
@@ -129,7 +135,7 @@ class SeriesStrip(IndexStrip):
         super().clear(text, trouble)
 
     def _value_text(self, value):
-        return f"{value:.{self.digits}f} {self.unit}"
+        return true_minus(f"{value:.{self.digits}f} {self.unit}")
 
     def value_at(self, hours):
         return self.values[min(int(hours * 60 // self.step), len(self.values) - 1)]
@@ -144,7 +150,7 @@ class SeriesStrip(IndexStrip):
         return f"{word} {self._value_text(self.extreme(known))}"
 
     def scale(self):
-        return f"{self.high:.0f}", f"{self.low:.0f}"
+        return true_minus(f"{self.high:.0f}"), true_minus(f"{self.low:.0f}")
 
     def paint_values(self, painter, body, x, palette):
         y = lambda value: body.bottom() - 2 - (value - self.low) / (self.high - self.low) * (body.height() - 4)
@@ -229,10 +235,13 @@ class KpStrip(IndexStrip):
             painter.fillRect(bar, colour)
             label = " ".join(part for part in (kp_text(value), g_level(value)) if part)
             painter.setPen(QColor(palette["text"]))
-            # In the bar if it can hold it, as the line runs over the bars
-            room = QRectF(left, y(value) if value >= 2 else y(value) - 14, right - left, 14)
+            # Clear of the line: at the foot of the bar, or over the two of them
+            # where they are low. (As a storm begins the line is both)
+            near = [value, *(v for v in (self.hp30 or ())[index * 6:index * 6 + 6] if v is not None)]
+            foot, over = body.bottom() - 1 - LABEL_HEIGHT, y(max(near)) - LABEL_HEIGHT
+            place = foot if y(min(near)) <= foot or over < body.top() else over
             if painter.fontMetrics().horizontalAdvance(label) + SPACE_XS <= right - left:
-                painter.drawText(room, Qt.AlignCenter, label)
+                painter.drawText(QRectF(left, place, right - left, LABEL_HEIGHT), Qt.AlignCenter, label)
         if self.hp30:
             painter.setPen(QPen(QColor(palette[LINE_COLOUR]), 1))
             run = []

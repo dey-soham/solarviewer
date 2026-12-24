@@ -13,7 +13,8 @@ from ..solar_context.realtime_data import SolarWindData, storm_words
 from ..ui.download_parts import abandon
 from ..ui.styles import SPACE_S
 from ..ui.widgets import segmented
-from .indices_view import kp_text, storm_tone
+from .day_axis import flare_size
+from .indices_view import kp_text, storm_tone, true_minus
 from .radio_spectra_tab import NOT_FETCHED, hhmm
 from .widgets import SORT_ROLE, EventTable, FullImageViewer, set_cell_tone, source_note
 from .workers import DayRecords
@@ -21,6 +22,7 @@ from .workers import DayRecords
 LIST_COLUMNS = ["Peak (UTC)", "Time (UTC)", "List", "Class", "Peak flux", "Peak frequency", "Spectrum", "Detail"]
 SPECTRUM_COLUMN = LIST_COLUMNS.index("Spectrum")
 LISTS = ("All", "EOVSA", "STIX", "HEK")
+LIST_KEYS = ("eovsa", "stix", "hek")
 LIST_CREDITS = (
     'Data sources: <a href="https://ovsa.njit.edu/eovsadata/">EOVSA</a> (NJIT), '
     '<a href="https://datacenter.stix.i4ds.net/">STIX Data Center</a> (Solar Orbiter), '
@@ -28,7 +30,7 @@ LIST_CREDITS = (
 )
 STIX_NOTE = (
     "STIX looks from Solar Orbiter, so it can see flares GOES cannot, and its times can differ from "
-    "Earth's by the light travel time. ~ marks STIX's own estimate of a class. GOES at peak is GOES's level "
+    "Earth's by the light travel time. ~\u00a0marks STIX's own estimate of a class. GOES at peak is GOES's level "
     "at that minute, whatever made it."
 )
 SPECTRUM_TIP = "Open this flare's dynamic spectrum, from the EOVSA archive"
@@ -75,8 +77,8 @@ def wind_summary(wind):
     texts = {
         "speed": f"mean {sum(speed) / len(speed):.0f}, max {max(speed):.0f} km/s" if speed else "—",
         "density": f"mean {sum(density) / len(density):.1f}, max {max(density):.1f} cm⁻³" if density else "—",
-        "bz": f"lowest {min(bz):.1f} nT" if bz else "—",
-        "temperature": f"mean {sum(temperature) / len(temperature):.0f} K" if temperature else "—",
+        "bz": f"lowest {true_minus(f'{min(bz):.1f}')} nT" if bz else "—",
+        "temperature": f"mean {sum(temperature) / len(temperature):,.0f} K" if temperature else "—",
         "status": "—",
     }
     tone = None
@@ -91,8 +93,8 @@ class DayRecordsMixin:
     """Mixed into :class:`NOAAEventsViewer`.
 
     Host attributes/methods used: ``begin_job``, ``end_job``, ``day_axis``,
-    ``day_band``, ``image_viewers``, ``shown_date``, ``_cleanup_viewer`` and
-    the Indices page's strips and cards.
+    ``day_band``, ``image_viewers``, ``shown_date``, ``_cancel_goes_day``,
+    ``_cleanup_viewer`` and the Indices page's strips and cards.
     """
 
     # The Flare lists view of the Events tab
@@ -160,7 +162,7 @@ class DayRecordsMixin:
     def _show_lists(self):
         table = self.lists_table
         rows, said = [], []
-        for key, name in (("eovsa", "EOVSA"), ("stix", "STIX"), ("hek", "HEK")):
+        for key, name in zip(LIST_KEYS, LISTS[1:]):
             record = self.day_records.get(key)
             if record is None:
                 continue
@@ -191,16 +193,32 @@ class DayRecordsMixin:
                     ],
                     {3: tone, SPECTRUM_COLUMN: "link" if image else None},
                     {SPECTRUM_COLUMN: SPECTRUM_TIP, 7: row["detail"]} if image else {7: row["detail"]},
-                    {0: row["peak"]},
+                    {0: row["peak"], 3: flare_size(row["class"].lstrip("~")) or None},
                 )
                 table.item(table.rowCount() - 1, SPECTRUM_COLUMN).setData(Qt.UserRole, image)
-        table.set_empty_text("Nothing in the flare lists for this date")
+        table.hide_empty_columns()
+        self._say_lists_empty()
         self._filter_lists()
         self.lists_note.setText(" ".join(part for part in said if part))
         features = (self.day_records.get("hek") or {}).get("features") or ()
         self.lists_note.setToolTip("\n".join(
             f"{feature['name'].capitalize()}: {', '.join(feature['where'])}" for feature in features
         ))
+
+    def _say_lists_empty(self, ended=False):
+        """What the table says with no row in it. ``ended``: no other list is
+        on its way."""
+        lists = [self.day_records[key] for key in LIST_KEYS if key in self.day_records]
+        failed = sum(bool(record.get("trouble")) for record in lists)
+        if not lists or (len(lists) < len(LIST_KEYS) and not ended):
+            text = NOT_FETCHED if ended else "Fetching…"
+        elif failed == len(lists):
+            text = "The flare lists could not be reached"
+        elif failed:
+            text = "Nothing in the lists that could be reached"
+        else:
+            text = "Nothing in the flare lists for this date"
+        self.lists_table.set_empty_text(text)
 
     @staticmethod
     def _hek_sentence(record):
@@ -257,8 +275,8 @@ class DayRecordsMixin:
         for key, say in missing.items():
             if key not in self.day_records:
                 say()
-        if not {"eovsa", "stix", "hek"} & set(self.day_records):
-            self.lists_table.set_empty_text(NOT_FETCHED)
+        if not self.lists_table.rowCount():
+            self._say_lists_empty(ended=True)
 
     def _clear_record_views(self, text=""):
         self.day_records = {}
@@ -276,7 +294,7 @@ class DayRecordsMixin:
         if day != self.shown_date:
             return  # the date has changed since
         self.day_records[key] = record
-        if key in ("eovsa", "stix", "hek"):
+        if key in LIST_KEYS:
             self._show_lists()
         else:
             getattr(self, f"_show_{key}_record")(record)
@@ -301,7 +319,6 @@ class DayRecordsMixin:
             return
         strip.set_values(record["kp"], record["hp30"])
         known = [value for value in record["kp"] if value is not None]
-        self.geo_kp_max_label.setText(kp_text(max(known)))
         self.geo_kp_avg_label.setText(f"{sum(known) / len(known):.1f}")
         self.geo_kp_vals_label.setText(" ".join(kp_text(value) for value in known))
         peak = max(known)

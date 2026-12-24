@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Solar Activity Viewer GUI - Comprehensive solar context data display.
+The Solar activity window: a date's events, radio spectra, context images,
+CMEs, active regions and indices, from the archives that keep them.
 """
 
 import sys
 import os
 import re
-from datetime import datetime, date, timedelta, timezone
+from datetime import datetime, date, timedelta
 from typing import Optional
 import logging
 
@@ -14,6 +15,7 @@ import logging
 try:
     from PyQt5.QtWidgets import (
         QAbstractItemView,
+        QApplication,
         QButtonGroup,
         QMainWindow,
         QShortcut,
@@ -25,12 +27,11 @@ try:
         QLineEdit,
         QFrame,
         QScrollArea,
-        QSizePolicy,
         QMessageBox,
         QTabWidget,
     )
-    from PyQt5.QtCore import QSize, Qt, QTimer
-    from PyQt5.QtGui import QIcon, QKeySequence
+    from PyQt5.QtCore import QSize, Qt, QTimer, QUrl
+    from PyQt5.QtGui import QDesktopServices, QIcon, QKeySequence
     from PyQt5.QtNetwork import QNetworkAccessManager
 except ImportError:
     print("PyQt5 is required. Install with: pip install PyQt5")
@@ -53,13 +54,16 @@ except ImportError:
 
     from solar_radio_image_viewer.noaa_events import noaa_events as ne
     from solar_radio_image_viewer.ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, set_hand_cursor, themed
+from ..solar_context.active_regions import region_number
+from ..solar_context.archives import NotCovered, utc_today
+from ..solar_context.cme_alerts import DONKI_FIRST
 from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
 from .context_images_tab import ContextImagesTabMixin
-from .day_axis import DayAxis, DayBand
+from .day_axis import DayAxis, DayBand, flare_size
 from .day_records_view import VIEW_LABELS, DayRecordsMixin, view_switch
 from .radio_spectra_tab import RadioSpectraTabMixin
-from .widgets import SORT_ROLE, ElidedLabel, EventTable, set_source_note, source_note
+from .widgets import SORT_ROLE, ElidedLabel, EventTable, bring_up, set_source_note, source_note
 from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
@@ -79,6 +83,7 @@ logger = logging.getLogger(__name__)
 
 DATE_FORMAT = "%Y-%m-%d"
 CANCEL_NOTE_MS = 4000  # how long "Cancelled" stays beside the buttons
+NO_IMAGE = "No image is open. Open one in the main window, or pick a date here."
 COMPACT_HEIGHT = 720  # under this window height the day band's GOES lane shrinks
 BAD_DATE = "Enter the date as YYYY-MM-DD."
 NOT_FETCHED = "Nothing fetched for {day} yet. Press Fetch."
@@ -87,19 +92,47 @@ GOES_NOT_FETCHED = "GOES data not fetched. Press Fetch to load it"
 EMPTY_LIST = "the event list has nothing for this date"
 NOT_YET = "{day} has not happened yet, so there is nothing to fetch."
 FETCH_HOLDS_DATE = "Staying on {day} during the fetch. From image works after it ends."
+DATE_HELD = "The date stays until the fetch has ended or is cancelled"
+FETCH_TIP = "Fetch this date's lists, images and radio spectra"
+FETCH_BUSY_TIP = "A fetch is under way. Cancel stops it"
+NO_EVENTS = "Could not fetch the events"
 NO_CMES_YET = "The CMEs of this date have not been fetched yet. Press Fetch."
+OPEN_CME_TIP = "Open this CME's page at {source} in the browser"
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
 FILTERS = ("All", "X-ray", "H-alpha", "Radio", "CME", "Other")
 EVENT_COLUMNS = [
     "Time (UTC)", "Peak", "Duration", "Kind", "Class", "Location or frequency", "Region", "Detail", "Observatory",
 ]
-TIME_MARKS = {"B": "<", "A": ">", "U": "~", "E": "~"}
+TIME_MARKS = {"B": "<", "A": ">", "C": "~", "U": "~", "E": "~"}
 MARKS_NOTE = "< before, > after, ~ uncertain"
 CDAW_CREDIT = '<a href="https://cdaw.gsfc.nasa.gov/CME_list/">CDAW LASCO catalogue</a>'
 DONKI_CREDIT = '<a href="https://kauai.ccmc.gsfc.nasa.gov/DONKI/">NASA DONKI</a>'
 EVENT_LIST_CREDIT = '<a href="https://www.swpc.noaa.gov/products/solar-and-geophysical-event-reports">{source}</a>'
 CALLISTO_CREDIT = '<a href="https://soleil.i4ds.ch/solarradio/">e-CALLISTO</a> (C. Monstein)'
-NOTE_LENGTH = 60  # of a CME's note in its row; all of it in the tooltip
+EVENT_TIPS = {
+    "Time (UTC)": f"From its begin to its end ({MARKS_NOTE})",
+    "Class": "The GOES class of an X-ray flare, the importance of an H-alpha one, the type of a radio burst",
+    "Region": "NOAA's number of the active region",
+    "Detail": "The fluence of an X-ray flare, the flux of a burst at one radio frequency, the speed of a shock or a CME",
+}
+CME_COLUMNS = [
+    "Time (UTC)", "Speed (km/s)", "Source", "Half angle", "Earth-directed", "At Earth (UTC)", "Width",
+    "Speed class",  # (slow, moderate, fast: not a flare's class)
+    "Note", "Page",
+]
+CME_TIPS = {
+    "Time (UTC)": "When it was first seen",
+    "Speed (km/s)": "NASA DONKI gives its speed in space, the CDAW catalogue its speed across the plane of the sky",
+    "Source": "Where its axis meets the Sun, in NASA's analysis",
+    "Half angle": "Half the opening angle of its cone, in NASA's analysis",
+    "Earth-directed": "Yes: NASA's model run has it reach Earth, or it left within 45° of the line to Earth. —: not known",
+    "At Earth (UTC)": "When NASA's model run has it arrive",
+    "Width": "Its angular width in the plane of the sky",
+    "Speed class": "Slow below 500 km/s, Moderate below 1000, Fast below 2000, Extreme from there on",
+}
+EARTH_COLUMN, SPEED_CLASS_COLUMN, NOTE_COLUMN, PAGE_COLUMN = (
+    CME_COLUMNS.index(name) for name in ("Earth-directed", "Speed class", "Note", "Page")
+)
 
 
 def _event_credits(events):
@@ -109,7 +142,7 @@ def _event_credits(events):
 
 
 def _in_the_future(day):
-    return day > datetime.now(timezone.utc).date()
+    return day > utc_today()
 
 
 def _hours(text):
@@ -146,12 +179,38 @@ def _frequency_text(event):
     return value
 
 
-def _detail(event):
-    """What the event's record says beyond its class."""
-    rest = event.particulars.split()[1:]
-    if event.event_type == "XRA" and rest:
-        return f"{rest[0]} J/m²"
-    return " ".join(rest) or "—"
+def _class_and_detail(event):
+    """The class the event's record gives it, and the rest of what it says. A
+    burst at one frequency has a peak flux and no class."""
+    first, *rest = event.particulars.split() or [""]
+    if event.event_type == "XRA":
+        rest = [f"{rest[0]} J/m²"] if rest else []
+    elif event.event_type in ("RBR", "RNS"):
+        return "—", " ".join([f"{first} sfu" if first.isdigit() else first, *rest]) or "—"
+    elif event.event_type == "RSP" and first.startswith("II/") and rest and rest[0].isdigit():
+        rest[0] = f"{rest[0]} km/s"  # its shock's speed
+    elif event.event_type not in ("FLA", "RSP"):
+        return "—" if event.event_type == "CME" else event.event_type, event.particulars or "—"
+    return first or "—", " ".join(rest) or "—"
+
+
+def _class_order(kind, text):
+    """What the Class column sorts by: one kind after the other, so that the
+    largest X-ray flare comes first or last of all, ``None`` for no class."""
+    if text == "—":
+        return None
+    if kind == "X-ray":
+        return 3, flare_size(text), text
+    if kind == "H-alpha":  # S and 1 to 4 for its area, F, N or B for how bright it was
+        return 2, 3 * "S1234".find(text[0]) + "FNB".find(text[1:2]), text
+    return int(kind == "Radio"), 0, text
+
+
+def _minutes_text(begin, end):
+    """The length of what lasted from ``begin`` to ``end`` (hours)."""
+    if begin is None or end is None:
+        return "—"
+    return f"{round((end - begin) % 24 * 60)} min"
 
 
 def day_rows(events, bursts, cmes, day):
@@ -161,7 +220,7 @@ def day_rows(events, bursts, cmes, day):
     for event in events or ():
         kind = EVENT_KINDS.get(event.type_info.get("category"), "Other")
         begin, end = _hours(event.begin_time), _hours(event.end_time)
-        flare_class = event.flare_class if event.event_type == "XRA" else (event.particulars.split() or ["—"])[0]
+        class_text, detail = _class_and_detail(event)
         marked = any((t or " ")[0] in TIME_MARKS for t in (event.begin_time, event.max_time, event.end_time))
         rows.append({
             "kind": kind,
@@ -171,39 +230,41 @@ def day_rows(events, bursts, cmes, day):
             "values": [
                 f"{_time_text(event.begin_time)} – {_time_text(event.end_time)}",
                 _time_text(event.max_time),
-                f"{event.duration_minutes} min" if event.duration_minutes is not None else "—",
+                _minutes_text(begin, end),
                 kind,
-                (event.event_type if kind == "Other" else "") or flare_class or "—",
+                class_text,
                 _frequency_text(event),
-                event.active_region or "—",
-                _detail(event) if kind != "Other" else event.particulars or "—",
+                region_number(event.active_region, day) or "—",
+                detail,
                 event.observatory_name or "—",
             ],
             "tooltips": {0: MARKS_NOTE} if marked else {},
             "tones": {4: event.flare_class_tone} if event.flare_class_letter in ("M", "X") else {},
-            "label": flare_class if kind != "Other" else event.event_type,
+            "label": (detail if kind == "Radio" and class_text == "—" else class_text).strip("—"),
         })
     for burst in bursts or ():
         stations = burst.stations_list
-        begin = _hours(burst.begin_time)
+        begin, end = _hours(burst.begin_time), _hours(burst.end_time)
+        burst_type = burst.burst_type.strip("- ")  # the list has --- for a type not told
         rows.append({
             "kind": "Radio",
             "begin": begin,
-            "end": _hours(burst.end_time),
+            "end": end,
             "peak": None,
             "values": [
-                f"{_time_text(burst.begin_time)} – {_time_text(burst.end_time)}", "—", "—", "Radio", burst.burst_type,
-                "—", "—", "—", f"e-CALLISTO, {len(stations)} station{'s' if len(stations) != 1 else ''}",
+                f"{_time_text(burst.begin_time)} – {_time_text(burst.end_time)}", "—", _minutes_text(begin, end),
+                "Radio", burst_type or "—", "—", "—", "—",
+                f"e-CALLISTO, {len(stations)} station{'s' if len(stations) != 1 else ''}",
             ],
             "tooltips": {8: burst.stations},
             "tones": {},
-            "label": burst.burst_type.strip("- "),  # the list has --- for a type not told
+            "label": burst_type,
         })
     for cme in cmes or ():
         if cme.start_time.date() != day:
             continue
         begin = cme.start_time.hour + cme.start_time.minute / 60
-        detail = [f"{cme.speed:.0f} km/s"]
+        detail = [f"{cme.speed:.0f} km/s" if cme.speed else "Speed not measured"]
         if cme.source == "CDAW":
             detail.append("first seen in C2")
         rows.append({
@@ -212,12 +273,13 @@ def day_rows(events, bursts, cmes, day):
             "end": begin,
             "peak": None,
             "values": [
-                f"{cme.start_time:%H:%M}", "—", "—", "CME", cme.speed_category, cme.source_location,
+                f"{cme.start_time:%H:%M}", "—", "—", "CME", "—", cme.source_location,
                 cme.active_region or "—", ", ".join(detail), "LASCO" if cme.source == "CDAW" else "DONKI",
             ],
             "tooltips": {7: ", ".join(detail)},
             "tones": {},
-            "label": f"{cme.speed:.0f}",
+            "label": f"{cme.speed:.0f}" if cme.speed else "",
+            "tip": detail[0],
         })
     rows.sort(key=lambda row: 99.0 if row["begin"] is None else row["begin"])
     return rows
@@ -233,8 +295,7 @@ def band_lanes(rows):
         end = row["end"] if row["end"] is not None and row["end"] >= row["begin"] else 24.0
         if row["end"] is None:
             end = row["begin"]
-        values = row["values"]
-        tip = f"{row['label']} · {values[0]} UTC"
+        tip = " · ".join(part for part in (row.get("tip", row["label"]), f"{row['values'][0]} UTC") if part)
         lanes.setdefault(row["kind"], []).append((row["begin"], end, row["peak"], row["label"], tip))
     return lanes
 
@@ -268,7 +329,8 @@ class NOAAEventsViewer(
         self._spectra_date = None  # the date of the last spectra fetched
         self._jobs = {}  # what is running, oldest first: key -> [text, how to cancel it]
         self._fetch_spectra = True  # whether the fetch under way goes on to the spectra
-        self._notes_before = None  # what the empty tabs said before the fetch
+        self._notes_before = []  # (label, what it said) of the empty tabs, during a fetch
+        self._no_list = ""  # why the Events table lacks NOAA's list
         self._closing = False
         self._cursor_after_load = None  # where the cursor goes when the date being loaded is in
         self._note_date = None  # the date field's text, while a note names that date
@@ -286,7 +348,7 @@ class NOAAEventsViewer(
                 self.day_axis.set_cursor(_clock_hours(initial_date))
         else:
             # Default to yesterday
-            self._set_date(date.today() - timedelta(days=1))
+            self._set_date(utc_today() - timedelta(days=1))
         self._date_committed()
 
         set_hand_cursor(self)
@@ -340,7 +402,7 @@ class NOAAEventsViewer(
         self.clear_regions_and_indices(text)
         self.clear_context_images()
         self.clear_dh_spectra_ui()
-        self.display_ecallisto_bursts([])
+        self.display_ecallisto_bursts(None, fetched=False)
         self.day_band.set_goes_text("")
         self._clear_record_views()
         self.indices.clear(text)
@@ -348,7 +410,9 @@ class NOAAEventsViewer(
     def _step_day(self, days):
         """Go to the day before or after, at the same clock time."""
         day = self.selected_date()
-        if day is not None and self.date_edit.isEnabled():
+        if not self.date_edit.isEnabled():
+            self.say(DATE_HELD)
+        elif day is not None:
             try:
                 self._set_date(day + timedelta(days=days))
             except OverflowError:
@@ -437,7 +501,9 @@ class NOAAEventsViewer(
         """The latest job is the one shown, and the one Cancel stops."""
         running = bool(self._jobs)
         self.cancel_btn.setVisible(running)
-        self.fetch_btn.setEnabled("fetch" not in self._jobs and "spectra" not in self._jobs)
+        fetching = "fetch" in self._jobs or "spectra" in self._jobs
+        self.fetch_btn.setEnabled(not fetching)
+        self.fetch_btn.setToolTip(FETCH_BUSY_TIP if fetching else FETCH_TIP)
         if self._note_timer.isActive():
             pass  # a note has the line for now
         elif running:
@@ -494,7 +560,9 @@ class NOAAEventsViewer(
         self.plot_goes_btn = link_button("Open plot", self.plot_goes_xray)
         self.plot_goes_btn.setToolTip("Plot the GOES X-ray light curve of this date in a window of its own")
         self.whole_day_btn = link_button("Whole day", self.day_axis.whole_day)
-        self.whole_day_btn.setToolTip("Back to the whole day (double-click the band, or Esc)")
+        self.whole_day_btn.setToolTip(
+            "Back to the whole day. A double-click on the band does the same; Esc clears the cursor, then the zoom"
+        )
         self.day_band = DayBand(self.day_axis, self.plot_goes_btn, self.whole_day_btn)
         top_layout.addWidget(self.day_band)
         layout.addWidget(top)
@@ -539,7 +607,8 @@ class NOAAEventsViewer(
         bar.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         bar.setSpacing(SPACE_S)
 
-        bar.addWidget(self._day_button("fd_back.svg", "Day before (Alt+Left)", -1))
+        before = self._day_button("fd_back.svg", "Day before", "Alt+Left", -1)
+        bar.addWidget(before)
 
         self.date_edit = QLineEdit()
         self.date_edit.setMinimumWidth(130)
@@ -549,7 +618,8 @@ class NOAAEventsViewer(
         self.date_edit.textChanged.connect(self._date_edited)
         bar.addWidget(self.date_edit)
 
-        bar.addWidget(self._day_button("fd_forward.svg", "Day after (Alt+Right)", 1))
+        after = self._day_button("fd_forward.svg", "Day after", "Alt+Right", 1)
+        bar.addWidget(after)
 
         # Get date from current tab button: there is no tab without a viewer
         self.get_date_btn = QPushButton("From image")
@@ -557,17 +627,18 @@ class NOAAEventsViewer(
         self.get_date_btn.clicked.connect(self.get_date_from_parent_tab)
         self.get_date_btn.setVisible(self.parent() is not None)
         bar.addWidget(self.get_date_btn)
+        self._date_controls = [(w, w.toolTip()) for w in (before, self.date_edit, after, self.get_date_btn)]
 
         self.summary_label = ElidedLabel("Pick a date and press Fetch to see that day's solar activity.")
         bar.addSpacing(SPACE_S)
         bar.addWidget(self.summary_label, 1)
 
-        self.activity_line = ActivityLabel()
-        self.activity_line.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.activity_line = ActivityLabel(label=ElidedLabel(mode=Qt.ElideMiddle))  # (a path keeps its file name)
         self.activity_line.hide()
         bar.addWidget(self.activity_line, 1)
 
         self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setToolTip("Stop the job named here. Any other goes on")
         self.cancel_btn.clicked.connect(self.cancel_latest_job)
         self.cancel_btn.hide()
         bar.addWidget(self.cancel_btn)
@@ -579,16 +650,17 @@ class NOAAEventsViewer(
 
         self.fetch_btn = QPushButton("Fetch")
         self.fetch_btn.setObjectName("PrimaryButton")
-        self.fetch_btn.setToolTip("Fetch this date's lists, images and radio spectra")
+        self.fetch_btn.setToolTip(FETCH_TIP)
         self.fetch_btn.clicked.connect(lambda: self.fetch_data())
         bar.addWidget(self.fetch_btn)
         return bar
 
-    def _day_button(self, icon, tip, days):
+    def _day_button(self, icon, name, keys, days):
         button = QPushButton()
         button.setObjectName("IconOnlyNBGButton")
         button.setIconSize(QSize(18, 18))
-        button.setToolTip(tip)
+        button.setAccessibleName(name)
+        button.setToolTip(f"{name} ({keys})")
         themed(button, lambda palette: button.setIcon(QIcon(themed_icon(icon))))
         button.clicked.connect(lambda: self._step_day(days))
         return button
@@ -639,7 +711,7 @@ class NOAAEventsViewer(
         row.addStretch()
         layout.addLayout(row)
 
-        self.events_table = EventTable(EVENT_COLUMNS, empty_text="Fetch a date to see its events")
+        self.events_table = EventTable(EVENT_COLUMNS, empty_text="Fetch a date to see its events", tips=EVENT_TIPS)
         self.events_table.give_way_column = EVENT_COLUMNS.index("Detail")
         self.events_table.itemSelectionChanged.connect(self._event_selected)
         self.events_table.clicked.connect(self._event_selected)  # a row selected already, after Esc
@@ -669,24 +741,19 @@ class NOAAEventsViewer(
         layout.setContentsMargins(0, SPACE_M, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        self.cme_table = EventTable(
-            [
-                "Time (UTC)",
-                "Speed (km/s)",
-                "Source",
-                "Half angle",
-                "Earth-directed",
-                "Width",
-                "Speed class",  # (slow, moderate, fast: not a flare's class)
-                "Note",
-            ],
-            empty_text="Fetch a date to see the CMEs around it",
-        )
+        self.cme_table = EventTable(CME_COLUMNS, empty_text="Fetch a date to see the CMEs around it", tips=CME_TIPS)
+        self.cme_table.give_way_column = NOTE_COLUMN
+        self.cme_table.itemSelectionChanged.connect(self._cme_chosen)
+        self.cme_table.clicked.connect(self._cme_clicked)
+        self.cme_table.doubleClicked.connect(lambda index: self._open_cme_page(index.row()))
+        self._page_opening = QTimer(self)  # a double-click on Open is two clicks as well, and one page
+        self._page_opening.setSingleShot(True)
         layout.addWidget(self.cme_table, 1)
 
         self.cme_info_label = QLabel()
         self.cme_info_label.setWordWrap(True)
         self.cme_info_label.setObjectName("Hint")
+        self.cme_info_label.hide()
         layout.addWidget(self.cme_info_label)
 
         self.cme_credits_label = source_note(f"Data source: {DONKI_CREDIT}")
@@ -701,8 +768,27 @@ class NOAAEventsViewer(
         for row in range(table.rowCount()):
             table.setRowHidden(row, kind != FILTERS[0] and table.item(row, 3).text() != kind)
         if table.rowCount():
-            table.set_empty_text(f"No {kind} events on this date")
+            table.set_empty_text(self._no_list or f"No {kind} events on this date")
         table._show_empty_note()
+
+    def _cme_chosen(self):
+        """The cursor goes to a CME of the date on show; the others are off the band."""
+        rows = self.cme_table.selectionModel().selectedRows()
+        if rows:
+            when = self.cme_table.item(rows[0].row(), 0).data(Qt.UserRole)
+            if when.date() == self.shown_date:
+                self.day_axis.set_cursor(when.hour + when.minute / 60)
+
+    def _cme_clicked(self, index):
+        self._cme_chosen()  # a row selected already, after Esc
+        if index.column() == PAGE_COLUMN:
+            self._open_cme_page(index.row())
+
+    def _open_cme_page(self, row):
+        page = self.cme_table.item(row, PAGE_COLUMN).data(Qt.UserRole)
+        if page and not self._page_opening.isActive():
+            self._page_opening.start(QApplication.doubleClickInterval())
+            QDesktopServices.openUrl(QUrl(page))
 
     def _clear_time(self):
         """Off a drag under way, then the cursor, then the zoom."""
@@ -736,9 +822,10 @@ class NOAAEventsViewer(
                 nearest = min(rows, key=lambda r: (abs(table.item(r, 0).data(SORT_ROLE) - hours), r not in selected))
                 table.scrollToItem(table.item(nearest, 0))
 
-    def _load_goes_day(self, day, only_cached=True):
+    def _load_goes_day(self, day, only_cached):
         """Fill the band's GOES lane behind everything else. A curve saved
-        while its day was young is shown, and asked for again on a Fetch."""
+        while its day was young is shown, and asked for again on a Fetch;
+        nothing is asked for without one (``only_cached``)."""
         self._leave_goes_day()
         flux = _noaa_cache.load_goes_day(day)
         if flux is not None:  # in at once, with the tables
@@ -746,7 +833,9 @@ class NOAAEventsViewer(
             if only_cached or not saved_early(_noaa_cache.goes_day_path(day), day):
                 return
         else:
-            self.day_band.set_goes_text(FETCHING_GOES)
+            self.day_band.set_goes_text(GOES_NOT_FETCHED if only_cached else FETCHING_GOES)
+            if only_cached:
+                return
         self.goes_day_worker = GoesDayWorker(day)
         self.goes_day_worker.ready.connect(self._goes_day_ready)
         self.goes_day_worker.failed.connect(self._goes_day_failed)
@@ -792,12 +881,12 @@ class NOAAEventsViewer(
     def _start_fetch(self, day, only_cached=False, with_spectra=False):
         self._fetch_spectra = with_spectra
         if not only_cached:
-            self.date_edit.setEnabled(False)
-            self.get_date_btn.setEnabled(False)
-            self._say_when_empty(f"Fetching {day}…")
-            self._notes_before = self.images_empty.text(), self.spectra_empty.text()
-            self.images_empty.setText(f"Fetching {day}…")
-            self.spectra_empty.setText(f"Fetching {day}…")
+            self._hold_date(True)
+            tables = self.events_table, self.cme_table, self.ar_table
+            notes = [*(table.empty_note for table in tables), self.images_empty, self.spectra_empty]
+            self._notes_before = [(note, note.text()) for note in notes]
+            for note in notes:
+                note.setText(f"Fetching {day}…")
         self._summary_before = self.summary_label.text()
         self.begin_job(
             "fetch", f"Loading {day}…" if only_cached else "Starting…", self._fetch_cancelled,
@@ -820,11 +909,22 @@ class NOAAEventsViewer(
         for table in (self.events_table, self.cme_table, self.ar_table):
             table.set_empty_text(text)
 
+    def _hold_date(self, held):
+        """The date does not change during a fetch, and its controls say so."""
+        for control, tip in self._date_controls:
+            control.setEnabled(not held)
+            control.setToolTip(DATE_HELD if held else tip)
+
     def _fetch_ended(self):
-        self.date_edit.setEnabled(True)
-        self.get_date_btn.setEnabled(True)
+        self._hold_date(False)
         self._cursor_after_load = None
         self.end_job("fetch")
+
+    def _notes_back(self):
+        """The empty tabs say again what they said before the fetch."""
+        for note, text in self._notes_before:
+            note.setText(text)
+        self._notes_before = []
 
     def _cancel_fetch(self):
         """Back to the tables and summary from before the fetch: nothing on
@@ -833,10 +933,7 @@ class NOAAEventsViewer(
         self.worker = None
         self._fetch_ended()
         self.summary_label.setText(self._summary_before)
-        self._say_when_empty(self._summary_before)
-        if self._notes_before:
-            self.images_empty.setText(self._notes_before[0])
-            self.spectra_empty.setText(self._notes_before[1])
+        self._notes_back()
 
     def _fetch_cancelled(self):
         """Cancel pressed: the field goes back to the date still on show."""
@@ -851,12 +948,14 @@ class NOAAEventsViewer(
         return self.worker is None or self.sender() not in (None, self.worker)
 
     def on_fetch_finished(self, events, active_regions, conditions, cmes, images, ecallisto_bursts=None):
-        """Handle fetched data."""
+        """Handle fetched data. A part that is ``None`` could not be had or,
+        of a date from the cache, was never fetched."""
         if self._from_old_worker():
             return  # cancelled
-        ecallisto_bursts = ecallisto_bursts or []
         worker = self.worker
         event_date = worker.event_date
+        fetched = not worker.only_cached
+        self._notes_before = []
         shown = False
         try:
             # Check for validity
@@ -874,31 +973,33 @@ class NOAAEventsViewer(
                     self.day_axis.set_cursor(self._cursor_after_load)
 
                 # Display events
-                self.display_events(events, ecallisto_bursts, cmes)
-                self.display_ecallisto_bursts(ecallisto_bursts)
+                self.display_events(events, ecallisto_bursts, cmes, fetched)
+                self.display_ecallisto_bursts(ecallisto_bursts, fetched)
 
                 # Display active regions
-                self.display_active_regions(active_regions)
+                self.display_active_regions(active_regions, fetched)
 
                 # Display conditions
-                self.display_solar_conditions(conditions)
+                self.display_solar_conditions(conditions, fetched)
 
                 # Display CMEs
-                self.display_cme_events(cmes, fetched=not worker.only_cached)
+                self.display_cme_events(cmes, fetched)
 
                 # Display images
-                self.display_fetched_images(images, fetched=not worker.only_cached)
+                self.display_fetched_images(images, fetched)
 
                 # Update comprehensive summary
-                self._update_comprehensive_summary(events, active_regions, conditions, cmes)
+                self._update_comprehensive_summary(events, active_regions, conditions, cmes, fetched)
             shown = True
 
         except Exception:
             # (a widget deleted during the update, too.) One date that cannot
             # be shown must not take the application with it
             logger.exception("Could not show the data for %s", event_date)
+            text = f"Could not show the data for {event_date}. The log has the details."
             try:
-                self.summary_label.setText(f"Could not show the data for {event_date}. The log has the details.")
+                self.summary_label.setText(text)
+                self._say_when_empty(text)
             except RuntimeError:
                 pass
         finally:
@@ -913,10 +1014,20 @@ class NOAAEventsViewer(
         self._load_goes_day(day, only_cached)
         self._ask_day_records(day, only_cached)
 
-    def _update_comprehensive_summary(self, events, active_regions, conditions, cmes):
-        """Update the main summary label with a comprehensive overview of all data."""
+    def _update_comprehensive_summary(self, events, active_regions, conditions, cmes, fetched=True):
+        """The day in one line: first what a fetch could not get, then what the date had."""
         summary_parts = []
         day = self.shown_date
+        parts = {"CMEs": cmes, "regions": active_regions, "indices": conditions}
+        if not self._before_the_lists():
+            parts = {"events": events, **parts}
+        missing = [name for name, part in parts.items() if part is None and fetched]
+        if len(missing) == len(parts):
+            self.summary_label.setText(f"Could not reach the archives for {day}. Check the connection and press Fetch.")
+            return
+        if missing:
+            names = " and ".join([", ".join(missing[:-1]), missing[-1]] if missing[1:] else missing)
+            summary_parts.append(f"Could not fetch the {names}")
 
         # Flares of the date, then what else it had
         if events:
@@ -937,15 +1048,15 @@ class NOAAEventsViewer(
             if radio or not isinstance(events, ne.EmptyList):
                 summary_parts.append(f"{len(radio)} radio")
 
-        if cmes is not None:
+        if cmes is not None and not isinstance(cmes, NotCovered):
             of_day = [cme for cme in cmes if cme.start_time.date() == day]
             summary_parts.append(f"{len(of_day)} CME{'' if len(of_day) == 1 else 's'}")
             earth_directed = sum(1 for cme in of_day if cme.is_earth_directed)
             if earth_directed > 0:
                 summary_parts.append(f"{earth_directed} Earth-directed")
 
-        if active_regions:  # (none: a file with none, or none to be had)
-            summary_parts.append(f"{len(active_regions)} regions")
+        if active_regions is not None and not isinstance(active_regions, NotCovered):
+            summary_parts.append(f"{len(active_regions)} region{'' if len(active_regions) == 1 else 's'}")
 
         if conditions and conditions.f107_flux:
             summary_parts.append(f"{conditions.f107_flux.sunspot_number} sunspots")
@@ -954,10 +1065,7 @@ class NOAAEventsViewer(
         if ne.is_snapshot(events):
             summary_parts.append("same-day snapshot")
 
-        if not summary_parts:
-            self.summary_label.setText("No data available for this date.")
-        else:
-            self.summary_label.setText(" · ".join(summary_parts))
+        self.summary_label.setText(" · ".join(summary_parts) or self._no_list)
 
     def on_fetch_error(self, error_msg):
         """Handle fetch error."""
@@ -965,6 +1073,7 @@ class NOAAEventsViewer(
             return  # cancelled
         try:
             self._fetch_ended()
+            self._notes_back()
             if self.shown_date is not None:
                 self._set_date(self.shown_date)
 
@@ -987,17 +1096,28 @@ class NOAAEventsViewer(
         self.ar_table.setRowCount(0)
         self.cme_table.setRowCount(0)
 
-    def display_events(self, events, ecallisto_bursts=None, cmes=None):
-        """All the day's events in one table, and in the band."""
+    def _before_the_lists(self):
+        """What there is to say of a date older than NOAA's event lists, "" for any other."""
+        old = self.shown_date is not None and self.shown_date < ne.EVENTS_FIRST
+        return f"NOAA's event lists begin on {ne.EVENTS_FIRST}" if old else ""
+
+    def display_events(self, events, ecallisto_bursts=None, cmes=None, fetched=True):
+        """All the day's events in one table, and in the band. With no list of
+        NOAA's (``None``) the bursts and CMEs of the other sources still show."""
         self.clear_tables()
-        self._say_events_source(events)
+        self._no_list = ""
         if events is None:
-            self.events_table.set_empty_text("Could not fetch the events")
-            self.summary_label.setText("No data could be fetched.")
-            self._show_rows([])
-            return
-        self.events_table.set_empty_text(EMPTY_LIST.capitalize() if isinstance(events, ne.EmptyList) else "No events on this date")
+            self._no_list = self._before_the_lists() or (
+                NO_EVENTS if fetched else "The events saved for this date could not be read. Press Fetch."
+            )
+        self._say_events_source(events)
+        self.events_table.set_empty_text(
+            self._no_list or (EMPTY_LIST.capitalize() if isinstance(events, ne.EmptyList) else "No events on this date")
+        )
         rows = day_rows(events, ecallisto_bursts, cmes, self.shown_date)
+        if rows and self._no_list:
+            self.events_note.setText(f"{self._no_list.rstrip('.')}: only what other sources have is listed.")
+            self.events_note.show()
         self._show_rows(rows)
         self.events_table.scrollToTop()
         self.events_table.doItemsLayout()  # (the scroll bar's range, for what follows)
@@ -1021,7 +1141,11 @@ class NOAAEventsViewer(
                     row["values"],
                     row["tones"],
                     row["tooltips"],
-                    {0: row["begin"], 1: row["peak"] if row["peak"] is not None else row["begin"]},
+                    {
+                        0: row["begin"],
+                        1: row["peak"] if row["peak"] is not None else row["begin"],
+                        4: _class_order(row["kind"], row["values"][4]),
+                    },
                 )
         self.day_band.set_events(band_lanes(rows))
         self._apply_filter()
@@ -1031,37 +1155,41 @@ class NOAAEventsViewer(
         around it. ``fetched`` False: a list of ``None`` was not asked for."""
         self.cme_table.setRowCount(0)
         day = self.shown_date
+        cdaw = cmes[0].source == "CDAW" if cmes else day is not None and day < DONKI_FIRST
+        credit = CDAW_CREDIT if cdaw else DONKI_CREDIT
+        set_source_note(self.cme_credits_label, f"Data source: {credit}")
 
-        if cmes is None or len(cmes) == 0:
-            text = (
-                NO_CMES_YET if cmes is None and not fetched
-                else "Could not fetch the CMEs for this date."
-                if cmes is None
-                else "No CME activity detected in the ±3 day range for this date."
-            )
+        if not cmes:
+            if isinstance(cmes, NotCovered):
+                text = f"{cmes.said}."
+            elif cmes is not None:
+                text = f"{'The CDAW catalogue' if cdaw else 'NASA DONKI'} lists no CMEs within ±3 days of this date."
+            else:
+                text = "Could not fetch the CMEs for this date." if fetched else NO_CMES_YET
             self.cme_table.set_empty_text(text)
             self.cme_info_label.setText(text)
-            self.cme_info_label.show()
+            self.cme_info_label.hide()  # (the table says it)
             return
 
         of_day = sum(1 for cme in cmes if cme.start_time.date() == day)
         counts = f"{of_day} on {day}, {len(cmes)} within ±3 days"
-        cdaw = cmes[0].source == "CDAW"
         if cdaw:
+            why = (
+                f"NASA DONKI begins in {DONKI_FIRST.year}" if day is not None and day < DONKI_FIRST
+                else "NASA DONKI could not be reached"
+            )
             self.cme_info_label.setText(
-                f"{counts}, from the CDAW LASCO catalogue. NASA DONKI could not be "
-                "reached, so their source and Earth direction are not known."
+                f"{counts}, from the CDAW LASCO catalogue. {why}, so their source and Earth direction are not known."
             )
         else:
             self.cme_info_label.setText(f"{counts}, from NASA DONKI.")
-        credit = CDAW_CREDIT if cdaw else DONKI_CREDIT
-        set_source_note(self.cme_credits_label, f"Data source: {credit}")
+        self.cme_info_label.show()
         set_source_note(self.events_credits_label, f"{self._events_credits}, {credit}")
 
         with self.cme_table.filling():
             for cme in sorted(cmes, key=lambda c: (c.start_time.date() != day, c.start_time)):
                 time_str = cme.start_time.strftime("%Y-%m-%d %H:%M")
-                speed_str = f"{cme.speed:.0f}"
+                speed_str = f"{cme.speed:.0f}" if cme.speed else "—"
                 half_str = f"{cme.half_angle:.0f}°" if cme.half_angle and not cdaw else "—"
                 width_str = f"{cme.half_angle * 2:.0f}°" if cme.half_angle and cdaw else "—"
                 earth_str = (
@@ -1069,16 +1197,17 @@ class NOAAEventsViewer(
                     else "Yes" if cme.is_earth_directed else "No"
                 )
                 note = " ".join((cme.note or "").split()) or "—"
+                page = cme.analysis_link if (cme.analysis_link or "").startswith(("https://", "http://")) else ""
 
                 # Other days step back; what matters keeps its tone
-                tones = {col: "text_secondary" for col in range(8)} if cme.start_time.date() != day else {}
+                tones = {col: "text_secondary" for col in range(PAGE_COLUMN)} if cme.start_time.date() != day else {}
+                tones[PAGE_COLUMN] = "link" if page else None
                 if cme.is_earth_directed:
-                    tones[4] = "error" if cme.speed >= 1000 else "warning"
+                    tones[EARTH_COLUMN] = "error" if cme.speed >= 1000 else "warning"
                 category = cme.speed_category
                 if category in ("Fast", "Extreme"):
-                    tones[6] = "warning" if category == "Fast" else "error"
+                    tones[SPEED_CLASS_COLUMN] = "warning" if category == "Fast" else "error"
 
-                short = note if len(note) <= NOTE_LENGTH else f"{note[:NOTE_LENGTH - 1]}…"
                 self.cme_table.add_event_row(
                     [
                         time_str,
@@ -1086,20 +1215,25 @@ class NOAAEventsViewer(
                         cme.source_location,
                         half_str,
                         earth_str,
+                        cme.arrival_str,
                         width_str,
                         category,
-                        short,
+                        note,
+                        "Open" if page else "—",
                     ],
                     tones,
-                    {7: note} if short != note else None,
+                    {
+                        NOTE_COLUMN: note,
+                        PAGE_COLUMN: OPEN_CME_TIP.format(source="CDAW" if cdaw else "NASA DONKI") if page else "",
+                    },
+                    {SPEED_CLASS_COLUMN: cme.speed or None},
                 )
+                row = self.cme_table.rowCount() - 1
+                self.cme_table.item(row, 0).setData(Qt.UserRole, cme.start_time)
+                self.cme_table.item(row, PAGE_COLUMN).setData(Qt.UserRole, page)
 
-        # A column the source has nothing for stays out of the way
-        table = self.cme_table
-        for col in range(table.columnCount()):
-            table.setColumnHidden(col, all(table.item(r, col).text() == "—" for r in range(table.rowCount())))
-        table.fit_columns()
-        table.scrollToTop()
+        self.cme_table.hide_empty_columns()
+        self.cme_table.scrollToTop()
 
     def get_date_from_parent_tab(self):
         """Extract date from the currently open tab in the parent viewer.
@@ -1110,9 +1244,7 @@ class NOAAEventsViewer(
             # Get parent main window
             parent = self.parent()
             if parent is None:
-                QMessageBox.information(
-                    self, "No image", "No parent viewer found. Open an image first."
-                )
+                QMessageBox.information(self, "No image", NO_IMAGE)
                 return
 
             # The tab open now, whichever pane the window was opened from
@@ -1122,7 +1254,7 @@ class NOAAEventsViewer(
                 current_tab = host.tab_widget.currentWidget()
 
             if current_tab is None:
-                QMessageBox.information(self, "No image", "No image is currently open.")
+                QMessageBox.information(self, "No image", NO_IMAGE)
                 return
 
             extracted_date = None
@@ -1219,21 +1351,19 @@ class NOAAEventsViewer(
 
             if extracted_date:
                 if self.go_to(extracted_date if when is None else when):
-                    self.say(f"Date set to {extracted_date} from current image.", of_date=True)
+                    self.say(f"Date set to {extracted_date}, from the open image", of_date=True)
                 self.day_band.setFocus()  # the arrow keys stay on the cursor
+            elif not imagename:
+                QMessageBox.information(self, "No image", NO_IMAGE)
             else:
                 QMessageBox.information(
-                    self,
-                    "No date found",
-                    "Could not extract date from the current image.\n\n"
-                    "Supported formats:\n"
-                    "• FITS files with DATE-OBS header\n"
-                    "• CASA images with observation date\n"
-                    "• Files with date in filename (YYYYMMDD)",
+                    self, "No date found",
+                    "The open image has no date in its header or in its file name.\n\n"
+                    "Type the date, or pick it from the calendar.",
                 )
 
         except Cancelled:
-            self.summary_label.setText("Cancelled")
+            self.say("Cancelled")
         except Exception as e:
             show_error(self, "No date found", "Could not read the date of the current image.", e)
 
@@ -1293,11 +1423,6 @@ class NOAAEventsViewer(
             self._date_committed()
 
 
-def _time_order(event):
-    """Sort key: an event's begin time, without the mark it may carry."""
-    return ne._clock(event.begin_time or "9999")
-
-
 def _open_viewer(parent):
     """The window of the viewer ``parent`` is in, if one is open: the menu
     and the main window, the launcher a pane in it."""
@@ -1308,7 +1433,7 @@ def _open_viewer(parent):
 
 def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
     """
-    Show the NOAA Events Viewer dialog.
+    Show the Solar activity window.
 
     Args:
         parent: Parent widget
@@ -1325,8 +1450,7 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
         viewer.setAttribute(Qt.WA_DeleteOnClose)  # a parent outlives many openings, each with a date's images
         viewer.show()
     else:
-        viewer.raise_()
-        viewer.activateWindow()
+        bring_up(viewer)
         if initial_date and not viewer.go_to(initial_date):
             viewer.say(FETCH_HOLDS_DATE.format(day=viewer.date_edit.text()))
 
@@ -1342,7 +1466,7 @@ def main():
     import argparse
 
     # Parse command line arguments
-    parser = argparse.ArgumentParser(description="NOAA Solar Events Viewer")
+    parser = argparse.ArgumentParser(description="SolarViewer's Solar activity window")
     parser.add_argument(
         "--theme",
         choices=["light", "dark"],

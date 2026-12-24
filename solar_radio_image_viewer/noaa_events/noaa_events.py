@@ -21,9 +21,11 @@ import logging
 import re
 import tarfile
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from typing import List, Optional, Dict, Any
 from urllib.parse import urlsplit
+
+from ..solar_context.archives import NotCovered, may_reuse, utc_today as _utc_today
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +42,7 @@ SWPC_FILES_FIRST = date(2015, 6, 29)  # of the folder of single files
 EVENTS_SETTLE_DAYS = 3  # recreated daily until then
 EVENTS_LAST_LOOK_DAYS = 7  # a file older than this has had its last edit, whatever it says
 EVENTS_TIMEOUT = 20  # seconds, of each place asked
+ECALLISTO_LAG_DAYS = 45  # the burst list can still get to a date this young, if it ends before it
 SOURCE_NAMES = {
     "swpc": "NOAA/SWPC",
     "ncei": "NOAA/SWPC, from the NCEI archive",
@@ -111,10 +114,11 @@ REGION_COLUMNS = (76, 77, 78)  # where Reg# starts: the files keep to it, 1996 t
 
 
 # Event ID is up to 5 digits (e.g., 40, 250, 4470). Any time can be marked B, A,
-# C or U (before, after, uncertain); the fields after Loc/Frq can be empty. End
-# and Obs can be empty too, Obs be cut to GOES's 12, run into End as a station's
-# number, or be ////.
-_TIME = r"[ABCEU]?\d{4}|////"
+# U, C or E (before, after, uncertain; the last two in old files); the fields
+# after Loc/Frq can be empty. End and Obs can be empty too, Obs be cut to GOES's
+# 12, run into End as a station's number, or be ////.
+MARKS = "ABCEU"
+_TIME = rf"[{MARKS}]?\d{{4}}|////"
 EVENT_LINE = re.compile(
     rf"(\d{{1,5}})\s*\+?\s+({_TIME})\s+({_TIME})\s+(?:({_TIME})\s*)?"
     r"(?:(\w{2,5}|////)\s*)?(\S+)\s+(\w{2,3})\s+(\S+)\s*(.*)"
@@ -124,7 +128,7 @@ EVENT_LINE = re.compile(
 def _clock(text: str) -> str:
     """The HHMM of a time field, without its B (before), A (after) or U
     (uncertain) mark."""
-    return text.lstrip("ABEU")
+    return text.lstrip(MARKS)
 
 
 @dataclass
@@ -201,24 +205,6 @@ class SolarEvent:
         return f"{begin} – {end}"
 
     @property
-    def duration_minutes(self) -> Optional[int]:
-        """Calculate event duration in minutes."""
-        try:
-            if not self.begin_time or not self.end_time:
-                return None
-            begin = _clock(self.begin_time)
-            end = _clock(self.end_time)
-            if begin == "////" or end == "////":
-                return None
-            begin_mins = int(begin[:2]) * 60 + int(begin[2:])
-            end_mins = int(end[:2]) * 60 + int(end[2:])
-            if end_mins < begin_mins:
-                end_mins += 24 * 60  # Crosses midnight
-            return end_mins - begin_mins
-        except (ValueError, IndexError):
-            return None
-
-    @property
     def flare_class(self) -> Optional[str]:
         """Extract flare class for XRA events (e.g., 'M1.9')."""
         if self.event_type == "XRA":
@@ -284,10 +270,6 @@ class EventFile(str):
     source = ""
 
 
-def _utc_today():
-    return datetime.now(timezone.utc).date()
-
-
 def _file_day(text):
     """The date a file says it is of, ``None`` if it says none."""
     found = re.search(r"^:Date:\s*(\d{4}) (\d\d) (\d\d)", text, re.M)
@@ -323,10 +305,7 @@ def _settled(day, made):
 def _read_web(url):
     """``url``'s text, fresh, ``None`` if it has no such file. The session's
     cache would hand back the copy of hours ago."""
-    try:
-        from ..utils import get_global_session
-    except ImportError:
-        from solar_radio_image_viewer.utils import get_global_session
+    from ..utils import get_global_session
 
     try:
         return get_global_session().get(url, use_cache=False, timeout=EVENTS_TIMEOUT).text
@@ -422,7 +401,7 @@ def fetch_events_raw(event_date: date) -> Optional[str]:
     try:
         text = _read_web(SOLARMONITOR_EVENTS.format(day=event_date))
     except Exception as e:
-        print(f"Error fetching NOAA events: {e}")
+        logger.info("SolarMonitor has no events file of %s: %s", event_date, e)
         return best
     if text is None:
         return best
@@ -669,42 +648,38 @@ def get_event_statistics(events: List[SolarEvent]) -> Dict[str, Any]:
     stats["active_regions"] = list(stats["active_regions"])
     return stats
 
+
+def ecallisto_not_covered(event_date: date) -> Optional[NotCovered]:
+    """A ``NotCovered`` for a year the e-CALLISTO burst list lacks, else None."""
+    # 2012-2019 are missing or in a different format according to user
+    # Link: https://soleil.i4ds.ch/solarradio/data/BurstLists/2010-yyyy_Monstein/
+    if event_date.year in (2010, 2011) or event_date.year >= 2020:
+        return None
+    return NotCovered(f"The e-CALLISTO burst list does not cover {event_date.year}")
+
+
 def fetch_ecallisto_bursts_raw(event_date: date) -> Optional[str]:
     """
-    Fetch raw e-CALLISTO burst list text for the month of the given date.
+    Fetch raw e-CALLISTO burst list text for the month of the given date, ""
+    if that month has no list, None if it could not be had.
     
     Source: https://soleil.i4ds.ch/solarradio/data/BurstLists/2010-yyyy_Monstein/{YYYY}/e-CALLISTO_{YYYY}_{MM}.txt
     """
     year = event_date.strftime("%Y")
     month = event_date.strftime("%m")
-    
-    # 2012-2019 are missing or in a different format according to user
-    # Link: https://soleil.i4ds.ch/solarradio/data/BurstLists/2010-yyyy_Monstein/
-    if 2012 <= event_date.year <= 2019:
-        return None
-
     url = f"https://soleil.i4ds.ch/solarradio/data/BurstLists/2010-yyyy_Monstein/{year}/e-CALLISTO_{year}_{month}.txt"
 
-    try:
-        from ..utils import get_global_session
-    except ImportError:
-        try:
-            from solar_radio_image_viewer.utils import get_global_session
-        except ImportError:
-            import requests
-            session = requests.Session()
-            response = session.get(url, timeout=10)
-            return response.text
-
-    session = get_global_session()
+    from ..utils import get_global_session
 
     try:
-        response = session.get(url, timeout=10)
-        if response.status_code == 200:
-            return response.text
-        return None
+        # (one file serves the whole month: a copy kept for an earlier date
+        # of it lacks the last days' bursts)
+        response = get_global_session().get(url, use_cache=may_reuse(event_date), timeout=10)
+        return response.text
     except Exception as e:
-        print(f"Error fetching e-CALLISTO bursts: {e}")
+        if getattr(getattr(e, "response", None), "status_code", None) == 404:
+            return ""
+        logger.warning("e-CALLISTO's burst list of %s could not be fetched: %s", event_date, e)
         return None
 
 
@@ -773,10 +748,19 @@ def fetch_and_parse_ecallisto_bursts(event_date: date) -> Optional[List[ECallist
     """
     Fetch and parse e-CALLISTO bursts for a given date, ``None`` if the list
     could not be had: that says nothing of the date, and what was saved stands.
+    A ``NotCovered`` if the list has not got to the date.
     """
+    not_covered = ecallisto_not_covered(event_date)
+    if not_covered is not None:
+        return not_covered
     raw_text = fetch_ecallisto_bursts_raw(event_date)
-    if not raw_text:
+    if raw_text is None:
         return None
+    last = max(re.findall(r"^\s*(\d{8})\s", raw_text, re.M), default="")
+    if last < f"{event_date:%Y%m%d}" and (_utc_today() - event_date).days <= ECALLISTO_LAG_DAYS:
+        return NotCovered(f"The e-CALLISTO burst list does not reach {event_date} yet")
+    if not raw_text.strip():
+        return NotCovered(f"There is no e-CALLISTO burst list for {event_date:%Y-%m}")
     return parse_ecallisto_bursts(raw_text, event_date)
 
 
