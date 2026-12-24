@@ -26,7 +26,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from PyQt5.QtCore import QSettings, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
@@ -47,6 +47,7 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QTabWidget,
@@ -1155,6 +1156,68 @@ class _QuietHint(QLabel):
         self.setVisible(bool(text))
 
 
+class _SettingsTabs(QTabWidget):
+    """The settings, a page to a tab. The tabs are as tall as the tallest page
+    needs at their width, whichever is shown, so that what is under them keeps
+    its place from tab to tab; in a window with less room the page scrolls."""
+
+    LEAST_PAGE = 96  # pixels of a page that always show
+
+    def __init__(self):
+        super().__init__()
+        self.pages = []
+
+    def add_page(self, page, name):
+        area = QScrollArea()
+        area.setWidget(page)
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        area.setFocusPolicy(Qt.NoFocus)  # (its fields take the focus, not the page)
+        self.pages.append(page)
+        page.installEventFilter(self)
+        self.addTab(area, name)
+
+    def guard_wheel(self, fields):
+        """The wheel over one of ``fields`` scrolls the page, and changes the
+        field only while it has the focus."""
+        for field in fields:
+            field.setFocusPolicy(Qt.StrongFocus)  # (not taken by the wheel itself)
+            field.installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.LayoutRequest and watched in self.pages:
+            self.updateGeometry()  # (what the page holds has changed)
+        elif event.type() == QEvent.Wheel and watched not in self.pages and not watched.hasFocus():
+            event.ignore()  # it goes on to the page
+            return True
+        return super().eventFilter(watched, event)
+
+    def _with_page(self, height):
+        """The tabs' height round a page of ``height``."""
+        areas = [self.widget(i).sizeHint().height() for i in range(self.count())]
+        return super().sizeHint().height() - max(areas, default=0) + height
+
+    def sizeHint(self):
+        tallest = 0
+        for page in self.pages:
+            for child in page.findChildren(QWidget):
+                child.ensurePolished()  # (its font is the stylesheet's)
+            layout = page.layout()
+            layout.activate()  # (a page not shown does not see to its changes itself)
+            tallest = max(tallest, layout.totalHeightForWidth(self.width()) if layout.hasHeightForWidth()
+                          else layout.totalSizeHint().height())
+        return QSize(super().sizeHint().width(), self._with_page(tallest))
+
+    def minimumSizeHint(self):
+        return QSize(super().minimumSizeHint().width(), self._with_page(self.LEAST_PAGE))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if event.size().width() != event.oldSize().width():
+            self.updateGeometry()  # (texts wrap differently)
+
+
 class DynamicSpectraDialog(QDialog):
     """Create a dynamic spectrum from Measurement Sets, here or on a server."""
 
@@ -1308,10 +1371,8 @@ class DynamicSpectraDialog(QDialog):
         outer.addWidget(self.resume_bar)
 
         # --- Settings, in tabs; the log under them
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(False)
-        self.setup = self.tabs  # (what the run state disables: its pages, see _update_state)
-        self._pages = []
+        self.tabs = _SettingsTabs()
+        self._pages = self.tabs.pages  # (what the run state disables, see _update_state)
         self._forms = []  # every label | field grid, so all the labels share one width
 
         def page(name):
@@ -1324,8 +1385,7 @@ class DynamicSpectraDialog(QDialog):
             for col in (left, right):
                 col.setSpacing(8)
                 cols.addLayout(col, 1)
-            self.tabs.addTab(widget, name)
-            self._pages.append(widget)
+            self.tabs.add_page(widget, name)
             return widget, left, right
 
         def form(lay, ranges=False):
@@ -1583,32 +1643,33 @@ class DynamicSpectraDialog(QDialog):
 
         outer.addWidget(self.tabs)
 
-        # --- Progress
-        self.problem_label = QLabel("")
-        self.problem_label.setWordWrap(True)
-        self.problem_label.setVisible(False)
-        outer.addWidget(self.problem_label)
-
-        prow = QHBoxLayout()
-        self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, 1000)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setTextVisible(False)
-        self.progress_bar.setVisible(False)
-        prow.addWidget(self.progress_bar, 1)
-        outer.addLayout(prow)
-        self.status_label = QLabel("")
-        self.status_label.setWordWrap(True)
-        self.status_label.setTextInteractionFlags(Qt.TextSelectableByMouse)  # paths can be copied
-        self.log_toggle = link_button("Hide log")
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("Console")
         self.log_view.setReadOnly(True)
         self.log_view.setMaximumBlockCount(5000)
-        self.log_view.setMinimumHeight(90)
+        self.log_view.setMinimumHeight(64)
         self.log_view.setPlaceholderText("The log of the run shows here.")
         outer.addWidget(self.log_view, 1)
         self._outer = outer
+
+        # --- How a run is going and how it ended, over the whole width
+        told = QVBoxLayout()
+        told.setSpacing(6)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setObjectName("ThinProgress")
+        self.progress_bar.setRange(0, 1000)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(False)
+        self.progress_bar.setVisible(False)
+        told.addWidget(self.progress_bar)
+        self.problem_label = QLabel("")
+        self.status_label = QLabel("")
+        for label in (self.problem_label, self.status_label):
+            label.setWordWrap(True)
+            label.setTextInteractionFlags(Qt.TextSelectableByMouse)  # paths can be copied
+            label.setVisible(False)
+            told.addWidget(label)
+        outer.addLayout(told)
 
         # (given the window, which then knows the main button for its default)
         box, buttons = button_bar(
@@ -1641,7 +1702,8 @@ class DynamicSpectraDialog(QDialog):
         bottom.addWidget(self.keep_btn)
         bottom.addWidget(self.open_btn)
         bottom.addWidget(self.retry_btn)
-        bottom.addWidget(self.status_label, 1)
+        bottom.addStretch(1)
+        self.log_toggle = link_button("Hide log")
         bottom.addWidget(self.log_toggle)
         bottom.addWidget(box)
         outer.addLayout(bottom)
@@ -1655,17 +1717,20 @@ class DynamicSpectraDialog(QDialog):
             "chunkmb": self.chunk_spin, "time_limit": self.time_edit,
             "ncpu": self.ncpu_spin, "download_dir": self.download_edit,
         }
-        order = [
-            self.local_btn, self.server_btn, self.data_edit, self.browse_btn,
+        order = [  # as drawn: each page down its left column, then its right one
+            self.local_btn, self.server_btn, self.connect_btn, self.resume_btn, self.forget_btn,
+            self.tabs.tabBar(),
+            self.data_edit, self.browse_btn,
             self.output_edit, self.output_browse_btn, self.plot_check,
             self.download_check, self.download_edit, self.download_browse_btn,
-            self.now_btn, self.slurm_btn, self.binwidth_spin, self.pol_combo,
+            self.binwidth_spin, self.freqres_combo, self.chanavg_spin,
+            self.startfreq_spin, self.endfreq_spin, self.tstart_edit, self.tend_edit,
+            self.pol_combo,
             self.uvmin_spin, self.uvmax_spin, self.uv_all_check, self.autocorr_check,
-            self.startfreq_spin, self.endfreq_spin,
-            self.tstart_edit, self.tend_edit, self.freqres_combo, self.chanavg_spin,
-            self.ncpu_spin, self.chunk_spin, self.overwrite_check,
+            self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin, self.overwrite_check,
             self.container_edit, self.partition_combo, self.mem_spin, self.time_edit,
-            self.run_btn,
+            self.log_view, self.stop_btn, self.forget_job_btn, self.keep_btn, self.open_btn,
+            self.retry_btn, self.log_toggle, self.close_btn, self.run_btn,
         ]
         for a, b in zip(order, order[1:]):
             self.setTabOrder(a, b)
@@ -1674,17 +1739,18 @@ class DynamicSpectraDialog(QDialog):
                 button.setAutoDefault(False)  # Enter in a field is for the main button
 
         # The form's labels, as on every kicker form
-        for label in self.setup.findChildren(QLabel):
+        for label in self.tabs.findChildren(QLabel):
             if not label.objectName():
                 label.setObjectName("Hint")
                 set_tone(label, None)  # (sized by the rows, so polished already)
 
         # fields may shrink with the window (a spin box or combo box keeps its widest text by default)
-        for field in self.setup.findChildren(QAbstractSpinBox):
+        for field in self.tabs.findChildren(QAbstractSpinBox):
             field.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        for field in self.setup.findChildren(QComboBox):
+        for field in self.tabs.findChildren(QComboBox):
             field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             field.setMinimumContentsLength(8)
+        self.tabs.guard_wheel(self.tabs.findChildren(QAbstractSpinBox) + self.tabs.findChildren(QComboBox))
 
         # all the forms' labels share one width, so the fields start at one place on every tab
         labels = [
@@ -2962,6 +3028,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _set_status(self, text, tone=None):
         self.status_label.setText(text)
+        self.status_label.setVisible(bool(text))
         set_tone(self.status_label, tone)
 
     # --- local
