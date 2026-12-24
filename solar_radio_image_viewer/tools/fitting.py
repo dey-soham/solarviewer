@@ -198,15 +198,16 @@ class FittingMixin:
         combo = getattr(current_tab, "stokes_combo", None)
         shown = combo.currentText() if combo is not None else "I"
         stokes = shown if shown in ("I", "Q", "U", "V") else "I"
-        note = ""
+        notes = []
         if shown != stokes:
-            note = (
-                f"The image shows {shown}, which cannot be fitted: "
-                "the fit uses Stokes I.\n\n"
-            )
+            notes.append(f"The image shows {shown}, which cannot be fitted: the fit uses Stokes I.")
+        region = current_tab.selected_region
+        if region.shape == "ellipse" or region.angle:  # (imfit takes an upright box)
+            what = "an ellipse" if region.shape == "ellipse" else "a turned rectangle"
+            notes.append(f"The region is {what}: the fit takes every pixel of the box around it.")
 
         # Ask user about zero-level offset
-        dooff = ask_fit_offset(self, note)
+        dooff = ask_fit_offset(self, "\n".join(notes))
 
         try:
             # Box format: 'x1,y1,x2,y2' (pixel coordinates)
@@ -219,7 +220,11 @@ class FittingMixin:
                         getattr(current_tab, "_full_image_shape", None),
                     )
                 except ValueError as e:
-                    QMessageBox.warning(self, "Invalid ROI", f"Invalid ROI: {e}")
+                    logger.info("No box to fit in: %s", e)
+                    show_error(
+                        self, "Gaussian fit failed",
+                        "The region is too small to fit a Gaussian in. Draw it around the source, a little larger than it.",
+                    )
                     return
 
             # Create temp file for results
@@ -269,17 +274,12 @@ class FittingMixin:
 
             # Check if subprocess had errors
             if returncode != 0:
-                error_msg = stderr or stdout or "Unknown error"
-                QMessageBox.warning(
-                    self, "Fit error", f"imfit subprocess failed:\n{error_msg}"
+                show_error(
+                    self, "Gaussian fit failed", "CASA's imfit stopped with an error.",
+                    stderr or stdout or f"exit code {returncode}",
                 )
                 if os.path.exists(result_file):
                     os.remove(result_file)
-                return
-
-            # Read results from temp file
-            if not os.path.exists(result_file):
-                QMessageBox.warning(self, "Fit error", "No results from fitting")
                 return
 
             with open(result_file, "r") as f:
@@ -291,16 +291,21 @@ class FittingMixin:
                 error = output.get("error", "Unknown error")
                 tb = output.get("traceback", "")
                 logger.error(f"Fitting failed: {error}\n{tb}")
-                QMessageBox.warning(self, "Fit error", f"Fitting failed: {error}")
+                show_error(
+                    self, "Gaussian fit failed",
+                    "CASA's imfit could not fit the region. Try one drawn around a single, isolated "
+                    "source, a little larger than it.",
+                    f"{error}\n\n{tb}".strip(),
+                )
                 return
 
             results = output.get("results", {})
             # With a zero-level offset, imfit can return only the offset when it
             # fails to fit a component; don't report that as an all-zero source.
             if "major_arcsec" not in results:
-                QMessageBox.warning(
+                show_error(
                     self,
-                    "Fit failed",
+                    "Gaussian fit failed",
                     "No Gaussian component could be fitted in the selected region.\n\n"
                     "Try a region that is better centred on the source"
                     + (", or fit without the zero-level offset." if dooff else "."),
@@ -322,7 +327,7 @@ class FittingMixin:
             # Extract results
             ra_rad = results.get("ra_rad", 0)
             dec_rad = results.get("dec_rad", 0)
-            ra_deg = np.degrees(ra_rad)
+            ra_deg = np.degrees(ra_rad) % 360  # (imfit has it in -180 to 180)
             dec_deg = np.degrees(dec_rad)
             # Errors already in arcsec from subprocess
             ra_err_arcsec = results.get("ra_err_arcsec")
@@ -355,13 +360,20 @@ class FittingMixin:
             offset_unit = results.get("offset_unit", "")
             offset_err = results.get("offset_err")
 
-            # Convert to HMS/DMS
-            import astropy.units as u
-            from astropy.coordinates import SkyCoord
+            solar = current_tab._is_already_hpc()
+            if solar:
+                # (imfit's longitude and latitude are Solar X and Y here)
+                solar_x = ((ra_deg + 180) % 360 - 180) * 3600
+                solar_y = dec_deg * 3600
+                position = [("Solar X", f"{solar_x:.1f} arcsec"), ("Solar Y", f"{solar_y:.1f} arcsec")]
+            else:
+                import astropy.units as u
+                from astropy.coordinates import SkyCoord
 
-            coord = SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg)
-            ra_hms = coord.ra.to_string(unit=u.hourangle, sep=":", precision=2)
-            dec_dms = coord.dec.to_string(unit=u.deg, sep=":", precision=2)
+                coord = SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg)
+                ra_hms = coord.ra.to_string(unit=u.hourangle, sep=":", precision=2)
+                dec_dms = coord.dec.to_string(unit=u.deg, sep=":", precision=2)
+                position = [("RA", ra_hms), ("Dec", dec_dms)]
 
             # Get pixel coordinates if available
             ra_pix = None
@@ -406,12 +418,6 @@ class FittingMixin:
                 except Exception:
                     pass
 
-            # Helper to format value with error
-            def fmt_with_err(val_str, err, unit=""):
-                if err is not None:
-                    return f"{val_str} ± {err:.3f}{unit}"
-                return val_str
-
             # Professional terminal output
             print("\n" + "=" * 70)
             print("           2D GAUSSIAN FIT RESULTS")
@@ -421,19 +427,23 @@ class FittingMixin:
             print("-" * 70)
 
             # Position - show errors on deg rows with smart units
-            print(f"  {'RA (HMS)':<25} {ra_hms:>25}")
-            print(f"  {'Dec (DMS)':<25} {dec_dms:>25}")
             ra_err_str = (
                 f"± {format_smart_arcsec(ra_err_arcsec)}" if ra_err_arcsec else ""
             )
             dec_err_str = (
                 f"± {format_smart_arcsec(dec_err_arcsec)}" if dec_err_arcsec else ""
             )
-            print(f"  {'RA (deg)':<25} {ra_deg:>25.6f} {ra_err_str:>15}")
-            print(f"  {'Dec (deg)':<25} {dec_deg:>25.6f} {dec_err_str:>15}")
+            if solar:
+                print(f"  {'Solar X (arcsec)':<25} {solar_x:>25.2f} {ra_err_str:>15}")
+                print(f"  {'Solar Y (arcsec)':<25} {solar_y:>25.2f} {dec_err_str:>15}")
+            else:
+                print(f"  {'RA (HMS)':<25} {ra_hms:>25}")
+                print(f"  {'Dec (DMS)':<25} {dec_dms:>25}")
+                print(f"  {'RA (deg)':<25} {ra_deg:>25.6f} {ra_err_str:>15}")
+                print(f"  {'Dec (deg)':<25} {dec_deg:>25.6f} {dec_err_str:>15}")
             if ra_pix is not None:
-                print(f"  {'RA (pix)':<25} {ra_pix:>25.2f}")
-                print(f"  {'Dec (pix)':<25} {dec_pix:>25.2f}")
+                print(f"  {'x (pix)':<25} {ra_pix:>25.2f}")
+                print(f"  {'y (pix)':<25} {dec_pix:>25.2f}")
 
             print("-" * 70)
             print("  IMAGE COMPONENT SIZE (convolved with beam):")
@@ -513,20 +523,14 @@ class FittingMixin:
             end_busy()
 
             # The window's rows (the whole table is in the log above)
-            if current_tab._is_already_hpc():
-                # (imfit's longitude and latitude are Solar-X and Y here)
-                solar_x = ((ra_deg + 180.0) % 360.0 - 180.0) * 3600.0
-                position = [("Solar-X", f"{solar_x:.1f} arcsec"), ("Solar-Y", f"{dec_deg * 3600.0:.1f} arcsec")]
-            else:
-                position = [("RA", ra_hms), ("Dec", dec_dms)]
             component = position + [
-                ("Size", angle_pair(major_arcsec, minor_arcsec)),
+                ("Size (FWHM)", angle_pair(major_arcsec, minor_arcsec)),
                 ("Position angle", f"{pa_deg:.1f}°"),
                 ("Flux", f"{readable_number(flux)} {flux_unit}"),
             ]
             deconvolved = []
             if deconv_major > 0 or deconv_minor > 0:
-                deconvolved.append(("Size", angle_pair(deconv_major, deconv_minor)))
+                deconvolved.append(("Size (FWHM)", angle_pair(deconv_major, deconv_minor)))
                 if deconv_pa is not None:
                     deconvolved.append(("Position angle", f"{deconv_pa:.1f}°"))
 
