@@ -12,7 +12,8 @@ Downloads images from SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES
   brightness in mean solar brightness with the SECCHI team's monthly
   background in a second HDU, EUVI corrected to DN/s; also a command
   line, see SECCHI_CALIBRATION.md
-- solar_data_downloader_cli.py: an interactive terminal menu
+- solar_data_downloader_cli.py: an interactive terminal menu, which python -m
+  solar_radio_image_viewer.solar_data_downloader shows without options
 - solar_data_downloader_gui.py: the window
 """
 

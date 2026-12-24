@@ -17,6 +17,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from typing import NamedTuple
+from urllib.parse import urlsplit
 
 import numpy as np
 
@@ -60,17 +61,20 @@ def read_range(url, first, last):
     if session is None:
         session = _local.session = requests.Session()  # one connection per thread, kept open
     rdd._prefer_ipv4()
+    host = urlsplit(url).hostname
     try:
         with session.get(url, headers={"Range": f"bytes={first}-{last}"}, timeout=TIMEOUT_S, stream=True) as response:
             if response.status_code == 404:
                 return None
             if response.status_code != 206:  # (200 would be the whole file)
-                raise ArchiveUnreachable(f"{url}: HTTP {response.status_code}")
+                raise ArchiveUnreachable(f"{host}: HTTP {response.status_code}")
             data = response.content
-    except requests.RequestException as e:
-        raise ArchiveUnreachable(f"{url}: {e}") from e
+    except requests.Timeout as e:
+        raise ArchiveUnreachable(f"{host}: no answer in time") from e
+    except requests.RequestException as e:  # (its text is a chain of others')
+        raise ArchiveUnreachable(f"{host}: no connection") from e
     if len(data) != last - first + 1:
-        raise ArchiveUnreachable(f"{url}: {len(data)} of {last - first + 1} bytes came")
+        raise ArchiveUnreachable(f"{host}: {len(data)} of {last - first + 1} bytes came")
     return data
 
 
@@ -88,7 +92,7 @@ def _header(url, offset):
         cards = [raw[i:i + 80] for i in range(len(raw) - BLOCK, len(raw), 80)]
         if any(card.rstrip() == b"END" for card in cards):
             return fits.Header.fromstring(raw.decode("ascii", "replace")), len(raw)
-    raise ArchiveUnreachable(f"{url}: not a FITS file as OVRO-LWA's are")
+    raise ArchiveUnreachable(f"{os.path.basename(url)}: not a FITS file as OVRO-LWA's are")
 
 
 def _in_blocks(size):
@@ -114,9 +118,9 @@ def day_file(day):
         width = abs(int(header["BITPIX"])) // 8
         start, end = _when(header["DATE_OBS"]), _when(header["DATE_END"])
     except (KeyError, ValueError) as e:
-        raise ArchiveUnreachable(f"{url}: not a FITS file as OVRO-LWA's are ({e})") from e
+        raise ArchiveUnreachable(f"{os.path.basename(url)}: not a FITS file as OVRO-LWA's are ({e})") from e
     if int(header["BITPIX"]) not in (-32, -64):
-        raise ArchiveUnreachable(f"{url}: not a FITS file as OVRO-LWA's are (BITPIX {header['BITPIX']})")
+        raise ArchiveUnreachable(f"{os.path.basename(url)}: not a FITS file as OVRO-LWA's are (BITPIX {header['BITPIX']})")
     return DayFile(day, url, os.path.basename(url), samples, channels, width, length,
                    length + _in_blocks(width * samples * channels * planes), start, end,
                    str(header.get("BUNIT", "")).strip())
@@ -201,7 +205,7 @@ def read_axes(item):
         if times is not None and freqs is not None:
             return times, freqs
         offset += length + _in_blocks(row * rows)
-    raise ArchiveUnreachable(f"{item.url}: its tables of times and frequencies are not as OVRO-LWA's are")
+    raise ArchiveUnreachable(f"{item.name}: its tables of times and frequencies are not as OVRO-LWA's are")
 
 
 def read_samples(item, first, last, progress=None, should_stop=None):
@@ -224,7 +228,7 @@ def read_samples(item, first, last, progress=None, should_stop=None):
                 error = e
                 continue
             if raw is None:
-                raise ArchiveUnreachable(f"{item.url}: the file is not there any more")
+                raise ArchiveUnreachable(f"{item.name}: the file is not there any more")
             data[:, index] = np.frombuffer(raw, dtype)
             return index
         raise error

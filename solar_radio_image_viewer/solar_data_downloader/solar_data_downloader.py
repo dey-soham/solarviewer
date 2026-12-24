@@ -36,18 +36,27 @@ and prefers IPv4, which is the difference between a search taking seconds
 and minutes.
 """
 
+import asyncio
 import os
 import re
 import shutil
+import signal
 import socket
 import tarfile
+import threading
 import time
 import warnings
+from collections import Counter
+from contextlib import contextmanager
 from datetime import datetime, timedelta
+from urllib.error import HTTPError
 
 import numpy as np
 from astropy.io import fits
 import astropy.units as u
+
+from .lasco_calibration import whole_file
+from ..utils.network import plain_reason
 
 try:
     from aiapy.calibrate import register, update_pointing, correct_degradation
@@ -89,6 +98,7 @@ HMI_PHYSOBS = {"M": "LOS_magnetic_field", "Ic": "intensity", "V": "LOS_velocity"
 # magnetograms every 96 min and the continuum every 6 h. The VSO serves the
 # 1 min magnetograms and 12 min continuum where they were taken.
 MDI_SERIES = {"M_96m": "mdi.fd_M_96m_lev182", "Ic_6h": "mdi.fd_ic_06h"}
+JSOC_REGISTER = "http://jsoc.stanford.edu/ajax/register_email.html"  # where an address is registered for exports
 
 
 def _quiet():
@@ -96,6 +106,11 @@ def _quiet():
 
     warnings.filterwarnings("ignore")
     logging.getLogger("sunpy").setLevel(logging.ERROR)
+
+
+class ArchiveError(RuntimeError):
+    """An archive could not be searched, or sent none of the files it lists.
+    (One that was searched and holds nothing gives an empty list.)"""
 
 
 # ------------------------------------------------------------------ network
@@ -170,6 +185,42 @@ def _downloader(max_conn, max_splits, timeout, progress):
     return Downloader(max_conn=max_conn, max_splits=max_splits, progress=progress, config=config)
 
 
+@contextmanager
+def _signals_given_back():
+    """parfive takes SIGINT and SIGTERM over for its downloads and does not
+    give them back: a stop asked while the files are prepared would go
+    unheard."""
+    if threading.current_thread() is not threading.main_thread():
+        yield  # (it only takes them in the main thread)
+        return
+    handlers = {number: signal.getsignal(number) for number in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        yield
+    finally:
+        for number, handler in handlers.items():
+            signal.signal(number, handler)
+
+
+def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
+    """The parfive Results of ``download()``, with ``again(results)`` for the
+    files that failed, up to ``max_retries`` times. Told to stop, parfive
+    removes the files it was in the middle of and lists them as failed:
+    tried again they would be cut off under their final names, and taken
+    for complete the next time."""
+    with _signals_given_back():
+        results = download()
+        for retry in range(1, max_retries + 1):
+            if any(isinstance(error.exception, asyncio.CancelledError) for error in results.errors):
+                raise KeyboardInterrupt
+            if not results.errors:
+                break
+            print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
+            time.sleep(2)
+            results = again(results)
+    _report_errors(results)
+    return results
+
+
 def robust_fido_fetch(
     result,
     output_dir,
@@ -181,65 +232,54 @@ def robust_fido_fetch(
 ):
     """Fido.fetch of a search ``result`` (or a list of them) with retries
     of the files that failed, each retry with fewer connections. Returns
-    the parfive Results (``.errors`` lists what still failed)."""
+    the parfive Results (``.errors`` lists what still failed); raises
+    ArchiveError when nothing arrived."""
     from sunpy.net import Fido
 
     results = result if isinstance(result, list) else [result]
-
+    os.makedirs(output_dir, exist_ok=True)  # (made only now: a search that finds nothing leaves no folder)
     print(
-        f"Starting download with settings: max_conn={max_conn}, retries={max_retries}, "
-        f"timeout={timeout}s without data",
+        f"Fetching up to {max_conn} files at a time ({max_retries} more tries for one that fails or stalls for {timeout} s)",
         flush=True,
     )
-    downloaded = Fido.fetch(
-        *results,
-        path=os.path.join(output_dir, "{file}"),
-        downloader=_downloader(max_conn, max_splits, timeout, progress),
+    return _fetch(
+        lambda: Fido.fetch(
+            *results,
+            path=os.path.join(output_dir, "{file}"),
+            downloader=_downloader(max_conn, max_splits, timeout, progress),
+        ),
+        lambda failed: Fido.fetch(
+            failed, downloader=_downloader(max(1, max_conn // 2), max_splits, timeout, progress)
+        ),
+        max_retries,
     )
-    retry = 0
-    while downloaded.errors and retry < max_retries:
-        retry += 1
-        print(
-            f"\nRetrying {len(downloaded.errors)} failed downloads (attempt {retry}/{max_retries})...",
-            flush=True,
-        )
-        time.sleep(2)
-        downloaded = Fido.fetch(
-            downloaded, downloader=_downloader(max(1, max_conn // 2), max_splits, timeout, progress)
-        )
-    _report_errors(downloaded)
-    return downloaded
 
 
 def _report_errors(downloaded):
-    if downloaded.errors:
-        print("\n" + "=" * 60 + f"\nWARNING: {len(downloaded.errors)} files failed to download\n" + "=" * 60)
-        for error in downloaded.errors[:5]:
-            print(f"  - {str(error).strip().splitlines()[-1][:300]}")
-        if len(downloaded.errors) > 5:
-            print(f"  ... and {len(downloaded.errors) - 5} more errors")
-        print("\nTroubleshooting tips:")
-        print("  - The data provider may be slow or down; try again later")
-        print("  - Try a smaller time range or a coarser cadence")
-    else:
+    """Say how many files arrived and why the others did not. Raises
+    ArchiveError when none did."""
+    failed = len(downloaded.errors)
+    if not failed:
         print(f"\nSuccessfully downloaded {len(downloaded)} files.", flush=True)
+        return
+    reasons = Counter(plain_reason(error.exception) for error in downloaded.errors).most_common(5)
+    if not len(downloaded):
+        none = "The file did not arrive" if failed == 1 else f"None of the {failed} files arrived"
+        raise ArchiveError(f"{none}: {'; '.join(reason for reason, _ in reasons)}")
+    print("\n" + "=" * 60 + f"\nWARNING: {failed} files failed to download\n" + "=" * 60)
+    for reason, n in reasons:
+        print(f"  - {reason}" + (f" ({n} files)" if n > 1 else ""))
+    print("\nThe provider may be slow or down: try again later, or with a coarser cadence.", flush=True)
 
 
 def _fetch_urls(urls, output_dir, filenames=None, max_conn=DEFAULT_MAX_CONN, max_retries=DEFAULT_MAX_RETRIES):
     """Download plain URLs (a JSOC export) in parallel, with retries. Returns
-    the paths that arrived."""
+    the paths that arrived; raises ArchiveError when none did."""
+    os.makedirs(output_dir, exist_ok=True)
     downloader = _downloader(max_conn, 1, DEFAULT_TIMEOUT, True)
     for i, url in enumerate(urls):
         downloader.enqueue_file(url, path=output_dir, filename=filenames[i] if filenames else None)
-    results = downloader.download()
-    retry = 0
-    while results.errors and retry < max_retries:
-        retry += 1
-        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
-        time.sleep(2)
-        results = downloader.retry(results)
-    _report_errors(results)
-    return [str(p) for p in results]
+    return [str(p) for p in _fetch(downloader.download, downloader.retry, max_retries)]
 
 
 # -------------------------------------------------------------- time helpers
@@ -302,19 +342,23 @@ def _trec_utc(t_rec):
         return None
 
 
-def _jsoc_resolve(record, start_dt, end_dt):
-    """``record`` (from _jsoc_record) with its range set to the first and
-    last record inside the window, so that what is counted and what is
-    exported are the same records; '' when the window holds none, None
-    when JSOC cannot be asked."""
+def _jsoc_query(record, key):
+    """The keywords ``key`` of the records in ``record``."""
     import drms
 
     prefer_ipv4()
     try:
-        keys = drms.Client().query(record, key="T_REC")
+        return drms.Client().query(record, key=key)
     except Exception as e:
-        print(f"JSOC could not be searched: {e}")
-        return None
+        raise ArchiveError(f"JSOC could not be searched: {plain_reason(e)}") from e
+
+
+def _jsoc_resolve(record, start_dt, end_dt):
+    """``record`` (from _jsoc_record) with its range set to the first and
+    last record inside the window, so that what is counted and what is
+    exported are the same records; '' when the window holds none. Raises
+    ArchiveError when JSOC cannot be asked."""
+    keys = _jsoc_query(record, "T_REC")
     stamped = [(t, when) for t in keys["T_REC"] if (when := _trec_utc(t)) is not None]
     # a slot stamped in TAI (MDI, HMI) sits 32 to 37 s before the UTC hour it
     # is named for: allow half the spacing of the records, up to 40 s
@@ -330,21 +374,18 @@ def _jsoc_resolve(record, start_dt, end_dt):
 
 def aiaexport(wavelength, cadence, start_time, end_time, sample=None):
     """The JSOC record set for AIA ``wavelength`` at the series ``cadence``
-    ('12s', '24s' or '1h'), or None for a wavelength the series lacks."""
+    ('12s', '24s' or '1h')."""
     if cadence not in AIA_SERIES:
-        print(f"Error: Invalid cadence '{cadence}'. Use '12s', '24s', or '1h'.")
-        return None
+        raise ValueError(f"Invalid cadence '{cadence}'. Use '12s', '24s', or '1h'.")
     if str(wavelength) not in WAVELENGTHS[cadence]:
-        print(f"Error: {wavelength}Å image not available for {cadence} cadence")
-        return None
+        raise ValueError(f"{wavelength} Å image not available for {cadence} cadence")
     return _jsoc_record(AIA_SERIES[cadence], _parse_time(start_time), _parse_time(end_time), sample, wavelength)
 
 
 def hmiexport(series, start_time, end_time, sample=None):
     """The JSOC record set for the HMI ``series`` (a key of HMI_SERIES)."""
     if series not in HMI_SERIES:
-        print(f"Error: Invalid HMI series '{series}'. Use one of: {', '.join(HMI_SERIES)}")
-        return None
+        raise ValueError(f"Invalid HMI series '{series}'. Use one of: {', '.join(HMI_SERIES)}")
     return _jsoc_record(HMI_SERIES[series], _parse_time(start_time), _parse_time(end_time), sample)
 
 
@@ -467,7 +508,8 @@ def _save_map(smap, path):
     data = smap.data
     if data.dtype != np.float32:
         data = data.astype(np.float32)
-    Map(data, smap.meta).save(path, overwrite=True)
+    with whole_file(path) as unfinished:
+        Map(data, smap.meta).save(unfinished, filetype="fits", overwrite=True)
     return path
 
 
@@ -531,6 +573,18 @@ def _prepare_generic(path, output_dir, options, per_second):
     return [_save_map(smap, _out_name(path, output_dir))]
 
 
+def _aia_level(options):
+    """The level in the name of an AIA image prepared with ``options``: 1.5,
+    and what sets it apart from the usual level 1.5, so that another
+    processing does not replace the image that is there."""
+    return (
+        "lev1.5"
+        + ("_psf" if options.get("apply_psf") else "")
+        + ("" if options.get("apply_degradation", True) else "_nodeg")
+        + ("" if options.get("apply_exposure_norm", True) else "_dn")
+    )
+
+
 def _prepare_aia(path, output_dir, options):
     """Level 1 to level 1.5 with aiapy."""
     from sunpy.map import Map
@@ -557,12 +611,9 @@ def _prepare_aia(path, output_dir, options):
     if options.get("apply_exposure_norm", True):
         smap = _per_second(smap, steps)
     smap = _standard_header(smap, steps, {"lvl_num": 1.5})
-    base = os.path.basename(path)
-    if re.search(r"lev1(\.fits|\.fits\.gz|\.fts)$", base):
-        out = os.path.join(output_dir, re.sub(r"lev1(\.fits|\.fits\.gz|\.fts)$", "lev1.5.fits", base))
-    else:
-        out = _out_name(path, output_dir, "_lev1.5")
-    return [_save_map(smap, out)]
+    base = _strip_fits(os.path.basename(path))
+    out = f"{base[: -len('lev1')] if base.endswith('lev1') else base + '_'}{_aia_level(options)}.fits"
+    return [_save_map(smap, os.path.join(output_dir, out))]
 
 
 def _prepare_iris_sji(path, output_dir, options):
@@ -826,11 +877,6 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     return final
 
 
-def _ensure_dir(path):
-    if not os.path.isdir(path):
-        os.makedirs(path)
-
-
 def _unpack_archives(paths, output_dir):
     """FITS files inside any tar archives among ``paths`` (MDI arrives that
     way) moved next to the others; the archives are removed."""
@@ -880,10 +926,9 @@ def _print_search(label, start_time, end_time, sample):
 
 def _no_data(label, start_time, end_time):
     print("\n" + "=" * 60 + "\nNO DATA FOUND\n" + "=" * 60)
-    print(f"  Time range: {start_time} to {end_time}\n  {label}")
-    print("\nPossible causes:\n  - No observations in this time range\n  - The provider may be temporarily unavailable")
-    if _parse_time(end_time) > datetime.now():
-        print("  - NOTE: End time is in the future!")
+    print(f"  {label}: the archive has no images from {start_time} to {end_time}")
+    if _parse_time(end_time) > datetime.utcnow():
+        print("  The end time is in the future (times are UTC)")
 
 
 def _search_errors(result):
@@ -901,51 +946,55 @@ def _search_errors(result):
     return list(unique.values())
 
 
-def _unreachable(result, label):
-    """Whether the search found nothing because a provider failed; if so,
-    say so (instead of reporting that there is no data)."""
-    total = result.file_num if hasattr(result, "file_num") else len(result)
-    errors = _search_errors(result)
-    if total or not errors:
-        return False
-    print("\n" + "=" * 60 + "\nSEARCH FAILED\n" + "=" * 60)
-    print(f"  {label}: the data provider could not be searched.")
-    for error in errors[:3]:
-        print(f"  - {error}")
-    print("\nThe server may be down or blocked on this network; try again later.", flush=True)
-    return True
+def _search(label, *query, archive="The VSO"):
+    """Fido's search for ``label``. Raises ArchiveError when it found nothing
+    because a provider could not be asked (which is not the same as there
+    being no data)."""
+    from sunpy.net import Fido
+
+    try:
+        result = Fido.search(*query)
+    except Exception as e:
+        raise ArchiveError(f"{archive} could not be searched for {label}: {plain_reason(e)}") from e
+    reasons = "; ".join(plain_reason(error) for error in _search_errors(result)[:3])
+    if reasons and not result.file_num:
+        raise ArchiveError(f"{archive} could not be searched for {label}: {reasons}")
+    if reasons:
+        print(f"  Warning: {archive} could only be searched in part for {label}: {reasons}", flush=True)
+    return result
 
 
 def _search_by_hour(attrs, start_dt, end_dt, label):
     """Fido searches for ``attrs`` over each hour of the range: the results
-    that found something, or None when no search reached the provider. The
-    VSO's MDI provider (SHA) answers a search longer than about an hour
-    with an arbitrary slice of it (00:00 to 06:00 lists one magnetogram,
-    00:00 to 01:00 alone lists 45)."""
-    from sunpy.net import Fido, attrs as a
+    that found something. Raises ArchiveError when no search reached the
+    provider. The VSO's MDI provider (SHA) answers a search longer than
+    about an hour with an arbitrary slice of it (00:00 to 06:00 lists one
+    magnetogram, 00:00 to 01:00 alone lists 45)."""
+    from sunpy.net import attrs as a
 
     hours, begin = [], start_dt
     while begin < end_dt:
         hours.append((begin, min(begin + timedelta(hours=1), end_dt)))
         begin += timedelta(hours=1)
-    results, failed = [], 0
+    results, failures = [], []
     for i, (begin, stop) in enumerate(hours):
         if len(hours) > 1:
             print(f"  Searching hour {i + 1} of {len(hours)}", flush=True)
         if i < len(hours) - 1:
             stop -= timedelta(seconds=1)  # the next hour lists its first image
-        result = Fido.search(a.Time(begin, stop), *attrs)
+        try:
+            result = _search(label, a.Time(begin, stop), *attrs)
+            if not len(result):  # (nobody was asked)
+                raise ArchiveError(f"The VSO has no provider for {label}")
+        except ArchiveError as e:
+            failures.append(e)
+            continue
         if result.file_num:
             results.append(result)
-        elif not len(result) or _search_errors(result):
-            failed += 1
-    if hours and failed == len(hours):
-        print("\n" + "=" * 60 + "\nSEARCH FAILED\n" + "=" * 60)
-        print(f"  {label}: the data provider could not be searched.")
-        print("\nThe server may be down or blocked on this network; try again later.", flush=True)
-        return None
-    if failed:
-        print(f"  Warning: {failed} of {len(hours)} hours could not be searched", flush=True)
+    if hours and len(failures) == len(hours):
+        raise failures[0]
+    if failures:
+        print(f"  Warning: {len(failures)} of {len(hours)} hours were not searched. {failures[0]}", flush=True)
     return results
 
 
@@ -1023,16 +1072,9 @@ def _jsoc_window(record, start_time, end_time):
 
 def _jsoc_times(record):
     """The record times a JSOC record set holds images for (a dry run of an
-    export; no email needed), or None when JSOC cannot be asked. A record
-    without DATE-OBS is an empty slot (no image taken) and is left out."""
-    import drms
-
-    prefer_ipv4()
-    try:
-        keys = drms.Client().query(record, key="T_REC,DATE__OBS")
-    except Exception as e:
-        print(f"JSOC could not be searched: {e}")
-        return None
+    export; no email needed). A record without DATE-OBS is an empty slot
+    (no image taken) and is left out."""
+    keys = _jsoc_query(record, "T_REC,DATE__OBS")
     taken = ~keys["DATE__OBS"].astype(str).str.strip().isin(["", "nan", "None", "MISSING"])
     times = [when for t in keys["T_REC"][taken] if (when := _trec_utc(t)) is not None]
     return _listed(times)
@@ -1103,67 +1145,66 @@ def download_aia_with_fido(
 ):
     """Download AIA ``wavelength`` images through the VSO (no email needed)
     and prepare them to level 1.5. ``sample`` is the cadence in seconds
-    (every image when None). Returns the output paths; with ``dry_run``
-    only searches and returns the image times (None when the search
-    failed), as every download function here does."""
-    from sunpy.net import Fido, attrs as a
+    (every image when None). Returns the output paths, none when the
+    archive has no such images; with ``dry_run`` only searches and returns
+    the image times. Raises ArchiveError when the archive cannot be
+    searched or sends nothing. Every download function here does so."""
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
-    label = f"AIA {wavelength}Å"
+    label = f"AIA {wavelength} Å"
     _print_search(label, start_time, end_time, sample)
-    try:
-        result = Fido.search(
-            a.Time(start_dt, end_dt),
-            a.Instrument("AIA"),
-            a.Wavelength(int(wavelength) * u.angstrom),
-            *_sample_attrs(sample),
-        )
-        if _unreachable(result, label):
-            return None if dry_run else []
-        if not _found(result):
-            _no_data(label, start_time, end_time)
-            return []
-        if dry_run:
-            return _listed(result)
-        downloaded = robust_fido_fetch(result, output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
-    if downloaded.errors and len(downloaded) == 0:
-        print("The VSO's AIA export is not answering; the JSOC method (an email registered at JSOC) is the alternative.")
+    result = _search(
+        label,
+        a.Time(start_dt, end_dt),
+        a.Instrument("AIA"),
+        a.Wavelength(int(wavelength) * u.angstrom),
+        *_sample_attrs(sample),
+    )
+    if not _found(result):
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:
+        return _listed(result)
+    downloaded = _fetch_sdo(result, output_dir)
     return _finish_aia(downloaded, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
+
+
+def _fetch_sdo(result, output_dir):
+    """robust_fido_fetch for AIA and HMI, whose files JSOC exports too."""
+    try:
+        return robust_fido_fetch(result, output_dir)
+    except ArchiveError as e:
+        raise ArchiveError(f"{e}. A JSOC export (with an email address registered there) is the other way to them") from e
 
 
 def _jsoc_export(record, email, output_dir, segment=None):
     """Export ``record`` from JSOC as FITS files with full headers and
-    download them in parallel. Returns the paths."""
+    download them in parallel. Returns the paths; raises ArchiveError when
+    JSOC does not do the export."""
     import drms
 
     prefer_ipv4()
     if not email:
-        print("Error: an email address registered at JSOC is required for JSOC exports.")
-        print("Register at http://jsoc.stanford.edu/ajax/register_email.html, or use the Fido method.")
-        return []
-    client = drms.Client(email=email)
+        raise ValueError(f"A JSOC export needs an email address registered there ({JSOC_REGISTER})")
+    try:
+        client = drms.Client(email=email)  # (asks JSOC whether it knows the address)
+    except ValueError:
+        raise ArchiveError(f"JSOC does not know the address {email}: register it at {JSOC_REGISTER}") from None
+    except Exception as e:
+        raise ArchiveError(f"JSOC could not be asked for the export: {plain_reason(e)}") from e
     print(f"Requesting a JSOC export of {record}", flush=True)
     try:
         response = client.export(record, method="url", protocol="fits")
         print("Waiting for the JSOC export to be ready...", flush=True)
         response.wait()
-        if response.status != 0:
-            print(f"Export failed with status {response.status}")
-            return []
         table = response.urls
     except Exception as e:
-        print(f"Error during the JSOC export: {e}")
-        return []
+        raise ArchiveError(f"JSOC did not do the export: {plain_reason(e)}") from e
     if table is None or len(table) == 0:
-        print("No data returned from the JSOC export.")
-        return []
+        raise ArchiveError("JSOC's export holds no files")
     if segment:
         table = table[table["filename"].str.contains(segment)]
     urls, names = list(table["url"]), list(table["filename"])
@@ -1192,17 +1233,12 @@ def download_aia(
     the series ('12s', '24s', '1h'), found from the wavelength when None;
     ``sample`` the cadence in seconds. Returns the output paths."""
     _quiet()
-    if not dry_run:
-        _ensure_dir(output_dir)
     cadence = cadence or aia_cadence(wavelength)
     if sample is None and interval_seconds:
         sample = interval_seconds
-    record = aiaexport(wavelength, cadence, start_time, end_time, sample)
-    if record is None:
-        return []
-    record = _jsoc_window(record, start_time, end_time)
+    record = _jsoc_window(aiaexport(wavelength, cadence, start_time, end_time, sample), start_time, end_time)
     if not record:
-        return None if dry_run and record is None else []
+        return []
     if dry_run:
         return _jsoc_times(record)
     files = _jsoc_export(record, email, output_dir, segment="image")
@@ -1225,35 +1261,24 @@ def download_hmi_with_fido(series, start_time, end_time, output_dir, skip_calibr
     """Download an HMI 45 s ``series`` ('M_45s', 'Ic_45s', 'V_45s') through
     the VSO and turn the images north up. The 720 s series are not at the
     VSO; use download_hmi (JSOC) for them."""
-    from sunpy.net import Fido, attrs as a
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     series = str(series)
     if "720" in series:
-        print(f"Error: the VSO serves only the 45 s HMI series; {series} needs the JSOC method (an email).")
-        return []
+        raise ValueError(f"The VSO serves only the 45 s HMI series; {series} needs a JSOC export (an email)")
     physobs = HMI_PHYSOBS.get(series.split("_")[0], "LOS_magnetic_field")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     label = f"HMI {series}"
     _print_search(label, start_time, end_time, sample)
-    try:
-        result = Fido.search(
-            a.Time(start_dt, end_dt), a.Instrument("HMI"), a.Physobs(physobs), *_sample_attrs(sample)
-        )
-        if _unreachable(result, label):
-            return None if dry_run else []
-        if not _found(result):
-            _no_data(label, start_time, end_time)
-            return []
-        if dry_run:
-            return _listed(result)
-        downloaded = robust_fido_fetch(result, output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
+    result = _search(label, a.Time(start_dt, end_dt), a.Instrument("HMI"), a.Physobs(physobs), *_sample_attrs(sample))
+    if not _found(result):
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:
+        return _listed(result)
+    downloaded = _fetch_sdo(result, output_dir)
     return _finish_hmi(downloaded, output_dir, skip_calibration, keep_originals)
 
 
@@ -1261,16 +1286,11 @@ def download_hmi(series, start_time, end_time, output_dir, email=None, interval_
     """Download an HMI ``series`` (a key of HMI_SERIES) with a JSOC export and
     turn the images north up."""
     _quiet()
-    if not dry_run:
-        _ensure_dir(output_dir)
     if sample is None and interval_seconds:
         sample = interval_seconds
-    record = hmiexport(series, start_time, end_time, sample)
-    if record is None:
-        return []
-    record = _jsoc_window(record, start_time, end_time)
+    record = _jsoc_window(hmiexport(series, start_time, end_time, sample), start_time, end_time)
     if not record:
-        return None if dry_run and record is None else []
+        return []
     if dry_run:
         return _jsoc_times(record)
     files = _jsoc_export(record, email, output_dir)
@@ -1282,15 +1302,12 @@ def download_mdi(series, start_time, end_time, output_dir, email=None, skip_cali
     with a JSOC export (``email`` registered at JSOC) and turn the images
     north up with the Sun centred."""
     _quiet()
-    if not dry_run:
-        _ensure_dir(output_dir)
     if series not in MDI_SERIES:
-        print(f"Error: Invalid MDI series '{series}'. Use one of: {', '.join(MDI_SERIES)}")
-        return None if dry_run else []
+        raise ValueError(f"Invalid MDI series '{series}'. Use one of: {', '.join(MDI_SERIES)}")
     record = _jsoc_record(MDI_SERIES[series], _parse_time(start_time), _parse_time(end_time), sample)
     record = _jsoc_window(record, start_time, end_time)
     if not record:
-        return None if dry_run and record is None else []
+        return []
     if dry_run:
         return _jsoc_times(record)
     files = [str(p) for p in _jsoc_export(record, email, output_dir)]
@@ -1324,43 +1341,31 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
     exposure. Rasters are spectra, which SolarViewer does not show, so only
     slit-jaw images are offered. ``sample`` thins the exposures to one per
     that many seconds."""
-    from sunpy.net import Fido, attrs as a
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     if str(obs_type).lower() != "sji":
-        print("Only IRIS slit-jaw images (SJI) are supported: rasters are spectra, not images.")
-        return []
+        raise ValueError("Only IRIS slit-jaw images (SJI) are supported: rasters are spectra, not images")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
-    label = "IRIS SJI" + (f" {wavelength}Å" if wavelength else "")
+    label = "IRIS SJI" + (f" {wavelength} Å" if wavelength else "")
     _print_search(label, start_time, end_time, sample)
-    try:
-        query = [a.Time(start_dt, end_dt), a.Instrument("IRIS"), a.Physobs("intensity")]
-        if wavelength:
-            query.append(a.Wavelength(int(wavelength) * u.angstrom))
-        result = Fido.search(*query)
-        if _unreachable(result, label):
-            return None if dry_run else []
-        if not len(result):
-            _no_data(label, start_time, end_time)
-            return []
-        # Each row is a whole observation's cube; drop the raster archives
-        table = result[0]
-        rows = [i for i, row in enumerate(table) if not str(row["fileid"]).lower().startswith("raster")]
-        if wavelength:
-            rows = [i for i in rows if _row_wavelength(table[i]) == int(wavelength)]
-        if not rows:
-            _no_data(label, start_time, end_time)
-            return []
-        if dry_run:  # one time per observation (a cube of exposures)
-            return _listed(table[rows])
-        print(f"Found {len(rows)} files. Downloading...", flush=True)
-        downloaded = robust_fido_fetch(result[0, rows], output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
+    query = [a.Time(start_dt, end_dt), a.Instrument("IRIS"), a.Physobs("intensity")]
+    if wavelength:
+        query.append(a.Wavelength(int(wavelength) * u.angstrom))
+    result = _search(label, *query)
+    # Each row is a whole observation's cube; drop the raster archives
+    table = result[0] if len(result) else []
+    rows = [i for i, row in enumerate(table) if not str(row["fileid"]).lower().startswith("raster")]
+    if wavelength:
+        rows = [i for i in rows if _row_wavelength(table[i]) == int(wavelength)]
+    if not rows:
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:  # one time per observation (a cube of exposures)
+        return _listed(table[rows])
+    print(f"Found {len(rows)} files. Downloading...", flush=True)
+    downloaded = robust_fido_fetch(result[0, rows], output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:
@@ -1377,16 +1382,13 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
     second otherwise), LASCO (``detector`` C2 or C3; calibrated to mean
     solar brightness) or MDI (``physobs`` 'magnetogram' or 'continuum').
     Everything is turned north up."""
-    from sunpy.net import Fido, attrs as a
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     instrument = str(instrument).upper()
     if instrument not in ("EIT", "LASCO", "MDI"):
-        print(f"Error: Invalid SOHO instrument '{instrument}'. Use 'EIT', 'LASCO', or 'MDI'.")
-        return []
+        raise ValueError(f"Invalid SOHO instrument '{instrument}'. Use 'EIT', 'LASCO', or 'MDI'.")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     query = [a.Time(start_dt, end_dt), a.Instrument(instrument), *_sample_attrs(sample)]
     label = f"SOHO/{instrument}"
@@ -1394,7 +1396,7 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         query.append(a.Provider("SDAC"))
         if wavelength:
             query.append(a.Wavelength(int(wavelength) * u.angstrom))
-            label += f" {wavelength}Å"
+            label += f" {wavelength} Å"
     elif instrument == "LASCO":
         if detector:
             query.append(a.Detector(str(detector).upper()))
@@ -1404,47 +1406,39 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         query.append(a.Physobs("intensity" if continuum else "LOS_magnetic_field"))
         label += " continuum" if continuum else " magnetogram"
     _print_search(label, start_time, end_time, sample)
-    try:
-        if instrument == "MDI":
-            # the cadence is applied here, across the hours, not by the VSO
-            attrs = [attr for attr in query[1:] if not isinstance(attr, a.Sample)]
-            results = _search_by_hour(attrs, start_dt, end_dt, label)
-            if results is None:
-                return None if dry_run else []
-            if sample and results:
-                rows = [(k, i, when) for k, result in enumerate(results) for i, when in enumerate(_row_times(result))]
-                chosen = {}
-                for j in _thin_times([row[2] for row in rows], sample):
-                    chosen.setdefault(rows[j][0], []).append(rows[j][1])
-                results = [_table(results[k])[sorted(rows_kept)] for k, rows_kept in sorted(chosen.items())]
-        else:
-            if instrument == "EIT":
-                # SDAC lists each image twice (level 0 and 1) and the VSO's
-                # cadence samples both: the cadence is applied here instead
-                query = [attr for attr in query if not isinstance(attr, a.Sample)]
-            result = Fido.search(*query)
-            if _unreachable(result, label):
-                return None if dry_run else []
-            if instrument == "EIT" and len(result):
-                # SDAC lists level 0 (lz) and level 1 (l1) of each image: take
-                # the calibrated level 1 where it exists
-                table = result[0]
-                l1 = [i for i, row in enumerate(table) if "/l1/" in str(row["fileid"])]
-                if l1:
-                    print(f"  Taking the {len(l1)} EIT level 1 files (calibrated) of {len(table)} listed", flush=True)
-                    result = result[0, l1]
-                if sample:
-                    result = _table(result)[_thin_rows(result, sample)]
-            results = [result]
-        if not _found(sum(len(_table(result)) for result in results)):
-            _no_data(label, start_time, end_time)
-            return []
-        if dry_run:
-            return _listed([when for result in results for when in _row_times(result)])
-        downloaded = robust_fido_fetch(results, output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
+    if instrument == "MDI":
+        # the cadence is applied here, across the hours, not by the VSO
+        attrs = [attr for attr in query[1:] if not isinstance(attr, a.Sample)]
+        results = _search_by_hour(attrs, start_dt, end_dt, label)
+        if sample and results:
+            rows = [(k, i, when) for k, result in enumerate(results) for i, when in enumerate(_row_times(result))]
+            chosen = {}
+            for j in _thin_times([row[2] for row in rows], sample):
+                chosen.setdefault(rows[j][0], []).append(rows[j][1])
+            results = [_table(results[k])[sorted(rows_kept)] for k, rows_kept in sorted(chosen.items())]
+    else:
+        if instrument == "EIT":
+            # SDAC lists each image twice (level 0 and 1) and the VSO's
+            # cadence samples both: the cadence is applied here instead
+            query = [attr for attr in query if not isinstance(attr, a.Sample)]
+        result = _search(label, *query)
+        if instrument == "EIT" and len(result):
+            # SDAC lists level 0 (lz) and level 1 (l1) of each image: take
+            # the calibrated level 1 where it exists
+            table = result[0]
+            l1 = [i for i, row in enumerate(table) if "/l1/" in str(row["fileid"])]
+            if l1:
+                print(f"  Taking the {len(l1)} EIT level 1 files (calibrated) of {len(table)} listed", flush=True)
+                result = result[0, l1]
+            if sample:
+                result = _table(result)[_thin_rows(result, sample)]
+        results = [result]
+    if not _found(sum(len(_table(result)) for result in results)):
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:
+        return _listed([when for result in results for when in _row_times(result)])
+    downloaded = robust_fido_fetch(results, output_dir)
     files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
         if files:
@@ -1483,9 +1477,8 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     """The SUVI files NOAA holds in the time range as (time, wavelength,
     satellite, url), in time order, all from one satellite (the one with
     the most files, GOES-East on a tie) so that no image comes twice.
-    Raises OSError when no directory page could be read."""
+    Raises ArchiveError when no page of the archive could be read."""
     from concurrent.futures import ThreadPoolExecutor
-    from urllib.error import HTTPError
     from urllib.request import urlopen
 
     prefer_ipv4()
@@ -1512,7 +1505,9 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
         pages = list(pool.map(read, jobs))
     errors = [error for *_, error in pages if error is not None]
     if errors and len(errors) == len(pages):
-        raise OSError(str(errors[0]))
+        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
+    if errors:
+        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     by_satellite = {}
     for (sat, wave, _), url, page, _ in pages:
         for match in pattern.finditer(page):
@@ -1531,18 +1526,10 @@ def download_goes_suvi(start_time, end_time, output_dir, wavelength=None, level=
     single exposures) from one satellite, and prepare them: level 2 goes
     into the primary HDU as it is, level 1b is turned north up."""
     _quiet()
-    if not dry_run:
-        _ensure_dir(output_dir)
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
-    label = f"GOES SUVI level {level}" + (f" {wavelength}Å" if wavelength else "")
+    label = f"GOES SUVI level {level}" + (f" {wavelength} Å" if wavelength else "")
     _print_search(label, start_time, end_time, sample)
-    try:
-        found = _suvi_files(start_dt, end_dt, wavelength, level)
-    except OSError as e:
-        print("\n" + "=" * 60 + "\nSEARCH FAILED\n" + "=" * 60)
-        print(f"  {label}: NOAA's archive could not be read ({e}).")
-        print("\nThe server may be down or blocked on this network; try again later.", flush=True)
-        return None if dry_run else []
+    found = _suvi_files(start_dt, end_dt, wavelength, level)
     if sample and found:  # one image per interval in each channel
         keep = []
         for wave in sorted({row[1] for row in found}):
@@ -1572,38 +1559,30 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
     images in mean solar brightness, north up, with the team's monthly
     minimum background in a second HDU (secchi_calibration.py).
     STEREO-B ended in 2014."""
-    from sunpy.net import Fido, attrs as a
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     spacecraft, instrument = str(spacecraft).upper(), str(instrument).upper()
     source = f"STEREO_{spacecraft}"
-    label = f"{source}/{instrument}" + (f" {wavelength}Å" if instrument == "EUVI" and wavelength else "")
+    label = f"{source}/{instrument}" + (f" {wavelength} Å" if instrument == "EUVI" and wavelength else "")
     _print_search(label, start_time, end_time, sample)
-    try:
-        query = [a.Time(start_dt, end_dt), a.Source(source), a.Instrument("SECCHI"), a.Detector(instrument)]
-        if instrument == "EUVI":
-            if wavelength:
-                query.append(a.Wavelength(int(wavelength) * u.angstrom))
-            query += _sample_attrs(sample)
-        result = Fido.search(*query)
-        if _unreachable(result, label):
-            return None if dry_run else []
-        if instrument != "EUVI" and sample and len(result):
-            # keep whole polarizer sequences (three images within three minutes)
-            result = result[0, _thin_rows(result[0], sample, hold=180)]
-        if not _found(result):
-            _no_data(label, start_time, end_time)
-            return []
-        if dry_run:  # one time per COR sequence
-            return _listed(result, hold=0 if instrument == "EUVI" else 180)
-        downloaded = robust_fido_fetch(result, output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
+    query = [a.Time(start_dt, end_dt), a.Source(source), a.Instrument("SECCHI"), a.Detector(instrument)]
+    if instrument == "EUVI":
+        if wavelength:
+            query.append(a.Wavelength(int(wavelength) * u.angstrom))
+        query += _sample_attrs(sample)
+    result = _search(label, *query)
+    if instrument != "EUVI" and sample and len(result):
+        # keep whole polarizer sequences (three images within three minutes)
+        result = result[0, _thin_rows(result[0], sample, hold=180)]
+    if not _found(result):
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:  # one time per COR sequence
+        return _listed(result, hold=0 if instrument == "EUVI" else 180)
+    downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
         if files:
@@ -1625,55 +1604,89 @@ def download_gong(start_time, end_time, output_dir, sample=None, skip_calibratio
     turn up (``skip_calibration`` and ``keep_originals`` are accepted for
     the interfaces and change nothing). NSO's server is not always
     reachable."""
-    from sunpy.net import Fido, attrs as a
+    from sunpy.net import attrs as a
 
     _quiet()
     prefer_ipv4()
-    if not dry_run:
-        _ensure_dir(output_dir)
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
-    _print_search("GONG synoptic magnetogram", start_time, end_time, sample)
-    try:
-        # sunpy's GONG client takes no Sample attribute (with one, no client
-        # answers the query): the cadence is applied to the rows instead
-        result = Fido.search(a.Time(start_dt, end_dt), a.Instrument("GONG"), a.Physobs("LOS_magnetic_field"))
-        if _unreachable(result, "GONG synoptic magnetograms (NSO)"):
-            return None if dry_run else []
-        if sample and len(result):
-            result = result[0, _thin_rows(result[0], sample)]
-        if not _found(result):
-            _no_data("GONG magnetograms", start_time, end_time)
-            return []
-        if dry_run:
-            return _listed(result)
-        downloaded = robust_fido_fetch(result, output_dir)
-    except Exception as e:
-        print(f"Error during Fido search/fetch: {e}")
-        return None if dry_run else []
+    label = "GONG synoptic magnetograms"
+    _print_search(label, start_time, end_time, sample)
+    # sunpy's GONG client takes no Sample attribute (with one, no client
+    # answers the query): the cadence is applied to the rows instead
+    query = a.Time(start_dt, end_dt), a.Instrument("GONG"), a.Physobs("LOS_magnetic_field")
+    result = _search(label, *query, archive="NSO's archive")
+    if sample and len(result):
+        result = result[0, _thin_rows(result[0], sample)]
+    if not _found(result):
+        _no_data(label, start_time, end_time)
+        return []
+    if dry_run:
+        return _listed(result)
+    downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     print(f"Successfully downloaded {len(files)} GONG synoptic magnetogram files (Gauss, as the archive sends them).", flush=True)
     return files
 
 
 # ------------------------------------------------------------------------ CLI
+_EUV = ("171", "195", "284", "304")
+# The values --wavelength and --detector can have, by instrument (the first
+# detector is what is downloaded without the option)
+_WAVELENGTH_CHOICES = {
+    "AIA": tuple(w for group in WAVELENGTHS.values() for w in group),
+    "EIT": _EUV,
+    "SUVI": SUVI_WAVELENGTHS,
+    "STEREO": _EUV,
+    "IRIS": ("1330", "1400", "2796", "2832"),
+}
+_DETECTOR_CHOICES = {"LASCO": ("C2", "C3"), "STEREO": ("EUVI", "COR1", "COR2")}
+
+
+def _time_option(text):
+    import argparse
+
+    try:
+        return _parse_time(text).strftime(TIME_FORMAT)
+    except ValueError as e:
+        raise argparse.ArgumentTypeError(str(e))
+
+
+def _cadence_option(text):
+    import argparse
+
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = 0
+    if not 0 < seconds < float("inf"):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number of seconds above 0")
+    return seconds
+
+
 def main():
     """Command line: python -m solar_radio_image_viewer.solar_data_downloader --instrument aia ..."""
     import argparse
 
-    parser = argparse.ArgumentParser(prog="python -m solar_radio_image_viewer.solar_data_downloader", description="Download solar images and prepare them for SolarViewer.")
+    parser = argparse.ArgumentParser(
+        prog="python -m solar_radio_image_viewer.solar_data_downloader",
+        description="Download solar images and prepare them for SolarViewer. Without any option, on a terminal, a menu asks for them.",
+    )
     parser.add_argument("--instrument", required=True, choices=["aia", "hmi", "iris", "soho", "suvi", "stereo", "gong"])
-    parser.add_argument("--start", required=True, help="start time, YYYY.MM.DD HH:MM:SS")
-    parser.add_argument("--end", required=True, help="end time, YYYY.MM.DD HH:MM:SS")
+    parser.add_argument("--start", required=True, type=_time_option, help="start time (UTC), YYYY.MM.DD HH:MM:SS")
+    parser.add_argument("--end", required=True, type=_time_option, help="end time (UTC), YYYY.MM.DD HH:MM:SS")
     parser.add_argument("--output", default="./solar_data", help="output folder")
     parser.add_argument("--wavelength", help="AIA/EIT/SUVI/EUVI/IRIS wavelength in Å")
-    parser.add_argument("--series", default="M_45s", help="HMI series: " + ", ".join(HMI_SERIES))
+    parser.add_argument("--series", default="M_45s", choices=list(HMI_SERIES), help="HMI series")
     parser.add_argument("--soho-instrument", default="EIT", choices=["EIT", "LASCO", "MDI"])
-    parser.add_argument("--detector", default="C2", help="LASCO detector (C2, C3) or STEREO instrument (EUVI, COR1, COR2)")
+    parser.add_argument("--detector", type=str.upper, help="LASCO detector (C2, C3) or STEREO instrument (EUVI, COR1, COR2)")
     parser.add_argument("--spacecraft", default="A", choices=["A", "B"], help="STEREO spacecraft")
-    parser.add_argument("--physobs", default="magnetogram", help="MDI product: magnetogram or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)")
-    parser.add_argument("--level", default="2", help="SUVI level: 2 or 1b")
-    parser.add_argument("--sample", type=float, help="cadence in seconds (every image when omitted)")
-    parser.add_argument("--email", help="email registered at JSOC (JSOC exports of AIA/HMI)")
+    parser.add_argument(
+        "--physobs", default="magnetogram", choices=["magnetogram", "continuum", *MDI_SERIES],
+        help="MDI product: magnetogram or continuum (VSO), M_96m or Ic_6h (JSOC, needs --email)",
+    )
+    parser.add_argument("--level", default="2", choices=["2", "1b"], help="SUVI level")
+    parser.add_argument("--sample", type=_cadence_option, help="cadence in seconds (every image when omitted)")
+    parser.add_argument("--email", help="email registered at JSOC (for its exports)")
     parser.add_argument("--use-jsoc", action="store_true", help="export from JSOC instead of the VSO (needs --email)")
     parser.add_argument("--no-process", action="store_true", help="keep the files as downloaded")
     parser.add_argument("--keep-originals", action="store_true", help="keep the downloaded files next to the prepared ones")
@@ -1681,6 +1694,28 @@ def main():
     parser.add_argument("--no-degradation", action="store_true", help="AIA: skip the degradation correction")
     parser.add_argument("--no-exposure-norm", action="store_true", help="AIA: keep DN instead of DN/s")
     args = parser.parse_args()
+
+    if _parse_time(args.end) <= _parse_time(args.start):
+        parser.error("--end must be after --start")
+    name = args.soho_instrument if args.instrument == "soho" else args.instrument.upper()
+    for option, value, choices in (
+        ("--wavelength", args.wavelength, _WAVELENGTH_CHOICES.get(name)),
+        ("--detector", args.detector, _DETECTOR_CHOICES.get(name)),
+    ):
+        if value is not None and choices is None:
+            parser.error(f"{option} does not apply to {name}")
+        if value is not None and value not in choices:
+            parser.error(f"{option} for {name} is one of {', '.join(choices)}")
+    detector = args.detector or _DETECTOR_CHOICES.get(name, (None,))[0]
+    if args.instrument == "aia" and not args.wavelength:
+        parser.error("--wavelength is required for AIA")
+    if args.use_jsoc and name not in ("AIA", "HMI", "MDI"):
+        parser.error(f"JSOC has no {name} data: leave --use-jsoc out")
+    jsoc = args.use_jsoc or (name == "HMI" and "720" in args.series) or (name == "MDI" and args.physobs in MDI_SERIES)
+    if jsoc and name == "MDI" and args.physobs not in MDI_SERIES:
+        parser.error(f"JSOC exports MDI as --physobs {' or '.join(MDI_SERIES)}")
+    if jsoc and not args.email:
+        parser.error(f"a JSOC export needs --email, an address registered at {JSOC_REGISTER}")
 
     common = dict(
         start_time=args.start,
@@ -1692,36 +1727,36 @@ def main():
     )
     try:
         if args.instrument == "aia":
-            if not args.wavelength:
-                parser.error("--wavelength is required for AIA")
             aia = dict(apply_psf=args.psf, apply_degradation=not args.no_degradation, apply_exposure_norm=not args.no_exposure_norm)
-            if args.use_jsoc:
+            if jsoc:
                 files = download_aia(args.wavelength, email=args.email, **common, **aia)
             else:
                 files = download_aia_with_fido(args.wavelength, **common, **aia)
         elif args.instrument == "hmi":
-            if args.use_jsoc or "720" in args.series:
+            if jsoc:
                 files = download_hmi(args.series, email=args.email, **common)
             else:
                 files = download_hmi_with_fido(args.series, **common)
         elif args.instrument == "iris":
             files = download_iris(wavelength=args.wavelength, **common)
         elif args.instrument == "soho":
-            if args.soho_instrument == "MDI" and args.physobs in MDI_SERIES:
+            if jsoc:
                 files = download_mdi(args.physobs, email=args.email, **common)
             else:
-                files = download_soho(args.soho_instrument, wavelength=args.wavelength, detector=args.detector, physobs=args.physobs, **common)
+                files = download_soho(name, wavelength=args.wavelength, detector=detector, physobs=args.physobs, **common)
         elif args.instrument == "suvi":
             files = download_goes_suvi(wavelength=args.wavelength, level=args.level, **common)
         elif args.instrument == "stereo":
-            detector = args.detector.upper() if args.detector.upper() in ("EUVI", "COR1", "COR2") else "EUVI"
             files = download_stereo(spacecraft=args.spacecraft, instrument=detector, wavelength=args.wavelength, **common)
         else:
             files = download_gong(**common)
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 130
     except Exception as e:
         print(f"Error: {e}")
         return 1
-    print(f"\n{len(files)} files in {args.output}")
+    print(f"\n{len(files)} files in {args.output}" if files else "\nNothing was downloaded.")
     for f in files:
         print("  " + f)
     return 0 if files else 1

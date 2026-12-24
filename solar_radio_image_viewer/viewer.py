@@ -1541,20 +1541,23 @@ class SolarRadioImageViewerApp(
         elif not self.explain_shortcut(event):
             super().keyPressEvent(event)
 
-    def _close_other_windows(self):
+    def close_other_windows(self):
         """Close the windows opened from this one as if each were closed by
-        hand: it keeps its settings, and stops what it is doing. Asks first
-        if that would lose work (a downloader's ``work_to_stop()`` says what;
-        it may be hidden, downloading in the background).
+        hand: it keeps its settings, and stops what it is doing. Asks first,
+        once for all of them, if that would lose work: a window's
+        ``work_to_stop()`` says what (a downloader's may be hidden,
+        downloading in the background), and ``stop_work()``, where it has
+        one, then stops it without a question of its own.
         Whether they have all gone: one making a video closes only once that
         has stopped, and this window then closes after it."""
         self._closing_after = []
-        others, work = [], []
+        others, working, work = [], [], []
         for window in QApplication.topLevelWidgets():
             if window.windowType() not in (Qt.Window, Qt.Dialog) or isinstance(window, SolarRadioImageViewerApp):
                 continue
             stops = window.work_to_stop() if hasattr(window, "work_to_stop") else ""
             if stops:
+                working.append(window)
                 work.append(f"{stops}.")
             if stops or window.isVisible():
                 others.append(window)
@@ -1566,6 +1569,9 @@ class SolarRadioImageViewerApp(
             "Keep it open",
         ):
             return False
+        for window in working:
+            if hasattr(window, "stop_work"):
+                window.stop_work()
         for window in others:
             if not sip.isdeleted(window):
                 window.close()
@@ -1591,7 +1597,7 @@ class SolarRadioImageViewerApp(
             self._restarting = False
 
     def closeEvent(self, event):
-        if not self._close_other_windows():
+        if not self.close_other_windows():
             event.ignore()
             return
         # Gone at once: the cleaning up below takes a moment

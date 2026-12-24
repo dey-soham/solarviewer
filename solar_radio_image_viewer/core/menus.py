@@ -419,19 +419,19 @@ class MenusMixin:
         """Open ``path`` where it belongs (File > Open Recent)."""
         return self.open_path(path)
 
-    def open_path(self, path, tab=None):
+    def open_path(self, path, tab=None, new_tab=False):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
-        the Dynamic Spectrum Viewer, an image, or the first one of a folder,
+        the dynamic spectrum viewer, an image, or the first one of a folder,
         in ``tab``, else in the current tab (in a new one if that shows an
-        image from a server). Every way of opening a file comes through here
-        or ``open_paths``. Returns whether it loaded (None if the user
-        cancelled), as ``open_image_path``."""
+        image from a server or, with ``new_tab``, any image). Every way of
+        opening a file comes through here or ``open_paths``. Returns whether
+        it loaded (None if the user cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
         if kind != IMAGE:
             return self._open_no_image(kind, found, tab.batch_refused if tab is not None else None)
         if tab is None:
             tab = self.tab_widget.currentWidget()
-            if tab is None or getattr(tab, "_is_remote_mode", False):
+            if tab is None or getattr(tab, "_is_remote_mode", False) or (new_tab and tab.imagename):
                 tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
         return tab.open_image_path(found)
 

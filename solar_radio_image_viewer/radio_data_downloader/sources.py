@@ -29,8 +29,8 @@ class Switch(NamedTuple):
     default: bool
     title: str
     aside: str
-    on: str  # what is done when on
-    off: str
+    off: str  # what the spectra are when off
+    governs: tuple = ()  # the options that are part of it: they do nothing when it is off
 
 
 def _hours_text(hours):
@@ -69,6 +69,14 @@ class Source:
         """A line about what is chosen."""
         return ""
 
+    def title(self, choice):
+        """What is downloaded, in a few words."""
+        return self.name
+
+    def processing(self, options):
+        """What the switch does, turned on with ``options`` ({name: bool})."""
+        return ""
+
     def day_note(self, choice):
         return "00:00 to 24:00 UTC"
 
@@ -99,7 +107,8 @@ class Source:
         return "The archive has no file for this window"
 
     def night(self, choice, start, end):
-        """Said when the window falls outside the instrument's hours."""
+        """Said when the window has nothing because it falls outside the
+        instrument's hours."""
         return ""
 
     def describe(self, choice, estimate):
@@ -123,8 +132,8 @@ class Rstn(Source):
     observing_day = True
     switch = Switch(
         "clean", True, "Clean the spectrum", "flag and fill",
-        "Known bad channels and calibration periods blanked, then filled in along frequency",
         "The levels as recorded (0–255), nothing blanked",
+        governs=("flag_channels", "flag_calibration", "divide_median"),
     )
     options = ("flag_channels", "flag_calibration", "divide_median", "keep_raw")
     band = "25–180 MHz every 3 s"
@@ -132,6 +141,10 @@ class Rstn(Source):
     @staticmethod
     def _years(site):
         return _years_text(site["first_year"], site["last_year"])
+
+    @staticmethod
+    def _covers(site, year):
+        return site["first_year"] <= year <= (site["last_year"] or year)
 
     def choices(self):
         out = []
@@ -143,6 +156,15 @@ class Rstn(Source):
     def note(self, station):
         site = rdd.RSTN_SITES[station]
         return f"{self.band} · {self._years(site)} · observes about {_hours_text(site['hours'])}"
+
+    def title(self, station):
+        return f"RSTN {station}"
+
+    def processing(self, options):
+        flagged = [text for key, text in (("flag_channels", "known bad channels"), ("flag_calibration", "calibration periods"))
+                   if options[key]]
+        said = " and ".join(flagged) + " blanked, then filled in" if flagged else "nothing blanked"
+        return said[0].upper() + said[1:] + (" · each channel divided by its median" if options["divide_median"] else "")
 
     def day_note(self, station):
         return f"its observing day, about {_hours_text(rdd.RSTN_SITES[station]['hours'])}"
@@ -173,20 +195,20 @@ class Rstn(Source):
     def no_data(self, answer, station, start, end, day):
         site = rdd.RSTN_SITES[station]
         latest = answer[1] if answer else None
-        year = (day or start.date()).year
+        if not self._covers(site, (day or start.date()).year):
+            return f"{station}'s archive covers {self._years(site)}"
         if day is None and not rdd.rstn_observes(station, start, end):
             return f"{station} does not observe in this window (about {_hours_text(site['hours'])})"
-        if year < site["first_year"] or (site["last_year"] and year > site["last_year"]):
-            return f"{station}'s archive covers {self._years(site)}"
         if latest is not None and (day or end.date()) > latest:
             return (f"Not published yet: {station}'s archive ends on {latest:%Y-%m-%d}. NOAA's burst "
                     "reports come in real time; the spectra follow weeks later")
         return f"The archive has no {station} file for this day (the station may have been down)"
 
     def night(self, station, start, end):
-        if rdd.rstn_observes(station, start, end):
+        site = rdd.RSTN_SITES[station]
+        if rdd.rstn_observes(station, start, end) or not self._covers(site, start.year):
             return ""
-        return f"{station} observes about {_hours_text(rdd.RSTN_SITES[station]['hours'])}; this window falls in its night."
+        return f"{station} observes about {_hours_text(site['hours'])}; this window falls in its night"
 
     def describe(self, station, estimate):
         site = rdd.RSTN_SITES[station]
@@ -196,7 +218,7 @@ class Rstn(Source):
         path = rdd.rstn_spectrum(
             p["choice"], p["start"], p["end"], p["output_dir"], whole_day=p["whole_day"],
             do_flag=p["on"] and p["flag_channels"], flag_cal_time=p["on"] and p["flag_calibration"],
-            bkg_sub=p["divide_median"], keep_raw=p["keep_raw"], **hooks,
+            bkg_sub=p["on"] and p["divide_median"], keep_raw=p["keep_raw"], **hooks,
         )
         return [path] if path else []
 
@@ -212,7 +234,6 @@ class Ecallisto(Source):
     timeline = True
     switch = Switch(
         "join", True, "Join into one spectrum per receiver", "cut to the window",
-        "The 15 min files of each focus code joined and cut to the window",
         "One spectrum per 15 min file, as the archive keeps them",
     )
     options = ("subtract_background", "keep_raw")
@@ -221,6 +242,12 @@ class Ecallisto(Source):
     def note(self, station):
         return (f"Each station its own band, about 45–870 MHz · every 0.25 s · 15 min files · "
                 f"{rdd.ECALLISTO_FIRST_YEAR} to now")
+
+    def title(self, station):
+        return "e-CALLISTO " + ("every station" if station in (self.every, "") else station)
+
+    def processing(self, options):
+        return "The 15 min files of each focus code joined and cut to the window"
 
     def folder(self, station):
         return "ecallisto_" + ("all" if station in (self.every, "", None) else station).lower()
@@ -269,10 +296,13 @@ class Ecallisto(Source):
         return "No e-CALLISTO station has files in this window"
 
     def describe(self, station, estimate):
-        receivers = estimate.get("receivers") or []
-        name = "every station" if station == self.every else (station or "—")
-        focus = ", ".join(sorted({f for _, f in receivers})) if receivers and station not in ("", self.every) else ""
-        return name, "e-CALLISTO", "Receivers", f"focus code{'s' if len(receivers) > 1 else ''} {focus}" if focus else ""
+        if not station:
+            return self.name, "", "Receivers", ""
+        if station == self.every:
+            return "Every station", self.name, "Receivers", ""
+        focus = sorted({f for _, f in estimate.get("receivers") or []})
+        said = f"focus code{'s' if len(focus) > 1 else ''} {', '.join(focus)}" if focus else ""
+        return station, self.name, "Receivers", said
 
     def download(self, p, **hooks):
         station = None if p["choice"] == self.every else p["choice"]
@@ -343,9 +373,9 @@ class OvroLwa(Source):
         return "The archive has no OVRO-LWA samples for this window (the array may have been down)"
 
     def night(self, choice, start, end):
-        if lwa.lwa_observes(start, end):
+        if lwa.lwa_observes(start, end) or end.date() < lwa.LWA_FIRST:
             return ""
-        return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this window falls in its night."
+        return f"OVRO-LWA observes about {_hours_text(lwa.LWA_HOURS)}; this window falls in its night"
 
     def describe(self, choice, estimate):
         return "OVRO-LWA", "Owens Valley, California", "Observes", f"about {_hours_text(lwa.LWA_HOURS)}"

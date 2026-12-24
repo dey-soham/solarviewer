@@ -975,22 +975,22 @@ SECTIONS = (
         Heading("Solar images"),
         Steps((
             Item("{Download → Solar data…} opens **Download solar data**. Opened with an image "
-                 "showing, it is set to that image's time.", "Download → Solar data…"),
+                 "showing, its time range is the hour round that image's time.", "Download → Solar data…"),
             "Choose the instrument and its channel, the **Time range** (UTC) and the **Cadence**: "
             "every image, or one a minute, every 5 or 15 minutes, or every hour.",
-            "**Source**: **VSO** needs no account. **JSOC export** (the only source of some series, "
+            "**Archive**: **VSO** needs no account. **JSOC export** (the only source of some series, "
             "such as HMI's 720 s and MDI's 96 min ones) needs an e-mail address registered at JSOC, "
             "and **Download** stays greyed until one is typed.",
             "**Save to** is the base folder (**Browse…** changes it), %%~/solar_data%% at first: each "
             "download goes into a folder of its date and, in it, of its instrument and channel, with "
             "its log (download.log). **Prepare for SolarViewer** brings the files to a level ready to "
             "view (AIA level 1.5, say).",
-            "**You'll get** says how many files to expect and their size, and the **Download** button "
-            "how many it will fetch.",
-            "When it is done, the first file opens by itself in the current tab, in place of the image "
-            "there, while **Opens in SolarViewer when done** (at the bottom left, on at first) is on: "
-            "turn it off, or open a new tab (`Ctrl+N`) first, to keep your image. **Open in "
-            "SolarViewer** opens the file again, and `[` `]` step through the others.",
+            "**You'll get** says how many images the archive has for it, with their size and their "
+            "times, or why there are none, and what is in the folder already.",
+            "When it is done, the first image opens by itself in a tab of its own while **Opens in "
+            "SolarViewer when done** (at the bottom left, on at first) is on. **Open in SolarViewer** "
+            "opens it again, and `[` `]` step through the others. Files that did not arrive are "
+            "counted, with the reason.",
         )),
         Heading("Radio spectra"),
         Steps((
@@ -1005,9 +1005,9 @@ SECTIONS = (
             "[[spectrum-viewer|Dynamic spectrum viewer]]; **Open spectrum** opens it again, and "
             "**Show folder** shows the folder with all of them.",
         )),
-        Tip("Closing a download window with its title bar's × stops the download; **Run in "
-            "background** (or `Esc`) hides it and lets the download go on. Closing SolarViewer's "
-            "main window closes the download windows too, and stops their downloads."),
+        Tip("**Run in background** (or `Esc`) hides the window and lets the download go on; the "
+            "window comes back when it is done. Closing the window, or SolarViewer's main window, "
+            "ends the download, and asks first."),
     ), "other"),
     Section("calibration-logs", "Other windows", "Calibration tables and logs", (
         Heading("Calibration table visualizer"),

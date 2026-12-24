@@ -51,7 +51,7 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from astropy.io import fits
 
-from .lasco_calibration import CalibrationError, _north_up, _prefer_ipv4, _prepared_meta
+from .lasco_calibration import CalibrationError, _north_up, _prefer_ipv4, _prepared_meta, whole_file
 
 CALIB_URL = "https://soho.nascom.nasa.gov/solarsoft/stereo/secchi/calibration/"
 BACKGROUND_URL = "https://stereo-ssc.nascom.nasa.gov/data/ins_data/secchi/backgrounds/"
@@ -855,14 +855,16 @@ def calibrate_files(
         bmeta["BUNIT"] = (MSB_UNIT, "Mean solar brightness")
         bmeta["COMMENT"] = "F corona and stray light: SECCHI monthly minimum backgrounds, calibrated like the image"
         hdus.append(fits.ImageHDU(bkg, bmeta, name="BACKGROUND"))
-    fits.HDUList(hdus).writeto(out, overwrite=overwrite)
+    with whole_file(out, overwrite) as unfinished:
+        fits.HDUList(hdus).writeto(unfinished, overwrite=True)
     outputs = [out]
     if polarized and pb is not None:
         pmeta = meta.copy()
         pmeta["POLAR"] = (1002, "Polarized brightness from a polarizer triplet")
         pmeta["HISTORY"] = "SolarViewer: polarized brightness sqrt(Q^2 + U^2) of the same triplet"
         pout = out.replace("_total_brightness.fits", "_polarized_brightness.fits")
-        fits.PrimaryHDU(pb.astype(np.float32), pmeta).writeto(pout, overwrite=overwrite)
+        with whole_file(pout, overwrite) as unfinished:
+            fits.PrimaryHDU(pb.astype(np.float32), pmeta).writeto(unfinished, overwrite=True)
         outputs.append(pout)
     return outputs
 
