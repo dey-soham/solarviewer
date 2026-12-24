@@ -83,7 +83,7 @@ from .ui.activity import hint
 from .ui.busy import busy
 from .processing.contour_layers import default_contour_options, new_contour_layer
 from .processing.prefetch import image_prefetcher
-from .processing.image_data import ImageUnreadable
+from .processing.image_data import ImageNotShown, ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import show_error
 from .processing.plot_style import (
@@ -722,7 +722,9 @@ class SolarRadioImageTab(
                 return None
             if main_window:
                 self.show_status_message(f"Could not show {name}")
-            if isinstance(e, ImageUnreadable):
+            if isinstance(e, ImageNotShown):
+                message = f"{name} cannot be shown.\n\n{e}"
+            elif isinstance(e, ImageUnreadable):
                 message = (
                     f"{name} could not be read.\n\nCheck that it is a FITS file "
                     "or a CASA image, and that it is complete (not still being "

@@ -11,7 +11,7 @@ from typing import NamedTuple, Optional
 import numpy as np
 
 from .dependencies import CASA_AVAILABLE, IA
-from .fits_io import is_fits, readable_image_path
+from .fits_io import is_casa_image, is_fits, readable_image_path
 from .image_meta import (
     CasaInfo,
     casa_info,
@@ -40,6 +40,11 @@ logger = logging.getLogger(__name__)
 
 class ImageUnreadable(Exception):
     """Neither CASA nor the FITS reader can read an image file."""
+
+
+class ImageNotShown(ImageUnreadable):
+    """A file that is whole, but holds no image the viewer can show. Its text
+    says why, as a sentence for the user."""
 
 
 class ImageRead(NamedTuple):
@@ -121,6 +126,7 @@ def get_pixel_values_from_image(
 
     Raises:
       StokesUnavailable: If the image has no plane the product needs.
+      ImageNotShown: If it is no image of the sky, or of real numbers.
       RuntimeError: For errors in reading the image.
     """
 
@@ -135,27 +141,27 @@ def get_pixel_values_from_image(
         raise RuntimeError(f"Failed to open image {imagename}: {e}")
 
     try:
-        summary = ia_tool.summary()
+        info = CasaInfo.from_image_tool(ia_tool)
         # Spare the viewer's header/coordsys readers another open of this file
-        try:
-            remember_casa_info(
-                signature, CasaInfo.from_image_tool(ia_tool, summary).copy()
+        remember_casa_info(signature, info.copy())
+        if "complex" in ia_tool.pixeltype():
+            raise ImageNotShown(
+                "Its pixels are complex numbers: SolarViewer shows images of real numbers."
             )
-        except Exception:
-            pass
-        dimension_names = summary.get("axisnames")
-        if dimension_names is None:
-            raise ValueError("Image summary does not contain 'axisnames'")
-        dimension_names = [str(name) for name in dimension_names]
-        shape = [int(n) for n in summary.get("shape")]
-        x_idx, y_idx = sky_axes(dimension_names)
+        dimension_names = [str(name) for name in info.summary["axisnames"]]
+        shape = [int(n) for n in info.summary["shape"]]
+        try:
+            x_idx, y_idx = sky_axes(dimension_names)
+        except ValueError as e:
+            if is_casa_image(imagename):
+                raise ImageNotShown(str(e)) from e
+            raise  # (the FITS reader shows it in pixels)
 
         # Calculate smart downsample factor based on image dimensions
         if target_size > 0:
             downsample = downsample_factor((shape[x_idx], shape[y_idx]), target_size)
 
         csys = ia_tool.coordsys()
-        psf = ia_tool.restoringbeam()
         stokes_idx = (
             dimension_names.index("Stokes") if "Stokes" in dimension_names else None
         )
@@ -198,16 +204,15 @@ def get_pixel_values_from_image(
             # Adjust reference pixel position (divide by downsample factor)
             new_refpix_vals = [(v / downsample) for v in current_refpix["numeric"]]
             csys.setreferencepixel(value=new_refpix_vals)
-    except RuntimeError:
-        ia_tool.close()
+    except (RuntimeError, ImageNotShown):
         raise
     except Exception as e:
-        ia_tool.close()
         raise RuntimeError(f"Error reading image metadata: {e}")
-    ia_tool.close()
+    finally:
+        ia_tool.close()
 
     pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius)
-    return pix, csys, psf
+    return pix, csys, info.beam
 
 
 def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130)):
@@ -311,7 +316,8 @@ def read_image(
     that too (an image of LL alone shows LL). FITS files CASA cannot read
     are read with astropy, without coordinates or beam.
 
-    Raises StokesUnavailable, or ImageUnreadable if neither reader can read it.
+    Raises StokesUnavailable, ImageUnreadable if neither reader can read it,
+    or ImageNotShown if there is no image to show in it.
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
@@ -328,11 +334,13 @@ def read_image(
         )
         csys_record = csys.torecord()
         info = casa_info(imagename)  # cached by the read above
-    except StokesUnavailable:
+    except (StokesUnavailable, ImageNotShown):
         # The image lacks a plane this product needs: say so, rather than
         # showing another plane under this one's name
         raise
     except Exception as e:
+        if is_casa_image(imagename):
+            raise ImageUnreadable(f"CASA cannot read it: {e}") from e
         from astropy.io import fits
 
         # FITS files CASA cannot read
@@ -346,15 +354,16 @@ def read_image(
             # Last resort: the raw pixels of a 2D image, as [x, y]
             try:
                 raw = np.squeeze(fits.getdata(readable_image_path(imagename)))
+            except IndexError:
+                raw = np.empty(0)  # a FITS file without data
             except Exception as e2:
                 raise ImageUnreadable(
                     f"Neither CASA nor the FITS reader can read it. CASA: {e}. "
                     f"FITS: {e2}"
                 ) from e2
             if raw.ndim != 2:
-                raise ImageUnreadable(
-                    f"CASA cannot read it ({e}), and the FITS reader found no "
-                    f"2D image in it ({fits_err})"
+                raise ImageNotShown(
+                    "It is a FITS file, but there is no image of two dimensions in it."
                 ) from fits_err
             pix = raw.T
 
