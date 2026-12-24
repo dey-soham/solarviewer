@@ -1533,6 +1533,9 @@ def get_stylesheet(palette, is_dark=True):
     QCheckBox#Switch::indicator:disabled {{
         background-color: {p['switch_track']};
     }}
+    QCheckBox#Switch:disabled {{
+        color: {p['disabled']};
+    }}
 
     /* ===== Sliders ===== */
     QSlider {{
