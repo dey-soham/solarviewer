@@ -54,6 +54,10 @@ from .exports import wait_for_task
 logger = logging.getLogger(__name__)
 
 
+def _gone(path):
+    return f"{os.path.basename(path.rstrip('/'))} is not there any more"
+
+
 class ContoursMixin:
     """Contour settings dialog, contour data loading and drawing.
 
@@ -221,7 +225,7 @@ class ContoursMixin:
             if not path:
                 raise ValueError("no image is chosen for it")
             if not os.path.exists(path):
-                raise ValueError(f"{os.path.basename(path.rstrip('/'))} is not there any more")
+                raise ValueError(_gone(path))
             available = get_available_stokes(path)
             if missing_planes(layer["stokes"], available):
                 raise ValueError(f"its image has only Stokes {', '.join(available)}")
@@ -405,6 +409,9 @@ class ContoursMixin:
         # When contour source is the current image, skip expensive metadata loading
         # since the data is already aligned
         is_same_image = layer["source"] == "same"
+        # (its header is read again to place it)
+        if not is_same_image and not os.path.exists(layer["loaded_path"]):
+            return self._not_drawn(layer, _gone(layer["external_image"]))
 
         try:
             fits_flag, header, csys, summary = self._contour_source_metadata(layer, is_same_image)
