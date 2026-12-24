@@ -15,6 +15,10 @@ kept for a note after the start (``start_note``).
 
 Nothing of what CASA does is changed: its own functions run, wrapped. With a
 casaconfig laid out differently nothing is reported, and it runs as ever.
+
+Preferences can turn the look off (``LOOK_FOR_NEWER``, applied by the
+package's ``__init__`` in every process), for SolarViewer only: CASA's own
+configuration is left alone.
 """
 
 import functools
@@ -27,10 +31,8 @@ from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
-# CASA's own switches for its daily look for newer data, and their file
-SWITCHES = ("data_auto_update = False", "measures_auto_update = False")
-CONFIG_FILE = "~/.casa/config.py"
-HOW_TO_STOP = f"To turn that off, put {SWITCHES[0]} and {SWITCHES[1]} in {CONFIG_FILE}."
+LOOK_FOR_NEWER = "casa/look_for_newer"  # the setting: whether CASA may look, yes until turned off
+HOW_TO_STOP = "To turn that off: File > Preferences…, Startup."
 # Shown while the start waits for it
 HINT = "CASA looks for newer data once a day, as it starts. " + HOW_TO_STOP
 
@@ -46,6 +48,17 @@ _SLOW = (
 # What this process's start waited for
 downloads = []  # (what, megabytes unpacked, seconds)
 checks = []  # seconds, of each time a server was asked what it has
+
+
+def looks_by_itself():
+    """Whether CASA would look for newer data as its own configuration
+    (~/.casa/config.py) has it; None without CASA."""
+    try:
+        from casaconfig.private import config_defaults  # (the files as read)
+    except Exception:
+        return None
+    # (its other switch, data_auto_update, does nothing without this one)
+    return bool(config_defaults.measures_auto_update)
 
 
 def data_name(file_name):
@@ -85,11 +98,7 @@ def start_note(least=5.0):
         did = f"CASA took {duration(sum(checks))} to look for newer data as it started"
     else:
         return "", ""
-    return did, (
-        f"It looks once a day. {HOW_TO_STOP} "
-        f"(Make the file if it is not there. CASA’s data then stay as they are until "
-        f"“python -m casaconfig --update-all” is run.)"
-    )
+    return did, f"It looks once a day. {HOW_TO_STOP}"
 
 
 def _checking(original, report, state):

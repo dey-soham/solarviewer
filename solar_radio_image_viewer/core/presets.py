@@ -6,6 +6,9 @@ Everything is driven by the tables below:
 - ``AUTO_RANGES``: display-range modes that keep the current colormap/stretch.
 - ``INSTRUMENTS``: colormap, stretch, gamma and range per instrument/variant.
 
+An image that no preset is for opens with the look chosen in Preferences
+(ui/looks.py).
+
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
 the Presets menu automatically) and, if it should be applied automatically on
 load, a rule in ``detect_instrument``.
@@ -22,6 +25,7 @@ import numpy as np
 from ..processing.colormaps import ensure_solar_colormaps
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED
+from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 
 logger = logging.getLogger(__name__)
 
@@ -357,10 +361,30 @@ class PresetsMixin:
     Host attributes/methods used:
 
     ``cmap_combo``, ``current_header``, ``current_image_data``, ``gamma_entry``,
-    ``imagename``, ``plot_image``, ``set_range``, ``show_status_message``,
-    ``stretch_combo``, ``update_gamma_slider_state``, ``vmax_entry``,
-    ``vmin_entry``
+    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``,
+    ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
+    ``vmax_entry``, ``vmin_entry``
     """
+
+    def take_usual_look(self):
+        """The controls as an image opens that no preset is for; nothing is
+        drawn. Returns its (stretch, colormap, gamma)."""
+        look = usual_look()
+        self._set_look(*look)
+        return look
+
+    def _set_look(self, stretch, cmap, gamma):
+        """Put a look on the controls, without signals: their handlers would
+        each redraw the image, only for the caller to draw it again."""
+        for combo, choice in ((self.stretch_combo, stretch), (self.cmap_combo, cmap)):
+            combo.blockSignals(True)
+            combo.setCurrentText(choice)
+            combo.blockSignals(False)
+        self.gamma_entry.setText(_format_gamma(gamma))
+        self.gamma_slider.blockSignals(True)  # (the slider shows the gamma in the box)
+        self.gamma_slider.setValue(round(min(max(gamma, GAMMA_MIN), GAMMA_MAX) * 20))
+        self.gamma_slider.blockSignals(False)
+        self.update_gamma_slider_state()
 
     def _current_gamma(self):
         try:
@@ -432,21 +456,7 @@ class PresetsMixin:
             )
 
         self.show_range(vmin, vmax)
-        # Without signals: their handlers would each redraw the image, only
-        # for the plot_image below to draw it again
-        self.stretch_combo.blockSignals(True)
-        self.stretch_combo.setCurrentText(preset.stretch)
-        self.stretch_combo.blockSignals(False)
-        self.update_gamma_slider_state()
-        self.cmap_combo.blockSignals(True)
-        self.cmap_combo.setCurrentText(cmap)
-        self.cmap_combo.blockSignals(False)
-        self.gamma_entry.setText(_format_gamma(gamma))
-        slider = getattr(self, "gamma_slider", None)
-        if slider is not None:  # (the slider shows the gamma in the box)
-            slider.blockSignals(True)
-            slider.setValue(round(min(max(gamma, 0.05), 3.0) * 20))
-            slider.blockSignals(False)
+        self._set_look(preset.stretch, cmap, gamma)
         # A redraw still queued from an earlier widget change (schedule_plot)
         # would replace this one with the rounded values in the entry boxes
         if getattr(self, "_plot_timer", None) is not None:

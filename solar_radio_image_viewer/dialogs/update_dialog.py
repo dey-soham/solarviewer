@@ -1,6 +1,6 @@
 import logging
 from ..ui.activity import ActivityLabel
-from ..ui.app import SETTINGS, restart_application
+from ..ui.app import SETTINGS
 from ..ui.busy import begin_busy, end_busy
 from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
 from .form import field_label, form_block
@@ -469,7 +469,7 @@ class UpdateDialog(QDialog):
     def restart(self):
         """Close SolarViewer and start it again as it was started."""
         self.accept()
-        QTimer.singleShot(100, restart_application)
+        QTimer.singleShot(0, self.parent().restart)
 
     def reject(self):
         # Closing mid-install would stop pip half-way

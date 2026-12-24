@@ -299,26 +299,14 @@ def _quiet_wayland(kind, context, message):
     _quiet_start(kind, context, message, _QT_NOISE + _WAYLAND_NOISE)
 
 
-def restart_application():
-    """Close SolarViewer and start it again as it was started."""
+def start_again_at_exit():
+    """Start SolarViewer again, as it was started, in the place of this one
+    as it quits. Called last thing before the quit, so that what is already
+    waiting for it (the batch runner, a pip update) still runs."""
     # The command as it was typed: sys.argv loses a "python -m"
-    python = sys.executable
-    args = sys.orig_argv[1:]
+    command = [sys.executable] + sys.orig_argv[1:]
     QSettings(*SETTINGS).sync()  # (exec does not wait for QSettings to write)
-
-    def start_new_instance():
-        os.execv(python, [python] + args)
-
-    app = QApplication.instance()
-    if app:
-        # Connected last, so that what is already waiting for the quit
-        # (the batch runner, a pip update) still runs. Closing the windows
-        # stops the workers and removes the tabs' temporary files.
-        app.aboutToQuit.connect(start_new_instance)
-        app.closeAllWindows()
-        app.quit()
-    else:
-        start_new_instance()
+    QApplication.instance().aboutToQuit.connect(lambda: os.execv(command[0], command))
 
 
 def apply_theme(app=None):

@@ -1022,10 +1022,9 @@ SECTIONS = (
         Bullets((
             "**SolarViewer waits as it starts.** CASA looks for newer data once a day as it starts, "
             "and the start waits for it: the splash screen says so, and the status bar says afterwards "
-            "how long it took. To turn the look off, put %%data_auto_update = False%% and "
-            "%%measures_auto_update = False%% in %%~/.casa/config.py%% (make the file if there is "
-            "none); CASA's data then stay as they are until %%python -m casaconfig --update-all%% "
-            "is run.",
+            "how long it took. {File → Preferences…|Ctrl+,}, **Startup**, turns the look off for "
+            "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
+            "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
             "installed: python-casacore for the [[calibration-logs|Calibration table visualizer]], "
             "and for reading "
@@ -1052,10 +1051,10 @@ SECTIONS = (
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "
             "bar.",
             Item("**The window is too large or too small, or its text is blurred.** "
-                 "{File → Preferences…|Ctrl+,} sets the **UI scale**, on Linux the **Window system** "
-                 "(**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives sharper text on a "
-                 "scaled screen, but its windows cannot bring themselves to the front), and whether to "
-                 "check for updates at start-up; the changes apply after a restart.",
+                 "{File → Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
+                 "**Window system** (**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives "
+                 "sharper text on a scaled screen, but its windows cannot bring themselves to the "
+                 "front). Both change when SolarViewer starts again.",
                  "File → Preferences…"),
             "**Reporting a problem.** {Help → About SolarViewer} gives the developer's e-mail address. "
             "Say what you did and what happened, and attach the log file and any crash report.",

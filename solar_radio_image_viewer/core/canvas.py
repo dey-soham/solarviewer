@@ -949,7 +949,7 @@ class CanvasMixin:
         switch = getattr(self.window(), "scroll_zoom_action", None)
         if switch is None or switch.isChecked():
             return True
-        self.show_status_message("Scroll to zoom is off (View > Scroll to zoom)", timeout=2000)
+        self.show_status_message("Scroll to zoom is off (View > Scroll to zoom)", timeout=2000, flush=False)
         return False
 
     def _on_mouse_scroll(self, event):

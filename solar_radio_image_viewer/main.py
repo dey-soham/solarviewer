@@ -278,15 +278,13 @@ Examples:
             show_native_crash_reports(native_crash_reports)
 
             # What CASA's look for newer data cost this start, and how to
-            # turn it off: in the log to read at leisure
+            # turn it off: in the log too, to read at leisure
             from .processing import casa_data
 
             headline, advice = casa_data.start_note()
             if headline:
                 logger.info(f"{headline}. {advice}")
-                win.statusBar().showMessage(
-                    f"{headline}. The log (View > Log console) says how to turn that off.", 30000
-                )
+                win.statusBar().showMessage(f"{headline}. {casa_data.HOW_TO_STOP}", 30000)
 
             # sunpy's solar colormaps take ~1 s to import; load them in the
             # background now that the window is up (they load on first use

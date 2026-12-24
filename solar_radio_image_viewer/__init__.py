@@ -5,13 +5,14 @@ import os as _os
 _os.environ.setdefault("CASA_LOGLEVEL", "ERROR")
 
 
-def _discard_casa_log():
-    """Keep CASA from writing a casa-<time>.log into the current folder.
+def _configure_casa():
+    """What casatools reads from casaconfig's configuration when it is first
+    imported, as SolarViewer wants it. Scripts run in a subprocess import this
+    package for the same reason.
 
-    casatools opens its log file when first imported, at the path in
-    casaconfig's configuration. SolarViewer does not keep CASA's log (see
-    processing.dependencies), so the path is set to the null device first.
-    Scripts run in a subprocess import this package for the same reason.
+    - No casa-<time>.log in the current folder: SolarViewer does not keep
+      CASA's log (see processing.dependencies), so its path is the null device.
+    - No look for newer CASA data, where Preferences turn it off.
     """
     import sys
 
@@ -23,8 +24,15 @@ def _discard_casa_log():
         return  # CASA not installed, or its configuration failed to load
     casa_config.logfile = _os.devnull
 
+    from PyQt5.QtCore import QSettings
 
-_discard_casa_log()
+    from .processing.casa_data import LOOK_FOR_NEWER
+
+    if not QSettings("SolarViewer", "SolarViewer").value(LOOK_FOR_NEWER, True, type=bool):
+        casa_config.data_auto_update = casa_config.measures_auto_update = False
+
+
+_configure_casa()
 
 # Import version directly
 from .version import __version__ as __version__  # re-exported

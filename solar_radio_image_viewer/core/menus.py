@@ -97,6 +97,7 @@ class MenusMixin:
     def create_menus(self):
         """File · View · Image · Tools · Download · Apps · Help."""
         self._commands = {}  # what an action needs, and its own status tip
+        self.switches = {}  # the actions of the menus' switches, by their settings
         menubar = self.menuBar()
         self._create_file_menu(menubar)
         self._create_view_menu(menubar)
@@ -144,12 +145,13 @@ class MenusMixin:
 
     def _switch(self, menu, text, setting, tip):
         """Add a switch to ``menu``, on at first, kept in the settings as
-        ``setting``."""
+        ``setting``. Preferences has it too, in the same words."""
         act = QAction(text, self, checkable=True)
         act.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
         act.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
         act.setStatusTip(tip)
         menu.addAction(act)
+        self.switches[setting] = act
         return act
 
     def needs(self, action, what):
@@ -238,7 +240,8 @@ class MenusMixin:
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
-                     "Application preferences (UI scale, etc.)", "Ctrl+,")
+                     "The theme and the UI scale, how images open, and what is looked for at the start",
+                     "Ctrl+,")
         menu.addSeparator()
         self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 

@@ -34,7 +34,7 @@ from .ui.styles import (
     set_hand_cursor,
     set_tone,
 )
-from .ui.app import apply_theme
+from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
 from .ui.document_tabs import DocumentTabs
@@ -340,6 +340,7 @@ class SolarRadioImageTab(
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
+        self.take_usual_look()
         self._name_icon_only_controls()
 
     def chrome(self):
@@ -754,24 +755,9 @@ class SolarRadioImageTab(
             is_preset_matched = self._auto_apply_instrument_preset(given)
 
         if not is_preset_matched:
-            # Reset to defaults if the previous load was a preset
+            # Not in the look of the last image's preset
             if getattr(self, "_was_preset_image", False):
-                if hasattr(self, "cmap_combo"):
-                    self.cmap_combo.blockSignals(True)
-                    self.cmap_combo.setCurrentText("viridis")
-                    self.cmap_combo.blockSignals(False)
-                if hasattr(self, "stretch_combo"):
-                    self.stretch_combo.blockSignals(True)
-                    self.stretch_combo.setCurrentText("linear")
-                    self.stretch_combo.blockSignals(False)
-                    self.update_gamma_slider_state()
-                if hasattr(self, "gamma_entry"):
-                    self.gamma_entry.blockSignals(True)
-                    self.gamma_entry.setText("1.0")
-                    self.gamma_entry.blockSignals(False)
-                cmap = "viridis"
-                stretch = "linear"
-                gamma = 1.0
+                stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
                 vmin_val = float(np.nanmin(self.display_data()))
@@ -1300,6 +1286,8 @@ class SolarRadioImageViewerApp(
 
         self._fast_preview = fast_preview
         self._start_image = None  # opens imagename: see open_start_image
+        self._closing_after = []  # windows this one waits for, to close
+        self._restarting = False  # closing to start again
         on_stage = on_stage or (lambda text, percent: None)
 
         # Initialize bundled fonts before any widgets are created
@@ -1723,6 +1711,7 @@ class SolarRadioImageViewerApp(
         if that would lose work (a downloader's ``work_to_stop()`` says what).
         Whether they have all gone: one making a video closes only once that
         has stopped, and this window then closes after it."""
+        self._closing_after = []
         others = [
             window
             for window in QApplication.topLevelWidgets()
@@ -1757,6 +1746,13 @@ class SolarRadioImageViewerApp(
         else:
             self.close()
 
+    def restart(self):
+        """Close, and start SolarViewer again as it was started: for a new UI
+        scale, or an update. Not if the closing is called off."""
+        self._restarting = True
+        if not self.close() and not self._closing_after:
+            self._restarting = False
+
     def closeEvent(self, event):
         if not self._close_other_windows():
             event.ignore()
@@ -1775,6 +1771,8 @@ class SolarRadioImageViewerApp(
         super().closeEvent(event)
 
         # Ensure the entire application (including the log console) quits
+        if self._restarting:
+            start_again_at_exit()
         QApplication.instance().quit()
 
 
