@@ -26,6 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ...remote.browser_parts import ElidedLabel, icon
 from ...ui.activity import ActivityLabel
 from ...ui.icons import launcher_icon
 from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
@@ -429,6 +430,18 @@ def zoom_region(bounds, image_shape, factor=None, size=None):
     return tuple(new)
 
 
+class _Line(ElidedLabel):
+    """One line, shortened in its middle where it does not fit, so that the
+    preview keeps its size; all of it is in its tooltip."""
+
+    def __init__(self):
+        super().__init__(mode=Qt.ElideMiddle)
+
+    def setText(self, text):
+        super().setText(text)
+        self.setToolTip(text)
+
+
 class PreviewPanel(QWidget):
     """The video frame being previewed, with a frame slider and Play."""
 
@@ -440,11 +453,13 @@ class PreviewPanel(QWidget):
 
         header_row = QHBoxLayout()
         header_row.setSpacing(SPACE_M)
-        header = QLabel("Preview")
-        header.setObjectName("SectionTitle")
-        header_row.addWidget(header)
-        # What a drag on the frame is for, when it is not for the region
+        self.title = QLabel("Preview")
+        self.title.setObjectName("SectionTitle")
+        header_row.addWidget(self.title)
+        # In its place, what a drag on the frame is for when it is not for the
+        # region (on two lines where the window is small)
         self.drag_hint = QLabel()
+        self.drag_hint.setWordWrap(True)
         set_tone(self.drag_hint, "warning")
         self.drag_hint.hide()
         header_row.addWidget(self.drag_hint, 1)
@@ -454,7 +469,7 @@ class PreviewPanel(QWidget):
         self._zoom_icons = {}
         self._zoom_tips = {}
         self.play_button = QToolButton()
-        for name, icon, title, tip in (
+        for name, picture, title, tip in (
             ("in", "zoom_in.png", "Zoom in", "show the middle half of the region"),
             ("out", "zoom_out.png", "Zoom out", "show twice the region"),
             ("reset", "reset.png", "Whole image", "show all of it, no region"),
@@ -464,7 +479,7 @@ class PreviewPanel(QWidget):
             button.setAutoRaise(True)
             button.setIconSize(QSize(16, 16))
             button.setAccessibleName(title)
-            self._zoom_icons[name] = icon
+            self._zoom_icons[name] = picture
             self._zoom_tips[name] = f"{title}: {tip}"
             self.zoom_buttons[name] = button
         header_row.addWidget(segmented(list(self.zoom_buttons.values())))
@@ -482,10 +497,8 @@ class PreviewPanel(QWidget):
         self.image_label.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.image_label, 1)
 
-        # One line, cut off if long, so the preview above keeps its size
-        self.status_label = ActivityLabel(parent=self)
+        self.status_label = ActivityLabel(parent=self, label=_Line())
         self.status_label.label.setObjectName("SecondaryText")
-        self.status_label.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         layout.addWidget(self.status_label)
 
         # How far along, when that is known (images fetched, frames read)
@@ -597,6 +610,7 @@ class PreviewPanel(QWidget):
         a region, as always)."""
         self.drag_hint.setText(text)
         self.drag_hint.setVisible(bool(text))
+        self.title.setVisible(not text)
         self._tell_drag()
 
     def _tell_drag(self):
@@ -620,8 +634,6 @@ class PreviewPanel(QWidget):
 
     def _update_icons(self, *_):
         """Icons for the current (light or dark) theme."""
-        from ...remote.browser_parts import icon
-
         for name, button in self.zoom_buttons.items():
             button.setIcon(launcher_icon(self._zoom_icons[name]))
         self.play_button.setIcon(
