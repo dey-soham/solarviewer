@@ -1650,7 +1650,7 @@ class DynamicSpectraDialog(QDialog):
         self._run_token = 0  # bumped by every start and every cancel; callbacks of an old one are dropped
         self._closed = False
         self._closing = False
-        self._scan_busy = False  # a scan thread is running
+        self._scan_busy = set()  # the places (_scan_place) where a scan thread is running
         self._scan_again = False  # ... and the data changed meanwhile
         self._partitions_asked = False
         self._outdir_redirected = False
@@ -2675,6 +2675,10 @@ class DynamicSpectraDialog(QDialog):
             paths = [os.path.abspath(os.path.expanduser(p)) for p in paths]
         return paths
 
+    def _scan_place(self):
+        """Where the data is read: None for this computer, else the connection."""
+        return self._conn if self._is_server() else None
+
     def _scan_now(self):
         paths = self._paths()
         self._scan_token += 1
@@ -2687,12 +2691,13 @@ class DynamicSpectraDialog(QDialog):
             return
         self._scanning = True
         self._scan_error = ""
-        if self._scan_busy:
-            # one scan at a time (each is a process, on the server a container
-            # start on a shared node); this one follows when it is over
-            self._scan_again = True
+        self._scan_again = self._scan_place() in self._scan_busy
+        if self._scan_again:
+            # one scan at a time in a place (each is a process, on the server a
+            # container start on a shared node); this one follows when it is over
             self._end_local_scan()
-            self._scan_wait("Reading the data…")
+            self._scan_wait("The server is still reading the data given before…" if self._is_server()
+                            else "Reading the data…")
             self._update_state()
             return
         self._scan_begun = time.monotonic()
@@ -2746,15 +2751,16 @@ class DynamicSpectraDialog(QDialog):
         self._start_scan_thread(scan)
 
     def _start_scan_thread(self, thread):
-        self._scan_busy = True
-        thread.finished.connect(self._scan_thread_ended)
+        place = self._scan_place()
+        self._scan_busy.add(place)
+        thread.finished.connect(lambda: self._scan_thread_ended(place))
         thread.start()
 
-    def _scan_thread_ended(self):
-        self._scan_busy = False
-        self._scan_proc = None
-        if self._scan_again and not self._closed:
-            self._scan_again = False
+    def _scan_thread_ended(self, place):
+        self._scan_busy.discard(place)
+        if place is None:
+            self._scan_proc = None
+        if self._scan_again and place is self._scan_place() and not self._closed:
             self._scan_now()
 
     def _server_stage(self, token, name, value):
