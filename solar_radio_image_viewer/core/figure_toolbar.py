@@ -328,14 +328,14 @@ class FigureToolbarMixin:
         )
         self.reset_view_action = self._tool_action(
             get_resource_path("assets/reset.png"),
-            "Reset view (R)",
+            "Show the whole image (R)",
             lambda: self.reset_view(show_status_message=True, animate=True),
         )
         self.zoom_60arcmin_action = self._tool_action(
-            get_resource_path("assets/zoom_60arcmin.png"), "1°×1° Zoom (1)", self.zoom_60arcmin
+            get_resource_path("assets/zoom_60arcmin.png"), "Show 1° × 1° of the sky, about the middle of the view (1)", self.zoom_60arcmin
         )
         self.zoom_label = QLabel("—")
-        self.zoom_label.setToolTip("How much of the image's width is in view")
+        self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
         self.zoom_label.setAlignment(Qt.AlignCenter)
         zoom_buttons = [

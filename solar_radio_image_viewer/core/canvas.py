@@ -397,31 +397,21 @@ class CanvasMixin:
         self.show_status_message(message)
 
     def zoom_60arcmin(self):
+        """Show one degree by one of the sky, about the middle of the view."""
         ax = self._nav_axes()
-        if ax is None or self.current_wcs is None:
+        if ax is None:
             return
+        if self.current_wcs is None:
+            self.show_status_message("No 1° × 1° to show: this image has no sky coordinates")
+            return
+        from ..shape_annotations import pixel_scales_deg
 
-        try:
-            xlim, ylim = self._view_target(ax)
-            xcenter = (xlim[0] + xlim[1]) / 2
-            ycenter = (ylim[0] + ylim[1]) / 2
-
-            from ..shape_annotations import pixel_scales_deg
-
-            dx_deg, dy_deg = pixel_scales_deg(self.current_wcs)
-            arcmin_60_deg = 60.0 / 60.0
-            pixels_x = arcmin_60_deg / dx_deg
-            pixels_y = arcmin_60_deg / dy_deg
-
-            self._animate_view(
-                ax,
-                (xcenter - pixels_x / 2, xcenter + pixels_x / 2),
-                (ycenter - pixels_y / 2, ycenter + pixels_y / 2),
-            )
-            self.show_status_message("Zoomed to 1°×1°")
-        except Exception as e:
-            logger.error(f"Error in zoom_60arcmin: {e}")
-            self.show_status_message(f"Error in zoom_60arcmin: {e}")
+        limits = []
+        for (low, high), scale in zip(self._view_target(ax), pixel_scales_deg(self.current_wcs)):
+            middle, half = (low + high) / 2, 0.5 / scale
+            limits.append((middle - half, middle + half))
+        self._animate_view(ax, *limits)
+        self.show_status_message("Showing 1° × 1°")
 
     def reset_view(self, show_status_message=True, animate=False):
         """Reset the view to show the full image"""
