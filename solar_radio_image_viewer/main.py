@@ -124,11 +124,8 @@ class LoaderThread(QThread):
 def main():
     # Parse command-line arguments
     parser = argparse.ArgumentParser(
-        description="SolarViewer - A tool for visualizing and analyzing solar radio images and more.. ",
+        description="SolarViewer: view and analyze solar radio images, dynamic spectra and other solar data.",
         epilog="""
-  Full-featured viewer with comprehensive analysis tools, 
-                  coordinate systems, region selection, and statistical analysis.
-
 Examples:
   solarviewer                      # Launch standard viewer
   solarviewer image.fits           # Open image.fits in standard viewer
@@ -147,12 +144,12 @@ Examples:
         "-f",
         "--fast",
         action="store_true",
-        help="Start with fast preview mode enabled",
+        help="Start with Fast load on: large images open at a lower resolution, sooner",
     )
     parser.add_argument(
         "--light",
         action="store_true",
-        help="Start with light theme instead of dark theme",
+        help="Start in the light theme (otherwise the theme last used)",
     )
 
     # Add version information
