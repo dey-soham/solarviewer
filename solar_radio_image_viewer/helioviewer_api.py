@@ -544,6 +544,11 @@ def fits_folder() -> Path:
     return cache_root() / "fits"
 
 
+def safe_name(text: str) -> str:
+    """``text`` as it can stand in a file name: ``AIA 171`` → ``AIA_171``."""
+    return re.sub(r"[^A-Za-z0-9.+-]+", "_", text).strip("_")
+
+
 def fits_path(image_id: int, reduce: int = 2, folder: Optional[Path] = None) -> Path:
     name = f"{int(image_id)}.fits" if not reduce else f"{int(image_id)}_r{int(reduce)}.fits"
     return Path(folder or fits_folder()) / name

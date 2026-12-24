@@ -189,6 +189,18 @@ def nearest_time(times: List[datetime], when: datetime) -> datetime:
     return min(choices, key=lambda t: abs((t - when).total_seconds()))
 
 
+def frame_before(frames: List[Frame], index: int, usable: Callable[[Frame], bool]) -> Optional[int]:
+    """What a running difference subtracts from frame ``index``: the last
+    ``usable`` frame before it with another image, None when there is none.
+    (A step finer than the archive repeats an image, and the difference of an
+    image from itself is blank.)"""
+    own = frames[index].observed
+    for earlier in range(index - 1, -1, -1):
+        if frames[earlier].observed != own and usable(frames[earlier]):
+            return earlier
+    return None
+
+
 def _frames_of(times: List[Tuple[datetime, datetime, Optional[int]]], source: Source, view: View) -> List[Frame]:
     """Frames of ``(wanted, observed, image_id)`` rows, repeats marked."""
     frames = []

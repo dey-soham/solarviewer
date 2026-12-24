@@ -59,7 +59,7 @@ from . import helioviewer_catalog as catalog
 from . import helioviewer_lwa as lwa
 from . import helioviewer_use as use
 from . import helioviewer_view as hvw
-from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, plan_frames
+from .helioviewer_data import FAILED, LOADING, MOST_WIDTH, PLANNED, READY, Frame, Plan, View, frame_before, plan_frames
 from .helioviewer_export import HelioviewerExportMixin, difference_image
 from .helioviewer_loader import FrameLoader, memory_note
 from .helioviewer_timeline import EventsFetch, FrameBand, HelioAxis, Playback, offset_text
@@ -1053,7 +1053,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.diff_buttons.append(button)
         self.diff_buttons[0].setChecked(True)
         self.diff_buttons[0].setToolTip("The frames as they are (D cycles the modes)")
-        self.diff_buttons[1].setToolTip("Each frame minus the one before it")
+        self.diff_buttons[1].setToolTip("Each frame minus the image before it")
         self.diff_buttons[2].setToolTip("Each frame minus a base frame")
         self.diff_buttons[3].setToolTip("Each frame minus the one nearest the radio image's time")
         self.diff_buttons[3].setVisible(self.target.mark is not None)
@@ -1099,7 +1099,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
         self.save_btn = QPushButton("Save frame")
         self.save_btn.setProperty("labels", ("Save frame", "Save"))
-        self.save_btn.setToolTip("Save the frame shown as a PNG, with a JSON record of what it is (Ctrl+S)")
+        self.save_btn.setToolTip("Save the frame as shown, or without the overlays and the difference, as a PNG with a JSON record of what it is (Ctrl+S)")
         self.save_btn.clicked.connect(self.save_current_frame)
         layout.addWidget(self.save_btn)
         self.export_btn = QPushButton("Export…")
@@ -2095,11 +2095,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.show_frame(frame.index if frame.index == self.current else self.current)
 
     def _reference_of(self, index) -> Optional[int]:
-        """The frame ``index`` is compared with in the difference mode on, or None."""
+        """The frame subtracted from frame ``index`` in the difference mode
+        on: the base, or the frame before that has another image (one that
+        failed is passed over); None when there is nothing to subtract."""
         mode = self.diff_mode()
         if mode == "None" or index is None:
             return None
-        return self.diff_base_index if mode == "Base" else index - 1
+        if mode == "Running":
+            return frame_before(self.frames, index, lambda frame: frame.state in (READY, LOADING))
+        same = self.frames[index].observed == self.frames[self.diff_base_index].observed
+        return None if same else self.diff_base_index
 
     def _on_frame_failed(self, frame):
         if self._gone() or self.lwa_mode:
@@ -2121,6 +2126,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         self.loading = False
         self._summarise()
+        self._find_base()  # (the base may be among those that did not come)
         self.end_job("frames")
         ready = sum(1 for frame in self.frames if frame.state == READY and frame.duplicate_of is None)
         failed = sum(1 for frame in self.frames if frame.state == FAILED and frame.duplicate_of is None)
@@ -2380,10 +2386,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if pixmap is None:
             self._show_missing(frame, state)
             return
-        shown, note = self._with_difference(index, frame, pixmap)
+        shown, note = self._with_difference(index, pixmap)
         if shown is None:
-            self._show_message(note)
-            return
+            if note or self.view.frame is None:
+                self._show_message(note)
+            return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
         self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown))
         self.message_activity.stop()
         self.well.setCurrentWidget(self.view)
@@ -2420,6 +2427,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
         if frame.wanted != frame.observed:
             lines.append(f"Asked for {frame.wanted:%H:%M:%S} ({offset_text(frame.offset)})")
+        subtracted = self._reference_of(frame.index)
+        if subtracted is not None:
+            lines.append(f"Minus the image of {self.frames[subtracted].observed:%H:%M:%S} UTC")
         if self.lwa_mode:
             lines.append(self.frame_notes.get(frame.index, ""))
             return "\n".join(line for line in lines if line)
@@ -2512,22 +2522,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def set_base_here(self):
         if self.current is None:
             return
+        if not self._ready(self.current):
+            self.say("This frame has no image to subtract from the others")
+            return
         self._base_time = self.frames[self.current].observed
         self._find_base()
         self.show_frame(self.current)
 
     def _find_base(self):
-        """The base among the frames loaded: the one nearest the radio
-        image's time, or the time last set by "Set base here" when the range
-        holds it, else the first."""
+        """The base among the frames that have an image or are to get one:
+        the one nearest the radio image's time, or the time last set by "Set
+        base here" when the range holds it, else the first."""
         when = self._base_time
         if self.diff_mode_name == "Base = radio time":
             when = self.target.mark[1]
         elif when is not None and self.frames and not self.frames[0].observed <= when <= self.frames[-1].observed:
             when = None
-        self.diff_base_index = 0
-        if when is not None and self.frames:
-            self.diff_base_index = min(self.frames, key=lambda f: abs((f.observed - when).total_seconds())).index
+        there = [frame for frame in self.frames if frame.state in (READY, LOADING)] or self.frames
+        self.diff_base_index = there[0].index if there else 0
+        if when is not None and there:
+            self.diff_base_index = min(there, key=lambda f: abs((f.observed - when).total_seconds())).index
         self._refresh_diff_hint()
 
     def _refresh_diff_hint(self):
@@ -2547,25 +2561,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def diff_base(self) -> int:
         return self.diff_base_index
 
-    def _with_difference(self, index, frame, pixmap):
-        """``(pixmap to show, note)``: the difference against the base or the
-        frame before in the mode on, memoised; None and why when there is nothing to subtract."""
+    def _with_difference(self, index, pixmap):
+        """``(pixmap to show, note)``: the difference from the frame
+        ``_reference_of`` gives, memoised; None and why there is none yet."""
         mode = self.diff_mode()
         if mode == "None":
             return pixmap, ""
-        ref_index = self.diff_base_index if mode == "Base" else index - 1
-        if ref_index < 0 or ref_index == index:
-            return None, "No earlier frame to subtract" if mode == "Running" else "This is the base frame"
-        key = (index, mode, ref_index)
+        ref_index = self._reference_of(index)
+        if ref_index is None:
+            return None, "This is the base frame: every other is shown minus it." if mode == "Base" else "There is no earlier image to subtract."
+        key = (self.band.original(index).index, mode, ref_index)
         held = self._diff_cache.get(key)
         if held is not None:
             self._diff_cache.move_to_end(key)
             return held, ""
-        if not 0 <= ref_index < len(self.frames):
-            return None, "No base frame"
-        reference = self._pixmap_of(self.frames[ref_index])
+        subtracted = self.frames[ref_index]
+        reference = self._pixmap_of(subtracted)
         if reference is None:
-            return None, "The frame to subtract has not come yet"
+            if self.band.original(ref_index).state == READY:
+                return None, ""
+            return None, f"The image of {subtracted.observed:%H:%M:%S} UTC, to subtract from this one, has not come yet."
         image = difference_image(pixmap.toImage(), reference.toImage())
         if image is None:
             return pixmap, ""
