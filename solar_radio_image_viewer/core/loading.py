@@ -43,7 +43,7 @@ class LoadingMixin:
     ``contour_layers``, ``current_roi``, ``downsample_toggle``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
-    ``show_beam_label``, ``show_image_stats``, ``show_status_message``,
+    ``show_image_stats``, ``show_status_message``,
     ``stokes_combo``, ``tb_btn``, ``threshold_entry``
     """
 
@@ -443,10 +443,8 @@ class LoadingMixin:
         if not self.psf:
             self.show_beam_checkbox.setChecked(False)
             self.show_beam_checkbox.setEnabled(False)
-            self.show_beam_label.setEnabled(False)
         else:
             self.show_beam_checkbox.setEnabled(True)
-            self.show_beam_label.setEnabled(True)
 
         # Enable NOAA Events button when an image is loaded
         if hasattr(self, "noaa_events_btn"):

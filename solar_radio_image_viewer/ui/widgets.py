@@ -151,35 +151,26 @@ def link_button(text, slot=None, parent=None):
     return button
 
 
-def toggle_row(switch, settings_button=None, label=None, parent=None):
-    """A switch (a QCheckBox in the Switch role) with its name and, at the
-    right, its settings button, on the surface colour. ``label`` is a
-    separate QLabel when the switch has no text of its own. The row,
-    label and gear follow the switch: on means a brighter label, a
-    hairline round the row and a brighter gear (never hue alone)."""
+def toggle_row(switch, settings_button=None, parent=None):
+    """A switch (a QCheckBox in the Switch role, its name its own text, so
+    that a click on the name switches it too) and, at the right, its
+    settings button. The name and the gear are brighter while it is on
+    (never the switch's hue alone)."""
     from PyQt5.QtGui import QIcon
 
     from .icons import themed_icon
 
-    row = QFrame(parent)
-    row.setObjectName("Surface")
+    row = QWidget(parent)
     layout = QHBoxLayout(row)
-    layout.setContentsMargins(9, 5, 7, 5)
-    layout.setSpacing(6)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(4)
     layout.addWidget(switch)
-    if label is not None:
-        label.setObjectName("SwitchLabel")
-        layout.addWidget(label)
     layout.addStretch()
     if settings_button is not None:
         layout.addWidget(settings_button)
+    row.setMinimumHeight(26)
 
     def follow(on):
-        for widget in (row, label):
-            if widget is not None:
-                widget.setProperty("on", "true" if on else "false")
-                widget.style().unpolish(widget)
-                widget.style().polish(widget)
         if settings_button is not None:
             settings_button.setIcon(QIcon(themed_icon("gear_on.svg" if on else "gear_off.svg")))
 

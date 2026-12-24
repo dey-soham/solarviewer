@@ -102,7 +102,6 @@ TOKENS = {
 #   IconOnlyNBGButton  a square icon button with no background
 #   NavButton       a flat text/glyph button in a toolbar row
 #   Switch          a QCheckBox drawn as an on/off switch
-#   SwitchLabel     a QLabel naming a switch with no text of its own
 #   Kicker          a QLabel heading a block: small capitals in the accent
 #   SectionTitle    a QLabel heading a section
 #   DialogTitle     a QLabel titling a dialog
@@ -184,7 +183,6 @@ ROLES = (
     "IconOnlyNBGButton",
     "NavButton",
     "Switch",
-    "SwitchLabel",
     "Kicker",
     "SectionTitle",
     "DialogTitle",
@@ -516,7 +514,7 @@ def get_stylesheet(palette, is_dark=True):
     QLabel#Kicker:disabled, QLabel#SectionTitle:disabled, QLabel#SecondaryText:disabled,
     QLabel#Meta:disabled, QLabel#Hint:disabled, QLabel#Headline:disabled, QLabel#Mono:disabled,
     QLabel#DetailName:disabled, QLabel#DetailValue:disabled, QLabel#DetailMono:disabled,
-    QLabel#SwitchLabel:disabled, QLabel#StatusLabel:disabled, QFrame#Field QLabel:disabled {{
+    QLabel#StatusLabel:disabled, QFrame#Field QLabel:disabled {{
         color: {p['disabled']};
     }}
     QLabel#Kicker {{
@@ -1502,15 +1500,6 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QCheckBox#Switch:checked {{
         color: {p['text']};
-    }}
-    QLabel#SwitchLabel {{
-        color: {p['text_dim']};
-    }}
-    QLabel#SwitchLabel[on="true"] {{
-        color: {p['text']};
-    }}
-    QFrame#Surface[on="true"] {{
-        border: 1px solid {p['border_light']};
     }}
     QCheckBox#Switch::indicator {{
         width: 24px;

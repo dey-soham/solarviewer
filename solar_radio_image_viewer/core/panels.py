@@ -48,7 +48,6 @@ from ..ui.widgets import (
     kicker,
     kicker_row,
     link_button,
-    rule,
     segmented,
     toggle_row,
     vrule,
@@ -442,20 +441,17 @@ class PanelsMixin:
         layout.setSpacing(20)
         layout.addWidget(self._overlays_block())
         layout.addWidget(self._intensity_block())
-        layout.addWidget(self._loading_block())
         layout.addWidget(self._image_block())
         layout.addStretch()
         return page
 
     def _image_block(self):
-        """A summary of the image after Loading: its size and RMS box,
-        three of its statistics, and the way to the rest."""
+        """The image: its size and RMS box, three of its statistics (the
+        Statistics tab has them all), and how it is read."""
         block = QWidget()
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        layout.addWidget(rule())
-        layout.addSpacing(6)
         row, self.image_summary_meta = kicker_row("Image", "")
         layout.addWidget(row)
         grid = QGridLayout()
@@ -472,26 +468,8 @@ class PanelsMixin:
             grid.addWidget(value, 1, column)
             self.image_summary_values[name] = value
         layout.addLayout(grid)
-        self.image_summary_more = QLabel()
-        self.image_summary_more.setObjectName("Meta")
-        self.image_summary_more.setTextFormat(Qt.RichText)
-        self.image_summary_more.linkActivated.connect(self._show_statistics_tab)
-        self._set_summary_link()
-        layout.addWidget(self.image_summary_more)
+        layout.addLayout(self._reading_row())
         return block
-
-    def _show_statistics_tab(self, _link=None):
-        if self.inspector_tabs is not None:
-            self.inspector_tabs.setCurrentIndex(1)
-
-    def _set_summary_link(self):
-        from ..ui.styles import theme_manager
-
-        self.image_summary_more.setText(
-            "Full statistics in the "
-            f'<a href="statistics" style="color:{theme_manager.palette["link"]};'
-            'text-decoration:none">Statistics</a> tab'
-        )
 
     def show_image_summary(self, summary):
         """``summary``: (height, width, rms box %, max, rms, positive DR),
@@ -507,14 +485,16 @@ class PanelsMixin:
             self.image_summary_values[name].setText(f"{value:.4g}" if value is not None and math.isfinite(value) else "—")
 
     def _overlays_block(self):
-        block, layout, _ = _block("Overlays")
+        self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
+        self.plot_style_btn.setToolTip("The figure's title, labels, fonts, colours and margins")
+        block, layout, _ = _block("Overlays", actions=[self.plot_style_btn])
+        layout.setSpacing(6)
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(6)
+        grid.setHorizontalSpacing(20)
+        grid.setVerticalSpacing(2)
 
-        self.show_beam_checkbox = QCheckBox("")
-        self.show_beam_checkbox.setAccessibleName("Beam")
-        self.show_beam_label = QLabel("Beam")
+        self.show_beam_checkbox = QCheckBox("Beam")
         self.show_beam_checkbox.setChecked(True)
         self.show_beam_checkbox.setObjectName("Switch")
         self.show_beam_checkbox.stateChanged.connect(self.on_checkbox_changed)
@@ -542,7 +522,7 @@ class PanelsMixin:
         )
 
         self._overlay_rows = [
-            toggle_row(self.show_beam_checkbox, self.beam_settings_button, self.show_beam_label),
+            toggle_row(self.show_beam_checkbox, self.beam_settings_button),
             toggle_row(self.show_grid_checkbox, self.grid_settings_button),
             toggle_row(self.show_solar_disk_checkbox, self.solar_disk_center_button),
             toggle_row(self.show_contours_checkbox, self.contour_settings_button),
@@ -761,23 +741,12 @@ class PanelsMixin:
             button.setChecked(preset_mode == mode)
         self._preset_group.setExclusive(True)
 
-    def _loading_block(self):
-        block, layout, _ = _block("Loading")
-        layout.setSpacing(8)
-
-        def link_row(left, link):
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            row.addWidget(left)
-            row.addStretch()
-            row.addWidget(link)
-            layout.addLayout(row)
-
-        # Fast load, and where the noise is measured
-        fast = QWidget()
-        fast_layout = QHBoxLayout(fast)
-        fast_layout.setContentsMargins(0, 0, 0, 0)
-        fast_layout.setSpacing(8)
+    def _reading_row(self):
+        """How the image is read: at full or preview resolution, where its
+        noise is measured, and again from disk."""
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
         self.downsample_toggle = QCheckBox("Fast load")
         self.downsample_toggle.setObjectName("Switch")
         self.downsample_toggle.setToolTip(
@@ -811,8 +780,9 @@ class PanelsMixin:
                 self.reset_view()
 
         self.downsample_toggle.stateChanged.connect(update_fast_load_status)
-        fast_layout.addWidget(self.downsample_toggle)
-        fast_layout.addWidget(self.downsample_status)
+        row.addWidget(self.downsample_toggle)
+        row.addWidget(self.downsample_status)
+        row.addStretch()
         self.rms_settings_btn = link_button("RMS box…", self.show_rms_box_dialog)
         self.rms_settings_btn.setToolTip(
             "RMS box: where the noise (RMS) is measured, by default a band "
@@ -821,23 +791,13 @@ class PanelsMixin:
             "and contour levels in σ."
         )
         self.rms_settings_btn.setAccessibleName("RMS box settings")
-        link_row(fast, self.rms_settings_btn)
-
-        # The plot's look
-        style_hint = QLabel("Title, labels, fonts, colours, margins")
-        style_hint.setObjectName("Hint")
-        self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
-        self.plot_style_btn.setToolTip("Customize plot appearance")
-        link_row(style_hint, self.plot_style_btn)
-
+        row.addWidget(self.rms_settings_btn)
         # Display changes apply as they are made; this reads the image
         # again, which is rarely needed
-        reload_hint = QLabel("Re-read the file from disk")
-        reload_hint.setObjectName("Hint")
-        self.plot_button = link_button("Reload image", self.on_visualization_changed)
+        self.plot_button = link_button("Reload", self.on_visualization_changed)
         self.plot_button.setToolTip("Read the image again from disk")
-        link_row(reload_hint, self.plot_button)
-        return block
+        row.addWidget(self.plot_button)
+        return row
 
     def _statistics_page(self):
         page = QWidget()

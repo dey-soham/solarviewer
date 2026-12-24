@@ -503,7 +503,8 @@ class ComparePanel(QWidget):
             (self.overlay_switches["solar_disk"], "Solar disk"),
             (self.overlay_switches["grid"], "Grid"),
         )):
-            switches.addWidget(toggle_row(switch, label=QLabel(label)), index // 2, index % 2)
+            switch.setText(label)
+            switches.addWidget(toggle_row(switch), index // 2, index % 2)
         block_layout.addLayout(switches)
         apply_row = QHBoxLayout()
         apply_row.setContentsMargins(0, 0, 0, 0)

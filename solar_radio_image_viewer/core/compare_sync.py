@@ -668,12 +668,12 @@ class SyncPopover(QFrame):
         layout.addWidget(kicker("Panes follow each other on"))
         self.switches = {}
         for key, words, _default in SYNC_WAYS:
-            switch = QCheckBox()
+            switch = QCheckBox(words)
             switch.setObjectName("Switch")
             switch.setChecked(page.sync.on[key])
             switch.toggled.connect(lambda on, key=key: page.set_sync(key, on))
             self.switches[key] = switch
-            layout.addWidget(toggle_row(switch, label=QLabel(words)))
+            layout.addWidget(toggle_row(switch))
         layout.addSpacing(2)
         layout.addWidget(rule())
         foot = QHBoxLayout()
