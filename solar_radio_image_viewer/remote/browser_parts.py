@@ -500,6 +500,29 @@ class ElidedLabel(QLabel):
         )
 
 
+class WrappedLabel(QLabel):
+    """Plain text that wraps, inside its long words too: an address or a path
+    has no space to end a line at, and was cut at the label's edge."""
+
+    def __init__(self, text="", role=None, parent=None):
+        super().__init__(parent)
+        if role:
+            self.setObjectName(role)
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        self.setText(text)
+
+    def setText(self, text):
+        self._full = text
+        super().setText(re.sub(r"\S{25,}", lambda word: breakable(word[0], "/@:_.-"), text))
+
+    def text(self):
+        return self._full
+
+    def minimumSizeHint(self):
+        return QSize(0, super().minimumSizeHint().height())  # (not as wide as its longest word)
+
+
 class StatusDot(QWidget):
     """The connection's dot: the palette's status_on or status_off."""
 

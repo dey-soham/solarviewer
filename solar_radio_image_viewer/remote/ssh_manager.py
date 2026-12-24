@@ -11,6 +11,7 @@ import contextlib
 import logging
 import getpass
 import os
+import shlex
 import socket
 import stat
 import threading
@@ -146,6 +147,35 @@ class UnknownHostKey(LoginRefused):
         )
 
 
+class HostKeyChanged(LoginRefused):
+    """The server's host key is not the one trusted before."""
+
+    def __init__(self, hostname):
+        self.hostname = hostname
+        commands = [
+            f"ssh-keygen -R {shlex.quote(hostname)} -f {shlex.quote(str(path))}"
+            for path in (Path.home() / ".ssh" / "known_hosts", KNOWN_HOSTS_FILE)
+            if _knows(path, hostname)
+        ]
+        super().__init__(
+            f"The key of {hostname} is not the one it had when it was trusted. Somebody "
+            "may be posing as the server: ask its administrators before you connect.\n\n"
+            "If the server was really set up anew, remove its old key with "
+            f"{'these commands' if len(commands) > 1 else 'this command'}, then connect again:\n"
+            + "\n".join(commands)
+        )
+
+
+def _knows(path, hostname):
+    """Whether the known-hosts file at ``path`` has a key of ``hostname``."""
+    keys = paramiko.HostKeys()
+    try:
+        keys.load(str(path))
+    except Exception:  # (there is none, or a line that is not one)
+        return False
+    return keys.lookup(hostname) is not None
+
+
 if HAS_PARAMIKO:
 
     class _AskAboutUnknownHosts(paramiko.MissingHostKeyPolicy):
@@ -182,14 +212,7 @@ def _as_connection_error(error, gateway=""):
     if isinstance(error, SSHConnectionError):
         error.gateway = error.gateway or gateway
         return error
-    if isinstance(error, paramiko.BadHostKeyException):
-        plain = LoginRefused(
-            f"The host key of {error.hostname} has changed since it was trusted. "
-            "Someone may be impersonating the server. If the server really "
-            "was reinstalled, remove its old key from ~/.ssh/known_hosts "
-            f"and {KNOWN_HOSTS_FILE}."
-        )
-    elif isinstance(error, paramiko.PasswordRequiredException):
+    if isinstance(error, paramiko.PasswordRequiredException):
         plain = LoginRefused(
             f"The key for {gateway or 'the server'} is locked with a passphrase. "
             "Unlock it in the SSH agent (ssh-add)"
@@ -236,7 +259,7 @@ class ConnectionProfile:
 
     name: str
     host: str
-    port: int = 22
+    port: int = 0  # 0: none given (the port in ~/.ssh/config, or 22)
     username: str = ""
     auth_type: str = "key"  # "agent", "key" or "password"
     key_path: str = ""
@@ -409,8 +432,11 @@ class SSHConnection:
 
     def _failure(self, error, target, gateway=""):
         """What to raise for ``error``, met while connecting to ``target``."""
-        refused = isinstance(error, (paramiko.AuthenticationException, paramiko.BadHostKeyException))
-        if target.command and self._proxies and not refused and not isinstance(error, SSHConnectionError):
+        if isinstance(error, paramiko.BadHostKeyException):
+            named = target.hostname if target.port == 22 else f"[{target.hostname}]:{target.port}"
+            return _as_connection_error(HostKeyChanged(named), gateway)
+        refused = isinstance(error, (paramiko.AuthenticationException, SSHConnectionError))
+        if target.command and self._proxies and not refused:
             said = self._proxies[-1].reason()
             if said:
                 return SSHConnectionError(f"The ProxyCommand of {target.name} ended: {said}")
