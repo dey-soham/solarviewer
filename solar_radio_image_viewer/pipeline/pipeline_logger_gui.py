@@ -1144,7 +1144,7 @@ class PipelineLoggerGUI(QMainWindow):
         self.tail_lines_spin.setRange(10, 10000)
         self.tail_lines_spin.setValue(100)
         self.tail_lines_spin.setSuffix(" lines")
-        self.tail_lines_spin.setToolTip("How many lines")
+        self.tail_lines_spin.setToolTip("How many lines, while Last is on")
         self.tail_lines_spin.setKeyboardTracking(False)  # (a number typed counts once it is whole)
         self.tail_lines_spin.setEnabled(False)
         self.tail_lines_spin.valueChanged.connect(lambda _lines: self._apply_tail_filter())

@@ -253,8 +253,12 @@ class SolutionsTab(PlotTab):
         self.page = 0
         self.views = {view.name: view for view in views}
 
-        self.window_label, self.window_combo = self._chooser("Spectral window")
-        self.time_label, self.time_combo = self._chooser("Time (UTC)")
+        self.window_label, self.window_combo = self._chooser(
+            "Spectral window", "The group of channels whose solutions are shown"
+        )
+        self.time_label, self.time_combo = self._chooser(
+            "Time (UTC)", "The solution shown: the table has one for each of these times"
+        )
 
         self.mode_button = QPushButton("Show amplitude")
         self.mode_button.setMinimumWidth(self.mode_button.sizeHint().width())  # (the longer name)
@@ -280,11 +284,12 @@ class SolutionsTab(PlotTab):
             self.controls.addWidget(combo)
         self._update_controls()
 
-    def _chooser(self, name):
+    def _chooser(self, name, tip):
         """A menu beside Load…, there when a table has several of ``name``."""
         label = QLabel(name)
         label.setObjectName("Hint")
         combo = QComboBox()
+        combo.setToolTip(tip)
         combo.currentIndexChanged.connect(lambda _: self.redraw())
         for widget in (label, combo):
             widget.hide()
@@ -300,16 +305,15 @@ class SolutionsTab(PlotTab):
         self.page_label.setAlignment(Qt.AlignCenter)
         self.page_label.setMinimumWidth(self.page_label.fontMetrics().horizontalAdvance("88 / 88"))
         buttons = {}
-        for name, tip, page in (
-            ("first", "First page ({)", lambda: 0),
-            ("prev", "Previous page ([)", lambda: self.page - 1),
-            ("next", "Next page (])", lambda: self.page + 1),
-            ("last", "Last page (})", lambda: self.pages() - 1),
+        for name, spoken, page in (
+            ("first", "First page", lambda: 0),
+            ("prev", "Previous page", lambda: self.page - 1),
+            ("next", "Next page", lambda: self.page + 1),
+            ("last", "Last page", lambda: self.pages() - 1),
         ):
             button = QPushButton()
             button.setObjectName("NavButton")
-            button.setToolTip(tip)
-            button.setAccessibleName(tip[:-4])
+            button.setAccessibleName(spoken)
             button.clicked.connect(lambda _checked, page=page: self.show_page(page()))
             buttons[name] = button
             pager.addWidget(button)
@@ -415,20 +419,21 @@ class SolutionsTab(PlotTab):
         page = self.page if pages > 1 else 0
         self.page_label.setText(f"{page + 1} / {pages}")
         self.page_label.setEnabled(pages > 1)
-        for button, on in (
-            (self.first_button, page > 0), (self.prev_button, page > 0),
-            (self.next_button, page + 1 < pages), (self.last_button, page + 1 < pages),
-        ):
-            button.setEnabled(on)
-        for control, on, tip, why in (
+        one_plot = "Only for views with a plot per antenna"
+        back = "This is the first page" if view.paged else one_plot
+        on = "This is the last page" if view.paged else one_plot
+        for control, usable, tip, why in (
+            (self.first_button, page > 0, "First page ({)", back),
+            (self.prev_button, page > 0, "Previous page ([)", back),
+            (self.next_button, page + 1 < pages, "Next page (])", on),
+            (self.last_button, page + 1 < pages, "Last page (})", on),
             (self.mode_button, view.modes, "Switch between amplitude and phase (T)",
              "Only for views of either the amplitude or the phase"),
-            (self.grid_combo, view.paged, "How many antennas a page shows",
-             "Only for views with a plot per antenna"),
+            (self.grid_combo, view.paged, "How many antennas a page shows", one_plot),
             (self.view_combo, True, view.tip, ""),
         ):
-            control.setEnabled(loaded and on)
-            control.setToolTip((tip if on else why) if loaded else "Load a table first")
+            control.setEnabled(loaded and usable)
+            control.setToolTip((tip if usable else why) if loaded else "Load a table first")
 
     def picture_name(self):
         name = super().picture_name()[: -len(".png")]
