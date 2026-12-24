@@ -1798,8 +1798,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         if not any(item.isSelected() for item in listed):
             first = next((item for item in listed if not item.data(0, DIM_ROLE)), listed[0])
-            self.tree.clearSelection()
-            first.setSelected(True)
+            self.tree.setCurrentItem(first)
         self.load()
 
     def _entry_named(self, name):
@@ -1817,8 +1816,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         item = self._entry_named(name)
         if item is None:
             return False
-        self.tree.clearSelection()
-        item.setSelected(True)
+        self.tree.setCurrentItem(item)  # (selects it, and the arrow keys go on from it)
         self.tree.scrollToItem(item)
         return True
 

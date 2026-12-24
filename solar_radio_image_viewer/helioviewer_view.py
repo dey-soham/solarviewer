@@ -175,6 +175,11 @@ class Geometry:
     def contains(self, px: float, py: float) -> bool:
         return 0 <= px < self.width and 0 <= py < self.height
 
+    def same_field(self, other: "Geometry") -> bool:
+        """Whether ``other`` shows the same part of the Sun, in as many pixels or not."""
+        ours, theirs = ((g.x0, g.y0, g.fov, g.height * g.image_scale) for g in (self, other))
+        return all(abs(a - b) <= 2 * max(self.image_scale, other.image_scale) for a, b in zip(ours, theirs))
+
     def megametres(self, arcsec_true: float) -> float:
         """How long ``arcsec_true`` is on the Sun, in Mm."""
         return arcsec_true / self.scale_correction * KM_PER_ARCSEC_1AU / 1000
@@ -744,6 +749,7 @@ class FrameView(ImageZoomView):
         self.setFocusPolicy(Qt.StrongFocus)
         self._frame = None
         self._geometry: Optional[Geometry] = None
+        self._placed = (None, None)  # geometry and size of the picture last placed in the view
         self._scene = None
         self._markers: List[Marker] = []
         self._radio_field = None
@@ -801,18 +807,34 @@ class FrameView(ImageZoomView):
             self.viewport().update()
             self.frame_changed.emit()
             return
+        middle = self.mapToScene(self.viewport().rect().center())
         resized = pixmap.size() != self._picture.pixmap().size()
         self._picture.setPixmap(pixmap)
         self._geometry = Geometry.of_frame(frame, pixmap) if self.coordinates_known else None
         if resized:
-            self.scene().setSceneRect(self._picture.boundingRect())
-            if self._fitted:
-                self.fit()
+            self._place(middle)
         self.viewport().update()
         self.frame_changed.emit()
         if not self._limb_checked and self._geometry is not None and not difference:
             self._limb_checked = True
             QTimer.singleShot(0, lambda: self._check_limb(pixmap, self._geometry))
+
+    def _place(self, middle: QPointF):
+        """Fit a picture of another size, or the first after an empty well.
+        Zoomed in, the part of the Sun about ``middle`` stays in view (another
+        instrument); a picture of another field (a region, a preset) comes whole."""
+        before, now = self._placed, (self._geometry, self._picture.pixmap().size())
+        self._placed = now
+        self.scene().setSceneRect(self._picture.boundingRect())
+        old, new = before[0], now[0]
+        known = old is not None and new is not None  # (OVRO-LWA's movie has no geometry)
+        if self._fitted or not (new.same_field(old) if known else before == now):
+            self.fit()
+        elif known:
+            x, y = old.normalised_of_pixel(middle.x(), middle.y())
+            self._zoom_by(new.image_scale / old.image_scale)
+            if not self._fitted:
+                self.centerOn(*new.pixel_of_normalised(x, y))
 
     def set_events(self, rows: Sequence[dict]):
         """The HEK rows (``helioviewer_api.events``) to mark: active regions
