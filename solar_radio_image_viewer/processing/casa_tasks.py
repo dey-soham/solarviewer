@@ -177,7 +177,7 @@ def write_sub_image(imagename, outfile, region):
     text) to ``outfile``, a CASA image or, so named, a FITS file: the box
     round it, blank outside the region."""
     from .dependencies import IA
-    from .fits_io import is_fits, readable_image_path
+    from .fits_io import is_fits, readable_image_path, write_fits
 
     as_fits = is_fits(outfile)
     ia_tool = IA()
@@ -186,7 +186,7 @@ def write_sub_image(imagename, outfile, region):
         part = ia_tool.subimage(outfile="" if as_fits else outfile, region=region)
         try:
             if as_fits:
-                part.tofits(outfile, overwrite=True, stokeslast=True)
+                write_fits(part, outfile)
         finally:
             part.done()
     finally:

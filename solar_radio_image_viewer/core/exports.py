@@ -8,7 +8,6 @@ helioprojective FITS is of the product shown alone. The dialogs start beside
 the file the user opened, with a name made from its.
 """
 
-import gzip
 import os
 import shutil
 import tempfile
@@ -20,7 +19,7 @@ import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
-from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path
+from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
 from ..processing.image_meta import fits_header
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
@@ -30,6 +29,7 @@ from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 
+FITS_MODULE = "solar_radio_image_viewer.processing.fits_io"
 COPY_CHUNK = 1024 * 1024
 
 
@@ -119,11 +119,9 @@ def _put_in_place(parent, partial, path):
 
 
 def _copy_file(source, partial, stop):
-    """As shutil.copy2, stopping between chunks once ``stop`` is set. The
-    copy is gzipped if its name says so (.gz), whether the source is or not."""
-    zipped = [path.lower().endswith(".gz") for path in (source, partial)]
-    read, write = (gzip.open if gz and zipped[0] != zipped[1] else open for gz in zipped)
-    with read(source, "rb") as reader, write(partial, "wb") as writer:
+    """Copy the FITS file ``source``, with its times, stopping between chunks
+    once ``stop`` is set."""
+    with repacking(source, partial) as (reader, writer):
         while chunk := reader.read(COPY_CHUNK):
             if stop.is_set():
                 raise _Stopped()
@@ -194,11 +192,12 @@ def _written(parent, path):
         _discard(partial)
 
 
-def _casa_export(parent, label, task, output_arg, output, **kwargs):
-    """The CASA ``task`` writes ``output``, named by its argument ``output_arg``."""
+def _casa_export(parent, label, task, output_arg, output, module="casatasks", **kwargs):
+    """The CASA ``task``, or that function of ``module``, writes ``output``,
+    named by its argument ``output_arg``."""
     with _written(parent, output) as partial:
         kwargs[output_arg] = partial
-        wait_for_task(parent, label, CasaTask(task, None, kwargs))
+        wait_for_task(parent, label, CasaTask(task, None, kwargs, module))
 
 
 def _reproject(parent, label, task, source, output, **kwargs):
@@ -430,12 +429,11 @@ class ExportsMixin:
             _casa_export(
                 self,
                 f"Exporting {name} to FITS…",
-                "exportfits",
-                "fitsimage",
+                "export_casa_image",
+                "fits_path",
                 path,
-                imagename=os.path.abspath(tab.imagename),
-                overwrite=True,
-                stokeslast=True,
+                FITS_MODULE,
+                path=os.path.abspath(tab.imagename),
             )
         else:
             _stoppable(self, f"Copying {name}…", path, _copy_file, tab.imagename)

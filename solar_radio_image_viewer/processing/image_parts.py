@@ -5,13 +5,19 @@ shown, the pixels in a region.
 For the worker process (reading and writing take a while), so no Qt here.
 """
 
-import gzip
 import re
 import shutil
 
 import numpy as np
 
-from .fits_io import as_fits, export_casa_image, fits_image_path, is_casa_image, is_fits
+from .fits_io import (
+    as_fits,
+    export_casa_image,
+    fits_image_path,
+    is_casa_image,
+    is_fits,
+    repacking,
+)
 from .image_meta import header_frequency
 from .stokes import (
     FITS_STOKES_CODES,
@@ -55,11 +61,9 @@ def write_as_fits(imagename, outfile, stokes=None):
         export_casa_image(imagename, outfile)
     elif not is_fits(imagename):
         raise ValueError("It is neither a FITS file nor a CASA image")
-    elif imagename.lower().endswith(".gz") and not outfile.lower().endswith(".gz"):
-        with gzip.open(imagename, "rb") as packed, open(outfile, "wb") as copy:
-            shutil.copyfileobj(packed, copy)
     else:
-        shutil.copyfile(imagename, outfile)
+        with repacking(imagename, outfile) as files:
+            shutil.copyfileobj(*files)
 
 
 def _plane_header(header, stokes):

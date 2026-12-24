@@ -8,10 +8,12 @@ returns a cached, uncompressed single-HDU copy for such files and the original
 path for everything else, so readers can call it unconditionally.
 """
 
+import gzip
 import logging
 import hashlib
 import os
 import re
+import shutil
 import tempfile
 from contextlib import contextmanager
 
@@ -288,6 +290,33 @@ _RESERVED_KEYWORD = re.compile(
 )
 
 
+@contextmanager
+def repacking(source, copy):
+    """(reader, writer) of the bytes to copy the FITS file ``source`` to
+    ``copy``, which is gzipped if its name says so (.gz), whether the source
+    is or not."""
+    zipped = [path.lower().endswith(".gz") for path in (source, copy)]
+    read, write = (gzip.open if gz and zipped[0] != zipped[1] else open for gz in zipped)
+    with read(source, "rb") as reader, write(copy, "wb") as writer:
+        yield reader, writer
+
+
+def write_fits(image, fits_path, stokeslast=True):
+    """The open CASA ``image`` tool writes the FITS file ``fits_path``. One
+    named .gz is gzipped here: CASA crashes on that name."""
+    if not fits_path.lower().endswith(".gz"):
+        image.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
+        return
+    plain = f"{fits_path}.fits"
+    try:
+        image.tofits(plain, overwrite=True, stokeslast=stokeslast)
+        with repacking(plain, fits_path) as files:
+            shutil.copyfileobj(*files)
+    finally:
+        if os.path.exists(plain):
+            os.remove(plain)
+
+
 def export_casa_image(path, fits_path, stokeslast=True):
     """Write CASA image ``path`` to FITS file ``fits_path``, leaving out
     extra keywords that clash with those written from the image itself
@@ -300,12 +329,12 @@ def export_casa_image(path, fits_path, stokeslast=True):
     try:
         misc = tool.miscinfo()
         if not any(_RESERVED_KEYWORD.match(key) for key in misc):
-            tool.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
+            write_fits(tool, fits_path, stokeslast)
             return
         copy = tool.subimage()  # in memory
         try:
             copy.setmiscinfo({k: v for k, v in misc.items() if not _RESERVED_KEYWORD.match(k)})
-            copy.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
+            write_fits(copy, fits_path, stokeslast)
         finally:
             copy.close()
     finally:
