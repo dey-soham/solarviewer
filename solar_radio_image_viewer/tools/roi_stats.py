@@ -7,42 +7,33 @@ import logging
 import math
 
 import numpy as np
-from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib.figure import Figure
-from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
+from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QCursor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QMessageBox,
-    QPushButton,
-    QSpinBox,
-    QWidget,
-)
+from PyQt5.QtWidgets import QMessageBox, QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
-from ..dialogs.form import canvas_ground, field_label, readable_number, stat_row
+from ..dialogs.form import readable_number
 from ..processing.regions import region_pixels, statistics
-from ..ui.busy import busy
-from ..ui.geometry import fit_to_screen
-from ..ui.plot_theme import style_figure
-from ..ui.styles import FONT_SMALL, SPACE_M, set_hand_cursor, theme_manager
-from ..ui.widgets import button_bar, dialog_layout
 from .geometry import HANDLES, TURN_STEP, handle_points
 from .geometry import turned as _turned
 from .preview import contrast_colors
+from .region_histogram import RegionHistogram
 
 logger = logging.getLogger(__name__)
 
-# The histogram redraws this long after the last change of its bins
-HISTOGRAM_SETTLE_MS = 150
-# The most points the Poisson curve is worked out at
-POISSON_POINTS = 2000
 NO_REGION_HINT = "No selection. Draw a rectangle or ellipse on the image."
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
+# The selected region's handles: their size, and how near the mouse must be
+# to grab one (screen pixels)
+HANDLE_PX = 7
+GRAB_PX = 6
+# The selected region's round handle, which turns it: how far out from its
+# box it is and its radius (screen pixels); Shift turns it by TURN_STEP
+TURN_PX = 22
+TURN_RADIUS = 4.5
+_keys = itertools.count(1)
+_turn_cursors = {}
 
 
 def _place(centre, width, height, turn=""):
@@ -66,16 +57,6 @@ def shift_held(event):
     if gui is not None and hasattr(gui, "modifiers"):
         return bool(gui.modifiers() & Qt.ShiftModifier)
     return "shift" in (event.key or "")
-# The selected region's handles: their size, and how near the mouse must be
-# to grab one (screen pixels)
-HANDLE_PX = 7
-GRAB_PX = 6
-# The selected region's round handle, which turns it: how far out from its
-# box it is and its radius (screen pixels); Shift turns it by TURN_STEP
-TURN_PX = 22
-TURN_RADIUS = 4.5
-_keys = itertools.count(1)
-_turn_cursors = {}
 
 
 class RegionMode:
@@ -409,9 +390,10 @@ class RoiStatsMixin:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
     ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
-    ``region_mode``, ``_region_layer``, ``region_links_dot``,
-    ``remember_change``, ``settings_windows``, ``_region_uses``, ``regions``,
-    ``selected_region``, ``show_status_message``, ``stats_table``
+    ``_profile_quantity``, ``region_mode``, ``_region_layer``,
+    ``region_links_dot``, ``remember_change``, ``settings_windows``,
+    ``_region_uses``, ``regions``, ``selected_region``, ``shown_name``,
+    ``show_status_message``, ``stats_table``, ``stokes_combo``
     """
 
     def show_roi_stats(self, roi, place=""):
@@ -440,7 +422,7 @@ class RoiStatsMixin:
             self.show_status_message(says)
 
     def _show_roi_histogram(self):
-        """Show histogram of pixel values in current ROI with fitting options"""
+        """The histogram of the pixels in the selected region."""
         if self.current_roi is None or self.current_image_data is None:
             QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
             return
@@ -453,276 +435,14 @@ class RoiStatsMixin:
             QMessageBox.warning(self, "Empty region", "The region has no valid pixels in it")
             return
 
-        with busy("Preparing the histogram…", self):
-            from scipy.optimize import curve_fit
-            from scipy.stats import poisson
-
-        # Calculate statistics
-        mean_val = np.mean(roi_flat)
-        median_val = np.median(roi_flat)
-        std_val = np.std(roi_flat)
-        min_val = np.min(roi_flat)
-        max_val = np.max(roi_flat)
-
-        # Create dialog - resizable
-        dialog = QDialog(self)
-        dialog.setWindowTitle("Region histogram")
-        set_hand_cursor(dialog)
-        dialog.setMinimumSize(600, 400)
-        fit_to_screen(dialog, 800, 650)
-        layout = dialog_layout(dialog)
-
-        # Create figure
-        # (constrained: the labels stay in the figure at any window size)
-        fig = Figure(figsize=(8, 5), layout="constrained")
-        canvas = FigureCanvas(fig)
-        canvas_ground(canvas)
-        layout.addWidget(canvas, stretch=1)  # Make canvas expand
-
-        # Controls row 1
-        controls_layout1 = QHBoxLayout()
-        controls_layout1.setSpacing(SPACE_M)
-
-        # Number of bins
-        controls_layout1.addWidget(field_label("Bins"))
-        bins_spin = QSpinBox()
-        bins_spin.setRange(10, 500)
-        bins_spin.setValue(50)
-        controls_layout1.addWidget(bins_spin)
-
-        # Log scale checkbox
-        log_check = QCheckBox("Log scale")
-        controls_layout1.addWidget(log_check)
-
-        # Show statistics checkbox
-        stats_check = QCheckBox("Show statistics")
-        stats_check.setChecked(True)
-        controls_layout1.addWidget(stats_check)
-
-        controls_layout1.addStretch()
-        layout.addLayout(controls_layout1)
-
-        # Controls row 2 - Fitting options
-        controls_layout2 = QHBoxLayout()
-        controls_layout2.setSpacing(SPACE_M)
-        controls_layout2.addWidget(field_label("Fit"))
-
-        gaussian_check = QCheckBox("Gaussian")
-        controls_layout2.addWidget(gaussian_check)
-
-        poisson_check = QCheckBox("Poisson")
-        controls_layout2.addWidget(poisson_check)
-
-        controls_layout2.addStretch()
-
-        # Update button
-        update_btn = QPushButton("Update")
-        controls_layout2.addWidget(update_btn)
-
-        layout.addLayout(controls_layout2)
-
-        # Statistics
-        stat_row(
-            [
-                ("Min", f"{min_val:.6g}"),
-                ("Max", f"{max_val:.6g}"),
-                ("Mean", f"{mean_val:.6g}"),
-                ("Median", f"{median_val:.6g}"),
-                ("Std dev", f"{std_val:.6g}"),
-                ("Pixels", f"{roi_flat.size:,}"),
-            ],
-            layout,
+        x1, x2, y1, y2 = self.current_roi
+        region = self.selected_region
+        shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
+        title = (
+            f"{self.shown_name()}, Stokes {self.stokes_combo.currentText()}: "
+            f"{shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
         )
-
-        # Fit results label
-        fit_label = QLabel()
-        fit_label.setObjectName("Mono")
-        fit_label.setStyleSheet(f"font-size: {FONT_SMALL}pt;")
-        fit_label.setWordWrap(True)
-        fit_label.hide()
-        layout.addWidget(fit_label)
-
-        # Close button
-        box, _ = button_bar(secondary=("Close", dialog.accept))
-        layout.addWidget(box)
-
-        def gaussian(x, amp, mean, sigma):
-            return amp * np.exp(-((x - mean) ** 2) / (2 * sigma**2))
-
-        def update_histogram():
-            with busy("Drawing the histogram…", dialog):
-                draw_histogram()
-
-        def draw_histogram():
-            fig.clear()
-            ax = fig.add_subplot(111)
-
-            n_bins = bins_spin.value()
-            use_log = log_check.isChecked()
-            show_stats = stats_check.isChecked()
-            fit_gaussian = gaussian_check.isChecked()
-            fit_poisson = poisson_check.isChecked()
-
-            # Plot histogram
-            counts, bins_edges, patches = ax.hist(
-                roi_flat,
-                bins=n_bins,
-                color=theme_manager.palette["highlight"],
-                edgecolor=theme_manager.palette["highlight_soft"],
-                alpha=0.7,
-                density=False,
-            )
-
-            # Bin centers for fitting
-            bin_centers = (bins_edges[:-1] + bins_edges[1:]) / 2
-            bin_width = bins_edges[1] - bins_edges[0]
-
-            fit_results = []
-
-            # Gaussian fit
-            if fit_gaussian:
-                try:
-                    # Initial guesses
-                    p0 = [np.max(counts), mean_val, std_val]
-                    popt, pcov = curve_fit(
-                        gaussian, bin_centers, counts, p0=p0, maxfev=5000
-                    )
-                    perr = np.sqrt(np.diag(pcov))
-
-                    # Plot fit
-                    x_fit = np.linspace(min_val, max_val, 300)
-                    y_fit = gaussian(x_fit, *popt)
-                    ax.plot(x_fit, y_fit, "r-", linewidth=2, label="Gaussian fit")
-
-                    # Calculate chi-square
-                    y_pred = gaussian(bin_centers, *popt)
-                    mask = counts > 0
-                    chi2 = np.sum((counts[mask] - y_pred[mask]) ** 2 / counts[mask])
-                    dof = np.sum(mask) - 3  # degrees of freedom
-                    chi2_red = chi2 / dof if dof > 0 else np.nan
-
-                    fit_results.append(
-                        f"Gaussian: Amp={popt[0]:.4g}±{perr[0]:.2g}, "
-                        f"Mean={popt[1]:.4g}±{perr[1]:.2g}, "
-                        f"σ={popt[2]:.4g}±{perr[2]:.2g} | "
-                        f"χ²={chi2:.2f}, Red. χ²={chi2_red:.3f}"
-                    )
-                except Exception as e:
-                    fit_results.append(f"Gaussian fit failed: {str(e)}")
-
-            # Poisson fit (for count-like data)
-            if fit_poisson:
-                try:
-                    # Poisson is discrete - scale to match histogram
-                    lambda_est = mean_val
-                    if lambda_est > 0:
-                        # At most a curve's worth of points: on a map in K
-                        # every integer in the range would not fit in memory
-                        low, high = max(0, int(min_val)), int(max_val)
-                        x_poisson = np.unique(
-                            np.linspace(low, high, min(high - low + 1, POISSON_POINTS)).round()
-                        )
-                        y_poisson = (
-                            poisson.pmf(x_poisson, lambda_est)
-                            * len(roi_flat)
-                            * bin_width
-                        )
-                        ax.plot(
-                            x_poisson,
-                            y_poisson,
-                            "g-",
-                            linewidth=2,
-                            label=f"Poisson (λ={lambda_est:.2f})",
-                        )
-
-                        # Chi-square for Poisson
-                        y_pred_p = (
-                            poisson.pmf(bin_centers.astype(int), lambda_est)
-                            * len(roi_flat)
-                            * bin_width
-                        )
-                        mask = counts > 0
-                        chi2_p = np.sum(
-                            (counts[mask] - y_pred_p[mask]) ** 2 / counts[mask]
-                        )
-                        dof_p = np.sum(mask) - 1
-                        chi2_red_p = chi2_p / dof_p if dof_p > 0 else np.nan
-
-                        fit_results.append(
-                            f"Poisson: λ={lambda_est:.4g} (from data mean) | "
-                            f"χ²={chi2_p:.2f}, Red. χ²={chi2_red_p:.3f}"
-                        )
-                    else:
-                        fit_results.append("Poisson fit: λ must be positive")
-                except Exception as e:
-                    fit_results.append(f"Poisson fit failed: {str(e)}")
-
-            # Add statistics lines
-            if show_stats:
-                ax.axvline(
-                    mean_val,
-                    color="red",
-                    linewidth=2,
-                    linestyle="-",
-                    label=f"Mean: {mean_val:.4g}",
-                )
-                ax.axvline(
-                    median_val,
-                    color="green",
-                    linewidth=2,
-                    linestyle="--",
-                    label=f"Median: {median_val:.4g}",
-                )
-                ax.axvline(
-                    mean_val - std_val,
-                    color="orange",
-                    linewidth=1.5,
-                    linestyle=":",
-                    label="Mean±σ",
-                )
-                ax.axvline(
-                    mean_val + std_val, color="orange", linewidth=1.5, linestyle=":"
-                )
-
-            if fit_gaussian or fit_poisson or show_stats:
-                ax.legend(loc="upper right", fontsize=9)
-
-            if use_log:
-                ax.set_yscale("log")
-
-            ax.set_xlabel("Pixel value")
-            ax.set_ylabel("Count")
-            ax.set_title(f"Region histogram ({roi_flat.size:,} pixels)")
-            ax.grid(True, alpha=0.3)
-
-            style_figure(fig)
-            canvas.draw()
-
-            # Update fit label
-            fit_label.setText("\n".join(fit_results))
-            fit_label.setVisible(bool(fit_results))
-
-        # Holding the Bins arrows must not queue a redraw per step
-        settle = QTimer(dialog)
-        settle.setSingleShot(True)
-        settle.setInterval(HISTOGRAM_SETTLE_MS)
-        settle.timeout.connect(update_histogram)
-
-        # Connect signals
-        update_btn.clicked.connect(update_histogram)
-        bins_spin.valueChanged.connect(lambda _: settle.start())
-        log_check.stateChanged.connect(update_histogram)
-        stats_check.stateChanged.connect(update_histogram)
-        gaussian_check.stateChanged.connect(update_histogram)
-        poisson_check.stateChanged.connect(update_histogram)
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.show()
-
-        # Initial plot
-        update_histogram()
-        # (its bars are in the accent, so all of it is drawn again)
-        theme_manager.register_callback(lambda _theme: draw_histogram(), owner=dialog)
+        RegionHistogram(self, roi_flat, *self._profile_quantity(), title).show()
 
     # ------------------------------------------------------------------
     # The regions: drawn with the Rectangle and Ellipse tools, kept until
