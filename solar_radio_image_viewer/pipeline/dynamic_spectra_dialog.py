@@ -26,7 +26,8 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -876,6 +877,8 @@ def validate_params(p, summary=None):
         err("output", "The output path has characters that can't be used.")
     elif remote and not output.startswith("/"):
         err("output", "On the server, give the full path starting with /.")
+    elif p.get("saveplot") and plot_path_for(output, remote) == output:
+        err("output", "The output is a FITS file: end its name in .fits (its plot gets the .png).")
     elif not output.lower().endswith((".fits", ".fit", ".fts")):
         warn("output", "The output name does not end in .fits; the viewer may not list it.")
 
@@ -937,18 +940,36 @@ def validate_params(p, summary=None):
     return out
 
 
+_OUTPUT_PROBLEMS = {
+    "isdir": "The output is a folder {where}: {output}. Add a file name to it.",
+    "nodir": "The output folder does not exist {where}: {folder}",
+    "nowrite": "You are not allowed to write to the output folder {where}: {folder}",
+    "toolong": "The output file name is too long.",
+}
+
+
+def output_problem(kind, output, remote=False):
+    """What keeps ``output`` from being written (a key of _OUTPUT_PROBLEMS,
+    anything else for nothing), in words."""
+    folder = (posixpath if remote else os.path).dirname(output)
+    where = "on the server" if remote else "on this computer"
+    return _OUTPUT_PROBLEMS.get(kind, "").format(output=output, folder=folder, where=where)
+
+
 def check_local_output(output):
-    """(field, message) when the output file can't be written on this
-    computer (folder missing or read-only, name too long), else None. Checked
-    before a long run, not after it."""
+    """What keeps the output file from being written on this computer, or "".
+    Checked before a long run, not after it."""
     folder = os.path.dirname(output) or "."
+    kind = ""
     if len(os.path.basename(output)) > 255:
-        return "output", "The output file name is too long."
-    if not os.path.isdir(folder):
-        return "output", f"The output folder does not exist: {folder}"
-    if not os.access(folder, os.W_OK | os.X_OK):
-        return "output", f"You are not allowed to write to the output folder: {folder}"
-    return None
+        kind = "toolong"
+    elif os.path.isdir(output):
+        kind = "isdir"
+    elif not os.path.isdir(folder):
+        kind = "nodir"
+    elif not os.access(folder, os.W_OK | os.X_OK):
+        kind = "nowrite"
+    return output_problem(kind, output)
 
 
 def build_engine_args(params):
@@ -1350,6 +1371,7 @@ class _QuietHint(QLabel):
     def __init__(self):
         super().__init__("")
         self.setObjectName("Hint")
+        self.setWordWrap(True)
         self.setVisible(False)
 
     def setText(self, text):
@@ -1450,6 +1472,7 @@ class DynamicSpectraDialog(QDialog):
         self._server_home = ""
         self._engine_source = None
         self._output_touched = False
+        self._default_output = ""  # what is offered for the data, once it is read
         self._recommendation = None  # (mode, reason, est_seconds)
         self._mode_touched = False
         self._cpus = {}  # the CPUs set for each kind of run (see _run_kind)
@@ -1680,6 +1703,8 @@ class DynamicSpectraDialog(QDialog):
         self.plot_check = QCheckBox("Also save a plot (PNG)")
         self.plot_check.setChecked(True)
         right.addWidget(self.plot_check)
+        self.overwrite_check = QCheckBox("Replace existing files without asking")
+        right.addWidget(self.overwrite_check)
         self.download_box = QWidget()
         dl = QVBoxLayout(self.download_box)
         dl.setContentsMargins(0, 0, 0, 0)
@@ -1689,7 +1714,7 @@ class DynamicSpectraDialog(QDialog):
         dl.addWidget(self.download_check)
         drow2 = QHBoxLayout()
         self.download_edit = PathEdit()
-        self.download_edit.setPlaceholderText("Local folder for the download")
+        self.download_edit.setPlaceholderText("Folder on this computer")
         drow2.addWidget(self.download_edit, 1)
         self.download_browse_btn = QPushButton("Browse…")
         drow2.addWidget(self.download_browse_btn)
@@ -1803,7 +1828,6 @@ class DynamicSpectraDialog(QDialog):
         sr.addWidget(QLabel("Run as"), 0, 0)
         sr.addWidget(segmented([self.now_btn, self.slurm_btn]), 0, 1, Qt.AlignLeft)
         self.mode_reason = _QuietHint()
-        self.mode_reason.setWordWrap(True)
         sr.addWidget(self.mode_reason, 1, 1)
         grid.addWidget(self.server_run_box, 0, 0, 1, 2)
         grid.addWidget(QLabel("CPUs"), 1, 0)
@@ -1815,8 +1839,6 @@ class DynamicSpectraDialog(QDialog):
         self.chunk_spin.setSuffix(" MB per CPU")
         self.chunk_spin.setValue(DEFAULT_CHUNK_MB)
         grid.addWidget(self.chunk_spin, 3, 1)
-        self.overwrite_check = QCheckBox("Overwrite existing FITS and PNG files without asking")
-        grid.addWidget(self.overwrite_check, 4, 0, 1, 2)
         left.addStretch()
 
         self.server_adv = QWidget()  # (only on a server)
@@ -1830,7 +1852,6 @@ class DynamicSpectraDialog(QDialog):
         self.container_edit.setPlaceholderText("Auto")
         sg.addWidget(self.container_edit, 0, 1)
         self.runtime_label = _QuietHint()
-        self.runtime_label.setWordWrap(True)
         sg.addWidget(self.runtime_label, 1, 1)
         sg.addWidget(QLabel("Slurm partition"), 2, 0)
         self.partition_combo = QComboBox()
@@ -1847,7 +1868,6 @@ class DynamicSpectraDialog(QDialog):
         self.time_edit = QLineEdit()  # (what an empty one means: _show_limit)
         sg.addWidget(self.time_edit, 4, 1)
         self.limit_hint = _QuietHint()
-        self.limit_hint.setWordWrap(True)
         sg.addWidget(self.limit_hint, 5, 1)
         right.addWidget(self.server_adv)
         right.addStretch()
@@ -1896,6 +1916,9 @@ class DynamicSpectraDialog(QDialog):
         self.stop_btn.clicked.connect(self._stop)
         self.open_btn = QPushButton("Open in dynamic spectrum viewer")
         self.open_btn.clicked.connect(self._open_viewer)
+        self.folder_btn = QPushButton("Show folder")
+        self.folder_btn.setToolTip("Open the folder the files were saved in.")
+        self.folder_btn.clicked.connect(self._show_folder)
         self.retry_btn = QPushButton("Retry download")
         self.retry_btn.clicked.connect(self._retry_download)
         # offered when the server stops answering about the job for good
@@ -1905,6 +1928,7 @@ class DynamicSpectraDialog(QDialog):
         self.keep_btn.clicked.connect(self._keep_checking)
         self.stop_btn.setVisible(False)
         self.open_btn.setVisible(False)
+        self.folder_btn.setVisible(False)
         self.retry_btn.setVisible(False)
         self.forget_job_btn.setVisible(False)
         self.keep_btn.setVisible(False)
@@ -1912,6 +1936,7 @@ class DynamicSpectraDialog(QDialog):
         bottom.addWidget(self.forget_job_btn)
         bottom.addWidget(self.keep_btn)
         bottom.addWidget(self.open_btn)
+        bottom.addWidget(self.folder_btn)
         bottom.addWidget(self.retry_btn)
         bottom.addStretch(1)
         self.log_toggle = link_button("Hide log")
@@ -1932,16 +1957,16 @@ class DynamicSpectraDialog(QDialog):
             self.local_btn, self.server_btn, self.connect_btn, self.resume_btn, self.forget_btn,
             self.tabs.tabBar(),
             self.data_edit, self.browse_btn,
-            self.output_edit, self.output_browse_btn, self.plot_check,
+            self.output_edit, self.output_browse_btn, self.plot_check, self.overwrite_check,
             self.download_check, self.download_edit, self.download_browse_btn,
             self.binwidth_spin, self.freqres_combo, self.chanavg_spin,
             self.startfreq_spin, self.endfreq_spin, self.tstart_edit, self.tend_edit,
             self.pol_combo,
             self.uvmin_spin, self.uvmax_spin, self.uv_all_check, self.autocorr_check,
-            self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin, self.overwrite_check,
+            self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin,
             self.container_edit, self.partition_combo, self.mem_spin, self.time_edit,
             self.log_view, self.stop_btn, self.forget_job_btn, self.keep_btn, self.open_btn,
-            self.retry_btn, self.log_toggle, self.close_btn, self.run_btn,
+            self.folder_btn, self.retry_btn, self.log_toggle, self.close_btn, self.run_btn,
         ]
         for a, b in zip(order, order[1:]):
             self.setTabOrder(a, b)
@@ -1988,7 +2013,14 @@ class DynamicSpectraDialog(QDialog):
             self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
                                  "measures by itself. No baseline is used, so there is no UV range to set.",
             self.container_edit: self.CONTAINER_TIP,
-            self.download_check: "Copy the FITS file (and plot) to this computer once the job finishes.",
+            self.output_edit: "The dynamic spectrum, a FITS file. A name alone is saved in the folder of the data.",
+            self.plot_check: "An image of the spectrum, beside the FITS file and with its name.",
+            self.overwrite_check: "Skips the question when the output is there already. "
+                                  "Off again the next time the window opens.",
+            self.download_check: "Copies the FITS file and its plot once the job has ended; they stay on the server too. "
+                                 "Without it they are only there.",
+            self.download_edit: "The folder for the copies. A file that is there already is kept: "
+                                "the new one gets a number.",
         }
         for w, t in tips.items():
             w.setToolTip(t)
@@ -2010,7 +2042,8 @@ class DynamicSpectraDialog(QDialog):
         self.act_files.triggered.connect(self._browse_files)
         self.data_edit.textChanged.connect(self._data_changed)
         self.data_edit.returnPressed.connect(self._scan_soon)
-        self.output_edit.textEdited.connect(lambda _: setattr(self, "_output_touched", True))
+        self.output_edit.textEdited.connect(lambda t: setattr(self, "_output_touched", bool(t.strip())))
+        self.output_edit.editingFinished.connect(self._complete_output)
         self.time_edit.textChanged.connect(self._show_limit)
         self.partition_combo.currentTextChanged.connect(self._show_limit)
         self.uv_all_check.toggled.connect(self._uv_all_toggled)
@@ -2230,7 +2263,6 @@ class DynamicSpectraDialog(QDialog):
         self.server_run_box.setVisible(server)
         self.download_box.setVisible(server)
         self.server_adv.setVisible(server)
-        self.overwrite_check.setVisible(True)
         self.browse_btn.setMenu(None if server else self.browse_menu)
         self.data_edit.blockSignals(True)
         self.data_edit.setText(str(_get("last_data_server" if server else "last_data_local", "")))
@@ -2386,11 +2418,9 @@ class DynamicSpectraDialog(QDialog):
         self._clear_recommendation()
         if self._mode() == "direct":
             self._mode_touched = False  # (Run now was chosen for the data of before, this may be too much)
+        self._default_output = ""
         if not self._output_touched:
-            self.output_edit.blockSignals(True)
-            self.output_edit.clear()
-            self.output_edit.blockSignals(False)
-            self._update_output_hint()
+            self._show_output("")
         self._fill_summary(None)
         have = bool(self.data_edit.text().strip())
         self._scanning = have
@@ -2568,9 +2598,7 @@ class DynamicSpectraDialog(QDialog):
         elif name == "outdir":
             self._server_home = value.get("home", "")
             if not value.get("writable", True) and self._server_home:
-                if not self._output_touched:
-                    self._fill_default_output(writable=False)
-            self._update_output_hint()
+                self._fill_default_output(writable=False)
         elif name == "partitions":
             self._partitions_asked = True
             self._partitions = value
@@ -2602,8 +2630,7 @@ class DynamicSpectraDialog(QDialog):
             self._scan_failed(token, RuntimeError("no ms found"))
             return
         self._set_scan_text("", None)
-        if not self._output_touched:
-            self._fill_default_output()
+        self._fill_default_output()
         self._plan_changed()
         self._update_state()
 
@@ -2615,11 +2642,9 @@ class DynamicSpectraDialog(QDialog):
         self._scan_error = friendly_scan_error(str(error), remote=self._is_server())
         self._set_scan_text(self._scan_error, "error")
         self._clear_recommendation()
+        self._default_output = ""
         if not self._output_touched:
-            self.output_edit.blockSignals(True)
-            self.output_edit.clear()
-            self.output_edit.blockSignals(False)
-            self._update_output_hint()
+            self._show_output("")
         self._fill_summary(None)
         self._update_state()
 
@@ -2754,23 +2779,47 @@ class DynamicSpectraDialog(QDialog):
             folder = os.path.dirname(first) if is_ms_name(first) or len(paths) > 1 else first
             writable = os.access(folder or ".", os.W_OK)
         self._outdir_redirected = not writable and bool(home)
+        self._default_output = default_output_path(paths, remote, writable, home)
+        if not self._output_touched:
+            self._show_output(self._default_output)
+
+    def _show_output(self, text):
+        """An output the window offers, not one the user has set."""
         self.output_edit.blockSignals(True)
-        self.output_edit.setText(default_output_path(paths, remote, writable, home))
+        self.output_edit.setText(text)
         self.output_edit.blockSignals(False)
         self._update_output_hint()
 
-    def _update_output_hint(self, *_):
+    def _output_path(self):
+        """The output as a whole path: a name alone goes to the folder of the
+        one offered, and a folder ("/" at its end) gets that one's name."""
         text = self.output_edit.text().strip()
         if not text:
-            self.output_where.setText("")
-            return
-        if self._is_server():
-            where = f"saved on the server ({getattr(self._conn, 'host', '')})"
-        else:
-            where = "saved on this computer"
-        if self._outdir_redirected and not self._output_touched:
-            where += ". The data folder is read-only, so the file goes to your home folder."
-        self.output_where.setText(where)
+            return ""
+        server = self._is_server()
+        folder, name = (posixpath if server else os.path).split(self._default_output)
+        if text.endswith("/"):
+            text += name
+        if server:
+            if text.startswith("~/") and self._server_home:
+                text = self._server_home.rstrip("/") + text[1:]
+            return posixpath.join(folder, text)
+        return os.path.abspath(os.path.join(folder, os.path.expanduser(text)))
+
+    def _complete_output(self):
+        """The field says where the file will go, whatever part was typed."""
+        path = self._output_path()
+        if path and path != self.output_edit.text():
+            self.output_edit.setText(path)
+
+    def _update_output_hint(self, *_):
+        said = []
+        if self.output_edit.text().strip():
+            if self._is_server():
+                said.append(f"Saved on the server ({getattr(self._conn, 'host', '')}).")
+            if self._outdir_redirected and not self._output_touched:
+                said.append("The data folder is read-only, so the file goes to your home folder.")
+        self.output_where.setText(" ".join(said))
 
     def _run_kind(self):
         """"local", or on a server "direct" (at once, on the login node) or "slurm"."""
@@ -2919,12 +2968,13 @@ class DynamicSpectraDialog(QDialog):
             self._browse_remote_output()
             return
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save FITS file", self.output_edit.text() or "dynamic_spectrum.fits",
+            self, "Save the dynamic spectrum as", self._output_path() or "dynamic_spectrum.fits",
             "FITS files (*.fits);;All files (*)",
+            options=QFileDialog.DontConfirmOverwrite,  # (nothing is written yet: Create asks)
         )
         if path:
             self._output_touched = True
-            self.output_edit.setText(path)
+            self.output_edit.setText(path if os.path.splitext(path)[1] else path + ".fits")
 
     def _browse_remote_output(self):
         """Pick the server folder for the output; the file name is kept."""
@@ -2962,14 +3012,11 @@ class DynamicSpectraDialog(QDialog):
         end = self.endfreq_spin.value()
         autocorr = self.autocorr_check.isChecked()
         all_uv = self.uv_all_check.isChecked() or autocorr  # (no baseline, no length to cut by)
-        output = self.output_edit.text().strip()
-        if output and not server:
-            output = os.path.abspath(os.path.expanduser(output))
         freqres = self.freqres_combo.currentData()
         return {
             "remote": server,
             "data": self._paths(),
-            "output": output,
+            "output": self._output_path(),
             "binwidth": self.binwidth_spin.value(),
             "uvmin": 0.0 if all_uv else self.uvmin_spin.value(),  # 0 = no limit
             "uvmax": 0.0 if all_uv else self.uvmax_spin.value(),
@@ -3090,20 +3137,13 @@ class DynamicSpectraDialog(QDialog):
 
     def _local_check(self, p):
         """On this computer (in a thread, a network filesystem can be slow):
-        which output files exist and whether the output can be written."""
-        problem = check_local_output(p["output"]) if p["output"] else None
-        folder = os.path.dirname(p["output"]) or "."
-        if problem and "does not exist" in problem[1]:
-            return {"exists": [], "folder": "nodir", "dir": folder}
-        if problem and "not allowed" in problem[1]:
-            return {"exists": [], "folder": "nowrite", "dir": folder}
-        if problem:
-            return {"exists": [], "folder": "ok", "error": problem[1]}
-        return {"exists": [f for f in self._output_files(p) if os.path.exists(f)], "folder": "ok", "dir": folder}
+        what keeps the output from being written, and which files are there."""
+        problem = check_local_output(p["output"])
+        return {"problem": problem, "exists": [] if problem else [
+            path for path in self._output_files(p) if os.path.exists(path)]}
 
     def _remote_check(self, p):
-        """On the server (in a thread): which output files exist, and whether
-        their folder can be written."""
+        """The same on the server (in a thread)."""
         exists = []
         sftp = self._conn.open_sftp()
         try:
@@ -3118,43 +3158,36 @@ class DynamicSpectraDialog(QDialog):
                 sftp.close()
             except Exception:
                 pass
-        folder = posixpath.dirname(p["output"]) or "/"
-        state = "ok"
+        kind = ""
         try:
-            q = shlex.quote(folder)
-            cmd = (f"if test ! -d {q}; then printf %s nodir; elif test ! -w {q}; "
-                   "then printf %s nowrite; else printf %s ok; fi")
+            path, folder = (shlex.quote(q) for q in (p["output"], posixpath.dirname(p["output"]) or "/"))
+            cmd = (f"if test -d {path}; then printf %s isdir; elif test ! -d {folder}; then printf %s nodir; "
+                   f"elif test ! -w {folder}; then printf %s nowrite; else printf %s ok; fi")
             _, stdout, _ = self._conn.exec_command(cmd, timeout=20)
             try:
-                state = stdout.read().decode(errors="replace").strip() or "ok"
+                kind = stdout.read().decode(errors="replace").strip()
             finally:
                 _close_channel(stdout)
         except Exception:
             pass  # the engine checks again before it computes
-        return {"exists": exists, "folder": state, "dir": folder}
+        return {"problem": output_problem(kind, p["output"], remote=True), "exists": exists}
 
     def _after_check(self, token, p, res):
         if token != self._run_token or self._state != STARTING or self._closed:
             return
-        where = "on the server" if p["remote"] else "on this computer"
-        folder = res.get("dir") or os.path.dirname(p["output"])
-        if res.get("error"):
-            self._start_failed(token, res["error"])
+        if res.get("problem"):
+            self._cancel_start("")
+            self._show_problems([("output", res["problem"], "error")])
             return
-        if res.get("folder") == "nodir":
-            self._start_failed(token, f"The output folder does not exist {where}: {folder}")
-            return
-        if res.get("folder") == "nowrite":
-            self._start_failed(token, f"You are not allowed to write to the output folder {where}: {folder}")
-            return
-        exists = list(res.get("exists") or [])
+        exists = res["exists"]
         if exists and not p["overwrite"]:
             names = "\n".join(exists)
+            where = "on the server" if p["remote"] else "on this computer"
+            files, them = ("These files already exist", "them") if len(exists) > 1 else ("This file already exists", "it")
             self.progress_bar.setVisible(False)  # the question waits for the user, not for work
             self._set_status("The output already exists.")
             reply = QMessageBox.question(
-                self, "File exists",
-                f"These files already exist {where}:\n\n{names}\n\nReplace them?",
+                self, "Replace the output?", f"{files} {where}:\n\n{names}\n\nReplace {them}?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
             )
             if token != self._run_token or self._state != STARTING:
@@ -3269,6 +3302,7 @@ class DynamicSpectraDialog(QDialog):
         self._final_status = False
         self.progress_bar.setVisible(False)
         self.open_btn.setVisible(False)
+        self.folder_btn.setVisible(False)
         if self.retry_btn.isVisibleTo(self):  # its result is still on the server
             self.retry_btn.setVisible(False)
             self._offer_resume()
@@ -3938,7 +3972,8 @@ class DynamicSpectraDialog(QDialog):
         self._log(text)
         if failed:
             self._show_log(True)
-        self.open_btn.setVisible(not remote)
+        for button in (self.open_btn, self.folder_btn):
+            button.setVisible(not remote)
         self.open_btn.setEnabled(not remote)
         if not remote:
             self.open_btn.setFocus()
@@ -4115,6 +4150,11 @@ class DynamicSpectraDialog(QDialog):
         self.open_btn.setEnabled(False)
         self._viewer_opening = begin_activity("Opening the viewer…", self, blocking=False)
         self._viewer_timer.start(VIEWER_START_MS)
+
+    def _show_folder(self):
+        folder = os.path.dirname(os.path.abspath(self._result_path))
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(folder)):
+            QMessageBox.warning(self, "Show folder", f"The folder could not be opened: {folder}")
 
     def _viewer_started(self):
         self._viewer_timer.stop()
