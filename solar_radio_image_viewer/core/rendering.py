@@ -12,7 +12,7 @@ import re
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import Normalize
+from matplotlib.colors import LogNorm, Normalize
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
@@ -46,7 +46,7 @@ _PAD_KEYS = ("pad_left", "pad_right", "pad_top", "pad_bottom")
 def _spread_ticks(norm, vmin, vmax, most):
     """Up to ``most`` round values between ``vmin`` and ``vmax``, no two
     closer along a colorbar of ``norm`` than a fair share of it."""
-    from matplotlib.ticker import MaxNLocator
+    from matplotlib.ticker import LogLocator, MaxNLocator
 
     low, high = min(vmin, vmax), max(vmin, vmax)
     if not (high > low):
@@ -56,7 +56,13 @@ def _spread_ticks(norm, vmin, vmax, most):
     ticks = even(most) if callable(even) else None
     if ticks and len(ticks) >= 2:
         return ticks
-    candidates = [t for t in MaxNLocator(nbins=most * 2).tick_values(low, high) if low <= t <= high]
+    if isinstance(norm, LogNorm) and low > 0:
+        # Powers of ten, and within one or two of them 2 and 5 times those
+        subs = (1.0,) if high / low >= 100 else (1.0, 2.0, 5.0)
+        candidates = LogLocator(subs=subs).tick_values(low, high)
+    else:
+        candidates = MaxNLocator(nbins=most * 2).tick_values(low, high)
+    candidates = [t for t in candidates if low <= t <= high]
     kept, last = [], None
     for tick in candidates:
         try:
@@ -113,21 +119,22 @@ def _pixel_rotation(header):
     return pc
 
 
-def _strip_above(ax, gap_px, height_px):
-    """An axes locator: a strip ``height_px`` tall and the width of ``ax``,
-    ``gap_px`` over it as drawn (the box its image settles into, once
+def _strip_above(ax, gap_pt, height_pt):
+    """An axes locator: a strip ``height_pt`` tall and the width of ``ax``,
+    ``gap_pt`` over it as drawn (the box its image settles into, once
     its aspect is applied), in the figure's coordinates."""
     from matplotlib.transforms import Bbox
 
     def locate(_axes, _renderer):
         ax.apply_aspect()
-        box = ax.bbox
+        box, px = ax.bbox, ax.figure.dpi / 72.0  # (a saved figure has another)
         strip = Bbox.from_extents(
-            box.x0, box.y1 + gap_px, box.x1, box.y1 + gap_px + height_px
+            box.x0, box.y1 + gap_pt * px, box.x1, box.y1 + (gap_pt + height_pt) * px
         )
         return ax.figure.transSubfigure.inverted().transform_bbox(strip)
 
     return locate
+
 
 # What the pill and Cancel dialog say of a filter being worked out
 RADIAL_LABELS = {
@@ -147,9 +154,10 @@ CB_WIDTH_PT = 13
 
 
 def _drawn_range(norm, stretch, vmin, vmax):
-    """The range the image is drawn with: ZScale's own, else ``vmin``-``vmax``
-    (the Min and Max of the inspector)."""
-    if stretch == "zscale" and norm.scaled():
+    """The range the image is drawn with: ZScale's own and a logarithm's,
+    which has no zero, else ``vmin``-``vmax`` (the Min and Max of the
+    inspector)."""
+    if stretch in ("zscale", "log") and norm.scaled():
         return norm.vmin, norm.vmax
     return vmin, vmax
 
@@ -1417,9 +1425,8 @@ class RenderingMixin:
             # A strip over the image, as wide as the image: placed by a
             # locator from the box the image settles into (its aspect is
             # fixed) each time it is drawn
-            px = self.figure.dpi / 72.0
             cax = ax.inset_axes([0.0, 0.0, 1.0, 1.0])
-            cax.set_axes_locator(_strip_above(ax, COMPACT_CB_GAP_PT * px, COMPACT_CB_HEIGHT_PT * px))
+            cax.set_axes_locator(_strip_above(ax, COMPACT_CB_GAP_PT, COMPACT_CB_HEIGHT_PT))
             cb = self.figure.colorbar(im, cax=cax, orientation="horizontal")
             if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
                 from ..processing.plot_style import drop_outside_ticks
