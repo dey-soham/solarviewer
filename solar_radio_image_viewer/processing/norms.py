@@ -1,6 +1,19 @@
 import numpy as np
-from matplotlib.colors import Normalize
+from matplotlib.colors import LogNorm, Normalize
 import warnings
+
+# How far below its top a logarithmic scale reaches when the range starts at
+# zero or below: as deep as a good radio image's noise lies under its peak
+LOG_DEPTH = 1000.0
+
+
+def log_norm(vmin, vmax):
+    """The "log" stretch over ``vmin`` to ``vmax``. A logarithm has no place
+    for zero and below: a range starting there is drawn from a thousandth of
+    ``vmax``, and what lies under it, noise and negatives, in the lowest
+    colour instead of as holes in the image."""
+    floor = vmin if vmin > 0 else max(vmax / LOG_DEPTH, 1e-30)
+    return LogNorm(vmin=floor, vmax=max(vmax, floor * 1.01), clip=True)
 
 
 class SqrtNorm(Normalize):
