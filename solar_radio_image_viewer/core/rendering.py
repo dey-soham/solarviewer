@@ -527,7 +527,7 @@ class RenderingMixin:
     def is_coronagraph(self):
         """Whether the image shown is a coronagraph's (LASCO, COR), the
         images the radial filter is made for."""
-        from .presets import is_coronagraph
+        from ..processing.instruments import is_coronagraph
 
         return self.current_image_data is not None and is_coronagraph(
             getattr(self, "current_header", {}) or {}, self.source_path() or ""
