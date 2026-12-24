@@ -137,10 +137,12 @@ class StokesPicker(QWidget):
         self.productShown.emit(text)
 
     def _follow_enabled(self):
-        """A button is enabled while its item in the combo is."""
+        """A button is enabled while its item in the combo is, and says what
+        the item's tooltip does (why it is not)."""
         model = self.combo.model()
         for index in range(self.combo.count()):
             item = model.item(index)
             name = self.combo.itemText(index)
             if item is not None and name in self._buttons:
                 self._buttons[name].setEnabled(bool(item.flags() & Qt.ItemIsEnabled))
+                self._buttons[name].setToolTip(item.toolTip() or f"Stokes {name}")

@@ -507,15 +507,11 @@ class RenderingMixin:
     def is_coronagraph(self):
         """Whether the image shown is a coronagraph's (LASCO, COR), the
         images the radial filter is made for."""
-        from .presets import detect_instrument
+        from .presets import is_coronagraph
 
-        if self.current_image_data is None:
-            return False
-        match = detect_instrument(getattr(self, "current_header", {}) or {}, getattr(self, "imagename", "") or "")
-        if match is None:
-            return False
-        instrument, variant = match
-        return instrument == "LASCO" or (instrument == "STEREO" and str(variant).upper().startswith("COR"))
+        return self.current_image_data is not None and is_coronagraph(
+            getattr(self, "current_header", {}) or {}, getattr(self, "imagename", "") or ""
+        )
 
     def show_radial_row(self):
         """The Display tab's radial filter row: shown for coronagraph

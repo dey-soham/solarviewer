@@ -24,6 +24,20 @@ from ..ui.busy import busy
 
 logger = logging.getLogger(__name__)
 
+# The colormaps offered first; a search finds the others
+RADIO_COLORMAPS = (
+    "viridis",
+    "plasma",
+    "inferno",
+    "magma",
+    "gist_heat",
+    "hot",
+    "CMRmap",
+    "gnuplot2",
+    "jet",
+    "twilight",
+)
+
 # --------------------------------------------------------------------------
 # Display ranges
 # --------------------------------------------------------------------------
@@ -225,6 +239,15 @@ def _variant_from_filename(fname, candidates, default, patterns=("{}",)):
         if any(p.format(w) in fname for p in patterns):
             return w
     return default
+
+
+def is_coronagraph(header, filename):
+    """Whether an image is a coronagraph's (LASCO, COR), the images the
+    radial filter is made for."""
+    instrument, variant = detect_instrument(header, filename) or ("", "")
+    return instrument == "LASCO" or (
+        instrument == "STEREO" and str(variant).upper().startswith("COR")
+    )
 
 
 def detect_instrument(header, filename):
