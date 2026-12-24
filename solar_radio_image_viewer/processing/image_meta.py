@@ -9,11 +9,14 @@ get their own copy, so changing what they get back cannot leak into the cache.
 """
 
 import copy
+import logging
 import os
 import threading
 from collections import OrderedDict
 
-from .fits_io import readable_image_path
+from .fits_io import is_fits, readable_image_path
+
+logger = logging.getLogger(__name__)
 
 _MAX_ENTRIES = 32
 _lock = threading.Lock()
@@ -85,6 +88,35 @@ def header_frequency(header):
         if frequency > 1e6:
             return frequency
     return None
+
+
+def sky_frame(path):
+    """What the sky axes of the image ``path`` are in: "solar" (Solar X/Y),
+    "radec", or None (neither, or it cannot be read)."""
+    try:
+        if is_fits(path):
+            header = fits_header(path)
+            axes = [str(header.get(key, "")).upper() for key in ("CTYPE1", "CTYPE2")]
+            if any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR")):
+                return "solar"
+            if "RA" in axes[0] or "DEC" in axes[1]:
+                return "radec"
+        csys = casa_info(path).coordsys()
+        frame = str(csys.referencecode("direction") or "").upper()
+        names = [name.upper() for name in csys.names()]
+        if "SUN" in frame or "SOLAR-X" in names or "SOLAR-Y" in names:
+            return "solar"
+        if "J2000" in frame or "RIGHT ASCENSION" in names or "DECLINATION" in names:
+            return "radec"
+    except Exception as e:
+        logger.debug(f"No sky frame of {path}: {e}")
+    return None
+
+
+def brightness_unit(path):
+    """The unit of the values of the image ``path`` as it names it, or ""."""
+    unit = fits_header(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
+    return str(unit or "").strip()
 
 
 def file_signature(path):

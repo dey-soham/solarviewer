@@ -41,6 +41,7 @@ except ImportError:
 
 from ..processing.fits_io import is_fits, readable_image_path
 from ..processing.image_meta import header_frequency
+from ..processing.image_parts import take_stokes
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -427,6 +428,7 @@ def convert_hpc_to_radec(
     input_fits_file,
     output_fits_file,
     overwrite=True,
+    stokes=None,
 ):
     """
     Convert a helioprojective (Solar-X/Y) image back to RA/Dec coordinates,
@@ -441,10 +443,14 @@ def convert_hpc_to_radec(
         Path to save the output RA/Dec FITS file.
     overwrite : bool, optional
         Whether to overwrite the output file if it exists. Default is True.
+    stokes : str, optional
+        The Stokes plane to convert alone. Default is all of them.
     """
     _need_sunpy()
     with _as_fits(input_fits_file, "temp_hpc_radec") as image, fits.open(image) as hdul:
         header, data = hdul[0].header.copy(), np.array(hdul[0].data)
+    if stokes is not None:
+        header, data = take_stokes(header, data, stokes)
     source = sky_wcs(header)
     if not _is_solar(source):
         raise ValueError(

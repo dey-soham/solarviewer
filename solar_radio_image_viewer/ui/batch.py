@@ -10,14 +10,20 @@ signals, one per task, as the tasks finish.
 `BatchWindow` is the batch tools' window, laid out as the downloaders are:
 the form at the left, at the right a live summary of what a run would
 make that turns into the run's progress and log, and the buttons below.
+The tools that make an image of each image of a folder share the rest too:
+the folders and names, the Stokes planes to write, and that no run writes
+over what is there without asking (see ``outputs_to_make``). Their workers
+write with processing/outputs.py.
 """
 
+import errno
 import glob
 import multiprocessing
 import os
 import re
 import threading
 import time
+import traceback
 from concurrent.futures import Future, wait
 from datetime import datetime
 from multiprocessing.reduction import ForkingPickler
@@ -34,6 +40,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QProgressBar,
     QPushButton,
     QScrollArea,
@@ -45,9 +52,13 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..processing.workers import process_pool
+from ..processing.fits_io import image_stem, is_casa_image, is_fits
+from ..processing.outputs import discard_part, output_name, with_plane
+from ..processing.stokes import STANDARD_STOKES, get_available_stokes
+from ..processing.workers import process_pool, reason
 from .activity import Spinner
-from .background import Cancelled, wait_for
+from .background import Cancelled, run_in_background, run_in_thread, wait_for
+from .errors import show_error
 from .styles import SPACE_L, SPACE_M
 from .widgets import PathEdit
 
@@ -62,16 +73,75 @@ def _run_task(job):
         ForkingPickler.dumps(value)
         return index, True, value
     except Exception as e:
-        return index, False, f"{type(e).__name__}: {e}"
+        return index, False, reason(e)
 
 
 def _scan_folder(future, folder, pattern):
-    """The paths matching ``pattern`` in ``folder``, into ``future``."""
+    """The images matching ``pattern`` in ``folder``, into ``future``; None
+    if there is no such folder."""
+    folder = os.path.expanduser(folder)
     try:
-        files = sorted(glob.glob(os.path.join(os.path.expanduser(folder), pattern)))
+        files = sorted(glob.glob(os.path.join(folder, pattern)))
+        files = [path for path in files if is_fits(path) or is_casa_image(path)]
+        if not files and not os.path.isdir(folder):
+            files = None
     except (OSError, ValueError):
         files = []
     future.set_result(files)
+
+
+def _check_folder(folder):
+    """Raise OSError if nothing could be written into ``folder``, which is
+    made if it is not there."""
+    there = os.path.abspath(folder)
+    while not os.path.lexists(there):
+        there = os.path.dirname(there)
+    if not os.path.isdir(there):
+        raise NotADirectoryError(errno.ENOTDIR, "It is not a folder", there)
+    if not os.access(there, os.W_OK | os.X_OK):
+        raise PermissionError(errno.EACCES, "You may not write there", there)
+
+
+def _existing_outputs(tasks):
+    """The outputs of the (image, output, ...) ``tasks`` that are there
+    already. Raises if one is an image that is read (by another way to its
+    folder), or none could be written."""
+    for folder in {os.path.dirname(output) for _, output, *_ in tasks}:
+        _check_folder(folder)
+    there = {output for _, output, *_ in tasks if os.path.lexists(output)}
+    if there:
+        images = {os.path.realpath(image) for image, *_ in tasks}
+        for output in there:
+            if os.path.realpath(output) in images:
+                raise ValueError(
+                    f"{os.path.basename(output)} is one of the images, and would be replaced. "
+                    "Choose another folder, or other names."
+                )
+    return there
+
+
+def stokes_planes(paths):
+    """{path: the Stokes planes of the image there} (for the worker process:
+    it opens each)."""
+    return {path: get_available_stokes(path) for path in paths}
+
+
+def _discard_output(task):
+    """What a stopped (image, output, ...) ``task`` leaves is removed."""
+    discard_part(task[1])
+
+
+# What a worker takes, about: Python with astropy, sunpy and casatools, and an
+# image of a few million pixels
+WORKER_MEMORY = 0.6e9
+
+
+def _workers_that_fit(cores):
+    """How many workers to run at once: one less than the computer has cores,
+    if they fit into its free memory."""
+    import psutil
+
+    return max(1, min(cores - 1, int(psutil.virtual_memory().available / WORKER_MEMORY)))
 
 
 class BatchRunner(QThread):
@@ -82,18 +152,20 @@ class BatchRunner(QThread):
     (a slow file does not hide those done after it), with what the worker
     returned; ``error(index, message)`` instead if the worker raised.
     QThread's ``finished`` follows the last one, and ``aborted`` then says
-    whether abort() stopped the batch early.
+    whether abort() stopped the batch early. ``cleanup(task)``, if given, is
+    called for each task that was not done by then.
     """
 
     result = pyqtSignal(int, object)
     error = pyqtSignal(int, str)
 
-    def __init__(self, worker, tasks, processes=1, preload=(), parent=None):
+    def __init__(self, worker, tasks, processes=1, preload=(), parent=None, cleanup=None):
         super().__init__(parent)
         self.worker = worker
         self.tasks = list(tasks)
         self.processes = max(1, min(int(processes), len(self.tasks) or 1))
         self.preload = preload
+        self.cleanup = cleanup
         self.aborted = False
         # Quitting the app stops the batch (a running QThread must not be destroyed)
         QCoreApplication.instance().aboutToQuit.connect(self.stop)
@@ -113,10 +185,10 @@ class BatchRunner(QThread):
             return
         pool = process_pool(self.processes, self.preload)
         broken = False
+        waiting = set(range(len(self.tasks)))
         try:
             jobs = [(self.worker, i, task) for i, task in enumerate(self.tasks)]
             results = pool.imap_unordered(_run_task, jobs)
-            waiting = set(range(len(self.tasks)))
             while waiting and not self.aborted:
                 try:
                     index, worked, value = results.next(timeout=0.1)
@@ -140,7 +212,17 @@ class BatchRunner(QThread):
             else:
                 pool.close()
             pool.join()
+            if self.cleanup is not None:
+                for index in waiting:
+                    self.cleanup(self.tasks[index])
 
+
+# The Stokes planes a tool writes of each image (see BatchWindow.stokes_row)
+STOKES_CHOICES = ("All", *STANDARD_STOKES, "Split")
+STOKES_TIPS = {
+    "All": "All the planes an image has, in one file",
+    "Split": "Every plane an image has, each in a file of its own: name_I.fits, name_Q.fits…",
+}
 
 SCAN_DELAY_MS = 300  # after the last keystroke in a folder or pattern
 SCAN_WAIT_S = 0.1  # a folder listed within this shows nothing of the scan
@@ -166,23 +248,39 @@ def _short_home(path):
     return path
 
 
-def output_name(pattern, path):
-    """The output name ``pattern`` gives the input ``path``: ``*`` stands for
-    its name without the extension (a CASA image's .image or .im too)."""
-    name = os.path.basename(path.rstrip("/\\"))
-    stem, ext = os.path.splitext(name)
-    if ext.lower() in (".fits", ".fit", ".fts", ".image", ".im", ".gz") or os.path.isdir(path):
-        name = stem if ext else name
-    return pattern.replace("*", name) if "*" in pattern else f"{pattern}_{name}"
+def _base(path):
+    return os.path.basename(path.rstrip("/\\"))
+
+
+def how_many(images):
+    """"1 image", "59 images"."""
+    n = len(images)
+    return f"{n} image" if n == 1 else f"{n} images"
+
+
+def beside(image, pattern="*.fits"):
+    """The folder and the pattern of the images like ``image``, the one open
+    in the main window: its folder, and the ending of its name. Without one,
+    no folder and ``pattern``."""
+    if not image:
+        return "", pattern
+    name = _base(image)
+    ending = name[len(image_stem(name)):] or os.path.splitext(name)[1]
+    return os.path.dirname(image), f"*{ending}"
 
 
 class BatchWindow(QDialog):
     """A batch tool's window. A subclass fills ``form_layout`` (the
-    ``block``, ``path_row``, ``choice``, ``input_block``, ``output_block``
-    and ``parallel_block`` helpers make the usual pieces), then calls
-    ``finish_form``; it implements ``summary()`` and ``run()``, which
+    ``block``, ``path_row``, ``choice``, ``input_block``, ``output_block``,
+    ``stokes_row`` and ``parallel_block`` helpers make the usual pieces), then
+    calls ``finish_form``; it implements ``summary()`` and ``run()``, which
     hands ``start_batch`` a worker and its tasks, and
     ``batch_result(task, value)``, returning whether that task worked.
+
+    A tool that makes an image of each image of a folder has tasks that begin
+    (image, output): ``images_summary``, ``outputs_to_make`` and
+    ``start_images`` are for it. Its worker returns what else there is to say
+    of the output than that it was made ("copied"), and raises if it was not.
 
     While a batch runs, the form is dimmed and Cancel reads Stop; closing
     the window stops the batch too, and closes the window once the
@@ -191,6 +289,7 @@ class BatchWindow(QDialog):
 
     VERB = "Run"  # the main button
     RUNNING = "Working"  # the progress page's heading
+    DONE = "Done:"  # the last line of the log: Done: 3 of 4
     NOUN = ("file", "files")  # what one task makes
     SUMMARY_ROWS = ()  # the summary's names, in order
 
@@ -209,10 +308,15 @@ class BatchWindow(QDialog):
         self._log_lines = []
         self._problem = None
         self._ran = False  # the side shows a finished run until the form changes
-        self.files = []
         self.output_folder = ""
+        self.out_dir_edit = self.output_pattern_edit = None  # (until output_block)
+        self._suggested = "", ""  # for these two, last
+        self.stokes_buttons = None  # (until stokes_row)
+        self._planes_of = None  # the image whose Stokes planes _planes are
+        self._planes = STANDARD_STOKES
+        self.left_out = 0  # of the matching files: made by an earlier run
         self._scan_key = None  # (folder, pattern) that _scan_files is, or will be, of
-        self._scan_files = []
+        self._scan_files = []  # None if there is no such folder
         self._scan_future = None  # the listing under way
         self._scan_asked = False  # this summary is waiting for it
 
@@ -356,10 +460,13 @@ class BatchWindow(QDialog):
         row.addWidget(note, 1)
         return row, buttons, note
 
-    def input_block(self, folder="", pattern="*.fits", title="Images"):
+    def input_block(self, folder="", pattern="*.fits"):
         """A folder and the pattern its files must match; the count of
         matching files at the block's right."""
-        layout, self.files_count_label = self.block(title, "")
+        layout, self.files_count_label = self.block("Images", "")
+        self.input_rows(layout, folder, pattern)
+
+    def input_rows(self, layout, folder, pattern):
         self.dir_edit = PathEdit(folder)
         self.dir_edit.setPlaceholderText("The folder the images are in")
         layout.addLayout(self.path_row(self.dir_edit, self.browse_directory, "Folder"))
@@ -373,11 +480,13 @@ class BatchWindow(QDialog):
         self.pattern_edit.textChanged.connect(self.schedule_summary)
         row.addWidget(self.pattern_edit, 1)
         layout.addLayout(row)
-        return layout
 
-    def output_block(self, folder="", pattern="", title="Save to"):
+    def output_block(self, folder="", pattern=""):
         """The output folder and the output names' pattern."""
-        layout, _ = self.block(title)
+        layout, _ = self.block("Save to")
+        self.output_rows(layout, folder, pattern)
+
+    def output_rows(self, layout, folder, pattern):
         self.out_dir_edit = PathEdit(folder)
         self.out_dir_edit.setPlaceholderText("A folder, or a name for one inside the input folder")
         layout.addLayout(self.path_row(self.out_dir_edit, self.browse_output_directory, "Folder"))
@@ -393,7 +502,42 @@ class BatchWindow(QDialog):
         hint.setWordWrap(True)
         row.addWidget(hint)
         layout.addLayout(row)
-        return layout
+
+    def stokes_row(self):
+        """The row that chooses the Stokes planes to write: all of an image
+        in one file, one alone, or a file for each."""
+        row, self.stokes_buttons, _ = self.choice_row(
+            "Stokes", STOKES_CHOICES, [STOKES_TIPS.get(choice, "") for choice in STOKES_CHOICES]
+        )
+        return row
+
+    def stokes(self):
+        """The planes to write: "All", one of STANDARD_STOKES or "Split"."""
+        return STOKES_CHOICES[self.chosen(self.stokes_buttons)]
+
+    def _offer_stokes(self, image):
+        """Offer the planes that ``image`` has, the first of the images to
+        work on (None: there is none yet, so any)."""
+        if image != self._planes_of:
+            self._planes_of = image
+            self._planes = get_available_stokes(image) if image else STANDARD_STOKES
+        for stokes, button in zip(STOKES_CHOICES, self.stokes_buttons):
+            if stokes in STANDARD_STOKES:
+                there = stokes in self._planes
+                button.setEnabled(there)
+                button.setToolTip(
+                    f"Stokes {stokes} alone" if there else f"{_base(image)} has no Stokes {stokes} plane"
+                )
+
+    def _stokes_text(self):
+        """The summary's words for the planes a run writes."""
+        stokes = self.stokes()
+        if stokes in STANDARD_STOKES:
+            return stokes
+        planes = ", ".join(self._planes)
+        if len(self._planes) == 1:
+            return planes
+        return f"{planes}, {'a file each' if stokes == 'Split' else 'in one file'}"
 
     def parallel_block(self, layout=None):
         """A switch for running in worker processes, and how many. Added
@@ -413,16 +557,23 @@ class BatchWindow(QDialog):
         text.setSpacing(1)
         text.addWidget(QLabel("Several images at once"))
         cores = multiprocessing.cpu_count()
-        desc = QLabel(f"In separate processes · this computer has {cores} cores")
+        fit = _workers_that_fit(cores)
+        desc = QLabel(
+            f"In separate processes · this computer has {cores} cores"
+            + (f", and free memory for {fit}" if fit < cores - 1 else "")
+        )
         desc.setObjectName("Meta")
         desc.setWordWrap(True)  # (on a small screen: no scroll bar under the form)
         text.addWidget(desc)
         row.addLayout(text, 1)
         self.cores_spinbox = QSpinBox()
         self.cores_spinbox.setRange(1, cores)
-        self.cores_spinbox.setValue(max(1, cores - 1))
+        self.cores_spinbox.setValue(fit)
         self.cores_spinbox.setSuffix(" at once")
-        self.cores_spinbox.setToolTip("How many images to work on at the same time")
+        self.cores_spinbox.setToolTip(
+            "How many images to work on at the same time.\nEach takes about half a gigabyte of memory, "
+            "a large image more."
+        )
         row.addWidget(self.cores_spinbox, 0, Qt.AlignVCenter)
         self.multiprocessing_check.toggled.connect(self.cores_spinbox.setEnabled)
         self.multiprocessing_check.toggled.connect(self.update_summary)
@@ -447,7 +598,7 @@ class BatchWindow(QDialog):
 
     def input_folder_chosen(self, folder):
         """The input folder was chosen or typed: a subclass suggests an
-        output folder here, leaving one the user gave alone."""
+        output folder here (``suggest_output``)."""
 
     def browse_output_directory(self):
         start = self.out_dir_edit.text()
@@ -460,10 +611,11 @@ class BatchWindow(QDialog):
             self.out_dir_edit.setText(folder)
 
     def matching_files(self):
-        """The files the folder and pattern match; none yet if a slow folder
-        is still being listed (the summary then says so, and shows them when
-        they come)."""
+        """The images the folder and pattern match, without those an earlier
+        run made of the others; none yet if a slow folder is still being
+        listed (the summary then says so, and shows them when they come)."""
         folder, pattern = self.dir_edit.text().strip(), self.pattern_edit.text().strip()
+        self.left_out = 0
         if not folder or not pattern:
             return []
         if (folder, pattern) != self._scan_key:
@@ -471,7 +623,25 @@ class BatchWindow(QDialog):
         if self._scan_future is not None:
             self._scan_asked = True
             return []
-        return list(self._scan_files)
+        files = self._scan_files or []
+        made = self._made_before(files)
+        self.left_out = len(made)
+        return [path for path in files if os.path.abspath(path) not in made]
+
+    def _made_before(self, files):
+        """Those of ``files`` that an earlier run made of others of them, when
+        it saves into the folder it reads (and with any choice of Stokes)."""
+        if self.output_pattern_edit is None or self._output_problem():
+            return set()
+        there = {os.path.abspath(path) for path in files}
+        folders = {os.path.dirname(path) for path in there}
+        made = set()
+        for path in files:
+            output = os.path.abspath(self.output_for(path))
+            if os.path.dirname(output) in folders:
+                outputs = {output, *(with_plane(output, s) for s in STANDARD_STOKES)}
+                made |= (outputs - {os.path.abspath(path)}) & there
+        return made
 
     def _start_scan(self, key):
         """List a folder on a thread, as a network mount can hang for any
@@ -500,6 +670,19 @@ class BatchWindow(QDialog):
         if self._take_scan():
             self.update_summary()
 
+    def suggest_output(self, sub, names):
+        """Suggest to save into the folder ``sub`` of the input folder, under
+        ``names``. What the user gave in place of an earlier suggestion is
+        left alone."""
+        source = self.dir_edit.text().strip()
+        suggested = os.path.join(source, sub) if source else "", names
+        for edit, before, text in zip(
+            (self.out_dir_edit, self.output_pattern_edit), self._suggested, suggested
+        ):
+            if edit.text().strip() in ("", before):
+                edit.setText(text)
+        self._suggested = suggested
+
     def output_dir_for(self, path):
         """The output folder for the input ``path``: the folder given, or a
         relative name taken inside the input's folder."""
@@ -507,6 +690,46 @@ class BatchWindow(QDialog):
         if not os.path.isabs(folder):
             folder = os.path.join(os.path.dirname(path), folder)
         return folder
+
+    def output_for(self, path):
+        """What a run makes of the image ``path``, by the folder and names given."""
+        name = output_name(self.output_pattern_edit.text().strip(), path, self.makes_casa_images())
+        return os.path.join(self.output_dir_for(path), name)
+
+    def makes_casa_images(self):
+        """Whether a run makes CASA images, not FITS files."""
+        return False
+
+    def _first_output(self, path):
+        """The first file a run makes of the image ``path``."""
+        output = self.output_for(path)
+        if self.stokes_buttons is not None and self.stokes() == "Split":
+            return with_plane(output, self._planes[0])
+        return output
+
+    def _output_problem(self):
+        """What is missing of the output folder and names, if anything is."""
+        if not self.out_dir_edit.text().strip():
+            return "Choose a folder to save to"
+        if not self.output_pattern_edit.text().strip():
+            return "Name the new files: * stands for each image's name"
+        return None
+
+    def _names_problem(self, images):
+        """Why the names given to the outputs of ``images`` will not do: one
+        of an image itself, or one for two."""
+        read = {os.path.abspath(path) for path in images}
+        made = {}
+        for path in images:
+            output = os.path.abspath(self._first_output(path))
+            if output in read:
+                if len(images) == 1:
+                    return "The new file would replace the image: choose another name"
+                return "The new files would replace the images: choose another folder, or other names"
+            if output in made:
+                return f"{_base(made[output])} and {_base(path)} would both be saved as {_base(output)}"
+            made[output] = path
+        return None
 
     # ------------------------------------------------------ the side column
     def _build_side(self):
@@ -679,6 +902,52 @@ class BatchWindow(QDialog):
         cannot run yet, or None)."""
         return {}
 
+    def images_summary(self, images, verb="Convert"):
+        """The part of ``summary`` that the tools for the ``images`` of a
+        folder share: how many, from where to where, and what is missing."""
+        n = len(images)
+        folder = self.dir_edit.text().strip()
+        self.files_count_label.setText(f"{n} found" if folder else "")
+        processes = min(self.processes(), n)
+        rows = {"Speed": "One at a time" if processes < 2 else f"{processes} at once"}
+        if folder:
+            rows["From"] = f"{_escape(_short_home(folder))} · {_escape(self.pattern_edit.text().strip())}"
+        if not folder:
+            problem = "Choose the folder the images are in"
+        elif self._scan_files is None:
+            problem = "There is no such folder"
+        elif not images:
+            problem = "No image in the folder matches"
+        else:
+            problem = self._output_problem()
+        info = self.outputs_summary(images, problem)
+        info["rows"].update(rows)
+        if self.left_out:
+            info["note"] = (
+                "1 image is left out: an earlier run made it."
+                if self.left_out == 1
+                else f"{self.left_out} images are left out: an earlier run made them."
+            )
+        info["count"] = (n, "image" if n == 1 else "images")
+        info["files"] = images
+        info["verb"] = f"{verb} {how_many(images)}" if n else verb
+        return info
+
+    def outputs_summary(self, images, problem=None):
+        """Of ``summary``: the first file a run makes of ``images``, their
+        Stokes planes, and why it cannot (``problem``, or one of the names)."""
+        info = {"rows": {}, "problem": problem}
+        if self.stokes_buttons is not None:
+            self._offer_stokes(images[0] if images else None)
+            info["rows"]["Stokes"] = self._stokes_text()
+            stokes = self.stokes()
+            if not problem and stokes in STANDARD_STOKES and stokes not in self._planes:
+                info["problem"] = f"{_base(images[0])} has no Stokes {stokes} plane: choose another"
+        if images and not problem:
+            info["rows"]["Output"] = _escape(_short_home(self._first_output(images[0])))
+            info["problem"] = info["problem"] or self._names_problem(images)
+        return info
+
     def update_summary(self, *args):
         if self._batch is not None:
             return
@@ -753,6 +1022,11 @@ class BatchWindow(QDialog):
             self._fit_files()
         return super().eventFilter(watched, event)
 
+    def say(self, text):
+        """A line at the summary's foot: why a run did not start."""
+        self.note_label.setText(text)
+        self.note_label.show()
+
     def ready(self):
         """Refresh the summary; whether a run can start."""
         self._scan_timer.stop()
@@ -785,9 +1059,82 @@ class BatchWindow(QDialog):
     def run(self):
         """The main button: check the form and start the batch."""
 
-    def start_batch(self, worker, tasks, processes=1, output_folder=""):
-        """Run ``worker`` on ``tasks`` in up to ``processes`` processes."""
+    def outputs_to_make(self, images):
+        """What a run makes of ``images``, as (image, output, its Stokes plane
+        or None for all) for each file, once it is sure that they can be
+        written and the user has said, if some are there already, whether to
+        replace or skip those. Starts the run's log. None: the run is off."""
+        try:
+            stokes = self.stokes() if self.stokes_buttons is not None else "All"
+            if stokes == "Split":
+                planes = run_in_background(
+                    self, "Reading which Stokes planes the images have…", stokes_planes, images
+                )
+                tasks = [
+                    (path, with_plane(self.output_for(path), plane), plane)
+                    for path in images
+                    for plane in planes[path]
+                ]
+            else:
+                plane = None if stokes == "All" else stokes
+                tasks = [(path, self.output_for(path), plane) for path in images]
+            there = run_in_thread(self, "Looking at the output folder…", _existing_outputs, tasks)
+        except Cancelled:
+            return None
+        except Exception as e:
+            show_error(self, "Not started", reason(e), traceback.format_exc())
+            return None
+        if there:
+            answer = self.ask_to_replace(there, len(tasks))
+            if answer is None:
+                return None
+        self.start_log()
+        if there and answer == "skip":
+            tasks = [task for task in tasks if task[1] not in there]
+            self.log(f"{len(there)} skipped: there already")
+        return tasks
+
+    def ask_to_replace(self, there, total):
+        """Ask what to do about the outputs ``there`` already, of ``total``:
+        "replace" or "skip" them, or None: do nothing."""
+        n = len(there)
+        one, some = n == 1, n < total
+        path = next(iter(there))
+        if total == 1:
+            text = f"{_base(path)} is there already."
+        elif some:
+            text = f"{n} of the {total} files {'is' if one else 'are'} there already."
+        else:
+            text = f"{'Both' if n == 2 else f'All {n}'} files are there already."
+        them = "it" if one else "them"
+        box = QMessageBox(QMessageBox.Question, f"Replace {them}?", text, QMessageBox.Cancel, self)
+        box.setInformativeText(f"In {_short_home(os.path.dirname(path))}")
+        skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
+        replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
+        box.setDefaultButton(skip or box.button(QMessageBox.Cancel))
+        box.exec_()
+        if box.clickedButton() is replace:
+            return "replace"
+        return "skip" if skip is not None and box.clickedButton() is skip else None
+
+    def start_images(self, worker, tasks):
+        """Run ``worker`` on the (image, output, ...) ``tasks``."""
+        split = self.stokes_buttons is not None and self.stokes() == "Split"
+        self.start_batch(
+            worker,
+            tasks,
+            processes=self.processes(),
+            output_folder=os.path.dirname(tasks[0][1]),
+            cleanup=_discard_output,
+            noun=("file", "files") if split else None,
+        )
+
+    def start_batch(self, worker, tasks, processes=1, output_folder="", cleanup=None, noun=None):
+        """Run ``worker`` on ``tasks`` in up to ``processes`` processes.
+        ``cleanup(task)`` is called, on a thread, for those not done if the
+        user stops it. ``noun``: what one task makes (else NOUN)."""
         self.output_folder = output_folder
+        self._noun = noun or self.NOUN
         self._done = self._failed = 0
         self._total = len(tasks)
         self._started = time.time()
@@ -799,7 +1146,7 @@ class BatchWindow(QDialog):
         self.cancel_button.setText("Stop")
         self.cancel_button.setEnabled(True)
         self._close_after_batch = False
-        runner = BatchRunner(worker, tasks, processes, parent=self)
+        runner = BatchRunner(worker, tasks, processes, parent=self, cleanup=cleanup)
         runner.result.connect(self._on_batch_result)
         runner.error.connect(self._on_batch_error)
         runner.finished.connect(self._on_batch_finished)
@@ -840,7 +1187,7 @@ class BatchWindow(QDialog):
         secondary = theme_manager.palette["text_secondary"]
         total = self._total
         handled = self._done + self._failed
-        noun = self.NOUN[0] if total == 1 else self.NOUN[1]
+        noun = self._noun[0] if total == 1 else self._noun[1]
         if finished:
             self.progress_count.setText(
                 f"{self._done}" + f"<span style='color:{secondary}'> of {total} {noun}</span>"
@@ -893,14 +1240,17 @@ class BatchWindow(QDialog):
     def batch_result(self, task, value):
         """Log ``value``, what the worker returned for ``task``; return
         whether the task worked."""
+        self.log(f"{_base(task[0])} → {_base(task[1])}", value or "")
         return True
 
     def batch_error(self, task, message):
         """The worker raised on ``task``."""
-        self.log(f"{os.path.basename(str(task[0]))}: {message}", "failed")
+        self.log(f"{_base(str(task[0]))}: {message}", "failed")
 
     def batch_finished(self, aborted):
-        """After the last task (a subclass may log a summary)."""
+        """After the last task: log how it went."""
+        if not aborted:
+            self.log(f"{self.DONE} {self._done} of {self._done + self._failed}")
 
     def _on_batch_result(self, index, value):
         if self.batch_result(self._batch.tasks[index], value) is False:

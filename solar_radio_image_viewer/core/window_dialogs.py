@@ -107,7 +107,7 @@ class WindowDialogsMixin:
             )
 
     def show_phase_shift_dialog(self, batch_mode=False):
-        """Show the dialog for shifting solar center to phase center"""
+        """Show the dialog for moving the Sun of images to its true position"""
         from ..dialogs import PhaseShiftDialog
 
         self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode))
@@ -147,7 +147,7 @@ class WindowDialogsMixin:
         try:
             from ..dialogs import UnitConversionDialog
 
-            dialog = UnitConversionDialog(self)
+            dialog = UnitConversionDialog(self, self._current_file())
             self._show_and_keep(dialog)
         except Exception:
             logger.exception("Could not open Convert units")
@@ -158,7 +158,7 @@ class WindowDialogsMixin:
         try:
             from ..dialogs import FormatConversionDialog
 
-            dialog = FormatConversionDialog(self)
+            dialog = FormatConversionDialog(self, self._current_file())
             self._show_and_keep(dialog)
         except Exception:
             logger.exception("Could not open Convert image format")

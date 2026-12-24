@@ -13,6 +13,7 @@ import hashlib
 import os
 import re
 import tempfile
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -251,7 +252,7 @@ def fits_image_path(path):
         os.makedirs(cache_dir, exist_ok=True)
         # Per process, so a background export of the same image cannot clash
         tmp = f"{cached}.{os.getpid()}.part.fits"
-        _export_casa_image(path, tmp)
+        export_casa_image(path, tmp, stokeslast=False)
         os.replace(tmp, cached)
     _exported[signature] = cached
     return cached
@@ -287,10 +288,11 @@ _RESERVED_KEYWORD = re.compile(
 )
 
 
-def _export_casa_image(path, fits_path):
+def export_casa_image(path, fits_path, stokeslast=True):
     """Write CASA image ``path`` to FITS file ``fits_path``, leaving out
     extra keywords that clash with those written from the image itself
-    (``path`` is not changed)."""
+    (``path`` is not changed). With CASA's tools, which are not thread-safe:
+    for a process of its own."""
     from .dependencies import IA as image
 
     tool = image()
@@ -298,13 +300,29 @@ def _export_casa_image(path, fits_path):
     try:
         misc = tool.miscinfo()
         if not any(_RESERVED_KEYWORD.match(key) for key in misc):
-            tool.tofits(fits_path, overwrite=True, stokeslast=False)
+            tool.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
             return
         copy = tool.subimage()  # in memory
         try:
             copy.setmiscinfo({k: v for k, v in misc.items() if not _RESERVED_KEYWORD.match(k)})
-            copy.tofits(fits_path, overwrite=True, stokeslast=False)
+            copy.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
         finally:
             copy.close()
     finally:
         tool.close()
+
+
+@contextmanager
+def as_fits(path, copy):
+    """The FITS file to read for the image ``path``: itself (see
+    readable_image_path), or for a CASA image its export to ``copy``, which is
+    gone afterwards."""
+    if not is_casa_image(path):
+        yield readable_image_path(path)
+        return
+    try:
+        export_casa_image(path, copy)
+        yield copy
+    finally:
+        if os.path.exists(copy):
+            os.remove(copy)

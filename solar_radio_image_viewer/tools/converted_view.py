@@ -16,8 +16,7 @@ import traceback
 from dataclasses import replace
 from typing import NamedTuple, Optional
 
-from ..processing.fits_io import is_fits, readable_image_path
-from ..processing.image_meta import casa_info, fits_header
+from ..processing.image_meta import brightness_unit, sky_frame
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
@@ -224,8 +223,7 @@ class ConvertedViewMixin:
         (product, _unit), low, high = shown
         if uses_rms(product):
             return shown
-        bunit = fits_header(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
-        return (product, product_unit(product, bunit)), low * factor, high * factor
+        return (product, product_unit(product, brightness_unit(path))), low * factor, high * factor
 
     def _copy_in(self, view, source, again=False):
         """A copy of the file ``source`` in ``view``, its sky frame and unit:
@@ -297,37 +295,7 @@ class ConvertedViewMixin:
     def _get_coordinate_system_from_image(self, imagepath):
         """The sky frame of a FITS file or CASA image: "hpc" for
         helioprojective, "radec" for RA/Dec, else "unknown"."""
-        imagepath = readable_image_path(imagepath)
-        if not imagepath or not os.path.exists(imagepath):
-            return "unknown"
-
-        try:
-            # For FITS files, check the header first (more reliable)
-            if is_fits(imagepath):
-                header = fits_header(imagepath)
-                axes = [str(header.get(key, "")).upper() for key in ("CTYPE1", "CTYPE2")]
-                if any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR")):
-                    return "hpc"
-                if "RA" in axes[0] or "DEC" in axes[1]:
-                    return "radec"
-        except Exception as e:
-            logger.warning(f"FITS header check failed: {e}")
-
-        try:
-            # For CASA images, use coordinate system info
-            csys = casa_info(imagepath).coordsys()
-
-            # Get direction reference code (e.g., 'J2000' for RA/Dec, 'SUN' for HPC)
-            ref_code = str(csys.referencecode("direction") or "").upper()
-            names = [n.upper() for n in csys.names()]
-            if "SUN" in ref_code or "SOLAR-X" in names or "SOLAR-Y" in names:
-                return "hpc"
-            if "J2000" in ref_code or "RIGHT ASCENSION" in names or "DECLINATION" in names:
-                return "radec"
-        except Exception as e:
-            logger.debug(f"No sky frame from CASA: {e}")
-
-        return "unknown"
+        return {"solar": "hpc", "radec": "radec"}.get(sky_frame(imagepath), "unknown")
 
 
 def _remove(path):

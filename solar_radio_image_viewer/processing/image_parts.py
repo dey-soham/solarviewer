@@ -1,15 +1,17 @@
 """
-Parts of an image as FITS files of their own: one Stokes plane, the product
+An image as a FITS file, whole or a part of it: one Stokes plane, the product
 shown, the pixels in a region.
 
 For the worker process (reading and writing take a while), so no Qt here.
 """
 
+import gzip
 import re
+import shutil
 
 import numpy as np
 
-from .fits_io import fits_image_path
+from .fits_io import as_fits, export_casa_image, fits_image_path, is_casa_image, is_fits
 from .image_meta import header_frequency
 from .stokes import (
     FITS_STOKES_CODES,
@@ -38,6 +40,26 @@ def take_stokes(header, data, stokes):
     header[f"CRPIX{axis}"] = header[f"CDELT{axis}"] = 1.0
     header[f"NAXIS{axis}"] = 1
     return header, plane
+
+
+def write_as_fits(imagename, outfile, stokes=None):
+    """Write the image to the FITS file ``outfile``: all of it, as it is, or
+    its ``stokes`` plane alone (see :func:`take_stokes`)."""
+    from astropy.io import fits
+
+    if stokes is not None:
+        with as_fits(imagename, f"{outfile}.whole.fits") as path, fits.open(path) as hdul:
+            header, data = take_stokes(hdul[0].header, hdul[0].data, stokes)
+            fits.writeto(outfile, data, header, overwrite=True)
+    elif is_casa_image(imagename):
+        export_casa_image(imagename, outfile)
+    elif not is_fits(imagename):
+        raise ValueError("It is neither a FITS file nor a CASA image")
+    elif imagename.lower().endswith(".gz") and not outfile.lower().endswith(".gz"):
+        with gzip.open(imagename, "rb") as packed, open(outfile, "wb") as copy:
+            shutil.copyfileobj(packed, copy)
+    else:
+        shutil.copyfile(imagename, outfile)
 
 
 def _plane_header(header, stokes):

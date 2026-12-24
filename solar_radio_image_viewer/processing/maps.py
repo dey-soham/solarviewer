@@ -5,11 +5,10 @@ Images in brightness temperature (K) from flux density (Jy/beam), and back.
 import os
 import re
 import tempfile
-from contextlib import contextmanager
 
 import numpy as np
 
-from .fits_io import is_fits, readable_image_path
+from .fits_io import as_fits
 from .image_meta import casa_info, header_frequency
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
@@ -47,6 +46,12 @@ def is_kelvin(unit):
     return str(unit or "").strip().lower() == "k"
 
 
+def in_unit(was, unit):
+    """Whether an image whose unit is ``was`` is in ``unit`` ("K" or
+    "Jy/beam") already."""
+    return is_kelvin(was) if unit == "K" else jansky_per_beam(was) == 1
+
+
 def kelvin_per_jansky(imagename, header):
     """The brightness temperature (K) of 1 Jy/beam in the image, whose FITS
     header is ``header``. One frequency for a cube, its first channel's."""
@@ -64,26 +69,6 @@ def kelvin_per_jansky(imagename, header):
     return KELVIN / (frequency / 1e9) ** 2 / (major * minor)
 
 
-@contextmanager
-def _as_fits(imagename, copy):
-    """The FITS file to read for ``imagename``: itself, or for a CASA image
-    its export to ``copy``, gone afterwards."""
-    if is_fits(imagename):
-        yield readable_image_path(imagename)
-        return
-    from .dependencies import IA
-
-    ia_tool = IA()
-    ia_tool.open(readable_image_path(imagename))
-    try:
-        ia_tool.tofits(copy, overwrite=True, stokeslast=False)
-        yield copy
-    finally:
-        ia_tool.close()
-        if os.path.exists(copy):
-            os.remove(copy)
-
-
 def convert_unit(imagename, outfile, unit):
     """Write the image ``imagename`` (a FITS file or a CASA image) in
     ``unit``, "K" or "Jy/beam", to the FITS file ``outfile``, all its planes.
@@ -92,17 +77,20 @@ def convert_unit(imagename, outfile, unit):
     from astropy.io import fits
 
     kelvin = unit == "K"
-    with _as_fits(imagename, outfile + TEMP_EXPORT_SUFFIX) as path, fits.open(path) as hdul:
+    with as_fits(imagename, outfile + TEMP_EXPORT_SUFFIX) as path, fits.open(path) as hdul:
         header, data = hdul[0].header.copy(), np.array(hdul[0].data)
         was = str(header.get("BUNIT", "")).strip()
-        flux = jansky_per_beam(was)
-        if is_kelvin(was) if kelvin else flux is not None:
+        if in_unit(was, unit):
             raise ValueError(f"The image is in {was} already")
+        flux = jansky_per_beam(was)
+        if flux is not None and not kelvin:
+            factor = flux  # (of mJy/beam)
         # (one that does not say its unit is taken to be in the other one)
-        if was and (flux is None if kelvin else not is_kelvin(was)):
+        elif was and (flux is None if kelvin else not is_kelvin(was)):
             raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
-        factor = kelvin_per_jansky(path, header)
-        factor = factor * (flux or 1) if kelvin else 1 / factor
+        else:
+            factor = kelvin_per_jansky(path, header)
+            factor = factor * (flux or 1) if kelvin else 1 / factor
 
     # (how the old values were stored, and their extremes)
     for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
@@ -110,11 +98,7 @@ def convert_unit(imagename, outfile, unit):
     header["BUNIT"] = unit
     if "RESTFRQ" not in header:  # (the conversions of coordinates drop the frequency axis)
         header["RESTFRQ"] = header_frequency(header)
-    header.add_history(
-        "Converted to brightness temperature with SolarViewer"
-        if kelvin
-        else "Converted from brightness temperature with SolarViewer"
-    )
+    header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
     fits.writeto(outfile, data * factor, header, overwrite=True)
     return factor
 
