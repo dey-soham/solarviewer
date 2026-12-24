@@ -1,14 +1,13 @@
 """Pieces both downloader windows use: the small widgets, the files timeline,
-the wrapping log, the tie that closes a downloader with the viewer that opened
-it, and the labelled wait for their first import. :func:`abandon` also serves
-the solar events viewer."""
+the wrapping log and the labelled wait for their first import. :func:`abandon`
+also serves the solar events viewer."""
 
 import importlib
 import os
 import re
 import sys
 
-from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QFont, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import QCheckBox, QLabel, QPushButton, QSizePolicy, QWidget
 
@@ -208,18 +207,3 @@ def render_log(view, lines):
         if status:
             cursor.insertText("  " + status, muted)
     view.moveCursor(QTextCursor.Start)
-
-
-class CloseWithViewer(QObject):
-    """Closes the downloader when the viewer that opened it closes (the
-    downloader is a window of its own, so Qt does not do it)."""
-
-    def __init__(self, window, viewer):
-        super().__init__(window)
-        self.window = window
-        viewer.installEventFilter(self)
-
-    def eventFilter(self, watched, event):
-        if event.type() == QEvent.Close and event.isAccepted():
-            self.window.close()
-        return False

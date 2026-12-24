@@ -120,11 +120,8 @@ class LoaderThread(QThread):
 def main():
     # Parse command-line arguments
     parser = argparse.ArgumentParser(
-        description="SolarViewer - A tool for visualizing and analyzing solar radio images and more.. ",
+        description="SolarViewer: view and analyze solar radio images, dynamic spectra and other solar data.",
         epilog="""
-  Full-featured viewer with comprehensive analysis tools, 
-                  coordinate systems, region selection, and statistical analysis.
-
 Examples:
   solarviewer                      # Launch standard viewer
   solarviewer image.fits           # Open image.fits in standard viewer
@@ -145,12 +142,12 @@ Examples:
         "-f",
         "--fast",
         action="store_true",
-        help="Start with fast preview mode enabled",
+        help="Start with Fast load on: large images open at a lower resolution, sooner",
     )
     parser.add_argument(
         "--light",
         action="store_true",
-        help="Start with light theme instead of dark theme",
+        help="Start in the light theme (otherwise the theme last used)",
     )
 
     # Add version information
@@ -250,9 +247,8 @@ Examples:
 
         show_error(
             None,
-            "Startup error",
-            "SolarViewer failed to start. Check that all dependencies are installed "
-            "and try again; the details say what went wrong.",
+            "SolarViewer could not start",
+            "Check that all dependencies are installed and try again; the details say what went wrong.",
             error_msg,
         )
         sys.exit(1)
@@ -284,15 +280,13 @@ Examples:
             show_native_crash_reports(native_crash_reports)
 
             # What CASA's look for newer data cost this start, and how to
-            # turn it off: in the log to read at leisure
+            # turn it off: in the log too, to read at leisure
             from .processing import casa_data
 
             headline, advice = casa_data.start_note()
             if headline:
                 logger.info(f"{headline}. {advice}")
-                win.statusBar().showMessage(
-                    f"{headline}. The log (View > Log console) says how to turn that off.", 30000
-                )
+                win.statusBar().showMessage(f"{headline}. {casa_data.HOW_TO_STOP}", 30000)
 
             # sunpy's solar colormaps take ~1 s to import; load them in the
             # background now that the window is up (they load on first use

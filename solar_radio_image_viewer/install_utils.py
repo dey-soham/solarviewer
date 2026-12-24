@@ -1,5 +1,6 @@
 import sys
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -19,6 +20,18 @@ Keywords=Solar;Radio;Astronomy;Image;Viewer;
 StartupNotify=true
 MimeType=image/fits;
 """
+
+
+def _exec_argument(path):
+    """``path`` as it is written in a desktop entry's Exec line: in quotes if
+    anything in it (a space) would mean something there."""
+    path = str(path)
+    if re.search(r"""[\s"'\\<>~|&;$*?#()`]""", path):
+        for special in '\\"`$':  # (the backslash first)
+            path = path.replace(special, "\\" + special)
+        # The line itself is read before the quotes are: its backslashes twice
+        path = '"' + path.replace("\\", "\\\\") + '"'
+    return path.replace("%", "%%")
 
 
 def install_desktop_integration():
@@ -101,7 +114,7 @@ def _install_linux():
 
     # 3. Create and Install Desktop File
     content = DESKTOP_TEMPLATE.format(
-        exec_path=executable_path, icon_path=target_icon_path
+        exec_path=_exec_argument(executable_path), icon_path=target_icon_path
     )
     target_desktop_path = applications_dir / "solarviewer.desktop"
 

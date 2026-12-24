@@ -13,13 +13,13 @@ import matplotlib.pyplot as plt
 import matplotlib.style as mplstyle
 from matplotlib import rcParams
 
+from PyQt5 import sip
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
     QMainWindow,
     QWidget,
     QAction,
-    QMessageBox,
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
@@ -36,7 +36,7 @@ from .ui.styles import (
     set_hand_cursor,
     set_tone,
 )
-from .ui.app import apply_theme
+from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
@@ -84,12 +84,14 @@ from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
 from .ui.busy import busy
+from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
+from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
-from .ui.errors import show_error
+from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -452,9 +454,15 @@ class SolarRadioImageTab(
 
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why the kept range was
-        not kept if it was not, that the image is blank if it is, and what
-        is the matter with its contours."""
-        notes = (getattr(self, "_range_note", ""), self.blank_product_note(), self.contour_note())
+        not kept if it was not, that the image is blank if it is, what is
+        the matter with its contours, and why it has no coordinates where
+        there is no CASA."""
+        notes = (
+            getattr(self, "_range_note", ""),
+            self.blank_product_note(),
+            self.contour_note(),
+            "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
+        )
         return " · ".join([message, *filter(None, notes)])
 
     def blank_product_note(self):
@@ -575,7 +583,7 @@ class SolarRadioImageTab(
         saying why), None if the user cancelled loading.
         """
         if not path and not getattr(self, "imagename", None):
-            QMessageBox.warning(self, "No image", "Please open an image first.")
+            say_image_needed(self)
             return False
 
         label = self.load_label(path) if reload_data else "Updating the display…"
@@ -757,6 +765,8 @@ class SolarRadioImageTab(
                     "Check that it is a FITS file or a CASA image, and that it is "
                     "complete (not still being copied or downloaded)."
                 )
+            elif isinstance(e, CasaMissing):
+                message = f"{name} could not be read. {e}"
             else:
                 reason = f"Something went wrong loading or drawing {name}: {e}"
                 advice = "The details below, and the log (View > Log console), say more."
@@ -1173,6 +1183,8 @@ class SolarRadioImageViewerApp(
 
         self.fast_preview = fast_preview  # images open with Fast load on
         self._start_paths = [start] if isinstance(start, str) else list(start or [])
+        self._closing_after = []  # windows this one waits for, to close
+        self._restarting = False  # closing to start again
         on_stage = on_stage or (lambda text, percent: None)
 
         # Initialize bundled fonts before any widgets are created
@@ -1180,14 +1192,18 @@ class SolarRadioImageViewerApp(
 
         self.setWindowTitle("SolarViewer")
 
+        # Low enough for a 1920x1080 laptop at 150% (fit_to_screen lowers it
+        # further where that does not fit); the bars need the width
+        self.setMinimumHeight(560)
         fit_to_screen(self, 1920, 1080)
+        self.setMinimumWidth(1100)
 
         # The image tabs: their strip at the right end of the menu bar
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
+        self.tab_widget.renamed.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
-        self.setMinimumSize(1100, 720)
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
@@ -1382,21 +1398,21 @@ class SolarRadioImageViewerApp(
         self.update_window_title()
 
     def update_window_title(self, *args):
-        """Window title: the current tab's image, then the app name."""
+        """Window title: the current tab's image, then the app name. The
+        menus follow the image too."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             name = self.tab_widget.tabText(self.tab_widget.currentIndex())
             self.setWindowTitle(f"{name} — SolarViewer")
         else:
             self.setWindowTitle("SolarViewer")
+        self.refresh_commands()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""
         with busy("Applying the theme…", self):
             new_theme = theme_manager.toggle_theme()
-        self.statusBar().showMessage(
-            f"Switched to {'Light' if new_theme == 'light' else 'Dark'} mode"
-        )
+        self.statusBar().showMessage(f"Switched to {new_theme} mode")
 
     def _toggle_fullscreen(self):
         """Toggle fullscreen mode for the main window."""
@@ -1407,27 +1423,9 @@ class SolarRadioImageViewerApp(
 
     def _open_preferences_dialog(self):
         """Open the application preferences dialog (non-modal)."""
-        # Reuse existing dialog or create new one
-        if (
-            hasattr(self, "_preferences_dialog")
-            and self._preferences_dialog is not None
-        ):
-            try:
-                self._preferences_dialog.raise_()
-                self._preferences_dialog.activateWindow()
-                return
-            except RuntimeError:
-                # Dialog was deleted
-                self._preferences_dialog = None
-
         from .dialogs import PreferencesDialog
 
-        self._preferences_dialog = PreferencesDialog(self)
-        self._preferences_dialog.setAttribute(Qt.WA_DeleteOnClose)
-        self._preferences_dialog.destroyed.connect(
-            lambda: setattr(self, "_preferences_dialog", None)
-        )
-        self._preferences_dialog.show()
+        self._show_one(PreferencesDialog)
 
     def _on_theme_changed(self, new_theme):
         """Handle theme change events."""
@@ -1555,22 +1553,62 @@ class SolarRadioImageViewerApp(
             and self.tab_widget.currentWidget().handle_view_key(event)
         ):
             pass
-        elif event.key() == Qt.Key_F5:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("minmax")
-        elif event.key() == Qt.Key_F6:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("p1_99")
-        elif event.key() == Qt.Key_F7:
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.apply_auto_range("p01_999")
-        else:
+        elif not self.explain_shortcut(event):
             super().keyPressEvent(event)
 
+    def _close_other_windows(self):
+        """Close the windows opened from this one as if each were closed by
+        hand: it keeps its settings, and stops what it is doing. Asks first
+        if that would lose work (a downloader's ``work_to_stop()`` says what;
+        it may be hidden, downloading in the background).
+        Whether they have all gone: one making a video closes only once that
+        has stopped, and this window then closes after it."""
+        self._closing_after = []
+        others, work = [], []
+        for window in QApplication.topLevelWidgets():
+            if window.windowType() not in (Qt.Window, Qt.Dialog) or isinstance(window, SolarRadioImageViewerApp):
+                continue
+            stops = window.work_to_stop() if hasattr(window, "work_to_stop") else ""
+            if stops:
+                work.append(f"{stops}.")
+            if stops or window.isVisible():
+                others.append(window)
+        if work and not ask(
+            self,
+            "Stop and close SolarViewer?",
+            " ".join(work) + " Closing SolarViewer stops that.",
+            "Stop and close",
+            "Keep it open",
+        ):
+            return False
+        for window in others:
+            if not sip.isdeleted(window):
+                window.close()
+        self._closing_after = [w for w in others if not sip.isdeleted(w) and w.isVisible()]
+        if not self._closing_after:
+            return True
+        self.statusBar().showMessage("Stopping what is still running, then closing…")
+        QTimer.singleShot(100, self._close_after_others)
+        return False
+
+    def _close_after_others(self):
+        """Close once the windows still stopping their work have gone."""
+        if any(not sip.isdeleted(w) and w.isVisible() for w in self._closing_after):
+            QTimer.singleShot(100, self._close_after_others)
+        else:
+            self.close()
+
+    def restart(self):
+        """Close, and start SolarViewer again as it was started: for a new UI
+        scale, or an update. Not if the closing is called off."""
+        self._restarting = True
+        if not self.close() and not self._closing_after:
+            self._restarting = False
+
     def closeEvent(self, event):
+        if not self._close_other_windows():
+            event.ignore()
+            return
         # Gone at once: the cleaning up below takes a moment
         self.hide()
         image_prefetcher.shutdown()
@@ -1585,9 +1623,9 @@ class SolarRadioImageViewerApp(
             page.cleanup()
         super().closeEvent(event)
 
-        # Ensure the entire application (including Log Console) quits
-        from PyQt5.QtWidgets import QApplication
-
+        # Ensure the entire application (including the log console) quits
+        if self._restarting:
+            start_again_at_exit()
         QApplication.instance().quit()
 
 

@@ -1,14 +1,26 @@
 """
-Error dialogs that say what went wrong and what to try, in plain words, with
-the technical detail (the exception, a traceback) behind "Show Details".
+Telling the user, in plain words, that something went wrong or is missing: the
+subject on a line of its own, what happened and what to do under it, and the
+technical detail (the exception, a traceback) behind "Show details…".
+
+A command that needs an image or a region while there is none says so with
+``say_image_needed`` or ``say_region_needed``, so that it reads the same
+everywhere. (The menus grey such commands, with the same words: core/menus.py.)
 """
 
-from PyQt5.QtWidgets import QMessageBox
+from PyQt5.QtCore import Qt
+from PyQt5.QtWidgets import QLabel, QMessageBox
+
+IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
+REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
+ANNOTATION_NEEDED = "Select an annotation first, with the Annotate tool (A)"
+ANNOTATIONS_NEEDED = "There are no annotations on this image"
 
 
 def word_details_button(box):
     """Sentence case on the details button of ``box``, after its
-    setDetailedText: Qt writes "Show Details..." back on every press."""
+    setDetailedText and setWindowModality: Qt writes "Show Details..." back
+    then, and on every press (after which it is worded again: queued)."""
     for button in box.buttons():
         if box.buttonRole(button) == QMessageBox.ActionRole:
             # Qt made this button: held by its own handler alone, both would
@@ -18,19 +30,66 @@ def word_details_button(box):
             button.clicked.connect(
                 lambda: button.setText(
                     "Hide details…" if button.text().startswith("Hide") else "Show details…"
-                )
+                ),
+                Qt.QueuedConnection,
             )
 
 
-def show_error(parent, title, message, detail=None):
-    """A modal error dialog: ``title`` (what failed) over ``message`` for
-    the user, ``detail`` (an exception or text) for a bug report. The title
-    is in the box as well as on its title bar, which some desktops do not
-    show."""
-    box = QMessageBox(QMessageBox.Critical, title, title, QMessageBox.Ok, parent)
+def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.Ok, modality=None):
+    """A box saying ``title`` (what it is about, which stands out) over
+    ``message``, with ``detail`` (an exception or text) for a bug report. The
+    title is in the box as well as on its title bar, which some desktops do
+    not show. To wait for it, ``exec_()`` it; to show it and go on, give its
+    ``modality``."""
+    box = QMessageBox(icon, title, title, buttons, parent)
+    if modality is not None:
+        box.setWindowModality(modality)
     box.setInformativeText(message)
+    # A path or a command in it is there to be copied
+    box.findChild(QLabel, "qt_msgbox_informativelabel").setTextInteractionFlags(Qt.TextBrowserInteraction)
     if detail:
         box.setDetailedText(str(detail))
         word_details_button(box)
-    box.setDefaultButton(QMessageBox.Ok)  # (not Show Details, which comes first)
+    if buttons & QMessageBox.Ok:
+        box.setDefaultButton(QMessageBox.Ok)  # (not Show details, which comes first)
+    return box
+
+
+def show_error(parent, title, message, detail=None):
+    """What went wrong: waits until it is read."""
+    message_box(parent, QMessageBox.Critical, title, message, detail).exec_()
+
+
+def show_warning(parent, title, message, detail=None):
+    """What cannot be done as things are, and what to do: waits until it is read."""
+    message_box(parent, QMessageBox.Warning, title, message, detail).exec_()
+
+
+def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question):
+    """Whether to go on, with buttons that say what they do. ``no`` is what
+    Enter and Esc press: what cannot be undone takes a click."""
+    box = message_box(parent, icon, title, message, buttons=QMessageBox.NoButton)
+    go_on = box.addButton(yes, QMessageBox.AcceptRole)
+    stop = box.addButton(no, QMessageBox.RejectRole)
+    box.setDefaultButton(stop)
+    box.setEscapeButton(stop)
     box.exec_()
+    return box.clickedButton() is go_on
+
+
+def say_image_needed(widget):
+    """Say in the status bar of the main window ``widget`` is in, or was
+    opened from, that a command needs an image."""
+    _say(widget, IMAGE_NEEDED)
+
+
+def say_region_needed(widget):
+    """The same of a region."""
+    _say(widget, REGION_NEEDED)
+
+
+def _say(widget, text):
+    window = widget.window()
+    while not hasattr(window, "statusBar"):
+        window = window.parentWidget().window()
+    window.statusBar().showMessage(text, 8000)

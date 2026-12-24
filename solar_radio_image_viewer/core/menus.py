@@ -5,12 +5,15 @@ The main window's menu bar, and opening images from it (Open, Open Recent).
 import logging
 import os
 
-from PyQt5.QtCore import QEvent, QObject, Qt
+from PyQt5.QtCore import QEvent, QObject, QSettings, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
+
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, REGION_NEEDED, show_error
+from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
     clear_recent_images,
     forget_image,
@@ -18,12 +21,24 @@ from ..ui.recent_files import (
     recent_images,
     told_apart,
 )
-from ..ui.styles import (
-    theme_manager,
-)
+from ..ui.styles import theme_manager
 from .file_navigation import what_to_open
 
 logger = logging.getLogger(__name__)
+
+# The switches of the menus are kept in the settings, under these names
+SCROLL_ZOOM = "view/scroll_zoom"
+AUTO_PRESETS = "display/auto_presets"
+
+# What a command can need, in the words said where it is missing, and whether
+# a pane has it (all of them need an image too)
+NEEDS = {
+    IMAGE_NEEDED: lambda pane: pane.current_image_data is not None,
+    # (one selected, and on the image)
+    REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
+    ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
+    ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+}
 
 # Opened at once, more files than this are asked about first. Of those that
 # do not open, this many are said in the window: it has to fit the screen
@@ -43,22 +58,29 @@ def tab_step(key, modifiers):
 
 
 class TabKeys(QObject):
-    """The tab keys of ``window``, taken from its key presses before the
-    widget with the keyboard has them. Not shortcuts: a desktop matches
-    Ctrl+Shift+Tab against both Ctrl+Shift+Tab and Ctrl+Backtab, and a key
-    that matches two shortcuts is ambiguous to Qt, which then does nothing."""
-
-    def __init__(self, window):
-        super().__init__(window)
-        self._window = window
+    """The tab keys of the main window, taken from the application's key
+    presses before the widget with the keyboard has them. Not shortcuts: a
+    desktop matches Ctrl+Shift+Tab against both Ctrl+Shift+Tab and
+    Ctrl+Backtab, and a key that matches two shortcuts is ambiguous to Qt,
+    which then does nothing."""
 
     def eventFilter(self, receiver, event):
         if event.type() == QEvent.KeyPress and isinstance(receiver, QWidget):
             step = tab_step(event.key(), event.modifiers())
-            if step and receiver.window() is self._window:
-                self._window.step_tab(step)
+            window = receiver.window() if step else None
+            if isinstance(window, MenusMixin):
+                window.step_tab(step)
                 return True
         return False
+
+
+_tab_keys = None  # the one on the application
+
+
+def _drop_tab_keys():
+    app = QApplication.instance()
+    if _tab_keys is not None and app is not None:
+        app.removeEventFilter(_tab_keys)
 
 
 class MenusMixin:
@@ -76,10 +98,9 @@ class MenusMixin:
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
-    ``open_spectrum``,
-    ``save_sub_image``, ``save_tb_map_as_fits``, ``show_about_dialog``,
-    ``setup_annotate_menu``,
-    ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
+    ``open_spectrum``, ``save_sub_image``, ``save_tb_map_as_fits``,
+    ``setup_annotate_menu``, ``show_about_dialog``, ``show_cache_manager``,
+    ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
@@ -90,6 +111,8 @@ class MenusMixin:
 
     def create_menus(self):
         """File · View · Image · Tools · Download · Apps · Help."""
+        self._commands = {}  # what an action needs, and its own status tip
+        self.switches = {}  # the actions of the menus' switches, by their settings
         menubar = self.menuBar()
         self._create_file_menu(menubar)
         self._create_view_menu(menubar)
@@ -105,7 +128,12 @@ class MenusMixin:
         through the image tabs, from the last round to the first. The tabs
         are a strip and a stack of pages (DocumentTabs), not a QTabWidget,
         which would do this by itself (TabKeys)."""
-        QApplication.instance().installEventFilter(TabKeys(self))
+        global _tab_keys
+        if _tab_keys is None:
+            _tab_keys = TabKeys()
+            QApplication.instance().installEventFilter(_tab_keys)
+            # Destroying the windows at exit must not run it (see qt_exit)
+            before_qt_exit(_drop_tab_keys)
 
     def step_tab(self, step):
         """Show the tab ``step`` places on (1: the next, -1: the one
@@ -114,8 +142,9 @@ class MenusMixin:
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
 
-    def _action(self, menu, text, slot, tip, shortcut=None):
-        """Add an action to ``menu``; ``shortcut`` is a key or a list of them."""
+    def _action(self, menu, text, slot, tip, shortcut=None, needs=None):
+        """Add an action to ``menu``; ``shortcut`` is a key or a list of
+        them; ``needs``, one of NEEDS, what it does not work without."""
         act = QAction(text, self)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
@@ -125,7 +154,54 @@ class MenusMixin:
         act.setStatusTip(tip)
         act.triggered.connect(slot)
         menu.addAction(act)
+        if needs:
+            self.needs(act, needs)
         return act
+
+    def _switch(self, menu, text, setting, tip):
+        """Add a switch to ``menu``, on at first, kept in the settings as
+        ``setting``. Preferences has it too, in the same words."""
+        act = QAction(text, self, checkable=True)
+        act.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
+        act.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
+        act.setStatusTip(tip)
+        menu.addAction(act)
+        self.switches[setting] = act
+        return act
+
+    def needs(self, action, what):
+        """``action`` is greyed, and says so, while the active pane lacks
+        ``what`` (one of NEEDS)."""
+        self._commands[action] = (what, action.statusTip())
+        # (a menu passes over its greyed entries, so the status bar does not
+        # say their tip: a tooltip does. The other entries have none.)
+        for menu in action.associatedWidgets():
+            menu.setToolTipsVisible(True)
+
+    def refresh_commands(self):
+        """Offer the commands that have what they need in the active pane;
+        the others are greyed, and say what is missing in the place of what
+        they do. Called when the tab, the pane, its image or its region
+        changes."""
+        pane = self.tab_widget.currentWidget()
+        if pane is None or not NEEDS[IMAGE_NEEDED](pane):
+            missing = dict.fromkeys(NEEDS, IMAGE_NEEDED)
+        else:
+            missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
+        for action, (what, tip) in self._commands.items():
+            action.setEnabled(not missing[what])
+            action.setStatusTip(missing[what] or tip)
+            action.setToolTip(missing[what])
+
+    def explain_shortcut(self, event):
+        """Qt passes the key of a greyed command on as any other: say in the
+        status bar what the command needs. Whether it was one."""
+        pressed = QKeySequence(int(event.modifiers()) | event.key())
+        for action in self._commands:
+            if not action.isEnabled() and pressed in action.shortcuts():
+                self.statusBar().showMessage(action.statusTip(), 8000)
+                return True
+        return False
 
     def _create_file_menu(self, menubar):
         """File: open, tabs, remote server, export, preferences, quit."""
@@ -142,8 +218,8 @@ class MenusMixin:
         self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
 
         menu.addSeparator()
-        self._action(menu, "New tab", self.handle_add_tab, "Open a new image tab", "Ctrl+N")
-        self._action(menu, "Close tab", self.close_current_tab, "Close the current tab", "Ctrl+W")
+        self._action(menu, "New tab", self.handle_add_tab, "An empty tab, for another image", "Ctrl+N")
+        self._action(menu, "Close tab", self.close_current_tab, "Close this tab and what it shows", "Ctrl+W")
 
         menu.addSeparator()
         remote = menu.addMenu("Remote server")
@@ -159,44 +235,48 @@ class MenusMixin:
         self.disconnect_remote_act.setVisible(False)  # until connected
         self.clear_cache_act = self._action(
             menu, "Manage cache…", self.show_cache_manager,
-            "View and manage cached data (remote files, NOAA events, etc.)")
+            "View and manage cached data (remote files, solar activity, etc.)")
         menu.aboutToShow.connect(self._update_cache_menu_item)
 
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"])
+                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
         export = menu.addMenu("Export image as")
+        self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image's data as a FITS file", "Ctrl+Shift+F")
+                     "Save the image's data as a FITS file", "Ctrl+Shift+F", IMAGE_NEEDED)
         self._action(export, "CASA image…", self.export_as_casa_image,
-                     "Save the image's data as a CASA image")
+                     "Save the image's data as a CASA image", needs=IMAGE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H")
+                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H", IMAGE_NEEDED)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
-                     "Convert the image to brightness temperature (K) and save it as FITS")
+                     "Convert the image to brightness temperature (K) and save it as FITS",
+                     needs=IMAGE_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
-                     "Application preferences (UI scale, etc.)", "Ctrl+,")
+                     "The theme and the UI scale, how images open, and what is looked for at the start",
+                     "Ctrl+,")
         menu.addSeparator()
-        self._action(menu, "Exit", self.close, "Exit the application", "Ctrl+Q")
+        self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
         """View: theme, fullscreen, scroll zoom, log console."""
         menu = menubar.addMenu("&View")
         self.theme_action = self._action(
             menu, "Switch to light mode", self.toggle_theme,
-            "Toggle between dark and light themes", "Ctrl+D")
+            "Change the theme of SolarViewer and of the windows opened from it", "Ctrl+D")
         self.fullscreen_action = self._action(
-            menu, "Toggle fullscreen", self._toggle_fullscreen, "Toggle fullscreen mode", "F11")
-        self.scroll_zoom_action = QAction("Interactive scroll zoom", self, checkable=True)
-        self.scroll_zoom_action.setChecked(True)
-        self.scroll_zoom_action.setStatusTip("Enable/disable zooming with the mouse wheel")
-        menu.addAction(self.scroll_zoom_action)
+            menu, "Toggle fullscreen", self._toggle_fullscreen,
+            "Give this window the whole screen, or take it back", "F11")
+        self.scroll_zoom_action = self._switch(
+            menu, "Scroll to zoom", SCROLL_ZOOM,
+            "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
         menu.addSeparator()
         self.log_console_action = self._action(
-            menu, "Log console", self.show_log_console, "Show the application's log", "Ctrl+L")
+            menu, "Log console", self.show_log_console,
+            "What SolarViewer prints and logs, as it comes, and where its log file is", "Ctrl+L")
 
         self._update_theme_action_text()
         theme_manager.register_callback(self._on_theme_changed)
@@ -207,33 +287,32 @@ class MenusMixin:
         region."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
-                     "The current image's header and details", "Ctrl+M")
+                     "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
         presets = menu.addMenu("Display presets")
-        self.auto_preset_act = QAction("Auto-apply instrument presets", self, checkable=True)
-        self.auto_preset_act.setChecked(True)
-        self.auto_preset_act.setStatusTip(
-            "Automatically apply colormaps and limits for known instruments (AIA, LASCO, etc.)"
-        )
-        presets.addAction(self.auto_preset_act)
+        self.auto_preset_act = self._switch(
+            presets, "Auto-apply instrument presets", AUTO_PRESETS,
+            "Open images of known instruments (AIA, HMI, LASCO…) with their usual colormap and range")
         presets.addSeparator()
         self._add_preset_actions(presets)
         self._add_radial_filter_menu(menu)
 
         # The Annotate tool's commands (tools/annotations.py)
-        self.setup_annotate_menu(menu.addMenu("Annotate"))
+        annotate = menu.addMenu("Annotate")
+        self.needs(annotate.menuAction(), IMAGE_NEEDED)
+        self.setup_annotate_menu(annotate)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
-                     "Fit a 2D Gaussian to the selected region", "Ctrl+G")
+                     "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the selected region as a new CASA image", "Ctrl+Shift+S")
+                     "Save the selected region as a new CASA image", "Ctrl+Shift+S", REGION_NEEDED)
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the selected region as a CASA region file", "Ctrl+R")
+                     "Save the selected region as a CASA region file", "Ctrl+R", REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them."""
@@ -265,31 +344,31 @@ class MenusMixin:
         self._action(menu, "Solar activity viewer", self.show_noaa_events_viewer,
                      "Flares, active regions and other solar activity of a day")
         self._action(menu, "Helioviewer browser", self.open_helioviewer_browser,
-                     "Browse solar images from Helioviewer")
+                     "Solar images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")
         menu.addSeparator()
         self._action(menu, "Dynamic spectrum viewer",
-                     lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer", "Dynamic Spectrum Viewer"),
-                     "View and clean dynamic spectra FITS files")
+                     lambda: self._launch_pipeline_tool("dynamic_spectrum_viewer"),
+                     "Look at dynamic spectra (FITS files), clean them and measure bursts")
         self._action(menu, "Create dynamic spectra…",
-                     lambda: self._launch_pipeline_tool("create_dynamic_spectra", "Dynamic Spectra Creator"),
-                     "Create dynamic spectra FITS from MS files")
+                     lambda: self._launch_pipeline_tool("create_dynamic_spectra"),
+                     "Make a dynamic spectrum (FITS) from Measurement Sets, here or on a server")
         self._action(menu, "Calibration table visualizer",
-                     lambda: self._launch_pipeline_tool("caltable_visualizer", "Calibration Table Visualizer"),
+                     lambda: self._launch_pipeline_tool("caltable_visualizer"),
                      "Visualize bandpass, selfcal, and crossphase calibration tables")
         self._action(menu, "Log viewer",
-                     lambda: self._launch_pipeline_tool("log_viewer", "Log Viewer"),
+                     lambda: self._launch_pipeline_tool("log_viewer"),
                      "View and filter pipeline log files")
 
     def _create_help_menu(self, menubar):
         """Help: shortcuts, updates, about."""
         menu = menubar.addMenu("&Help")
         self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
-                     "Show keyboard shortcuts", "F1")
+                     "Every key and mouse gesture of this window, with a field to find one", "F1")
         self._action(menu, "Check for updates…", self.show_update_dialog,
-                     "Check for application updates")
+                     "See whether there is a newer version, and install it")
         menu.addSeparator()
         self._action(menu, "About SolarViewer", self.show_about_dialog,
-                     "Show information about this application")
+                     "Its version, what it runs on, and where to report a problem")
 
     def open_image(self):
         """Open a FITS file or CASA image in the current tab (File menu)."""

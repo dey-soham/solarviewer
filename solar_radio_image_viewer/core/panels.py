@@ -43,9 +43,10 @@ from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.open_image import path_from_text
 from ..ui.searchable_combobox import ColormapSelector
-from ..ui.stretch_combo import StretchCombo
 from ..ui.icons import launcher_icon, themed_icon
+from ..ui.looks import RADIO_COLORMAPS
 from ..ui.stokes_picker import StokesPicker
+from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import set_tone
 from ..ui.widgets import (
     PathEdit,
@@ -284,22 +285,9 @@ class PanelsMixin:
         self.stokes_picker.productShown.connect(self._follow_threshold_use)
         self._follow_threshold_use(self.stokes_combo.currentText())
 
-        # Colormap and stretch
-        radio_colormaps = [
-            "viridis",
-            "plasma",
-            "inferno",
-            "magma",
-            "gist_heat",
-            "hot",
-            "CMRmap",
-            "gnuplot2",
-            "jet",
-            "twilight",
-        ]
-        all_colormaps = sorted(plt.colormaps())
+        # Colormap and stretch (as take_usual_look sets them)
         self.cmap_combo = ColormapSelector(
-            preferred_items=radio_colormaps, all_items=all_colormaps
+            preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
         )
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self.update_display)

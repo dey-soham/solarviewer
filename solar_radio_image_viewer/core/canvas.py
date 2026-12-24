@@ -946,13 +946,20 @@ class CanvasMixin:
         else:
             self.canvas.setCursor(Qt.ArrowCursor)
 
+    def _scroll_zooms(self):
+        """Whether scrolling and pinching zoom the image (View > Scroll to
+        zoom, which stays off once it is switched off: the status bar says
+        so)."""
+        switch = getattr(self.window(), "scroll_zoom_action", None)
+        if switch is None or switch.isChecked():
+            return True
+        self.show_status_message("Scroll to zoom is off (View > Scroll to zoom)", timeout=2000, flush=False)
+        return False
+
     def _on_mouse_scroll(self, event):
         """Zoom about the mouse: a glide per wheel notch, directly for trackpads."""
-        # Check if feature is enabled in View menu
-        main_window = self.window()
-        if hasattr(main_window, "scroll_zoom_action"):
-            if not main_window.scroll_zoom_action.isChecked():
-                return
+        if not self._scroll_zooms():
+            return
 
         ax = self._nav_axes()
         if ax is None or event.inaxes is not ax:
@@ -970,6 +977,8 @@ class CanvasMixin:
 
     def _on_pinch(self, event):
         """Trackpad pinch: zoom about the fingers."""
+        if not self._scroll_zooms():
+            return
         ax = self._nav_axes()
         if ax is None:
             return

@@ -20,6 +20,8 @@ from PyQt5.QtCore import QSettings, Qt, qInstallMessageHandler
 from PyQt5.QtGui import QColor, QPalette
 from PyQt5.QtWidgets import QApplication
 
+from .. import NO_CASA_LOOK, configure_casa
+from ..processing.casa_data import LOOK_FOR_NEWER
 from .activity import start_indicator
 from .styles import theme_manager
 
@@ -262,6 +264,9 @@ def create_app(theme=None, argv=None):
             qInstallMessageHandler(_quiet_wayland)
         app.setStyle("Fusion")
         app.setDesktopFileName(DESKTOP_FILE_NAME)
+        if not QSettings(*SETTINGS).value(LOOK_FOR_NEWER, True, type=bool):
+            os.environ[NO_CASA_LOOK] = "1"  # (for the processes it starts too)
+            configure_casa()
     theme_manager._current_theme = theme or saved_theme()
     theme_manager.initialize_fonts()
     apply_theme(app)
@@ -299,26 +304,15 @@ def _quiet_wayland(kind, context, message):
     _quiet_start(kind, context, message, _QT_NOISE + _WAYLAND_NOISE)
 
 
-def restart_application():
-    """Close SolarViewer and start it again as it was started."""
+def start_again_at_exit():
+    """Start SolarViewer again, as it was started, in the place of this one
+    as it quits. Called last thing before the quit, so that what is already
+    waiting for it (the batch runner, a pip update) still runs."""
     # The command as it was typed: sys.argv loses a "python -m"
-    python = sys.executable
-    args = sys.orig_argv[1:]
+    command = [sys.executable] + sys.orig_argv[1:]
     QSettings(*SETTINGS).sync()  # (exec does not wait for QSettings to write)
-
-    def start_new_instance():
-        os.execv(python, [python] + args)
-
-    app = QApplication.instance()
-    if app:
-        # Connected last, so that what is already waiting for the quit
-        # (the batch runner, a pip update) still runs. Closing the windows
-        # stops the workers and removes the tabs' temporary files.
-        app.aboutToQuit.connect(start_new_instance)
-        app.closeAllWindows()
-        app.quit()
-    else:
-        start_new_instance()
+    os.environ.pop(NO_CASA_LOOK, None)  # (which may have changed)
+    QApplication.instance().aboutToQuit.connect(lambda: os.execv(command[0], command))
 
 
 def apply_theme(app=None):

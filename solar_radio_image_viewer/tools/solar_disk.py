@@ -11,6 +11,7 @@ from ..dialogs.form import settings_applied
 from ..processing.image_meta import casa_obs_time
 from ..processing.plot_style import USUAL_DIAMETER
 from ..shape_annotations import pixel_scales_deg
+from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +111,7 @@ class SolarDiskMixin:
     def set_solar_disk_center(self):
         """The solar disk's settings, beside the image."""
         if self.current_image_data is None:
-            self.show_status_message("Open an image first")
+            say_image_needed(self)
             return
         from ..dialogs.solar_disk_style import SolarDiskDialog
 

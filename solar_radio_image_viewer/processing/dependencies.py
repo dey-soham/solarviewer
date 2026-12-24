@@ -3,7 +3,13 @@ Optional heavy dependencies (CASA, astropy) and their availability flags.
 
 Import ``IA``, ``CASA_AVAILABLE``, ``u`` and ``ASTROPY_AVAILABLE`` from here
 rather than importing casatools directly, so CASA logging is configured once.
+``CASA_ERROR`` is why there is no CASA, if there is none (see CasaMissing in
+casa_tasks).
 """
+
+import logging
+
+logger = logging.getLogger(__name__)
 
 # casatools loads its own libsqlite3, which lacks symbols Python's sqlite3
 # needs; imported after it, sqlite3 fails, and sunpy with it. CASA itself does
@@ -38,18 +44,22 @@ try:
         pass
 
     CASA_AVAILABLE = True
-except ImportError:
-    print(
-        "WARNING: CASA tools not found. This application requires CASA to be installed."
-    )
+    CASA_ERROR = ""
+except ImportError as e:
     CASA_AVAILABLE = False
+    CASA_ERROR = str(e)
     IA = None
+    logger.warning(
+        f"CASA is not installed or does not load ({CASA_ERROR}): FITS images are shown "
+        "without coordinates, and CASA images not at all. To install it: "
+        "pip install casatools casatasks"
+    )
 
 try:
     import astropy.units as u
 
     ASTROPY_AVAILABLE = True
-except ImportError:
-    print("WARNING: astropy not found. Some functionality will be limited.")
+except ImportError as e:
+    logger.warning(f"astropy is not installed or does not load ({e}): FITS files cannot be read")
     ASTROPY_AVAILABLE = False
     u = None

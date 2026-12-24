@@ -26,6 +26,7 @@ from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import canvas_ground, field_label, readable_number, stat_row
 from ..processing.regions import region_pixels, statistics
 from ..ui.busy import busy
+from ..ui.errors import say_region_needed
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import style_figure
 from ..ui.styles import FONT_SMALL, SPACE_M, set_hand_cursor, theme_manager
@@ -442,7 +443,7 @@ class RoiStatsMixin:
     def _show_roi_histogram(self):
         """Show histogram of pixel values in current ROI with fitting options"""
         if self.current_roi is None or self.current_image_data is None:
-            QMessageBox.warning(self, "No region", "Draw a region first, with the Rectangle or Ellipse tool")
+            say_region_needed(self)
             return
 
         # The pixels the statistics are of

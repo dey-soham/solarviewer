@@ -6,6 +6,9 @@ Everything is driven by the tables below:
 - ``AUTO_RANGES``: display-range modes that keep the current colormap/stretch.
 - ``INSTRUMENTS``: colormap, stretch, gamma and range per instrument/variant.
 
+An image that no preset is for opens with the look chosen in Preferences
+(ui/looks.py).
+
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
 the Display presets menu automatically) and, if it should be applied automatically on
 load, a rule in ``detect_instrument``.
@@ -24,6 +27,8 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
 from ..ui.busy import busy
+from ..ui.errors import IMAGE_NEEDED
+from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
@@ -100,9 +105,6 @@ AUTO_RANGES = {
 # --------------------------------------------------------------------------
 # Instrument presets
 # --------------------------------------------------------------------------
-
-# How an image opens that no preset is for: (stretch, colormap, gamma)
-USUAL_LOOK = ("power", "viridis", 1.0)
 
 
 @dataclass(frozen=True)
@@ -349,8 +351,9 @@ class PresetsMixin:
     def take_usual_look(self):
         """The controls as an image opens that no preset is for; nothing is
         drawn. Returns its (stretch, colormap, gamma)."""
-        self._set_look(*USUAL_LOOK)
-        return USUAL_LOOK
+        look = usual_look()
+        self._set_look(*look)
+        return look
 
     def _set_look(self, stretch, cmap, gamma):
         """Put a look on the controls, without signals: their handlers would
@@ -361,7 +364,7 @@ class PresetsMixin:
             combo.blockSignals(False)
         self.gamma_entry.setText(_format_gamma(gamma))
         self.gamma_slider.blockSignals(True)  # (the slider shows the gamma in the box)
-        self.gamma_slider.setValue(round(min(max(gamma, 0.05), 3.0) * 20))
+        self.gamma_slider.setValue(round(min(max(gamma, GAMMA_MIN), GAMMA_MAX) * 20))
         self.gamma_slider.blockSignals(False)
         self.update_gamma_slider_state()
 
@@ -527,7 +530,7 @@ class PresetMenuMixin:
 
     Host attributes/methods used:
 
-    ``tab_widget``
+    ``needs``, ``tab_widget``
     """
 
     def _apply_to_current_tab(self, method_name, *args):
@@ -547,6 +550,7 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
+            self.needs(action, IMAGE_NEEDED)
 
         for mode, auto in AUTO_RANGES.items():
             add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)

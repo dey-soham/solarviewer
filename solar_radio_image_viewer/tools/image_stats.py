@@ -10,6 +10,7 @@ from ..processing.regions import STATISTICS, statistics
 from ..processing.rms import noise_box
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
+from ..ui.errors import say_image_needed
 
 
 # What is listed of an image: of the whole of it, then of its RMS box and of
@@ -78,7 +79,7 @@ class ImageStatsMixin:
         from ..dialogs.rms_box import RmsBoxDialog
 
         if self.current_image_data is None:
-            self.show_status_message("Open an image first")
+            say_image_needed(self)
             return
         self.settings_window("RMS box", lambda: RmsBoxDialog(self))
 

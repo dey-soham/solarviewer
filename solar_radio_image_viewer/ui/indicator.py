@@ -85,7 +85,7 @@ def pill_rect(window, text, font):
     (width, height): low and in the middle."""
     room = max(PILL_MIN_WIDTH, min(PILL_MAX_WIDTH, window[0] - 2 * PILL_BESIDE))
     wanted = (
-        QFontMetrics(font).horizontalAdvance(text)
+        QFontMetrics(font).horizontalAdvance(text) + 1  # (it rounds down, and the text would be shortened)
         + 2 * PILL_MARGIN
         + PILL_RING
         + PILL_GAP

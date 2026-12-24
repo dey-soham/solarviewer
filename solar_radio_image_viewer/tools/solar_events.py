@@ -9,6 +9,7 @@ from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
+from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
 
@@ -54,16 +55,7 @@ class SolarEventsMixin:
         """Show NOAA Solar Events for the current image date and auto-fetch events."""
         try:
             if not hasattr(self, "imagename") or not self.imagename:
-                from PyQt5.QtWidgets import QMessageBox
-
-                QMessageBox.information(self, "Info", "No image is currently loaded.")
-                return
-
-            # Check if splash image
-            if self.imagename.endswith("splash.fits"):
-                from PyQt5.QtWidgets import QMessageBox
-
-                QMessageBox.information(self, "Info", "Please load an image first.")
+                say_image_needed(self)
                 return
 
             with busy("Reading the observation date…", self):

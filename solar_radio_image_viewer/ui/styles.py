@@ -1075,13 +1075,17 @@ def get_stylesheet(palette, is_dark=True):
         height: 14px;
         border-radius: 3px;
     }}
-    QLabel[tone="success"], QLabel#Hint[tone="success"] {{
+    QCheckBox#SmallCheck:disabled {{
+        color: {p['disabled']};
+    }}
+    /* (Hint and Meta by name: a role's id would outrank the tone) */
+    QLabel[tone="success"], QLabel#Hint[tone="success"], QLabel#Meta[tone="success"] {{
         color: {p['success']};
     }}
-    QLabel[tone="warning"], QLabel#Hint[tone="warning"] {{
+    QLabel[tone="warning"], QLabel#Hint[tone="warning"], QLabel#Meta[tone="warning"] {{
         color: {p['warning']};
     }}
-    QLabel[tone="error"], QLabel#Hint[tone="error"] {{
+    QLabel[tone="error"], QLabel#Hint[tone="error"], QLabel#Meta[tone="error"] {{
         color: {p['error']};
     }}
 
@@ -1425,6 +1429,22 @@ def get_stylesheet(palette, is_dark=True):
     }}
 
     /* ===== Qt's own dialogs: its stock icons in the theme's colours ===== */
+    /* (a message box with a subject and a detail under it: the subject
+       stands out, and gets a line of its own however short it is. The
+       labels' names are Qt's) */
+    QMessageBox[informativeText] QLabel#qt_msgbox_label {{
+        font-size: {FONT_SECTION}pt;
+        font-weight: 600;
+    }}
+    QMessageBox QLabel#qt_msgbox_informativelabel {{
+        min-width: 340px;
+    }}
+    /* (the line over the details: a QFrame::HLine, white in the dark theme) */
+    QMessageBox QFrame[frameShape="4"] {{
+        background-color: {p['divider']};
+        border: none;
+        max-height: 1px;
+    }}
     QMessageBox {{
         messagebox-critical-icon: {icon('msg_error')};
         messagebox-warning-icon: {icon('msg_warning')};

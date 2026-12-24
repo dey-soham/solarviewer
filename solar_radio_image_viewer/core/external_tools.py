@@ -3,31 +3,41 @@ Launching downloaders, Helioviewer browser and pipeline tools.
 """
 
 import logging
+import re
+import signal
 import time
 import traceback
 
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import message_box, show_error, show_warning
 from ..ui.styles import theme_manager
-from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.recent_files import remember_image
-from ..processing.image_meta import casa_obs_time
 
 logger = logging.getLogger(__name__)
 
 MISSING_HINT = "Make sure all required dependencies are installed and try again."
 
-# The tools that tell this window when they are up (pipeline/viewer_link.py);
-# how long to wait for that, in seconds (as ToolLink.note_launch)
-TOOLS_SAYING_HELLO = ("dynamic_spectrum_viewer",)
+SPECTRUM_VIEWER = "dynamic_spectrum_viewer"
+# Of these there is one window: asked for again, it comes to the front. (The
+# others open another, say for two logs side by side.)
+ONE_WINDOW = (SPECTRUM_VIEWER,)
+# How long to wait for a tool to tell this window that it is up (its hello,
+# pipeline/viewer_link.py), in seconds (as ToolLink.note_launch)
 TOOL_HELLO_S = 20
-# The other tools say nothing: about how long their window takes to appear
+# Where the tools have no link to this window: about how long one takes to appear
 TOOL_START_S = 3
+# A tool's end that nobody asked for shows this soon after it (ms)
+TOOL_CHECK_MS = 2000
+
+
+def _capital(name):
+    """``name`` ("the log viewer") as it starts a sentence."""
+    return name[0].upper() + name[1:]
 
 
 class ExternalToolsMixin:
@@ -41,21 +51,21 @@ class ExternalToolsMixin:
     """
 
     def launch_data_downloader_gui(self):
-        """Launch the Solar Data Downloader GUI."""
+        """Open the Download solar data window, on the current image's time."""
         try:
-            with busy("Opening the Solar Data Downloader…", self):
+            with busy("Opening Download solar data…", self):
                 from ..solar_data_downloader import launch_gui as launch_downloader_gui
 
                 # Try to extract datetime from current tab
                 initial_datetime = self._get_current_tab_datetime()
                 launch_downloader_gui(self, initial_datetime=initial_datetime)
         except Exception:
-            show_error(self, "Could not open the Solar Data Downloader", MISSING_HINT, traceback.format_exc())
+            show_error(self, "Could not open Download solar data", MISSING_HINT, traceback.format_exc())
 
     def launch_radio_data_downloader_gui(self):
-        """Launch the Radio Solar Data Downloader GUI."""
+        """Open the Download radio spectra window, on the current image's time."""
         try:
-            with busy("Opening the Radio Data Downloader…", self):
+            with busy("Opening Download radio spectra…", self):
                 from ..radio_data_downloader import (
                     launch_gui as launch_radio_downloader_gui,
                 )
@@ -64,72 +74,19 @@ class ExternalToolsMixin:
                 initial_datetime = self._get_current_tab_datetime()
                 launch_radio_downloader_gui(self, initial_datetime=initial_datetime)
         except Exception:
-            show_error(self, "Could not open the Radio Data Downloader", MISSING_HINT, traceback.format_exc())
+            show_error(self, "Could not open Download radio spectra", MISSING_HINT, traceback.format_exc())
 
     def _get_current_tab_datetime(self):
-        """Extract observation datetime from the current tab's image, if available."""
+        """When the current tab's image was taken (a datetime; midnight if it
+        only says the day), or None."""
         from datetime import datetime
+        from datetime import time as clock
 
-        try:
-            # Get the current tab
-            current_tab = self.tab_widget.currentWidget()
-            if not current_tab:
-                return None
-
-            obs_datetime = None
-
-            # Method 1: Try FITS header
-            if hasattr(current_tab, "current_header") and current_tab.current_header:
-                header = current_tab.current_header
-                for key in ["DATE-OBS", "DATE_OBS", "DATE", "STARTOBS", "T_OBS"]:
-                    if key in header:
-                        date_str = str(header[key]).strip()
-                        try:
-                            if "T" in date_str:
-                                # Clean the string: remove Z, timezone, and fractional seconds
-                                clean_str = (
-                                    date_str.replace("Z", "")
-                                    .split("+")[0]
-                                    .split(".")[0]
-                                )
-                                if "-" in clean_str[11:]:
-                                    clean_str = clean_str[:19]
-                                obs_datetime = datetime.fromisoformat(clean_str)
-                                break
-                            elif "-" in date_str and len(date_str) >= 10:
-                                obs_datetime = datetime.strptime(
-                                    date_str[:10], "%Y-%m-%d"
-                                )
-                                break
-                        except (ValueError, TypeError):
-                            continue
-
-            # Method 2: Try CASA image metadata (if no FITS datetime found)
-            if (
-                not obs_datetime
-                and hasattr(current_tab, "imagename")
-                and current_tab.imagename
-            ):
-                imagename = current_tab.imagename
-                # Check if it's a CASA image (directory or non-FITS file)
-                if not is_fits(imagename):
-                    try:
-                        from ..processing.dependencies import IA
-
-                        ia_tool = IA()
-                        ia_tool.open(readable_image_path(imagename))
-                        csys_record = ia_tool.coordsys().torecord()
-                        ia_tool.close()
-
-                        t = casa_obs_time(csys_record)
-                        if t is not None:
-                            obs_datetime = t.datetime
-                    except Exception:
-                        pass  # CASA not available or failed
-
-            return obs_datetime
-        except Exception:
-            return None
+        pane = self.tab_widget.currentWidget()
+        when = pane._observation_datetime() if pane is not None else None
+        if when is not None and not isinstance(when, datetime):
+            when = datetime.combine(when, clock())
+        return when
 
     def launch_data_downloader_cli(self):
         """Launch the Solar Data Downloader CLI in a new terminal window."""
@@ -300,38 +257,28 @@ read -p "Press Enter to close..."
                 self._tool_link = None
         return self._tool_link
 
-    def _get_current_theme(self):
-        """Get current theme name for passing to subprocess."""
-        return theme_manager.current_theme
-
     def open_spectrum(self, path):
-        """Show the dynamic spectrum ``path`` in the Dynamic Spectrum Viewer:
+        """Show the dynamic spectrum ``path`` in the dynamic spectrum viewer:
         the one window of it, brought to the front, started if there is none.
-        The spectrum goes first in Open Recent. True if it was shown."""
+        The spectrum goes first in Open recent once the viewer is there. True
+        if it was shown, or the viewer is starting with it."""
         import os
 
         link = self._tool_link_server()
-        started = link is not None and link.deliver(
-            "dynamic_spectrum_viewer", {"open": path, "raise": True}
-        )
-        if not started:
-            started = self._launch_pipeline_tool(
-                "dynamic_spectrum_viewer", "Dynamic Spectrum Viewer", path
-            )
-            if started and link is not None:
-                link.note_launch("dynamic_spectrum_viewer", path)
-        if started:
+        if link is not None and link.deliver(SPECTRUM_VIEWER, {"open": path, "raise": True}):
             remember_image(path)
-            self.statusBar().showMessage(
-                f"{os.path.basename(path)} is a dynamic spectrum: "
-                "opening it in the Dynamic Spectrum Viewer",
-                8000,
-            )
-        return started
+        elif not self._launch_pipeline_tool(SPECTRUM_VIEWER, path):
+            return False
+        self.statusBar().showMessage(
+            f"{os.path.basename(path)} is a dynamic spectrum: opening it in the dynamic spectrum viewer",
+            8000,
+        )
+        return True
 
-    def _launch_pipeline_tool(self, tool, display_name, path=None):
-        """Launch a SIMPL pipeline GUI tool (see ``pipeline/launch.py``),
-        opening ``path`` in it if given. True if it was started.
+    def _launch_pipeline_tool(self, tool, path=None):
+        """Start a SIMPL pipeline GUI tool (see ``pipeline/launch.py``),
+        opening ``path`` in it if given; without one, a tool of ONE_WINDOW
+        that is open comes to the front. True if it is there or starting.
 
         These tools are launched as separate processes to avoid memory
         conflicts between python-casacore and casatasks/casatools.
@@ -340,6 +287,10 @@ read -p "Press Enter to close..."
         import subprocess
         import sys
 
+        from ..app_logging import tool_log
+        from ..pipeline.launch import NAMES
+
+        name = NAMES[tool]
         if tool == "caltable_visualizer":
             # It needs python-casacore, which is not installed with SolarViewer
             # on a Mac: said here, not left to a process that ends as it starts
@@ -347,12 +298,16 @@ read -p "Press Enter to close..."
 
             missing = caltable_missing_text()
             if missing:
-                QMessageBox.warning(self, "Missing Dependencies", missing)
+                show_warning(self, f"{_capital(name)} cannot start", missing)
                 return False
 
         starting = self.__dict__.setdefault("_tools_starting", set())
         if path is None and tool in starting:
-            self.statusBar().showMessage(f"{display_name} is still starting", 3000)
+            self.statusBar().showMessage(f"{_capital(name)} is still starting", 3000)
+            return True
+        link = self._tool_link_server()
+        if path is None and tool in ONE_WINDOW and link is not None and link.send(tool, {"raise": True}):
+            self.statusBar().showMessage(f"{_capital(name)} is open already", 3000)
             return True
 
         try:
@@ -374,7 +329,6 @@ read -p "Press Enter to close..."
             # Messages to and from this window (e.g. "show the image at this time")
             from .tool_link import ENV
 
-            link = self._tool_link_server()
             if link is not None:
                 env[ENV] = link.name
             launch_cwd = (
@@ -387,50 +341,117 @@ read -p "Press Enter to close..."
                 "-m",
                 "solar_radio_image_viewer.pipeline.launch",
                 tool,
-                self._get_current_theme(),
+                theme_manager.current_theme,
             ]
             if path:
                 command.append(path)
+            log = tool_log(tool)
+            already = log.stat().st_size if log.exists() else 0  # (written by earlier runs)
             process = subprocess.Popen(
                 command, start_new_session=True, env=env, cwd=launch_cwd
             )
-            self._show_tool_starting(tool, display_name, process)
-            return True
         except Exception:
-            logger.exception(f"Could not start {display_name}")
+            logger.exception(f"Could not start {name}")
             show_error(
                 self,
-                f"Could not start {display_name}",
+                f"Could not start {name}",
                 "The program did not start. Check the installation and try again.",
                 traceback.format_exc(),
             )
             return False
+        if link is not None:
+            link.note_launch(tool, path, TOOL_HELLO_S)
+        self._show_tool_starting(tool, name, process, path, already)
+        return True
 
-    def _show_tool_starting(self, tool, display_name, process):
-        """Say ``tool`` is starting until it says it is up, or for the time a
-        tool takes if it cannot, or until its process ends: its window comes
-        seconds after the process does."""
-        task = begin_activity(f"Starting {display_name}…", self, blocking=False)
+    def _show_tool_starting(self, tool, name, process, path=None, already=0):
+        """Say ``tool`` is starting until it says it is up, or until its
+        process ends: its window comes seconds after the process does. From
+        then on, watch for it to crash. ``path`` is remembered once it is up;
+        ``already`` is how long the tool's log was before."""
+        task = begin_activity(f"Starting {name}…", self, blocking=False)
         link = getattr(self, "_tool_link", None)
-        says_hello = link is not None and tool in TOOLS_SAYING_HELLO
-        until = time.monotonic() + (TOOL_HELLO_S if says_hello else TOOL_START_S)
+        until = time.monotonic() + (TOOL_HELLO_S if link is not None else TOOL_START_S)
         self._tools_starting.add(tool)
         timer = QTimer(self)
 
         def check():
             ended = process.poll() is not None
-            up = says_hello and link.has(tool)
+            up = link is not None and link.heard(process.pid)
             if not (ended or up or time.monotonic() >= until):
                 return
-            timer.stop()
-            timer.deleteLater()
             task.finish()
             self._tools_starting.discard(tool)
+            timer.stop()
             if ended and process.returncode != 0:
-                message = f"{display_name} stopped as it started (exit code {process.returncode})"
-            else:
-                message = f"{display_name} launched"
-            self.statusBar().showMessage(message, 3000)
+                timer.deleteLater()
+                if link is not None:
+                    link.launch_failed(tool)
+                self._say_tool_stopped(tool, name, process.returncode, already, "as it started")
+                return
+            if path:
+                remember_image(path)
+            self.statusBar().showMessage(f"{_capital(name)} {'is open' if up else 'was started'}", 3000)
+            timer.timeout.disconnect(check)
+            timer.timeout.connect(lambda: self._watch_tool(tool, name, process, already, timer))
+            timer.start(TOOL_CHECK_MS)
 
         timer.timeout.connect(check)
         timer.start(100)
+
+    def _watch_tool(self, tool, name, process, already, timer):
+        """Once a tool that was up has ended: say so if it crashed (its window
+        is simply gone then)."""
+        code = process.poll()
+        if code is None:
+            return
+        timer.stop()
+        timer.deleteLater()
+        if code not in (0, -signal.SIGTERM, -signal.SIGINT, -signal.SIGHUP):  # (closed, or told to end)
+            self._say_tool_stopped(tool, name, code, already, "unexpectedly")
+
+    def _say_tool_stopped(self, tool, name, code, already, how):
+        """A tool's process ended with ``code``, not because it was closed:
+        say why, as far as its log (past its first ``already`` bytes) tells."""
+        from importlib.util import find_spec
+
+        from ..app_logging import TIME_FORMAT, tool_log
+        from ..crash_handler import report_advice, report_native_crashes
+        from ..pipeline import install_hint
+
+        reports = [crash.report for crash in report_native_crashes()]
+        if code < 0 and not reports and how != "as it started" and code != -signal.SIGKILL:
+            return  # (it was closed, and crashed in letting go of its libraries: nothing is lost)
+        log = tool_log(tool)
+        output = ""
+        try:
+            with open(log, "rb") as f:
+                size = f.seek(0, 2)
+                f.seek(already if already <= size else 0)  # (a log begun anew is shorter)
+                output = f.read().decode("utf-8", errors="replace")
+        except OSError as e:
+            logger.info(f"No log of {name}: {e}")
+        # (the time each line starts with says nothing here)
+        stamp = len(time.strftime(TIME_FORMAT)) + 1
+        output = "\n".join(line[stamp:] for line in output.splitlines())
+        logger.error(f"{_capital(name)} stopped {how} (exit code {code}); its log is {log}")
+        self.statusBar().clearMessage()
+        missing = re.findall(r"^ModuleNotFoundError: No module named '(\w+)", output, re.M)
+        if missing and find_spec(missing[-1]) is None:
+            message = (
+                f"It needs {missing[-1]}, which is not installed. Install it and try again:\n"
+                f"{install_hint(missing[-1:])}"
+            )
+        elif code == -signal.SIGKILL:
+            message = "The system ended it: the computer may have run out of memory. Close other programs and try again."
+        else:
+            # (of an exception the tool made its report itself)
+            reports += re.findall(r"crash report has been saved to: (.+)", output)
+            message = f"Try again.<br><br>{report_advice(reports[:1])}"
+        box = message_box(
+            self, QMessageBox.Critical, f"{_capital(name)} stopped {how}", message,
+            output.strip()[-6000:] or f"Exit code {code}. It printed nothing.",
+            modality=Qt.WindowModal,
+        )
+        box.setAttribute(Qt.WA_DeleteOnClose)
+        box.show()

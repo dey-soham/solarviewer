@@ -55,7 +55,16 @@ import sqlite3  # before casatools, or it cannot be imported at all
 import solar_radio_image_viewer  # sends CASA's log to the null device
 
 request = json.load(sys.stdin)
-module = importlib.import_module(request["module"])
+try:
+    module = importlib.import_module(request["module"])
+except ImportError as e:
+    reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+    try:
+        import casatasks, casatools
+    except ImportError as casa_error:
+        reply["no_casa"] = str(casa_error)
+    print(json.dumps(reply))
+    sys.exit(1)
 tempfile.tempdir = os.getcwd()  # (after the imports: caches stay where they are)
 try:
     result = getattr(module, request["task"])(**request["kwargs"])
@@ -71,6 +80,33 @@ except (TypeError, ValueError):
 
 class CasaTaskError(RuntimeError):
     """A CASA task failed, or its process did."""
+
+
+class CasaMissing(CasaTaskError):
+    """CASA is needed and cannot be imported. It comes with SolarViewer, so
+    this is an installation that went wrong: ``error`` says how."""
+
+    def __init__(self, error):
+        super().__init__(error)
+        self.error = error
+
+    def __str__(self):
+        return (
+            f"This needs CASA, which is not installed or does not load ({self.error}).\n\n"
+            "To install it: pip install casatools casatasks"
+        )
+
+
+def _last_lines(text, most=500):
+    """The end of ``text``, whole lines of it that make ``most`` characters
+    (its last line in any case)."""
+    lines = text.strip().splitlines()
+    kept = lines[-1:]
+    for line in reversed(lines[:-1]):
+        if sum(map(len, kept)) + len(line) > most:
+            break
+        kept.insert(0, line)
+    return "\n".join(kept)
 
 
 class CasaTask:
@@ -126,10 +162,12 @@ class CasaTask:
             except ValueError:
                 continue
         if not isinstance(reply, dict) or "ok" not in reply:
-            detail = (stderr or stdout).strip()[-500:]
+            detail = _last_lines(stderr or stdout)
             raise CasaTaskError(
                 f"{self.task} failed: {detail or f'exit code {process.returncode}'}"
             )
+        if "no_casa" in reply:
+            raise CasaMissing(reply["no_casa"])
         if not reply["ok"]:
             raise CasaTaskError(f"{self.task} failed: {reply['error']}")
         return reply["result"]
@@ -160,7 +198,7 @@ def run_casa_task(task, timeout=None, **kwargs):
 
     Paths in ``kwargs`` should be absolute (the task runs in the temporary
     folder). Returns the task's result if it is JSON-serializable, else None.
-    Raises CasaTaskError if the task fails.
+    Raises CasaTaskError if the task fails (CasaMissing if there is no CASA).
     """
     return CasaTask(task, timeout, kwargs).run()
 

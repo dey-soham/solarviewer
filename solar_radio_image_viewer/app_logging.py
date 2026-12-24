@@ -6,17 +6,35 @@ Modules log with ``logging.getLogger(__name__)``. Once :func:`setup` has run
 ``sys.stderr``, which the log window shows, and every line written to stdout
 or stderr, logged or printed, is also kept in a log file:
 ~/.solarviewer/logs/solarviewer.log, rotated at 1 MB, with 3 old files kept.
+A tool the main window starts (pipeline/launch.py) is a process of its own,
+with a log file of its own beside it (:func:`tool_log`).
 """
 
 import logging
+import re
 import sys
 import threading
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 LOG_FILE = Path.home() / ".solarviewer" / "logs" / "solarviewer.log"
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"  # (starts each line of the file, with a space after it)
+# The colours and cursor moves that programs write for a terminal
+TERMINAL_CODES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 _installed = False
+_log_file = LOG_FILE  # this process's (see setup)
+
+
+def tool_log(tool):
+    """The log file of ``tool``, started by the main window: two processes
+    writing to one file would lose lines as it is rotated."""
+    return LOG_FILE.with_name(f"{tool}.log")
+
+
+def current_log():
+    """The log file this process writes."""
+    return _log_file
 
 
 class _LineFile:
@@ -28,9 +46,7 @@ class _LineFile:
         self.handler = RotatingFileHandler(
             path, maxBytes=1_000_000, backupCount=3, encoding="utf-8"
         )
-        self.handler.setFormatter(
-            logging.Formatter("%(asctime)s %(message)s", "%Y-%m-%d %H:%M:%S")
-        )
+        self.handler.setFormatter(logging.Formatter("%(asctime)s %(message)s", TIME_FORMAT))
         self._partial = ""
         self._lock = threading.Lock()
 
@@ -39,7 +55,7 @@ class _LineFile:
             lines = (self._partial + text).split("\n")
             self._partial = lines.pop()
         for line in lines:
-            line = line.rsplit("\r", 1)[-1].rstrip()
+            line = TERMINAL_CODES.sub("", line).rstrip().rsplit("\r", 1)[-1]
             if line:
                 self.handler.handle(logging.makeLogRecord({"msg": line}))
 
@@ -80,13 +96,14 @@ class _StderrHandler(logging.StreamHandler):
         pass
 
 
-def setup():
-    """Start the application's log (once): log records to stderr, and all
-    output to the log file."""
-    global _installed
+def setup(path=None):
+    """Start the process's log (once): log records to stderr, and all output
+    to the log file, ``path`` (by default the application's)."""
+    global _installed, _log_file
     if _installed:
         return
     _installed = True
+    _log_file = Path(path or LOG_FILE)
 
     package = logging.getLogger("solar_radio_image_viewer")
     package.setLevel(logging.INFO)
@@ -96,8 +113,8 @@ def setup():
     package.propagate = False  # not twice if a library configures the root logger
 
     try:
-        LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-        line_file = _LineFile(LOG_FILE)
+        _log_file.parent.mkdir(parents=True, exist_ok=True)
+        line_file = _LineFile(_log_file)
     except OSError as e:
         package.warning(f"No log file ({e}); the log window still works")
         return

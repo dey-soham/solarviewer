@@ -29,7 +29,7 @@ from ..processing.line_cut import Line, values_at
 from ..processing.stokes import product_unit
 from ..shape_annotations import pixel_scales_deg
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
@@ -412,7 +412,7 @@ class ProfileMixin:
         """The profile along a cut, in its own window; from its middle if
         ``is_radial``, else from its first end."""
         if self.current_image_data is None:
-            QMessageBox.warning(self, "No data", "No image data loaded")
+            say_image_needed(self)
             return
 
         # The dialog asking for it has closed: nothing shows until the plot opens

@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
 
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, kicker, link_button, rule
+from .ui.widgets import empty_note, key_caps, kicker, link_button, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -193,8 +193,7 @@ _MENU_KEYS = (
 # The gestures are written as the shortcuts window has them; a modifier
 # before a hyphen ("Shift-drag") is drawn as a key
 _MOUSE = (
-    (("Scroll", "Pinch"), "Zoom about the pointer ({View → Interactive scroll zoom} turns the scroll "
-                          "zoom off)"),
+    (("Scroll", "Pinch"), "Zoom about the pointer ({View → Scroll to zoom} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
@@ -224,7 +223,8 @@ SECTIONS = (
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
             "{Image → Fit 2D Gaussian} means the **Fit 2D Gaussian** item of the **Image** menu.",
-            "Most controls say what they do when the pointer rests on them.",
+            "Most controls say what they do when the pointer rests on them, and a greyed command says "
+            "what it needs: an image, or a region.",
         )),
         Heading("Start SolarViewer"),
         Bullets((
@@ -270,10 +270,10 @@ SECTIONS = (
         Para("One window holds the images: they are opened, shown, measured and saved here. "
              "The numbers on the drawing match the list under it."),
         Figure("main-window", _MAIN_WINDOW_LEGEND),
-        Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer's windows, the Dynamic spectrum "
-            "viewer included, between the dark and the light theme (in the light theme it reads "
-            "**Switch to dark mode**). **Create dynamic spectra**, the **Calibration table "
-            "visualizer** and the **Log viewer** change theme only when they are opened again."),
+        Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
+            "between the dark and the light theme (in the light theme it reads **Switch to dark "
+            "mode**). {File → Preferences…|Ctrl+,} has the theme too, the size of text and controls "
+            "(**UI scale**), how images open, and what SolarViewer looks for as it starts."),
     )),
     # ------------------------------------------------------------ Images
     Section("opening", "Images", "Opening and browsing", (
@@ -395,6 +395,8 @@ SECTIONS = (
             "{Image → Display presets → HMI|F9}.",
             "With {Image → Display presets → Auto-apply instrument presets} on (as it is at first), "
             "an image from a known instrument opens with its preset.",
+            "{File → Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
+            "without a preset open with.",
         )),
         Heading("Radial filter"),
         Bullets((
@@ -1025,9 +1027,9 @@ SECTIONS = (
     ), "other"),
     # ------------------------------------------------------------ Reference
     Section("keyboard", "Reference", "Keyboard and mouse", (
-        Para("The keys used most. `F1` in the main window, or the button below, lists every one, read "
-             "from the menus themselves. The keys work in the main window, once its image has been "
-             "clicked."),
+        Para("The keys used most. `F1` in the main window, or the button below, lists every one, and "
+             "finds one by its key or by what it does. The keys work in the main window, once its "
+             "image has been clicked."),
         Button("All keyboard shortcuts (F1)", "Help → Keyboard shortcuts"),
         Heading("On the image"),
         Keys(_IMAGE_KEYS, "image"),
@@ -1040,44 +1042,50 @@ SECTIONS = (
         Bullets((
             "**SolarViewer waits as it starts.** CASA looks for newer data once a day as it starts, "
             "and the start waits for it: the splash screen says so, and the status bar says afterwards "
-            "how long it took. To turn the look off, put %%data_auto_update = False%% and "
-            "%%measures_auto_update = False%% in %%~/.casa/config.py%% (make the file if there is "
-            "none); CASA's data then stay as they are until %%python -m casaconfig --update-all%% "
-            "is run.",
+            "how long it took. {File → Preferences…|Ctrl+,}, **Startup**, turns the look off for "
+            "SolarViewer; CASA's data then stay as they are until something else updates them, such as "
+            "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
             "installed: python-casacore for the [[calibration-logs|Calibration table visualizer]], "
-            "and for reading "
-            "Measurement Sets on this computer in **Create dynamic spectra** (a server can read them "
-            "instead); paramiko for servers. The message says what to install. Without the keyring "
-            "package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
+            "can read them instead); paramiko for servers. The message says what to install. Without "
+            "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "**FITS images show pixels, not coordinates, and CASA images do not open.** CASA does not "
+            "load: the message in the status bar, or in the window that needs it, says why and how to "
+            "install it.",
             "**A file is not in the Open window.** It lists CASA images and files ending in .fits, .fts "
             "or .fit, or in .gz or .fz after that: for others, choose **All files (*)** as the type of "
             "file.",
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
-            "click the image in the main window, or press `Esc`.",
+            "click the image in the main window, or press `Esc`. Where a key's command needs an image "
+            "or a region first, the status bar says so.",
             "**What happened?** {View → Log console|Ctrl+L} shows SolarViewer's messages (**Copy "
             "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%. "
-            "After an unexpected error a crash report is saved in %%~/.solarviewer/crash_reports%%.",
+            "After an unexpected error a message says where the crash report is "
+            "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
             "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console. Start SolarViewer from a terminal to see them there.",
+            "console, but in log files beside SolarViewer's (**Open its folder** in the Log console).",
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
-                 "Helioviewer frames and SunPy's data. It clears what you tick. Downloads are not in "
-                 "it: delete them from their folder (%%~/solar_data%% at first).",
+                 "Helioviewer frames, calibration tables and other small downloads, and SunPy's data. "
+                 "It clears what you tick. What you download with the **Download** menu is not in it: "
+                 "delete that from its folder (%%~/solar_data%% at first).",
                  "File → Manage cache…"),
             "**Is there a newer version?** {Help → Check for updates…} says so, and can update "
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "
-            "bar.",
+            "bar; {File → Preferences…}, **Startup**, turns that look off.",
             Item("**The window is too large or too small, or its text is blurred.** "
-                 "{File → Preferences…|Ctrl+,} sets the **UI scale**, on Linux the **Window system** "
-                 "(**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives sharper text on a "
-                 "scaled screen, but its windows cannot bring themselves to the front), and whether to "
-                 "check for updates at start-up; the changes apply after a restart.",
+                 "{File → Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
+                 "**Window system** (**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives "
+                 "sharper text on a scaled screen, but its windows cannot bring themselves to the "
+                 "front). Both change when SolarViewer starts again.",
                  "File → Preferences…"),
-            "**Reporting a problem.** {Help → About SolarViewer} gives the developer's e-mail address. "
-            "Say what you did and what happened, and attach the log file and any crash report.",
+            "**Reporting a problem.** {Help → About SolarViewer} has the link **Report a problem**, the "
+            "developer's e-mail address, and what SolarViewer runs on (**Runs on**), to copy into the "
+            "report. Say what you did and what happened, and attach the log file and any crash report; "
+            "look through them first, as they name your files.",
         )),
     )),
 )
@@ -1180,16 +1188,6 @@ def unbroken(text):
     """A name the window shows, kept whole at a hyphen, slash or dash (a
     line can still break at its spaces): "1–99%", "Auto-flag", "min/max"."""
     return text.replace("-", "‑").replace("/", "/⁠").replace("–", "⁠–⁠")
-
-
-def key_parts(key):
-    """The keys pressed together for ``key``: "Ctrl+Shift+Z" -> Ctrl, Shift,
-    Z; "+" and "Ctrl++" end with the + key itself."""
-    if len(key) == 1:
-        return [key]
-    if key.endswith("++"):
-        return key[:-2].split("+") + ["+"]
-    return [part for part in key.split("+") if part]
 
 
 def _plain(text):
@@ -1787,7 +1785,6 @@ class TutorialDialog(QDialog):
     def _try_button(self, target, text="Try it"):
         button = link_button(text, lambda: self.run(target))
         button.setAutoDefault(False)  # (Enter in the search field is not a click)
-        button.setToolTip(f"Does it in the main window: {_target_words(target)}")
         button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
         self._try_links.append((button, target))
         return button
@@ -1809,36 +1806,6 @@ class TutorialDialog(QDialog):
         label.setObjectName("StepNumber")
         label.setAlignment(Qt.AlignCenter)
         return label
-
-    @staticmethod
-    def _key_caps(keys):
-        """``keys`` (alternatives) drawn as the keyboard shortcuts window
-        draws them: a Key cap for each key pressed, "+" between them, "or"
-        between alternatives; long alternatives one under the other."""
-        cell = QWidget()
-        lines = QVBoxLayout(cell)
-        lines.setContentsMargins(0, 0, 0, 0)
-        lines.setSpacing(SPACE_XS)
-        parts = [part for key in keys for part in key_parts(key)]
-        stacked = len(keys) > 1 and (len(parts) > 3 or sum(map(len, parts)) > 8)
-        line = None
-        for index, key in enumerate(keys):
-            if line is None or stacked:
-                line = QHBoxLayout()
-                line.setContentsMargins(0, 0, 0, 0)
-                line.setSpacing(SPACE_XS)
-                lines.addLayout(line)
-            for word, role in ([("or", "Hint")] if index else []) + [
-                pair
-                for i, part in enumerate(key_parts(key))
-                for pair in ([("+", "Hint")] if i else []) + [(part, "Key")]
-            ]:
-                label = QLabel(word)
-                label.setObjectName(role)
-                line.addWidget(label)
-        for i in range(lines.count()):
-            lines.itemAt(i).layout().addStretch()
-        return cell
 
     def _block(self, block):
         """The widget (or layout) showing ``block``."""
@@ -1873,7 +1840,7 @@ class TutorialDialog(QDialog):
                     cell = QLabel(gesture_html(keys, theme_manager.palette))
                     cell.setTextFormat(Qt.RichText)
                 else:
-                    cell = self._key_caps(keys)
+                    cell = key_caps(keys)
                 grid.addWidget(cell, row, 0, Qt.AlignTop | Qt.AlignLeft)
                 grid.addWidget(self._label(text), row, 1)
             grid.setColumnStretch(1, 1)
@@ -2060,7 +2027,7 @@ class TutorialDialog(QDialog):
 
     def refresh_try_links(self):
         """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled."""
+        (and it is visible), greyed while that is disabled, with the reason."""
         alive = []
         for button, target in self._try_links:
             try:
@@ -2068,6 +2035,12 @@ class TutorialDialog(QDialog):
                 hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
                 button.setVisible(not hidden)
                 button.setEnabled(not hidden and found.isEnabled())
+                # (a greyed menu command says in its status tip what it lacks)
+                button.setToolTip(
+                    f"Does it in the main window: {_target_words(target)}"
+                    if button.isEnabled() or hidden
+                    else found.statusTip() or found.toolTip()
+                )
                 alive.append((button, target))
             except RuntimeError:  # (its page was rebuilt)
                 pass
