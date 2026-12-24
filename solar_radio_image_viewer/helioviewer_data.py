@@ -23,6 +23,7 @@ PLANNED, LOADING, READY, FAILED = "planned", "loading", "ready", "failed"
 HELIOVIEWER = "helioviewer"  # a frame's origin unless another archive's
 SHORT_ANSWER = 0.5  # a JPX list under this share of the archive's count is checked and replaced
 MOST_CLOSEST = 240  # frames a plan may fill one request at a time, when the JPX list fails it
+MOST_SILENT = 3  # of those requests in a row without an answer, and the plan gives up
 MOST_WIDTH = 1200  # px, a request's longest side
 
 
@@ -241,12 +242,16 @@ def plan_frames(
     ``closest()`` on the first frame gives the load its ``scale_correction``.
     When the JPX list fails, or holds under half the images the archive
     counts, the frames are found one request at a time instead (at most
-    ``MOST_CLOSEST`` of them). ``check`` is called between requests, to stop."""
+    ``MOST_CLOSEST`` of them). ``check`` is called between requests, to stop.
+
+    When Helioviewer cannot be asked at all the error is raised: a plan
+    without frames always means that the archive has none in the range."""
     if end <= start:
         raise ValueError("The end must come after the start")
     plan = Plan(source=source, start=start, end=end, step_s=step_s, view=view)
     times: List[datetime] = []
-    message = problem = ""
+    message = ""
+    problem: Optional[Exception] = None
     # With a step the list is asked a little wider than the grid, so that the
     # first and last slots can take an archive image just outside the range
     # when that is the nearest; every image keeps to the range itself
@@ -256,7 +261,9 @@ def plan_frames(
         times, message = hv.frame_times(source.source_id, lo, hi, jpx_cadence(source, lo, hi, step_s))
     except Exception as e:
         logger.warning("No frame list from Helioviewer for %s: %s", source.name, e)
-        problem = f"Helioviewer gave no list of images: {e}"
+        if hv.no_way_there(e):
+            raise
+        problem = e  # (the list alone may be what fails: the frames can be asked for one by one)
     if check:
         check()
     plan.message = message
@@ -264,9 +271,19 @@ def plan_frames(
         slots = grid(start, end, step_s) if step_s else grid(start, end, source.cadence)
         if len(slots) <= MOST_CLOSEST:
             logger.info("JPX list for %s has %d frames; asking frame by frame", source.name, len(times))
-            return _plan_by_closest(plan, slots, check, problem)
+            try:
+                return _plan_by_closest(plan, slots, check, problem)
+            except (OSError, hv.HelioviewerError):  # (what requests raises is an OSError)
+                if not times:
+                    raise
+                plan.message = message or "Helioviewer's list of images is incomplete"
+        if problem is not None:
+            raise problem  # too many to ask for one by one
         if not times:
-            plan.message = problem or "Helioviewer gave no images for this range"
+            # None in the range, it says: the images nearest its ends say where they are
+            _plan_by_closest(plan, [slots[0], slots[-1]], check)
+            if plan.frames:
+                raise hv.HelioviewerError("Helioviewer listed no images, though it has some in this range")
             return plan
     if step_s:
         rows = [(wanted, nearest_time(times, wanted), None) for wanted in grid(start, end, step_s)]
@@ -309,32 +326,58 @@ def _short(times, message, source, start, end, step_s) -> bool:
     return counted > 0 and len(times) < SHORT_ANSWER * counted
 
 
-def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: str = "") -> Plan:
+def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: Optional[Exception] = None) -> Plan:
     """Frames one ``getClosestImage`` at a time, repeats of an id marked. The
-    plan's message is Helioviewer's note on the list this replaces, if any;
-    ``problem``, why there was no list, only if this fails too."""
+    plan's message is Helioviewer's note on the list this replaces, if any.
+    ``problem`` is why there was no list, if it failed: then one request more
+    without an answer, and otherwise ``MOST_SILENT`` in a row, raise."""
     rows = []
     records = {}
-    for wanted in slots:
+    left = list(slots)
+    found: Optional[hv.Closest] = None  # the last answer
+    silent = missed = 0
+    patience = MOST_SILENT if problem is None else 1
+    while left:
+        wanted = left.pop(0)
+        if found is not None and wanted <= found.date:
+            # The image nearest an earlier slot: none lies between that slot and it
+            rows.append((wanted, found.date, found.id))
+            continue
         if check:
             check()
         try:
-            found = hv.closest(plan.source.source_id, wanted)
+            answer = hv.closest(plan.source.source_id, wanted)
+        except hv.NoImage as e:
+            logger.info("%s", e)
+            break  # (it has none at all: every slot would hear the same)
         except Exception as e:
-            logger.warning("No image near %s for %s: %s", wanted, plan.source.name, e)
+            logger.warning("No answer near %s for %s: %s", wanted, plan.source.name, e)
+            silent += 1
+            missed += 1
+            if silent >= patience:
+                raise
             continue
-        if found.date is None:
+        silent, patience = 0, MOST_SILENT
+        if answer.date is None:
             continue
+        found = answer
         records.setdefault(found.date, found)
         rows.append((wanted, found.date, found.id))
-    answered = bool(rows)
+        if len(rows) == 1 and wanted - found.date > plan.end - wanted + timedelta(seconds=plan.source.cadence):
+            # The nearest image is further before the range than the range is
+            # long: it is empty, and only the image nearest its end is left to ask for
+            left = left[-1:]
     # The archive's nearest image may be hours or weeks from an empty range
     rows = _in_range(plan, rows, plan.source.cadence)
     first: Optional[hv.Closest] = records[rows[0][1]] if rows else None
     plan.frames = _frames_of(rows, plan.source, plan.view)
     plan.by_closest = True
-    if not answered and not plan.message:
-        plan.message = problem or "Helioviewer gave no images for this range"
+    notes = [plan.message] if plan.message else []
+    if problem is not None:
+        notes.append(f"Helioviewer gave no list of images: {hv.plain_error(problem)}")
+    if missed:
+        notes.append(f"Helioviewer did not answer for {missed} of {len(slots)} times")
+    plan.message = " · ".join(notes)
     if first is not None:
         plan.closest = first
         plan.scale_correction = first.scale_correction
@@ -344,20 +387,26 @@ def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: str = ""
 
 
 def _fill_geometry(plan: Plan, check):
-    """One ``closest()`` on the first frame: its id and the load's scale correction."""
+    """One ``closest()`` on the first frame: its id and the load's scale
+    correction. When it does not answer, the Earth's distance from the Sun
+    gives the correction for an observer near the Earth (to 1 %); for one far
+    from it nothing does, and the plan says so."""
     if not plan.frames:
         return
     if check:
         check()
     first = plan.frames[0]
     try:
-        found = hv.closest(plan.source.source_id, first.observed)
+        plan.closest = found = hv.closest(plan.source.source_id, first.observed)
+        plan.scale_correction = found.scale_correction
+        if found.id is not None and found.date == first.observed:
+            first.image_id = found.id
     except Exception as e:
         logger.warning("No archive record for the first frame of %s: %s", plan.source.name, e)
-        return
-    plan.closest = found
-    plan.scale_correction = found.scale_correction
+        if plan.source.near_earth:
+            plan.scale_correction = hv.earth_correction(first.observed)
+        else:
+            note = f"Helioviewer did not say how far {plan.source.observatory_name} was from the Sun: arcsec are as seen from 1 AU"
+            plan.message = f"{plan.message} · {note}" if plan.message else note
     for frame in plan.frames:
-        frame.scale_correction = found.scale_correction
-    if found.id is not None and found.date == first.observed:
-        first.image_id = found.id
+        frame.scale_correction = plan.scale_correction

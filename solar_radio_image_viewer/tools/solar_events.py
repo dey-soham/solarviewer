@@ -7,7 +7,6 @@ from datetime import datetime, time
 
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
-from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 
 logger = logging.getLogger(__name__)
@@ -122,25 +121,11 @@ class SolarEventsMixin:
 
     def open_helioviewer_with_time(self):
         """Open the Helioviewer browser on the image's time: its images half
-        an hour each side, the image's field boxed and its time marked."""
+        an hour each side, the image's field boxed and its time marked. It
+        opens without a network too: it says itself what did not answer, and
+        has the images and movies saved before."""
         import os
 
-        from PyQt5.QtWidgets import QMessageBox
-
-        from .. import helioviewer_api as hv
-
-        try:
-            reachable = run_in_thread(self, "Checking the connection to Helioviewer…", hv.helioviewer_reachable)
-        except Cancelled:
-            self.show_status_message("Cancelled")
-            return
-        if not reachable:
-            QMessageBox.warning(
-                self,
-                "Connection error",
-                "Could not connect to the Helioviewer API.\nPlease check your internet connection and try again.",
-            )
-            return
         try:
             with busy("Opening the Helioviewer browser…", self):
                 from ..helioviewer_browser import open_helioviewer

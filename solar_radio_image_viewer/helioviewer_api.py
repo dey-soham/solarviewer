@@ -20,23 +20,21 @@ the sign is turned at the request: ``screenshot_url`` and
 """
 
 import logging
+import math
 import os
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence, Tuple
+from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
-
-from .version import __version__
 
 logger = logging.getLogger(__name__)
 
 BASE = "https://api.helioviewer.org/v2/"
 SITE = "https://helioviewer.org/"
 TIMEOUT = 30  # s, for one request
-PROBE_TIMEOUT = 3
 RSUN_ARCSEC = 959.63
 MOST_JPX_FRAMES = 1000  # the server thins a longer answer and says so in its message
 EVENT_TYPES = ("FL", "AR")
@@ -48,8 +46,110 @@ CLOSEST_TIME = "%Y-%m-%d %H:%M:%S"
 ISO_Z = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z?$")
 
 
+def earth_correction(when: datetime) -> float:
+    """``scaleCorrection`` for an observer on the Earth at ``when``: 1 AU over
+    the Earth's distance from the Sun (the Astronomical Almanac's short
+    formula, good to 0.0001 AU)."""
+    anomaly = math.radians(357.528 + 0.9856003 * (when - datetime(2000, 1, 1, 12)).total_seconds() / 86400)
+    return 1 / (1.00014 - 0.01671 * math.cos(anomaly) - 0.00014 * math.cos(2 * anomaly))
+
+
 class HelioviewerError(Exception):
     """Helioviewer did not answer, or not with what was asked for."""
+
+
+class NoImage(HelioviewerError):
+    """Helioviewer answered: it has no image of that source at all."""
+
+
+class WebPage(HelioviewerError):
+    """A web page came where Helioviewer's answer was expected: the network
+    of a hotel or a conference answers every request with its own page until
+    its guest has logged in."""
+
+
+# ---------------------------------------------------------------- what went wrong, in words
+
+
+def plain_error(e: Exception, otherwise: str = "The request failed") -> str:
+    """What went wrong with a request, as a sentence for the window (its full
+    stop left to the window); ``otherwise`` begins the one about an error
+    that is not the network's or Helioviewer's."""
+    import requests
+
+    broken = requests.exceptions
+    if _timed_out(e):
+        return "Helioviewer took too long to answer"
+    if isinstance(e, broken.SSLError):
+        return "There is no secure connection to Helioviewer"
+    if isinstance(e, requests.ConnectionError):
+        return "Helioviewer could not be reached"
+    if isinstance(e, (broken.ChunkedEncodingError, broken.ContentDecodingError)):
+        return "Helioviewer's answer broke off"
+    if isinstance(e, requests.HTTPError):
+        code = _status(e)
+        return f"Helioviewer answered with an error (HTTP {code})" if code else "Helioviewer refused the request"
+    text = str(e).strip()
+    if isinstance(e, (HelioviewerError, OSError, ValueError)) and text:
+        return text
+    return f"{otherwise}: {text or type(e).__name__}"
+
+
+def advice(e: Exception) -> str:
+    """What the user can do about ``e``, a sentence."""
+    import requests
+
+    if _timed_out(e):
+        return "It may be busy: try again in a moment, or ask for a shorter range."
+    if isinstance(e, (WebPage, requests.exceptions.SSLError)):
+        return "This network may ask you to log in first: open any page in a web browser, then try again."
+    if isinstance(e, requests.ConnectionError):
+        return "Check the internet connection, then try again."
+    code = _status(e)
+    if code == 429:
+        return "It wants fewer requests: wait a minute, then try again."
+    if code == 403:
+        return "It takes no requests from this network at present: try again later."
+    if code and code >= 500:
+        return "The fault is on its side: try again later."
+    return "Try again in a moment."
+
+
+def no_way_there(e: Exception) -> bool:
+    """Whether ``e`` says that requests do not reach Helioviewer at all: no
+    network, no such name, nobody there, or a network's own page in its place."""
+    import requests
+
+    return isinstance(e, (WebPage, requests.ConnectionError))
+
+
+def not_the_image(e: Exception) -> bool:
+    """Whether ``e`` is the network's or the server's fault rather than the
+    image's: the next request will most likely fail in the same way."""
+    import requests
+
+    if isinstance(e, requests.HTTPError):
+        code = _status(e)
+        return code is None or code >= 500 or code in (403, 429)
+    return isinstance(e, (WebPage, requests.RequestException))
+
+
+def _status(e: Exception) -> Optional[int]:
+    return getattr(getattr(e, "response", None), "status_code", None)
+
+
+def _timed_out(e: Exception) -> bool:
+    """A timeout, also one while the answer was being read (requests calls
+    that a ConnectionError)."""
+    import requests
+    from urllib3.exceptions import ReadTimeoutError
+
+    return isinstance(e, requests.Timeout) or (isinstance(e, requests.ConnectionError) and bool(e.args) and isinstance(e.args[0], ReadTimeoutError))
+
+
+def is_web_page(data) -> bool:
+    """Whether ``data`` (bytes) is an HTML page: nothing here ever asks for one."""
+    return isinstance(data, bytes) and data[:200].lstrip().lower().startswith((b"<!doctype html", b"<html"))
 
 
 # ---------------------------------------------------------------- requests
@@ -80,7 +180,9 @@ def get(url: str, timeout: float = TIMEOUT, stream: bool = False):
         response = source.get(url, **kwargs)
     status = getattr(response, "status_code", 200)
     if status != 200:
-        raise HelioviewerError(f"Helioviewer answered HTTP {status}")
+        raise HelioviewerError(f"Helioviewer answered with an error (HTTP {status})")
+    if not stream and is_web_page(getattr(response, "content", b"")):
+        raise WebPage("A web page came instead of Helioviewer's answer")
     return response
 
 
@@ -223,10 +325,10 @@ def _number(value, kind=float):
 
 def closest(source_id: int, when: datetime) -> Closest:
     """The archive image of ``source_id`` nearest ``when``, with its true
-    time, id and geometry."""
+    time, id and geometry; raises ``NoImage`` when there is none."""
     answer = _json(get(url_of("getClosestImage", date=iso(when), sourceId=int(source_id))))
     if not isinstance(answer, dict) or "error" in answer:
-        raise HelioviewerError(f"Helioviewer has no image near {iso(when)} for source {source_id}")
+        raise NoImage(f"Helioviewer has no image near {iso(when)} for source {source_id}")
     moment = None
     if answer.get("date"):
         try:
@@ -359,7 +461,7 @@ def jp2_header(image_id: int):
 # ---------------------------------------------------------------- events
 
 
-def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES) -> List[dict]:
+def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES, check: Optional[Callable[[], None]] = None) -> List[dict]:
     """HEK events of ``types`` between ``start`` and ``end``, as Helioviewer's
     flat rows (``event_type``, ``frm_name``, ``event_starttime``,
     ``event_peaktime``, ``event_endtime``, ``hpc_x``, ``hpc_y``, ``fl_goescls``,
@@ -367,7 +469,8 @@ def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES) -
     active at one instant, so the range is asked at several, every
     ``EVENT_STEP`` seconds up to ``MOST_EVENT_CALLS`` of them; a flare shorter
     than the step between two instants can be missed. Active regions last the
-    day, so one instant is enough for them."""
+    day, so one instant is enough for them. ``check`` is called between
+    requests, to stop."""
     types = tuple(types)
     rows: dict = {}
     short = tuple(t for t in types if t != "AR")
@@ -378,6 +481,8 @@ def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES) -
         count = min(MOST_EVENT_CALLS, int(span // EVENT_STEP) + 1)
         step = span / max(1, count - 1) if count > 1 else 0
         for i in range(count):
+            if check:
+                check()
             _add_events(rows, start + timedelta(seconds=step * i), short)
     return list(rows.values())
 
@@ -385,7 +490,9 @@ def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES) -
 def _add_events(rows: dict, when: datetime, types: Iterable[str]):
     layers = ",".join(f"[{t},all,1]" for t in types)
     answer = _json(get(url_of("getEventsByEventLayers", startTime=iso(when), eventLayers=layers)))
-    for row in answer if isinstance(answer, list) else []:
+    if not isinstance(answer, list):  # an error, which must not read as a quiet day
+        raise HelioviewerError(f"Helioviewer gave no events: {str(answer)[:200]}")
+    for row in answer:
         if not isinstance(row, dict):
             continue
         key = row.get("kb_archivid") or (row.get("event_type"), row.get("frm_name"), row.get("event_starttime"), row.get("hpc_x"))
@@ -422,17 +529,6 @@ def sci_script(source_ids: Sequence[int], start: datetime, end: datetime, image_
     if not text.strip():
         raise HelioviewerError("Helioviewer sent an empty script")
     return text
-
-
-def helioviewer_reachable(timeout: float = PROBE_TIMEOUT) -> bool:
-    """Whether the Helioviewer API answers at all (this waits: call it on a thread)."""
-    import requests
-
-    try:
-        requests.get(BASE, timeout=timeout, headers={"User-Agent": f"SolarViewer/{__version__} (python-requests)"})
-    except requests.RequestException:
-        return False
-    return True
 
 
 # ---------------------------------------------------------------- FITS from a JP2

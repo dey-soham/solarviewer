@@ -41,6 +41,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .helioviewer_api import RSUN_ARCSEC
+from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
 from .ui.styles import FONT_META, MONO_FAMILY, SPACE_S, palette_for, themed
 from .ui.widgets import kicker, link_button
@@ -71,9 +72,6 @@ OBSERVERS = {  # the short name of an observatory, as the readout says it
     "MLSO": "Mauna Loa",
 }
 SSW = "sswlatestevents"
-# Observatories far from the Earth's line of sight: HEK positions and the
-# radio image's field, both Earth-view, cannot be drawn on their frames
-FAR_OBSERVERS = ("SOLO", "STEREO_A", "STEREO_B")
 # Synodic differential rotation (Howard et al. 1990), degrees a day: how an
 # active region reported at midnight has moved by the frame's time
 ROTATION = (14.713 - 0.9856, -2.396, -1.787)
@@ -190,10 +188,15 @@ class Region:
     height: float
     corners_true: Tuple[float, float, float, float]
 
+    def size_text(self) -> str:
+        """``586″ × 412″``, across and up."""
+        x1, y1, x2, y2 = self.corners_true
+        return f"{arcsec_text(x2 - x1)} × {arcsec_text(y2 - y1)}"
+
     def text(self) -> str:
         x1, y1, x2, y2 = self.corners_true
         return (
-            f"Region {arcsec_text(x2 - x1)} × {arcsec_text(y2 - y1)} · "
+            f"Region {self.size_text()} · "
             f"X {signed_arcsec(x1)} to {signed_arcsec(x2)} · Y {signed_arcsec(y1)} to {signed_arcsec(y2)}"
         )
 
@@ -745,7 +748,7 @@ class FrameView(ImageZoomView):
         """Who saw the image, for the readout ("SDO", "Solar Orbiter"); from
         far off the Earth's line of sight the Earth-view overlays stay off."""
         self.observer = observer_name(observatory)
-        self.earth_view = (observatory or "") not in FAR_OBSERVERS
+        self.earth_view = (observatory or "") not in FAR_OBSERVATORIES
         self.viewport().update()
 
     def set_coordinates_known(self, known: bool):

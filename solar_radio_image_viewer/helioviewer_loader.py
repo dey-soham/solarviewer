@@ -14,6 +14,10 @@ load, never silently.
 Cancel drains the queue and lets the frames under way stop at their next
 chunk. Close waits up to a second for the threads, then parks the ones still
 in a request (nothing can interrupt one), to end on their own.
+
+When the network or the server fails ``GIVE_UP`` requests in a row, the load
+asks no more: the frames on disk still come, the others fail with the same
+error at once, not after a request each.
 """
 
 import json
@@ -40,6 +44,7 @@ CHUNK_BYTES = 64 * 1024  # of a download, between looks at the stop flag
 BYTES_PER_PIXEL = 4  # a QPixmap of a PNG, as Qt holds it
 CLOSE_WAIT_MS = 1000  # a closing window waits this long for the threads, no more
 PREFETCH = 3  # frames each side of the one shown read back from disk ahead of a step
+GIVE_UP = 6  # requests in a row failed by the network or the server, and a load makes no more
 
 _parked: List[QThread] = []  # threads that outlived their loader, kept until they end
 
@@ -82,7 +87,7 @@ def download(url: str, stopped: Optional[threading.Event] = None) -> bytes:
     """The bytes at ``url``, read in chunks on the shared session."""
     response = hv.get(url, stream=True)
     try:
-        return read_body(response, stopped)
+        data = read_body(response, stopped)
     finally:
         close = getattr(response, "close", None)
         if close is not None:
@@ -90,6 +95,9 @@ def download(url: str, stopped: Optional[threading.Event] = None) -> bytes:
                 close()
             except Exception:
                 pass
+    if hv.is_web_page(data):
+        raise hv.WebPage("A web page came instead of the image (this network may ask you to log in first)")
+    return data
 
 
 def server_said(data: bytes) -> str:
@@ -104,25 +112,11 @@ def server_said(data: bytes) -> str:
 
 
 def plain_error(e: Exception) -> str:
-    """What went wrong, as a sentence for the window."""
-    import requests
-
-    if isinstance(e, Stopped):
-        return "Cancelled"
-    if isinstance(e, requests.Timeout):
-        return "Helioviewer took too long to answer"
-    if isinstance(e, requests.ConnectionError):
-        return "Helioviewer could not be reached"
-    if isinstance(e, requests.HTTPError):
-        code = getattr(getattr(e, "response", None), "status_code", None)
-        return f"Helioviewer answered HTTP {code}" if code else "Helioviewer refused the request"
-    text = str(e).strip()
-    if isinstance(e, (hv.HelioviewerError, OSError, ValueError)) and text:
-        return text
-    return f"The image could not be loaded: {text or type(e).__name__}"
+    """What went wrong with a frame, as a sentence for the window."""
+    return "Cancelled" if isinstance(e, Stopped) else hv.plain_error(e, "The image could not be loaded")
 
 
-def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event] = None):
+def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event] = None, download=download):
     """``(QImage, path)`` of ``frame``: from the cache when it is there, else
     downloaded and kept (``path`` is None when the disk takes no more)."""
     path = cache.find(frame) if cache is not None else None
@@ -146,10 +140,9 @@ def fetch(frame, cache: Optional[FrameCache], stopped: Optional[threading.Event]
         raise hv.HelioviewerError(said and f"Helioviewer: {said}" or "Helioviewer sent no image")
     if stopped is not None and stopped.is_set():
         raise Stopped()
-    path = cache.put(frame, data) if cache is not None else None
-    if not image.loadFromData(data):
-        raise hv.HelioviewerError("The image could not be read")
-    return image, path
+    if not image.loadFromData(data):  # (before the cache has it: half an image is never kept)
+        raise hv.HelioviewerError("The image came broken")
+    return image, cache.put(frame, data) if cache is not None else None
 
 
 # ---------------------------------------------------------------- the pool
@@ -164,6 +157,25 @@ class _Load:
     done: int = 0
     failed: int = 0
     finished: bool = False
+    silent: int = 0  # requests failed in a row, not by the image's fault
+    given_up: str = ""  # the error of the last of GIVE_UP such: no more are made
+    lock: threading.Lock = field(default_factory=threading.Lock)  # of the two, set by the workers
+
+    def download(self, url: str, stopped: Optional[threading.Event] = None) -> bytes:
+        """``download`` for this load's frames, until it gives up."""
+        if self.given_up:
+            raise hv.HelioviewerError(self.given_up)
+        try:
+            data = download(url, stopped)
+        except Exception as e:
+            with self.lock:
+                self.silent = self.silent + 1 if hv.not_the_image(e) else 0
+                if self.silent >= GIVE_UP:
+                    self.given_up = plain_error(e)
+            raise
+        with self.lock:
+            self.silent = 0
+        return data
 
 
 @dataclass
@@ -192,7 +204,8 @@ class _Worker(QThread):
                 self.done.emit(task, None, None, "")
                 continue
             try:
-                image, path = fetch(task.frame, self.cache, task.load.stopped)
+                get = download if task.reload else task.load.download
+                image, path = fetch(task.frame, self.cache, task.load.stopped, get)
             except Stopped:
                 self.done.emit(task, None, None, "")
             except Exception as e:
@@ -324,11 +337,13 @@ class FrameLoader(QObject):
         load.stopped.set()
         load.finished = True
         for task in self._drain():
-            if task.load is load:
-                load.pending -= 1  # (never started: nothing will report it)
-                self._set_state(task.frame, PLANNED)
-            elif task.reload:
+            if task.reload:
                 self._tasks.put(task)  # a re-read is not the load's: it goes on
+            else:
+                load.pending -= 1  # (never started: nothing will report it)
+        for frame in self._frames:
+            if frame.state == LOADING:  # (one under way too: what comes of it is dropped)
+                frame.state = PLANNED
         self.finished.emit(True)
 
     def close(self, wait_ms: int = CLOSE_WAIT_MS):
@@ -338,9 +353,6 @@ class FrameLoader(QObject):
         self._closed = True
         self._reloads.stopped.set()
         self._drain()
-        for frame in self._frames:
-            if frame.state == LOADING:  # (under way: its result will be dropped)
-                frame.state = PLANNED
         for _ in self._workers:
             self._tasks.put(None)
         deadline = time.monotonic() + max(0, wait_ms) / 1000
@@ -386,12 +398,8 @@ class FrameLoader(QObject):
         load, frame = task.load, task.frame
         load.pending -= 1
         if load is not self._load or load.finished or self._closed:
-            if frame.state == LOADING:
-                self._set_state(frame, PLANNED)
-            return
-        if image is None and not error:
-            self._set_state(frame, PLANNED)
-        elif image is None:
+            return  # (cancelled meanwhile: a newer load may be fetching this frame)
+        if image is None:
             load.failed += 1
             self._set_state(frame, FAILED, error)
             for each in [frame] + self._duplicates(frame):

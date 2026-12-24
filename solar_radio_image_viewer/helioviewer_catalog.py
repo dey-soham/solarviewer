@@ -155,6 +155,9 @@ OBSERVATORY_NAMES = {
     "RHESSI": "RHESSI",
     "PUNCH": "PUNCH",
 }
+# Far from the Earth's line of sight, and at their own distances from the Sun:
+# positions as seen from the Earth cannot be drawn on their images
+FAR_OBSERVATORIES = ("SOLO", "STEREO_A", "STEREO_B")
 # The order the browser lists observatories in: the usual ones first
 OBSERVATORY_ORDER = (
     "SDO", "SOHO", "GOES", "STEREO_A", "STEREO_B", "SOLO", "PROBA2", "Hinode", "MLSO", "GONG",
@@ -191,6 +194,11 @@ class Source:
     @property
     def observatory_name(self) -> str:
         return OBSERVATORY_NAMES.get(self.observatory, self.observatory)
+
+    @property
+    def near_earth(self) -> bool:
+        """Whether it sees the Sun as the Earth does."""
+        return self.observatory not in FAR_OBSERVATORIES
 
     @property
     def key(self) -> str:
