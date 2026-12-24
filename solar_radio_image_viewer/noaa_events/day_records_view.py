@@ -279,7 +279,7 @@ class DayRecordsMixin:
         self.day_records = {}
         self.day_band.set_protons_text(text)
         self.indices.clear(text)
-        self.lists_table.setRowCount(0)
+        self.lists_table.clear_rows()
         self.lists_note.setText("")
         self.lists_note.setToolTip("")
         self.lists_table.set_empty_text(text or "Fetch a date to see its flare lists")

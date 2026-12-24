@@ -349,16 +349,13 @@ def fetch_historical_from_ftp(
     if cache_key_kp in _ftp_cache:
         kp_dict = _ftp_cache[cache_key_kp]
         kp_data = kp_dict.get(event_date)
-    else:
-        # Need to fetch Kp
-        pass  # Will fetch below
 
     if cache_key_solar in _ftp_cache:
         f107_dict = _ftp_cache[cache_key_solar]
         f107_data = f107_dict.get(event_date)
 
-    # If we have both from cache, return
-    if kp_data and f107_data:
+    # If we have both files from cache, return, whether they have the date or not
+    if cache_key_kp in _ftp_cache and cache_key_solar in _ftp_cache:
         return kp_data, f107_data, []
 
     # If missing, fetch from FTP
@@ -412,7 +409,9 @@ def fetch_historical_from_ftp(
         if kp_data is None and f107_data is None:
             raise  # nothing was learnt of the date
         logger.warning("Part of the daily indices of %s could not be fetched: %s", event_date, e)
-        failed = [name for name, data in (("kp_index", kp_data), ("f107_flux", f107_data)) if data is None]
+        failed = [
+            name for name, key in (("kp_index", cache_key_kp), ("f107_flux", cache_key_solar)) if key not in _ftp_cache
+        ]
 
     return kp_data, f107_data, failed
 

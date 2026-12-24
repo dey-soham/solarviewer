@@ -89,7 +89,7 @@ NOT_FETCHED = "Nothing fetched for {day} yet. Press Fetch."
 FETCHING_GOES = "Fetching GOES data…"
 GOES_NOT_FETCHED = "GOES data not fetched. Press Fetch to load it"
 EMPTY_LIST = "the event list has nothing for this date"
-INDEX_NAMES = {"kp_index": "daily Kp", "f107_flux": "F10.7"}  # the parts of the indices, for the summary
+INDEX_NAMES = {"kp_index": "daily Kp", "f107_flux": "F10.7 flux"}  # the parts of the indices, for the summary
 NOT_YET = "{day} has not happened yet, so there is nothing to fetch."
 FETCH_HOLDS_DATE = "Staying on {day} during the fetch. From image works after it ends."
 DATE_HELD = "The date stays until the fetch has ended or is cancelled"
@@ -1100,9 +1100,8 @@ class NOAAEventsViewer(
 
     def clear_tables(self):
         """Clear all event tables."""
-        self.events_table.setRowCount(0)
-        self.ar_table.setRowCount(0)
-        self.cme_table.setRowCount(0)
+        for table in (self.events_table, self.ar_table, self.cme_table):
+            table.clear_rows()
 
     def _before_the_lists(self):
         """What there is to say of a date older than NOAA's event lists, "" for any other."""
@@ -1166,7 +1165,7 @@ class NOAAEventsViewer(
     def display_cme_events(self, cmes, fetched=True):
         """Display CME events in the CME table: the date's first, then those
         around it. ``fetched`` False: a list of ``None`` was not asked for."""
-        self.cme_table.setRowCount(0)
+        self.cme_table.clear_rows()
         day = self.shown_date
         cdaw = cmes[0].source == "CDAW" if cmes else day is not None and day < DONKI_FIRST
         credit = CDAW_CREDIT if cdaw else DONKI_CREDIT
@@ -1182,7 +1181,6 @@ class NOAAEventsViewer(
             self.cme_table.set_empty_text(text)
             self.cme_info_label.setText(text)
             self.cme_info_label.hide()  # (the table says it)
-            self.cme_table.hide_empty_columns()  # (none, on an empty table: those of the date before come back)
             return
 
         of_day = sum(1 for cme in cmes if cme.start_time.date() == day)

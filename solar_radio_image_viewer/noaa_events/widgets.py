@@ -483,6 +483,11 @@ class EventTable(QTableWidget):
     def _show_empty_note(self):
         self.empty_note.setVisible(all(self.isRowHidden(row) for row in range(self.rowCount())))
 
+    def clear_rows(self):
+        """No rows, and the columns that had nothing to say in them back."""
+        self.setRowCount(0)
+        self.hide_empty_columns()
+
     def hide_empty_columns(self):
         """A column the source has nothing for stays out of the way."""
         for col in range(self.columnCount()):
