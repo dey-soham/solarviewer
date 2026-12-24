@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 LONGEST_TITLE = 200  # bytes of an image's title in a file's name
+FETCHED_LISTS = ("events", "active_regions", "conditions", "cmes", "cmes_cdaw", "images", "ecallisto_bursts")
 
 # What a source's file is, where it is no PNG
 SPECTRA_SUFFIXES = {
@@ -736,9 +737,14 @@ class NOAAEventsCache:
 
     # === Check what's cached ===
     def has_events(self, event_date: date) -> bool:
-        """Whether ``event_date`` has been fetched; a date stepped through
+        """Whether the events of ``event_date`` are saved; a date stepped through
         leaves no folder behind."""
-        return _there(self.cache_dir / event_date.strftime("%Y/%m/%d") / "events.json")
+        return _there(self.saved_path(event_date, "events.json"))
+
+    def was_fetched(self, event_date: date) -> bool:
+        """Whether a fetch of ``event_date`` left any list here: a date before
+        NOAA's events begin has others."""
+        return any(_there(self.saved_path(event_date, f"{name}.json")) for name in FETCHED_LISTS)
 
     def get_cached_status(self, event_date: date) -> dict:
         """Check what data is cached for a date."""

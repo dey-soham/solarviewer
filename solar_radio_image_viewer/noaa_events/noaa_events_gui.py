@@ -96,6 +96,7 @@ DATE_HELD = "The date stays until the fetch has ended or is cancelled"
 FETCH_TIP = "Fetch this date's lists, images and radio spectra"
 FETCH_BUSY_TIP = "A fetch is under way. Cancel stops it"
 NO_EVENTS = "Could not fetch the events"
+NO_EVENTS_SAVED = "No event list is saved for this date. Press Fetch."
 NO_CMES_YET = "The CMEs of this date have not been fetched yet. Press Fetch."
 OPEN_CME_TIP = "Open this CME's page at {source} in the browser (Enter)"
 EVENT_KINDS = {"xray": "X-ray", "optical": "H-alpha", "radio": "Radio", "cme": "CME", "other": "Other"}
@@ -388,7 +389,7 @@ class NOAAEventsViewer(
         if day == self.shown_date and self.day_axis.day == day:
             return
         self.stop_dh_spectra()
-        if _noaa_cache.has_events(day):
+        if _noaa_cache.was_fetched(day):
             self._start_fetch(day, only_cached=True)
         else:
             self._show_nothing(day)
@@ -1049,8 +1050,10 @@ class NOAAEventsViewer(
             summary_parts.append(f"{len(categories.get('optical', []))} H-alpha")
         elif isinstance(events, ne.EmptyList):
             summary_parts.append(self._empty_list())
-        elif events is not None:  # None: the list could not be fetched
+        elif events is not None:
             summary_parts.append("0 flares")
+        elif not fetched and not self._before_the_lists():
+            summary_parts.append("no event list saved")
         if events is not None:
             radio = [r for r in self.events_rows if r["kind"] == "Radio"]
             if radio or not isinstance(events, ne.EmptyList):
@@ -1120,16 +1123,15 @@ class NOAAEventsViewer(
         self.clear_tables()
         self._no_list = ""
         if events is None:
-            self._no_list = self._before_the_lists() or (
-                NO_EVENTS if fetched else "The events saved for this date could not be read. Press Fetch."
-            )
+            self._no_list = self._before_the_lists() or (NO_EVENTS if fetched else NO_EVENTS_SAVED)
         elif isinstance(events, ne.EmptyList):
             self._no_list = self._empty_list().capitalize()
         self._say_events_source(events)
         self.events_table.set_empty_text(self._no_list or "No events on this date")
         rows = day_rows(events, ecallisto_bursts, cmes, self.shown_date)
         if rows and self._no_list:
-            self.events_note.setText(f"{self._no_list.rstrip('.')}: only what other sources have is listed.")
+            why = self._no_list.partition(". ")[0]
+            self.events_note.setText(f"{why}: only what other sources have is listed.")
             self.events_note.show()
         self._show_rows(rows)
         self.events_table.scrollToTop()
