@@ -11,6 +11,7 @@ import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QDialog,
@@ -486,9 +487,12 @@ class ProfileMixin:
         origin = "centre" if distances[0] < 0 else "start"
         ax.set_xlabel(f"Distance from {origin} ({dist_unit})")
         ax.set_ylabel(name)
+        # (in two lines when the window is narrow, and never wider than it)
+        image = QFontMetrics(dialog.font()).elidedText(self.shown_name(), Qt.ElideMiddle, 450)
         ax.set_title(
-            f"{self.shown_name()}, Stokes {self.stokes_combo.currentText()}: "
-            f"pixel {point_text(x1, y1)} to {point_text(x2, y2)}"
+            f"{image}, Stokes {self.stokes_combo.currentText()}: "
+            f"pixel {point_text(x1, y1)} to {point_text(x2, y2)}",
+            wrap=True,
         )
         ax.grid(True, alpha=0.3)
 
