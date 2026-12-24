@@ -179,6 +179,7 @@ def _is_ellipse(parameters):
     return xx > 0 and xx * yy > xy * xy
 
 
+@np.errstate(all="ignore")  # (a step far off can overflow: what comes of it is looked at)
 def _fit_from(spread, block, known, at, beam, noise):
     """fit_gaussian with the first guess ``spread`` of the covariance."""
     from scipy.optimize import leastsq
