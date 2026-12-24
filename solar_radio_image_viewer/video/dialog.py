@@ -130,7 +130,7 @@ class VideoCreationDialog(
         self._main_window = parent
         # (of the main window's image the file that was opened, never the
         # converted copy it may show, which is in the temporary folder)
-        self.current_file = current_file if viewer_tab(parent) is None else viewer_image(parent)[0]
+        self.current_file = current_file if viewer_tab(parent) is None else self._viewer_file()
         self.reference_image = None  # the image of the frame shown
 
         self.setWindowTitle("Create video")
