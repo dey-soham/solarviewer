@@ -1014,32 +1014,42 @@ SECTIONS = (
         Bullets((
             Item("{Apps → Calibration table visualizer} opens a window with three tabs, each with its "
                  "own **Load…**: **Bandpass** and **Selfcal** take a CASA calibration table (a folder), "
-                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). It needs python-casacore.",
+                 "**Crossphase** a SIMPL crossphase file (.kcross or .npy). A table or file can also be "
+                 "dropped on the window. It needs python-casacore.",
                  "Apps → Calibration table visualizer"),
-            "**Bandpass** shows the solutions against frequency, a page of plots at a time (one plot "
-            "per antenna for a table with one solution time and one spectral window). `[` and `]` "
-            "turn the pages, `{` and `}` go to the first and the last; **View** has other ways of "
-            "showing them, and **Plots per page** sets 2x2 to 5x5.",
+            "**Bandpass** shows the gains against frequency, a plot for each antenna, a page of them "
+            "at a time. `[` and `]` turn the pages, `{` and `}` go to the first and the last, and "
+            "**Plots per page** sets 1x1 to 5x5. **View** has other ways of looking at them: all "
+            "antennas and channels at once, each antenna against the median of them all, the signal "
+            "to noise, the phase between X and Y.",
+            "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
+            "antenna over time.",
+            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. Flagged "
+            "solutions are left blank.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` loads a table for the tab shown, and `F1` "
-            "lists the window's keys.",
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` loads a table for the tab shown, and **Help** "
+            "(`F1`) lists the views and the keys.",
         )),
         Heading("Log viewer"),
         Bullets((
-            Item("{Apps → Log viewer} shows a pipeline's log as a table (time, level, source, "
-                 "message), and follows it while the pipeline writes.", "Apps → Log viewer"),
-            "It reads lines such as %%2024-05-10 12:00:00 - INFO - name - message%% (the SIMPL "
-            "pipeline's). A log of another form, SolarViewer's own solarviewer.log among them, shows "
-            "**Open a log file to see its lines**: read it in a text editor.",
-            "**Open…** opens a log; **Minimum level** hides the lines below a level (INFO at first, so "
-            "DEBUG lines are hidden); **Search in logs…** keeps the lines whose message or source "
-            "contains the text (**Regular expression** for a pattern); **Previous error** and **Next "
-            "error** jump between the errors.",
-            "**Clear filters** (`Esc`) shows every line again; **Only the last** (`Ctrl+T`) keeps the "
-            "newest lines; **Export…** (`Ctrl+E`) saves the log as CSV.",
-            "**Auto-refresh** adds the new lines as the file grows, and **Auto-scroll** keeps the "
-            "newest in view (both at the bottom right). **Help** (`F1`) lists the rest.",
+            Item("{Apps → Log viewer} shows a log as a table (time, level, source, message), and "
+                 "follows it while it is written.", "Apps → Log viewer"),
+            "It reads the logs of the SIMPL pipeline and of CASA, SolarViewer's own solarviewer.log, "
+            "and any other text: a line without a time and a level, as those of a traceback, stands "
+            "under the line it belongs to.",
+            "The field at the top names the log shown. To open another, type or paste its path there, "
+            "click the icon in it (`Ctrl+O`), or drop the file on the window.",
+            "**Minimum level** hides the lines below a level (INFO at first, so DEBUG lines are "
+            "hidden). **Search…** keeps the lines with a text in their source, level or message, or "
+            "in their time (10:20); typing in the table starts a search too, and **Regex** takes the "
+            "text for a regular expression. **Last** (`Ctrl+T`) keeps the newest lines, and **Clear "
+            "filters** (`Esc`) shows every line again.",
+            "The arrows beside the number of errors (`Ctrl+,` and `Ctrl+.`) go from one error to the "
+            "next. `Ctrl+C` copies the lines selected, and **Export…** (`Ctrl+E`) saves the lines "
+            "shown or the whole log as CSV.",
+            "**Auto-refresh** adds the new lines as the file grows, and **Auto-scroll** goes to them "
+            "as they come, until you scroll up. **Help** (`F1`) lists the rest.",
         )),
     ), "other"),
     # ------------------------------------------------------------ Reference
@@ -1077,7 +1087,8 @@ SECTIONS = (
             "click the image in the main window, or press `Esc`. Where a key's command needs an image "
             "or a region first, the status bar says so.",
             "**What happened?** {View → Log console|Ctrl+L} shows SolarViewer's messages (**Copy "
-            "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%. "
+            "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%, "
+            "which the [[calibration-logs|Log viewer]] can open. "
             "After an unexpected error a message says where the crash report is "
             "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "

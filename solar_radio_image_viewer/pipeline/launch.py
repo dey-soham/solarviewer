@@ -6,7 +6,8 @@ between python-casacore and casatasks/casatools:
 
     python -m solar_radio_image_viewer.pipeline.launch <tool> [theme] [file]
 
-A ``file`` is opened in the tool as it appears (the dynamic spectrum viewer).
+A ``file`` is opened in the tool as it appears (all but Create dynamic
+spectra).
 
 What the tool prints and logs is kept in a log of its own
 (~/.solarviewer/logs/<tool>.log), which the main window reads if the tool ends

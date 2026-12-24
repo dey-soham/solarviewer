@@ -24,6 +24,10 @@ _SHAPES = {
     "prev": '<path d="M15 6l-6 6 6 6"/>',
     "next": '<path d="M9 6l6 6-6 6"/>',
     "last": '<path d="M18 5v14M6 6l8 6-8 6"/>',
+    "up": '<path d="M6 15l6-6 6 6"/>',
+    "down": '<path d="M6 9l6 6 6-6"/>',
+    "top": '<path d="M5 6h14M6 18l6-8 6 8"/>',
+    "bottom": '<path d="M5 18h14M6 6l6 8 6-8"/>',
 }
 
 
