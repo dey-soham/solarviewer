@@ -22,6 +22,7 @@ import multiprocessing
 from ..creator import (
     QUALITY_CRF,
 )
+from ..output import H264_EXTENSIONS, with_extension, with_format
 from .helpers import (
     OUTPUT_FORMATS,
     _format_duration,
@@ -41,7 +42,7 @@ def encoded_size(frame, ext, options):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "estimate" + ext)
-            with video_writer(path, options)() as writer:
+            with video_writer(path, options) as writer:
                 writer.append_data(ensure_even_dimensions(frame))
             return sum(os.path.getsize(os.path.join(tmp, p)) for p in os.listdir(tmp))
     except Exception:
@@ -162,37 +163,32 @@ class OutputTabMixin:
 
     def browse_output_file(self):
         """Browse for output file"""
-        if self.output_file_edit.text():
-            start_dir = os.path.dirname(self.output_file_edit.text())
-        elif self.input_directory_edit.text():
-            start_dir = self.input_directory_edit.text()
-        elif self.current_file:
-            start_dir = os.path.dirname(self.current_file)
-        else:
-            start_dir = os.path.expanduser("~")
-
-        filepath, _ = QFileDialog.getSaveFileName(
+        filters = {ext: f"{text} (*{ext})" for text, ext in OUTPUT_FORMATS}
+        # (Create video asks before it replaces a file)
+        filepath, chosen = QFileDialog.getSaveFileName(
             self,
             "Save video as",
-            start_dir,
-            "MP4 files (*.mp4);;WebM files (*.webm);;GIF files (*.gif);;AVI files (*.avi);;"
-            "PNG frames (*.png);;All files (*.*)",
+            os.path.expanduser(self.output_file_edit.text().strip() or "~"),
+            ";;".join([*filters.values(), "All files (*)"]),
+            filters[self.format_combo.currentData()],
+            QFileDialog.DontConfirmOverwrite,
         )
-
         if filepath:
-            self.output_file_edit.setText(filepath)
+            ext = next((e for e, f in filters.items() if f == chosen), self.format_combo.currentData())
+            self.output_file_edit.setText(with_extension(filepath, ext))
 
     def _on_format_changed(self, _index):
         """Give the output file the chosen format's extension."""
         path = self.output_file_edit.text().strip()
-        if path:
-            stem, ext = os.path.splitext(path)
-            new_ext = self.format_combo.currentData()
-            if ext.lower() != new_ext:
-                self.output_file_edit.setText(stem + new_ext)
+        if path and not path.endswith(os.sep):
+            self.output_file_edit.setText(with_format(path, self.format_combo.currentData()))
 
     def _sync_format_to_path(self, path):
-        index = self.format_combo.findData(os.path.splitext(path)[1].lower())
+        ext = os.path.splitext(path)[1].lower()
+        # (.mov and .mkv are written like MP4)
+        index = self.format_combo.findData(ext)
+        if index < 0 and ext in H264_EXTENSIONS:
+            index = self.format_combo.findData(".mp4")
         if index >= 0 and index != self.format_combo.currentIndex():
             self.format_combo.blockSignals(True)
             self.format_combo.setCurrentIndex(index)

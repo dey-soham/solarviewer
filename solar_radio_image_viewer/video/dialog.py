@@ -14,7 +14,8 @@ import threading
 import time
 
 import psutil
-from PyQt5.QtCore import Qt, QTimer
+from PyQt5.QtCore import Qt, QTimer, QUrl
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -32,6 +33,14 @@ from ..processing.plot_style import (
     default_style,
 )
 from .lightcurve import lightcurve_csv_path
+from .output import (
+    cannot_save,
+    existing_files,
+    existing_folder,
+    first_file as _first_output_file,
+    replace_question,
+    with_extension,
+)
 from ..ui.background import Cancelled
 from ..ui.errors import show_error
 from ..ui.free_dialogs import free_modal_dialogs
@@ -69,12 +78,6 @@ from .ui.progress import WorkDialog
 from .ui.worker import VideoWorker
 
 logger = logging.getLogger(__name__)
-
-
-def _first_output_file(output_file):
-    """The file making ``output_file`` starts: PNG frames are numbered."""
-    stem, ext = os.path.splitext(output_file)
-    return f"{stem}_0001.png" if ext.lower() == ".png" else output_file
 
 
 __all__ = [
@@ -440,111 +443,31 @@ class VideoCreationDialog(
                 QMessageBox.warning(self, *problem)
                 return
 
-            # Get output file
+            # What stops it is said before anything is asked
             output_file = self.output_file_edit.text().strip()
-            if not output_file:
+            if not output_file or output_file.endswith(os.sep):
                 QMessageBox.warning(
                     self,
                     "No output file",
                     "Enter an output file for the video on the Output tab.",
                 )
                 return
-
-            # Normalize path (handle ~ and make absolute)
             output_file = os.path.abspath(os.path.expanduser(output_file))
+            problem = cannot_save(output_file)
+            if problem:
+                show_error(self, "Cannot save the video there", problem)
+                return
+            # The name it gets, format's extension and all, is the one asked about
+            output_file = with_extension(output_file, self.format_combo.currentData())
             self.output_file_edit.setText(output_file)
 
-            # Check if output directory is writable
-            output_dir = os.path.dirname(output_file)
-            if not output_dir:
-                output_dir = os.getcwd()
-
-            if not os.path.isdir(output_dir):
-                try:
-                    os.makedirs(output_dir)
-                except OSError as e:
-                    show_error(
-                        self,
-                        "Could not create the folder",
-                        f"Could not create {output_dir}. Choose another output folder.",
-                        e,
-                    )
-                    return
-
-            if not os.access(output_dir, os.W_OK):
-                show_error(
-                    self,
-                    "Folder not writable",
-                    f"Cannot write to {output_dir}. Choose another output folder.",
-                )
+            existing = existing_files(
+                output_file, len(video_files), csv=self._line_plot_settings().get("csv")
+            )
+            if existing and not self._confirmed(QMessageBox.question, *replace_question(existing)):
                 return
-
-            # Confirm overwrite if file exists
-            first_file = _first_output_file(output_file)
-            if os.path.exists(first_file):
-                reply = QMessageBox.question(
-                    self,
-                    "Overwrite the file?",
-                    f"File already exists:\n{first_file}\n\nDo you want to overwrite it?",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                )
-                if reply == QMessageBox.No:
-                    return
-
-            # Check system resources
-            # 1. Disk Space
-            try:
-                total, used, free = shutil.disk_usage(output_dir)
-                if free < 500 * 1024 * 1024:  # Less than 500MB
-                    reply = QMessageBox.warning(
-                        self,
-                        "Low disk space",
-                        f"Free disk space on {output_dir} is low ({free / (1024 * 1024):.1f} MB).\nVideo creation might fail or produce incomplete files.\n\nDo you want to continue?",
-                        QMessageBox.Yes | QMessageBox.No,
-                        QMessageBox.No,
-                    )
-                    if reply == QMessageBox.No:
-                        return
-            except Exception as e:
-                logger.warning(f"Could not check disk space: {e}")
-
-            # 2. Memory
-            try:
-                vm = psutil.virtual_memory()
-                # Estimate memory needed: ~100MB per core overhead + frame size
-                # Very rough estimate, but good for catching extreme cases
-                estimated_needed = 1024 * 1024 * 1024  # 1GB base
-                if self.multiprocessing_check.isChecked():
-                    estimated_needed += (
-                        self.cores_spinbox.value() * 200 * 1024 * 1024
-                    )  # 200MB per core
-
-                if vm.available < estimated_needed:
-                    reply = QMessageBox.warning(
-                        self,
-                        "Low memory",
-                        f"System memory is low ({vm.available / (1024 * 1024 * 1024):.1f} GB available).\nUsing {self.cores_spinbox.value()} cores might cause system instability.\n\nDo you want to continue?",
-                        QMessageBox.Yes | QMessageBox.No,
-                        QMessageBox.No,
-                    )
-                    if reply == QMessageBox.No:
-                        return
-            except Exception as e:
-                logger.warning(f"Could not check memory: {e}")
-
-            # Additional validation for dimensions
-            for name, value in (
-                ("Width", options["width"]),
-                ("Height", options["height"]),
-            ):
-                if value > 0 and value % 2 != 0:
-                    QMessageBox.warning(
-                        self,
-                        f"Invalid {name.lower()}",
-                        f"Video {name.lower()} must be an even number.",
-                    )
-                    return
+            if not self._enough_disk_and_memory(output_file):
+                return
 
             options["use_multiprocessing"] = self.multiprocessing_check.isChecked()
             options["cpu_count"] = self.cores_spinbox.value()
@@ -584,6 +507,43 @@ class VideoCreationDialog(
                 "The video could not be started. Check the settings and try again.",
                 e,
             )
+
+    def _confirmed(self, box, title, text):
+        """Whether the user says yes in a ``box`` (QMessageBox.question or
+        warning) whose Enter is no."""
+        reply = box(self, title, text, QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        return reply == QMessageBox.Yes
+
+    def _enough_disk_and_memory(self, output_file):
+        """Whether to go on: asked if either is short."""
+        folder = existing_folder(output_file)
+        try:
+            free = shutil.disk_usage(folder).free
+        except OSError as e:
+            logger.warning(f"Could not check disk space: {e}")
+        else:
+            if free < 500e6 and not self._confirmed(
+                QMessageBox.warning,
+                "Low disk space",
+                f"Only {free / 1e6:.0f} MB are free in {folder}, which may be too little "
+                "for the video.\n\nContinue?",
+            ):
+                return False
+
+        # (about 1 GB to start with, and 200 MB for each process)
+        cores = self.cores_spinbox.value() if self.multiprocessing_check.isChecked() else 0
+        needed = 1024**3 + cores * 200 * 1024**2
+        available = psutil.virtual_memory().available
+        if available >= needed:
+            return True
+        return self._confirmed(
+            QMessageBox.warning,
+            "Low memory",
+            f"Only {available / 1024**3:.1f} GB of memory are free, and the video may need "
+            f"{needed / 1024**3:.1f} GB"
+            + (f" on {cores} CPU cores (fewer need less: Output tab)" if cores > 1 else "")
+            + ".\n\nContinue?",
+        )
 
     def _on_video_status(self, text, done, total):
         """What is being done before frames are rendered, and after."""
@@ -634,36 +594,36 @@ class VideoCreationDialog(
         QMessageBox.information(
             self,
             "Video cancelled",
-            "Video creation was cancelled; no file was written.",
+            "The video was cancelled. Nothing was written or replaced.",
         )
 
     def on_video_creation_finished(self, output_file):
-        """Handle successful video creation"""
+        """Say where the video is, and what could not be drawn in it."""
         self._close_progress_dialog()
 
         problems = self.worker.problems
         csv_path = lightcurve_csv_path(output_file)
-        output_file = _first_output_file(output_file)
+        text = f"Saved as {_first_output_file(output_file)}"
         if self._line_plot_settings().get("csv") and os.path.exists(csv_path):
-            output_file = f"{output_file}\nLine plot values: {csv_path}"
+            text += f"\nLine plot values: {csv_path}"
         if problems:
             frames = len(self.worker.files)
-            lines = "\n".join(
+            text += "\n\nSome things could not be drawn:\n" + "\n".join(
                 f"• {message} ({count} of {frames} frames)"
                 for message, count in problems.items()
             )
-            QMessageBox.warning(
-                self._message_parent(),
-                "Video created, with problems",
-                f"Video created: {output_file}\n\nSome things could not be drawn:\n{lines}",
-            )
-            return
-        QMessageBox.information(
-            self._message_parent(),
-            "Video created",
-            f"Video successfully created: {output_file}",
-        )
-        # self.accept()  # Keep dialog open after creation
+        box = QMessageBox(self._message_parent())
+        box.setIcon(QMessageBox.Warning if problems else QMessageBox.Information)
+        box.setWindowTitle("Video created, with problems" if problems else "Video created")
+        box.setText(text)
+        opens = {box.addButton("Show folder", QMessageBox.ActionRole): os.path.dirname(output_file)}
+        if _first_output_file(output_file) == output_file:  # (not PNG frames)
+            opens[box.addButton("Open video", QMessageBox.ActionRole)] = output_file
+        box.addButton(QMessageBox.Close)
+        box.setDefaultButton(QMessageBox.Close)
+        box.exec_()
+        if box.clickedButton() in opens:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(opens[box.clickedButton()]))
 
     def on_video_creation_error(self, error_message):
         """Handle error in video creation"""
@@ -672,7 +632,8 @@ class VideoCreationDialog(
         show_error(
             self._message_parent(),
             "Could not create the video",
-            "The video was not finished. Check the settings and try again.",
+            "The video was not finished, and nothing was written or replaced. "
+            "Check the settings and try again.",
             error_message,
         )
 

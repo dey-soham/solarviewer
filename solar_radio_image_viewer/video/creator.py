@@ -4,6 +4,7 @@
 import os
 import re
 import numpy as np
+from contextlib import contextmanager, suppress
 from datetime import datetime
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -35,6 +36,7 @@ from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa
 from ..processing.stokes import unit_name
 from ..processing.workers import process_pool_executor
 from .coordinates import ConversionError, conversion_cache, frame_file
+from .output import H264_EXTENSIONS, StagedFiles, png_frame, with_extension
 from .lightcurve import (
     MAX_CURVES,
     LightCurves,
@@ -1083,7 +1085,7 @@ def process_image_wrapper(args):
         return idx, result, problems, geometry
     except Exception as e:
         logger.error(f"Error processing frame {idx} ({file_path}): {e}")
-        return idx, None, problems, geometry
+        return idx, None, [*problems, f"Frame left out: {e}"], geometry
 
 
 def _frames_in_order(files, options, global_stats, frame_contours, executor=None, workers=1):
@@ -1272,34 +1274,49 @@ def _crf(quality):
     return int(round(34 - 16 * (min(max(quality, 1), 10) - 1) / 9))  # 1 -> 34, 10 -> 18
 
 
+@contextmanager
 def video_writer(output_file, options):
-    """A function returning the context manager that writes the frames,
-    chosen by the file extension: .mp4/.avi (H.264), .webm (VP9), .gif, or
-    .png (frames as name_0001.png, name_0002.png, ...)."""
+    """The writer of a video's frames (``append_data(frame)``), closed at
+    the end of the block."""
+    writer = _new_writer(output_file, options)
+    try:
+        yield writer
+    except BaseException:
+        # (imageio leaves its encoder running after an error)
+        with suppress(Exception):
+            writer.close()
+        raise
+    writer.close()
+
+
+def _new_writer(output_file, options):
+    """The writer for the file's extension: .mp4/.avi and the like (H.264),
+    .webm (VP9), .gif, or .png (frames as name_0001.png, name_0002.png, ...)."""
     fps = options.get("fps", 15)
     ext = os.path.splitext(output_file)[1].lower()
     crf = _crf(options.get("quality", "High"))
     if ext == ".png":
-        return lambda: _PngFrames(output_file)
+        return _PngFrames(output_file)
     if ext == ".gif":
         # imageio's Pillow GIF writer takes the frame time in ms (since 2.28;
-        # the older GIF-PIL writer took fps)
+        # the older GIF-PIL writer took fps). The file holds hundredths of a
+        # second, and what shows it takes less than two for a tenth.
         major, minor = (int(part) for part in imageio.__version__.split(".")[:2])
         if (major, minor) >= (2, 28):
-            return lambda: imageio.get_writer(
-                output_file, format="GIF", duration=1000 / fps, loop=0
+            return imageio.get_writer(
+                output_file, format="GIF", duration=max(20, 1000 / fps), loop=0
             )
-        return lambda: imageio.get_writer(output_file, format="GIF", fps=fps, subrectangles=True)
+        return imageio.get_writer(output_file, format="GIF", fps=min(50, fps), subrectangles=True)
     if ext == ".webm":
         params = ["-crf", str(crf), "-b:v", "0"] + (["-lossless", "1"] if crf == 0 else [])
-        return lambda: imageio.get_writer(
+        return imageio.get_writer(
             output_file, format="FFMPEG", fps=fps, codec="libvpx-vp9", quality=None,
             pixelformat="yuv420p", macro_block_size=1, output_params=params,
         )
-    if ext not in (".mp4", ".avi"):
-        logger.warning(f"Unrecognized extension {ext}, using MP4 settings")
+    if ext not in H264_EXTENSIONS:
+        raise ValueError(f"no video format for {ext or 'a name without extension'}")
     # Lossless keeps full colour (yuv444p), which not every player can show
-    return lambda: imageio.get_writer(
+    return imageio.get_writer(
         output_file, format="FFMPEG", fps=fps, codec="libx264", quality=None,
         pixelformat="yuv444p" if crf == 0 else "yuv420p", macro_block_size=1,
         output_params=["-crf", str(crf)],
@@ -1310,19 +1327,15 @@ class _PngFrames:
     """Writes each frame as a numbered PNG next to ``name.png``."""
 
     def __init__(self, output_file):
-        self._stem = os.path.splitext(output_file)[0]
-        self.written = []
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
+        self._output_file = output_file
+        self._written = 0
 
     def append_data(self, frame):
-        path = f"{self._stem}_{len(self.written) + 1:04d}.png"
-        imageio.imwrite(path, frame)
-        self.written.append(path)
+        self._written += 1
+        imageio.imwrite(png_frame(self._output_file, self._written), frame)
+
+    def close(self):
+        pass
 
 
 def apply_difference(files, options):
@@ -1798,8 +1811,10 @@ def create_video(
     Returns
     -------
     output_file : str or None
-        Path to the created video file, or None if progress_callback
-        cancelled it (no file is left behind).
+        Path to the created video file (``output_file``, with .mp4 added to
+        a name without a video's extension), or None if progress_callback
+        cancelled it. A video that is cancelled or fails leaves nothing
+        behind, and an earlier one of that name as it was.
     """
     with conversion_cache(options) as options:
         return _create_video(files, output_file, options, progress_callback, problems, status_callback)
@@ -1819,17 +1834,7 @@ def _create_video(files, output_file, options, progress_callback, problems, stat
         if not output_file:
             raise ValueError("No output file specified")
 
-        # Ensure output directory exists
-        output_dir = os.path.dirname(output_file)
-        if output_dir and not os.path.exists(output_dir):
-            os.makedirs(output_dir)
-
-        # Ensure output file has extension
-        if not os.path.splitext(output_file)[1]:
-            output_file += ".mp4"  # Default to MP4 if no extension
-        writer_factory = video_writer(output_file, options)
-
-
+        output_file = with_extension(output_file)
         files, options = apply_difference(files, options)
 
         # One pool of worker processes converts, reads and renders the frames
@@ -1839,34 +1844,43 @@ def _create_video(files, output_file, options, progress_callback, problems, stat
         num_cores = options.get("cpu_count", max(1, cpu_count() - 1))
         parallel = options.get("use_multiprocessing", False) and num_cores > 1 and len(files) > 1
         workers = num_cores if parallel else (1 if options.get("render_in_worker") else 0)
-        executor = (
-            process_pool_executor(workers, preload=["solar_radio_image_viewer.video.creator"])
-            if workers
-            else None
-        )
         options = dict(options, video_id=f"{os.getpid()}-{time.time()}")
+        staged = StagedFiles(output_file)
         try:
-            return _render_video(
-                files, output_file, options, progress_callback, problems, status_callback,
-                writer_factory, executor, workers, start_time,
+            executor = (
+                process_pool_executor(workers, preload=["solar_radio_image_viewer.video.creator"])
+                if workers
+                else None
             )
+            try:
+                _render_video(
+                    files, staged.path, options, progress_callback, problems, status_callback,
+                    executor, workers,
+                )
+            finally:
+                if executor is not None:
+                    executor.shutdown(wait=True, cancel_futures=True)
+            staged.put_in_place()
         finally:
-            if executor is not None:
-                executor.shutdown(wait=True, cancel_futures=True)
+            staged.discard()
+        logger.info(f"Video created: {output_file} in {time.time() - start_time:.2f}s")
+        return output_file
 
+    except _Cancelled:
+        logger.info("Video creation cancelled by user")
+        return None
     except Exception as e:
         logger.error(f"Error creating video: {e}")
         raise
 
 
 def _render_video(
-    files, output_file, options, progress_callback, problems, status_callback,
-    writer_factory, executor, workers, start_time,
+    files, output_file, options, progress_callback, problems, status_callback, executor, workers
 ):
-    """The rest of _create_video, with the worker pool ``executor``."""
+    """Draw the frames, with the worker pool ``executor`` if there is one,
+    and write the video's files. Raises _Cancelled."""
     if not _convert_frames(files, options, progress_callback, status_callback, executor):
-        logger.info("Video creation cancelled by user")
-        return None
+        raise _Cancelled()
 
     def scan_progress(done, total):
         if status_callback:
@@ -1875,11 +1889,7 @@ def _render_video(
             )
         return not progress_callback or progress_callback(0, total)
 
-    try:
-        options = prepare_video_options(files, options, executor, scan_progress)
-    except _Cancelled:
-        logger.info("Video creation cancelled by user")
-        return None
+    options = prepare_video_options(files, options, executor, scan_progress)
     total_frames = options["total_frames"]
     logger.info(f"Creating video from {total_frames} files...")
 
@@ -1895,9 +1905,8 @@ def _render_video(
     frames = _frames_in_order(
         files, options, global_stats, frame_contours, executor, max(workers, 1)
     )
-    cancelled = False
     try:
-        with writer_factory() as writer:
+        with video_writer(output_file, options) as writer:
             for i, frame, frame_problems in frames:
                 for message in frame_problems:
                     if problems is not None:
@@ -1908,22 +1917,14 @@ def _render_video(
                 else:
                     logger.warning(f"Could not process frame {i} ({files[i]})")
                 if progress_callback and not progress_callback(i + 1, total_frames):
-                    cancelled = True
-                    break
+                    raise _Cancelled()
+            if not written:
+                raise RuntimeError("no frame could be drawn")
             # Closing the writer can take as long as a good many frames
-            if status_callback and not cancelled:
+            if status_callback:
                 status_callback("Finishing the video file…", 0, 0)
     finally:
         frames.close()
-
-    if cancelled:
-        logger.info("Video creation cancelled by user")
-        for path in getattr(writer, "written", [output_file]):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
-        return None
 
     render_time = time.time() - render_start
     logger.info(
@@ -1934,12 +1935,7 @@ def _render_video(
     # The line plot's values, next to the video
     line_plot = line_plot_options(options)
     if line_plot and line_plot.get("csv") and options.get("light_curves") is not None:
-        csv_path = options["light_curves"].write_csv(lightcurve_csv_path(output_file), files)
-        logger.info(f"Line plot values saved: {csv_path}")
-
-    total_time = time.time() - start_time
-    logger.info(f"Video created successfully: {output_file} in {total_time:.2f}s")
-    return output_file
+        options["light_curves"].write_csv(lightcurve_csv_path(output_file), files)
 
 
 def main(argv=None):
