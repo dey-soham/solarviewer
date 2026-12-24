@@ -1,0 +1,168 @@
+"""The Sun in many images at once, each as the telescope of its image saw it.
+
+``observer.sun_radec`` says where the Sun's centre was for one image, in some
+20 ms. ``suns_seen`` says it for a batch in about the time of one, the same to
+the last digit, and with it which way the Sun's north pole pointed. From the
+two, ``solar_xy`` gives positions on the sky as Solar X/Y.
+
+Nothing here loads CASA or sunpy until it is used.
+"""
+
+import logging
+from typing import NamedTuple
+
+import astropy.units as u
+import numpy as np
+from astropy.coordinates import GCRS, EarthLocation, SkyCoord
+from astropy.time import Time
+
+from .observer import _quietly, _seen_from, names_its_observer, telescope_site
+
+logger = logging.getLogger(__name__)
+
+# What of a FITS header says where its telescope was
+_SITE_KEYS = (
+    "TELESCOP", "OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-L", "OBSGEO-B", "OBSGEO-H",
+)
+_sites = {}  # those values (or a CASA image's) -> the telescope's EarthLocation, None if unknown
+_MOST_SITES = 64
+# How far north of the Sun's centre the point is that shows which way north is
+_NORTH_ARCSEC = 900.0
+
+
+class SunSeen(NamedTuple):
+    """The Sun on the sky, as an image's telescope saw it (degrees)."""
+
+    ra: float  # of its centre, as observer.sun_radec gives it
+    dec: float
+    north: float  # the position angle of its north pole, from north through east
+
+
+def suns_seen(images):
+    """The :class:`SunSeen` of each of ``images``, a list of (path, header,
+    record, when): its FITS header ({} for a CASA image), its coordsys record
+    (used for a CASA image only) and its time, a datetime in UTC. None for an
+    image it cannot be worked out for.
+
+    The centre is that of ``observer.sun_radec``: seen from the telescope the
+    image names, else from the Earth's centre. It opens an image with CASA
+    only to find a telescope it has not met yet."""
+    together = {}  # where they were seen from -> their places in ``images``
+    for place, (_path, header, record, _when) in enumerate(images):
+        if names_its_observer(header):
+            key = (place,)  # (each has an observer of its own)
+        elif header:
+            key = tuple(str(header.get(name)) for name in _SITE_KEYS)
+        else:
+            key = (str((record or {}).get("telescope")), str((record or {}).get("telescopeposition")))
+        together.setdefault(key, []).append(place)
+
+    suns = [None] * len(images)
+    for key, places in together.items():
+        group = [images[place] for place in places]
+        try:
+            found = _group_seen(key, group)
+        except Exception as e:
+            logger.info("The Sun of %d images at once: %s", len(group), e)
+            found = [_alone(key, image) for image in group]
+        for place, sun in zip(places, found):
+            suns[place] = sun
+    return suns
+
+
+def _alone(key, image):
+    """The SunSeen of one image of a group, None if it has none (a time no
+    ephemeris covers spoils a group, not the others in it)."""
+    try:
+        return _group_seen(key, [image])[0]
+    except Exception as e:
+        logger.warning("Where the Sun is in %s could not be worked out: %s", image[0], e)
+        return None
+
+
+def _group_seen(key, images):
+    """The SunSeen of ``images`` that were all seen from one place."""
+    times = Time([when for _path, _header, _record, when in images], scale="utc")
+    path, header, _record, _when = images[0]
+    if names_its_observer(header):
+        observer, _name = _quietly(_seen_from, path, header, times[0])
+        return _seen_by(observer.reshape(1), times)
+    if key not in _sites:
+        try:
+            site, _name = _quietly(telescope_site, path, header)
+        except Exception as e:
+            logger.info("The Sun as seen from the Earth's centre for %s: %s", path, e)
+            site = None
+        if len(_sites) >= _MOST_SITES:
+            _sites.pop(next(iter(_sites)))
+        _sites[key] = site
+    site = _sites[key]
+    if site is not None:
+        return _seen_by(SkyCoord(site.get_gcrs(times)), times)
+
+    from astropy.coordinates import get_sun
+
+    centre = EarthLocation.from_geocentric(0, 0, 0, unit=u.m)
+    seen = _seen_by(SkyCoord(centre.get_gcrs(times)), times)
+    sun = get_sun(times)  # (the centre as sun_radec has it then)
+    return [
+        SunSeen(float(ra), float(dec), one.north)
+        for ra, dec, one in zip(sun.ra.deg, sun.dec.deg, seen)
+    ]
+
+
+def _seen_by(observer, times):
+    """The SunSeen at each of ``times`` for ``observer``, a SkyCoord in GCRS
+    with a position for each time."""
+    from sunpy.coordinates import Helioprojective
+
+    count = len(times)
+    twice = np.tile(np.arange(count), 2)  # the Sun's centres, then points north of them
+    observer, times = observer[twice], times[twice]
+    points = SkyCoord(
+        np.zeros(2 * count) * u.arcsec,
+        np.repeat([0.0, _NORTH_ARCSEC], count) * u.arcsec,
+        frame=Helioprojective(observer=observer, obstime=times),
+    ).transform_to(
+        GCRS(
+            obstime=times,
+            obsgeoloc=observer.cartesian.without_differentials(),
+            obsgeovel=observer.velocity.to_cartesian(),
+        )
+    )
+    east, north = _offsets(
+        points.ra.rad[:count], points.dec.rad[:count], points.ra.rad[count:], points.dec.rad[count:]
+    )[:2]
+    return [
+        SunSeen(float(ra), float(dec), float(angle))
+        for ra, dec, angle in zip(
+            points.ra.deg[:count], points.dec.deg[:count], np.degrees(np.arctan2(east, north))
+        )
+    ]
+
+
+def _offsets(ra0, dec0, ra, dec):
+    """The direction (ra, dec) in the axes of (ra0, dec0), all in radians:
+    the parts of its unit vector to the east, to the north and along it."""
+    turn = ra - ra0
+    along, up = np.cos(dec) * np.cos(turn), np.sin(dec)
+    return (
+        np.cos(dec) * np.sin(turn),
+        up * np.cos(dec0) - along * np.sin(dec0),
+        along * np.cos(dec0) + up * np.sin(dec0),
+    )
+
+
+def solar_xy(sun, ra, dec):
+    """Solar X and Y in arcsec of the positions ``ra``, ``dec`` (degrees,
+    numbers or arrays) on the sky with the Sun as ``sun`` (a SunSeen). Within
+    a degree of the Sun it is what sunpy gives to some 0.02 arcsec."""
+    east, north, along = _offsets(
+        np.radians(sun.ra), np.radians(sun.dec), np.radians(ra), np.radians(dec)
+    )
+    cos_p, sin_p = np.cos(np.radians(sun.north)), np.sin(np.radians(sun.north))
+    west_of_sun = north * sin_p - east * cos_p
+    north_of_sun = north * cos_p + east * sin_p
+    x = np.degrees(np.arctan2(west_of_sun, along)) * 3600
+    y = np.degrees(np.arcsin(north_of_sun)) * 3600
+    return x, y
