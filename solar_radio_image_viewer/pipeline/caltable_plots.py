@@ -378,7 +378,8 @@ def _maps(figure, table, choice, palette, maps, names, label, unit="", extend="n
         channels.number(ax, 5, 40, color=palette["plot_bg"], linewidth=2)
     _name_antennas(axes[0].yaxis, table)
     figure.supxlabel(channels.name, color=palette["text_secondary"], fontsize=FONT_SIZE)
-    figure.colorbar(image, ax=list(axes), label=label, extend=extend)
+    scale = figure.colorbar(image, ax=list(axes), label=label, extend=extend)
+    scale.ax.format_coord = lambda _x, value: f"{value:.4g}{unit}"
 
 
 def _gains(choice):

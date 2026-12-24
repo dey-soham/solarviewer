@@ -508,7 +508,11 @@ class CrossphaseTab(PlotTab):
             self.window().statusBar().showMessage("Cancelled", 3000)
             return False
         except Exception as e:
-            reason = str(e) if isinstance(e, caltables.NotShown) else "It could not be read as a NumPy file."
+            reason = "It could not be read as a NumPy file."
+            if isinstance(e, caltables.NotShown):
+                reason = str(e)
+            elif getattr(e, "strerror", None):  # (the disk's, not NumPy's)
+                reason = f"{e.strerror}."
             show_error(
                 self, f"Could not load {name}", f"{reason}\n\n{caltables.CROSSPHASE_SHOWN}", f"{path}\n{e!r}"
             )
@@ -587,6 +591,7 @@ class VisualizationApp(QMainWindow):
         """Show ``path`` in the tab for it: a file under Crossphase, a table
         of bandpass, or with several channels in a window, under Bandpass, any
         other under Selfcal. Returns whether it could be read."""
+        path = os.path.abspath(os.path.expanduser(path))
         if not os.path.exists(path):
             show_error(self, "Could not load the table", f"There is no {path}.")
             return False
@@ -612,7 +617,7 @@ class VisualizationApp(QMainWindow):
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         if paths:
             event.acceptProposedAction()
-            QTimer.singleShot(0, lambda: self.openFile(paths[0].rstrip("/")))
+            QTimer.singleShot(0, lambda: self.openFile(paths[0]))
 
     def show_shortcuts_dialog(self):
         """What the views show, and the keyboard shortcuts."""
