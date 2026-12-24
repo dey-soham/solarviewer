@@ -41,7 +41,8 @@ RANKS = {
 
 TRACEBACK = "Traceback (most recent call last):"
 
-_LEVEL = "|".join(sorted(RANKS, key=len, reverse=True))
+_NAMES = sorted(RANKS, key=len, reverse=True)
+_LEVEL = "|".join(_NAMES)
 _TIMED = re.compile(
     r"\[?((\d{4}[-/]\d\d[-/]\d\d[ T])?\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?)\]?"
     r"(?:[ \t](?:[-|:][ \t]+)?|(?=\[)|$)(.*)"
@@ -49,8 +50,11 @@ _TIMED = re.compile(
 _TABBED = re.compile(rf"({_LEVEL})\t([^\t]*)(?:\t(.*)|$)")
 _BRACKETED = re.compile(rf"\[({_LEVEL})\]:?[ \t]*(.*)", re.IGNORECASE)
 _NAMED = re.compile(rf"({_LEVEL})[ \t]+([\w.<>-]+):(?:[ \t]+(.*)|$)")
-_PLAIN = re.compile(rf"({_LEVEL})(?::[ \t]*|[ \t]+|$)(.*)")
-_COLON = re.compile(rf"({_LEVEL}):[ \t]*(.*)", re.IGNORECASE)
+_PLAIN = re.compile(rf"({_LEVEL})(?::[ \t]*|[ \t]+(?:\|[ \t]+)?|$)(.*)")
+# In any case, but for "debug: false" and the like, one of a program's settings:
+# as a level it would hide the lines after it too
+_LOUD = "|".join(name for name in _NAMES if RANKS[name] >= INFO)
+_COLON = re.compile(rf"({_LEVEL}|(?i:{_LOUD})):[ \t]*(.*)")
 _ESCAPES = re.compile(r"\x1b(?:\[[0-9;?]*[@-~]|\][^\x07]*\x07|[@-Z\\^_])")  # (colours, for a terminal)
 
 
@@ -87,7 +91,8 @@ def parse_log_line(line):
     for any other."""
     text = line.rstrip()
     if " - " in text and text[:1].isdigit():
-        record = _between_dashes(text)
+        # (an empty message leaves the dash before it at the end)
+        record = _between_dashes(f"{text} " if text.endswith(" -") else text)
         if record is not None:
             return record
     timed = _TIMED.match(text)
@@ -99,7 +104,7 @@ def parse_log_line(line):
     found = _TABBED.match(rest) or _NAMED.match(rest)
     if found:
         return LogRecord(found[1], found[2].strip(), found[3] or "", time)
-    found = _BRACKETED.match(rest) or _PLAIN.match(rest)
+    found = _BRACKETED.match(rest) or _PLAIN.match(rest) or _COLON.match(rest)
     if found:
         return LogRecord(found[1], "", found[2], time)
     # (without a date, "12:30:45.6 +45:10:20" may as well be a place in the sky)
@@ -114,9 +119,9 @@ def _between_dashes(text):
         # (a name has no blanks: what has some is a message with a dash in it)
         named = len(parts) == 4 and " " not in parts[2]
         name, message = parts[2:] if named else ("", " - ".join(parts[2:]))
-        return LogRecord(parts[1].strip(), name, message, parts[0])
+        return LogRecord(parts[1].strip(), name, message.rstrip(), parts[0])
     if len(parts) == 4 and rank_of(parts[2]) is not None:
-        return LogRecord(parts[2].strip(), parts[1], parts[3], parts[0])
+        return LogRecord(parts[2].strip(), parts[1], parts[3].rstrip(), parts[0])
     return None
 
 
@@ -132,7 +137,9 @@ class LogLines:
         """The LogRecords of ``raw``, the bytes up to a line feed: one, but
         for what a carriage return ends, which can be entries too. Of a line
         written over and over (a progress) only the last state is kept."""
-        text = raw.decode("utf-8", "replace").rstrip("\r\n")
+        # A log can start with a byte order mark and, if it was emptied while
+        # its program went on writing, with a hole: zeros
+        text = raw.decode("utf-8", "replace").lstrip("\0\ufeff").rstrip("\r\n")
         if "\x1b" in text:
             text = _ESCAPES.sub("", text)
         if "\r" not in text:
