@@ -581,12 +581,12 @@ class LwaMovieLoader(QThread):
                 raise LwaProblem(self._nothing_between(movies))
             plan_frames = chosen
             if self.interval > LEAST_CADENCE:
-                notes.append(f"Frames at least {self.interval} s apart; set the interval to {LEAST_CADENCE} s for all of them.")
+                notes.append(f"Frames at least {self.interval / 60:g} min apart: choose Step: Every image for all of them.")
             if len(plan_frames) > MOST_FRAMES or cut_at is not None:
                 plan_frames = plan_frames[:MOST_FRAMES]
                 notes.append(
                     f"The first {MOST_FRAMES} frames, to {plan_frames[-1][0]:%Y-%m-%d %H:%M} UTC: "
-                    "a larger interval or a shorter range shows the rest."
+                    "a larger Step or a shorter range shows the rest."
                 )
         if self.movie_day is not None and clip is None:
             self.range_found.emit(plan_frames[0][0], plan_frames[-1][0])
@@ -597,7 +597,7 @@ class LwaMovieLoader(QThread):
         if side < min(self.side, native):
             notes.append(
                 f"Shown at {side} px to keep these {len(plan_frames)} frames within about "
-                f"{MEMORY_BYTES / 1024 ** 3:.1f} GB; a larger interval or a shorter range gives larger frames."
+                f"{MEMORY_BYTES / 1024 ** 3:.1f} GB; a larger Step or a shorter range gives larger frames."
             )
         plan = Plan(
             times=[when for when, _, _ in plan_frames],

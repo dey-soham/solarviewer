@@ -263,8 +263,10 @@ def range_problem(start: datetime, end: datetime) -> str:
     if end <= start:
         return "The end must be after the start"
     if end - start > MOST_RANGE:
-        length = offset_text((end - start).total_seconds())[1:]
-        return f"A range can be {MOST_RANGE.total_seconds() / 3600:g} hours at most: this one is {length}"
+        hours = (end - start).total_seconds() / 3600
+        # (up to a tenth of an hour: rounded, a range just too long would read as one that is not)
+        length = f"{math.ceil(hours * 10) / 10:g} h" if hours < 72 else f"{hours / 24:.0f} d"
+        return f"A range can be {MOST_RANGE.total_seconds() / 3600:g} h at most: this one is {length}"
     return ""
 
 
@@ -2394,7 +2396,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             if note or self.view.frame is None:
                 self._show_message(note)
             return  # (no note: the image to subtract is on its way from disk, the frame before stays until then)
-        self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown))
+        self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
         self.message_activity.stop()
         self.well.setCurrentWidget(self.view)
         self._zoom_changed()

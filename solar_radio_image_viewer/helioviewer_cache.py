@@ -6,8 +6,10 @@ the cache is trimmed to ``CACHE_BYTES`` oldest-first, on a thread.
 
 Where: ``<root>/<source ids>/<observed %Y%m%dT%H%M%S>_<x0>_<y0>_<fov>_<w>.png``,
 ``root`` being ``$XDG_CACHE_HOME/solarviewer/helioviewer/frames`` unless the
-cache is made with another (tests give it a folder of their own). Nothing
-here touches Qt, so it all runs on any thread.
+cache is made with another (tests give it a folder of their own). The FITS
+files made for the viewer lie beside it (``helioviewer_api.fits_folder``) and
+count in the same limit. Nothing here touches Qt, so it all runs on any
+thread.
 """
 
 import json
@@ -26,10 +28,11 @@ from .version import __version__
 
 logger = logging.getLogger(__name__)
 
-CACHE_BYTES = 2 * 1024 ** 3  # the frames kept, at most
+CACHE_BYTES = 2 * 1024 ** 3  # the frames and FITS files kept, at most
 STAMP = "%Y%m%dT%H%M%S"
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 STALE_PART_S = 24 * 3600  # a partial file this old was left by a run that ended badly
+FITS_KEPT_S = 24 * 3600  # a FITS file used this lately may be open in the viewer: it stays
 LAYER = re.compile(r"\[([^\]]*)\]")
 
 
@@ -81,11 +84,24 @@ def frame_name(frame) -> str:
     return f"{folder}/{stamp}_{_num(frame.x0)}_{_num(frame.y0)}_{_num(frame.image_scale * frame.width)}_{size}{suffix}.png"
 
 
-class FrameCache:
-    """The frames on disk under ``root``, at most ``limit`` bytes of them."""
+def _by_age(paths) -> List[Tuple[float, Path]]:
+    """``(when it was last used, path)`` of the files there are, the longest unused first."""
+    found = []
+    for path in paths:
+        try:
+            found.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    return sorted(found)
 
-    def __init__(self, root: Optional[Path] = None, limit: int = CACHE_BYTES):
+
+class FrameCache:
+    """The frames on disk under ``root``, at most ``limit`` bytes of them
+    with the viewer's FITS files in ``fits`` (a folder; None for none)."""
+
+    def __init__(self, root: Optional[Path] = None, limit: int = CACHE_BYTES, fits: Optional[Path] = None):
         self.root = Path(root) if root is not None else default_root()
+        self.fits = fits if fits is not None or root is not None else hv.fits_folder()
         self.limit = int(limit)
         self._trimmer: Optional[threading.Thread] = None
 
@@ -168,16 +184,7 @@ class FrameCache:
 
     def files(self) -> List[Path]:
         """The frames here, oldest use first."""
-        if not self.root.exists():
-            return []
-        found = []
-        for path in self.root.rglob("*.png"):
-            try:
-                found.append((path.stat().st_mtime, path))
-            except OSError:
-                continue
-        found.sort()
-        return [path for _, path in found]
+        return [path for _, path in _by_age(self.root.rglob("*.png"))]
 
     def size(self) -> Tuple[int, int]:
         """``(bytes, frames)`` on disk, sidecars counted in the bytes."""
@@ -195,15 +202,16 @@ class FrameCache:
         return total, count
 
     def trim(self, limit: Optional[int] = None, check=None) -> int:
-        """Drop the longest unused frames until the rest fit ``limit`` bytes,
-        and partial files left by an earlier run; the bytes freed. ``check``
-        is called between files (raise to stop)."""
+        """Drop the longest unused frames and FITS files until the rest fit
+        ``limit`` bytes, and partial files left by an earlier run; the bytes
+        freed. ``check`` is called between files (raise to stop)."""
         limit = self.limit if limit is None else int(limit)
         freed = 0
-        if not self.root.exists():
-            return 0
         now = time.time()
-        for part in self.root.rglob(".*.part"):
+        everything = [path for folder in (self.root, self.fits) if folder is not None for path in folder.rglob("*")]
+        for part in everything:
+            if not part.name.startswith(".") or part.suffix != ".part":
+                continue
             try:
                 if now - part.stat().st_mtime > STALE_PART_S:
                     freed += part.stat().st_size
@@ -211,18 +219,18 @@ class FrameCache:
             except OSError:
                 continue
         sizes = {}
-        for path in self.root.rglob("*"):
+        for path in everything:
             try:
                 if path.is_file():
                     sizes[path] = path.stat().st_size
             except OSError:
                 continue
         total = sum(sizes.values())
-        if total <= limit:
-            return freed
-        for path in self.files():
+        for used, path in _by_age(path for path in sizes if path.suffix in (".png", ".fits")):
             if total <= limit:
                 break
+            if path.suffix == ".fits" and now - used < FITS_KEPT_S:
+                continue
             if check:
                 check()
             for victim in (path, self.sidecar_of(path)):

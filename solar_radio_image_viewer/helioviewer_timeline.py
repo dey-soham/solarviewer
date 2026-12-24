@@ -377,6 +377,10 @@ class FrameBand(QWidget):
     def is_ready(self, index):
         return self.original(index).state == READY
 
+    def coming(self):
+        """Whether any frame is still being downloaded."""
+        return any(frame.state == LOADING for frame in self.frames)
+
     def nearest(self, hours, ready_only=True):
         """The frame nearest ``hours``: a ready one, or with none ready any
         frame; None without frames."""
@@ -902,7 +906,8 @@ class FrameBand(QWidget):
 
 class Playback(QObject):
     """Steps a band's frames at ``fps``, over the ready ones only, round and
-    round; a click or key on the band pauses it."""
+    round (with none ready yet it waits for the first to come); a click or
+    key on the band pauses it."""
 
     FPS = (1, 2, 4, 8, 16)
     changed = pyqtSignal(bool)  # playing, or not
@@ -938,7 +943,7 @@ class Playback(QObject):
         self.set_fps(self.FPS[index])
 
     def play(self):
-        if self.playing or self.band.next_ready(self.band.current) is None:
+        if self.playing or (self.band.next_ready(self.band.current) is None and not self.band.coming()):
             return
         self._timer.start()
         self.changed.emit(True)
@@ -960,7 +965,8 @@ class Playback(QObject):
         band = self.band
         index = band.next_ready(band.current, 1, wrap=True)
         if index is None:
-            self.pause()
+            if not band.coming():
+                self.pause()
             return
         wrapped = band.current is not None and index <= band.current
         band.set_current(index, glide_ms=0 if wrapped else self.interval)
