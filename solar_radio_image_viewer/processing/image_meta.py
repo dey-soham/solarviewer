@@ -9,11 +9,14 @@ get their own copy, so changing what they get back cannot leak into the cache.
 """
 
 import copy
+import logging
 import os
 import threading
 from collections import OrderedDict
 
-from .fits_io import readable_image_path
+from .fits_io import _image_hdu_index, readable_image_path
+
+logger = logging.getLogger(__name__)
 
 _MAX_ENTRIES = 32
 _lock = threading.Lock()
@@ -110,6 +113,30 @@ def coordsys_from_record(record):
     return csys
 
 
+def axis_degrees(csys):
+    """How many degrees one of the units of the x and of the y axis of the
+    CASA coordinate system ``csys`` is. (One made by CASA from nothing but
+    pixels is in arcmin, written ', which astropy does not read.)"""
+    from astropy import units as u
+
+    marks = {"'": u.arcmin, '"': u.arcsec}
+    return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in csys.units()[0:2]]
+
+
+def pixel_scales_deg(csys):
+    """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
+    by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
+    increments = csys.increment()["numeric"][0:2]
+    return [abs(float(v) * unit) for v, unit in zip(increments, axis_degrees(csys))]
+
+
+def world_degrees(csys, x, y):
+    """The world position in degrees of pixel (x, y) of ``csys``, by the
+    axes' own units and the image's projection."""
+    world = csys.toworld([x, y] + [0] * (csys.naxes() - 2))["numeric"][0:2]
+    return [float(v) * unit for v, unit in zip(world, axis_degrees(csys))]
+
+
 class CasaInfo:
     """What ``ia.open`` of an image reports: summary, coordsys, beam, units."""
 
@@ -189,3 +216,117 @@ def fits_header(imagename):
             header = hdul[0].header.copy()
         _cache_put(_fits_headers, signature, header)
     return header.copy()
+
+
+def image_header(imagename):
+    """What the header of the image in the FITS file ``imagename`` says of it:
+    that of fits_header (but for how the values are stored), read without
+    unpacking a compressed image. For many files, whose copies would fill the
+    disk."""
+    signature = file_signature(imagename)
+    header = _cache_get(_fits_headers, signature)
+    if header is None:
+        from astropy.io import fits
+
+        with fits.open(imagename, memmap=True) as hdul:
+            index = _image_hdu_index(hdul)
+            header = hdul[index or 0].header.copy()
+            if index is None:
+                _cache_put(_fits_headers, signature, header)
+            else:
+                header.extend(hdul[0].header, unique=True)
+    return header.copy()
+
+
+def header_time(header):
+    """The observation time a FITS ``header`` gives, as it is written there,
+    or None: its DATE-OBS, or what some instruments write instead (DATE_OBS:
+    IRIS; STARTOBS), with the TIME-OBS beside a date alone (SOHO level 0).
+    The title of an image and the frames of a series take it from here."""
+    when = header.get("DATE-OBS") or header.get("DATE_OBS") or header.get("STARTOBS")
+    clock = header.get("TIME-OBS")
+    if when and clock and not any(mark in str(when) for mark in "T:"):
+        when = f"{when}T{clock}"
+    return when or None
+
+
+def _in_hertz(value, unit):
+    """A frequency in Hz, or None for what cannot be one. Without a unit it
+    is Hz, as FITS has it: a number too small for that is not guessed at."""
+    from astropy import units as u
+
+    unit = str(unit or "").strip()
+    try:
+        frequency = float(value) * u.Unit(unit or "Hz").to(u.Hz)
+    except (TypeError, ValueError):
+        return None
+    return frequency if frequency > (0 if unit else 1e6) else None
+
+
+# The other spectral axes FITS has: velocities and wavelengths (VELO-LSR and
+# FELO-HEL are AIPS's)
+_OTHER_SPECTRAL_AXES = ("VRAD", "VELO", "VOPT", "FELO", "WAVE", "AWAV", "ZOPT", "BETA")
+
+
+def _channel_of_record(csys_record):
+    """The first channel of the spectral axis of a coordsys record, as
+    (value, unit); (None, None) without such an axis."""
+    for name, part in (csys_record or {}).items():
+        if name.startswith("spectral"):
+            axis = part.get("wcs")
+            if axis is None:  # (channels that are not evenly spaced)
+                return part["tabular"]["worldvalues"][0], part["unit"]
+            return axis["crval"] - axis["crpix"] * axis["cdelt"] * axis.get("pc", 1.0), part["unit"]
+    return None, None
+
+
+def _channel_of_header(header):
+    """The same from the axes of a FITS ``header``: also from one the pixels
+    have lost and the header has not, as CASA reads it."""
+    for axis in range(1, 10):
+        kind = str(header.get(f"CTYPE{axis}", "")).strip().upper()[:4]
+        if kind == "FREQ":
+            step = header.get(f"CDELT{axis}", header.get(f"CD{axis}_{axis}", 0.0))
+            first = header[f"CRVAL{axis}"] + (1 - header.get(f"CRPIX{axis}", 1.0)) * step
+            return first, header.get(f"CUNIT{axis}")
+        if kind in _OTHER_SPECTRAL_AXES:
+            from astropy.wcs import WCS, WCSSUB_SPECTRAL
+
+            spectral = WCS(header).sub([WCSSUB_SPECTRAL])
+            spectral.wcs.sptr("FREQ-???")
+            return spectral.wcs_pix2world([[0.0]], 0)[0][0], "Hz"
+    return None, None
+
+
+def _left_of_an_axis(header):
+    """The value of an axis that was dropped and lost its name, in Hz."""
+    for axis in (3, 4):
+        if not str(header.get(f"CTYPE{axis}", "")).strip() and f"CRVAL{axis}" in header:
+            return header[f"CRVAL{axis}"], None
+    return None, None
+
+
+def plane_frequency(header=None, csys_record=None):
+    """The frequency in Hz of the plane the viewer draws of an image, its
+    first channel (whatever its reference channel is), or None: from its
+    coordinate system (``csys_record``, a coordsys record), its FITS
+    ``header``'s axes, or else what an image without such an axis (one
+    converted to Solar X/Y, for instance) has left of it: FREQ, RESTFRQ,
+    OBSFREQ, or the value of an axis without a name."""
+    header = header if header is not None else {}
+    for first_channel, source in (
+        (_channel_of_record, csys_record),
+        (_channel_of_header, header),
+        (lambda h: (h.get("FREQ"), h.get("FREQUNIT")), header),
+        (lambda h: (h.get("RESTFRQ", h.get("RESTFREQ")), "Hz"), header),
+        (lambda h: (h.get("OBSFREQ"), None), header),
+        (_left_of_an_axis, header),
+    ):
+        try:
+            frequency = _in_hertz(*first_channel(source))
+        except Exception as e:  # (text for a number, half an axis...)
+            logger.debug("No frequency from this part of a header: %s", e)
+            continue
+        if frequency is not None:
+            return frequency
+    return None

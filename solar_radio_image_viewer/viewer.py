@@ -86,6 +86,7 @@ from .ui.activity import hint
 from .ui.busy import busy
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.prefetch import image_prefetcher
+from .processing.series_pool import series_pool
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import show_error
@@ -1584,6 +1585,7 @@ class SolarRadioImageViewerApp(
         # Gone at once: the cleaning up below takes a moment
         self.hide()
         image_prefetcher.shutdown()
+        series_pool.shutdown()
         background.shutdown()
         # The tools' windows close with this one
         link = getattr(self, "_tool_link", None)

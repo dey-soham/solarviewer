@@ -1,0 +1,430 @@
+"""
+The images of a series by what their headers say, and their order in time and
+in frequency: the first half of the interface of ``series.py``, which has all
+of these names too.
+"""
+
+import itertools
+import math
+import os
+import re
+import threading
+import warnings
+from bisect import bisect_left
+from collections import Counter, OrderedDict
+from datetime import datetime, timedelta
+from typing import NamedTuple, Optional
+
+import numpy as np
+
+from .fits_io import is_casa_image
+from .image_meta import (
+    casa_info,
+    casa_obs_time,
+    file_signature,
+    header_time,
+    image_header,
+    plane_frequency,
+    sky_axes,
+)
+from .series_pool import series_pool
+from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
+
+MEASURE = f"{__package__}.series_measure"  # what the workers run
+# What is said of an image whose process ended before it was read, of one that
+# was not reached, and of one whose download or copy was broken off
+LOST = "The process that read it ended: the file may be damaged, or the memory was used up"
+NOT_READ = "Not read"
+CUT_SHORT = "The file is cut short: part of its image is missing"
+
+# ---------------------------------------------------------------------------
+# What the headers say
+# ---------------------------------------------------------------------------
+
+# Up to this many FITS headers are read where they are asked for, about 1 ms
+# each, rather than in worker processes that may have to start first
+READ_HERE = 64
+_FRAMES_KEPT = 50_000
+_frames = OrderedDict()  # file_signature -> Frame
+_lock = threading.Lock()
+
+_TIME = re.compile(
+    r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?"
+    r"\s*(?:Z|UTC?|([+-])(\d{2}):?(\d{2}))?",
+    re.IGNORECASE,
+)
+
+
+class Frame(NamedTuple):
+    """What the header of an image says."""
+
+    path: str  # as it was given
+    time: Optional[datetime] = None  # UTC, naive: the title's, to the microsecond
+    frequency: Optional[float] = None  # Hz, of the plane the viewer draws
+    shape: Optional[tuple] = None  # (nx, ny) of the sky plane in the file
+    unit: str = ""  # of its values, as stokes.unit_name writes it
+    planes: tuple = ()  # the Stokes planes it offers: ("I", "V", ...)
+    error: str = ""  # why the header could not be read; the rest is empty then
+
+
+def utc_time(text):
+    """The naive UTC datetime of a time as headers write it ("2023-03-10T
+    13:25:00.3", with a space or slashes, a zone, 60 seconds), or None. A date
+    alone is no time: the hour is not known."""
+    text = re.sub(r"^(\d\d)/(\d\d)/(\d\d)(?!\d)", r"19\3-\2-\1", str(text or "").strip())  # (FITS before 1998)
+    found = _TIME.fullmatch(text)
+    if found is None:
+        return None
+    year, month, day, hour, minute = (int(v) for v in found.groups()[:5])
+    second = float(found[6] or 0)
+    if hour > 24 or minute > 59 or second >= 61:
+        return None
+    try:
+        when = datetime(year, month, day) + timedelta(hours=hour, minutes=minute, seconds=second)
+        if found[7]:
+            zone = timedelta(hours=int(found[8]), minutes=int(found[9]))
+            when += -zone if found[7] == "+" else zone
+    except (ValueError, OverflowError):  # (the 31st of February)
+        return None
+    return when
+
+
+def why(error):
+    """What ``error``, raised by reading an image, says to a user."""
+    if isinstance(error, FileNotFoundError):
+        return "The file is not there any more"
+    if isinstance(error, IsADirectoryError):
+        return "It is a folder, not an image"
+    if isinstance(error, PermissionError):
+        return "You have no permission to read it"
+    # (CASA ends with the place in its code)
+    text = re.sub(r"^Exception: |\s*\.\.\. thrown by .*", "", " ".join(str(error).split()))
+    return text or type(error).__name__
+
+
+def cut_short(path):
+    """Whether the FITS file ``path`` ends before its headers say it does."""
+    from astropy.io import fits
+
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        try:
+            with fits.open(path) as hdul:
+                len(hdul)  # (looks for every one of them)
+        except Exception:  # (no FITS file, or not even a header)
+            return False
+    return any("truncated" in str(warning.message) for warning in said)
+
+
+def read_frame(path):
+    """The :class:`Frame` of the image ``path``, from its header alone. It
+    never raises: ``error`` says what is wrong.
+
+    ``time`` is None for an image without one (a date alone is none) and
+    ``frequency`` for one that is of no frequency. A CASA image is opened with
+    CASA, whose tools may not be used on two threads at once: call this on the
+    main thread, or use :func:`read_frames`, which has them read in a process.
+    """
+    path = os.fspath(path)
+    try:
+        if is_casa_image(path):
+            info = casa_info(path)
+            names = [str(name) for name in info.summary["axisnames"]]
+            shape = tuple(int(info.summary["shape"][axis]) for axis in sky_axes(names))
+            when = casa_obs_time(info.csys_record)
+            if when is not None:
+                # (a day number in floating point is good to some microseconds)
+                when = when.to_datetime()
+                when += timedelta(microseconds=round(when.microsecond, -1) - when.microsecond)
+            frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
+            planes = get_available_stokes(path)
+        else:
+            header = image_header(path)
+            kinds = [str(header.get(f"CTYPE{axis}", "")).strip().upper() for axis in (1, 2)]
+            if header.get("NAXIS", 0) < 2:
+                raise ValueError("There is no image in it")
+            if any("TIME" in kind for kind in kinds) and any("FREQ" in kind for kind in kinds):
+                raise ValueError("It is a dynamic spectrum, not an image")
+            shape = int(header["NAXIS1"]), int(header["NAXIS2"])
+            when = utc_time(header_time(header))
+            frequency, unit = plane_frequency(header), header.get("BUNIT")
+            planes = offered_planes(fits_stokes_labels(header)) or ["I"]
+        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes))
+    except Exception as e:
+        return Frame(path, error=why(e))
+
+
+def read_frames(paths, workers=None, progress=None, cancelled=None):
+    """The :class:`Frame` of each of ``paths``, in their order.
+
+    Frames are remembered by ``file_signature``, so that asking again after
+    one new image arrived reads one header (one that could not be read is
+    tried again). More than READ_HERE of them, and all CASA images, are read
+    in ``workers`` processes (None: as many as ``series_pool.WORKERS``).
+    ``progress(done, total)`` is called as they come. ``cancelled()`` is asked
+    often: the frames not read when it says True have NOT_READ for ``error``.
+    """
+    paths = [os.fspath(path) for path in paths]
+    frames, unread = [None] * len(paths), []
+    for place, path in enumerate(paths):
+        frames[place] = _known_frame(file_signature(path), path)
+        if frames[place] is None:
+            unread.append(place)
+
+    done = itertools.count(len(paths) - len(unread))
+
+    def took(place, signature, frame):
+        frames[place] = frame
+        remember_frame(signature, frame)
+        report()
+
+    def report():
+        if progress is not None and paths:
+            progress(next(done), len(paths))
+
+    report()  # what was known already
+    if len(unread) <= READ_HERE and not any(os.path.isdir(paths[place]) for place in unread):
+        for place in unread:
+            if cancelled is not None and cancelled():
+                break
+            took(place, file_signature(paths[place]), read_frame(paths[place]))
+    else:
+        asked = [paths[place] for place in unread]
+        run = series_pool.run(MEASURE, "read_headers", asked, most=64, workers=workers, cancelled=cancelled)
+        for at, found in run:
+            signature, frame = found or (None, Frame(asked[at], error=LOST))
+            took(unread[at], signature, frame)
+    return [frame or Frame(path, error=NOT_READ) for path, frame in zip(paths, frames)]
+
+
+def _known_frame(signature, path):
+    with _lock:
+        frame = _frames.get(signature)
+    return frame and frame._replace(path=path)
+
+
+def remember_frame(signature, frame):
+    """Keep ``frame`` for read_frames, as that of the file ``signature``."""
+    if signature is None or frame.error:
+        return
+    with _lock:
+        _frames[signature] = frame
+        while len(_frames) > _FRAMES_KEPT:
+            _frames.popitem(last=False)
+
+
+# ---------------------------------------------------------------------------
+# Their order in time and in frequency
+# ---------------------------------------------------------------------------
+
+# Frequencies nearer than this part of themselves are one, written with other
+# digits; what is further apart is a step from one channel to another
+_ROUNDING = 1e-5
+# Images further apart in time than this many cadences have a gap between them
+_GAP = 2.5
+_EPOCH = datetime(1970, 1, 1)
+
+
+class Series:
+    """The images of ``frames`` (:class:`Frame`, in any order) in time and in
+    frequency. An image is meant by its index in ``frames``. A series does not
+    change: when an image arrives, make another one.
+
+    The rules:
+
+    - Two images are at the same frequency when these agree to a tenth of the
+      smallest step between channels: the smallest difference between images
+      of one time, or between any two if no two are of one time. Differences
+      below 1e-5 of the frequency are no step but rounding. What
+      ``frequencies`` has is the value most of them give.
+    - Two images are at the same time when they are nearer than half the
+      cadence, the median interval between images at the frequency of the one
+      asked about. An image alone at its frequency takes the smallest cadence
+      of the others, or 1 s.
+    - An image without a time comes right after the one before it in
+      ``frames`` (or first); without any times that is the order of
+      ``frames``. Images without a frequency are followed among themselves.
+    """
+
+    def __init__(self, frames):
+        self._frames = tuple(frames)
+        self._frequencies, self._group, self._near = _by_frequency(self._frames)
+        self._index = {}
+        for index, frame in enumerate(self._frames):
+            self._index.setdefault(os.path.abspath(frame.path), index)
+
+        self._seconds = [
+            None if frame.time is None else (frame.time - _EPOCH).total_seconds()
+            for frame in self._frames
+        ]
+        # (time, how many without a time since)
+        places, last = [], (-math.inf, 0)
+        for seconds in self._seconds:
+            last = (last[0], last[1] + 1) if seconds is None else (seconds, 0)
+            places.append(last)
+        groups = [-1 if group is None else group for group in self._group]
+        self._order = sorted(range(len(places)), key=lambda i: (places[i], groups[i], i))
+        self._at = {}  # which of the frequencies -> its images, in time order
+        for index in self._order:
+            self._at.setdefault(self._group[index], []).append(index)
+        self._timed = {}  # the same with a time alone: (seconds, indices)
+        for group, found in self._at.items():
+            timed = [i for i in found if self._seconds[i] is not None]
+            self._timed[group] = [self._seconds[i] for i in timed], timed
+        steps = {group: self._intervals(found) for group, found in self._at.items()}
+        self._cadences = {group: _median([s for *_pair, s in found]) for group, found in steps.items()}
+        self._cadence = _median([s for found in steps.values() for *_pair, s in found])
+
+    def __len__(self):
+        return len(self._frames)
+
+    @property
+    def frames(self):
+        """The frames it was made from, as a tuple in the order given."""
+        return self._frames
+
+    @property
+    def frequencies(self):
+        """The frequencies there are in Hz, as a tuple: sorted, each once."""
+        return self._frequencies
+
+    def index_of(self, path):
+        """The index of the image ``path`` (the first, if it is there twice),
+        or None. Paths are compared as absolute ones, links not followed."""
+        return self._index.get(os.path.abspath(path))
+
+    def frequency_of(self, index):
+        """Which of ``frequencies`` the image ``index`` is at, or None."""
+        group = self._group[index]
+        return None if group is None else self._frequencies[group]
+
+    def times(self, frequency=None):
+        """The indices of the images at ``frequency`` (one of ``frequencies``,
+        or as near to one as images of one frequency are), in time order; none
+        for another frequency. For None those of all images, the ones of one
+        time by frequency."""
+        if frequency is None:
+            return list(self._order)
+        return list(self._at.get(self._which(frequency), ()))
+
+    def spectrum(self, index):
+        """The indices of the images at the time of the image ``index``, by
+        frequency: itself, and the one nearest in time of each other frequency
+        that has one at the same time. An image without a time stands with all
+        others without one if no two of those are of one frequency; otherwise,
+        and without a frequency, it is alone."""
+        own, when = self._group[index], self._seconds[index]
+        if own is None:
+            return [index]
+        if when is None:
+            others = [i for i, s in enumerate(self._seconds) if s is None and self._group[i] is not None]
+            groups = {self._group[i]: i for i in others}
+            return [groups[group] for group in sorted(groups)] if len(groups) == len(others) else [index]
+        cadence = self._cadences[own]
+        if cadence is None:
+            cadence = min((c for c in self._cadences.values() if c is not None), default=1.0)
+        found = []
+        for group in range(len(self._frequencies)):
+            near = index if group == own else self._nearest(group, when)
+            if near is not None and (near == index or abs(self._seconds[near] - when) < cadence / 2):
+                found.append(near)
+        return found
+
+    def step_time(self, index, n):
+        """The image ``n`` further on in time than ``index`` at its frequency
+        (back for a negative ``n``), or None past either end."""
+        return _step(self._at[self._group[index]], index, n)
+
+    def step_frequency(self, index, n):
+        """The image ``n`` frequencies above ``index`` at its time (below for
+        a negative ``n``), or None past either end of its :meth:`spectrum`."""
+        return _step(self.spectrum(index), index, n)
+
+    def cadence(self, frequency=None):
+        """The median seconds between the images at ``frequency``, or for
+        None between those at one frequency, whichever; None if no two of them
+        are of different times. Images of one time (to 1 ms) count once."""
+        if frequency is None:
+            return self._cadence
+        return self._cadences.get(self._which(frequency))
+
+    def gaps(self, frequency=None):
+        """Where images are missing at ``frequency``: the pairs of indices
+        (before, after) of images that follow one another there and are more
+        than 2.5 cadences apart. For None those of all images together."""
+        cadence = self.cadence(frequency)
+        if cadence is None:
+            return []
+        steps = self._intervals(self.times(frequency))
+        return [(before, after) for before, after, seconds in steps if seconds > _GAP * cadence]
+
+    def _which(self, frequency):
+        """The place in ``frequencies`` of the one ``frequency`` is, or -1."""
+        if not self._frequencies:
+            return -1
+        group = min(range(len(self._frequencies)), key=lambda g: abs(self._frequencies[g] - frequency))
+        nearest = self._frequencies[group]
+        return group if abs(nearest - frequency) <= self._near(nearest) else -1
+
+    def _nearest(self, group, when):
+        """The image nearest in time to ``when`` (seconds) of one group."""
+        seconds, indices = self._timed[group]
+        at = bisect_left(seconds, when)
+        near = [k for k in (at - 1, at) if 0 <= k < len(seconds)]
+        return indices[min(near, key=lambda k: abs(seconds[k] - when))] if near else None
+
+    def _intervals(self, indices):
+        """(before, after, seconds) for the images ``indices``, in time order,
+        that follow one another at different times."""
+        timed = [i for i in indices if self._seconds[i] is not None]
+        steps = ((a, b, self._seconds[b] - self._seconds[a]) for a, b in zip(timed, timed[1:]))
+        return [step for step in steps if step[2] >= 1e-3]
+
+
+def _median(values):
+    return float(np.median(values)) if values else None
+
+
+def _step(indices, index, n):
+    at = indices.index(index) + n
+    return indices[at] if 0 <= at < len(indices) else None
+
+
+def _by_frequency(frames):
+    """The frequencies of ``frames``, sorted; which of them each frame is at
+    (None for none); and a function of a frequency: how near to it others are
+    the same (see the rules of :class:`Series`)."""
+    given = [frame.frequency for frame in frames]
+    values = np.unique([f for f in given if f is not None])
+    of_one_time = {}
+    for frame in frames:
+        if frame.time is not None and frame.frequency is not None:
+            when = round((frame.time - _EPOCH).total_seconds(), 3)
+            of_one_time.setdefault(when, set()).add(frame.frequency)
+    steps = [_smallest_step(sorted(found)) for found in of_one_time.values() if len(found) > 1]
+    step = min(steps, default=math.inf)
+    if step == math.inf:
+        step = _smallest_step(values)
+
+    def near(frequency):
+        return step / 10 if step < math.inf else _ROUNDING * frequency
+
+    groups = []
+    for value in values.tolist():
+        if groups and value - groups[-1][0] <= near(value):
+            groups[-1].append(value)
+        else:
+            groups.append([value])
+    counts = Counter(given)
+    frequencies = tuple(min(group, key=lambda f: (-counts[f], f)) for group in groups)
+    place = {value: at for at, group in enumerate(groups) for value in group}
+    return frequencies, [place.get(f) for f in given], near
+
+
+def _smallest_step(values):
+    """The smallest difference between two of the sorted ``values`` that is
+    more than rounding, infinity if there is none."""
+    values = np.asarray(values)
+    following = np.searchsorted(values, values * (1 + _ROUNDING), side="right")
+    steps = values[following[following < len(values)]] - values[following < len(values)]
+    return float(steps.min()) if len(steps) else math.inf

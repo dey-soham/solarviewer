@@ -131,20 +131,33 @@ def _telescope_name(header, casa_name):
     return None
 
 
+def names_its_observer(header):
+    """Whether the image with ``header`` is one convert_hpc_to_radec wrote:
+    it is as its observer saw it, wherever its telescope is."""
+    return any(RADEC_HISTORY in str(line) for line in header.get("HISTORY", []))
+
+
 def _seen_from(fits_file, header, obstime):
     """The observer of the image in GCRS, and the name of its telescope
     (None for an image that names none)."""
     # What convert_hpc_to_radec wrote is as its observer saw it, which is
     # the Earth's centre for a file from before it recorded that
-    if any(RADEC_HISTORY in str(line) for line in header.get("HISTORY", [])):
+    if names_its_observer(header):
         observer = _observer_from_header(header, obstime)
         if observer is None:
             centre = EarthLocation.from_geocentric(0, 0, 0, unit=u.m)
             observer = SkyCoord(centre.get_gcrs(obstime))
         return observer, header.get("TELESCOP")
+    site, name = telescope_site(fits_file, header)
+    return SkyCoord(site.get_gcrs(obstime)), name
 
+
+def telescope_site(fits_file, header):
+    """Where the telescope of the image was, an EarthLocation, and its name
+    (None for an image that names none). Raises RuntimeError for an image
+    that does not say."""
     ia_tool = IA()
-    ia_tool.open(fits_file)
+    ia_tool.open(readable_image_path(fits_file))
     metadata_dict = ia_tool.summary(list=False, verbose=True)
     lat, long, height, named = extract_telescope_position(metadata_dict)
     ia_tool.close()
@@ -160,7 +173,7 @@ def _seen_from(fits_file, header, obstime):
         logger.info("No telescope position in the header of %s: using CASA's (%s, %s, %.0f m)", fits_file, lat, long, height)
     if POS is None:
         raise RuntimeError("The image does not say where the telescope was")
-    return SkyCoord(POS.get_gcrs(obstime)), observatory or _telescope_name(header, named)
+    return POS, observatory or _telescope_name(header, named)
 
 
 _sun_seen = {}  # (image, its time of change, obstime) -> sun_radec's answer
