@@ -834,8 +834,10 @@ class PanelsMixin:
         # again, which is rarely needed
         reload_hint = QLabel("Re-read the file from disk")
         reload_hint.setObjectName("Hint")
-        self.plot_button = link_button("Reload image", self.on_visualization_changed)
-        self.plot_button.setToolTip("Read the image again from disk")
+        self.plot_button = link_button("Reload image", self.reread_image)
+        self.plot_button.setToolTip(
+            "Read the image again from disk. One on a server is fetched again if it has changed there"
+        )
         link_row(reload_hint, self.plot_button)
         return block
 

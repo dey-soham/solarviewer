@@ -507,6 +507,22 @@ class FileNavigationMixin:
         else:
             self._update_nav_buttons()
 
+    def copy_is_current(self):
+        """Before the image shown is read again: one on a server is looked at
+        there, and fetched again if it has changed. Whether there is something
+        to read (if not, the status bar says why)."""
+        if self._server_image is None or self._server_connection() is None:
+            return self.copy_is_here()
+        return bool(self._load_remote_file(self._server_image.path))
+
+    def reread_image(self):
+        """Read the image shown again: its file may have changed."""
+        if not self.copy_is_current():
+            return
+        shown = self.on_visualization_changed()
+        if shown and self._server_image is not None and self._server_connection() is None:
+            self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
+
     def _populate_remote_file_list(self, on_done=None):
         """List the server's folder the tab steps through, in a thread.
         ``on_done()``, if given, is called when that has ended, however it
