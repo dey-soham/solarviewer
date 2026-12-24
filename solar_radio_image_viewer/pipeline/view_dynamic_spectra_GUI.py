@@ -2028,6 +2028,8 @@ class MainWindow(
         )
         self.canvas.draw_spectrum(fast=fast)
         self.levels.set_data(self._original_data, self.canvas._vmin, self.canvas._vmax)
+        if not fast:
+            self.canvas.renew_profiles()
         self._updateNavigationStats()
         if self._goto_time is not None and not fast:
             target, self._goto_time = self._goto_time, None
@@ -2432,7 +2434,7 @@ class MainWindow(
         def speed(v):
             if v is None:
                 return "outside the model"
-            return f"{v:,.0f} km/s ({v / 299792.458:.2f} c)"
+            return f"{v:,.0f} km/s ({v / 299792.458:.2g} c)"
 
         # (in kHz where MHz would read as zero: the low-frequency receivers)
         df, rate = d["df"], d["rate"]
@@ -2466,6 +2468,7 @@ class MainWindow(
     def _forget_measurements(self):
         """Another spectrum is coming: nothing measured, and no time held."""
         self.canvas.forget_drift()
+        self.canvas.forget_profiles()
         self._clear_drift_panel()
         self._image_time = None
         self._unpin_image_time()

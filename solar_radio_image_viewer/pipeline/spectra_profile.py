@@ -339,7 +339,7 @@ class ProfileWindow(QWidget):
         super().__init__(viewer, Qt.Window)
         self.setAttribute(Qt.WA_ShowWithoutActivating)  # (the clicks go on in the viewer)
         self._viewer = viewer
-        self.spot = None  # the time and frequency clicked
+        self.spot = None  # the time and frequency clicked, in the file shown
         self.setMinimumSize(560, 300)
         layout = dialog_layout(self)
 
@@ -381,8 +381,8 @@ class ProfileWindow(QWidget):
         self.followSwitch.setObjectName("Switch")
         self.followSwitch.setChecked(True)
         self.followSwitch.setToolTip(
-            "The next click on the spectrum is shown here. Off, this window keeps\n"
-            "what it has, and the next click opens another beside it"
+            "The next click on the spectrum is shown here, and so is what cleaning changes.\n"
+            "Off, this window keeps what it has, and the next click opens another beside it"
         )
         foot.addWidget(self.followSwitch)
         self.saved_note = QLabel()  # (a saved file's name: this window has no status bar)
@@ -438,6 +438,15 @@ class ProfileWindow(QWidget):
             plot.show_profile(profile, part)
         self._name_place()
         self.saved_note.setText("")
+
+    def renew(self):
+        """The curves through the sample clicked as the viewer shows them
+        now, if it still does; the parts of them in view stay."""
+        canvas = self._viewer.canvas
+        sample = canvas._index_at(self.spot[0], canvas._y_of(self.spot[1])) if self.spot else None
+        if sample is not None:
+            profiles, _, _ = profiles_at(canvas, *sample)
+            self.show_profiles(profiles, self.spot, [plot.viewRange()[0] for plot in self.plots])
 
     def follow(self, on):
         """Follow the clicks, or no longer."""
