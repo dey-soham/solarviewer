@@ -355,6 +355,8 @@ class NOAAEventsCache:
             with open(path, "r") as f:
                 data = json.load(f)
             from ..solar_context import cme_alerts as cme_module
+            if not data and filename == "cmes.json" and event_date < cme_module.DONKI_FIRST:
+                return None  # DONKI had not begun: earlier versions took its empty answer for a quiet week
             cmes = []
             for d in _entries(data):
                 # Convert datetime strings back to datetime objects
@@ -369,8 +371,8 @@ class NOAAEventsCache:
             return None
 
     def save_cdaw_cmes(self, event_date: date, cmes: list):
-        """Save the CDAW stand-in for the CMEs, apart from DONKI's: a date
-        lacking ``cmes.json`` is one DONKI is still asked about."""
+        """Save CDAW's CMEs, apart from DONKI's: a date lacking ``cmes.json``
+        is one DONKI is still asked about."""
         path = self._get_cache_path(event_date, "cmes_cdaw.json")
         _write_json(path, [_serialize_obj(c) for c in cmes])
 

@@ -15,11 +15,12 @@ from dataclasses import dataclass
 from datetime import datetime, date, timedelta
 from typing import List, Optional, Dict
 
-from .archives import may_reuse
+from .archives import NotCovered, may_reuse
 
 logger = logging.getLogger(__name__)
 
-DONKI_FIRST = date(2010, 4, 3)  # its first CME: it knows of none before, CDAW of those since 1996
+DONKI_FIRST = date(2010, 4, 3)  # its first CME: it knows of none before
+CDAW_FIRST = date(1996, 1, 1)
 CDAW_URL = (
     "https://cdaw.gsfc.nasa.gov/CME_list/UNIVERSAL_ver2/"
     "{year}_{month:02d}/univ{year}_{month:02d}.html"
@@ -278,6 +279,13 @@ def fetch_cdaw_cmes(event_date: date, days_range: int = 3) -> Optional[List[CMEE
     return events
 
 
+def cmes_not_covered(event_date: date, days_range: int = 3) -> Optional[NotCovered]:
+    """A ``NotCovered`` for a date before both catalogues, else None."""
+    if event_date + timedelta(days=days_range) >= CDAW_FIRST:
+        return None
+    return NotCovered(f"The CME catalogues begin in {CDAW_FIRST.year}")
+
+
 def fetch_and_parse_cme_events(
     event_date: date, days_range: int = 3
 ) -> Optional[List[CMEEvent]]:
@@ -292,7 +300,9 @@ def fetch_and_parse_cme_events(
     Returns:
         List of CMEEvent objects or None if fetch failed
     """
-    raw_data = fetch_cme_data(event_date, days_range) if event_date >= DONKI_FIRST else None
+    if event_date < DONKI_FIRST:
+        return fetch_cdaw_cmes(event_date, days_range)
+    raw_data = fetch_cme_data(event_date, days_range)
     if raw_data is None:
         # (an empty page of CDAW's is one not filled in yet, not a quiet week)
         return fetch_cdaw_cmes(event_date, days_range) or None

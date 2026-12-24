@@ -635,19 +635,19 @@ class FetchWorker(StoppableThread):
                     logger.warning("The solar conditions could not be fetched: %s", cond_err)
 
             # === CMEs ===
-            cmes = None
-            if self._stands('cmes', cached_status):
+            from ..solar_context import cme_alerts as cme
+            cmes = cme.cmes_not_covered(self.event_date)
+            if cmes is None and self._stands('cmes', cached_status):
                 self._say("Loading CMEs from cache…", 4)
                 cmes = cache.load_cmes(self.event_date)
             
             if cmes is None and not self.only_cached:
                 try:
                     self._say("Fetching CME alerts…", 4)
-                    from ..solar_context import cme_alerts as cme
                     cmes = cme.fetch_and_parse_cme_events(self.event_date)
                     # (the stand-in apart, or DONKI's would never be fetched
-                    # again; an empty list is DONKI's answer)
-                    if cmes and cmes[0].source != "DONKI":
+                    # again; an empty list is DONKI's answer, once it had begun)
+                    if cmes is not None and (self.event_date < cme.DONKI_FIRST or cmes and cmes[0].source != "DONKI"):
                         keep(cache.save_cdaw_cmes, self.event_date, cmes)
                     elif cmes is not None:
                         keep(cache.save_cmes, self.event_date, cmes)
@@ -706,7 +706,9 @@ class FetchWorker(StoppableThread):
                 events = cache.load_events(self.event_date)
             if cmes is None or (cmes and cmes[0].source != "DONKI"):
                 saved = cache.load_cmes(self.event_date)
-                cmes = saved if saved is not None else cmes or cache.load_cdaw_cmes(self.event_date)
+                if saved is None and not cmes:
+                    saved = cache.load_cdaw_cmes(self.event_date)
+                cmes = cmes if saved is None else saved
 
             self.check_stop()
             self.done.emit(events, active_regions, conditions, cmes, images, ecallisto_bursts)

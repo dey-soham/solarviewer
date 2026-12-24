@@ -1044,7 +1044,7 @@ class NOAAEventsViewer(
             if radio or not isinstance(events, ne.EmptyList):
                 summary_parts.append(f"{len(radio)} radio")
 
-        if cmes is not None:
+        if cmes is not None and not isinstance(cmes, NotCovered):
             of_day = [cme for cme in cmes if cme.start_time.date() == day]
             summary_parts.append(f"{len(of_day)} CME{'' if len(of_day) == 1 else 's'}")
             earth_directed = sum(1 for cme in of_day if cme.is_earth_directed)
@@ -1151,17 +1151,17 @@ class NOAAEventsViewer(
         around it. ``fetched`` False: a list of ``None`` was not asked for."""
         self.cme_table.setRowCount(0)
         day = self.shown_date
-        cdaw = bool(cmes) and cmes[0].source == "CDAW"
+        cdaw = cmes[0].source == "CDAW" if cmes else day is not None and day < DONKI_FIRST
         credit = CDAW_CREDIT if cdaw else DONKI_CREDIT
         set_source_note(self.cme_credits_label, f"Data source: {credit}")
 
         if not cmes:
-            text = (
-                NO_CMES_YET if cmes is None and not fetched
-                else "Could not fetch the CMEs for this date."
-                if cmes is None
-                else "No CME activity within ±3 days of this date."
-            )
+            if isinstance(cmes, NotCovered):
+                text = f"{cmes.said}."
+            elif cmes is not None:
+                text = f"{'The CDAW catalogue' if cdaw else 'NASA DONKI'} lists no CMEs within ±3 days of this date."
+            else:
+                text = "Could not fetch the CMEs for this date." if fetched else NO_CMES_YET
             self.cme_table.set_empty_text(text)
             self.cme_info_label.setText(text)
             self.cme_info_label.hide()  # (the table says it)
