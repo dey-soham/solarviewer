@@ -165,7 +165,7 @@ class FileNavigationMixin:
     ``on_visualization_changed``, ``_open_dialogs``, ``page``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``show_status_message``, ``stokes_combo``, ``threshold_entry``,
-    ``update_tab_name_from_path``, ``window``
+    ``update_tab_name_from_path``, ``window``, ``with_range_note``
     """
 
     # Remote folder listings still running (one replaced by a newer listing
@@ -232,9 +232,9 @@ class FileNavigationMixin:
                 self._remote_file_list = []
                 self._remote_base_dir = None
                 remember_image(path)
-                self.show_status_message(
+                self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
-                )
+                ))
                 # The other images of its folder, to step through
                 self._scan_directory_files()
         if loaded is False:  # unreadable (None: the user cancelled)
@@ -577,19 +577,21 @@ class FileNavigationMixin:
         opened = bool(self._shown_path())
         # At the end of a folder of this computer, a step looks there again
         looks = self._can_look_again()
-        for button, tip, there in (
-            (self._first_file_btn, "First file in the folder ({)", total > 0 and place != 0),
-            (self._prev_file_btn, "Previous file in the folder ([)", before >= 0),
+        for button, key, there in (
+            (self._first_file_btn, "{", total > 0 and place != 0),
+            (self._prev_file_btn, "[", before >= 0),
         ):
             button.setEnabled(there)
+            tip = f"{button.accessibleName()} ({key})"
             if not there:
                 tip += ": this is the first one" if total else ", once an image is open"
             button.setToolTip(tip)
-        for button, tip, there in (
-            (self._next_file_btn, "Next file in the folder (])", after < total),
-            (self._last_file_btn, "Last file in the folder (})", total > 0 and place != total - 1),
+        for button, key, there in (
+            (self._next_file_btn, "]", after < total),
+            (self._last_file_btn, "}", total > 0 and place != total - 1),
         ):
             button.setEnabled(there or looks)
+            tip = f"{button.accessibleName()} ({key})"
             if not there:
                 tip += (
                     ": looks for files written after this one" if looks
@@ -597,11 +599,12 @@ class FileNavigationMixin:
                 )
             button.setToolTip(tip)
 
-        for button, name, use in (
-            (self._filter_btn, "File filter", f"which files to step through (now {self._file_filter_pattern})"),
-            (self._playlist_btn, "File list", "the files stepped through, to pick one"),
+        for button, use in (
+            (self._filter_btn, f"which files to step through (now {self._file_filter_pattern})"),
+            (self._playlist_btn, "the files stepped through, to pick one"),
         ):
             button.setEnabled(opened)
+            name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir

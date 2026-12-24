@@ -438,16 +438,17 @@ class SolarRadioImageTab(
         return " · ".join([message, *filter(None, notes)])
 
     def blank_product_note(self):
-        """What to say of a ratio or an angle with nothing in it: no pixel
-        reaches the threshold, so every one is blank and the canvas is
-        empty, which without a word looks like a failure. "" of any other
-        image."""
+        """What to say of an image with nothing in it, whose canvas is empty,
+        which without a word looks like a failure: the file has no value, or
+        of a ratio or an angle no pixel reaches the threshold. "" of any
+        other image."""
         data = self.current_image_data
+        if data is None or np.isfinite(data).any():
+            return ""
         stokes = getattr(self, "_range_stokes", None)
-        if data is None or stokes is None or not uses_rms(stokes):
-            return ""
-        if np.isfinite(data).any():
-            return ""
+        if stokes is None or not uses_rms(stokes):
+            what = "The image" if stokes in (None, "I") else f"Stokes {stokes}"
+            return f"{what} is blank: none of its pixels has a value"
         threshold = getattr(self, "_loaded_threshold", None)
         sigma = f" of {threshold:g}σ" if isinstance(threshold, (int, float)) else ""
         # (an image read without its coordinates has no limit round the Sun)
@@ -1287,8 +1288,6 @@ class SolarRadioImageTab(
             self.ellipse_action.setIcon(QIcon(themed_icon("ellipse_selection.png")))
         if hasattr(self, "info_action"):
             self.info_action.setIcon(QIcon(themed_icon("icons8-info-90.png")))
-        if hasattr(self, "_filter_btn"):
-            self._filter_btn.setIcon(QIcon(themed_icon("filter.svg")))
         if hasattr(self, "noaa_events_btn"):
             self.noaa_events_btn.setIcon(launcher_icon("activity.svg"))
         if hasattr(self, "helioviewer_btn"):

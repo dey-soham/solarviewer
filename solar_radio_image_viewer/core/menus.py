@@ -11,7 +11,13 @@ from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
-from ..ui.recent_files import clear_recent_images, forget_image, last_image_folder, recent_images
+from ..ui.recent_files import (
+    clear_recent_images,
+    forget_image,
+    last_image_folder,
+    recent_images,
+    told_apart,
+)
 from ..ui.styles import (
     theme_manager,
 )
@@ -128,6 +134,7 @@ class MenusMixin:
                      "Open a dynamic spectrum FITS file in the dynamic spectrum viewer")
         self.recent_menu = menu.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
+        self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
 
         menu.addSeparator()
         self._action(menu, "New tab", self.handle_add_tab, "Open a new image tab", "Ctrl+N")
@@ -301,9 +308,11 @@ class MenusMixin:
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
-        for path in paths:
-            name = os.path.basename(path.rstrip("/")) or path
-            action = menu.addAction(name)
+        width = 60 * menu.fontMetrics().averageCharWidth()
+        for path, (name, folder) in zip(paths, told_apart(paths)):
+            name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
+            text = f"{name} — {folder}" if folder else name
+            action = menu.addAction(text.replace("&", "&&"))
             action.setToolTip(path)
             action.setStatusTip(path)
             action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
@@ -311,7 +320,9 @@ class MenusMixin:
             menu.addAction("No recent images").setEnabled(False)
             return
         menu.addSeparator()
-        menu.addAction("Clear list").triggered.connect(clear_recent_images)
+        clear = menu.addAction("Clear list")
+        clear.setToolTip("Forget these files; the files themselves stay")
+        clear.triggered.connect(clear_recent_images)
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open Recent)."""

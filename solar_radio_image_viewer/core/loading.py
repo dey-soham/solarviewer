@@ -328,8 +328,7 @@ class LoadingMixin:
                             "Convert to brightness temperature (K)"
                         )
                     else:
-                        self.tb_btn.setText("FLUX")
-                        self.tb_btn.setToolTip("Convert to flux (Jy/beam) view")
+                        self.tb_btn.clear()  # (neither of its units)
 
                     # Reset TB mode when loading new image (not when loading TB temp)
                     if (
@@ -408,10 +407,7 @@ class LoadingMixin:
                                 "Convert to brightness temperature (K)"
                             )
                         else:
-                            self.tb_btn.setText("TB")
-                            self.tb_btn.setToolTip(
-                                "Convert to brightness temperature (K)"
-                            )
+                            self.tb_btn.clear()  # (neither of its units)
 
                         if (
                             not hasattr(self, "_tb_original_imagename")
@@ -452,6 +448,11 @@ class LoadingMixin:
             self._current_bunit = ""
             if hasattr(self, "tb_btn"):
                 self.tb_btn.setEnabled(False)
+
+        if self.current_wcs is None and hasattr(self, "hpc_btn"):
+            # No coordinates: no sky frame to name, nor to convert to
+            self.hpc_btn.clear()
+            self.hpc_btn.setEnabled(False)
 
         if not self.psf:
             self.show_beam_checkbox.setChecked(False)

@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .open_image import path_from_text
-from .recent_files import ask_disk, recent_images
+from .recent_files import ask_disk, recent_images, told_apart
 from .styles import theme_manager
 from .widgets import ElidedLabel, kicker, link_button
 
@@ -84,11 +84,12 @@ def _facts(path):
 
 
 class _RecentRow(QFrame):
-    """One recent file: its name and date, then its kind and size."""
+    """One recent file: its name and date, then its folder where another of
+    the same name is listed (``folder``), its kind and size."""
 
     clicked = pyqtSignal(str)
 
-    def __init__(self, path, date, kind_and_size, parent=None):
+    def __init__(self, path, name, folder, date, kind_and_size, parent=None):
         super().__init__(parent)
         self.setObjectName("RecentRow")
         self.path = path
@@ -100,13 +101,13 @@ class _RecentRow(QFrame):
         grid.setContentsMargins(10, 7, 10, 7)
         grid.setHorizontalSpacing(16)
         grid.setVerticalSpacing(2)
-        name = ElidedLabel(os.path.basename(path.rstrip("/\\")) or path, role="Mono")
+        name = ElidedLabel(name, role="Mono")
         name.setToolTip(path)
         date = QLabel(date)
         date.setObjectName("Meta")
         date.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        meta = QLabel(kind_and_size)
-        meta.setObjectName("Meta")
+        meta = ElidedLabel(" · ".join(part for part in (folder, kind_and_size) if part), role="Meta")
+        meta.setToolTip(path)
         grid.addWidget(name, 0, 0)
         grid.addWidget(date, 0, 1)
         grid.addWidget(meta, 1, 0, 1, 2)
@@ -154,7 +155,7 @@ class EmptyCanvas(QWidget):
         outer = QHBoxLayout(self)
         outer.setContentsMargins(60, 40, 60, 40)
         outer.setSpacing(48)
-        outer.addStretch(1)
+        outer.addStretch()  # (only what the columns, at their widest, leave)
 
         # The words and the buttons
         words = QWidget()
@@ -200,8 +201,8 @@ class EmptyCanvas(QWidget):
         self._recent_layout = QVBoxLayout(self.recent)
         self._recent_layout.setContentsMargins(0, 0, 0, 0)
         self._recent_layout.setSpacing(2)
-        outer.addWidget(self.recent, 3)
-        outer.addStretch(1)
+        outer.addWidget(self.recent, 4)
+        outer.addStretch()
         self.refresh()
 
     def refresh(self):
@@ -224,8 +225,8 @@ class EmptyCanvas(QWidget):
         layout.addWidget(heading)
         shown = paths[:RECENT_SHOWN]
         facts = ask_disk(_facts, shown)
-        for path in shown:
-            row = _RecentRow(path, *facts.get(path, ("", "")))
+        for path, names in zip(shown, told_apart(shown)):
+            row = _RecentRow(path, *names, *facts.get(path, ("", "")))
             row.clicked.connect(self.pathRequested)
             layout.addWidget(row)
         more = link_button("All recent files →", self.allRecentRequested)

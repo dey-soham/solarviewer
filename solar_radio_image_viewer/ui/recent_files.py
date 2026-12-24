@@ -48,6 +48,23 @@ def _there(paths):
     return [path for path in paths if known.get(path, True)]
 
 
+def told_apart(paths):
+    """The file name of each of ``paths``, with for those that share one as
+    much of the folder as tells them apart, else "": pipelines give the
+    images of every run the same names ("image.fits", "run_1/imaging")."""
+    paths = [path.rstrip("/\\") for path in paths]
+    names = [os.path.basename(path) or path for path in paths]
+    folders = [os.path.dirname(path).split(os.sep) for path in paths]
+    told = []
+    for name, folder in zip(names, folders):
+        alike = [other for its_name, other in zip(names, folders) if its_name == name]
+        depth = 1
+        while depth < len(folder) and len({tuple(other[-depth:]) for other in alike}) < len(alike):
+            depth += 1
+        told.append((name, os.sep.join(folder[-depth:]) if len(alike) > 1 else ""))
+    return told
+
+
 def recent_images():
     """The recently opened images that still exist, most recent first."""
     return _there(_stored())
