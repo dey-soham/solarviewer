@@ -227,8 +227,8 @@ SECTIONS = (
         )),
         Heading("Start SolarViewer"),
         Bullets((
-            "From a terminal: %%solarviewer%% (or %%sv%%); with an image to open it at once, as in "
-            "%%solarviewer image.fits%%.",
+            "From a terminal: %%solarviewer%% (or %%sv%%); with images or folders to open them at once, "
+            "each in a tab, as in %%solarviewer image.fits%%.",
             "%%--fast%% starts with **Fast load** on, %%--light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
             "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
@@ -279,17 +279,19 @@ SECTIONS = (
         Heading("Open an image"),
         Bullets((
             Item("{File → Open image…|Ctrl+O}, or the folder icon at the left of the path field, opens "
-                 "a FITS file (.fits, .fts, .fit) or a CASA image. A CASA image is a folder: "
-                 "double-click it, or select it and press **Open**.", "File → Open image…"),
-            "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`. "
+                 "a FITS file (.fits, .fts, .fit, or compressed: .fits.gz, .fits.fz) or a CASA image. "
+                 "A CASA image is a folder: double-click it, or select it and press **Open**.",
+                 "File → Open image…"),
+            "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`; "
+            "a folder opens at its first image. "
             "An empty tab offers **Open file…** and **Paste path**, and lists the latest images "
             "under **Recent**.",
             "{File → Open recent} lists the last 30 images and spectra opened; the status bar shows "
             "the full path of the one under the pointer. **Clear list** empties it.",
-            "Drop files on the window: the first opens in the current tab if it is empty, the others "
-            "in new tabs.",
+            "Drop files or folders on the window: the first opens in the current tab if it is empty, "
+            "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "
-            "reading; the tab is then left without an image.",
+            "reading; the tab then keeps the image it had.",
             "Images on another computer: {File → Remote server → Connect…}. While connected, "
             "{File → Open image…} shows the server's files ([[remote]]).",
             "A dynamic spectrum opened in any of these ways goes to the "
@@ -300,7 +302,7 @@ SECTIONS = (
             "they are read at a reduced resolution. Turn it off before you measure."),
         Heading("Go through a folder"),
         Para("The ‹ and › buttons in the middle of the bar under the image (**Previous file in "
-             "directory**, **Next file in directory**), and the first and last buttons beside them, "
+             "the folder**, **Next file in the folder**), and the first and last buttons beside them, "
              "step through the images of the same folder whose names match a pattern: at first, "
              "those with the open image's extension (*.fits, say)."),
         Keys((
@@ -310,11 +312,13 @@ SECTIONS = (
         Bullets((
             "The position (**1/59**, say) tells where you are; the pointer on it shows the file's "
             "name and the pattern.",
-            "The funnel button (**Set file filter pattern**) chooses the files: * stands for any "
+            "At the last image, › looks for images written to the folder since. Dynamic spectra, "
+            "and a file that could not be read, are passed over.",
+            "The funnel button (**File filter**) chooses the files: * stands for any "
             "part of a name, as in *110.74MHz*.fits or *.image.",
             "The list button (**File list**) shows the files in a window with a search box: "
-            "double-click one to open it. The File list keeps the folder it was opened on: after "
-            "opening an image from another folder, close the File list window and open it again.",
+            "double-click one to open it. The window follows the tab: to the image shown, to another "
+            "folder, to files written since.",
             "The zoom and pan, the RA/Dec or Solar XY view and the Jy/beam or K unit carry over to "
             "the next image. Each new image is shown from its minimum to its maximum (**Auto**), or "
             "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
@@ -333,10 +337,12 @@ SECTIONS = (
         )),
         Heading("Good to know"),
         Bullets((
-            Item("{Image → Image metadata…|Ctrl+M} shows the header: observation, frequency, beam and "
-                 "the image's coordinates, and every keyword under **All**, with a filter.",
+            Item("{Image → Image metadata…|Ctrl+M} tells what the file says of the image: observation, "
+                 "frequency, beam and coordinates, and every line of the header under **Header**, with "
+                 "a filter. **Copy** copies it all.",
                  "Image → Image metadata…"),
-            "Of an image with several frequency or time planes (a cube), the first plane is shown.",
+            "Of an image with several frequency or time planes (a cube), the first plane is shown; "
+            "**Image metadata** lists its axes.",
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
         )),
@@ -1033,8 +1039,9 @@ SECTIONS = (
             "Measurement Sets on this computer in **Create dynamic spectra** (a server can read them "
             "instead); paramiko for servers. The message says what to install. Without the keyring "
             "package, **Remember in system keyring** is greyed (its tooltip says so).",
-            "**A file is not in the Open window.** Compressed files (.fits.gz, .fit.gz) show only when "
-            "you choose **All files (*)** as the type of file.",
+            "**A file is not in the Open window.** It lists CASA images and files ending in .fits, .fts "
+            "or .fit, or in .gz or .fz after that: for others, choose **All files (*)** as the type of "
+            "file.",
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
             "click the image in the main window, or press `Esc`.",
             "**What happened?** {View → Log console|Ctrl+L} shows SolarViewer's messages (**Copy "
