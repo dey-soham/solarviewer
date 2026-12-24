@@ -47,10 +47,6 @@ class _NoDataImage:
         x[x == self._nodata] = np.nan
         return x
 
-    @property
-    def T(self):
-        return self[...].T
-
 
 class _InOrder:
     """An image whose rows or columns the file does not list in the order of
