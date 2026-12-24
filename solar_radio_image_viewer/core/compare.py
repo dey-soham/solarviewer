@@ -36,6 +36,7 @@ from PyQt5.QtGui import QColor, QIcon, QKeySequence, QPainter, QPalette
 from PyQt5.QtWidgets import (
     QAction,
     QActionGroup,
+    QApplication,
     QCheckBox,
     QFrame,
     QGraphicsOpacityEffect,
@@ -684,8 +685,10 @@ class PaneFrame(QFrame):
         """Alone on the page: no header, no border (the look of one image)."""
         self.header.setVisible(not single)
         self.setProperty("single", "true" if single else "false")
-        self._layout.setContentsMargins(*((0,) * 4 if single else (1, 1, 1, 1)))
         _repolish(self)
+        # The frame measures its border again only when told: without this a
+        # pane that was alone and one added to it had images of two sizes
+        QApplication.sendEvent(self, QEvent(QEvent.StyleChange))
 
     def set_active(self, active):
         self.setProperty("active", "true" if active else "false")
