@@ -473,6 +473,8 @@ class PanelsMixin:
         statistics by name ``found``, those the summary has; nothing
         without an image."""
         self.image_summary_meta.setText(size)
+        if not size:
+            self.image_summary_meta.setToolTip("")
         for name, value in self.image_summary_values.items():
             value.setText(readable_number(found[name]) if found else "—")
 

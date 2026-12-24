@@ -63,12 +63,20 @@ class ImageStatsMixin:
         width, height = data.shape
         shown = box or self.current_rms_box
         size = f"{width}×{height} px"
-        share = f"RMS box {100 * (shown[1] - shown[0]) * (shown[3] - shown[2]) / data.size:.1f}%"
+        x1, x2, y1, y2 = shown
+        part = f"{100 * (x2 - x1) * (y2 - y1) / data.size:.1f}%"
+        share = f"RMS box {part}"
+        tip = (
+            f"The noise is measured in the RMS box, {part} of the image: "
+            f"X {x1} to {x2}, Y {y1} to {y2}.\nRMS box… in the Display tab shows it on the image."
+        )
         blank = data.size - measured
         self.image_info_label.setText(
             size + (f", {blank:,} blank" if blank else "") + f" · {share}" + (f" ({note})" if note else "")
         )
         self.show_image_summary(f"{size} · {share}", found)
+        for label in (self.image_info_label, self.image_summary_meta):
+            label.setToolTip(tip)
         window = self.settings_windows.get("RMS box")
         if window is not None:
             window.show_image()
