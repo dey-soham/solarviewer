@@ -72,11 +72,6 @@ def existing_files(output_file, frames=0, csv=False):
     return found
 
 
-def first_file(output_file):
-    """The file making ``output_file`` starts: PNG frames are numbered."""
-    return png_frame(output_file, 1) if _is_frames(output_file) else output_file
-
-
 def cannot_save(output_file):
     """Why a video can't be saved as ``output_file`` (an absolute path), or
     None. Its folder need not be there yet."""

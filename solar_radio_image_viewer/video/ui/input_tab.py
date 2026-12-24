@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import (
     QPushButton,
 )
 
+from ...core.file_navigation import _own_pattern
 from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
 from ...ui.geometry import fit_width_to_text
@@ -140,6 +141,8 @@ class InputTabMixin:
         form.addRow(hint("Stokes"), self._create_stokes_row())
 
         def show_image_source(series):
+            if not series and not self.single_image_edit.text().strip():
+                self.single_image_edit.setText(self.reference_image or "")  # (the frame shown)
             for controls in (folder_row, pattern_row, self.sort_combo, self.files_found_label):
                 form.show_row(controls, series)
             form.show_row(self.single_image_row, not series)
@@ -255,7 +258,23 @@ class InputTabMixin:
         )
         if folder:
             self.input_directory_edit.setText(folder)
+            self._suggest_pattern(folder)
             self._suggest_output(folder)
+
+    def _suggest_pattern(self, folder):
+        """Fill an empty Pattern with that of the images in ``folder``, by the
+        names there."""
+        if self.input_pattern_edit.text().strip():
+            return
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return  # (the preview says why)
+        for extension in (".fits", ".fts", ".fit", ".fits.gz", ".fits.fz", ".image"):
+            name = next((name for name in names if name.lower().endswith(extension)), None)
+            if name:
+                self.input_pattern_edit.setText(_own_pattern(name))
+                return
 
     def preview_input_files(self):
         """Find the images matching the input pattern and preview them: reads

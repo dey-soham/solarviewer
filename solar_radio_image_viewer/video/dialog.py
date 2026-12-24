@@ -45,7 +45,6 @@ from .output import (
     cannot_save,
     existing_files,
     existing_folder,
-    first_file as _first_output_file,
     replace_question,
     with_extension,
 )
@@ -353,12 +352,12 @@ class VideoCreationDialog(
                 )
                 return
             output_file = os.path.abspath(os.path.expanduser(output_file))
-            problem = cannot_save(output_file)
+            # The name it gets, format's extension and all, is the one asked about
+            typed, output_file = output_file, with_extension(output_file, self.format_combo.currentData())
+            problem = cannot_save(typed) or cannot_save(output_file)
             if problem:
                 show_error(self, "Cannot save the video there", problem)
                 return
-            # The name it gets, format's extension and all, is the one asked about
-            output_file = with_extension(output_file, self.format_combo.currentData())
             self.output_file_edit.setText(output_file)
 
             line_plot = line_plot_options(options)
@@ -503,7 +502,10 @@ class VideoCreationDialog(
         self._close_progress_dialog()
 
         problems = self.worker.problems
-        text = f"Saved as {_first_output_file(output_file)}"
+        made = existing_files(output_file) or [output_file]  # (several: PNG frames)
+        text = f"Saved as {made[0]}"
+        if len(made) > 1:
+            text += f" to {os.path.basename(made[-1])}"
         line_plot, values = line_plot_options(self.worker.options), lightcurve_csv_path(output_file)
         if line_plot and line_plot.get("csv") and os.path.exists(values):
             text += f"\nLine plot values: {values}"
@@ -518,7 +520,7 @@ class VideoCreationDialog(
         box.setWindowTitle("Video created, with problems" if problems else "Video created")
         box.setText(text)
         opens = {box.addButton("Show folder", QMessageBox.ActionRole): os.path.dirname(output_file)}
-        if _first_output_file(output_file) == output_file:  # (not PNG frames)
+        if made == [output_file]:
             opens[box.addButton("Open video", QMessageBox.ActionRole)] = output_file
         box.addButton(QMessageBox.Close)
         box.setDefaultButton(QMessageBox.Close)

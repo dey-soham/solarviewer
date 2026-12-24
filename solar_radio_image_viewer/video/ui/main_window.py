@@ -55,12 +55,9 @@ class MainWindowMixin:
         folder = self.get_smart_start_directory()  # (the working folder)
         self._suggest_output(folder)
         self.input_directory_edit.setText(folder)
-        names = os.listdir(folder)
-        for pattern in ("*.fits", "*.fts"):
-            if any(name.endswith(pattern[1:]) for name in names):
-                self.input_pattern_edit.setText(pattern)
-                self.preview_input_files()
-                break
+        self._suggest_pattern(folder)
+        if self.input_pattern_edit.text():
+            self.preview_input_files()
 
     def _take_files(self, path):
         """The images named like ``path`` in its folder, it shown first."""
