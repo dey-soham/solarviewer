@@ -282,19 +282,22 @@ def _all_planes(tab):
     return "It holds all the Stokes planes, not only what is shown." if _has_other_planes(tab) else ""
 
 
-def _export_failed(parent, what, error):
-    """Say that saving ``what`` failed (called while handling ``error``)."""
+def _export_failed(parent, tab, what, error):
+    """Say that saving ``what`` of ``tab``'s image failed (called while
+    handling ``error``)."""
     import traceback
 
-    advice = (
-        "\n\nCheck that the folder exists, that you can write to it, and that the disk is not full."
-        if isinstance(error, OSError)
-        else ""
-    )
+    said = reason(error)
+    if any(path in said and not os.path.exists(path) for path in (tab.imagename, tab.source_path())):
+        said = f"{tab.shown_name()} is not there any more: it was moved or deleted after it was opened."
+    elif isinstance(error, OSError):
+        said += (
+            "\n\nCheck that the folder exists, that you can write to it, and that the disk is not full."
+        )
     show_error(
         parent,
         "Export failed",
-        f"Could not save {what}.\n\n{reason(error)}{advice}",
+        f"Could not save {what}.\n\n{said}",
         traceback.format_exc(),
     )
 
@@ -373,14 +376,15 @@ class ExportsMixin:
         return path
 
     @contextmanager
-    def _saving(self, what):
-        """While ``what`` is saved: say so if that fails, or is cancelled."""
+    def _saving(self, tab, what):
+        """While ``what`` of ``tab``'s image is saved: say so if that fails,
+        or is cancelled."""
         try:
             yield
         except Cancelled:
             self.statusBar().showMessage("Export cancelled")
         except Exception as e:
-            _export_failed(self, what, e)
+            _export_failed(self, tab, what, e)
 
     def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
@@ -400,7 +404,7 @@ class ExportsMixin:
         path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
         if path is None:
             return
-        with self._saving("the figure"):
+        with self._saving(tab, "the figure"):
             # The figure is the window's: it cannot be drawn on another thread
             with busy(f"Saving {_name(path)}…", self):
                 tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
@@ -418,7 +422,7 @@ class ExportsMixin:
         path = self._ask_where(tab, "Export as FITS", f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving("the FITS file"):
+        with self._saving(tab, "the FITS file"):
             self._write_fits(tab, path)
             self._saved("FITS file", path, _all_planes(tab))
 
@@ -456,7 +460,7 @@ class ExportsMixin:
         note = ""
         if frame == "solar" or (from_solar and frame is None):
             note = "It is in RA/Dec: a CASA image cannot be in Solar X/Y."
-        with self._saving("the CASA image"), tempfile.TemporaryDirectory(
+        with self._saving(tab, "the CASA image"), tempfile.TemporaryDirectory(
             prefix="solarviewer_export_"
         ) as folder:
             source, label = tab.imagename, f"Importing {tab.shown_name()} as a CASA image"
@@ -519,7 +523,7 @@ class ExportsMixin:
         path = self._ask_where(tab, "Export as brightness temperature FITS", f"{name}.fits", FITS)
         if path is None:
             return
-        with self._saving("the brightness temperature map"):
+        with self._saving(tab, "the brightness temperature map"):
             if shown == "k":
                 self._write_fits(tab, path)
             else:
@@ -550,7 +554,7 @@ class ExportsMixin:
         # A ratio, or the angle, as it is on screen
         threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
         rms_box = tab.roi_at_full_resolution(tab.current_rms_box)
-        with self._saving("the helioprojective FITS file"):
+        with self._saving(tab, "the helioprojective FITS file"):
             with _written(self, path) as partial:
                 if tab._view_kind()[0] == "solar":
                     run_in_background(
@@ -599,7 +603,7 @@ class ExportsMixin:
         path = self._ask_where(tab, "Export region as sub-image", name, *kinds)
         if path is None:
             return
-        with self._saving("the sub-image"):
+        with self._saving(tab, "the sub-image"):
             with _written(self, path) as partial:
                 if as_fits and is_fits(path):
                     factor = getattr(tab, "_downsample", 1) or 1
@@ -632,7 +636,7 @@ class ExportsMixin:
         if path is None:
             return
         on_the_sky = tab.converted_to()[0] is not None
-        with self._saving("the region"):
+        with self._saving(tab, "the region"):
             line = _crtf_on_the_sky(tab) if on_the_sky else _crtf_line(tab)
             with open(path, "w") as f:
                 f.write(f"#CRTFv0\n{line}\n")

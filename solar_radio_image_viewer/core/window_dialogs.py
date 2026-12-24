@@ -10,6 +10,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QMessageBox
 
 from ..processing.metadata import get_image_metadata
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import show_error
@@ -102,7 +103,7 @@ class WindowDialogsMixin:
             show_error(
                 self,
                 "Metadata unavailable",
-                f"Could not read the image's metadata: {e}",
+                f"Could not read the image's metadata.\n\n{reason(e)}",
                 traceback.format_exc(),
             )
 
