@@ -131,6 +131,8 @@ class PreviewMixin:
         if frame is None:
             # No image can be shown as chosen (its reason), or an error (said
             # in the status line)
+            self._last_preview_frame = None
+            self._update_estimate()
             reason = problems[0] if problems else ""
             self._offer_video(reason)
             panel.show_problems([])

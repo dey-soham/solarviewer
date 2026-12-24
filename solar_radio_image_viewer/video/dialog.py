@@ -28,6 +28,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..core.compare import is_own_copy
 from ..processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -127,7 +128,8 @@ class VideoCreationDialog(
         )
         free_modal_dialogs(self)  # (its settings, browsers... move on their own)
         self._main_window = parent
-        self.current_file = current_file
+        # (never the main window's converted copy, in the temporary folder)
+        self.current_file = None if is_own_copy(current_file) else current_file
         self.reference_image = None  # the image of the frame shown
 
         self.setWindowTitle("Create video")

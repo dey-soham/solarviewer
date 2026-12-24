@@ -195,6 +195,7 @@ class OutputTabMixin:
         frames = len(self._preview_files)
         frame = getattr(self, "_last_preview_frame", None)
         if not frames or frame is None:
+            self._estimate_timer.stop()
             self.estimate_label.setText("")
             return
         ext, fps = self.format_combo.currentData(), self.fps_spinbox.value()
