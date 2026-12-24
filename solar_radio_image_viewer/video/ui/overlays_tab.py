@@ -67,7 +67,7 @@ class OverlaysTabMixin:
                 "When each image was observed, and at which frequency or by which\n"
                 "instrument, as the title of an image in the main window",
             ),
-            ("frame_number_check", "Frame number", "Which frame it is, of how many: Frame 1/100"),
+            ("frame_number_check", "Frame number", "Which frame it is, of how many: Frame 1 of 100"),
             ("filename_check", "File name", "The name of the image's file"),
         ):
             check = QCheckBox(text)

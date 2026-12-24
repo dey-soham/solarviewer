@@ -987,9 +987,8 @@ def _scan_frames(files, options, needs, executor=None, progress=None):
     for what the whole video needs: ``needs`` among "range" (the frame's
     colour range, as Auto Per Frame would give), "curves" (the values of
     the line plot's curves options["_curves_now"], see _curve_values) and
-    "levels" (each contour
-    layer's peak or RMS, see level_scale; of the first frame only with
-    contour_level_mode "first"). Returns one dict per frame.
+    "levels" (each contour layer's peak or RMS, see level_scale; of the first
+    frame only with contour_level_mode "first"). Returns one dict per frame.
 
     ``progress(done, total)`` is told how far it got; returning False
     cancels (raises _Cancelled).
@@ -1740,6 +1739,7 @@ def _convert_frames(files, options, progress_callback=None, status_callback=None
         what = "Reading CASA images"
     else:
         what = f"Converting images to {'helioprojective' if target == 'hpc' else 'RA/Dec'} coordinates"
+
     def done(count):
         if status_callback:
             status_callback(f"{what}: {count} of {len(paths)}", count, len(paths))
