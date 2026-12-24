@@ -1,7 +1,11 @@
 """
-Small geometry helpers shared by the interactive tools: snapping, boxes that
-are turned and resized by their handles (the regions, the shape
-annotations), and how near a point is to a line.
+Small geometry helpers shared by the interactive tools: which pixels a
+position and a span are of, snapping, boxes that are turned and resized by
+their handles (the regions, the shape annotations), and how near a point is
+to a line.
+
+Pixel ``i`` of an image is centred on ``i`` and reaches half a pixel either
+way, as it is drawn (Matplotlib's imshow, the coordinate systems).
 """
 
 import math
@@ -11,6 +15,13 @@ import math
 HANDLES = ((0, 0), (1, 0), (1, 1), (0, 1), (None, 0), (1, None), (None, 1), (0, None))
 # The steps Shift turns a box, or points a line, by (degrees)
 TURN_STEP = 15
+
+
+def pixel_at(x, y, shape):
+    """The pixel (x, y) whose square the position (``x``, ``y``) is in, of an
+    image of ``shape`` [x, y]; None off the image."""
+    column, row = math.floor(x + 0.5), math.floor(y + 0.5)
+    return (column, row) if 0 <= column < shape[0] and 0 <= row < shape[1] else None
 
 
 def snap_to_axis(x1, y1, x2, y2):

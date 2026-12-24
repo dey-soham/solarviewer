@@ -38,6 +38,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
@@ -211,13 +212,11 @@ def format_angle(degrees):
 def value_at(pane, x, y):
     """The image's value at pixel (x, y), or None off the image."""
     data = pane.current_image_data
-    if data is None:
+    pixel = pixel_at(x, y, data.shape) if data is not None else None
+    if pixel is None:
         return None
-    ix, iy = int(round(x)), int(round(y))
-    if 0 <= ix < data.shape[0] and 0 <= iy < data.shape[1]:
-        value = data[ix, iy]
-        return None if value is np.ma.masked else float(value)
-    return None
+    value = data[pixel]
+    return None if value is np.ma.masked else float(value)
 
 
 def format_value(value):

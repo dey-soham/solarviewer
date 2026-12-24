@@ -14,6 +14,7 @@ from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
 from ..tools import RegionMode
+from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
 
 logger = logging.getLogger(__name__)
@@ -827,7 +828,8 @@ class CanvasMixin:
             self.cursor_readout.set_state("no image")
             return
 
-        if not event.inaxes:
+        ax = self._nav_axes()
+        if ax is None or event.inaxes is not ax:  # (the colorbar is axes too)
             self.cursor_readout.set_state(READOUT_HINT)
             self.canvas.setCursor(Qt.ArrowCursor)
             self._cursor_left()
@@ -840,50 +842,39 @@ class CanvasMixin:
             cursor = Qt.OpenHandCursor if self._in_pan_mode() else Qt.CrossCursor
         self.canvas.setCursor(cursor)
 
-        x, y = round(event.xdata), round(event.ydata)
         page = getattr(self, "page", None)
         if page is not None:
             page.sync.cursor_moved(self, event.xdata, event.ydata)
+        self._show_cursor_at(ax, event.xdata, event.ydata)
 
-        # Delegate coordinate and value formatting to Matplotlib Artists
-        try:
-            ax = event.inaxes
-            im = self.image_plot
-
-            # 1. Get exact World coordinates as Matplotlib would show them
-            world_str = ax.format_coord(event.xdata, event.ydata)
-            # Remove any trailing [value] Matplotlib might have appended to format_coord
-            import re
-
-            world_str = (
-                re.sub(r"\s*\[.*?\]$", "", world_str).replace("(world)", "").strip()
-            )
-
-            # 2. The pixel value, with the image's unit; when a radial
-            # filter is drawn or the background taken away, the image's
-            # own value comes first and the drawn value after it
-            cursor_data = im.get_cursor_data(event)
-            unit = self.value_unit()
-            if cursor_data is None:
-                val_str = ""
-            elif self.radial_filter != "off" or self.display_data() is not self.current_image_data:
-                from .compare_sync import value_at
-
-                raw = value_at(self, event.xdata, event.ydata)
-                shown = _format_value(cursor_data, "")
-                mark = (
-                    "× median" if self.radial_filter == "ratio" else "σ" if self.radial_filter != "off" else "less background"
-                )
-                val_str = f"{_format_value(raw if raw is not None else np.nan, unit)}  ({shown} {mark})"
-            else:
-                val_str = _format_value(cursor_data, unit)
-            self.cursor_readout.show_cursor(f"{x}, {y}", world_str, val_str)
+    def _show_cursor_at(self, ax, x, y):
+        """The readout of the position (``x``, ``y``): the pixel it is in,
+        its sky coordinates and that pixel's value, with the unit. Off the
+        image (its border, a view wider than it) there are the coordinates
+        alone."""
+        world = ""
+        if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
+            try:
+                values = ax.wcs.pixel_to_world_values(x, y)
+                if np.isfinite(values).all():
+                    # (not ax.format_coord, which the W key turns to pixels)
+                    world = " ".join(
+                        coord.format_coord(value, format="ascii") for coord, value in zip(ax.coords, values)
+                    )
+            except Exception as e:
+                logger.debug(f"No coordinates at ({x}, {y}): {e}")
+        pixel = pixel_at(x, y, self.current_image_data.shape)
+        if pixel is None:
+            self.cursor_readout.show_cursor("", world, "", state=READOUT_HINT)
             return
-
-        except Exception as e:
-            # Fallback to simple pixel info if Artist API fails
-            logger.debug(f"Coordinate Readout Fallback: {e}")
-            self.cursor_readout.show_cursor(f"{x}, {y}", "", "")
+        value = _format_value(self.current_image_data[pixel], self.value_unit())
+        # With a radial filter drawn, or the background taken away, the
+        # image's own value comes first and the drawn one after it
+        drawn = self.display_data()
+        if drawn is not self.current_image_data:
+            mark = {"off": "less background", "ratio": "× median"}.get(self.radial_filter, "σ")
+            value = f"{value}  ({_format_value(drawn[pixel], '')} {mark})"
+        self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value)
 
     def _on_mouse_press(self, event):
         """Start a drag pan (middle button, or left in Pan mode); double-click zooms."""
