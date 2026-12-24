@@ -462,8 +462,14 @@ def _spin(low, high, value, step=1.0, decimals=1):
     return box
 
 
-def _position(name=None):
+def _position():
     return _spin(-1e7, 1e7, 0.0, 1.0, 1)
+
+
+def _entered(box, value):
+    """What ``box`` was set to; ``value`` itself while that is what it
+    shows (it shows a decimal, and must not round the rest away)."""
+    return value if abs(box.value() - value) <= 0.51 * 10 ** -box.decimals() else box.value()
 
 
 def _choose_color(combo, color):
@@ -594,7 +600,6 @@ class AnnotationProperties(QDialog):
         self.shape_unit = QComboBox()
         self.shape_unit.addItem("Pixels", "pixels")
         self.shape_unit.addItem("Arcsec", "arcsec")
-        self.shape_unit.setToolTip("The unit of the width and height; the centre is in pixels")
         self.shape_turn = _spin(-360.0, 360.0, 0.0, 5.0)
         self.shape_height_label = field_label("Height")
         self.shape_turn_label = field_label("Angle (°)")
@@ -697,9 +702,15 @@ class AnnotationProperties(QDialog):
                 self.shape_label.setText(a.get("label", ""))
             self.shape_x.setValue(a["center_x"])
             self.shape_y.setValue(a["center_y"])
-            self.shape_width.setValue(a["width"])
-            self.shape_height.setValue(a.get("height", a["width"]))
+            self._show_sizes(a)
             self.shape_unit.setCurrentIndex(max(self.shape_unit.findData(a.get("unit", "pixels")), 0))
+            located = bool(self._tab.current_wcs)
+            self.shape_unit.setEnabled(located)
+            self.shape_unit.setToolTip(
+                "The unit of the width and height; the centre is in pixels"
+                if located
+                else "In pixels: the image has no coordinate system to give its scale"
+            )
             self.shape_turn.setValue(a.get("angle", 0.0))
             _choose_color(self.shape_color, a.get("color", "white"))
             self.shape_line.setCurrentIndex(max(self.shape_line.findData(a.get("linestyle", "-")), 0))
@@ -730,8 +741,8 @@ class AnnotationProperties(QDialog):
         if kind == TEXT:
             a.update(
                 text=self.text_edit.text(),
-                x=self.text_x.value(),
-                y=self.text_y.value(),
+                x=_entered(self.text_x, a["x"]),
+                y=_entered(self.text_y, a["y"]),
                 color=self.text_color.currentData(),
                 fontsize=self.text_size.value(),
                 fontweight=self.text_weight.currentText().lower(),
@@ -740,7 +751,7 @@ class AnnotationProperties(QDialog):
             )
         elif kind == ARROW:
             for box, key in zip(self.arrow_ends, ("x1", "y1", "x2", "y2")):
-                a[key] = box.value()
+                a[key] = _entered(box, a[key])
             a.update(
                 color=self.arrow_color.currentData(),
                 linewidth=self.arrow_width.value(),
@@ -748,15 +759,16 @@ class AnnotationProperties(QDialog):
             )
         else:
             fill = self.shape_fill.isChecked()
+            if self.shape_unit.currentData() != a.get("unit", "pixels"):
+                self._change_unit(a, self.shape_unit.currentData())
             a.update(
                 type=self.shape_type.currentData(),
                 label=self.shape_label.text().strip(),
-                center_x=self.shape_x.value(),
-                center_y=self.shape_y.value(),
-                width=self.shape_width.value(),
-                height=self.shape_height.value(),
-                unit=self.shape_unit.currentData(),
-                angle=self.shape_turn.value(),
+                center_x=_entered(self.shape_x, a["center_x"]),
+                center_y=_entered(self.shape_y, a["center_y"]),
+                width=_entered(self.shape_width, a["width"]),
+                height=_entered(self.shape_height, a.get("height", a["width"])),
+                angle=_entered(self.shape_turn, a.get("angle", 0.0)),
                 color=self.shape_color.currentData(),
                 linestyle=self.shape_line.currentData(),
                 linewidth=self.shape_line_width.value(),
@@ -766,6 +778,22 @@ class AnnotationProperties(QDialog):
             )
             self._show_shape_fields()
         self._tab.annotation_edited(kind, a, by=self)
+
+    def _change_unit(self, a, unit):
+        """The sizes of the shape ``a`` in ``unit``: on the image it stays
+        as large as it is."""
+        scale = self._tab.pixels_per_arcsec()
+        factor = scale if unit == "pixels" else 1 / scale
+        a.update(width=a["width"] * factor, height=a.get("height", a["width"]) * factor, unit=unit)
+        self._loading = True
+        try:
+            self._show_sizes(a)
+        finally:
+            self._loading = False
+
+    def _show_sizes(self, a):
+        self.shape_width.setValue(a["width"])
+        self.shape_height.setValue(a.get("height", a["width"]))
 
     def _delete(self):
         if self._bound is not None:
