@@ -46,7 +46,6 @@ logger = logging.getLogger(__name__)
 # workers = min(cpus, SCALING_CPUS, number of tasks where known).
 THROUGHPUT_BYTES_PER_S_PER_CPU = 68e6
 SCALING_CPUS = 8
-ESTIMATE_FACTOR = 2  # the estimate is rough: reality was within this factor
 # A job is "direct" (login node) only below these limits
 DIRECT_MAX_BYTES = 10e9
 DIRECT_MAX_SECONDS = 300.0
@@ -68,6 +67,10 @@ class RuntimeUnavailable(Exception):
 
 class RemoteError(RuntimeError):
     """A remote command failed (the message says how)."""
+
+
+class ConnectionLost(RemoteError):
+    """The connection is gone, and could not be made again."""
 
 
 # ---------------------------------------------------------------- helpers
@@ -227,7 +230,7 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
                         lost()
                     except Exception:
                         pass
-                raise TimeoutError("remote command timed out after %ss" % timeout) from e
+                raise TimeoutError("the server did not answer within %d s" % timeout) from e
             except Exception as e:
                 if not _is_connection_error(e):
                     raise  # bad arguments etc.: rebuilding the transport would not help
@@ -237,13 +240,10 @@ def _run(conn, script, timeout=60, stdin_data=None, retry=True):
             usable = _rebuild(conn)
             if attempt == 0 and retry and usable:
                 continue
-            if not usable:
-                why = getattr(conn, "last_error", "")
-                if why:
-                    last = "%s (reconnect: %s)" % (last, why)
             break
-        raise RemoteError("connection to the server failed: %s" % (last,)) from (
-            last if isinstance(last, BaseException) else None)
+        why = "" if usable else getattr(conn, "last_error", "")
+        raise (RemoteError if usable else ConnectionLost)("the connection was lost%s" % (
+            ", and could not be made again: %s" % why if why else ": %s" % (str(last) or type(last).__name__))) from last
     finally:
         lock.release()
 
@@ -287,11 +287,11 @@ def _bind_roots(paths, strict=False):
         if root is None:
             if strict:
                 if not candidates:
-                    raise ValueError("%s is a system directory of the container and cannot be "
-                                     "bound: choose a directory below it" % p)
+                    raise ValueError("%s is a system folder of the container and cannot be "
+                                     "bound: choose a folder below it" % p)
                 raise ValueError(
                     "%s contains ':' or ',', which singularity/apptainer --bind cannot take: "
-                    "rename the directory (or give a path without those characters, e.g. a "
+                    "rename the folder (or give a path without those characters, e.g. a "
                     "symbolic link to it)" % p)
             continue
         if root not in roots:
@@ -409,7 +409,7 @@ def _classify_failure(label, text, is_container):
     if "svcheck untrusted" in low:
         return ("%s: not run (not owned by you or root, or writable by others)" % label,
                 ["Give the image explicitly (the Container field) or set SOLARVIEWER_SIF: "
-                 "images found in a directory are only run when owned by you or root and "
+                 "images found in a folder are only run when owned by you or root and "
                  "not writable by group or others"])
     if "no module named 'numpy'" in low:
         return ("%s: numpy is not installed" % label, ["Install numpy in that python"])
@@ -510,13 +510,15 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
                 if b"DIR" in o:
                     py = posixpath.join(py, "bin", "python")
                 elif not posixpath.basename(py).startswith("python"):
-                    details.append("%s: not a python executable or virtualenv directory" % py)
+                    details.append("%s: neither a Python program nor a virtualenv folder" % py)
                     continue
             rt = Runtime("python", None, py, binds, tool)
             script = "[ -x \"$(command -v %s)\" ] || { echo 'SVCHECK NOFILE'; exit 4; }; %s - %s" % (
                 shlex.quote(py), shlex.quote(py), shlex.quote(probe))
         try:
             rc, out = _run(conn, script, timeout=_CHECK_TIMEOUT, stdin_data=_CHECK_SCRIPT)
+        except ConnectionLost:
+            raise  # (which says nothing of the candidate)
         except (TimeoutError, RemoteError) as e:
             details.append("%s: %s" % (path, e))
             continue
@@ -529,8 +531,8 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             if x not in fixes:
                 fixes.append(x)
     if not fixes:
-        fixes.append("Give the path of a Singularity/Apptainer .sif with python-casacore "
-                     "(or set SOLARVIEWER_SIF on the server)")
+        fixes.append("Give the path of a Singularity or Apptainer image (.sif) with python-casacore, "
+                     "or set SOLARVIEWER_SIF on the server")
     raise RuntimeUnavailable(
         "No python with a working casacore was found on the server",
         details="\n".join(details), fixes=fixes)
@@ -549,14 +551,15 @@ class SlurmOptions:
 
 
 def list_partitions(conn):
-    """[(name, time limit, state)] from sinfo; [] where there is no Slurm."""
+    """[(name, time limit, state, whether it is the cluster's default)] from
+    sinfo; [] where there is no Slurm, None where Slurm gives no answer."""
     try:
-        rc, out = _run(conn, "sinfo -h -o '%P|%l|%a' 2>/dev/null", timeout=30)
+        rc, out = _run(conn, "command -v sinfo >/dev/null || exit 127; sinfo -h -o '%P|%l|%a' 2>/dev/null", timeout=30)
     except (TimeoutError, RemoteError):
-        return []
-    result, seen = [], set()
+        return None
     if rc != 0:
-        return []
+        return [] if rc == 127 else None
+    result, seen = [], set()
     for line in _text(out).splitlines():
         parts = line.strip().split("|")
         if len(parts) != 3 or not parts[0]:
@@ -564,11 +567,29 @@ def list_partitions(conn):
         name = parts[0].rstrip("*")
         if name not in seen:
             seen.add(name)
-            result.append((name, parts[1], parts[2]))
+            result.append((name, parts[1], parts[2], parts[0].endswith("*")))
     return result
 
 
 # ---------------------------------------------------------------- inspect
+
+
+def check_output(conn, path, files=()):
+    """(what stands in the way of writing ``path``: "isdir", "nodir" or
+    "nowrite", else "ok"; those of ``files`` that are there already)."""
+    p, folder = _q(path), _q(posixpath.dirname(path) or "/")
+    parts = ["if test -d %s; then echo @@KIND isdir; elif test ! -d %s; then echo @@KIND nodir; "
+             "elif test ! -w %s; then echo @@KIND nowrite; fi" % (p, folder, folder)]
+    parts += ["if test -e %s; then echo @@THERE%d; fi" % (_q(f), i) for i, f in enumerate(files)]
+    info = _parse_sections(_run(conn, "; ".join(parts), timeout=30)[1])[0]
+    return info.get("KIND", "ok"), [f for i, f in enumerate(files) if "THERE%d" % i in info]
+
+
+def make_folder(conn, path):
+    """Make the folder ``path`` on the server, and those above it."""
+    rc, out = _run(conn, "mkdir -p -- %s" % _q(path), timeout=30)
+    if rc != 0:
+        raise RemoteError(_text(out).strip().rsplit(": ", 1)[-1] or "mkdir failed")
 
 
 def _path_args(paths_or_dir):
@@ -577,7 +598,7 @@ def _path_args(paths_or_dir):
         if not paths:
             raise ValueError("no input given")
         return ["--ms"] + paths, paths
-    p = _abs_path(paths_or_dir, "input directory")
+    p = _abs_path(paths_or_dir, "input folder")
     return ["--indir=" + p], [p]
 
 
@@ -645,28 +666,22 @@ def _summary_tasks(summary):
 def recommend_mode(summary, user_cpus=None):
     """(mode, reason, estimated seconds). "direct" (login node) only for small
     jobs: <= DIRECT_MAX_BYTES of input and an estimate <= DIRECT_MAX_SECONDS on
-    <= DIRECT_MAX_CPUS cpus; otherwise "slurm". The estimate is rough (see
-    ESTIMATE_FACTOR) and does not include the Slurm queue and start-up time."""
+    <= DIRECT_MAX_CPUS cpus; otherwise "slurm". The estimate is rough (reality
+    was within a factor of 2) and does not include the Slurm queue and start-up
+    time."""
     nbytes = _summary_bytes(summary)
     cpus = max(1, int(user_cpus or DIRECT_MAX_CPUS))
     tasks = _summary_tasks(summary)
-    gb = nbytes / 1e9
+    size = "%.1f GB" % (nbytes / 1e9) if nbytes >= 1e8 else "%.1f MB" % (nbytes / 1e6)
 
     def estimate(n):
         workers = min(n, SCALING_CPUS, tasks or n)
         return nbytes / (THROUGHPUT_BYTES_PER_S_PER_CPU * workers)
 
-    direct_cpus = min(cpus, DIRECT_MAX_CPUS)
-    est = estimate(direct_cpus)
-    rough = "rough estimate, +-%dx" % ESTIMATE_FACTOR
+    est = estimate(min(cpus, DIRECT_MAX_CPUS))
     if nbytes <= DIRECT_MAX_BYTES and est <= DIRECT_MAX_SECONDS:
-        return ("direct", "%.1f GB of input, about %d s on %d cpus (%s): small enough "
-                "for the login node" % (gb, round(est), direct_cpus, rough), est)
-    est = estimate(cpus)
-    return ("slurm", "%.1f GB of input, about %d min on %d cpus (%s, without the time "
-            "waiting in the queue and about a minute to start): submit it to the "
-            "Slurm queue instead of loading the login node"
-            % (gb, round(est / 60), cpus, rough), est)
+        return "direct", "%s is small enough for the login node" % size, est
+    return "slurm", "%s is too much for the login node, which is shared" % size, estimate(cpus)
 
 
 # ---------------------------------------------------------------- jobs
@@ -715,6 +730,8 @@ class JobStatus:
     # state comes from the files on the shared file system only)
     node: str = ""
     other_node: bool = False
+    # UNKNOWN only because the server could not be asked (``reason``: why)
+    no_answer: bool = False
 
 
 # Every engine option a params dict can carry -> the engine's flag. Complete
@@ -944,10 +961,10 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     try:
         out_dir = posixpath.dirname(out_fits)
         if not _sftp_exists(sftp, out_dir):
-            raise FileNotFoundError("output directory does not exist on the server: %s" % out_dir)
+            raise FileNotFoundError("the output folder does not exist on the server: %s" % out_dir)
         for existing in (out_fits, out_png):
             if existing and _sftp_exists(sftp, existing) and not overwrite:
-                raise FileExistsError("output file already exists on the server: %s" % existing)
+                raise FileExistsError("the output already exists on the server: %s" % existing)
         home = sftp.normalize(".")
         base = posixpath.join(home, ".solarviewer")
         jobs = posixpath.join(base, "dynspec_jobs")
@@ -957,7 +974,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
         job_id = _new_job_id(conn.host)
         jobdir = posixpath.join(jobs, job_id)
         if _sftp_exists(sftp, jobdir):
-            raise FileExistsError("job directory already exists: %s" % jobdir)
+            raise FileExistsError("the job's folder already exists: %s" % jobdir)
         sftp.mkdir(jobdir, 0o700)
         _write_new(sftp, posixpath.join(jobdir, "engine.py"), engine_source)
         engine_py = posixpath.join(jobdir, "engine.py")
@@ -1022,7 +1039,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
                 adopted = (pid, start, float(info.get("NOW", "0") or 0),
                            info.get("NODE", "").strip() or info.get("CUR", "").strip())
         except (TimeoutError, RemoteError) as e:
-            adopted = _find_started(lambda: _adopt_direct(conn, jobdir), e)
+            adopted = _find_started(lambda: _adopt_direct(conn, jobdir), e, jobdir)
             failure = RemoteError("could not start the job: %s; no job with id %s was found "
                                   "on the server" % (e, job_id))
         if adopted:
@@ -1046,11 +1063,11 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
             if rc != 0 or not sid:
                 failure = RemoteError("sbatch failed: %s" % " ".join(lines[1:])[:400])
                 if rc == 0 or sid:  # the output is unclear: the job may be queued
-                    adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), failure)
+                    adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), failure, jobdir)
             else:
                 adopted = (sid, float(lines[0]) if lines[0].isdigit() else 0.0)
         except (TimeoutError, RemoteError) as e:
-            adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), e)
+            adopted = _find_started(lambda: _adopt_slurm(conn, job_id, jobdir), e, jobdir)
             failure = RemoteError("could not submit the job: %s; no job with id %s was found "
                                   "on the server" % (e, job_id))
         if adopted:
@@ -1067,16 +1084,16 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     return handle
 
 
-def _find_started(lookup, failure):
+def _find_started(lookup, failure, jobdir):
     """What ``lookup`` finds of a job whose launch ``failure`` left uncertain.
     None when the server confirms there is none; a RemoteError (not a blind
     retry) when the server cannot be asked."""
     try:
         return lookup()
     except (TimeoutError, RemoteError) as e:
-        raise RemoteError(
-            "could not tell whether the job started (%s); then the server could not be "
-            "asked either (%s). Check the Jobs list before submitting again" % (failure, e)) from e
+        why = str(e) if str(e) == str(failure) else "%s; then %s" % (failure, e)
+        raise RemoteError("could not tell whether the job started: %s. Look on the server whether it runs "
+                          "before you start it again; its folder is %s" % (why, jobdir)) from e
 
 
 # ---------------------------------------------------------------- status
@@ -1303,9 +1320,9 @@ def poll(conn, handle, offset=0):
     try:
         rc, out = _run(conn, _poll_script(handle, offset), timeout=60)
     except (TimeoutError, RemoteError) as e:
-        return JobStatus("UNKNOWN", offset=offset, reason="no answer from the server: %s" % e)
+        return JobStatus("UNKNOWN", offset=offset, reason=str(e), no_answer=True)
     if rc == 3:
-        return JobStatus("UNKNOWN", offset=offset, reason="job directory is gone: %s" % handle.remote_dir)
+        return JobStatus("UNKNOWN", offset=offset, reason="the job's folder is gone: %s" % handle.remote_dir)
     info, log = _parse_sections(out)
     now = float(info.get("NOW") or 0)
     st = JobStatus(offset=offset)
@@ -1506,8 +1523,7 @@ def cancel(conn, handle):
     try:
         return _cancel(conn, handle)
     except TimeoutError as e:
-        raise RemoteError("the server did not answer in time: %s; the job may still be "
-                          "running" % e) from e
+        raise RemoteError("%s; the job may still be running" % e) from e
 
 
 def _cancel(conn, handle):
@@ -1642,6 +1658,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
     remote = [handle.out_fits]
     if include_plot and handle.out_png:
         remote.append(handle.out_png)
+    _run(conn, ":", timeout=30)  # a connection lost since is made again (SFTP would wait on it for long)
     # Its own SFTP session, opened between commands (never during one), and the
     # transport marked as in use: a poll that fails meanwhile must not rebuild
     # (close) the transport under the transfer.
@@ -1650,6 +1667,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
         raise TimeoutError("another command is still running on this connection")
     try:
         sftp = conn.open_sftp()
+        sftp.get_channel().settimeout(_CHECK_TIMEOUT)  # (without data: the server is gone)
         using = _Using(conn)
         using.__enter__()
     finally:

@@ -8,8 +8,9 @@ starts, keeping its socket open for what follows; {"show_time": "<UTC ISO
 time>", "freq_mhz": f} shows, in the current tab, the image nearest that
 time (of those, the one nearest frequency ``f``, if given): of its folder,
 or of the frequency folder beside it nearest ``f`` (pipelines writing
-final_images/FREQ_*MHz/); {"open_image": path} opens an image here. To a
-tool that said hello: {"open": path, "raise": true} (the dynamic spectrum
+final_images/FREQ_*MHz/); {"open_image": path} opens an image here, and
+{"open_spectrum": path} a dynamic spectrum in the dynamic spectrum viewer. To
+a tool that said hello: {"open": path, "raise": true} (the dynamic spectrum
 viewer), {"raise": true}, {"theme": "light"}, {"close": true} (all of them).
 """
 
@@ -208,6 +209,10 @@ class ToolLink(QObject):
             if "open_image" in message:
                 QTimer.singleShot(
                     0, lambda m=message: self._open_image(str(m["open_image"]))
+                )
+            if "open_spectrum" in message:
+                QTimer.singleShot(
+                    0, lambda m=message: self.main_window.open_spectrum(str(m["open_spectrum"]))
                 )
 
     def _open_image(self, path):

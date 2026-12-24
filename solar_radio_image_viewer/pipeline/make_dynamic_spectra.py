@@ -390,9 +390,9 @@ def check_output_path(path, what="output"):
     name in an existing directory where we can create files, with a valid length."""
     d = os.path.dirname(path) or "."
     if os.path.isdir(path):
-        raise EngineError("%s path is a directory: %s" % (what, path), 2)
+        raise EngineError("the %s is a folder: %s" % (what, path), 2)
     if not os.path.isdir(d):
-        raise EngineError("%s directory does not exist: %s" % (what, d), 2)
+        raise EngineError("the %s folder does not exist: %s" % (what, d), 2)
     tmp = temp_name(path)
     if len(os.path.basename(tmp).encode("utf-8", "replace")) > 255:
         raise EngineError("%s file name is too long: %s" % (what, os.path.basename(path)), 2)
@@ -484,7 +484,7 @@ def discover_ms(path_or_paths):
             add(p)
             continue
         if not os.path.isdir(p):
-            raise EngineError("not a directory or Measurement Set: %s" % p)
+            raise EngineError("neither a folder nor a Measurement Set: %s" % p)
         children = sorted(os.listdir(p))
         named = [c for c in children if _ms_name(c) and is_ms(os.path.join(p, c))]
         if not named:  # no .ms suffix: accept any child that is an MS
@@ -496,6 +496,20 @@ def discover_ms(path_or_paths):
 
 
 # ------------------------------ MS metadata --------------------------------
+def time_step(times):
+    """Seconds from one time of the rows to the next (their median), 0.0 if not known.
+
+    Times that only a few baselines have do not count (averaging leaves such where
+    data was missing), and times within 10 ms are one.
+    """
+    times, rows = np.unique(times, return_counts=True)
+    if not len(times):
+        return 0.0
+    steps = np.diff(times[rows > rows.max() / 2.0])
+    steps = steps[steps > 0.01]
+    return float(np.median(steps)) if len(steps) else 0.0
+
+
 def ms_info(path, datacolumn="DATA", with_bytes=False):
     """Metadata of one MS: rows, time range, spectral windows, correlations."""
     T = _tables()
@@ -542,6 +556,7 @@ def ms_info(path, datacolumn="DATA", with_bytes=False):
             if len(t):
                 tmin, tmax = min(tmin, float(t.min())), max(tmax, float(t.max()))
         info["tmin"], info["tmax"] = tmin, tmax
+        info["step"] = time_step(tb.getcol("TIME", startrow=0, nrow=min(200000, info["nrow"])))
         # data descriptions
         spw_tab = T.table(os.path.join(path, "SPECTRAL_WINDOW"), ack=False, readonly=True)
         try:
@@ -683,13 +698,18 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
     paths = discover_ms(paths)
     infos, failed = _read_infos(paths, None, datacolumn, with_bytes=True, max_workers=max_workers,
                                 progress=progress)
+    failed += [(i["path"], "it has no rows") for i in infos if not i["nrow"]]  # (a run leaves them out)
     ms_list = []
     for i in infos:
+        if not i["nrow"]:
+            continue
         ms_list.append({
             "name": i["name"], "path": i["path"], "nrow": i["nrow"],
             "nchan": i["nchan"], "nspw": i["nspw"],
             "fmin_mhz": i["fmin"] / 1e6, "fmax_mhz": i["fmax"] / 1e6,
-            "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"],
+            "windows": [[f.min() / 1e6, f.max() / 1e6, len(f)] for f in  # of each spectral window
+                        {v["spw"]: v["freq"] for v in i["dd"].values() if len(v["freq"])}.values()],
+            "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"], "step_s": i["step"],
             "bytes": i["bytes"],
             "ncorr": max([len(v["corr"]) for v in i["dd"].values()] or [0]),
             "corr": sorted(set(CORR_NAMES.get(c, str(c)) for v in i["dd"].values() for c in v["corr"])),
@@ -1372,6 +1392,10 @@ def _prepare(infos, args, rep):
         tmax = min(tmax, args["tend"])
     if tmin > tmax:
         raise EngineError("no data in the requested time range")
+    step, width = max(i["step"] for i in used), args["binwidth"]
+    if width < 0.95 * step:
+        rep.warn("the time bin (%g s) is shorter than the time step of the data (%.4g s): %.0f%% of the times "
+                 "have no data" % (width, step, 100 * (1 - width / step)))
     t0, nbins = time_grid(tmin, tmax, args["binwidth"])
     return used, col_freq, mode, factor, (t0, nbins)
 
@@ -1409,11 +1433,11 @@ def compute(infos, args, rep):
     ncpu_req = args["ncpu"] if args["ncpu"] and args["ncpu"] > 0 else ncpu_avail
     ncpu = ncpu_req
     if ncpu > ncpu_avail:
-        rep.warn("limiting ncpu from %d to the %d available here" % (ncpu, ncpu_avail))
+        rep.log("limiting ncpu from %d to the %d available here" % (ncpu, ncpu_avail))
         ncpu = ncpu_avail
     tasks, rows_total = make_tasks(used, grid, args, ncpu)
     if len(tasks) < ncpu:
-        rep.log("only %d task(s) for %d workers: using %d worker(s)" % (len(tasks), ncpu, max(1, len(tasks))))
+        rep.log("using %d of %d CPUs: the reading divides into no more parts" % (max(1, len(tasks)), ncpu))
     ncpu = max(1, min(ncpu, len(tasks)))
     datacols = sorted(set(i["datacol"] for i in used))
     rep.info({
@@ -1610,20 +1634,10 @@ def _pad_nan(a, mult, axis):
     return np.concatenate([a.astype(np.float64, copy=False), np.full(shape, np.nan)], axis=axis)
 
 
-def _block_axis(x, f):
-    """Mean of x in blocks of f (the last block may be shorter)."""
-    x = np.asarray(x, dtype=np.float64)
-    if f == 1:
-        return x
-    return np.nanmean(_pad_nan(x, f, 0).reshape(-1, f), axis=1)
-
-
-def block_mean(a, max_t=2000, max_f=1000):
-    """nanmean down-sampling of (time, freq) for plotting (partial last blocks kept)."""
-    ft = max(1, int(np.ceil(a.shape[0] / float(max_t))))
-    ff = max(1, int(np.ceil(a.shape[1] / float(max_f))))
+def block_mean(a, ft, ff):
+    """nanmean of (time, freq) in blocks of ft by ff cells (partial last blocks kept)."""
     if ft == 1 and ff == 1:
-        return a, ft, ff
+        return a
     b = _pad_nan(_pad_nan(a, ft, 0), ff, 1)
     b = b.reshape(b.shape[0] // ft, ft, b.shape[1] // ff, ff)
     with np.errstate(all="ignore"):
@@ -1631,7 +1645,36 @@ def block_mean(a, max_t=2000, max_f=1000):
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)
-            return np.nanmean(b, axis=(1, 3)), ft, ff
+            return np.nanmean(b, axis=(1, 3))
+
+
+PLOT_GAP = 8.0  # a frequency step this many times the one beside it is a gap (as in SolarViewer's viewer)
+
+
+def plot_bands(freq_hz):
+    """[(first, end, edges)] of the runs of columns with no gap inside.
+
+    Nothing was observed in a gap, so the plot leaves it blank. A column reaches
+    halfway to its neighbours; at a gap and at the ends, as far as on its other
+    side.  edges are the end - first + 1 limits of the columns in Hz.
+    """
+    f = np.asarray(freq_hz, dtype=np.float64)
+    if len(f) == 1:
+        return [(0, 1, f[0] + np.array([-0.5e6, 0.5e6]))]
+    step = np.diff(f)
+    before, after = np.append(np.inf, step[:-1]), np.append(step[1:], np.inf)
+    gap = step > PLOT_GAP * np.minimum(before, after)
+    joined = np.where(gap, np.nan, step)
+    lower, upper = np.append(np.nan, joined), np.append(joined, np.nan)  # the step to each side of a column
+    usual = np.median(step)
+    bounds = np.concatenate(([0], np.flatnonzero(gap) + 1, [len(f)]))
+    bands = []
+    for a, b in zip(bounds[:-1], bounds[1:]):
+        low = upper[a] if b - a > 1 else usual
+        high = lower[b - 1] if b - a > 1 else usual
+        bands.append((int(a), int(b), np.concatenate(
+            ([f[a] - low / 2], (f[a:b - 1] + f[a + 1:b]) / 2, [f[b - 1] + high / 2]))))
+    return bands
 
 
 def display_available():
@@ -1654,7 +1697,7 @@ def plot_format(path):
     return ext
 
 
-def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title="Dynamic Spectrum"):
+def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title="Dynamic spectrum"):
     """Save and/or show the dynamic spectrum (matplotlib is imported here only).
 
     Saving always uses the Agg backend (works without a display).  Showing needs
@@ -1669,7 +1712,8 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.dates import DateFormatter, date2num
+    from matplotlib.dates import UTC, AutoDateLocator, date2num, num2date
+    from matplotlib.ticker import FuncFormatter
     from astropy.time import Time
 
     if show:
@@ -1677,24 +1721,37 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
             plt.switch_backend(matplotlib.rcParamsDefault["backend"])
         except Exception:
             pass
-    img, ft, ff = block_mean(spectrum)
-    tt = _block_axis(times_s, ft)
-    fr = _block_axis(freq_hz, ff) / 1e6
-    x = date2num(Time(tt / 86400.0, format="mjd", scale="utc").to_datetime())
-    fig, ax = plt.subplots(figsize=(10, 6))
-    good = img[np.isfinite(img)]
+
+    def blocks(edges, n):
+        """The limits of blocks of n cells (the last block may be shorter)."""
+        return np.append(edges[:-1:n], edges[-1])
+
+    ft, ff = (max(1, -(-n // most)) for n, most in zip(spectrum.shape, (2000, 1000)))
+    bin_s = times_s[1] - times_s[0] if len(times_s) > 1 else 1.0
+    x = blocks(np.append(times_s, times_s[-1] + bin_s) - bin_s / 2, ft)
+    x = date2num(Time(x / 86400.0, format="mjd", scale="utc").to_datetime())
+    bands = [(blocks(edges, ff) / 1e6, block_mean(spectrum[:, a:b], ft, ff)) for a, b, edges in plot_bands(freq_hz)]
+    good = np.concatenate([img[np.isfinite(img)] for _, img in bands])
     vmin, vmax = (np.percentile(good, [1, 99]) if good.size else (None, None))
-    if len(fr) > 1:
-        mesh = ax.pcolormesh(x, fr, img.T, shading="nearest", cmap="viridis", vmin=vmin, vmax=vmax)
-    else:
-        mesh = ax.pcolormesh(x, [fr[0] - 0.5, fr[0] + 0.5], np.vstack([img.T, img.T]),
-                             shading="auto", cmap="viridis", vmin=vmin, vmax=vmax)
-    ax.set_xlabel("Time (UTC)")
+    fig, ax = plt.subplots(figsize=(10, 6))
+    for y, img in bands:
+        mesh = ax.pcolormesh(x, y, img.T, cmap="viridis", vmin=vmin, vmax=vmax)
     ax.set_ylabel("Frequency (MHz)")
     ax.set_title(title)
     fig.colorbar(mesh, label="Amplitude")
-    ax.xaxis.set_major_formatter(DateFormatter("%Y-%m-%d\n%H:%M:%S"))
-    fig.autofmt_xdate()
+    # Ticks at round times, with no more of the time than tells them apart
+    length = (x[-1] - x[0]) * 86400
+    first, last = (num2date(v, UTC).strftime("%Y-%m-%d") for v in (x[0], x[-2]))
+    dates = first if first == last else "%s to %s" % (first, last)
+    if length >= 2 * 86400:
+        clock, cut, dates = "%Y-%m-%d\n%H:%M", None, ""
+    elif length >= 6:
+        clock, cut = "%H:%M" if length >= 600 else "%H:%M:%S", None
+    else:
+        clock, cut = "%H:%M:%S.%f", -5 if length >= 1 else -3  # (of the microseconds)
+    ax.xaxis.set_major_locator(AutoDateLocator(UTC))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: num2date(v, UTC).strftime(clock)[:cut]))
+    ax.set_xlabel("Time (UTC)" + (", " + dates if dates else ""))
     if path:
         fig.savefig(path, format=fmt or plot_format(path), dpi=150, bbox_inches="tight")
     if show:
@@ -1774,7 +1831,7 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
     args.update({k: v for k, v in opts.items() if k in DEFAULTS})
     check_options(args, rep)
     if str(os.fspath(outfits)).endswith(("/", os.sep)):
-        raise EngineError("output must be a file name, not a directory: %s" % outfits, 2)
+        raise EngineError("the output must be a file name, not a folder: %s" % outfits, 2)
     outfits = os.path.abspath(outfits)
     saveplot = bool(saveplot or plotfile)
     pf = os.path.abspath(plotfile or (os.path.splitext(outfits)[0] + ".png")) if saveplot else None
@@ -1803,7 +1860,8 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
     stats["failed_inputs"] = [{"path": p, "error": e} for p, e in failed] + stats["failed_inputs"]
     rep.info({"stage": "writing"})
     write_fits(times, spec, freq, outfits, args, stats, overwrite=overwrite)
-    title = "Dynamic Spectrum (autocorrelations)" if args["autocorr"] else "Dynamic Spectrum"
+    title = "Dynamic spectrum, %s%s%s" % ("Stokes " if args["pol"] in ("I", "Q", "U", "V") else "", args["pol"],
+                                          ", autocorrelations only" if args["autocorr"] else "")
     if pf:
         rep.info({"stage": "plotting"})
         tmp = temp_name(pf)
@@ -1811,7 +1869,7 @@ def run(inputs, outfits, rep, saveplot=False, plotfile=None, showplot=False,
         try:
             make_plot(times, spec, freq, tmp, False, fmt=pfmt, title=title)
             publish_file(tmp, pf, overwrite)
-            rep.log("plot saved as %s" % pf)
+            rep.log("Plot saved: %s" % pf)
         except Exception as e:
             rep.warn("plot failed: %s" % e)
         finally:
@@ -1864,7 +1922,7 @@ def run_dynamic_spectra(indir, outfits, binwidth=1.0, ncpu=10, uvmin=130.0, uvma
 def build_parser():
     p = argparse.ArgumentParser(description="Create a dynamic spectrum FITS from Measurement Sets.")
     g = p.add_mutually_exclusive_group(required=True)
-    g.add_argument("--indir", help="directory holding MS (names ending .ms in any case), or one MS")
+    g.add_argument("--indir", help="folder of MS (names ending .ms in any case), or one MS")
     g.add_argument("--ms", nargs="+", help="explicit MS paths")
     p.add_argument("--outfits", default=None, help="output FITS file")
     p.add_argument("--binwidth", type=float, default=1.0, help="time bin width in seconds (default 1)")
