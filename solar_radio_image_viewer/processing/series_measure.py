@@ -17,6 +17,7 @@ import numpy as np
 from .fits_io import is_casa_image
 from .image_data import default_rms_box, downsample_factor, read_image, read_new_image
 from .image_meta import (
+    axis_degrees,
     casa_info,
     coordsys_from_record,
     file_signature,
@@ -91,10 +92,8 @@ class _Sky:
 
     def pixel(self, lon, lat):
         """The pixel (x, y) at the longitude and latitude in degrees."""
-        from astropy import units as u
-
         world = list(self.csys.referencevalue()["numeric"])
-        world[:2] = (v * u.deg.to(u.Unit(unit)) for v, unit in zip((lon, lat), self.csys.units()))
+        world[:2] = (v / unit for v, unit in zip((lon, lat), axis_degrees(self.csys)))
         return tuple(float(v) for v in self.csys.topixel(world)["numeric"][:2])
 
     def degrees(self, x, y):

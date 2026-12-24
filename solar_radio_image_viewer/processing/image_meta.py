@@ -113,24 +113,28 @@ def coordsys_from_record(record):
     return csys
 
 
+def axis_degrees(csys):
+    """How many degrees one of the units of the x and of the y axis of the
+    CASA coordinate system ``csys`` is. (One made by CASA from nothing but
+    pixels is in arcmin, written ', which astropy does not read.)"""
+    from astropy import units as u
+
+    marks = {"'": u.arcmin, '"': u.arcsec}
+    return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in csys.units()[0:2]]
+
+
 def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
-    from astropy import units as u
-
     increments = csys.increment()["numeric"][0:2]
-    units = csys.units()[0:2]
-    return [abs(float(v) * u.Unit(unit).to(u.deg)) for v, unit in zip(increments, units)]
+    return [abs(float(v) * unit) for v, unit in zip(increments, axis_degrees(csys))]
 
 
 def world_degrees(csys, x, y):
     """The world position in degrees of pixel (x, y) of ``csys``, by the
     axes' own units and the image's projection."""
-    from astropy import units as u
-
     world = csys.toworld([x, y] + [0] * (csys.naxes() - 2))["numeric"][0:2]
-    units = csys.units()[0:2]
-    return [float(v) * u.Unit(unit).to(u.deg) for v, unit in zip(world, units)]
+    return [float(v) * unit for v, unit in zip(world, axis_degrees(csys))]
 
 
 class CasaInfo:
@@ -269,8 +273,9 @@ def _channel_of_record(csys_record):
 
 
 def _channel_of_header(header):
-    """The same from the axes of a FITS ``header``."""
-    for axis in range(1, int(header.get("NAXIS", 0)) + 1):
+    """The same from the axes of a FITS ``header``: also from one the pixels
+    have lost and the header has not, as CASA reads it."""
+    for axis in range(1, 10):
         kind = str(header.get(f"CTYPE{axis}", "")).strip().upper()[:4]
         if kind == "FREQ":
             step = header.get(f"CDELT{axis}", header.get(f"CD{axis}_{axis}", 0.0))
