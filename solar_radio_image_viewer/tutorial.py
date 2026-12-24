@@ -740,28 +740,32 @@ SECTIONS = (
              "of images."),
         Steps((
             "Open the first image of the series and set it up in the main window: colormap, stretch, "
-            "contours, overlays.",
-            Item("Open {Tools → Create video…}: the window starts from that image's folder, colormap, "
-                 "stretch, Stokes, solar disk, beam, grid and plot appearance. Press **Use current "
-                 "view** (in **Input**) to take its contours, its Min and Max (as a **Fixed range**) "
-                 "and its zoomed area as the video's region too; **Copy from main window**, in the "
-                 "**Contours** tab, takes the contours only.", "Tools → Create video…"),
+            "range, contours, overlays.",
+            Item("Open {Tools → Create video…}: the window starts with the images of that image's "
+                 "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
+                 "beam, grid, annotations and plot appearance, and a range found in each frame where "
+                 "a preset finds it in each image. Press **Use current view** (in **Input**) to take "
+                 "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
+                 "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
+                 "contours only.", "Tools → Create video…"),
             "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
             "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
             "again) or **Single image** (the same image in every frame, the frames following the "
             "first contour layer that is a series), and the **Stokes**.",
             "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
-            "out), **Display** (colormap, stretch, range, difference movies, frame size), "
-            "**Region**, **Overlays** (time stamp, disk, beam, grid, a light curve under the image) "
-            "and **Output** (the file, its format, frames per second).",
+            "out), **Display** (colormap, stretch, range, difference movies, frame size, "
+            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grid, a line plot "
+            "under the image) and **Output** (the file, its format, frames per second).",
             "The preview at the right shows a frame as it will be written; the slider under it goes "
             "through the frames. Drag a box on it, or use the zoom buttons above it, to set the "
             "video's region.",
-            "Press **Create video**.",
+            "Press **Create video** (Ctrl+Enter).",
         )),
         Bullets((
-            "**Save settings…** keeps every setting in a file and **Load settings…** brings them "
-            "back; closing the window forgets them.",
+            "Opened again on the same view, the window goes on with the settings it closed with; on "
+            "another one, with those of the text over the image, the frame size and the output. "
+            "**Reset** starts anew. **Save settings…** keeps every setting in a file, and **Load "
+            "settings…** brings them back.",
             "For a brightness that does not change from frame to frame, choose **Global auto** as the "
             "range **Mode** in **Display**.",
             "**Images on** (in **Input**) can take the images from a server, over the main window's "
