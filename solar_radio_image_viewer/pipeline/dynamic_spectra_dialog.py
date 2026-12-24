@@ -65,6 +65,7 @@ from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.errors import show_error
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
 
@@ -319,6 +320,8 @@ def format_duration(seconds):
     if seconds < 3600:
         return f"{seconds // 60} min {seconds % 60:02d} s" if seconds % 60 else f"{seconds // 60} min"
     hours, rest = divmod(seconds, 3600)
+    if hours >= 48 and hours % 24 == 0 and rest < 60:
+        return f"{hours // 24} days"
     return f"{hours} h {rest // 60:02d} min" if rest >= 60 else f"{hours} h"
 
 
@@ -872,6 +875,11 @@ def friendly_job_error(text):
     if _casacore_missing(low) or "permission denied" in low:
         return friendly_scan_error(text)
     return text
+
+
+def plain_error(error):
+    """What an exception says, without the number of a system error."""
+    return re.sub(r"\[Errno -?\d+\] ", "", str(error)).strip() or type(error).__name__
 
 
 def as_sentence(text):
@@ -2499,14 +2507,14 @@ class DynamicSpectraDialog(QDialog):
                 self._set_scan_text("Cancelled. Use Connect… to sign in.")
                 self._update_state()
                 return
-        self._connect_dialog()  # in the Local view the button says just this
+        self._connect_dialog()  # in the view of this computer the button says just this
 
     def _silent_failed(self, error):
         self._conn_connecting = False
         self._scan_timer.stop()  # (nothing to scan yet, and it would cover this)
         self._update_connection_label()
         self._set_scan_text(
-            f"Could not reuse the main window's server connection ({error}). "
+            f"Could not reuse the main window's server connection ({plain_error(error)}). "
             "Use Connect… to sign in.", "warning",
         )
         self._update_state()
@@ -2730,9 +2738,9 @@ class DynamicSpectraDialog(QDialog):
             self._scanning = False
             self._runtime = None
             tried = getattr(value, "details", "") or str(value)
-            fixes = "".join(f"\n{fix}." for fix in getattr(value, "fixes", None) or [])
-            self._scan_error = ("No software that can read Measurement Sets was found on the server. Tried:\n"
-                                f"{tried}{fixes}\nThe field for its path is on the Processing tab (Container).")
+            fixes = "".join(f"{fix}.\n" for fix in getattr(value, "fixes", None) or [])
+            self._scan_error = ("No software that can read Measurement Sets was found on the server.\n"
+                                f"{fixes}The field for its path is on the Processing tab (Container).\n\nTried:\n{tried}")
             self._set_scan_text(self._scan_error, "error")
             self.runtime_label.setText("None that works was found: give the path of one here.")
             self._update_state()
@@ -2785,7 +2793,7 @@ class DynamicSpectraDialog(QDialog):
             return
         self._scanning = False
         self._summary = None
-        self._scan_error = friendly_scan_error(str(error), remote=self._is_server())
+        self._scan_error = friendly_scan_error(plain_error(error), remote=self._is_server())
         self._set_scan_text(self._scan_error, "error")
         self._clear_recommendation()
         self._default_output = ""
@@ -3309,12 +3317,12 @@ class DynamicSpectraDialog(QDialog):
         if p["remote"]:
             task = _Task(lambda: self._remote_check(p))
             task.result.connect(lambda res, t=token: self._after_check(t, p, res))
-            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not reach the server: {e}"))
+            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not reach the server: {plain_error(e)}"))
             task.start()
         else:  # a network filesystem can be slow: not on the GUI thread
             task = _Task(lambda: self._local_check(p))
             task.result.connect(lambda res, t=token: self._after_check(t, p, res))
-            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not check the output location: {e}"))
+            task.failed.connect(lambda e, t=token: self._start_failed(t, f"Could not check the output location: {plain_error(e)}"))
             task.start()
 
     @staticmethod
@@ -3486,7 +3494,7 @@ class DynamicSpectraDialog(QDialog):
 
     @staticmethod
     def _submit_error(e):
-        text = str(e)
+        text = plain_error(e)
         told = isinstance(e, FileExistsError) or text.startswith("could not ")  # (what went wrong, on its own)
         return as_sentence(text) if told else f"Could not start the job: {text}"
 
@@ -3650,7 +3658,7 @@ class DynamicSpectraDialog(QDialog):
 
         task = _Task(lambda: remote.cancel(conn, handle))
         task.result.connect(lambda ok: done(bool(ok)))
-        task.failed.connect(lambda e: done(False, str(e)))
+        task.failed.connect(lambda e: done(False, plain_error(e)))
         task.start()
 
     def _poll(self):
@@ -3683,7 +3691,7 @@ class DynamicSpectraDialog(QDialog):
         self._poll_busy = False
         if self._closed or self._state != REMOTE:
             return
-        self._go_offline(str(error))
+        self._go_offline(plain_error(error))
         self._maybe_give_up(self._offline_since)
         self._tick()
 
@@ -3853,7 +3861,9 @@ class DynamicSpectraDialog(QDialog):
         else:
             said = log.errors[-1] if log.errors else reason
             why, hint = friendly_job_error(said), failure_hint(said)
-        return as_sentence(why) + (f"\n{hint}" if hint else "")
+        if not hint:
+            return as_sentence(why)
+        return f"{as_sentence(why).rstrip('.')}.\n{hint}"
 
     def _unconfirmed_note(self):
         return ("Stop was pressed, but the server never confirmed it (%s), so this is the job's own "
@@ -3899,10 +3909,16 @@ class DynamicSpectraDialog(QDialog):
         cancelled = type(error).__name__.lstrip("_") == "Cancelled"
         where = self._remote_result or getattr(self._handle, "out_fits", "")
         self._finish_fail(
-            "Download stopped. The result is still on the server: " + where if cancelled
-            else f"The result is ready on the server ({where}) but the download failed: {error}",
+            f"Download stopped. The result is still on the server: {where}" if cancelled
+            else f"The result is on the server ({where}), but the download failed: {plain_error(error).rstrip('.')}.\n"
+                 "Retry download tries again, into the folder set on the Data tab.",
             cancelled=cancelled,
         )
+        self._offer_download("Download" if cancelled else "Retry download")
+
+    def _offer_download(self, text):
+        """The result is on the server only: the button that fetches it."""
+        self.retry_btn.setText(text)
         self.retry_btn.setVisible(bool(self._handle is not None and self._remote_result))
 
     def _retry_download(self):
@@ -3988,7 +4004,7 @@ class DynamicSpectraDialog(QDialog):
         try:
             trust_host_key(key.hostname, key.key)  # only after the explicit click
         except Exception as e:
-            self._stop_answered(handle, False, f"the key of {node} could not be saved: {e}")
+            self._stop_answered(handle, False, f"the key of {node} could not be saved: {plain_error(e)}")
             return
         self._log(f"Trusted the host key of {node}; stopping the job there.")
         self._cancel_job(handle, retried=True)
@@ -4005,7 +4021,7 @@ class DynamicSpectraDialog(QDialog):
             return (f"the key of {node} ({key.fingerprint}) is still not trusted. It is still tracked: "
                     f"reconnect until this session lands on {node}, or connect to {node} directly, "
                     "then press Stop again")
-        return str(error)
+        return plain_error(error)
 
     def _node_key_box(self, node, key):
         """The question about an unknown job-node host key, shown like the connection
@@ -4069,6 +4085,7 @@ class DynamicSpectraDialog(QDialog):
         if self._stopping:
             return f"Stopping… · elapsed {format_clock(elapsed)}", None
         pending = remote and self._slurm_state == "PENDING"
+        lost = remote and self._offline_since is not None  # (all below is of the last answer)
         stage = run_stage_text(log)
         parts = []
         if pending:
@@ -4076,13 +4093,13 @@ class DynamicSpectraDialog(QDialog):
         elif stage:
             parts.append(stage)
         elif log.total > 0:
-            parts.append(f"{100 * log.done / log.total:.0f}%")
+            parts.append(f"{100 * log.done / log.total:.0f}%" + (" when last seen" if lost else ""))
         elif remote:
             parts.append("Running on the server, preparing the data")
         else:
             parts.append("Starting…")
         parts.append(f"elapsed {format_clock(elapsed)}")
-        if log.total > 0 and not pending:
+        if log.total > 0 and not pending and not lost:
             eta = self._tracker.eta() if self._tracker else None
             if eta is not None and log.done < log.total:
                 parts.append(f"about {format_duration(eta)} left")
@@ -4090,7 +4107,7 @@ class DynamicSpectraDialog(QDialog):
             parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
         lines = [" · ".join(parts)]
         tone = None
-        if remote and not self._gave_up:
+        if remote and not lost and not self._gave_up:
             lines.append(f"You can close this window: the job {'stays in the queue' if pending else 'goes on'}, "
                          "and is offered here the next time.")
         if remote and self._unknown_reason:
@@ -4111,14 +4128,15 @@ class DynamicSpectraDialog(QDialog):
                 lines.append(f"Cannot read the job's state: {self._unknown_reason}. Still checking; the "
                              "job may have ended or been removed.")
             tone = "warning"
-        elif remote and self._offline_since is not None:
+        elif lost:
             gone = time.monotonic() - self._offline_since
             why = f" ({self._offline_why})" if self._offline_why else ""
+            silent = f"No answer from the server{f' for {format_duration(gone)}' if gone >= 10 else ''}{why}"
             if self._gave_up:
-                lines.append(f"No answer from the server for {format_duration(gone)}{why}. Checking has "
-                             "stopped; the job stays listed until you choose: Forget job, or Keep checking.")
+                lines.append(f"{silent}. Checking has stopped; the job stays listed until you choose: "
+                             "Forget job, or Keep checking.")
             else:
-                lines.append(f"No answer from the server for {format_duration(gone)}{why}; still trying.")
+                lines.append(f"{silent}; still trying. The job does not need this connection: it goes on.")
             tone = "warning"
         if self._note:
             lines.append(self._note[0])
@@ -4350,7 +4368,7 @@ class DynamicSpectraDialog(QDialog):
                     viewer_command(self.theme, path), start_new_session=True, env=viewer_env(), cwd=_safe_cwd(),
                 )
             except Exception as e:
-                QMessageBox.critical(self, "Open in viewer", f"Could not start the viewer:\n{e}")
+                show_error(self, "The viewer could not be started", plain_error(e), repr(e))
                 return
         # A second press would start a second viewer before the first is up
         self.open_btn.setEnabled(False)
