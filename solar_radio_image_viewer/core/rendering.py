@@ -4,7 +4,6 @@ Rendering the image tab: plot_image and its drawing steps.
 
 import logging
 import math
-import os
 import re
 import weakref
 
@@ -347,8 +346,7 @@ class RenderingMixin:
         self._preparing_display = True
         try:
             if subtract and self.has_background() and not self._background_read():
-                name = os.path.basename(self.imagename.rstrip("/"))
-                label = f"Reading the background of {name}…"
+                label = f"Reading the background of {self.shown_name()}…"
                 self._read_background(
                     lambda fn, *args: run_in_background(self, label, fn, *args)
                 )
@@ -523,7 +521,7 @@ class RenderingMixin:
 
         if self.current_image_data is None:
             return False
-        match = detect_instrument(getattr(self, "current_header", {}) or {}, getattr(self, "imagename", "") or "")
+        match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         if match is None:
             return False
         instrument, variant = match
@@ -542,7 +540,7 @@ class RenderingMixin:
             background_row.setVisible(self.has_background())
 
     def _draw_label(self):
-        name = self.shown_name() if getattr(self, "imagename", "") else ""
+        name = self.shown_name()
         position = self.batch_position
         of = f" ({position[0]} of {position[1]})" if position is not None else ""
         return f"Drawing {name}{of}…" if name else f"Drawing{of}…"
@@ -1364,11 +1362,7 @@ class RenderingMixin:
                     elif image_time is None and image_freq is not None:
                         title = image_freq
                     else:
-                        title = (
-                            os.path.basename(self.imagename)
-                            if self.imagename
-                            else "No Image"
-                        )
+                        title = self.shown_name() or "No Image"
 
                 elif image_time is not None and image_freq is None:
                     title = when
@@ -1377,11 +1371,7 @@ class RenderingMixin:
                 elif image_time is not None and image_freq is not None:
                     title = f"{when} · {image_freq}"
                 else:
-                    title = (
-                        os.path.basename(self.imagename)
-                        if self.imagename
-                        else "No Image"
-                    )
+                    title = self.shown_name() or "No Image"
                 self.plot_title = title
                 product = self._title_product()
                 if product:  # (a figure of Stokes V, saved, must say so)
@@ -1392,9 +1382,7 @@ class RenderingMixin:
             except Exception as e:
                 logger.error(f"Error getting title: {e}")
                 self.show_status_message(f"Error getting title: {e}")
-                title = (
-                    os.path.basename(self.imagename) if self.imagename else "No Image"
-                )
+                title = self.shown_name() or "No Image"
                 self.plot_title = title
                 ax.set_title("" if self.compact_plot else self._fit_title(title))
 

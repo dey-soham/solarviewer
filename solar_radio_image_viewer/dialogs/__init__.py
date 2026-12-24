@@ -6,12 +6,8 @@ from .about import AboutDialog
 from .contour_settings import ContourSettingsDialog
 from .batch_process import BatchProcessDialog
 from .image_info import ImageInfoDialog
-from .phase_shift import PhaseShiftDialog, process_single_file_phase_shift
-from .coordinate_transform import (
-    CoordinateTransformationDialog,
-    process_single_file_coordsys,
-    is_already_hpc,
-)
+from .phase_shift import PhaseShiftDialog
+from .coordinate_transform import CoordinateTransformationDialog
 from .plot_customization import PlotCustomizationDialog
 from .beam_settings import BeamSettingsDialog
 from .grid_settings import GridSettingsDialog
@@ -27,10 +23,7 @@ __all__ = [
     "BatchProcessDialog",
     "ImageInfoDialog",
     "PhaseShiftDialog",
-    "process_single_file_phase_shift",
     "CoordinateTransformationDialog",
-    "process_single_file_coordsys",
-    "is_already_hpc",
     "PlotCustomizationDialog",
     "BeamSettingsDialog",
     "GridSettingsDialog",

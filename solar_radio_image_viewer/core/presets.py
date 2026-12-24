@@ -463,7 +463,7 @@ class PresetsMixin:
         """Apply the preset matching the loaded image (in the range
         ``vrange`` if given). Returns True if one did."""
         match = detect_instrument(
-            getattr(self, "current_header", {}) or {}, self.imagename
+            getattr(self, "current_header", {}) or {}, self.source_path()
         )
         if match is None:
             return False
@@ -494,7 +494,7 @@ class PresetsMixin:
             return
         match = None
         if self._presets_automatic():
-            match = detect_instrument(getattr(self, "current_header", {}) or {}, self.imagename)
+            match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         if match is None:
             self._opened_display = Preset("", "minmax", stretch, cmap, None, self._current_gamma())
             return

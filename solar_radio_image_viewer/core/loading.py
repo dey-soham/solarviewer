@@ -42,36 +42,22 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``_cached_imagename``, ``_is_already_hpc``, ``_tb_original_imagename``,
-    ``_tb_temp_file``, ``contour_layers``, ``current_roi``, ``downsample_toggle``,
-    ``give_up_measuring``, ``helioviewer_btn``, ``hpc_btn``, ``imagename``,
-    ``measured_points``, ``noaa_events_btn``,
-    ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
-    ``show_image_stats``, ``show_status_message``,
-    ``stokes_combo``, ``stokes_picker``, ``tb_btn``, ``threshold``
+    ``_cached_imagename``, ``_is_already_hpc``, ``contour_layers``,
+    ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
+    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
+    ``noaa_events_btn``, ``schedule_plot``, ``set_range``,
+    ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
+    ``source_path``, ``stokes_combo``, ``stokes_picker``, ``tb_btn``,
+    ``threshold``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
     batch_refused = None  # then: takes (why it does not open, details), said with the others'
 
-    def source_path(self, imagename=None):
-        """The file the user opened: ``imagename`` (the tab's image), or the
-        one that a helioprojective, RA/Dec or brightness temperature view of
-        it was made from."""
-        path = imagename or self.imagename
-        for temp, original in (
-            ("_tb_temp_file", "_tb_original_imagename"),
-            ("_radec_temp_file", "_hpc_original_imagename"),
-            ("_hpc_temp_file", "_original_imagename"),
-        ):
-            if path == getattr(self, temp, None) and getattr(self, original, None):
-                path = getattr(self, original)
-        return path
-
     def shown_name(self, imagename=None):
-        """The name to give ``imagename`` (the tab's image): that of the file
-        the user opened, also for a view of it in another frame or unit."""
-        return os.path.basename(self.source_path(imagename).rstrip("/"))
+        """The name to give ``imagename`` (the tab's image): a view of it in
+        another sky frame or unit goes by the file it was made from."""
+        return os.path.basename((self.source_path(imagename) or "").rstrip("/"))
 
     def load_label(self, imagename=None):
         """What the load of ``imagename`` (the tab's image) says it is doing."""
@@ -296,20 +282,13 @@ class LoadingMixin:
 
         # Store the FITS header for TB calculation
         try:
-            # Don't reset TB mode if we're loading the TB temp file
-            is_tb_temp = (
-                hasattr(self, "_tb_temp_file")
-                and self._tb_temp_file
-                and imagename == self._tb_temp_file
-            )
-
             if is_fits(imagename):
                 self.current_header = dict(fits_header(imagename))
                 bunit = self.current_header.get("BUNIT", "").lower()
                 self._current_bunit = self.current_header.get("BUNIT", "")
 
-                # Enable TB/Flux button if units are Jy/beam or K (not for TB temp file)
-                if hasattr(self, "tb_btn") and not is_tb_temp:
+                # Enable TB/Flux button if units are Jy/beam or K
+                if hasattr(self, "tb_btn"):
                     is_jy_beam = "jy" in bunit and "beam" in bunit
                     is_kelvin = bunit.strip().lower() == "k"
                     self.tb_btn.setEnabled(is_jy_beam or is_kelvin)
@@ -324,14 +303,6 @@ class LoadingMixin:
                         )
                     else:
                         self.tb_btn.clear()  # (neither of its units)
-
-                    # Reset TB mode when loading new image (not when loading TB temp)
-                    if (
-                        not hasattr(self, "_tb_original_imagename")
-                        or not self._tb_original_imagename
-                    ):
-                        self._tb_mode = False
-                        self.tb_btn.setChecked(False)
 
                 # Update HPC button based on coordinate system
                 if hasattr(self, "hpc_btn"):
@@ -404,13 +375,6 @@ class LoadingMixin:
                             )
                         else:
                             self.tb_btn.clear()  # (neither of its units)
-
-                        if (
-                            not hasattr(self, "_tb_original_imagename")
-                            or not self._tb_original_imagename
-                        ):
-                            self._tb_mode = False
-                            self.tb_btn.setChecked(False)
 
                     # Update HPC button based on coordinate system
                     if hasattr(self, "hpc_btn"):

@@ -177,7 +177,8 @@ class PanelsMixin:
     ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
     ``on_stokes_changed``, ``on_stretch_changed``,
     ``on_visualization_changed``, ``open_helioviewer_with_time``,
-    ``open_path``, ``reset_view``, ``select_file_or_directory``,
+    ``open_path``, ``reload_image``, ``reset_view``,
+    ``select_file_or_directory``,
     ``set_solar_disk_center``, ``show_beam_settings``,
     ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
@@ -789,7 +790,7 @@ class PanelsMixin:
         row.addWidget(self.rms_settings_btn)
         # Display changes apply as they are made; this reads the image
         # again, which is rarely needed
-        self.plot_button = link_button("Reload", self.on_visualization_changed)
+        self.plot_button = link_button("Reload", self.reload_image)
         self.plot_button.setToolTip("Read the image again from disk")
         row.addWidget(self.plot_button)
         return row

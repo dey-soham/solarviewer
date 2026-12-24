@@ -18,7 +18,6 @@ currentWidget()`` is the current page's active pane.
 
 import logging
 import os
-import re
 
 from PyQt5.QtCore import (
     QAbstractAnimation,
@@ -284,30 +283,9 @@ def overlay_box(pane, name):
     return getattr(pane, f"show_{name}_checkbox")
 
 
-# The copies of an image in another unit or frame (tools/tb_mode.py,
-# tools/hpc_view.py), by their names
-_OWN_COPY = re.compile(r"solarviewer_(flux|tb|hpc|radec)_temp_")
-
-
-def is_own_copy(path):
-    """Whether ``path`` is a copy the viewer made of an image in another
-    unit or frame (K, Solar XY...), in the temporary folder."""
-    return bool(_OWN_COPY.match(os.path.basename(str(path or "").rstrip("/"))))
-
-
-def image_path(pane):
-    """The image the user opened in ``pane``, or "": not the copy of it in
-    another unit or frame that is shown after a conversion."""
-    for name in ("imagename", "_original_imagename", "_hpc_original_imagename", "_tb_original_imagename"):
-        path = getattr(pane, name, None)
-        if path and not is_own_copy(path):
-            return path
-    return getattr(pane, "imagename", None) or ""
-
-
 def pane_name(pane):
-    """The file name of the image ``pane`` shows, or ""."""
-    return os.path.basename(image_path(pane).rstrip("/"))
+    """The name of the file the user opened in ``pane``, or ""."""
+    return os.path.basename((pane.source_path() or "").rstrip("/"))
 
 
 def pane_caption(pane):
@@ -1105,10 +1083,8 @@ class ImagePage(QWidget):
             self._add_remote_image(window, slot)
             return
 
-        start = last_image_folder()
-        shown = [pane.imagename for pane in self.panes if pane.imagename]
-        if shown:
-            start = os.path.dirname(shown[-1].rstrip("/")) or start
+        shown = [pane for pane in self.panes if pane.imagename]
+        start = shown[-1].source_folder() if shown else last_image_folder()
         path = choose_image(self.window(), "Open an image to compare", directory=start)
         if path:
             self.open_in_new_pane(path, slot)

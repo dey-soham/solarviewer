@@ -241,17 +241,20 @@ class MenusMixin:
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the figure as an image (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
+                     "Save the plot, as it looks, as a picture (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
         export = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image's data as a FITS file", "Ctrl+Shift+F", IMAGE_NEEDED)
+                     "Save the image as it is shown (in K, in Solar X/Y…), with all its Stokes planes",
+                     "Ctrl+Shift+F", IMAGE_NEEDED)
         self._action(export, "CASA image…", self.export_as_casa_image,
-                     "Save the image's data as a CASA image", needs=IMAGE_NEEDED)
+                     "Save the image as a CASA image, with all its Stokes planes, in RA/Dec",
+                     needs=IMAGE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the image in helioprojective coordinates as FITS", "Ctrl+H", IMAGE_NEEDED)
+                     "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
+                     "Ctrl+H", IMAGE_NEEDED)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
-                     "Convert the image to brightness temperature (K) and save it as FITS",
+                     "Save the image in brightness temperature (K), with all its Stokes planes",
                      needs=IMAGE_NEEDED)
 
         menu.addSeparator()
@@ -310,15 +313,17 @@ class MenusMixin:
 
         menu.addSeparator()
         self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the selected region as a new CASA image", "Ctrl+Shift+S", REGION_NEEDED)
+                     "Save the image's part in the selected region as FITS or a CASA image",
+                     "Ctrl+Shift+S", REGION_NEEDED)
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the selected region as a CASA region file", "Ctrl+R", REGION_NEEDED)
+                     "Save the outline of the selected region as a CASA region file", "Ctrl+R",
+                     REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them."""
         menu = menubar.addMenu("&Tools")
-        self._action(menu, "Solar phase center shift…", self.show_phase_shift_dialog,
-                     "Move an image, or a folder of images, to the true solar center", "Ctrl+P")
+        self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
+                     "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
         self._action(menu, "Transform coordinates…", self.show_coordinate_transformation_dialog,
                      "Convert images between RA/Dec and helioprojective coordinates")
         self._action(menu, "Convert units…", self.show_unit_conversion_dialog,

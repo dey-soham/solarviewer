@@ -272,9 +272,9 @@ class ToolLink(QObject):
         window = self.main_window
         connection = getattr(window, "remote_connection", None)
         cache = getattr(window, "remote_cache", None)
-        image = getattr(tab, "imagename", "") or ""
-        if getattr(tab, "_is_remote_mode", False) or not image or cache is None:
+        if getattr(tab, "_is_remote_mode", False) or not getattr(tab, "imagename", "") or cache is None:
             return False
+        image = tab.source_path()
         if connection is None or not connection.is_connected():
             return False
         source = cache.remote_source(image)
@@ -453,7 +453,7 @@ class ToolLink(QObject):
             tab._load_file_index(index)
             # The tab's own listing of the folder (for its filter and playlist)
             tab._populate_remote_file_list(
-                window, folder, images[index].endswith(".image"), tab.imagename
+                window, folder, images[index].endswith(".image"), tab.source_path()
             )
         else:
             tab._file_base_dir = folder

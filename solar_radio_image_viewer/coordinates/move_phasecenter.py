@@ -2,17 +2,19 @@ import os
 import numpy as np
 import glob
 from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casatools)
-from casatools import msmetadata, table, measures, quanta, image
+from casatools import msmetadata, table, image
 
 from astropy.io import fits
 from astropy.wcs import WCS
 import argparse
 import multiprocessing
 import shutil
-import hashlib
-from ..processing.workers import process_pool
-from ..processing.fits_io import readable_image_path
+from ..processing.workers import process_pool, reason
+from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path
+from ..processing.image_meta import header_frame
 from ..processing.casa_tasks import run_casa_task
+from ..processing.image_parts import STORAGE_KEYS, take_stokes
+from ..processing.outputs import complete, output_name
 from . import sun_centre
 
 
@@ -29,16 +31,103 @@ def _remove(*paths):
             pass
 
 
-def _remove_temporary_models(folder):
-    """Delete the temporary model images and FITS files left in ``folder``."""
-    for pattern in ("I_model_*", "wcs_model_*.fits", "I.model", "wcs_model.fits"):
-        _remove(*glob.glob(os.path.join(glob.escape(folder), pattern)))
-
-
 def _replace_with_copy(source, destination):
     """Replace ``destination`` with a copy of the CASA image ``source``."""
     _remove(destination)
     shutil.copytree(source, destination, symlinks=True)
+
+
+def _overlap(offset, n):
+    """Which of a row of ``n`` pixels moved by ``offset`` stay in the image:
+    (their new places, their old ones)."""
+    left = max(0, n - abs(offset))
+    to, start = max(0, offset), max(0, -offset)
+    return slice(to, to + left), slice(start, start + left)
+
+
+def centred(data, header):
+    """``data`` (a FITS image, of any number of planes) with its pixels moved,
+    by whole ones, so that the reference pixel of its ``header`` is the middle
+    one, and that header changed to match. What comes in from outside the
+    image is blank."""
+    shape = data.shape[-2:]
+    offsets = [n // 2 - round(header[key] - 1) for key, n in zip(("CRPIX2", "CRPIX1"), shape)]
+    moved = np.full(data.shape, np.nan, data.dtype if data.dtype.kind == "f" else np.float32)
+    (to_y, from_y), (to_x, from_x) = (_overlap(offset, n) for offset, n in zip(offsets, shape))
+    moved[..., to_y, to_x] = data[..., from_y, from_x]
+    header["CRPIX2"] += offsets[0]
+    header["CRPIX1"] += offsets[1]
+    header.add_history("Visually centered with SolarViewer")
+    return moved
+
+
+def _pixel_grid(header):
+    """The pixels of a FITS image: how many along x and y, and how large."""
+    return tuple(int(header[f"NAXIS{axis}"]) for axis in (1, 2)) + tuple(
+        abs(float(header.get(f"CDELT{axis}", 1.0))) for axis in (1, 2)
+    )
+
+
+FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
+NO_SKY = "The image has no sky coordinates"  # (neither of these)
+
+
+def _check_like(header, shift):
+    """Raise ValueError if the image of the FITS ``header`` has not the pixels
+    and the axes of the reference image, in which ``shift`` was measured."""
+    grid, reference = _pixel_grid(header), shift["grid"]
+    if grid[:2] != reference[:2]:
+        sizes = [f"{nx} × {ny}" for nx, ny, *_ in (grid, reference)]
+        raise ValueError(f"It has {sizes[0]} pixels, and the reference image {sizes[1]}")
+    if not np.allclose(grid[2:], reference[2:], rtol=1e-4):
+        raise ValueError("Its pixels are not as large as those of the reference image")
+    own, other = header_frame(header), "solar" if shift["is_hpc"] else "radec"
+    if own is None:
+        raise ValueError(NO_SKY)
+    if own != other:
+        raise ValueError(f"It is in {FRAMES[own]}, and the reference image in {FRAMES[other]}")
+
+
+def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
+    """Write the image ``imagename``, or its ``stokes`` plane alone, to the
+    FITS file ``outfile`` with the Sun at its true position: ``shift`` says
+    where that is and at which pixel the Sun is seen, as the result of
+    ``cal_solar_phaseshift`` (without a pixel, it is the one the image has
+    that position at). ``centre``: with the Sun moved to the middle. Raises
+    ValueError for an image unlike the one the shift was measured in: the Sun
+    is at another pixel of it."""
+    with as_fits(imagename, f"{outfile}.whole.fits") as path, fits.open(path) as hdul:
+        header, data = hdul[0].header, hdul[0].data
+        if shift.get("grid") is not None:
+            _check_like(header, shift)
+        if stokes is not None:
+            header, data = take_stokes(header, data, stokes)
+        ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
+        x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
+        if x is None or y is None:
+            x, y = WCS(header).celestial.all_world2pix(ra, dec, 0)
+        header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
+        header["CRVAL1"], header["CRVAL2"] = ra, dec
+        header.add_history("Phase center shifted with SolarViewer (ephemeris-based)")
+        header.add_history(f"True solar RA={ra:.6f} deg, DEC={dec:.6f} deg")
+        header.add_history(f"Apparent pixel position (0-based): ({x:.2f}, {y:.2f})")
+        if centre:
+            data = centred(data, header)
+        for key in STORAGE_KEYS:
+            header.remove(key, ignore_missing=True)
+        fits.writeto(outfile, data, header, overwrite=True)
+
+
+def _shift_file(task):
+    """Worker: one image of ``apply_shift_to_multiple_fits``. Returns why it
+    failed, or None."""
+    imagename, output, *how = task
+    try:
+        with complete(output) as part:
+            write_shifted(imagename, part, *how)
+    except Exception as e:
+        return reason(e)
+    return None
 
 
 # Subprocess wrappers for casatasks to avoid segfaults
@@ -73,35 +162,6 @@ def imhead_subprocess(imagename, mode="list", hdkey=None, hdvalue=None):
     return run_casatask_subprocess("imhead", **kwargs)
 
 
-def imsmooth_subprocess(imagename, targetres, major, minor, pa, outfile):
-    """Run imsmooth in a subprocess."""
-    return run_casatask_subprocess(
-        "imsmooth",
-        imagename=imagename,
-        targetres=targetres,
-        major=major,
-        minor=minor,
-        pa=pa,
-        outfile=outfile,
-    )
-
-
-def imstat_subprocess(imagename, box=None):
-    """Run imstat in a subprocess."""
-    kwargs = {"imagename": imagename}
-    if box is not None:
-        kwargs["box"] = box
-    return run_casatask_subprocess("imstat", **kwargs)
-
-
-def imfit_subprocess(imagename, box=None):
-    """Run imfit in a subprocess."""
-    kwargs = {"imagename": imagename}
-    if box is not None:
-        kwargs["box"] = box
-    return run_casatask_subprocess("imfit", **kwargs)
-
-
 def exportfits_subprocess(
     imagename, fitsimage, dropdeg=False, dropstokes=False, overwrite=True
 ):
@@ -114,14 +174,6 @@ def exportfits_subprocess(
         dropstokes=dropstokes,
         overwrite=overwrite,
     )
-
-
-def imsubimage_subprocess(imagename, outfile, stokes=None, dropdeg=False):
-    """Run imsubimage in a subprocess."""
-    kwargs = {"imagename": imagename, "outfile": outfile, "dropdeg": dropdeg}
-    if stokes is not None:
-        kwargs["stokes"] = stokes
-    return run_casatask_subprocess("imsubimage", **kwargs)
 
 
 def fixvis_subprocess(vis, outputvis, phasecenter, datacolumn="all"):
@@ -157,17 +209,6 @@ class SolarPhaseCenter:
         self.msname = msname
         self.cellsize = cellsize  # in arcsec
         self.imsize = imsize
-
-        # Get working directory
-        self.cwd = os.getcwd()
-
-        # Initialize rms boxes with default values
-        self.rms_box = "50,50,100,75"
-        self.rms_box_nearsun = "40,40,80,60"
-
-        # Setup RMS box for calculations (near Sun and general)
-        if imsize is not None and cellsize is not None:
-            self.setup_rms_boxes(imsize, cellsize)
 
     def get_observation_time(self, imagename):
         """
@@ -307,75 +348,6 @@ class SolarPhaseCenter:
 
         return ra_deg, dec_deg
 
-    def setup_rms_boxes(self, imsize, cellsize):
-        """
-        Set up RMS boxes for calculations
-
-        Parameters
-        ----------
-        imsize : int
-            Size of the image in pixels
-        cellsize : float
-            Cell size in arcsec
-        """
-        # Ensure parameters are valid
-        if imsize <= 0 or cellsize <= 0:
-            print("Warning: Invalid image size or cell size. Using default RMS boxes.")
-            self.rms_box = "50,50,100,75"
-            self.rms_box_nearsun = "40,40,80,60"
-            return
-
-        # General RMS box - set to a reasonable size relative to the image
-        rms_width = min(int(imsize / 4), imsize - 50)
-        self.rms_box = f"50,50,{min(imsize-10, 100)},{min(rms_width, 100)}"
-
-        try:
-            # Calculate reasonable values for boxcenter_y and ywidth
-            # Using a safer approach to avoid negative values
-            center_y = int(imsize / 2)
-
-            # Calculate offsets based on solar diameter, but ensure they're reasonable
-            y_offset = min(int(3 * 3600 / max(1, cellsize)), int(imsize / 4))
-            boxcenter_y = max(y_offset + 10, center_y - y_offset)
-
-            # Limit ywidth to prevent box from going outside image
-            ywidth = min(int(3600 / max(1, cellsize)), int(imsize / 6))
-
-            # Reference center of the image for x coordinate
-            boxcenter_x = center_y
-
-            # Calculate safe box bounds (ensure at least 10 pixels from each edge)
-            safe_margin = 10
-            x_min = safe_margin
-            y_min = safe_margin
-            x_max = imsize - safe_margin
-            y_max = imsize - safe_margin
-
-            # Ensure the box is inside the image and has reasonable size
-            box_width = min(int(imsize / 5), (x_max - x_min) / 2)
-            box_height = min(ywidth, (y_max - y_min) / 2)
-
-            # Define box coordinates ensuring they're within image bounds
-            x1 = max(x_min, boxcenter_x - box_width)
-            y1 = max(y_min, boxcenter_y - box_height)
-            x2 = min(x_max, boxcenter_x + box_width)
-            y2 = min(y_max, boxcenter_y + box_height)
-
-            # Ensure the box has minimum dimensions
-            if x2 - x1 < 20:
-                x2 = min(x_max, x1 + 20)
-            if y2 - y1 < 20:
-                y2 = min(y_max, y1 + 20)
-
-            self.rms_box_nearsun = f"{int(x1)},{int(y1)},{int(x2)},{int(y2)}"
-            print(f"RMS box near sun: {self.rms_box_nearsun}")
-        except Exception as e:
-            print(f"Error setting up RMS boxes: {e}")
-            # Fallback to a very conservative box that should work for any image
-            self.rms_box_nearsun = (
-                f"{safe_margin},{safe_margin},{imsize-safe_margin},{imsize-safe_margin}"
-            )
-
     def get_phasecenter(self):
         """
         Get the phase center of the MS
@@ -450,44 +422,6 @@ class SolarPhaseCenter:
         dec_s = ((dec_deg - dec_d) * 60 - dec_m) * 60
         return f"{dec_sign}{dec_d:02d}d{dec_m:02d}m{dec_s:.3f}s"
 
-    def negative_box(self, max_pix, imsize=None, box_width=3):
-        """
-        Create a box around the maximum pixel for searching
-
-        Parameters
-        ----------
-        max_pix : list
-            Maximum pixel [xxmax, yymax]
-        imsize : int
-            Image size (if None, use self.imsize)
-        box_width : float
-            Box width in degrees (default: 3 degrees)
-
-        Returns
-        -------
-        str
-            CASA box format 'xblc,yblc,xrtc,yrtc'
-        """
-        if imsize is None:
-            imsize = self.imsize
-
-        if self.cellsize is None:
-            print("Error: Cell size not provided")
-            return "0,0,0,0"
-
-        max_pix_xx = max_pix[0]
-        max_pix_yy = max_pix[1]
-
-        # Calculate box length in pixels (box_width in degrees, cellsize in arcsec)
-        box_length = (float(box_width) * 3600.0) / self.cellsize
-
-        xblc = max(0, int(max_pix_xx - (box_length / 2.0)))
-        yblc = max(0, int(max_pix_yy - (box_length / 2.0)))
-        xrtc = min(imsize - 1, int(max_pix_xx + (box_length / 2.0)))
-        yrtc = min(imsize - 1, int(max_pix_yy + (box_length / 2.0)))
-
-        return f"{xblc},{yblc},{xrtc},{yrtc}"
-
     def create_circular_mask(self, h, w, center=None, radius=None):
         """
         Create a circular mask for an image
@@ -516,51 +450,6 @@ class SolarPhaseCenter:
 
         mask = dist_from_center <= radius
         return mask
-
-    def calc_sun_dia(self):
-        """
-        Calculate the apparent diameter of the sun in arcmin
-
-        Returns
-        -------
-        float
-            Sun diameter in arcmin
-        """
-        # Standard solar diameter in arcmin at 1 AU
-        standard_dia = 32.0
-
-        if self.msname is None:
-            return standard_dia
-
-        try:
-            # Get the observation time
-            ms_meta = msmetadata()
-            ms_meta.open(self.msname)
-
-            time_mid = ms_meta.timesforfield(0)[int(len(ms_meta.timesforfield(0)) / 2)]
-
-            # Setup measures and quanta tools
-            me = measures()
-            qa = quanta()
-
-            # Set the reference frame
-            me.doframe(me.epoch("UTC", qa.quantity(time_mid, "s")))
-            me.doframe(me.observatory("LOFAR"))  # Assuming LOFAR observations
-
-            # Get the sun position
-
-            # Get the distance to sun in AU
-            sun_dist = me.separation(me.direction("SUN"), me.direction("SUN_DIST"))
-            sun_dist_au = qa.convert(sun_dist, "AU")["value"]
-
-            # Scale the solar diameter
-            sun_dia = standard_dia / sun_dist_au
-
-            ms_meta.close()
-            return sun_dia
-        except Exception as e:
-            print(f"Error calculating sun diameter: {e}")
-            return standard_dia
 
     def cal_solar_phaseshift(self, imagename, fit_gaussian=True, sigma=10, is_hpc=None):
         """
@@ -593,22 +482,28 @@ class SolarPhaseCenter:
             Dictionary containing:
             - 'true_ra': float - True solar RA in degrees (from ephemeris) or 0 for HPC
             - 'true_dec': float - True solar DEC in degrees (from ephemeris) or 0 for HPC
-            - 'apparent_pix_x': int - X pixel position of apparent sun center
-            - 'apparent_pix_y': int - Y pixel position of apparent sun center
+            - 'assumed': str or None - Why the true position is not known, and is the
+              image's phase centre instead
+            - 'apparent_pix_x': float - X pixel position of apparent sun center (0-based)
+            - 'apparent_pix_y': float - Y pixel position of apparent sun center (0-based)
             - 'apparent_ra': float - Apparent RA in degrees (from image)
             - 'apparent_dec': float - Apparent DEC in degrees (from image)
             - 'needs_shift': bool - Whether phase shift is required
             - 'is_hpc': bool - Whether the image is in helioprojective coordinates
             - 'warning': str or None - What tells that the Gaussian was fitted to a
               burst or a bright region and not to the disk (``sun_centre.burst_sign``)
+            - 'gaussian_failed': bool - The Gaussian fit failed: the centre of mass
+              was taken
             - 'not_found': str or None - Why the Sun was not found in the image (the
               apparent position is then None, and 'needs_shift' says nothing)
             - 'seen_from': str or None - Whose Sun 'true_ra' and 'true_dec' are: the
               image's observatory (or "the telescope"), None for the Earth's centre
+            - 'grid': tuple - The image's pixels, along x and y, and their sizes
         """
         result = {
             "true_ra": None,
             "true_dec": None,
+            "assumed": None,
             "apparent_pix_x": None,
             "apparent_pix_y": None,
             "apparent_ra": None,
@@ -616,8 +511,10 @@ class SolarPhaseCenter:
             "needs_shift": False,
             "is_hpc": False,
             "warning": None,
+            "gaussian_failed": False,
             "not_found": None,
             "seen_from": None,
+            "grid": None,
         }
 
         # Convert CASA image to FITS at the start for unified processing
@@ -639,22 +536,15 @@ class SolarPhaseCenter:
             )
             working_fits = temp_fits_file
         # Now work exclusively with FITS file
-        header = fits.getheader(working_fits)
+        # (a damaged one raises: that is no image without a Sun)
+        data, header = fits.getdata(working_fits, header=True)
+        result["grid"] = _pixel_grid(header)
 
         # Auto-detect HPC if not specified
         if is_hpc is None:
-            ctype1 = header.get("CTYPE1", "").upper()
-            ctype2 = header.get("CTYPE2", "").upper()
-            if (
-                "HPLN" in ctype1
-                or "HPLT" in ctype2
-                or "SOLAR" in ctype1
-                or "SOLAR" in ctype2
-            ):
-                is_hpc = True
+            is_hpc = header_frame(header) == "solar"
+            if is_hpc:
                 print("Detected helioprojective coordinates (Solar-X/Y)")
-            else:
-                is_hpc = False
 
         result["is_hpc"] = is_hpc
 
@@ -678,7 +568,6 @@ class SolarPhaseCenter:
                     self.cellsize = cdelt1 * 3600.0
 
                 self.imsize = header.get("NAXIS1", 512)
-                self.setup_rms_boxes(self.imsize, self.cellsize)
             except Exception as e:
                 print(f"Error extracting image properties: {e}")
                 result["true_ra"] = radeg
@@ -703,14 +592,11 @@ class SolarPhaseCenter:
                     result["true_dec"] = true_dec
                     result["seen_from"] = self.sun_seen_from
                 except Exception as e:
-                    print(f"Error getting solar position from ephemeris: {e}")
-                    # Fall back to current phase center
-                    result["true_ra"] = radeg
-                    result["true_dec"] = decdeg
+                    result["assumed"] = f"the Sun's position at {obs_time} could not be worked out ({e})"
             else:
-                print(
-                    "Warning: No observation time found, using current phase center as true position"
-                )
+                result["assumed"] = "it has no observation date"
+            if result["assumed"]:
+                print(f"Warning: the image's phase center is taken for the Sun's position: {result['assumed']}")
                 result["true_ra"] = radeg
                 result["true_dec"] = decdeg
 
@@ -721,8 +607,6 @@ class SolarPhaseCenter:
         apparent_pix_y = None
 
         try:
-            data = fits.getdata(working_fits)
-
             # Get 2D data
             if data.ndim == 4:
                 data_2d = data[0, 0, :, :]
@@ -735,10 +619,9 @@ class SolarPhaseCenter:
             if fit_gaussian:
                 try:
                     fit = sun_centre.gaussian_centre(data_2d)
-                    apparent_pix_x = int(round(fit.x))
-                    apparent_pix_y = int(round(fit.y))
+                    apparent_pix_x, apparent_pix_y = float(fit.x), float(fit.y)
                     print(
-                        f"Gaussian fit center: pixel ({apparent_pix_x}, {apparent_pix_y})"
+                        f"Gaussian fit center: pixel ({apparent_pix_x:.2f}, {apparent_pix_y:.2f})"
                     )
                     result["warning"] = sun_centre.burst_sign(fit, self.cellsize)
                     if result["warning"]:
@@ -746,7 +629,7 @@ class SolarPhaseCenter:
 
                 except Exception as e:
                     print(f"Gaussian fitting failed: {e}, using center-of-mass")
-                    fit_gaussian = False  # Fall back to center of mass
+                    result["gaussian_failed"] = True
 
             # Method 2: Center of mass (fallback or default): the middle of the
             # emission above the threshold, within 5 degrees of the image
@@ -764,9 +647,8 @@ class SolarPhaseCenter:
                     data_2d, sigma * sun_centre.threshold_noise(data_2d), circular_mask
                 )
                 if centre is None:
-                    raise ValueError(f"no emission above {sigma:g} x RMS")
-                apparent_pix_x = int(round(centre[0]))
-                apparent_pix_y = int(round(centre[1]))
+                    raise ValueError(f"no emission above {sigma:g} × RMS")
+                apparent_pix_x, apparent_pix_y = float(centre[0]), float(centre[1])
 
             # Convert pixel position to world coordinates using WCS
             w = WCS(working_fits)
@@ -790,14 +672,11 @@ class SolarPhaseCenter:
                 print(
                     f"Apparent solar position: RA = {apparent_ra:.6f} deg, DEC = {apparent_dec:.6f} deg"
                 )
-            print(f"Apparent pixel position: ({apparent_pix_x}, {apparent_pix_y})")
+            print(f"Apparent pixel position: ({apparent_pix_x:.2f}, {apparent_pix_y:.2f})")
 
         except Exception as e:
             print(f"Error in apparent position calculation: {e}")
-            result["not_found"] = str(e) or type(e).__name__
-            import traceback
-
-            traceback.print_exc()
+            result["not_found"] = reason(e)
 
         finally:
             # Clean up temp FITS file if we created one
@@ -829,17 +708,10 @@ class SolarPhaseCenter:
 
         return result
 
-    def shift_phasecenter(
-        self,
-        imagename,
-        ra=None,
-        dec=None,
-        stokes="I",
-        process_id=None,
-        phase_result=None,
-    ):
+    def shift_phasecenter(self, imagename, ra=None, dec=None, phase_result=None):
         """
-        Shift the image WCS so that the apparent solar position maps to the true solar coordinates.
+        Shift the coordinates of the image, in place, so that the apparent solar
+        position maps to the true one.
 
         This sets:
         - CRPIX = apparent pixel position (where sun appears due to refraction)
@@ -850,302 +722,49 @@ class SolarPhaseCenter:
         imagename : str
             Name of the image
         ra : float, optional
-            True solar RA in degrees (deprecated, use phase_result instead)
+            True solar RA in degrees, without a ``phase_result``: the image's
+            reference pixel is then the one it has that position at
         dec : float, optional
-            True solar DEC in degrees (deprecated, use phase_result instead)
-        stokes : str
-            Stokes parameter to use
-        process_id : int, optional
-            Process ID for multiprocessing (creates unique temp files)
+            True solar DEC in degrees, as ``ra``
         phase_result : dict, optional
             Result from cal_solar_phaseshift() containing true and apparent positions
 
         Returns
         -------
         int
-            Success code 0: Successfully shifted, 1: Shifting not required, 2: Error
+            Success code 0: Successfully shifted, 2: Error
         """
-        try:
-            if stokes is None:
-                return 2
-
-            # Handle new dict format or legacy arguments
-            if phase_result is not None:
-                true_ra = phase_result.get("true_ra")
-                true_dec = phase_result.get("true_dec")
-                apparent_pix_x = phase_result.get("apparent_pix_x")
-                apparent_pix_y = phase_result.get("apparent_pix_y")
-
-                if true_ra is None or true_dec is None:
-                    print("Error: No true solar position available")
-                    return 2
-                if apparent_pix_x is None or apparent_pix_y is None:
-                    print("Error: No apparent pixel position available")
-                    return 2
-            else:
-                # Legacy mode: calculate pixel position from ra/dec
-                if ra is None or dec is None:
-                    print("Error: RA/DEC must be provided")
-                    return 2
-                true_ra, true_dec = ra, dec
-                apparent_pix_x, apparent_pix_y = None, None  # Will be calculated below
-
-            # Determine image type
-            if os.path.isdir(imagename):
-                imagetype = "casa"
-            else:
-                imagetype = "fits"
-
-            image_path = os.path.dirname(os.path.abspath(imagename))
-
-            # Create unique temporary filenames for multiprocessing
-            if process_id is not None:
-                temp_image = f"{image_path}/I_model_{process_id}_{os.getpid()}"
-                temp_fits = f"{image_path}/wcs_model_{process_id}_{os.getpid()}.fits"
-            else:
-                temp_image = f"{image_path}/I.model"
-                temp_fits = f"{image_path}/wcs_model.fits"
-
-            # Clean up previous files
-            if os.path.isfile(temp_fits):
-                _remove(temp_fits)
-            if os.path.isdir(temp_image):
-                _remove(temp_image)
-
-            # Handle trailing slashes
-            if imagename.endswith("/"):
-                imagename = imagename[:-1]
-
-            # If we don't have pixel positions, calculate them (legacy mode)
-            if apparent_pix_x is None or apparent_pix_y is None:
-                # Extract stokes plane for coordinate calculation
-                if imagetype == "casa":
-                    imsubimage_subprocess(
-                        imagename=imagename,
-                        outfile=temp_image,
-                        stokes=stokes,
-                        dropdeg=False,
-                    )
-                    exportfits_subprocess(
-                        imagename=temp_image,
-                        fitsimage=temp_fits,
-                        dropdeg=True,
-                        dropstokes=True,
-                    )
-                else:
-                    import shutil
-
-                    shutil.copy(imagename, temp_fits)
-
-                # Calculate pixel position for the target RA/DEC
-                w = WCS(temp_fits)
-
-                # Handle multi-dimensional WCS by using celestial part
-                if hasattr(w, "celestial"):
-                    w_celest = w.celestial
-                else:
-                    w_celest = w
-
-                try:
-                    # Provide RA and Dec to celestial WCS
-                    pix = w_celest.all_world2pix(np.array([[true_ra, true_dec]]), 0)
-                    apparent_pix_x = int(np.round(pix[0][0]))
-                    apparent_pix_y = int(np.round(pix[0][1]))
-                except Exception as e:
-                    print(f"Error calculating pixel position for RA/Dec: {e}")
-                    # Fallback to image center if WCS conversion fails
-                    naxis1, naxis2 = w_celest.pixel_shape or (512, 512)
-                    apparent_pix_x = naxis1 // 2
-                    apparent_pix_y = naxis2 // 2
-
-                # Clean up temp files
-                _remove(temp_image, temp_fits)
-
-            # Apply the shift: set CRPIX to apparent position, CRVAL to true position
-            # Note: apparent_pix_x/y are 0-based (from center_of_mass or WCS with origin=0)
-            # CASA imhead uses 0-based pixel indexing
-            # FITS CRPIX uses 1-based pixel indexing
-            if imagetype == "casa":
-                # Update CRPIX and CRVAL in CASA image (0-based)
-                imhead_subprocess(
-                    imagename=imagename,
-                    mode="put",
-                    hdkey="CRPIX1",
-                    hdvalue=str(apparent_pix_x),
-                )
-                imhead_subprocess(
-                    imagename=imagename,
-                    mode="put",
-                    hdkey="CRPIX2",
-                    hdvalue=str(apparent_pix_y),
-                )
-                # Also update CRVAL to true position (in radians for CASA)
-                imhead_subprocess(
-                    imagename=imagename,
-                    mode="put",
-                    hdkey="CRVAL1",
-                    hdvalue=str(np.deg2rad(true_ra)),
-                )
-                imhead_subprocess(
-                    imagename=imagename,
-                    mode="put",
-                    hdkey="CRVAL2",
-                    hdvalue=str(np.deg2rad(true_dec)),
-                )
-            elif imagetype == "fits":
-                # Update CRPIX and CRVAL in FITS header
-                data = fits.getdata(readable_image_path(imagename))
-                header = fits.getheader(readable_image_path(imagename))
-
-                # Set CRPIX to apparent pixel position (1-based for FITS)
-                # Add 1 because FITS CRPIX is 1-based but our pixel positions are 0-based
-                header["CRPIX1"] = float(apparent_pix_x + 1)
-                header["CRPIX2"] = float(apparent_pix_y + 1)
-
-                # Set CRVAL to true solar position
-                header["CRVAL1"] = float(true_ra)
-                header["CRVAL2"] = float(true_dec)
-
-                # Add HISTORY
-                header.add_history(
-                    "Phase center shifted with SolarViewer (ephemeris-based)"
-                )
-                header.add_history(
-                    f"True solar RA={true_ra:.6f} deg, DEC={true_dec:.6f} deg"
-                )
-                header.add_history(
-                    f"Apparent pixel position (0-based): ({apparent_pix_x}, {apparent_pix_y})"
-                )
-
-                fits.writeto(imagename, data=data, header=header, overwrite=True)
-            else:
-                print("Image is not either fits or CASA format.")
-                return 1
-
-            ra_hms = self.deg2hms(true_ra)
-            dec_dms = self.deg2dms(true_dec)
-            print(
-                f"Phase center shifted: CRVAL = ({ra_hms}, {dec_dms}), CRPIX = ({apparent_pix_x}, {apparent_pix_y})"
-            )
-
-            return 0
-
-        except Exception as e:
-            print(f"Error in shift_phasecenter: {e}")
-            import traceback
-
-            traceback.print_exc()
+        shift = phase_result or {"true_ra": ra, "true_dec": dec}
+        if shift.get("true_ra") is None or shift.get("true_dec") is None:
+            print("Error: No true solar position available")
             return 2
-
-    def visually_center_image(self, imagename, output_file, crpix1, crpix2):
-        """
-        Create a new visually centered image with the Sun in the middle
-
-        Parameters
-        ----------
-        imagename : str
-            Name of the input image (FITS or CASA)
-        output_file : str
-            Name of the output image (will always be FITS format)
-        crpix1 : int
-            X coordinate of the reference pixel (solar center, 0-based)
-        crpix2 : int
-            Y coordinate of the reference pixel (solar center, 0-based)
-
-        Returns
-        -------
-        bool
-            True if successful, False if there was an error
-        """
         try:
-            temp_fits = None
-
-            # Handle CASA images by exporting to FITS first
             if os.path.isdir(imagename):
-                print("Input is CASA image - exporting to FITS for visual centering")
-                image_path = os.path.dirname(os.path.abspath(imagename))
-                temp_fits = f"{image_path}/temp_visual_center.fits"
-
-                exportfits_subprocess(
-                    imagename=imagename,
-                    fitsimage=temp_fits,
-                    dropdeg=False,
-                    dropstokes=False,
-                    overwrite=True,
-                )
-                fits_file = temp_fits
-
-                # Ensure output is FITS format for CASA input
-                if not output_file.endswith(".fits"):
-                    output_file = output_file + ".fits"
-                    print(f"Output changed to FITS format: {output_file}")
+                self._shift_casa_image(imagename.rstrip("/"), shift)
             else:
-                fits_file = imagename
-
-            # Load the FITS image
-            hdul = fits.open(fits_file)
-            header = hdul[0].header
-            data = hdul[0].data
-
-            # Get image dimensions
-            if len(data.shape) == 2:
-                ny, nx = data.shape
-            else:
-                ny, nx = data.shape[-2:]
-
-            # Create a new array for the centered image
-            new_data = np.zeros_like(data)
-            center_x = nx // 2
-            center_y = ny // 2
-
-            # For FITS, CRPIX is 1-based, but our crpix1/crpix2 are 0-based
-            # Calculate offsets
-            offset_x = center_x - crpix1
-            offset_y = center_y - crpix2
-
-            print(f"Original image dimensions: {data.shape}")
-            print(f"Sun at pixel (0-based): CRPIX1={crpix1}, CRPIX2={crpix2}")
-            print(f"Image center: ({center_x}, {center_y})")
-            print(
-                f"Shifting data by ({offset_x}, {offset_y}) pixels to visually center"
-            )
-
-            # Shift the data using numpy roll for efficiency
-            if len(data.shape) == 2:
-                new_data = np.roll(np.roll(data, offset_y, axis=0), offset_x, axis=1)
-            else:
-                # For higher dimensions, roll on last two axes
-                new_data = np.roll(np.roll(data, offset_y, axis=-2), offset_x, axis=-1)
-
-            # Update the header - CRPIX is 1-based in FITS
-            header["CRPIX1"] = float(center_x + 1)  # 1-based
-            header["CRPIX2"] = float(center_y + 1)  # 1-based
-
-            # Save the centered image
-            hdul[0].data = new_data
-            hdul[0].header.add_history("Visually centered with SolarViewer")
-            hdul.writeto(output_file, overwrite=True)
-            hdul.close()
-
-            # Clean up temp file
-            if temp_fits and os.path.exists(temp_fits):
-                os.remove(temp_fits)
-
-            print(f"Created a visually centered image: {output_file}")
-            print(
-                f"New reference pixel (1-based): CRPIX1={center_x + 1}, CRPIX2={center_y + 1}"
-            )
-            return True
-
+                with complete(imagename) as part:
+                    write_shifted(imagename, part, shift)
         except Exception as e:
-            print(f"Error creating visually centered image: {e}")
-            import traceback
+            print(f"Error in shift_phasecenter: {reason(e)}")
+            return 2
+        print(
+            f"Phase center shifted: CRVAL = ({self.deg2hms(shift['true_ra'])}, "
+            f"{self.deg2dms(shift['true_dec'])})"
+        )
+        return 0
 
-            traceback.print_exc()
-            # Clean up temp file on error
-            if temp_fits and os.path.exists(temp_fits):
-                os.remove(temp_fits)
-            return False
+    def _shift_casa_image(self, imagename, shift):
+        """:meth:`shift_phasecenter` of a CASA image."""
+        ra, dec = shift["true_ra"], shift["true_dec"]
+        x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
+        if x is None or y is None:
+            with as_fits(imagename, f"{imagename}.wcs.fits") as path:
+                x, y = WCS(fits.getheader(path)).celestial.all_world2pix(ra, dec, 0)
+        # CASA counts pixels from 0, and its CRVAL is in radians
+        for key, value in (
+            ("CRPIX1", x), ("CRPIX2", y), ("CRVAL1", np.deg2rad(ra)), ("CRVAL2", np.deg2rad(dec)),
+        ):  # fmt: skip
+            imhead_subprocess(imagename=imagename, mode="put", hdkey=key, hdvalue=str(float(value)))
 
     def shift_phasecenter_ms(self, msname, ra, dec):
         """
@@ -1220,29 +839,31 @@ class SolarPhaseCenter:
         dec,
         input_pattern,
         output_pattern=None,
-        stokes="I",
+        stokes=None,
         visual_center=False,
         use_multiprocessing=True,
         max_processes=None,
         phase_result=None,
     ):
         """
-        Apply the same phase shift to multiple FITS files
+        Apply the same phase shift to multiple images
 
         Parameters
         ----------
         ra : float
-            RA of the solar center in degrees (legacy, use phase_result)
+            RA of the solar center in degrees, without a ``phase_result``
         dec : float
-            DEC of the solar center in degrees (legacy, use phase_result)
+            DEC of the solar center in degrees, as ``ra``
         input_pattern : str
             Glob pattern for input files (e.g., "path/to/*.fits")
         output_pattern : str, optional
-            Pattern for output files (if None, input files will be modified)
-        stokes : str
-            Stokes parameter to use
+            Pattern for output files, * standing for the name of each input
+            (if None, FITS files are changed in place and a CASA image gets a
+            FITS file beside it)
+        stokes : str, optional
+            The Stokes plane to write alone (if None, all of them)
         visual_center : bool
-            Whether to also create visually centered images
+            Whether to also move the Sun to the middle of the images
         use_multiprocessing : bool
             Whether to use multiprocessing for batch processing
         max_processes : int, optional
@@ -1255,240 +876,43 @@ class SolarPhaseCenter:
         list
             List of [success_count, total_count]
         """
-        try:
-            # Clean up any leftover temporary files first
-            input_dir = os.path.dirname(input_pattern)
-            if input_dir and os.path.exists(input_dir):
-                print(f"Cleaning up any leftover temporary files in {input_dir}")
-                _remove_temporary_models(input_dir)
-
-            # Get list of files matching the pattern
-            files = glob.glob(input_pattern)
-            if not files:
-                print(f"No files found matching pattern: {input_pattern}")
-                return [0, 0]
-
-            total_count = len(files)
-            print(f"Found {total_count} files matching pattern: {input_pattern}")
-            print(f"Applying phase shift: RA = {ra} deg, DEC = {dec} deg")
-
-            # If only one file or multiprocessing is disabled, use the single-processing approach
-            if total_count == 1 or not use_multiprocessing:
-                success_count = 0
-                results = []
-                for i, file in enumerate(files):
-                    print(f"Processing file {i+1}/{total_count}: {file}")
-
-                    file_info = (
-                        file,
-                        ra,
-                        dec,
-                        stokes,
-                        output_pattern,
-                        visual_center,
-                        phase_result,
-                    )
-                    res = self.process_single_file(file_info)
-                    results.append(res)
-
-                    if res[0]:
-                        success_count += 1
-                    elif res[2]:
-                        print(f"Error processing {file}: {res[2]}")
-
-                print(f"Successfully processed {success_count}/{total_count} files")
-
-                # Clean up any temporary files
-                if input_dir and os.path.exists(input_dir):
-                    _remove_temporary_models(input_dir)
-
-                return [success_count, total_count]
-
-            # Use multiprocessing for batch processing
-            else:
-                # Determine number of processes to use
-                if max_processes is None:
-                    max_processes = min(multiprocessing.cpu_count(), total_count)
-                else:
-                    max_processes = min(
-                        max_processes, multiprocessing.cpu_count(), total_count
-                    )
-
-                print(f"Using multiprocessing with {max_processes} processes")
-
-                # Prepare the arguments for each file
-                file_args = [
-                    (file, ra, dec, stokes, output_pattern, visual_center, phase_result)
-                    for file in files
-                ]
-
-                # Create a process pool and process the files
-                with process_pool(max_processes) as pool:
-                    results = pool.map(self.process_single_file, file_args)
-
-                # Count successful operations
-                success_count = sum(1 for success, _, _ in results if success)
-
-                # Print any errors or warnings
-                for success, file, message in results:
-                    if message:
-                        print(f"{file}: {message}")
-
-                print(f"Successfully processed {success_count}/{total_count} files")
-
-                # Final cleanup to ensure all temporary files are removed
-                if input_dir and os.path.exists(input_dir):
-                    print(f"Final cleanup of temporary files in {input_dir}")
-                    _remove_temporary_models(input_dir)
-
-                return [success_count, total_count]
-
-        except Exception as e:
-            print(f"Error in applying shift to multiple files: {e}")
-
-            # Cleanup even if an error occurred
-            if "input_dir" in locals() and input_dir and os.path.exists(input_dir):
-                print(f"Cleaning up temporary files after error in {input_dir}")
-                _remove_temporary_models(input_dir)
-
-            try:
-                return [0, total_count]
-            except Exception:
-                return [0, 0]
-
-    def process_single_file(self, file_info):
-        """
-        Process a single file for multiprocessing in batch mode
-
-        Parameters
-        ----------
-        file_info : tuple
-            Tuple containing (file_path, ra, dec, stokes, output_pattern, visual_center, phase_result)
-
-        Returns
-        -------
-        tuple
-            Tuple containing (success, file_path, error_message)
-        """
-        if len(file_info) == 7:
-            file, ra, dec, stokes, output_pattern, visual_center, phase_result = (
-                file_info
-            )
-        else:
-            file, ra, dec, stokes, output_pattern, visual_center = file_info
-            phase_result = None
-
-        try:
-            # Use process ID and file identifier to create a unique identifier for this task
-            unique_id = hashlib.md5(file.encode()).hexdigest()[:8]
-            process_id = int(hashlib.md5(file.encode()).hexdigest(), 16) % 10000
-
-            # Determine input type
-            is_casa = os.path.isdir(file)
-
-            # Determine final output FITS file path
+        files = sorted(glob.glob(input_pattern))
+        if not files:
+            print(f"No files found matching pattern: {input_pattern}")
+            return [0, 0]
+        print(f"Found {len(files)} files matching pattern: {input_pattern}")
+        print(f"Applying phase shift: RA = {ra} deg, DEC = {dec} deg")
+        shift = phase_result or {"true_ra": ra, "true_dec": dec}
+        tasks = []
+        for file in files:
             if output_pattern:
-                file_basename = os.path.basename(file)
-                file_name, file_ext = os.path.splitext(file_basename)
-
-                # If it's a CASA image, the extension might be .image or .im - strip it
-                if is_casa:
-                    for ext in [".image", ".im", ".ims"]:
-                        if file_name.lower().endswith(ext):
-                            file_name = file_name[: -len(ext)]
-                            break
-
-                # Replace wildcards in the output pattern
-                output_file = output_pattern.replace("*", file_name)
-                if not output_file.lower().endswith(".fits"):
-                    output_file += ".fits"
-
-                # Ensure output directory exists
-                out_dir = os.path.dirname(output_file)
-                if out_dir and not os.path.exists(out_dir):
-                    try:
-                        os.makedirs(out_dir, exist_ok=True)
-                    except OSError:
-                        # Ignore race condition error if dir created by another process
-                        pass
+                folder, name = os.path.split(output_pattern)
+                output = os.path.join(folder, output_name(name, file))
             else:
-                # If no output pattern, we modify in-place or generate a fits next to the source
-                if is_casa:
-                    output_file = file.rstrip("/") + ".fits"
-                else:
-                    output_file = file  # In-place for FITS
+                output = file if is_fits(file) else f"{file.rstrip('/')}.fits"
+            tasks.append((file, output, shift, stokes, visual_center))
+        processes = min(len(files), max_processes or multiprocessing.cpu_count())
+        if use_multiprocessing and processes > 1:
+            with process_pool(processes) as pool:
+                failures = pool.map(_shift_file, tasks)
+        else:
+            failures = [_shift_file(task) for task in tasks]
+        for file, failure in zip(files, failures):
+            if failure:
+                print(f"{file}: {failure}")
+        done = failures.count(None)
+        print(f"Successfully processed {done}/{len(files)} files")
+        return [done, len(files)]
 
-            # Define temporary FITS file for processing
-            temp_fits = output_file + f".tmp_{unique_id}.fits"
 
-            # Step 1: Get a FITS file to work with
-            if is_casa:
-                exportfits_subprocess(
-                    imagename=file, fitsimage=temp_fits, overwrite=True
-                )
-            else:
-                shutil.copy(file, temp_fits)
-
-            # Step 2: Apply the phase shift to the temp FITS
-            result = self.shift_phasecenter(
-                imagename=temp_fits,
-                ra=ra,
-                dec=dec,
-                stokes=stokes,
-                process_id=process_id,
-                phase_result=phase_result,
-            )
-
-            if result != 0 and result != 1:  # 0: shifted, 1: not needed
-                return (False, file, f"Error applying phase shift (code: {result})")
-
-            # Step 3: Handle visual centering and Finalize Output
-            if visual_center:
-                try:
-                    # Get the reference pixel values from the shifted image
-                    header = fits.getheader(temp_fits)
-
-                    # Use values from phase_result if available, else from header
-                    if phase_result and "apparent_pix_x" in phase_result:
-                        cpix1 = phase_result["apparent_pix_x"]
-                        cpix2 = phase_result["apparent_pix_y"]
-                    else:
-                        cpix1 = int(header["CRPIX1"]) - 1  # (FITS counts from 1)
-                        cpix2 = int(header["CRPIX2"]) - 1
-
-                    # Create the visually centered image directly as the final output
-                    if not self.visually_center_image(
-                        temp_fits, output_file, cpix1, cpix2
-                    ):
-                        raise RuntimeError("could not write the centered image")
-
-                    # Cleanup temp
-                    if os.path.exists(temp_fits):
-                        os.remove(temp_fits)
-
-                    return (True, file, None)
-                except Exception as e:
-                    # If centering fails, at least we have the shifted file
-                    if os.path.exists(output_file) and output_file != file:
-                        os.remove(output_file)
-                    shutil.move(temp_fits, output_file)
-                    return (
-                        True,
-                        file,
-                        f"Warning: Shift applied but visual centering failed: {str(e)}",
-                    )
-            else:
-                # Simply move the shifted temp file to the final output
-                if os.path.exists(output_file) and output_file != file:
-                    os.remove(output_file)
-                shutil.move(temp_fits, output_file)
-                return (True, file, None)
-
-        except Exception as e:
-            # Cleanup on failure
-            if "temp_fits" in locals() and os.path.exists(temp_fits):
-                os.remove(temp_fits)
-            return (False, file, f"Error: {str(e)}")
+def _write_centred(imagename):
+    """Write the image with its reference pixel, the Sun, in the middle:
+    <name>_centered.fits beside it."""
+    output = os.path.join(os.path.dirname(imagename), f"{image_stem(imagename)}_centered.fits")
+    with as_fits(imagename, f"{output}.whole.fits") as path, fits.open(path) as hdul:
+        header, data = hdul[0].header, hdul[0].data
+        fits.writeto(output, centred(data, header), header, overwrite=True)
+    print(f"Created a visually centered image: {output}")
 
 
 def main():
@@ -1520,7 +944,10 @@ def main():
         help="Image size in pixels (optional, will be read from image if not provided)",
     )
     parser.add_argument(
-        "--stokes", type=str, default="I", help="Stokes parameter to use (default: I)"
+        "--stokes",
+        type=str,
+        default=None,
+        help="With --input_pattern: the Stokes plane to write alone (default: all of them)",
     )
     parser.add_argument(
         "--fit_gaussian",
@@ -1607,10 +1034,10 @@ def main():
         )
         if phase_result["apparent_pix_x"] is None or phase_result["apparent_pix_y"] is None:
             # (not "no shift needed": there is nothing to tell it by)
-            reason = phase_result.get("not_found")
+            why = phase_result.get("not_found")
             print(
                 f"Error: the Sun was not found in {args.imagename}"
-                + (f" ({reason})" if reason else "")
+                + (f" ({why})" if why else "")
                 + ": nothing was shifted"
             )
             return
@@ -1675,32 +1102,13 @@ def main():
             imagename=target,
             ra=ra,
             dec=dec,
-            stokes=args.stokes,
             phase_result=phase_result,
         )
 
         if result == 0:
             print("Phase shift successfully applied")
-
-            # Create a visually centered image if requested
             if args.visual_center and args.output:
-                # Get the reference pixel values from the shifted image
-                header = fits.getheader(target)
-                crpix1 = int(header["CRPIX1"]) - 1  # (FITS counts from 1)
-                crpix2 = int(header["CRPIX2"]) - 1
-
-                # Generate output filename for visually centered image
-                visual_output = (
-                    os.path.splitext(args.output)[0]
-                    + "_centered"
-                    + os.path.splitext(args.output)[1]
-                )
-
-                # Create the visually centered image
-                spc.visually_center_image(target, visual_output, crpix1, crpix2)
-
-        elif result == 1:
-            print("Phase shift not needed")
+                _write_centred(target)
         else:
             print("Error applying phase shift")
     elif args.imagename and args.output and not needs_shift:
@@ -1715,20 +1123,7 @@ def main():
 
         # If visual centering was requested but no shift needed, still create it
         if args.visual_center:
-            # Need to get current reference pixels
-            header = fits.getheader(args.output)
-            crpix1 = int(header["CRPIX1"]) - 1  # (FITS counts from 1)
-            crpix2 = int(header["CRPIX2"]) - 1
-
-            # Generate output filename for visually centered image
-            visual_output = (
-                os.path.splitext(args.output)[0]
-                + "_centered"
-                + os.path.splitext(args.output)[1]
-            )
-
-            # Create the visually centered image
-            spc.visually_center_image(args.output, visual_output, crpix1, crpix2)
+            _write_centred(args.output)
 
 
 if __name__ == "__main__":

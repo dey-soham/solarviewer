@@ -14,7 +14,7 @@ import os
 import threading
 from collections import OrderedDict
 
-from .fits_io import _image_hdu_index, readable_image_path
+from .fits_io import _image_hdu_index, is_fits, readable_image_path
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +58,68 @@ def casa_obs_time(csys):
     from astropy.time import Time
 
     return Time(mjd, format="mjd")
+
+
+def header_frequency(header):
+    """The frequency (Hz) of a FITS image's first channel, or None if its
+    header names none: on its frequency axis, or in the keywords that keep
+    the frequency of an image without one."""
+    from astropy import units as u
+
+    for axis in range(1, 10):
+        if not str(header.get(f"CTYPE{axis}", "")).strip().upper().startswith("FREQ"):
+            continue
+        try:
+            first = float(header[f"CRVAL{axis}"]) + (
+                1 - float(header.get(f"CRPIX{axis}", 1.0))
+            ) * float(header.get(f"CDELT{axis}", 0.0))
+            frequency = float(u.Unit(header.get(f"CUNIT{axis}") or "Hz").to(u.Hz, first))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if frequency > 0:
+            return frequency
+    # (CRVAL3 and CRVAL4: left of an axis that was dropped. A code of the
+    # Stokes axis there is no frequency)
+    for key in ("FREQ", "RESTFRQ", "RESTFREQ", "CRVAL3", "CRVAL4"):
+        try:
+            frequency = float(header.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if frequency > 1e6:
+            return frequency
+    return None
+
+
+def header_frame(header):
+    """What the sky axes of a FITS ``header`` are in: "solar" (Solar X/Y),
+    "radec" or None."""
+    axes = [str(header.get(key, "")).upper() for key in ("CTYPE1", "CTYPE2")]
+    if any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR")):
+        return "solar"
+    return "radec" if "RA" in axes[0] or "DEC" in axes[1] else None
+
+
+def sky_frame(path):
+    """As header_frame, for the image ``path`` (None too if it cannot be read)."""
+    try:
+        if is_fits(path):
+            return header_frame(fits_header(path))
+        csys = casa_info(path).coordsys()
+        frame = str(csys.referencecode("direction") or "").upper()
+        names = [name.upper() for name in csys.names()]
+        if "SUN" in frame or "SOLAR-X" in names or "SOLAR-Y" in names:
+            return "solar"
+        if "J2000" in frame or "RIGHT ASCENSION" in names or "DECLINATION" in names:
+            return "radec"
+    except Exception as e:
+        logger.debug(f"No sky frame of {path}: {e}")
+    return None
+
+
+def brightness_unit(path):
+    """The unit of the values of the image ``path`` as it names it, or ""."""
+    unit = fits_header(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
+    return str(unit or "").strip()
 
 
 def file_signature(path):

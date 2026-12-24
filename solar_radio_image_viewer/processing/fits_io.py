@@ -19,6 +19,7 @@ import re
 import shutil
 import tempfile
 import time
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +204,15 @@ def is_fits(path):
     return named_as_fits(path) and not is_casa_image(path)
 
 
+def image_stem(path):
+    """The name of the image ``path`` without its extension: "sun" for
+    sun.fits, sun.fits.gz and sun.image. The dots of a name such as
+    sun_110.74MHz are no extension, nor is the .residual of sun.residual,
+    which lies beside sun.image."""
+    name = os.path.basename(str(path).rstrip("/\\"))
+    return re.sub(r"\.(fits|fts|fit)(\.gz|\.fz)?$|\.(image|im)$", "", name, flags=re.I) or name
+
+
 IMAGE = "image"
 SPECTRUM = "spectrum"
 
@@ -339,7 +349,7 @@ def fits_image_path(path):
         os.makedirs(cache_dir, exist_ok=True)
         # Per process, so a background export of the same image cannot clash
         tmp = f"{cached}.{os.getpid()}.part.fits"
-        _export_casa_image(path, tmp)
+        export_casa_image(path, tmp, stokeslast=False)
         os.replace(tmp, cached)
     _exported[signature] = cached
     return cached
@@ -363,6 +373,7 @@ def casa_observation_date(path):
 
     return Time(mjd, format="mjd").isot
 
+
 # Keywords CASA writes itself from the image's coordinates and beam; when
 # also in an image's extra keywords (miscinfo, e.g. copied from a FITS
 # header) CASA refuses to export it
@@ -375,10 +386,38 @@ _RESERVED_KEYWORD = re.compile(
 )
 
 
-def _export_casa_image(path, fits_path):
+@contextmanager
+def repacking(source, copy):
+    """(reader, writer) of the bytes to copy the FITS file ``source`` to
+    ``copy``, which is gzipped if its name says so (.gz), whether the source
+    is or not."""
+    zipped = [path.lower().endswith(".gz") for path in (source, copy)]
+    read, write = (gzip.open if gz and zipped[0] != zipped[1] else open for gz in zipped)
+    with read(source, "rb") as reader, write(copy, "wb") as writer:
+        yield reader, writer
+
+
+def write_fits(image, fits_path, stokeslast=True):
+    """The open CASA ``image`` tool writes the FITS file ``fits_path``. One
+    named .gz is gzipped here: CASA crashes on that name."""
+    if not fits_path.lower().endswith(".gz"):
+        image.tofits(fits_path, overwrite=True, stokeslast=stokeslast)
+        return
+    plain = f"{fits_path}.fits"
+    try:
+        image.tofits(plain, overwrite=True, stokeslast=stokeslast)
+        with repacking(plain, fits_path) as files:
+            shutil.copyfileobj(*files)
+    finally:
+        if os.path.exists(plain):
+            os.remove(plain)
+
+
+def export_casa_image(path, fits_path, stokeslast=True):
     """Write CASA image ``path`` to FITS file ``fits_path``, leaving out
     extra keywords that clash with those written from the image itself
-    (``path`` is not changed)."""
+    (``path`` is not changed). With CASA's tools, which are not thread-safe:
+    for a process of its own."""
     from .dependencies import IA as image
 
     tool = image()
@@ -386,13 +425,29 @@ def _export_casa_image(path, fits_path):
     try:
         misc = tool.miscinfo()
         if not any(_RESERVED_KEYWORD.match(key) for key in misc):
-            tool.tofits(fits_path, overwrite=True, stokeslast=False)
+            write_fits(tool, fits_path, stokeslast)
             return
         copy = tool.subimage()  # in memory
         try:
             copy.setmiscinfo({k: v for k, v in misc.items() if not _RESERVED_KEYWORD.match(k)})
-            copy.tofits(fits_path, overwrite=True, stokeslast=False)
+            write_fits(copy, fits_path, stokeslast)
         finally:
             copy.close()
     finally:
         tool.close()
+
+
+@contextmanager
+def as_fits(path, copy):
+    """The FITS file to read for the image ``path``: itself (see
+    readable_image_path), or for a CASA image its export to ``copy``, which is
+    gone afterwards."""
+    if not is_casa_image(path):
+        yield readable_image_path(path)
+        return
+    try:
+        export_casa_image(path, copy)
+        yield copy
+    finally:
+        if os.path.exists(copy):
+            os.remove(copy)

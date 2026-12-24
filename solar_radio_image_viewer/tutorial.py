@@ -186,7 +186,7 @@ _MENU_KEYS = (
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
     ("Ctrl+Shift+S", "{Image → Export region as sub-image…}"),
     ("Ctrl+R", "{Image → Export region as CASA region…}"),
-    ("Ctrl+P", "{Tools → Solar phase center shift…}"),
+    ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
 
@@ -681,8 +681,8 @@ SECTIONS = (
         Heading("A figure"),
         Bullets((
             Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, at 300 dpi, as PNG or PDF. For an SVG, "
-                 "choose **All files (*)** and type a name ending in .svg.", "File → Export figure…"),
+                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG.",
+                 "File → Export figure…"),
             "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
             "is chosen ([[measuring]]).",
             "With several images in the tab, it saves the active pane alone ([[comparing]]).",
@@ -690,71 +690,75 @@ SECTIONS = (
             "first with {View → Switch to light mode|Ctrl+D}.",
         )),
         Heading("The image's data"),
-        Para("{File → Export image as} writes the image as a new file (for a folder of images, see "
-             "[[tools-menu]]):"),
+        Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
+             "from unless you choose another folder (for a folder of images, see [[tools-menu]]):"),
         Bullets((
-            "{File → Export image as → FITS…|Ctrl+Shift+F}: the image file as FITS, with every Stokes "
+            "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
             "on, the converted image is saved.",
-            "{File → Export image as → CASA image…}: a CASA image (a folder ending in .image). "
-            "This needs CASA.",
+            "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
+            ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
-            "Solar Y, solar north up, of the Stokes product shown. The image must say when it was "
-            "observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
+            "Solar Y, solar north up, of the Stokes product shown alone. The image must say when it "
+            "was observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
             "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
-            "from its beam and frequency.",
+            "from its beam and frequency, with every Stokes plane.",
         )),
-        Tip("In the FITS and region exports, type the name's ending (.fits, .crtf) yourself: the name "
-            "is kept as it is typed."),
         Heading("A region"),
         Bullets((
-            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the pixels of the selected region (a "
-            "crop of the image) as a new CASA image (of an ellipse, the box round it).",
+            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
+            "region, in every Stokes plane, as FITS or as a CASA image. Round an ellipse or a turned "
+            "box the pixels are blank.",
             "{Image → Export region as CASA region…|Ctrl+R}: the region as a CASA region file (.crtf), "
-            "for CASA tasks such as imstat.",
+            "for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is saved in "
+            "RA/Dec, to use on the image itself.",
             "Both are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (
-        Para("The **Tools** menu makes new image files from others. **Solar phase center shift** "
+        Para("The **Tools** menu makes new image files from others. **Solar phase centre shift** "
              "works on one image or a folder of them; **Transform coordinates**, **Convert units** "
              "and **Convert image format** work on a folder of images (for one image, use "
              "{File → Export image as}: see [[exporting]]). Each of these opens a window with the "
-             "settings at the left and, at the right, **You'll get**: how many images, where they go "
-             "and the first names. The main button says what will happen (**Shift 59 images**, say); "
-             "while it is greyed, **You'll get** says what is missing."),
+             "settings at the left, the folder of the open image among them, and at the right "
+             "**You'll get**: how many images, where they go and the first names. The main button "
+             "says what will happen (**Shift 59 images**, say); while it is greyed, **You'll get** "
+             "says what is missing."),
         Bullets((
-            Item("{Tools → Solar phase center shift…|Ctrl+P} moves an image's coordinates so that the "
+            Item("{Tools → Solar phase centre shift…|Ctrl+P} moves an image's coordinates so that the "
                  "Sun is where it really was (the ionosphere displaces low-frequency images). "
                  "**Find the Sun by**: **Gaussian fit** or **Centre of mass**. **Move the Sun to the "
-                 "image centre** is on at first, and moves the pixels too; turn it off to change only "
-                 "the coordinates.", "Tools → Solar phase center shift…"),
+                 "image centre** is on at first, and moves the pixels too, which leaves an edge blank; "
+                 "turn it off to change only the coordinates.", "Tools → Solar phase centre shift…"),
             "Its **Shift** is **One image** (**Image** is the input and **File** the output, "
-            "centered_<name>.fits beside the image if left empty) or **A folder**: then choose a "
-            "**Reference** image as well; the shift is worked out from it and applied to every "
-            "matching image.",
+            "centered_<name>.fits beside the image if left empty) or **A folder**: the shift is then "
+            "worked out from the **Reference** image and applied to every matching image, which must "
+            "have its size and pixels.",
             "{Tools → Transform coordinates…} converts the images of a folder to helioprojective "
             "coordinates or to RA/Dec.",
             "{Tools → Convert units…} converts them to brightness temperature (K) or to flux density "
             "(Jy/beam).",
-            "{Tools → Convert image format…} converts between FITS files and CASA images. Make CASA "
-            "images only of RA/Dec FITS files: convert a helioprojective (Solar X/Y) FITS to RA/Dec "
-            "first with {Tools → Transform coordinates…} or, for one image, use "
-            "{File → Export image as → CASA image…}, which converts it itself.",
+            "{Tools → Convert image format…} converts between FITS files and CASA images. The CASA "
+            "image of a helioprojective (Solar X/Y) FITS file is in RA/Dec.",
             "{Tools → Create video…}, at the end of the menu, makes a video of a series of images: "
             "see [[videos]].",
         )),
         Heading("In the windows for a folder"),
         Bullets((
             "**Folder** and **Matching** choose the images (*.fits, say); **Save to** gives the folder "
-            "and the **Names** of the new files (* stands for the input's name). Images already in "
-            "the chosen system, unit or format are copied.",
+            "and the **Names** of the new files (* stands for the image's name). Images already in "
+            "the chosen system, unit or format are copied, and new files saved among the images are "
+            "not taken for images the next time.",
+            "**Stokes**, in **Solar phase centre shift** and **Transform coordinates**: **All** writes "
+            "every plane of an image in one file, **I**, **Q**, **U** or **V** that plane alone, and "
+            "**Split** a file for each plane.",
+            "If some of the new files are there already, you are asked once whether to replace or to "
+            "skip them. Skip them to go on with a run that was stopped.",
             "While it runs, the window shows the progress and a log, and **Cancel** becomes **Stop**. "
-            "**Show folder** opens the results.",
+            "Then **Show folder** shows the folder with the new files, and **Open in new tab** the "
+            "first of them in the main window.",
         )),
-        Tip("Files of the same name in the **Save to** folder are replaced: choose a new folder to "
-            "keep earlier results."),
     )),
     Section("videos", "Save and convert", "Videos", (
         Para("{Tools → Create video…} makes a video (MP4, WebM, GIF, AVI or PNG frames) of a series "

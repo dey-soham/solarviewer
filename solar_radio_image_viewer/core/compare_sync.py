@@ -398,13 +398,11 @@ class PaneSync:
         if kind is None or wanted is None or kind == wanted or not pane.hpc_btn.isEnabled():
             return
         outer, self._joining = self._joining, pane
-        pane._quiet_conversion = True
         try:
             # The conversion, then a second load and a draw, as one wait
             with begin_activity("Matching the other panes' sky frame…", self.page, blocking=False):
-                pane.launch_helioprojective_viewer()
+                pane.show_view(frame=wanted, quiet=True)
         finally:
-            pane._quiet_conversion = False
             self._joining = outer
 
     # --------------------------------------------------------- cursor

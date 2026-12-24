@@ -321,20 +321,17 @@ def moved_boxes(move, boxes):
 
 
 def keeps_view(method):
-    """The image ``method`` (of a pane, taking no arguments) leaves shown,
-    a conversion of the one it started with, keeps its view: see
-    ``limits_for``. Inside a step to another file, the view the step keeps
-    stays the one kept."""
+    """The image ``method`` (of a pane) leaves shown, a conversion of the one
+    it started with, keeps its view: see ``limits_for``. Inside a step to
+    another file, the view the step keeps stays the one kept."""
 
-    # (no arguments of its own either: a button's clicked signal then
-    # leaves out its "checked", as it does for the method itself)
     @wraps(method)
-    def wrapper(self):
+    def wrapper(self, *args, **kwargs):
         if getattr(self, "_step_view", None) is not None:
-            return method(self)
+            return method(self, *args, **kwargs)
         self._step_view = self._view_shown()
         try:
-            return method(self)
+            return method(self, *args, **kwargs)
         finally:
             self._step_view = None
             self._marks_carried = None

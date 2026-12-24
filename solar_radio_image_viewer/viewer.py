@@ -50,11 +50,10 @@ from .tools import (
     MeasuringMixin,
     RulerMixin,
     ProfileMixin,
-    TbModeMixin,
     AnnotationsMixin,
     AnnotationCommandsMixin,
+    ConvertedViewMixin,
     FittingMixin,
-    HpcViewMixin,
     SolarDiskMixin,
     ImageStatsMixin,
     SolarEventsMixin,
@@ -153,9 +152,8 @@ class SolarRadioImageTab(
     MeasuringMixin,
     RulerMixin,
     ProfileMixin,
-    TbModeMixin,
     AnnotationsMixin,
-    HpcViewMixin,
+    ConvertedViewMixin,
     SolarDiskMixin,
     ImageStatsMixin,
     SolarEventsMixin,
@@ -223,21 +221,13 @@ class SolarRadioImageTab(
 
         self._measured_image = None  # the image a line was begun on
 
-        # Brightness temperature map state
-        self._tb_mode = False  # Currently showing TB map?
-        self._tb_original_imagename = None  # Original file before TB/Flux conversion
-        self._tb_original_unit = None  # Original unit before conversion
-        self._tb_temp_file = None  # Path to TB/Flux temp file
-        self._original_flux_data = None  # Store original flux data when in TB mode
-        self._original_bunit = None  # Store original unit
-
-        # HPC (Helioprojective) conversion state
-        self._original_imagename = None  # Original RA/Dec file before HPC conversion
-        self._hpc_temp_file = None  # Path to HPC temp file
-        self._hpc_original_imagename = (
-            None  # Original HPC file before RA/Dec conversion
-        )
-        self._radec_temp_file = None  # Path to RA/Dec temp file (from HPC->RA/Dec)
+        # The views of the image in another sky frame or unit than its file
+        # (tools/converted_view.py)
+        self.native_view = None  # The file's own (frame, unit)
+        self._converted = {}  # The temporary copies in others, by (frame, unit)
+        self._converted_from = None  # The file they are copies of
+        self._factor = 1.0  # What those in the other unit multiplied it by
+        self._converting = None  # What is kept while one is loaded (Kept)
 
         # Coordinate-transformed copies of contour images, by source path
         self._contour_conversions = {}
@@ -391,14 +381,10 @@ class SolarRadioImageTab(
 
     def update_tab_name_from_path(self, path):
         """The pane shows the image at ``path``: its tab is named after it
-        (through the page, which names the tab for its panes). A copy made
-        for another unit or frame keeps the name of the image it is of. A
-        pane with no image (it could not be shown) names nothing."""
-        from .core.compare import is_own_copy, pane_name
-
+        (through the page, which names the tab for its panes). A pane with
+        no image (it could not be shown) names nothing."""
         if path and self.imagename and self.page is not None:
-            name = pane_name(self) if is_own_copy(path) else ""
-            self.page.pane_renamed(self, name or os.path.basename(path.rstrip("/")))
+            self.page.pane_renamed(self, os.path.basename(path.rstrip("/")))
 
     def schedule_plot(self, done=None):
         """Draw from the controls in a moment; then the status bar says
@@ -435,13 +421,15 @@ class SolarRadioImageTab(
         return key, float(params[0]), float(params[1])
 
     def _display_to_keep(self):
-        """With the lock on, the display the image about to be loaded
-        keeps: the one a file step started from (the views a converted
-        image passes through on the way are not the user's), else the one
-        shown."""
-        if not self.range_locked:
-            return None
-        return getattr(self, "_step_display", None) or self._shown_display()
+        """The display the image about to be loaded keeps: with the lock on,
+        the one a file step started from (the views a converted image passes
+        through on the way are not the user's); that of the image shown, if
+        it is only converted (show_view) or the lock is on; else none."""
+        if self.range_locked and getattr(self, "_step_display", None) is not None:
+            return self._step_display
+        if self._converting is not None:
+            return self._converting.display
+        return self._shown_display() if self.range_locked else None
 
     def _taken_range(self):
         """(vmin, vmax) a linked pane handed this one for its step
@@ -671,7 +659,8 @@ class SolarRadioImageTab(
                     path or self.imagename,
                     stokes,
                     threshold,
-                    auto_adjust_rms=dir_load,
+                    auto_adjust_rms=dir_load
+                    and not (self._converting is not None and self._converting.pixels),
                     fallback_stokes="I" if dir_load else None,
                     on_read=go_over if path else None,
                 )
@@ -696,11 +685,13 @@ class SolarRadioImageTab(
                     else:
                         self._range_note = "range not kept (another unit or Stokes product)"
                 if held is not None:
-                    # The lock: this image as the last one was shown, its
-                    # range, stretch, colormap and filters (no preset)
+                    # The lock, or the same image converted: this one as the
+                    # last one was shown, its range, stretch, colormap and
+                    # filters (no preset)
                     vmin_val, vmax_val = self._taken_range() or held
                     self.show_range(vmin_val, vmax_val)
-                    self.show_range_preset(None)
+                    if self._converting is None:
+                        self.show_range_preset(None)
                     self.plot_image(
                         vmin_val,
                         vmax_val,
@@ -712,9 +703,10 @@ class SolarRadioImageTab(
                 else:
                     self._show_new_image(stretch, cmap, gamma)
                 # What Reset goes back to, and what a file step converts again
-                self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
-                if getattr(self, "_native_view", None) is None and self.current_image_data is not None:
-                    self._native_view = self._view_kind()
+                if held is None or self._converting is None:
+                    self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
+                if self.native_view is None and self.current_image_data is not None:
+                    self.native_view = self._view_kind()
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range("minmax")
             elif reload_data and self.range_rule:
@@ -733,8 +725,7 @@ class SolarRadioImageTab(
 
             if main_window:
                 if dir_load:
-                    img_name = os.path.basename(self.imagename)
-                    self.show_status_message(self.with_range_note(f"Loaded {img_name}"))
+                    self.show_status_message(self.with_range_note(f"Loaded {self.shown_name()}"))
                 else:
                     self.show_status_message(
                         self.blank_product_note() or dropped or self.contour_note() or "Display updated"
@@ -746,10 +737,10 @@ class SolarRadioImageTab(
         except Exception as e:
             import traceback
 
-            name = os.path.basename(str(path or self.imagename).rstrip("/"))
+            name = self.shown_name(path)
             if dir_load and gone_over:
                 # Show no image rather than the last one under this one's name
-                self._show_no_image(for_now=isinstance(e, Cancelled))
+                self._show_no_image(for_now=isinstance(e, Cancelled) or self._converting is not None)
             if isinstance(e, Cancelled):
                 if main_window:
                     self.show_status_message(f"Loading {name} cancelled")
@@ -766,7 +757,7 @@ class SolarRadioImageTab(
                     "complete (not still being copied or downloaded)."
                 )
             elif isinstance(e, CasaMissing):
-                message = f"{name} could not be read. {e}"
+                reason = f"{name} could not be read. {e}"
             else:
                 reason = f"Something went wrong loading or drawing {name}: {e}"
                 advice = "The details below, and the log (View > Log console), say more."
@@ -779,8 +770,8 @@ class SolarRadioImageTab(
 
     def _show_no_image(self, for_now=False):
         """The tab as it was before its first image, with nothing left of the
-        last one to read or to press. ``for_now``: the loading of a converted
-        copy was cancelled, and what converted it shows the image again."""
+        last one to read or to press. ``for_now``: a converted copy of it was
+        to be loaded, and what converted it shows the image again (show_view)."""
         self.current_image_data = None
         self.figure.clear()
         if not for_now:
@@ -1097,13 +1088,7 @@ class SolarRadioImageTab(
         ):
             if timer is not None:
                 timer.stop()
-        for path in (self._hpc_temp_file, self._radec_temp_file, self._tb_temp_file):
-            if path and os.path.exists(path):
-                try:
-                    os.remove(path)
-                except OSError:
-                    pass
-        self._hpc_temp_file = self._radec_temp_file = self._tb_temp_file = None
+        self._drop_copies()
         self.remove_contour_conversions()
         self.figure.clear()
         self.image_plot = None
