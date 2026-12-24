@@ -166,6 +166,14 @@ def casa_info(imagename):
     return info.copy()
 
 
+def sky_shape(imagename):
+    """The size of an image file in pixels, (x, y). Raises what casa_info
+    does, and ValueError for an image without sky axes."""
+    summary = casa_info(imagename).summary
+    x_idx, y_idx = sky_axes(summary["axisnames"])
+    return int(summary["shape"][x_idx]), int(summary["shape"][y_idx])
+
+
 def fits_header(imagename):
     """Primary-HDU header (an astropy ``Header``) of ``imagename``'s readable copy.
 

@@ -9,9 +9,10 @@ The annotations themselves are drawn by Matplotlib with the image
 ``tools/annotations.py``.
 """
 
-from PyQt5.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
+    QBoxLayout,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -28,14 +29,13 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..dialogs.form import color_combo, field_label, form_block, swatch_icon
+from ..dialogs.form import color_combo, field_label, form_block, line_style_combo, swatch_icon
 from ..ui.styles import SPACE_XS, set_hand_cursor, themed
 from ..ui.widgets import button_bar, dialog_layout, empty_note, vrule
 from .annotation_model import (
     ARROW,
     COLORS,
     EVEN,
-    LINE_STYLES,
     SHAPE,
     SHAPE_TYPES,
     SOLAR_RADII,
@@ -203,7 +203,8 @@ class AnnotationBar(QFrame):
     """The Annotate tool's strip, at the top left corner of the image while
     the tool is on: what a press on the image draws (text, an arrow, a
     rectangle, an ellipse), the colour, and what can be done with the
-    selected annotation (its properties, delete it)."""
+    selected annotation (its properties, delete it). Over a small pane of a
+    compare page it is in two rows."""
 
     tool_chosen = pyqtSignal(str)
     color_chosen = pyqtSignal(str)
@@ -228,9 +229,15 @@ class AnnotationBar(QFrame):
         self.setObjectName("CanvasTools")
         self.setCursor(Qt.ArrowCursor)
         self._color = COLORS[0]
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
-        layout.setSpacing(2)
+        canvas.installEventFilter(self)
+        self._rows = QBoxLayout(QBoxLayout.LeftToRight, self)
+        self._rows.setContentsMargins(SPACE_XS, SPACE_XS, SPACE_XS, SPACE_XS)
+        self._rows.setSpacing(2)
+        tools, actions = QHBoxLayout(), QHBoxLayout()
+        self._between = vrule(16)
+        self._rows.addLayout(tools)
+        self._rows.addWidget(self._between)
+        self._rows.addLayout(actions)
 
         self.tool_buttons = {}
         for name in TOOL_NAMES:
@@ -239,8 +246,7 @@ class AnnotationBar(QFrame):
             button.setAutoExclusive(True)
             button.clicked.connect(lambda _on, name=name: self.tool_chosen.emit(name))
             self.tool_buttons[name] = button
-            layout.addWidget(button)
-        layout.addWidget(vrule(16))
+            tools.addWidget(button)
 
         self.color_button = QToolButton()
         self.color_button.setFocusPolicy(Qt.NoFocus)
@@ -248,21 +254,24 @@ class AnnotationBar(QFrame):
         self.color_button.setIconSize(QSize(ICON_PX, ICON_PX))
         self.color_button.setPopupMode(QToolButton.InstantPopup)
         self.color_button.setMenu(self._color_menu())
-        layout.addWidget(self.color_button)
+        actions.addWidget(self.color_button)
         self.properties_button = self._button(
             "properties", "Properties of the selected annotation (or double-click it)"
         )
         self.properties_button.clicked.connect(self.properties_asked)
-        layout.addWidget(self.properties_button)
+        actions.addWidget(self.properties_button)
         self.delete_button = self._button("delete", "Delete the selected annotation (Delete)")
         self.delete_button.clicked.connect(self.delete_asked)
-        layout.addWidget(self.delete_button)
-        layout.addWidget(vrule(16))
+        actions.addWidget(self.delete_button)
+        actions.addWidget(vrule(16))
 
         self.more_button = self._button("more", "Solar radius circles, undo, delete all")
         self.more_button.setPopupMode(QToolButton.InstantPopup)
         self.more_button.setMenu(self._more_menu())
-        layout.addWidget(self.more_button)
+        actions.addWidget(self.more_button)
+        for row in (tools, actions):
+            row.setSpacing(2)
+            row.addStretch()  # (the shorter of two rows keeps to the left)
 
         themed(self, lambda palette: self._show_color(palette))
         self.set_selected(False)
@@ -348,10 +357,21 @@ class AnnotationBar(QFrame):
         self.clear_action.setEnabled(any_annotations)
 
     def place(self):
-        """At the top left corner of the canvas, over everything on it."""
-        self.adjustSize()
+        """At the top left corner of the canvas, over everything on it: in
+        one row, or in two if that is wider than the canvas."""
+        for direction in (QBoxLayout.LeftToRight, QBoxLayout.TopToBottom):
+            self._rows.setDirection(direction)
+            self._between.setVisible(direction == QBoxLayout.LeftToRight)
+            self.adjustSize()
+            if self.width() + 2 * self.MARGIN <= self.parentWidget().width():
+                break
         self.move(self.MARGIN, self.MARGIN)
         self.raise_()
+
+    def eventFilter(self, canvas, event):
+        if event.type() == QEvent.Resize and self.isVisible():
+            self.place()
+        return False
 
     # A press on the strip between its buttons is not one on the image
     def mousePressEvent(self, event):
@@ -462,8 +482,14 @@ def _spin(low, high, value, step=1.0, decimals=1):
     return box
 
 
-def _position(name=None):
+def _position():
     return _spin(-1e7, 1e7, 0.0, 1.0, 1)
+
+
+def _entered(box, value):
+    """What ``box`` was set to; ``value`` itself while that is what it
+    shows (it shows a decimal, and must not round the rest away)."""
+    return value if abs(box.value() - value) <= 0.51 * 10 ** -box.decimals() else box.value()
 
 
 def _choose_color(combo, color):
@@ -516,27 +542,31 @@ class AnnotationProperties(QDialog):
 
     def _page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        layout = QVBoxLayout()
         layout.setSpacing(12)
+        outer.addLayout(layout)
+        outer.addStretch()  # (the window is as tall as the tallest page)
         return page, layout
 
     def _text_page(self):
         page, layout = self._page()
-        grid = form_block(layout)
+        longest = "Background"
+        grid = form_block(layout, longest=longest)
         grid.addWidget(field_label("Text"), 0, 0)
         self.text_edit = QLineEdit()
         self.text_edit.textEdited.connect(self._changed)
         grid.addWidget(self.text_edit, 0, 1)
 
-        grid = form_block(layout, "Position (pixels)", pairs=2)
+        grid = form_block(layout, "Position (pixels)", pairs=2, longest=longest)
         self.text_x, self.text_y = _position(), _position()
         for column, (name, box) in enumerate((("X", self.text_x), ("Y", self.text_y))):
             grid.addWidget(field_label(name), 0, 2 * column)
             grid.addWidget(box, 0, 2 * column + 1)
             box.valueChanged.connect(self._changed)
 
-        grid = form_block(layout, "Style", pairs=2)
+        grid = form_block(layout, "Style", pairs=2, longest=longest)
         self.text_color = color_combo(COLORS)
         self.text_size = QSpinBox()
         self.text_size.setRange(6, 72)
@@ -594,7 +624,6 @@ class AnnotationProperties(QDialog):
         self.shape_unit = QComboBox()
         self.shape_unit.addItem("Pixels", "pixels")
         self.shape_unit.addItem("Arcsec", "arcsec")
-        self.shape_unit.setToolTip("The unit of the width and height; the centre is in pixels")
         self.shape_turn = _spin(-360.0, 360.0, 0.0, 5.0)
         self.shape_height_label = field_label("Height")
         self.shape_turn_label = field_label("Angle (°)")
@@ -612,9 +641,7 @@ class AnnotationProperties(QDialog):
 
         grid = form_block(layout, "Style", pairs=2)
         self.shape_color = color_combo(COLORS)
-        self.shape_line = QComboBox()
-        for name, value in LINE_STYLES:
-            self.shape_line.addItem(name, value)
+        self.shape_line = line_style_combo()
         self.shape_line_width = _spin(0.5, 10.0, 1.5, 0.5)
         self.shape_opacity = _spin(0.05, 1.0, 0.9, 0.1, 2)
         self.shape_fill = QCheckBox("Fill")
@@ -697,9 +724,15 @@ class AnnotationProperties(QDialog):
                 self.shape_label.setText(a.get("label", ""))
             self.shape_x.setValue(a["center_x"])
             self.shape_y.setValue(a["center_y"])
-            self.shape_width.setValue(a["width"])
-            self.shape_height.setValue(a.get("height", a["width"]))
+            self._show_sizes(a)
             self.shape_unit.setCurrentIndex(max(self.shape_unit.findData(a.get("unit", "pixels")), 0))
+            located = bool(self._tab.current_wcs)
+            self.shape_unit.setEnabled(located)
+            self.shape_unit.setToolTip(
+                "The unit of the width and height; the centre is in pixels"
+                if located
+                else "In pixels: the image has no coordinate system to give its scale"
+            )
             self.shape_turn.setValue(a.get("angle", 0.0))
             _choose_color(self.shape_color, a.get("color", "white"))
             self.shape_line.setCurrentIndex(max(self.shape_line.findData(a.get("linestyle", "-")), 0))
@@ -730,8 +763,8 @@ class AnnotationProperties(QDialog):
         if kind == TEXT:
             a.update(
                 text=self.text_edit.text(),
-                x=self.text_x.value(),
-                y=self.text_y.value(),
+                x=_entered(self.text_x, a["x"]),
+                y=_entered(self.text_y, a["y"]),
                 color=self.text_color.currentData(),
                 fontsize=self.text_size.value(),
                 fontweight=self.text_weight.currentText().lower(),
@@ -740,7 +773,7 @@ class AnnotationProperties(QDialog):
             )
         elif kind == ARROW:
             for box, key in zip(self.arrow_ends, ("x1", "y1", "x2", "y2")):
-                a[key] = box.value()
+                a[key] = _entered(box, a[key])
             a.update(
                 color=self.arrow_color.currentData(),
                 linewidth=self.arrow_width.value(),
@@ -748,15 +781,16 @@ class AnnotationProperties(QDialog):
             )
         else:
             fill = self.shape_fill.isChecked()
+            if self.shape_unit.currentData() != a.get("unit", "pixels"):
+                self._change_unit(a, self.shape_unit.currentData())
             a.update(
                 type=self.shape_type.currentData(),
                 label=self.shape_label.text().strip(),
-                center_x=self.shape_x.value(),
-                center_y=self.shape_y.value(),
-                width=self.shape_width.value(),
-                height=self.shape_height.value(),
-                unit=self.shape_unit.currentData(),
-                angle=self.shape_turn.value(),
+                center_x=_entered(self.shape_x, a["center_x"]),
+                center_y=_entered(self.shape_y, a["center_y"]),
+                width=_entered(self.shape_width, a["width"]),
+                height=_entered(self.shape_height, a.get("height", a["width"])),
+                angle=_entered(self.shape_turn, a.get("angle", 0.0)),
                 color=self.shape_color.currentData(),
                 linestyle=self.shape_line.currentData(),
                 linewidth=self.shape_line_width.value(),
@@ -766,6 +800,22 @@ class AnnotationProperties(QDialog):
             )
             self._show_shape_fields()
         self._tab.annotation_edited(kind, a, by=self)
+
+    def _change_unit(self, a, unit):
+        """The sizes of the shape ``a`` in ``unit``: on the image it stays
+        as large as it is."""
+        scale = self._tab.pixels_per_arcsec()
+        factor = scale if unit == "pixels" else 1 / scale
+        a.update(width=a["width"] * factor, height=a.get("height", a["width"]) * factor, unit=unit)
+        self._loading = True
+        try:
+            self._show_sizes(a)
+        finally:
+            self._loading = False
+
+    def _show_sizes(self, a):
+        self.shape_width.setValue(a["width"])
+        self.shape_height.setValue(a.get("height", a["width"]))
 
     def _delete(self):
         if self._bound is not None:

@@ -224,7 +224,8 @@ class HelpMixin:
     # Keys and mouse gestures of the image, which no menu shows. Handled by
     # handle_view_key (R, 1, +, -, arrows, the tools' keys), the regions'
     # keys (roi_stats.py _on_region_key), the annotations' (annotations.py
-    # _annot_key), keyPressEvent below (Space, Enter, Esc), the file
+    # _annot_key), the ruler's and the profile's (measuring.py
+    # _on_measure_key), keyPressEvent below (Space, Enter, Esc), the file
     # navigation shortcuts ([ ] { }) and the window's tab keys (menus.py
     # _create_tab_keys); keep this list in step with them.
     IMAGE_KEYS = [
@@ -237,12 +238,16 @@ class HelpMixin:
         ("B", "Rectangle tool"),
         ("E", "Ellipse tool"),
         ("L", "Ruler tool (measure a distance)"),
-        ("P", "Profile tool (the flux along a line cut)"),
+        ("P", "Profile tool (the values along a line)"),
         ("A", "Annotate tool (text, arrows and shapes on the image)"),
         ("Delete  or  Backspace", "Delete the selected region or annotation"),
         ("Enter", "Change the selected annotation (Annotate tool)"),
         ("Space  or  Enter", "Redraw the image"),
-        ("Esc", "Leave a text field (the keys above then work again); deselect the region or annotation"),
+        (
+            "Esc",
+            "Leave a text field (the keys above then work again); deselect the region or annotation; "
+            "give up a half-drawn ruler or profile line",
+        ),
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),

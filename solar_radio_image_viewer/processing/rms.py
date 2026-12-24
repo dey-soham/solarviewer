@@ -8,8 +8,11 @@ import numpy as np
 
 from .dependencies import IA
 from .fits_io import readable_image_path
+from .image_data import default_rms_box
 from .image_meta import casa_obs_time, sky_axes
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
+
+MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
 
 
 def estimate_rms_near_Sun(imagename, stokes="I", box=(0, 200, 0, 130)):
@@ -40,6 +43,38 @@ def estimate_rms_near_Sun(imagename, stokes="I", box=(0, 200, 0, 130)):
         tuple(slice(None) if axis in (x_idx, y_idx) else 0 for axis in range(len(shape)))
     ]
     return rms_in_box(plane, box)
+
+
+def _edge_bands(shape):
+    """Bands along the four edges of an image indexed [x, y], as
+    [x1, x2, y1, y2]: the bottom one is the box a new image gets, then the
+    top, left and right."""
+    nx, ny = shape
+    return [
+        ("bottom band", default_rms_box(shape)),
+        ("top band", [int(0.05 * nx), int(0.95 * nx), int(0.80 * ny), int(0.98 * ny)]),
+        ("left band", [int(0.02 * nx), int(0.20 * nx), int(0.05 * ny), int(0.95 * ny)]),
+        ("right band", [int(0.80 * nx), int(0.98 * nx), int(0.05 * ny), int(0.95 * ny)]),
+    ]
+
+
+def _measured(data, box):
+    x1, x2, y1, y2 = (int(v) for v in box)
+    return int(np.isfinite(data[max(x1, 0) : max(x2, 0), max(y1, 0) : max(y2, 0)]).sum())
+
+
+def noise_box(data, rms_box):
+    """The box to measure the noise in, and a note when it is not the one
+    asked for: ``rms_box`` when it holds at least MIN_BOX_PIXELS measured
+    pixels; else the edge band holding the most (an image turned north up
+    or a coronagraph's mask can leave the asked-for box blank); else
+    (None, note)."""
+    if _measured(data, rms_box) >= MIN_BOX_PIXELS:
+        return list(rms_box), ""
+    name, band = max(_edge_bands(data.shape), key=lambda item: _measured(data, item[1]))
+    if _measured(data, band) >= MIN_BOX_PIXELS:
+        return band, f"the set box has too few measured pixels: measured in the {name}"
+    return None, "no measured pixels near the edges"
 
 
 def sun_pixel(csys, shape):

@@ -1,0 +1,87 @@
+"""
+The pixels a region of an image holds, and the statistics of pixels.
+
+Planes are indexed [x, y], and pixel ``i`` is centred on ``i``, as it is
+drawn: a region holds the pixels whose middle is inside its outline or on it,
+whatever its shape and however it is turned. Without Qt, so that a process of
+its own measures what the window does.
+"""
+
+import math
+
+import numpy as np
+
+# How near its outline a pixel's middle still counts as on it (pixels): the
+# mouse lands on the middle of a pixel only to within rounding
+HAIR = 1e-6
+# What is listed of a region and of an image, in this order
+STATISTICS = ("Min", "Max", "Mean", "Std dev", "Sum", "RMS")
+
+
+def _between(low, high, size):
+    """The pixels of an axis of ``size`` whose middles are from ``low`` to
+    ``high``: the first and the end (excluded), the same when there is none."""
+    first = max(0, math.ceil(low - HAIR))
+    return first, max(first, min(size, math.floor(high + HAIR) + 1))
+
+
+def region_pixels(shape, corners, angle, size):
+    """The pixels a region holds of an image of ``size`` [x, y]: the box they
+    are in (x1, x2, y1, y2; the ends excluded), and which of the box's pixels
+    they are, a mask [x, y]. None when it holds none.
+
+    ``shape`` is "rect" or "ellipse"; ``corners`` (x1, y1, x2, y2) are those
+    of its box, before it is turned ``angle`` degrees anticlockwise about its
+    middle.
+    """
+    x1, y1, x2, y2 = corners
+    centre_x, centre_y = (x1 + x2) / 2, (y1 + y2) / 2
+    half_w, half_h = abs(x2 - x1) / 2, abs(y2 - y1) / 2
+    cos_t, sin_t = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    # How far it reaches along x and y, turned
+    if shape == "ellipse":
+        reach_x = math.hypot(half_w * cos_t, half_h * sin_t)
+        reach_y = math.hypot(half_w * sin_t, half_h * cos_t)
+    else:
+        reach_x = half_w * abs(cos_t) + half_h * abs(sin_t)
+        reach_y = half_w * abs(sin_t) + half_h * abs(cos_t)
+    left, right = _between(centre_x - reach_x, centre_x + reach_x, size[0])
+    low, high = _between(centre_y - reach_y, centre_y + reach_y, size[1])
+
+    x, y = np.ogrid[left:right, low:high]
+    along = (x - centre_x) * cos_t + (y - centre_y) * sin_t  # (the region's own axes)
+    across = (y - centre_y) * cos_t - (x - centre_x) * sin_t
+    half_w, half_h = half_w + HAIR, half_h + HAIR
+    if shape == "ellipse":
+        held = (along / half_w) ** 2 + (across / half_h) ** 2 <= 1
+    else:
+        held = (np.abs(along) <= half_w) & (np.abs(across) <= half_h)
+    columns, rows = np.flatnonzero(held.any(axis=1)), np.flatnonzero(held.any(axis=0))
+    if not columns.size:
+        return None
+    first, last, bottom, top = (int(v) for v in (columns[0], columns[-1], rows[0], rows[-1]))
+    box = (left + first, left + last + 1, low + bottom, low + top + 1)
+    return box, held[first : last + 1, bottom : top + 1]
+
+
+def statistics(values):
+    """The STATISTICS of ``values``, by name, and how many of them are
+    measured: a blank pixel (NaN, or the infinity of a ratio) counts for
+    nothing. NaN for each when none is."""
+    values = np.asarray(values, dtype=np.float64)
+    measured = np.isfinite(values)
+    count = int(np.count_nonzero(measured))
+    if not count:
+        return dict.fromkeys(STATISTICS, math.nan), 0
+    if count < values.size:
+        values = values[measured]
+    total = float(values.sum())
+    found = (
+        float(values.min()),
+        float(values.max()),
+        total / count,
+        float(values.std()),
+        total,
+        math.sqrt(float(np.square(values).sum()) / count),
+    )
+    return dict(zip(STATISTICS, found)), count

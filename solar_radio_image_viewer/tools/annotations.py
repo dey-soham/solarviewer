@@ -7,8 +7,10 @@ the image's corner says what a press on the image draws: a click places
 text, typed where it goes; a drag draws an arrow or a shape. A click on an
 annotation selects it: it is dragged to move it, by its handles to resize
 or turn it, double-clicked to change it (a text's words where they are,
-anything else in the properties window), and Delete removes it. Every
-change can be undone.
+anything else in the properties window), and Delete removes it.
+
+Every change can be undone. The history (``remember_change``) is the
+pane's, and holds the changes to its regions (``tools/roi_stats.py``) too.
 
 What an annotation is is in ``tools/annotation_model.py``; what the tool
 shows in ``tools/annotation_ui.py``; how annotations are drawn in
@@ -16,10 +18,12 @@ shows in ``tools/annotation_ui.py``; how annotations are drawn in
 """
 
 import copy
+import itertools
 import json
 import logging
 import math
 import time
+from typing import NamedTuple
 
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from PyQt5.QtCore import QSettings, Qt
@@ -65,6 +69,7 @@ logger = logging.getLogger(__name__)
 
 # How many changes can be undone
 HISTORY = 100
+_numbers = itertools.count()
 # A press this soon after typed text was kept by clicking away from it only
 # ends the typing (seconds)
 TYPING_ENDED_S = 0.3
@@ -78,6 +83,14 @@ HINT = (
 _SETTINGS_KEY = "annotations/next"
 _shared = {"tool": "text", "color": DEFAULT_COLOR, "styles": {TEXT: {}, ARROW: {}, SHAPE: {}}}
 _shared_read = False
+
+
+class Change(NamedTuple):
+    """A change that can be undone or redone."""
+
+    number: int  # later changes have higher ones, whichever pane they are of
+    what: str  # "Annotation" or "Region"
+    kept: object  # what to go back to
 
 
 def shared():
@@ -121,8 +134,9 @@ class AnnotationsMixin:
     Host attributes/methods used:
 
     ``annotate_action``, ``arrow_annotations``, ``canvas``, ``_data_in_axes``,
-    ``figure``, ``_nav_axes``, ``region_tool_changed``, ``shape_annotations``,
-    ``share_tool``, ``show_status_message``, ``text_annotations``
+    ``figure``, ``_nav_axes``, ``_region_press_at``, ``region_tool_changed``,
+    ``restore_regions``, ``shape_annotations``, ``share_tool``,
+    ``show_status_message``, ``text_annotations``
     """
 
     annotating = False  # whether the Annotate tool is the one in use
@@ -271,15 +285,20 @@ class AnnotationsMixin:
     # Undo
     # ------------------------------------------------------------------
 
-    def annotation_checkpoint(self):
-        """Remember the annotations as they are, before a change to them."""
-        self._annot_undo.append(snapshot(self.annotation_lists()))
+    def remember_change(self, what, kept):
+        """``what`` ("Annotation" or "Region") is about to be changed:
+        ``kept``, how it is now, is what undoing goes back to."""
+        self._annot_undo.append(Change(next(_numbers), what, kept))
         del self._annot_undo[:-HISTORY]
         self._annot_redo.clear()
 
+    def annotation_checkpoint(self):
+        """Remember the annotations as they are, before a change to them."""
+        self.remember_change("Annotation", snapshot(self.annotation_lists()))
+
     def forget_annotation_history(self):
-        """The annotations were placed afresh (another image, another
-        frame): what they were before is no longer where to go back to."""
+        """The annotations and regions were placed afresh (another image,
+        another frame): what they were before is no longer where to go back to."""
         self._annot_undo.clear()
         self._annot_redo.clear()
 
@@ -294,30 +313,48 @@ class AnnotationsMixin:
         return None
 
     def _annot_restore(self, kept):
+        """The annotations are as ``kept`` (a snapshot) has them again.
+        Returns how they were till now."""
+        till_now = snapshot(self.annotation_lists())
         index = self._annot_selected_index()
         for kind, name in LISTS.items():
             getattr(self, name)[:] = copy.deepcopy(kept[kind])
         self.selected_annotation = None
         if index is not None and index[1] < len(getattr(self, LISTS[index[0]])):
             self.selected_annotation = (index[0], getattr(self, LISTS[index[0]])[index[1]])
+        return till_now
 
     def undo_annotation(self):
-        if not self._annot_undo:
-            self.show_status_message("Nothing to undo")
-            return
-        self._annot_redo.append(snapshot(self.annotation_lists()))
-        self._annot_restore(self._annot_undo.pop())
-        self._annot_changed()
-        self.show_status_message("Annotation change undone")
+        """Undo the last change to the annotations or the regions."""
+        self._go_back("_annot_undo", "_annot_redo", "undo", "undone")
 
     def redo_annotation(self):
-        if not self._annot_redo:
-            self.show_status_message("Nothing to redo")
+        """Make the change that was undone last again."""
+        self._go_back("_annot_redo", "_annot_undo", "redo", "redone")
+
+    def _go_back(self, history, other, do, done):
+        if self._annot_press_at is not None or self._region_press_at is not None:
+            return  # (in the middle of a drag, which Esc drops)
+        pane, change = self._last_change(history)
+        if change is None:
+            self.show_status_message(f"Nothing to {do}")
             return
-        self._annot_undo.append(snapshot(self.annotation_lists()))
-        self._annot_restore(self._annot_redo.pop())
+        getattr(pane, history).remove(change)
+        restore = pane.restore_regions if change.what == "Region" else pane._annot_restore
+        getattr(pane, other).append(Change(next(_numbers), change.what, restore(change.kept)))
         self._annot_changed()
-        self.show_status_message("Annotation change redone")
+        self.show_status_message(f"{change.what} change {done}")
+
+    def _last_change(self, history):
+        """(pane, change): the last change in this pane's ``history``, or a
+        later one to the regions made in a pane that follows it: they share
+        those. (this pane, None) if there is none."""
+        found = [(self, change) for change in getattr(self, history)[-1:]]
+        page = getattr(self, "page", None)
+        if page is not None:
+            for pane in page.sync.followers(self):
+                found += [(pane, change) for change in getattr(pane, history) if change.what == "Region"][-1:]
+        return max(found, key=lambda item: item[1].number, default=(self, None))
 
     # ------------------------------------------------------------------
     # The tool
@@ -811,7 +848,7 @@ class AnnotationsMixin:
                 pass
             elif drawn and not self._annot_big_enough(kind, annotation):
                 # Too small to be meant: as if nothing had been drawn
-                self._annot_restore(self._annot_undo.pop())
+                self._annot_restore(self._annot_undo.pop().kept)
                 self.selected_annotation = None
             elif annotation == press["start"]:
                 self._annot_undo.pop()  # (moved back to where it was)
@@ -885,7 +922,7 @@ class AnnotationsMixin:
             if press is not None and press["dragging"]:
                 self._annot_press_at = None
                 self._annot_live = None
-                self._annot_restore(self._annot_undo.pop())
+                self._annot_restore(self._annot_undo.pop().kept)
                 if press["grab"][0] == "draw":
                     self.selected_annotation = None
                 self._annot_changed()
@@ -1020,10 +1057,10 @@ class AnnotationCommandsMixin:
         menu.addSeparator()
         self.annotation_undo_action = self._action(
             menu, "Undo", lambda: self.annotation_command("undo_annotation"),
-            "Undo the last change to the annotations", "Ctrl+Z")
+            "Undo the last change to the annotations or the regions", "Ctrl+Z")
         self.annotation_redo_action = self._action(
             menu, "Redo", lambda: self.annotation_command("redo_annotation"),
-            "Redo the change to the annotations that was undone", ["Ctrl+Shift+Z", "Ctrl+Y"])
+            "Make the change that was undone last again", ["Ctrl+Shift+Z", "Ctrl+Y"])
         menu.aboutToShow.connect(self._refresh_annotate_menu)
 
     def _refresh_annotate_menu(self):

@@ -41,6 +41,8 @@ def font_params():
     return dict(_font_params)
 
 
+USUAL_DIAMETER = 32.0  # arcmin, the Sun's for an image without a date
+
 DEFAULT_SOLAR_DISK_STYLE = {
     "color": "white",
     "linestyle": "--",
@@ -81,14 +83,13 @@ DEFAULT_PLOT_SETTINGS = {
     "tick_direction": "out",
     "tick_length": 4,
     "tick_width": 1.0,
-    # Padding settings
+    # Margins, made for the fonts and the figure's size unless
+    # use_tight_layout is off: then those here, as fractions of the figure
+    "use_tight_layout": True,
     "pad_left": 0.135,
     "pad_right": 1.0,
     "pad_top": 0.95,
     "pad_bottom": 0.08,
-    "pad_wspace": 0.2,
-    "pad_hspace": 0.2,
-    "use_tight_layout": False,
 }
 
 

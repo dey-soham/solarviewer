@@ -3,6 +3,7 @@ ROI statistics tool for SolarViewer.
 """
 
 import itertools
+import logging
 import math
 
 import numpy as np
@@ -18,12 +19,12 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSpinBox,
-    QTableWidgetItem,
     QWidget,
 )
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
-from ..dialogs.form import canvas_ground, field_label, stat_row
+from ..dialogs.form import canvas_ground, field_label, readable_number, stat_row
+from ..processing.regions import region_pixels, statistics
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import style_figure
@@ -32,6 +33,8 @@ from ..ui.widgets import button_bar, dialog_layout
 from .geometry import HANDLES, TURN_STEP, handle_points
 from .geometry import turned as _turned
 from .preview import contrast_colors
+
+logger = logging.getLogger(__name__)
 
 # The histogram redraws this long after the last change of its bins
 HISTOGRAM_SETTLE_MS = 150
@@ -46,6 +49,14 @@ def _place(centre, width, height, turn=""):
     """What the Statistics tab says of where a region is: its ``centre`` in
     the image's frame, and its size in arcsec."""
     return f"Centre: {centre}\nSize: {width:.1f}″ × {height:.1f}″{turn}"
+
+
+def pixel_count(size, measured):
+    """How many pixels, and how many of them are blank: "1,681 pixels, 37 blank"."""
+    text = f"{size:,} pixel{'s' * (size != 1)}"
+    if measured == size:
+        return text
+    return text + (", all blank" if not measured else f", {size - measured:,} blank")
 
 
 def shift_held(event):
@@ -112,6 +123,11 @@ class Region:
             return x1 <= x <= x2 and y1 <= y <= y2
         a, b = (x2 - x1) / 2, (y2 - y1) / 2
         return a > 0 and b > 0 and ((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1
+
+    def on_image(self, size):
+        """Whether any of it can be on an image of ``size`` [x, y] pixels."""
+        xs, ys = zip(*self.outline())
+        return max(xs) > -0.5 and min(xs) < size[0] - 0.5 and max(ys) > -0.5 and min(ys) < size[1] - 0.5
 
     def area(self):
         x1, y1, x2, y2 = self.corners
@@ -297,19 +313,20 @@ class RegionLayer(CanvasOverlay):
     contrast with the image. With the Rectangle or Ellipse tool, the
     selected region is drawn stronger, faintly filled, with handles to
     resize it and a round one to turn it; with the other tools every region
-    looks the same.
+    looks the same. The RMS box is on it, dashed, while its window is open.
     """
 
     def __init__(self, tab):
         super().__init__(tab)
         self.preview = None  # (shape, corners) of a region being drawn
         self.edited = None  # (region, corners, angle) of a region being moved, resized or turned
+        self.rms_box = None  # (x1, x2, y1, y2) while its window is open
         tab.canvas.region_layer = self  # (the canvas's other overlays raise it)
 
     def paintEvent(self, event):
         tab = self._tab
         ax = tab._nav_axes()
-        if ax is None or not (tab.regions or self.preview):
+        if ax is None or not (tab.regions or self.preview or self.rms_box):
             return
         clip = self.axes_rect()
         line, halo = (QColor(c) for c in contrast_colors(tab))
@@ -343,7 +360,25 @@ class RegionLayer(CanvasOverlay):
             self.draw_handles(painter, corners, angle, line, halo)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True)
+        if self.rms_box is not None:
+            self._draw_rms_box(painter, line, halo)
         painter.end()
+
+    def _draw_rms_box(self, painter, line, halo):
+        """The RMS box round its pixels, with its name."""
+        x1, x2, y1, y2 = (v - 0.5 for v in self.rms_box)
+        box = QRectF(*self.to_widget([(x1, y1), (x2, y2)])).normalized()
+        painter.setBrush(Qt.NoBrush)
+        for colour, width in ((halo, 3.2), (line, 1.4)):
+            painter.setPen(QPen(colour, width, Qt.CustomDashLine, Qt.FlatCap))
+            pen = painter.pen()
+            pen.setDashPattern([5 / width, 4 / width])  # (the same dashes, whatever the width)
+            painter.setPen(pen)
+            painter.drawRect(box)
+        name = QPainterPath()
+        name.addText(box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), self.font(), "RMS box")
+        painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.fillPath(name, line)
 
     def _outline(self, painter, points, line, halo, strong):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
@@ -373,39 +408,36 @@ class RoiStatsMixin:
     Host attributes/methods used:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
-    ``_in_measurement_mode``, ``_nav_axes``, ``parent``, ``region_mode``,
-    ``_region_layer``, ``region_links_dot``, ``regions``, ``selected_region``,
-    ``show_status_message``, ``stats_table``
+    ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
+    ``region_mode``, ``_region_layer``, ``region_links_dot``,
+    ``remember_change``, ``settings_windows``, ``_region_uses``, ``regions``,
+    ``selected_region``, ``show_status_message``, ``stats_table``
     """
 
-    def show_roi_stats(self, roi, ra_dec_info=""):
-        if roi.size == 0:  # (a region off the image)
-            self.current_roi = None
-            self._hide_roi_stats()
-            return
-
+    def show_roi_stats(self, roi, place=""):
+        """Show the statistics of a region's pixels ``roi``, under what
+        says where it is (``place``)."""
         self._roi_values = roi  # (for the histogram: an ellipse's pixels, not its box's)
-        rmin = np.nanmin(roi)
-        rmax = np.nanmax(roi)
-        rmean = np.nanmean(roi)
-        rstd = np.nanstd(roi)
-        rsum = np.nansum(roi)
-        rrms = np.sqrt(np.nanmean(roi**2))
-
-        self.info_label.setText(f"{ra_dec_info}")
-
-        stats_values = [rmin, rmax, rmean, rstd, rsum, rrms]
-        for i, val in enumerate(stats_values):
-            self.stats_table.setItem(i, 1, QTableWidgetItem(f"{val:.6g}"))
+        found, measured = statistics(roi)
+        count = pixel_count(np.size(roi), measured)
+        self.info_label.setText(f"{place} · {count}" if place else count)
+        for row, value in enumerate(found.values()):
+            self.stats_table.item(row, 1).setText(readable_number(value, 6))
         self.stats_table.show()  # (hidden until there are statistics)
-        self.histogram_btn.show()
-        self.fit_gaussian_btn.show()
         self.export_region_btn.show()
+        for button, tip in self._region_uses.items():
+            button.setEnabled(measured > 0)
+            button.setToolTip(tip if measured else "Every pixel in the region is blank")
+            button.show()
 
         if self.window():
-            self.show_status_message(
-                f"Region: {roi.size} pixels · mean {rmean:.4g} · sum {rsum:.4g} · RMS {rrms:.4g}"
-            )
+            says = f"Region: {count}"
+            if measured:
+                says += "".join(
+                    f" · {name} {readable_number(found[key])}"
+                    for name, key in (("mean", "Mean"), ("sum", "Sum"), ("RMS", "RMS"))
+                )
+            self.show_status_message(says)
 
     def _show_roi_histogram(self):
         """Show histogram of pixel values in current ROI with fitting options"""
@@ -697,89 +729,81 @@ class RoiStatsMixin:
     # deleted; the selected one's statistics are shown
     # ------------------------------------------------------------------
 
-    def on_rectangle(self, eclick, erelease):
-        """A rectangle from ``eclick`` to ``erelease`` (anything with
-        ``xdata`` and ``ydata``) is added as a region."""
-        self.add_region("rect", (eclick.xdata, eclick.ydata, erelease.xdata, erelease.ydata))
-
-    def on_ellipse(self, eclick, erelease):
-        """The ellipse in the box from ``eclick`` to ``erelease`` is added as a region."""
-        self.add_region("ellipse", (eclick.xdata, eclick.ydata, erelease.xdata, erelease.ydata))
+    # A change the user makes comes with ``follow``: it can be undone, and
+    # the panes following this one get it too. Their copies are changed
+    # without it.
 
     def add_region(self, shape, corners, key=None, angle=0.0, follow=True, select=True):
         """Add a ``shape`` region in the box with ``corners``, turned by
-        ``angle``, and with ``select`` select it; with ``follow``, the panes
-        following this one get a copy."""
+        ``angle``, and with ``select`` select it."""
         if self.current_image_data is None or None in corners:
             return None
         region = Region(shape, corners, key, angle)
+        if follow:
+            self._region_checkpoint(region.key)
         self.regions.append(region)
         if select:
             self.select_region(region, follow=False)
         else:
             self._region_layer.refresh()
             self._refresh_region_controls()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_added(self, region)
+        if follow:
+            self._tell_followers("region_added", region)
         return region
 
     def edit_region(self, region, corners, angle=None, follow=True):
         """``region`` moved or resized to the box ``corners`` (and turned to
-        ``angle``, if given): measured again, and with ``follow`` its copies
-        in the panes following this one move with it."""
-        region.corners = _box(corners)
-        if angle is not None:
-            region.angle = float(angle)
+        ``angle``, if given), and measured again."""
+        corners = _box(corners)
+        angle = region.angle if angle is None else float(angle)
+        if follow and (corners, angle) != (region.corners, region.angle):
+            self._region_checkpoint(region.key)
+        region.corners, region.angle = corners, angle
         if region is self.selected_region:
             self._measure_selected()
         self._region_layer.refresh()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_changed(self, region)
+        if follow:
+            self._tell_followers("region_changed", region)
 
     def select_region(self, region, follow=True):
-        """Select ``region`` (or nothing, None): its statistics are shown,
-        and (with ``follow``) its copies are selected in the panes
-        following this one."""
+        """Select ``region`` (or nothing, None): its statistics are shown."""
         self.selected_region = region
         self._measure_selected()
         self._region_layer.refresh()
-        page = getattr(self, "page", None)
-        if follow and page is not None:
-            page.sync.region_selected(self, region)
+        if follow:
+            self._tell_followers("region_selected", region)
 
     def delete_region(self, region=None, follow=True):
-        """Delete ``region`` (the selected one by default), and with
-        ``follow`` its copies in the panes following this one."""
+        """Delete ``region`` (the selected one by default)."""
         region = region or self.selected_region
-        if region is None or region not in self.regions:
+        if region not in self.regions:
             return
-        self.regions.remove(region)
-        if region is self.selected_region:
-            self.select_region(None, follow=False)
-        else:
-            self._region_layer.refresh()
-            self._refresh_region_controls()
-        page = getattr(self, "page", None)
         if follow:
-            if page is not None:
-                page.sync.region_deleted(self, region.key)
-            self.show_status_message("Region deleted")
+            self._region_checkpoint(region.key)
+        self._take_region_off(region)
+        if follow:
+            self._tell_followers("region_deleted", region.key)
+            self.show_status_message("Region deleted (Ctrl+Z brings it back)")
 
-    def clear_regions(self, follow=True):
-        """Delete every region (and with ``follow`` their copies)."""
+    def clear_regions(self):
+        """Delete every region."""
+        keys = [region.key for region in self.regions]
+        if not keys:
+            return
+        self._region_checkpoint(*keys)
         for region in list(self.regions):
-            self.delete_region(region, follow=follow)
-        if follow:
-            self.show_status_message("Regions cleared")
+            self._take_region_off(region)
+            self._tell_followers("region_deleted", region.key)
+        self.show_status_message(
+            "Region deleted (Ctrl+Z brings it back)" if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
+        )
 
     def _confirm_clear_regions(self):
         count = len(self.regions)
         if count and QMessageBox.question(
             self,
-            "Clear regions",
-            f"Delete all {count} region{'s' * (count != 1)} on this image?",
+            "Delete regions",
+            f"Delete {'the region' if count == 1 else f'all {count} regions'} on this image?",
             QMessageBox.Yes | QMessageBox.No,
             QMessageBox.No,
         ) == QMessageBox.Yes:
@@ -788,6 +812,56 @@ class RoiStatsMixin:
     def region_by_key(self, key):
         return next((region for region in self.regions if region.key == key), None)
 
+    def _take_region_off(self, region):
+        self.regions.remove(region)
+        if region is self.selected_region:
+            self.select_region(None, follow=False)
+        else:
+            self._region_layer.refresh()
+            self._refresh_region_controls()
+
+    def _tell_followers(self, what, *args):
+        """``what`` (region_added, region_changed, region_selected or
+        region_deleted) happened here: the panes following this one do it too."""
+        page = getattr(self, "page", None)
+        if page is not None:
+            getattr(page.sync, what)(self, *args)
+
+    def _region_checkpoint(self, *keys):
+        """The regions with ``keys`` are about to be added, changed or
+        deleted: how they are goes into the history (tools/annotations.py)."""
+        self.remember_change("Region", self._regions_as_they_are(keys))
+
+    def _regions_as_they_are(self, keys):
+        """What restore_regions goes back to: where the regions with ``keys``
+        are, {key: (shape, corners, angle), or None for one there is not},
+        and the key of the selected one."""
+        found = {key: self.region_by_key(key) for key in keys}
+        places = {key: region and (region.shape, region.corners, region.angle) for key, region in found.items()}
+        return places, self.selected_region and self.selected_region.key
+
+    def restore_regions(self, kept):
+        """The regions ``kept`` names are as it has them again, here and in
+        the panes following this one. Returns how they were till now."""
+        places, selected = kept
+        till_now = self._regions_as_they_are(places)
+        for key, place in places.items():
+            region = self.region_by_key(key)
+            if place is None:
+                if region is not None:
+                    self._take_region_off(region)
+                    self._tell_followers("region_deleted", key)
+                continue
+            shape, corners, angle = place
+            if region is None:
+                region = self.add_region(shape, corners, key, angle, follow=False, select=False)
+                self._tell_followers("region_added", region)
+            else:
+                self.edit_region(region, corners, angle, follow=False)
+                self._tell_followers("region_changed", region)
+        self.select_region(self.region_by_key(selected))
+        return till_now
+
     def _measure_selected(self):
         """The selected region's statistics, from the image as it is now."""
         self._measured_data = self.current_image_data
@@ -795,12 +869,8 @@ class RoiStatsMixin:
         if region is None or self.current_image_data is None:
             self.current_roi = None
             self._hide_roi_stats()
-        elif region.shape == "rect" and region.angle % 90 == 0:
-            # Upright, or turned by quarters: the pixels of its box
-            xs, ys = zip(*region.outline())
-            self._rect_stats(min(xs), min(ys), max(xs), max(ys))
         else:
-            self._masked_stats(region.shape, *region.corners, angle=region.angle)
+            self._region_stats(region)
         self._refresh_region_controls()
         page = getattr(self, "page", None)
         if page is not None:
@@ -811,7 +881,11 @@ class RoiStatsMixin:
                        self.export_region_btn):
             widget.hide()
         if self.selected_region is not None:
-            self.info_label.setText("The selected region is off the image.")
+            self.info_label.setText(
+                "The selected region is off the image."
+                if self.current_image_data is None or not self.selected_region.on_image(self.current_image_data.shape)
+                else "The selected region lies between the pixels: no pixel has its middle in it. Make it larger."
+            )
             return
         count = len(self.regions)
         self.info_label.setText(
@@ -828,6 +902,9 @@ class RoiStatsMixin:
         self.delete_region_btn.setVisible(delete)
         self.region_links_dot.setVisible(delete and clear)
         self.clear_regions_btn.setVisible(clear)
+        window = self.settings_windows.get("RMS box")
+        if window is not None:  # (it can take the selected region's box)
+            window.show_region()
 
     def region_tool_changed(self):
         """Another tool: the regions are drawn (and offered for editing)
@@ -851,9 +928,7 @@ class RoiStatsMixin:
         data = self.current_image_data
         if self.regions and self._measured_data is not data:
             for region in list(self.regions):
-                x1, y1, x2, y2 = region.corners
-                # Display x runs along the data's first axis, y along its second
-                if data is None or x2 < 0 or x1 > data.shape[0] or y2 < 0 or y1 > data.shape[1]:
+                if data is None or not region.on_image(data.shape):
                     self.delete_region(region, follow=False)
             self._measure_selected()
         self.region_tool_changed()
@@ -1021,174 +1096,53 @@ class RoiStatsMixin:
         elif event.key in ("delete", "backspace") and self.selected_region is not None:
             self.delete_region()
 
-    def _rect_stats(self, x1, y1, x2, y2):
-        """Show the statistics of the rectangle from (x1, y1) to (x2, y2)."""
-        # (a hair under a whole pixel, as the mouse lands, is that pixel)
-        x1, x2, y1, y2 = (int(np.floor(v + 1e-6)) for v in (x1, x2, y1, y2))
+    def _region_stats(self, region):
+        """Show the statistics of ``region``: of the pixels whose middles
+        are in it (processing/regions.py)."""
+        data = self.current_image_data
+        found = region_pixels(region.shape, region.corners, region.angle, data.shape)
+        if found is None:
+            self.current_roi = None
+            self._hide_roi_stats()
+            return
+        (x1, x2, y1, y2), held = found
+        # The box its pixels are in, for the fit and the exports
+        self.current_roi = (x1, x2, y1, y2)
+        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region))
 
-        xlow, xhigh = sorted([x1, x2])
-        ylow, yhigh = sorted([y1, y2])
-
-        xlow = max(0, xlow)
-        ylow = max(0, ylow)
-        xhigh = min(self.current_image_data.shape[0], xhigh)
-        yhigh = min(self.current_image_data.shape[1], yhigh)
-
-        self.current_roi = (xlow, xhigh, ylow, yhigh)
-        roi = self.current_image_data[xlow:xhigh, ylow:yhigh]
-
-        ra_dec_info = ""
-        if self.current_wcs:
-            try:
+    def _region_place(self, region):
+        """What the Statistics tab says of where ``region`` is: the middle
+        and the size of what is drawn, on the sky or, without coordinates,
+        in pixels."""
+        x1, y1, x2, y2 = region.corners
+        x, y = _centre(region.corners)
+        width, height = x2 - x1, y2 - y1
+        # (turned half a turn, either shape is the same: over -90 to 90°)
+        turn = f", rotated {90 - (90 - region.angle) % 180:.1f}°" if region.angle else ""
+        in_pixels = f"Centre: pixel {x:.1f}, {y:.1f}\nSize: {width:.1f} × {height:.1f} pixels{turn}"
+        if not self.current_wcs:
+            return in_pixels
+        try:
+            lon, lat = world_degrees(self.current_wcs, x, y)
+            if self._is_already_hpc():
+                # (either can come in 0 to 360°)
+                lon, lat = (((v + 180) % 360 - 180) * 3600 for v in (lon, lat))
+                centre = f"Solar X {lon:.1f}″, Solar Y {lat:.1f}″"
+            else:
                 import astropy.units as u
                 from astropy.coordinates import SkyCoord
 
-                # (by the projection: RA is not linear in x, it goes as 1 / cos Dec)
-                center_wx, center_wy = world_degrees(
-                    self.current_wcs, (xlow + xhigh) / 2, (ylow + yhigh) / 2
+                sky = SkyCoord(ra=lon * u.deg, dec=lat * u.deg)
+                centre = (
+                    f"RA {sky.ra.to_string(unit=u.hour, sep=':', precision=1)}, "
+                    f"Dec {sky.dec.to_string(sep=':', precision=1)}"
                 )
-                _hdr = getattr(self, "_cached_fits_header", None) or {}
-                per_x, per_y = pixel_scales_deg(self.current_wcs)
-                w_degrees = (xhigh - xlow) * per_x
-                h_degrees = (yhigh - ylow) * per_y
-
-                ctype1_roi = str(_hdr.get("CTYPE1", "")).upper()
-                if "SOLAR" in ctype1_roi:
-                    # SOLAR-X/Y: WCS values are in arcsec (crval was set directly)
-                    sx = center_wx * 3600.0  # degrees -> arcsec
-                    sy = center_wy * 3600.0
-                    w_arcsec = w_degrees * 3600.0
-                    h_arcsec = h_degrees * 3600.0
-                    ra_dec_info = _place(f"Solar X {sx:.1f}″, Solar Y {sy:.1f}″", w_arcsec, h_arcsec)
-                elif "HPLN" in ctype1_roi:
-                    # Unwrap helioprojective to [-180, 180]
-                    center_wx = ((center_wx + 180.0) % 360.0) - 180.0
-                    center_wy = ((center_wy + 180.0) % 360.0) - 180.0
-                    hx = center_wx * 3600.0
-                    hy = center_wy * 3600.0
-                    w_arcsec = w_degrees * 3600.0
-                    h_arcsec = h_degrees * 3600.0
-                    ra_dec_info = _place(f"Solar X {hx:.1f}″, Solar Y {hy:.1f}″", w_arcsec, h_arcsec)
-                else:
-                    center_coord = SkyCoord(
-                        ra=center_wx * u.degree, dec=center_wy * u.degree
-                    )
-                    width = w_degrees * u.degree
-                    height = h_degrees * u.degree
-                    ra_dec_info = _place(
-                        f"RA {center_coord.ra.to_string(unit=u.hour, sep=':', precision=1)}, "
-                        f"Dec {center_coord.dec.to_string(sep=':', precision=1)}",
-                        width.to_value(u.arcsec), height.to_value(u.arcsec),
-                    )
-            except Exception as e:
-                ra_dec_info = f"\nRA/Dec conversion error: {str(e)}"
-
-        self.show_roi_stats(roi, ra_dec_info)
-
-    def _masked_stats(self, shape, x1, y1, x2, y2, angle=0.0):
-        """Show the statistics of the ellipse (or rectangle, ``shape``) in
-        the box from (x1, y1) to (x2, y2), turned ``angle`` degrees
-        anticlockwise about its centre: of the pixels whose middles are in it."""
-
-        # Calculate ellipse parameters in display coordinates
-        center_x = (x1 + x2) / 2
-        center_y = (y1 + y2) / 2
-        width = abs(x2 - x1)
-        height = abs(y2 - y1)
-
-        if width < 1 or height < 1:
-            self.current_roi = None
-            self._hide_roi_stats()
-            return
-
-        # The displayed image is transposed from current_image_data:
-        # display x runs along the data's rows (axis 0), y along its columns
-        # (axis 1). The region's half-axes, and how far it reaches along x
-        # and y once turned
-        t = np.radians(angle)
-        cos_t, sin_t = np.cos(t), np.sin(t)
-        half_w, half_h = width / 2, height / 2
-        if shape == "ellipse":
-            reach_x = np.hypot(half_w * cos_t, half_h * sin_t)
-            reach_y = np.hypot(half_w * sin_t, half_h * cos_t)
-        else:
-            reach_x = half_w * abs(cos_t) + half_h * abs(sin_t)
-            reach_y = half_w * abs(sin_t) + half_h * abs(cos_t)
-
-        # The mask, over the box the region reaches (no pixel outside it is in)
-        h, w = self.current_image_data.shape  # h = rows (axis 0), w = cols (axis 1)
-        row_low = max(0, int(np.floor(center_x - reach_x)))
-        row_high = min(h, int(np.ceil(center_x + reach_x)) + 1)
-        col_low = max(0, int(np.floor(center_y - reach_y)))
-        col_high = min(w, int(np.ceil(center_y + reach_y)) + 1)
-        rows, cols = np.ogrid[row_low:row_high, col_low:col_high]
-        dx, dy = rows - center_x, cols - center_y
-        along = dx * cos_t + dy * sin_t  # along the region's first axis
-        across = dy * cos_t - dx * sin_t
-        if shape == "ellipse":
-            mask = (along / half_w) ** 2 + (across / half_h) ** 2 <= 1
-        else:
-            mask = (np.abs(along) <= half_w) & (np.abs(across) <= half_h)
-
-        # Get pixels within the region
-        roi_data = self.current_image_data[row_low:row_high, col_low:col_high][mask]
-
-        if roi_data.size == 0:
-            self.current_roi = None
-            self._hide_roi_stats()
-            return
-
-        # Store the ROI as its bounding box for compatibility
-        # current_roi uses data coordinates: (row_low, row_high, col_low, col_high)
-        self.current_roi = (
-            max(0, int(center_x - reach_x)),
-            min(h, int(center_x + reach_x)),
-            max(0, int(center_y - reach_y)),
-            min(w, int(center_y + reach_y)),
-        )
-
-        ra_dec_info = ""
-        if self.current_wcs:
-            try:
-                import astropy.units as u
-                from astropy.coordinates import SkyCoord
-
-                _hdr = getattr(self, "_cached_fits_header", None) or {}
-
-                # center_x, center_y are in display coordinates (used for WCS)
-                wx_c, wy_c = world_degrees(self.current_wcs, center_x, center_y)
-
-                # Angular size of the region (along its own axes, as turned)
-                per_x, per_y = (v * 3600 for v in pixel_scales_deg(self.current_wcs))  # arcsec
-                angular_width = width * np.hypot(per_x * cos_t, per_y * sin_t)
-                angular_height = height * np.hypot(per_x * sin_t, per_y * cos_t)
-                # (turned half a turn, either shape is the same)
-                turn = f", rotated {(angle + 90) % 180 - 90:.1f}°" if angle else ""
-
-                ctype1_ell = str(_hdr.get("CTYPE1", "")).upper()
-                if "SOLAR" in ctype1_ell:
-                    sx = wx_c * 3600.0
-                    sy = wy_c * 3600.0
-                    ra_dec_info = _place(
-                        f"Solar X {sx:.1f}″, Solar Y {sy:.1f}″", angular_width, angular_height, turn
-                    )
-                elif "HPLN" in ctype1_ell:
-                    # Unwrap helioprojective to [-180, 180]
-                    wx_c = ((wx_c + 180.0) % 360.0) - 180.0
-                    wy_c = ((wy_c + 180.0) % 360.0) - 180.0
-                    hx = wx_c * 3600.0
-                    hy = wy_c * 3600.0
-                    ra_dec_info = _place(
-                        f"Solar X {hx:.1f}″, Solar Y {hy:.1f}″", angular_width, angular_height, turn
-                    )
-                else:
-                    center_coord = SkyCoord(ra=wx_c * u.degree, dec=wy_c * u.degree)
-                    ra_dec_info = _place(
-                        f"RA {center_coord.ra.to_string(unit=u.hour, sep=':', precision=1)}, "
-                        f"Dec {center_coord.dec.to_string(sep=':', precision=1)}",
-                        angular_width, angular_height, turn,
-                    )
-            except Exception as e:
-                ra_dec_info = f"\nRA/Dec conversion error: {str(e)}"
-
-        self.show_roi_stats(roi_data, ra_dec_info)
+            # Its size along its own axes, as it is turned
+            per_x, per_y = (v * 3600 for v in pixel_scales_deg(self.current_wcs))
+            t = math.radians(region.angle)
+            width *= math.hypot(per_x * math.cos(t), per_y * math.sin(t))
+            height *= math.hypot(per_x * math.sin(t), per_y * math.cos(t))
+        except Exception as e:
+            logger.warning(f"No sky position of the region: {e}")
+            return in_pixels
+        return _place(centre, width, height, turn)

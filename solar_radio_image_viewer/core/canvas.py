@@ -13,7 +13,10 @@ from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
+from ..dialogs.form import readable_number
+from ..processing.sky_view import position_text
 from ..tools import RegionMode
+from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
 
 logger = logging.getLogger(__name__)
@@ -179,7 +182,7 @@ def _format_value(value, unit):
     """A pixel value for the cursor readout, e.g. ``-30.42 Jy/beam``."""
     if np.ma.is_masked(value) or not np.isfinite(value):
         return "no data"
-    return f"{float(value):.4g} {unit}".strip()
+    return f"{readable_number(value)} {unit}".strip()
 
 
 def _keep_overlap(lim, lo, hi):
@@ -208,8 +211,9 @@ class CanvasMixin:
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
     ``annotation_picture_stale``, ``_annot_refresh``, ``init_annotations``,
     ``cursor_readout``, ``image_plot``, ``init_region_editor``, ``_is_panning``,
+    ``_in_measurement_mode``, ``_on_measure_key``,
     ``_profile_method``, ``_profile_mode``, ``profile_action``, ``ruler_action``,
-    ``_ruler_mode``, ``_ruler_start``, ``_profile_start``,
+    ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
     ``_update_beam_position``, ``_view_anim``, ``window``, ``_zoom_timer``
     """
@@ -237,10 +241,6 @@ class CanvasMixin:
         self._region_press_at = None
         self.imagename = None
 
-        self.solar_disk_center = None
-        self.solar_disk_diameter_arcmin = 32.0
-        self.solar_disk_auto_compute = True
-
         self.canvas.mpl_connect("motion_notify_event", self.on_mouse_move)
         self.canvas.mpl_connect("scroll_event", self._on_mouse_scroll)
         self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
@@ -249,16 +249,20 @@ class CanvasMixin:
         self.canvas.mpl_connect("motion_notify_event", self._region_motion)
         self.canvas.mpl_connect("button_release_event", self._region_release)
         self.canvas.mpl_connect("key_press_event", self._on_region_key)
+        self.canvas.mpl_connect("key_press_event", self._on_measure_key)
 
         self._pinch_filter = _PinchFilter(self)
         self.canvas.installEventFilter(self._pinch_filter)
 
         # Moving views show a picture until they settle; see _ViewPreview
         self._view_preview = _ViewPreview(self.canvas)
+        self.canvas.view_preview = self._view_preview  # (the ruler's line waits for it)
         # The regions, over everything else on the canvas
         self._region_layer = RegionLayer(self)
         # ...and the Annotate tool's handles (tools/annotations.py)
         self.init_annotations()
+        self._mouse_at = None  # the mouse on the canvas (its pixels), while over the image
+        self._cursor_at = None  # the position on the image that the readout is of
         self._drawn_view = None
         self._preview_source = None
         self._overview_source = None
@@ -267,7 +271,7 @@ class CanvasMixin:
         self._settle_timer.setInterval(SETTLE_MS)
         self._settle_timer.timeout.connect(self._settle_view)
         self.canvas.mpl_connect("draw_event", self._on_canvas_drawn)
-        self.canvas.mpl_connect("figure_leave_event", lambda event: self._cursor_left())
+        self.canvas.mpl_connect("figure_leave_event", lambda event: self._mouse_left())
         # A resized canvas gets margins for its new size before it is drawn
         self.canvas.mpl_connect("resize_event", lambda event: self.relayout_for_size())
 
@@ -286,6 +290,7 @@ class CanvasMixin:
         empty = getattr(self, "empty_canvas", None)
         if empty is not None:
             empty.refresh()
+        self._mouse_at = self._cursor_at = None
         readout = getattr(self, "cursor_readout", None)
         if readout is not None:
             readout.set_state("no image")
@@ -395,31 +400,21 @@ class CanvasMixin:
         self.show_status_message(message)
 
     def zoom_60arcmin(self):
+        """Show one degree by one of the sky, about the middle of the view."""
         ax = self._nav_axes()
-        if ax is None or self.current_wcs is None:
+        if ax is None:
             return
+        if self.current_wcs is None:
+            self.show_status_message("No 1° × 1° to show: this image has no sky coordinates")
+            return
+        from ..shape_annotations import pixel_scales_deg
 
-        try:
-            xlim, ylim = self._view_target(ax)
-            xcenter = (xlim[0] + xlim[1]) / 2
-            ycenter = (ylim[0] + ylim[1]) / 2
-
-            from ..shape_annotations import pixel_scales_deg
-
-            dx_deg, dy_deg = pixel_scales_deg(self.current_wcs)
-            arcmin_60_deg = 60.0 / 60.0
-            pixels_x = arcmin_60_deg / dx_deg
-            pixels_y = arcmin_60_deg / dy_deg
-
-            self._animate_view(
-                ax,
-                (xcenter - pixels_x / 2, xcenter + pixels_x / 2),
-                (ycenter - pixels_y / 2, ycenter + pixels_y / 2),
-            )
-            self.show_status_message("Zoomed to 1°×1°")
-        except Exception as e:
-            logger.error(f"Error in zoom_60arcmin: {e}")
-            self.show_status_message(f"Error in zoom_60arcmin: {e}")
+        limits = []
+        for (low, high), scale in zip(self._view_target(ax), pixel_scales_deg(self.current_wcs)):
+            middle, half = (low + high) / 2, 0.5 / scale
+            limits.append((middle - half, middle + half))
+        self._animate_view(ax, *limits)
+        self.show_status_message("Showing 1° × 1°")
 
     def reset_view(self, show_status_message=True, animate=False):
         """Reset the view to show the full image"""
@@ -525,8 +520,8 @@ class CanvasMixin:
             self._set_view(ax, new_xlim, new_ylim)
 
     def _init_box_zoom(self, ax):
-        """Right-drag draws a box on ``ax`` and zooms to it, in every mode but
-        the measurement tools."""
+        """Right-drag draws a box on ``ax`` and zooms to it, whichever tool
+        is chosen."""
         from matplotlib.widgets import RectangleSelector
 
         old = getattr(self, "_zoom_box", None)
@@ -546,7 +541,7 @@ class CanvasMixin:
     def _zoom_to_box(self, press, release):
         """Zoom so the dragged box fills the view (grown to the view's shape)."""
         ax = self._nav_axes()
-        if ax is None or ax is not self._zoom_box.ax or self._in_measurement_mode():
+        if ax is None or ax is not self._zoom_box.ax:
             return
         if None in (press.xdata, press.ydata, release.xdata, release.ydata):
             return
@@ -733,15 +728,53 @@ class CanvasMixin:
         self.annotation_picture_stale()
         self._refresh_overlays()
         self._show_zoom(ax)
+        self._refresh_cursor()
         page = getattr(self, "page", None)
         if page is not None:
             page.pane_drawn(self)
+
+    def _mouse_left(self):
+        """The mouse left the canvas. (The readout stays, to be read or
+        copied; a click on the next image's button refreshes it.)"""
+        self._mouse_at = None
+        self._cursor_left()
 
     def _cursor_left(self):
         """The mouse left the image: no crosshair in the other panes."""
         page = getattr(self, "page", None)
         if page is not None:
             page.sync.cursor_left()
+
+    def mouse_position(self):
+        """The position on the image that is under the mouse, or None."""
+        ax = self._nav_axes()
+        if ax is None or self._mouse_at is None:
+            return None
+        x, y = self._mouse_at
+        x0, y0, x1, y1 = ax.bbox.extents  # (empty in a pane that has no size yet)
+        if not (x0 < x1 and y0 < y1 and x0 <= x <= x1 and y0 <= y <= y1):
+            return None
+        return tuple(ax.transData.inverted().transform((x, y)))
+
+    def _refresh_cursor(self):
+        """The readout again, of the image as it is drawn now (another file,
+        plane, unit or view): of what is under the mouse, or, once the mouse
+        has left, of the position it named last."""
+        ax = self._nav_axes()
+        if ax is None or self._mouse_at is None and self._cursor_at is None:
+            return
+        at = self.mouse_position()
+        if at is None and self._mouse_at is None and pixel_at(*self._cursor_at, self.current_image_data.shape):
+            at = self._cursor_at
+        if at is not None:
+            self._show_cursor_at(ax, *at)
+        else:
+            self._no_cursor()
+
+    def _no_cursor(self):
+        """Nothing to read out: the mouse is not over the image."""
+        self._cursor_at = None
+        self.cursor_readout.set_state(READOUT_HINT)
 
     def _show_zoom(self, ax):
         """The toolbar's zoom readout: the image's width over the view's."""
@@ -798,19 +831,6 @@ class CanvasMixin:
     # Mouse
     # ------------------------------------------------------------------
 
-    def _in_measurement_mode(self):
-        return (hasattr(self, "_ruler_mode") and self._ruler_mode) or (
-            hasattr(self, "_profile_mode") and self._profile_mode
-        )
-
-    def _measuring_now(self):
-        """Whether a ruler or profile line is being drawn: from its first
-        click to its second its preview is over the canvas."""
-        return self._in_measurement_mode() and (
-            getattr(self, "_ruler_start", None) is not None
-            or getattr(self, "_profile_start", None) is not None
-        )
-
     def _in_pan_mode(self):
         return (
             getattr(self, "region_mode", None) == RegionMode.PAN
@@ -819,6 +839,9 @@ class CanvasMixin:
         )
 
     def on_mouse_move(self, event):
+        ax = self._nav_axes()
+        over = ax is not None and event.inaxes is ax  # (the colorbar is axes too)
+        self._mouse_at = tuple(ax.transData.transform((event.xdata, event.ydata))) if over else None
         if self._is_panning:
             self._pan_to_mouse(event)
             return
@@ -827,8 +850,8 @@ class CanvasMixin:
             self.cursor_readout.set_state("no image")
             return
 
-        if not event.inaxes:
-            self.cursor_readout.set_state(READOUT_HINT)
+        if not over:
+            self._no_cursor()
             self.canvas.setCursor(Qt.ArrowCursor)
             self._cursor_left()
             return
@@ -840,59 +863,40 @@ class CanvasMixin:
             cursor = Qt.OpenHandCursor if self._in_pan_mode() else Qt.CrossCursor
         self.canvas.setCursor(cursor)
 
-        x, y = round(event.xdata), round(event.ydata)
         page = getattr(self, "page", None)
         if page is not None:
             page.sync.cursor_moved(self, event.xdata, event.ydata)
+        self._show_cursor_at(ax, event.xdata, event.ydata)
 
-        # Delegate coordinate and value formatting to Matplotlib Artists
-        try:
-            ax = event.inaxes
-            im = self.image_plot
-
-            # 1. Get exact World coordinates as Matplotlib would show them
-            world_str = ax.format_coord(event.xdata, event.ydata)
-            # Remove any trailing [value] Matplotlib might have appended to format_coord
-            import re
-
-            world_str = (
-                re.sub(r"\s*\[.*?\]$", "", world_str).replace("(world)", "").strip()
-            )
-
-            # 2. The pixel value, with the image's unit; when a radial
-            # filter is drawn or the background taken away, the image's
-            # own value comes first and the drawn value after it
-            cursor_data = im.get_cursor_data(event)
-            unit = self.value_unit()
-            if cursor_data is None:
-                val_str = ""
-            elif self.radial_filter != "off" or self.display_data() is not self.current_image_data:
-                from .compare_sync import value_at
-
-                raw = value_at(self, event.xdata, event.ydata)
-                shown = _format_value(cursor_data, "")
-                mark = (
-                    "× median" if self.radial_filter == "ratio" else "σ" if self.radial_filter != "off" else "less background"
-                )
-                val_str = f"{_format_value(raw if raw is not None else np.nan, unit)}  ({shown} {mark})"
-            else:
-                val_str = _format_value(cursor_data, unit)
-            self.cursor_readout.show_cursor(f"{x}, {y}", world_str, val_str)
+    def _show_cursor_at(self, ax, x, y):
+        """The readout of the position (``x``, ``y``): the pixel it is in,
+        its sky coordinates and that pixel's value, with the unit. Off the
+        image (its border, a view wider than it) there are the coordinates
+        alone."""
+        self._cursor_at = x, y
+        world = ""
+        if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
+            try:
+                world = position_text(ax.wcs, x, y)
+            except Exception as e:
+                logger.debug(f"No coordinates at ({x}, {y}): {e}")
+        pixel = pixel_at(x, y, self.current_image_data.shape)
+        if pixel is None:
+            self.cursor_readout.show_cursor("", world, "", state=READOUT_HINT)
             return
-
-        except Exception as e:
-            # Fallback to simple pixel info if Artist API fails
-            logger.debug(f"Coordinate Readout Fallback: {e}")
-            self.cursor_readout.show_cursor(f"{x}, {y}", "", "")
+        value = _format_value(self.current_image_data[pixel], self.value_unit())
+        # With a radial filter drawn, or the background taken away, the
+        # image's own value comes first and the drawn one after it
+        drawn = self.display_data()
+        if drawn is not self.current_image_data:
+            mark = {"off": "less background", "ratio": "× median"}.get(self.radial_filter, "σ")
+            value = f"{value}  ({_format_value(drawn[pixel], '')} {mark})"
+        self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value)
 
     def _on_mouse_press(self, event):
         """Start a drag pan (middle button, or left in Pan mode); double-click zooms."""
         ax = self._nav_axes()
         if ax is None or event.inaxes is not ax:
-            return
-
-        # The Ruler and Profile tools redraw badly if the view moves mid-measurement
-        if self._in_measurement_mode():
             return
 
         pan_mode = self._in_pan_mode()
@@ -958,13 +962,6 @@ class CanvasMixin:
         if not steps:
             return
 
-        # The Ruler and Profile tools redraw badly if the view moves mid-measurement
-        if self._in_measurement_mode():
-            self.show_status_message(
-                "Scroll to zoom suspended in measurement mode", timeout=2000
-            )
-            return
-
         # Trackpads send many small steps; gliding each would lag behind the fingers
         animate = abs(steps) >= 1 and not self._is_panning
         self._zoom_about(
@@ -974,7 +971,7 @@ class CanvasMixin:
     def _on_pinch(self, event):
         """Trackpad pinch: zoom about the fingers."""
         ax = self._nav_axes()
-        if ax is None or self._in_measurement_mode():
+        if ax is None:
             return
         x, y = self.canvas.mouseEventCoords(event)
         if not ax.bbox.contains(x, y):

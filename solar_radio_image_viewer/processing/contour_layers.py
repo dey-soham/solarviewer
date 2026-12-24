@@ -13,6 +13,8 @@ import uuid
 import numpy as np
 
 from .image_meta import casa_info, fits_header
+from .regions import statistics
+from .rms import noise_box
 
 logger = logging.getLogger(__name__)
 
@@ -46,8 +48,9 @@ CONTOUR_COLOR_NAMES = {
     "black": "Black",
 }
 
-# Keys of a layer that hold loaded data rather than settings
-_LAYER_RUNTIME_KEYS = ("contour_data", "contour_wcs", "loaded_path", "dim_w", "dim_h")
+# Keys of a layer that hold loaded data rather than settings: the plane, its
+# coordinate system and the file they were read from, or why there is none
+_LAYER_RUNTIME_KEYS = ("contour_data", "contour_wcs", "loaded_path", "why_not")
 
 # Settings whose change means a layer's data must be loaded again
 _LAYER_LOAD_KEYS = (
@@ -91,11 +94,15 @@ def new_contour_layer(index=0, **settings):
         "contour_data": None,
         "contour_wcs": None,
         "loaded_path": None,
-        "dim_h": 0,
-        "dim_w": 0,
+        "why_not": None,
     }
     layer.update(settings)
     return layer
+
+
+def forget_loaded(layer):
+    """``layer`` is read again when it is next drawn."""
+    layer.update(dict.fromkeys(_LAYER_RUNTIME_KEYS))
 
 
 def default_contour_options():
@@ -115,16 +122,17 @@ def contour_layer_name(layer, image_name="Current image"):
     the image shown itself is called ``image_name``)."""
     if layer.get("label"):
         return layer["label"]
-    if layer.get("source") == "external" and layer.get("external_image"):
-        source = _short_source_name(layer["external_image"])
-    elif layer.get("source") == "series" and (
-        layer.get("series_files") or layer.get("series_dir")
-    ):
+    if layer.get("source") == "external":
+        path = layer.get("external_image")
+        source = _short_source_name(path) if path else "No image chosen"
+    elif layer.get("source") == "series":
         series = layer.get("series_files") or []
         if series:
             source = _short_source_name(series[0])
-        else:  # not scanned yet: the folder's name
+        elif layer.get("series_dir"):  # not scanned yet: the folder's name
             source = os.path.basename(os.path.normpath(layer["series_dir"])) or "Series"
+        else:
+            source = "No folder chosen"
     else:
         source = image_name
     return f"{source} · {layer.get('stokes', 'I')}"
@@ -176,25 +184,22 @@ def merge_contour_layers(old_layers, new_layers):
             for key in _LAYER_RUNTIME_KEYS:
                 layer[key] = old.get(key)
         else:
-            layer.update({k: None for k in ("contour_data", "contour_wcs", "loaded_path")})
-            layer.setdefault("dim_h", 0)
-            layer.setdefault("dim_w", 0)
+            forget_loaded(layer)
         merged.append(layer)
     return merged
 
 
 def box_rms(contour_data, rms_box):
-    """RMS of ``contour_data`` in ``rms_box`` (the std of all of it if the
-    box can't be used): the noise that sigma levels are multiples of."""
-    try:
-        region = contour_data[rms_box[0] : rms_box[1], rms_box[2] : rms_box[3]]
-        region = region[np.isfinite(region)]
-        rms = np.sqrt(np.mean(region**2)) if region.size else 0.0
+    """The noise that sigma levels are multiples of: the RMS of
+    ``contour_data`` in ``rms_box``, or where the image's own statistics
+    measure it when that box is blank (processing/rms.py); the standard
+    deviation of all of it when there is no noise in either."""
+    box, _note = noise_box(contour_data, rms_box)
+    if box is not None:
+        rms = statistics(contour_data[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
         if rms > 0:
             return rms
-        logger.warning("The RMS box has no signal, using std")
-    except Exception as e:
-        logger.warning(f"Could not calculate RMS from box, using std: {e}")
+    logger.warning("The RMS box has no signal, using the standard deviation")
     return np.nanstd(contour_data)
 
 
@@ -202,43 +207,24 @@ def contour_levels(layer, contour_data, abs_max=None, rms=None):
     """(positive, negative) contour levels of ``layer`` for ``contour_data``:
     fractions of the peak, multiples of the RMS in its RMS box, or absolute.
     ``abs_max`` / ``rms`` give the peak / RMS to use instead of the data's.
-    None of either sign for data without a value (a ratio with nothing above
-    its threshold): there is nothing to draw a contour of.
+    Negative levels are given with or without their minus. None of either
+    sign for data without a value (a ratio with nothing above its threshold):
+    there is nothing to draw a contour of.
     """
     if not np.isfinite(contour_data).any():
         return [], []
-    if abs_max is None:
-        abs_max = np.nanmax(np.abs(contour_data))
+    unit = 1.0
     if layer["level_type"] == "fraction":
-        vmax = np.nanmax(contour_data)
-        vmin = np.nanmin(contour_data)
-        if vmax > 0:
-            pos_levels = sorted([level * abs_max for level in layer["pos_levels"]])
-        else:
-            pos_levels = []
-
-        if vmin < 0:
-            neg_levels = sorted([level * abs_max for level in layer["neg_levels"]])
-            neg_levels = [-level for level in reversed(neg_levels)]
-        else:
-            neg_levels = []
-
+        unit = np.nanmax(np.abs(contour_data)) if abs_max is None else abs_max
     elif layer["level_type"] == "sigma":
-        # For sigma levels, calculate RMS from the RMS box region of the contour data
-        # This gives a proper noise estimate without source contamination
-        if rms is None:
-            rms = box_rms(contour_data, layer.get("rms_box", (0, 200, 0, 130)))
-
-        # Positive levels: level * rms (e.g., 3σ, 6σ, 9σ...)
-        pos_levels = sorted([level * rms for level in layer["pos_levels"]])
-        # Negative levels: -level * rms (e.g., -3σ, -6σ, -9σ...)
-        # Must be in increasing order for matplotlib (-30, -20, -10)
-        neg_levels = sorted([-level * rms for level in layer["neg_levels"]])
-
-    else:
-        pos_levels = sorted(layer["pos_levels"])
-        neg_levels = sorted([-level for level in reversed(layer["neg_levels"])])
-    return pos_levels, neg_levels
+        unit = box_rms(contour_data, layer.get("rms_box", (0, 200, 0, 130))) if rms is None else rms
+    # (Matplotlib takes them in increasing order, each once)
+    positive = sorted({level * unit for level in layer["pos_levels"]})
+    negative = sorted({-abs(level) * unit for level in layer["neg_levels"]})
+    if layer["level_type"] == "fraction":
+        positive = positive if np.nanmax(contour_data) > 0 else []
+        negative = negative if np.nanmin(contour_data) < 0 else []
+    return positive, negative
 
 
 def legend_handles(layer, drawn, image_name="Current image"):

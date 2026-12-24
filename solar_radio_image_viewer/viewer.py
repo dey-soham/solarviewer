@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import sys
 import threading
@@ -14,6 +15,7 @@ from matplotlib import rcParams
 
 from PyQt5.QtWidgets import (
     QApplication,
+    QCheckBox,
     QMainWindow,
     QWidget,
     QAction,
@@ -21,7 +23,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
-    QDialogButtonBox,
     # QPlainTextEdit,
     # QListWidget,
 )
@@ -37,13 +38,15 @@ from .ui.styles import (
 from .ui.app import apply_theme
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
+from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
-from .ui.widgets import StatusDotButton, button_bar
+from .ui.widgets import StatusDotButton
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
 from .version import __version__
 from .tools import (
     RegionMode,
     RoiStatsMixin,
+    MeasuringMixin,
     RulerMixin,
     ProfileMixin,
     TbModeMixin,
@@ -81,7 +84,7 @@ from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
 from .ui.busy import busy
-from .processing.contour_layers import default_contour_options, new_contour_layer
+from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.prefetch import image_prefetcher
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
@@ -144,6 +147,7 @@ class SolarRadioImageTab(
     FileNavigationMixin,
     PresetsMixin,
     RoiStatsMixin,
+    MeasuringMixin,
     RulerMixin,
     ProfileMixin,
     TbModeMixin,
@@ -198,19 +202,23 @@ class SolarRadioImageTab(
         self._remote_base_dir = None  # Remote directory path
         self._is_remote_mode = False  # Whether current file is from remote
 
-        # Ruler/distance measurement state
+        # The Ruler (tools/ruler.py): its points, and what is drawn of them
         self._ruler_mode = False
-        self._ruler_start = None  # (x, y) pixel coords
-        self._ruler_line = None  # matplotlib line object
-        self._ruler_text = None  # matplotlib text annotation
+        self._ruler_start = None
+        self._ruler_ends = None
+        self._ruler_marks = []
+        self._ruler_cids = []
 
-        # Profile cut tool state
+        # The Profile tool (tools/profile.py), likewise
         self._profile_mode = False
         self._profile_method = "line"  # "line" or "radial"
-        self._profile_start = None  # (x, y) pixel coords
-        self._profile_line = None  # matplotlib line object
-        self._profile_crosshairs = []  # crosshair line objects
-        self._profile_preview_line = None  # live preview line
+        self._profile_start = None
+        self._profile_cut = None
+        self._profile_dialog = None
+        self._profile_marks = []
+        self._profile_cids = []
+
+        self._measured_image = None  # the image a line was begun on
 
         # Brightness temperature map state
         self._tb_mode = False  # Currently showing TB map?
@@ -230,6 +238,11 @@ class SolarRadioImageTab(
 
         # Coordinate-transformed copies of contour images, by source path
         self._contour_conversions = {}
+
+        self.range_rule = None  # how the range shown was found (show_range_preset)
+        self._range_written = None  # the Min/Max boxes' texts, not the user's own
+        # The open settings windows, by name (see settings_window)
+        self.settings_windows = {}
 
         # Track non-modal dialogs to prevent garbage collection
         self._open_dialogs = []
@@ -252,7 +265,10 @@ class SolarRadioImageTab(
         self._cached_csys_record = None  # CASA csys record cache
 
         # Debounce timers for UI responsiveness
-        self._gamma_debounce_timer = None
+        self._gamma_debounce_timer = QTimer(self)
+        self._gamma_debounce_timer.setSingleShot(True)
+        self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
+        self._loaded_threshold = 10.0  # (σ) what the image shown was read with
         self._later_timers = []  # see call_later
 
         # Contour layers (up to MAX_CONTOUR_LAYERS) and options shared by all
@@ -261,6 +277,7 @@ class SolarRadioImageTab(
 
         # Plot customization settings
         self.plot_settings = default_style(DEFAULT_PLOT_SETTINGS)
+        self._labels_were_of = {}  # what its labels were typed for (plot_style)
 
         # Rendering optimization state
         self._last_rendered_state = {}
@@ -338,6 +355,7 @@ class SolarRadioImageTab(
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
+        self.take_usual_look()
         self._name_icon_only_controls()
 
     def chrome(self):
@@ -432,8 +450,9 @@ class SolarRadioImageTab(
 
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why the kept range was
-        not kept if it was not, and that the image is blank if it is."""
-        notes = (getattr(self, "_range_note", ""), self.blank_product_note())
+        not kept if it was not, that the image is blank if it is, and what
+        is the matter with its contours."""
+        notes = (getattr(self, "_range_note", ""), self.blank_product_note(), self.contour_note())
         return " · ".join([message, *filter(None, notes)])
 
     def blank_product_note(self):
@@ -447,8 +466,7 @@ class SolarRadioImageTab(
             return ""
         if np.isfinite(data).any():
             return ""
-        threshold = getattr(self, "_loaded_threshold", None)
-        sigma = f" of {threshold:g}σ" if isinstance(threshold, (int, float)) else ""
+        sigma = f" of {self._loaded_threshold:g}σ"
         # (an image read without its coordinates has no limit round the Sun)
         radius = getattr(self, "_loaded_sun_limit", 0.0) if self.current_wcs is not None else 0.0
         if radius:
@@ -477,6 +495,16 @@ class SolarRadioImageTab(
             return sun_limit(float(text))
         except ValueError:
             return getattr(self, "_sun_limit", float(SUN_RADIUS_ARCMIN))
+
+    def threshold(self):
+        """How many times the noise a ratio, or the polarized intensity of an
+        angle, has to reach to be shown: as the field has it, or, if that is
+        no such number, what the image shown was read with."""
+        try:
+            value = float(self.threshold_entry.text())
+        except ValueError:
+            value = math.nan
+        return value if math.isfinite(value) and value >= 0 else self._loaded_threshold
 
     def _range_in_boxes(self):
         """(low, high) as the Min and Max boxes give it, whichever way round,
@@ -510,7 +538,7 @@ class SolarRadioImageTab(
             return  # not drawn yet: ``done`` waits for that
         done, self._plot_done = getattr(self, "_plot_done", None), None
         if done:
-            self.show_status_message(done)
+            self.show_status_message(" · ".join(filter(None, (done, self.contour_note()))))
 
     def plot_data(self):
         self.on_visualization_changed()
@@ -548,8 +576,6 @@ class SolarRadioImageTab(
 
     def _update_visualization(self, colormap_name, dir_load, reload_data):
         """on_visualization_changed's work, run with the wait cursor."""
-        tight_layout = False  # (the layout itself is decided in _apply_layout_settings)
-
         main_window = self.window()
         if main_window:
             if reload_data:
@@ -558,12 +584,7 @@ class SolarRadioImageTab(
                 self.show_status_message("Updating the display…")
 
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
-        try:
-            threshold = float(self.threshold_entry.text())
-        except (ValueError, AttributeError):
-            threshold = 10.0
-            if hasattr(self, "threshold_entry"):
-                self.threshold_entry.setText("10.0")
+        threshold = self.threshold()
 
         try:
             vmin_val, vmax_val = self._range_in_boxes()
@@ -661,17 +682,20 @@ class SolarRadioImageTab(
                         stretch,
                         cmap,
                         gamma,
-                        tight_layout=tight_layout,
                         preserve_view=False,
                     )
                 else:
-                    self._show_new_image(stretch, cmap, gamma, tight_layout)
+                    self._show_new_image(stretch, cmap, gamma)
                 # What Reset goes back to, and what a file step converts again
                 self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
                 if getattr(self, "_native_view", None) is None and self.current_image_data is not None:
                     self._native_view = self._view_kind()
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range("minmax")
+            elif reload_data and self.range_rule:
+                # Other pixels may be there now (another threshold, RMS box
+                # or resolution): a range found from them is found again
+                self.apply_auto_range(self.range_rule)
             else:
                 self.plot_image(
                     vmin_val,
@@ -679,7 +703,6 @@ class SolarRadioImageTab(
                     stretch,
                     cmap,
                     gamma,
-                    tight_layout=tight_layout,
                     preserve_view=not dir_load,
                 )
 
@@ -689,7 +712,7 @@ class SolarRadioImageTab(
                     self.show_status_message(self.with_range_note(f"Loaded {img_name}"))
                 else:
                     self.show_status_message(
-                        self.blank_product_note() or dropped or "Display updated"
+                        self.blank_product_note() or dropped or self.contour_note() or "Display updated"
                     )
             if dir_load:
                 # After the caller has rescanned the directory
@@ -726,7 +749,7 @@ class SolarRadioImageTab(
             show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
 
-    def _show_new_image(self, stretch, cmap, gamma, tight_layout):
+    def _show_new_image(self, stretch, cmap, gamma):
         """A new image as it opens with nothing kept: unfiltered, with its
         instrument's preset or from its minimum to its maximum; in the
         range a linked pane handed it for its step, if any."""
@@ -745,24 +768,9 @@ class SolarRadioImageTab(
             is_preset_matched = self._auto_apply_instrument_preset(given)
 
         if not is_preset_matched:
-            # Reset to defaults if the previous load was a preset
+            # Not in the look of the last image's preset
             if getattr(self, "_was_preset_image", False):
-                if hasattr(self, "cmap_combo"):
-                    self.cmap_combo.blockSignals(True)
-                    self.cmap_combo.setCurrentText("viridis")
-                    self.cmap_combo.blockSignals(False)
-                if hasattr(self, "stretch_combo"):
-                    self.stretch_combo.blockSignals(True)
-                    self.stretch_combo.setCurrentText("linear")
-                    self.stretch_combo.blockSignals(False)
-                    self.update_gamma_slider_state()
-                if hasattr(self, "gamma_entry"):
-                    self.gamma_entry.blockSignals(True)
-                    self.gamma_entry.setText("1.0")
-                    self.gamma_entry.blockSignals(False)
-                cmap = "viridis"
-                stretch = "linear"
-                gamma = 1.0
+                stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
                 vmin_val = float(np.nanmin(self.display_data()))
@@ -780,7 +788,6 @@ class SolarRadioImageTab(
                 stretch,
                 cmap,
                 gamma,
-                tight_layout=tight_layout,
                 preserve_view=False,
             )
 
@@ -828,26 +835,38 @@ class SolarRadioImageTab(
             # A long number would otherwise show its end, hiding sign and digits
             entry.setCursorPosition(0)
             entry.setToolTip(f"{value:.10g}")
+        self._range_written = self.vmin_entry.text(), self.vmax_entry.text()
+
+    def _typed(self, entry, name, unit, used, empty=math.nan):
+        """The number typed in ``entry``, called ``name``, with its ``unit``
+        or without, 0 or more; ``empty`` for an empty field. ``used``, the
+        one in use, for anything else, and the status bar says so. The field
+        then shows it as a plain number, which others read there."""
+        typed = entry.text().strip()
+        try:
+            value = float(typed.rstrip(unit).strip()) if typed else empty
+        except ValueError:
+            value = math.nan
+        if not (math.isfinite(value) and value >= 0):
+            value = used
+            self.show_status_message(
+                f"{name} must be a number, 0 or more{f' (not “{typed}”)' if typed else ''}: it is still {used:g}{unit[0]}"
+            )
+        if entry.text() != f"{value:g}":
+            entry.setText(f"{value:g}")
+        return value
 
     def _on_threshold_edited(self):
-        """Reload the image if the threshold was changed."""
-        if self.current_image_data is None:
-            return
-        try:
-            threshold = float(self.threshold_entry.text())
-        except ValueError:
-            return
-        if threshold != getattr(self, "_loaded_threshold", None):
+        """The threshold was typed: read the image again if it changed."""
+        threshold = self._typed(self.threshold_entry, "The threshold", "σ", self._loaded_threshold)
+        if self.current_image_data is not None and threshold != self._loaded_threshold:
             self.on_visualization_changed()
 
     def _on_sun_limit_edited(self):
         """The limit round the Sun was edited: tidy the field and, if the
         limit changed, read again what depends on it (the ratio or angle
         shown, and the contours of one), and say what it now is."""
-        limit = self.sun_limit()
-        text = f"{limit:g}"
-        if self.sun_limit_entry.text() != text:
-            self.sun_limit_entry.setText(text)
+        limit = sun_limit(self._typed(self.sun_limit_entry, "Within", "′'", self.sun_limit(), empty=0.0))
         if limit == getattr(self, "_sun_limit", float(SUN_RADIUS_ARCMIN)):
             return
         self._sun_limit = limit
@@ -864,7 +883,7 @@ class SolarRadioImageTab(
             layer for layer in self.contour_layers if uses_rms(layer.get("stokes", "I"))
         ]
         for layer in stale:
-            layer["contour_data"] = layer["contour_wcs"] = layer["loaded_path"] = None
+            forget_loaded(layer)
         shown = getattr(self, "_range_stokes", None) or self.stokes_combo.currentText()
         redraw = stale and self.show_contours_checkbox.isChecked()
         if (uses_rms(shown) or redraw) and not self.on_visualization_changed():
@@ -876,66 +895,33 @@ class SolarRadioImageTab(
         gamma = self.gamma_slider.value() / 20.0
         self.gamma_entry.setText(f"{gamma:.1f}")
 
-        # Only update plot if using power stretch
-        if (
-            self.current_image_data is not None
-            and self.stretch_combo.currentText() == "power"
-        ):
-            # Use debouncing to avoid multiple redraws while dragging
-            if self._gamma_debounce_timer is None:
-                from PyQt5.QtCore import QTimer
-
-                self._gamma_debounce_timer = QTimer(self)
-                self._gamma_debounce_timer.setSingleShot(True)
-                self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
-
-            # Only update the plot immediately if NOT dragging (e.g. keyboard or track click)
-            # If dragging, we wait for sliderReleased
-            if not self.gamma_slider.isSliderDown():
-                # Restart the timer (30ms delay)
-                self._gamma_debounce_timer.start(30)
+        # A drag is drawn when it ends (sliderReleased); steps, by the keyboard
+        # or a click beside the knob, a moment after the last
+        if not self.gamma_slider.isSliderDown():
+            self._gamma_debounce_timer.start(30)
 
     def _apply_gamma_change(self):
-        """Actually apply the gamma change after debounce delay."""
-        if self.current_image_data is None:
-            return
-        try:
-            gamma = float(self.gamma_entry.text())
-            vmin_val = float(self.vmin_entry.text())
-            vmax_val = float(self.vmax_entry.text())
-            stretch = self.stretch_combo.currentText()
-            cmap = self.cmap_combo.currentText()
-            self.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-        except ValueError:
-            pass
+        """Draw with the gamma in the box (the power stretch's)."""
+        if self.current_image_data is not None and self.stretch_combo.currentText() == "power":
+            self.plot_from_controls()
 
     def update_gamma_slider(self):
+        """A gamma was typed: what is no number, or more or less than the
+        slider can show (a power of 0 or less draws nothing), is put right,
+        and the status bar says so."""
+        typed = self.gamma_entry.text().strip()
         try:
-            gamma = float(self.gamma_entry.text())
-            # What the slider can show: a power of 0 or less draws nothing
-            in_range = min(max(gamma, 0.05), 3.0)
-            if in_range != gamma:
-                gamma = in_range
-                self.gamma_entry.setText(f"{gamma:g}")
-            self.gamma_slider.blockSignals(True)
-            self.gamma_slider.setValue(round(gamma * 20))
-            self.gamma_slider.blockSignals(False)
-
-            if (
-                self.current_image_data is not None
-                and self.stretch_combo.currentText() == "power"
-            ):
-                try:
-                    vmin_val = float(self.vmin_entry.text())
-                    vmax_val = float(self.vmax_entry.text())
-                    stretch = self.stretch_combo.currentText()
-                    cmap = self.cmap_combo.currentText()
-                    self.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-                except ValueError:
-                    pass
+            gamma = float(typed)
         except ValueError:
-            self.gamma_entry.setText("1.0")
-            self.gamma_slider.setValue(20)
+            gamma = math.nan
+        allowed = self.gamma_slider.value() / 20 if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
+        if allowed != gamma:
+            self.gamma_entry.setText(f"{allowed:g}")
+            self.show_status_message(f"Gamma is a number from 0.05 to 3 (not “{typed}”): it is {allowed:g}")
+        self.gamma_slider.blockSignals(True)
+        self.gamma_slider.setValue(round(allowed * 20))
+        self.gamma_slider.blockSignals(False)
+        self._apply_gamma_change()
 
     def on_stretch_changed(self, index):
         self.update_gamma_slider_state()
@@ -944,7 +930,7 @@ class SolarRadioImageTab(
         if self.current_image_data is not None:
             self.schedule_plot()
         if self.window():
-            self.show_status_message(f"Changed stretch to {stretch}")
+            self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
     def update_gamma_slider_state(self):
         """Grey what the stretch does not use: Gamma is the power
@@ -952,10 +938,14 @@ class SolarRadioImageTab(
         whatever Min and Max say."""
         stretch = self.stretch_combo.currentText()
         is_power = stretch == "power"
-        self.gamma_slider.setEnabled(is_power)
-        self.gamma_entry.setEnabled(is_power)
+        for widget in (self.gamma_slider, self.gamma_entry):
+            widget.setEnabled(is_power)
+            widget.setToolTip(
+                "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
+                if is_power else "Only the Power stretch has a gamma"
+            )
         uses_range = stretch != "zscale"
-        note = "Not used by zscale: it finds its own range in the image."
+        note = f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
         for widget, tip in getattr(self, "_range_controls", {}).items():
             widget.setEnabled(uses_range)
             if widget is not self.levels:
@@ -989,188 +979,44 @@ class SolarRadioImageTab(
         if not hasattr(self, "current_image_data") or self.current_image_data is None:
             return
 
-        # Determine which checkbox was changed
-        sender = self.sender()
-        if sender == self.show_beam_checkbox:
-            status = "enabled" if self.show_beam_checkbox.isChecked() else "disabled"
-            self.show_status_message(f"Beam display {status}")
-        elif sender == self.show_grid_checkbox:
-            status = "enabled" if self.show_grid_checkbox.isChecked() else "disabled"
-            self.show_status_message(f"Grid display {status}")
-        elif sender == self.show_solar_disk_checkbox:
-            status = (
-                "enabled" if self.show_solar_disk_checkbox.isChecked() else "disabled"
-            )
-            self.show_status_message(f"Solar disk display {status}")
-        elif sender == self.show_contours_checkbox:
-            status = (
-                "enabled" if self.show_contours_checkbox.isChecked() else "disabled"
-            )
-            self.show_status_message(f"Contours display {status}")
-
+        switch = self.sender()
+        if isinstance(switch, QCheckBox):  # ("Grid shown")
+            self.show_status_message(f"{switch.text()} {'shown' if switch.isChecked() else 'hidden'}")
         self.schedule_plot()
 
+    def settings_window(self, name, make):
+        """Show the settings window ``name`` beside the image: the one that
+        is open, or a new one from ``make()``. It is in ``settings_windows``
+        until it is closed."""
+        window = self.settings_windows.get(name)
+        if window is None:
+            window = self.settings_windows[name] = make()
+            window.setAttribute(Qt.WA_DeleteOnClose)
+            window.finished.connect(lambda: self.settings_windows.pop(name, None))
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
     def show_beam_settings(self):
-        """Show non-modal beam settings dialog."""
         from .dialogs import BeamSettingsDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_beam_settings_dialog")
-            and self._beam_settings_dialog is not None
-        ):
-            try:
-                if self._beam_settings_dialog.isVisible():
-                    self._beam_settings_dialog.raise_()
-                    self._beam_settings_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._beam_settings_dialog = None
-
-        dialog = BeamSettingsDialog(self, beam_style=self.beam_style)
-        self._beam_settings_dialog = dialog
-
-        # Set up for non-modal behavior
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(lambda: setattr(self, "_beam_settings_dialog", None))
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
+        self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
 
     def show_grid_settings(self):
-        """Show non-modal grid settings dialog."""
         from .dialogs import GridSettingsDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_grid_settings_dialog")
-            and self._grid_settings_dialog is not None
-        ):
-            try:
-                if self._grid_settings_dialog.isVisible():
-                    self._grid_settings_dialog.raise_()
-                    self._grid_settings_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._grid_settings_dialog = None
-
-        dialog = GridSettingsDialog(self, grid_style=self.grid_style)
-        self._grid_settings_dialog = dialog
-
-        # Set up for non-modal behavior
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(lambda: setattr(self, "_grid_settings_dialog", None))
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
+        self.settings_window("grid", lambda: GridSettingsDialog(self, self.grid_style))
 
     def show_plot_customization_dialog(self):
-        """Open a non-modal plot customization dialog."""
+        """The plot's labels, fonts, colours and margins, beside the image."""
         from .dialogs import PlotCustomizationDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_plot_customization_dialog")
-            and self._plot_customization_dialog is not None
-        ):
-            try:
-                if self._plot_customization_dialog.isVisible():
-                    self._plot_customization_dialog.raise_()
-                    self._plot_customization_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._plot_customization_dialog = None
-
-        dialog = PlotCustomizationDialog(self, self.plot_settings)
-        self._plot_customization_dialog = dialog
-
-        # Store reference to viewer
-        viewer = self
-
-        def on_apply():
-            """Apply settings without closing dialog."""
-            try:
-                from PyQt5 import sip
-
-                if sip.isdeleted(dialog):
-                    return
-
-                if not viewer:
-                    try:
-                        dialog.close()
-                    except RuntimeError:
-                        pass
-                    return
-
-                viewer.plot_settings = dialog.get_settings()
-                # Refresh the plot with new settings
-                if viewer.current_image_data is not None:
-                    try:
-                        vmin_val = float(viewer.vmin_entry.text())
-                        vmax_val = float(viewer.vmax_entry.text())
-                        stretch = viewer.stretch_combo.currentText()
-                        cmap = viewer.cmap_combo.currentText()
-                        gamma = float(viewer.gamma_entry.text())
-                        viewer.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-                    except (ValueError, AttributeError):
-                        viewer.plot_image()
-                viewer.show_status_message("Plot settings applied")
-            except RuntimeError:
-                # Dialog was likely deleted during long-running plot update
-                pass
-            except Exception as e:
-                if viewer:
-                    viewer.show_status_message(f"Error applying settings: {e}")
-
-        def on_close():
-            dialog.close()
-
-        def on_dialog_destroyed():
-            if hasattr(viewer, "_plot_customization_dialog"):
-                viewer._plot_customization_dialog = None
-
-        # Its buttons here apply at once and leave the window open
-        button_box = dialog.findChild(QDialogButtonBox)
-        if button_box:
-            bar, _ = button_bar(
-                primary=("Apply", on_apply), secondary=("Close", on_close),
-                extras=[("Reset to defaults", dialog.reset_to_defaults)],
-            )
-            button_box.parentWidget().layout().replaceWidget(button_box, bar)
-            button_box.deleteLater()
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(on_dialog_destroyed)
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
+        self.settings_window(
+            "plot style",
+            lambda: PlotCustomizationDialog(
+                self, {**self.plot_style(), **self.plot_margins()}, apply=self.set_plot_style
+            ),
         )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
 
     '''def _toggle_fullscreen(self):
         """Toggle fullscreen mode for the main window"""
@@ -1227,8 +1073,6 @@ class SolarRadioImageTab(
             self.browse_action.setIcon(QIcon(themed_icon("browse.png")))
         for row in getattr(self, "_overlay_rows", ()):
             row.refresh()  # the gears, in the theme's tones
-        if hasattr(self, "_set_summary_link"):
-            self._set_summary_link()
 
         # Update navigation buttons (if they exist in left panel)
         if hasattr(self, "zoom_in_button"):

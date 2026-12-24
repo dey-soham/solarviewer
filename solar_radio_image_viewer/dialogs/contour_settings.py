@@ -1,28 +1,35 @@
+"""
+The contour settings: the layers of contours drawn on an image, or on the
+frames of a video, each with its source, levels, look and RMS box, and what
+they share.
+"""
+
 import logging
+import math
+import os
+import re
+
+from PyQt5 import sip
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QRadioButton,
-    QLineEdit,
-    QLabel,
-    QPushButton,
-    QSpinBox,
-    QDoubleSpinBox,
-    QGridLayout,
-    QComboBox,
+    QAbstractItemView,
     QCheckBox,
+    QComboBox,
+    QDialog,
+    QDoubleSpinBox,
     QFileDialog,
-    QWidget,
-    QFrame,
-    QTabWidget,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QAbstractItemView,
+    QPushButton,
+    QRadioButton,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
-from PyQt5.QtGui import QIcon
-from PyQt5.QtCore import Qt
-import os
 
 from ..processing.contour_layers import (
     CONTOUR_COLOR_NAMES,
@@ -33,19 +40,57 @@ from ..processing.contour_layers import (
     default_contour_options,
     new_contour_layer,
 )
+from ..processing.image_data import default_rms_box
+from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
-from ..ui.icons import get_resource_path
+from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
+from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
 from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, segmented
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
-from .form import field_label, follow_swatches, form_block, swatch_icon
+from .form import (
+    BOX_NAMES,
+    BOX_NOTE,
+    box_problem,
+    box_spins,
+    field_label,
+    follow_swatches,
+    form_block,
+    line_style_combo,
+    swatch_icon,
+)
 
 logger = logging.getLogger(__name__)
 
-# The products of the Stokes dropdown; the image's correlation planes
-# (RR, LL...) follow them
-CONTOUR_PRODUCTS = ["I", "Q", "U", "V", "Q/I", "U/I", "V/I", "L", "Lfrac", "PANG"]
+# The levels by the layer's level_type: its name, what its numbers are, and
+# those it starts with
+LEVEL_TYPES = {
+    "fraction": (
+        "Fraction", "Fractions of the largest absolute value in the contour image.", (0.1, 0.3, 0.5, 0.7, 0.9)
+    ),
+    "sigma": ("Sigma", "Multiples of σ, the noise in the layer's RMS box.", (3, 6, 9, 12, 15, 20, 25, 30)),
+    "absolute": ("Absolute", "Values in the unit of the contour image.", (50, 100, 500, 1000, 5000, 10000)),
+}
+
+# The buttons that fill in others
+LEVEL_SETS = {
+    "fraction": {
+        "5 levels": (0.1, 0.3, 0.5, 0.7, 0.9),
+        "3 levels": (0.3, 0.6, 0.9),
+        "Dense": (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9),
+    },
+    "sigma": {
+        "5 levels": (3, 6, 10, 15, 20),
+        "3 levels": (3, 10, 20),
+        "Dense": (3, 5, 7, 10, 15, 20, 30, 50),
+    },
+    "absolute": {
+        "5 levels": (100, 500, 1000, 5000, 10000),
+        "3 levels": (100, 1000, 10000),
+        "Dense": (50, 100, 200, 500, 1000, 2000, 5000, 10000),
+    },
+}
 
 # Offered after the default palette; not all of these suit colour-blind viewers
 EXTRA_COLORS = [
@@ -66,14 +111,52 @@ LEGEND_POSITIONS = [
 ]
 
 
-class ContourSettingsDialog(QDialog):
-    """Dialog for configuring contour layers (up to MAX_CONTOUR_LAYERS).
+def read_levels(text):
+    """The levels typed in ``text``, separated by commas or spaces. Raises
+    ValueError, saying which is not a number."""
+    levels = []
+    for word in re.split(r"[,;\s]+", text.strip()):
+        try:
+            level = float(word or "nan")
+        except ValueError:
+            level = math.nan
+        if math.isfinite(level):
+            levels.append(level)
+        elif word:
+            raise ValueError(f"“{word}” is not a number")
+    return levels
 
-    The list on the left holds the layers; the tabs edit the selected one.
+
+def write_levels(levels):
+    return ", ".join(f"{level:.12g}" for level in levels)
+
+
+def _hint(text=""):
+    label = QLabel(text)
+    label.setObjectName("Hint")
+    label.setWordWrap(True)
+    return label
+
+
+def _name(text):
+    """A name inside a row, after a field: only as wide as itself (a row's
+    first name has the width of the others)."""
+    label = QLabel(text)
+    label.setObjectName("Hint")
+    return label
+
+
+class ContourSettingsDialog(QDialog):
+    """Edits contour layers (up to MAX_CONTOUR_LAYERS): the list at the left
+    holds them, the tabs show the selected one.
+
+    With ``apply``, a function without arguments, the window stays open and
+    its Apply calls that, to take ``get_layers`` and ``get_options``;
+    without, it is answered with OK or Cancel.
     """
 
     def __init__(
-        self, parent=None, layers=None, options=None, for_video=False, series_folder_picker=None
+        self, parent=None, layers=None, options=None, for_video=False, series_folder_picker=None, apply=None
     ):
         super().__init__(parent)
         # For videos: layers can also be a series of files (one per frame),
@@ -82,741 +165,438 @@ class ContourSettingsDialog(QDialog):
         # Choosing the series folder some other way (a server's folder):
         # series_folder_picker(start) -> folder or None
         self.series_folder_picker = series_folder_picker
+        self._apply = apply
         self.setWindowTitle("Contour settings")
-        self.layers = [contour_layer_settings(layer) for layer in (layers or [])]
-        if not self.layers:
-            self.layers = [contour_layer_settings(new_contour_layer())]
+        self.layers = [contour_layer_settings(layer) for layer in (layers or [new_contour_layer()])]
         self.options = dict(default_contour_options(), **(options or {}))
         self._current_row = 0
-        self._loading_layer = False
-        # Widgets are built from the first layer's settings
-        self.settings = self.layers[0]
+        self._loading_layer = True  # (until its fields are there to be read)
+        self._rms_hint_text = ""  # what the RMS box tab says while nothing is wrong in it
 
-        self.setup_ui()
+        layout = dialog_layout(self)
+        body = QHBoxLayout()
+        body.setSpacing(SPACE_L)
+        body.addWidget(self._build_layer_panel())
+        self.tab_widget = QTabWidget()
+        self.tab_widget.addTab(self._source_page(), "Source")
+        self.tab_widget.addTab(self._levels_page(), "Levels")
+        self.tab_widget.addTab(self._appearance_page(), "Appearance")
+        self.tab_widget.addTab(self._rms_page(), "RMS box")
+        body.addWidget(self.tab_widget, 1)
+        layout.addLayout(body, 1)
+        layout.addLayout(self._shared_options())
+        if apply is not None:
+            main = dict(primary=("Apply", self._on_apply), secondary=("Close", self.close))
+        else:
+            main = dict(primary=("OK", self.accept), secondary=("Cancel", self.reject))
+        bar, self._buttons = button_bar(**main, extras=[("Reset layer", self._reset_to_defaults)])
+        self._primary = self._buttons["Apply" if apply is not None else "OK"]
+        self._buttons["Reset layer"].setToolTip("Give the selected layer the settings of a new one")
+        layout.addWidget(bar)
+
+        self._load_layer_into_widgets(self.layers[0])
+        self._follow_edits()
         themed(self, self._outline_layer_swatches)
         fit_to_screen(self, 780, 520)
         set_hand_cursor(self)
 
-    def setup_ui(self):
-        main_layout = dialog_layout(self)
+    def _on_apply(self):
+        """Apply, without a second one while the first is still waiting."""
+        self._primary.setEnabled(False)
+        try:
+            self._apply()
+        finally:
+            if not sip.isdeleted(self):  # (closed while it waited)
+                self._check()
 
-        # ========== TAB WIDGET ==========
-        self.tab_widget = QTabWidget()
+    # ---------- The tabs ----------
 
-        # ========== TAB 1: SOURCE ==========
-        source_tab = QWidget()
-        source_layout = QVBoxLayout(source_tab)
-        source_layout.setSpacing(SPACE_M)
-        source_layout.setContentsMargins(0, SPACE_M, 0, 0)
+    @staticmethod
+    def _page():
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        layout.setSpacing(SPACE_M)
+        layout.setContentsMargins(0, SPACE_M, 0, 0)
+        return page, layout
 
-        # Layer label (legend text)
-        label_row = QHBoxLayout()
-        label_row.setSpacing(SPACE_M)
-        layer_label_label = field_label("Label")
-        label_row.addWidget(layer_label_label)
-        self.layer_label_edit = QLineEdit(self.settings.get("label", ""))
-        self.layer_label_edit.setPlaceholderText(
-            self._layer_name(dict(self.settings, label=""))
-        )
+    @staticmethod
+    def _row(layout, *widgets, stretch=True):
+        """``widgets`` in a row; the last takes the room there is left
+        unless ``stretch``."""
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_M)
+        for widget in widgets:
+            row.addWidget(widget, 0 if stretch or widget is not widgets[-1] else 1)
+        if stretch:
+            row.addStretch()
+        layout.addLayout(row)
+        return row
+
+    def _source_page(self):
+        page, layout = self._page()
+
+        self.layer_label_edit = QLineEdit()
         self.layer_label_edit.setToolTip(
-            "Name of this layer in the legend.\n"
-            "Leave empty to name it after its source and Stokes."
+            "Name of this layer in the legend.\nLeave empty to name it after its source and Stokes."
         )
-        label_row.addWidget(self.layer_label_edit, 1)
-        source_layout.addLayout(label_row)
+        self._row(layout, field_label("Label"), self.layer_label_edit, stretch=False)
 
-        # Source selection
-        source_row = QHBoxLayout()
-        source_row.setSpacing(SPACE_M)
-
-        source_label = field_label("Source")
-        source_row.addWidget(source_label)
-
-        self.same_image_radio = QRadioButton(
-            "Video image" if self.for_video else "Current image"
+        self.same_image_radio = QRadioButton("Video image" if self.for_video else "Current image")
+        self.same_image_radio.setToolTip(
+            "Contours of each frame's own image" if self.for_video else "Contours of the image shown, whichever it is"
         )
-        self.external_image_radio = QRadioButton("External")
+        self.external_image_radio = QRadioButton("Another image")
+        self.external_image_radio.setToolTip(
+            "Contours of another file, placed by its sky coordinates.\n"
+            "RA/Dec and solar coordinates are converted into each other where the two differ."
+        )
         self.series_radio = QRadioButton("Series")
         self.series_radio.setToolTip(
             "A file per frame: the files in a folder matching a pattern,\n"
             "each frame taking the one nearest to it in observation time"
         )
         self.series_radio.setVisible(self.for_video)
-        source = self.settings.get("source")
-        if source == "external":
-            self.external_image_radio.setChecked(True)
-        elif source == "series" and self.for_video:
-            self.series_radio.setChecked(True)
-        else:
-            self.same_image_radio.setChecked(True)
-        source_row.addWidget(self.same_image_radio)
-        source_row.addWidget(self.external_image_radio)
-        source_row.addWidget(self.series_radio)
-        source_row.addStretch()
-        source_layout.addLayout(source_row)
-
-        # Stokes selection with noise threshold on same row
-        stokes_row = QHBoxLayout()
-        stokes_row.setSpacing(SPACE_M)
-
-        stokes_label = field_label("Stokes")
-        stokes_row.addWidget(stokes_label)
+        self._row(layout, field_label("Source"), self.same_image_radio, self.external_image_radio, self.series_radio)
 
         self.stokes_combo = QComboBox()
-        self.stokes_combo.addItems(CONTOUR_PRODUCTS)
-        current_stokes = self.settings.get("stokes", "I")
-        self.stokes_combo.setCurrentText(current_stokes)
-        stokes_row.addWidget(self.stokes_combo)
-
-        stokes_row.addSpacing(SPACE_L)
-
-        # Noise threshold for derived Stokes parameters (Q/I, U/I, V/I, Lfrac, PANG)
-        self.threshold_label = field_label("Threshold (σ)")
-        self.threshold_label.setToolTip(
-            "Pixels with signal below this many σ (noise RMS) are masked.\n"
-            "Only applies to derived parameters: Q/I, U/I, V/I, Lfrac, Vfrac, PANG.\n"
-            "These are also masked further from the Sun than the limit in the "
-            "main window's top bar (Within)."
-        )
-        stokes_row.addWidget(self.threshold_label)
-
+        self.stokes_combo.addItems(PRODUCTS)
+        self.stokes_combo.setItemDelegate(DisabledItemDelegate(self.stokes_combo))
+        self.stokes_combo.setToolTip("The Stokes product to draw contours of; greyed: the image has no planes for it")
+        self.threshold_label = _name("Threshold (σ)")
         self.threshold_spin = QDoubleSpinBox()
         self.threshold_spin.setRange(0.0, 50.0)
         self.threshold_spin.setSingleStep(0.5)
         self.threshold_spin.setDecimals(1)
-        self.threshold_spin.setValue(self.settings.get("threshold", 5.0))
-        self.threshold_spin.setToolTip(
-            "Noise threshold in units of σ (RMS noise).\n"
-            "Default: 5.0 (pixels below 5σ are masked)"
-        )
-        stokes_row.addWidget(self.threshold_spin)
+        self._row(
+            layout, field_label("Stokes"), self.stokes_combo, self.threshold_label, self.threshold_spin
+        ).insertSpacing(2, SPACE_L)
 
-        stokes_row.addStretch()
-        source_layout.addLayout(stokes_row)
-
-        # Connect stokes combo to update threshold visibility
-        self.stokes_combo.currentTextChanged.connect(self._update_threshold_visibility)
-
-        # External file options
+        # Of another image: its file
         self.external_group = QWidget()
-        external_layout = QVBoxLayout(self.external_group)
-        external_layout.setSpacing(SPACE_M)
-        external_layout.setContentsMargins(0, 0, 0, 0)
-
-        # Separator line
-        sep_line = QFrame()
-        sep_line.setFrameShape(QFrame.HLine)
-        sep_line.setObjectName("Rule")
-        external_layout.addWidget(sep_line)
-
-        # File path
-        path_row = QHBoxLayout()
-        path_row.setSpacing(SPACE_M)
-
-        path_label = field_label("Path")
-        path_row.addWidget(path_label)
-
-        self.file_path_edit = PathEdit(self.settings.get("external_image", ""))
+        rows = QVBoxLayout(self.external_group)
+        rows.setContentsMargins(0, 0, 0, 0)
+        self.file_path_edit = PathEdit()
         self.file_path_edit.setPlaceholderText("FITS file or CASA image")
         self.file_path_edit.setReadOnly(True)
-        path_row.addWidget(self.file_path_edit, 1)
-
         self.browse_button = QPushButton("Browse…")
+        self.browse_button.setToolTip("Choose the image to draw contours of")
         self.browse_button.clicked.connect(self.browse_file)
-        path_row.addWidget(self.browse_button)
-        external_layout.addLayout(path_row)
+        row = self._row(rows, field_label("Image"), self.file_path_edit, stretch=False)
+        row.addWidget(self.browse_button)
+        layout.addWidget(self.external_group)
 
-        # Store icon references for theme switching
-        self.browse_icon_light = QIcon(get_resource_path("assets/browse.png"))
-        self.browse_icon_dark = QIcon(get_resource_path("assets/browse_light.png"))
-
-        source_layout.addWidget(self.external_group)
-
-        # Series of files (videos only)
+        # Of a series: its folder and the names of its files (videos only)
         self.series_group = QWidget()
-        series_layout = QGridLayout(self.series_group)
-        series_layout.setContentsMargins(0, 0, 0, 0)
-        series_layout.addWidget(field_label("Folder"), 0, 0)
-        self.series_dir_edit = PathEdit(self.settings.get("series_dir", ""))
-        self.series_dir_edit.setPlaceholderText("Folder of the contour images…")
-        series_layout.addWidget(self.series_dir_edit, 0, 1)
+        rows = QVBoxLayout(self.series_group)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(SPACE_M)
+        self.series_dir_edit = PathEdit()
+        self.series_dir_edit.setPlaceholderText("Folder of the contour images")
         series_browse = QPushButton("Browse…")
+        series_browse.setToolTip("Choose the folder of the contour images")
         series_browse.clicked.connect(self._browse_series_dir)
-        series_layout.addWidget(series_browse, 0, 2)
-        series_layout.addWidget(field_label("Pattern"), 1, 0)
-        self.series_pattern_edit = QLineEdit(self.settings.get("series_pattern", "*.fits"))
-        series_layout.addWidget(self.series_pattern_edit, 1, 1)
-        self.series_group.setVisible(self.for_video and self.series_radio.isChecked())
-        def show_series(on):
-            self.series_group.setVisible(self.for_video and on)
-            self.external_group.setVisible(not on)
+        row = self._row(rows, field_label("Folder"), self.series_dir_edit, stretch=False)
+        row.addWidget(series_browse)
+        self.series_pattern_edit = QLineEdit()
+        self.series_pattern_edit.setToolTip("Which files of the folder: * stands for any characters, as in *I-image.fits")
+        self._row(rows, field_label("Pattern"), self.series_pattern_edit, stretch=False)
+        layout.addWidget(self.series_group)
+        layout.addStretch()
 
-        self.series_radio.toggled.connect(show_series)
-        self.external_group.setVisible(not self.series_radio.isChecked())
-        source_layout.addWidget(self.series_group)
-        source_layout.addStretch()
-
-        # Connections
-        self.external_image_radio.toggled.connect(self.update_external_options)
+        self.stokes_combo.currentTextChanged.connect(self._update_threshold_use)
+        for radio in (self.same_image_radio, self.external_image_radio, self.series_radio):
+            radio.toggled.connect(self._show_source_rows)
         self.same_image_radio.toggled.connect(self._update_stokes_for_current_source)
-        self.external_image_radio.toggled.connect(
-            self._update_stokes_for_current_source
-        )
+        self.external_image_radio.toggled.connect(self._update_stokes_for_current_source)
+        return page
 
-        self.update_external_options(self.external_image_radio.isChecked())
-        self._update_stokes_for_current_source()
-        self._update_threshold_visibility()
-
-        self.tab_widget.addTab(source_tab, "Source")
-
-        # ========== TAB 2: LEVELS ==========
-        levels_tab = QWidget()
-        levels_layout = QVBoxLayout(levels_tab)
-        levels_layout.setSpacing(SPACE_M)
-        levels_layout.setContentsMargins(0, SPACE_M, 0, 0)
-
-        # Level type
-        type_row = QHBoxLayout()
-        type_row.setSpacing(SPACE_M)
-
-        type_label = field_label("Level type")
-        type_row.addWidget(type_label)
-
+    def _levels_page(self):
+        page, layout = self._page()
         self.level_type_combo = QComboBox()
-        for level_type in ("fraction", "sigma", "absolute"):
-            self.level_type_combo.addItem(level_type.capitalize(), level_type)
-        self._set_level_type(self.settings.get("level_type", "fraction"))
-        type_row.addWidget(self.level_type_combo)
-        type_row.addStretch()
-        levels_layout.addLayout(type_row)
+        for level_type, (name, meaning, _levels) in LEVEL_TYPES.items():
+            self.level_type_combo.addItem(name, level_type)
+            self.level_type_combo.setItemData(self.level_type_combo.count() - 1, meaning, Qt.ToolTipRole)
+        self.level_type_combo.setToolTip("What the numbers below are")
+        self._row(layout, field_label("Level type"), self.level_type_combo)
 
-        # Presets
-        preset_row = QHBoxLayout()
-        preset_row.setSpacing(SPACE_M)
-
-        presets_label = field_label("Presets")
-        preset_row.addWidget(presets_label)
-
-        self.preset_5_btn = QPushButton("5 levels")
-        self.preset_5_btn.clicked.connect(lambda: self._apply_level_preset("5levels"))
-
-        self.preset_3_btn = QPushButton("3 levels")
-        self.preset_3_btn.clicked.connect(lambda: self._apply_level_preset("3levels"))
-
-        self.preset_dense_btn = QPushButton("Dense")
-        self.preset_dense_btn.clicked.connect(lambda: self._apply_level_preset("dense"))
-        preset_row.addWidget(
-            segmented([self.preset_5_btn, self.preset_3_btn, self.preset_dense_btn])
-        )
-
-        preset_row.addStretch()
-        levels_layout.addLayout(preset_row)
-
-        # Level values
-        pos_row = QHBoxLayout()
-        pos_row.setSpacing(SPACE_M)
-        pos_label = field_label("Positive")
-        pos_row.addWidget(pos_label)
-
-        self.pos_levels_edit = QLineEdit(
-            ", ".join(
-                str(l)
-                for l in self.settings.get("pos_levels", [0.1, 0.3, 0.5, 0.7, 0.9])
+        presets = []
+        for name in LEVEL_SETS["fraction"]:
+            button = QPushButton(name)
+            button.setAutoDefault(False)
+            button.setToolTip("Fill in " + ("many levels" if name == "Dense" else name) + " of this type, above and below zero")
+            button.clicked.connect(
+                lambda _=False, name=name: self._fill_levels(LEVEL_SETS[self.level_type_combo.currentData()][name])
             )
-        )
-        self.pos_levels_edit.setPlaceholderText("e.g., 0.1, 0.3, 0.5, 0.7, 0.9")
-        pos_row.addWidget(self.pos_levels_edit)
-        levels_layout.addLayout(pos_row)
+            presets.append(button)
+        self._row(layout, field_label("Presets"), segmented(presets))
 
-        neg_row = QHBoxLayout()
-        neg_row.setSpacing(SPACE_M)
-        neg_label = field_label("Negative")
-        neg_row.addWidget(neg_label)
+        self.pos_levels_edit, self.neg_levels_edit = QLineEdit(), QLineEdit()
+        for name, edit, tip in (
+            ("Positive", self.pos_levels_edit, "Levels above zero, separated by commas. Empty: none"),
+            ("Negative", self.neg_levels_edit, "Levels below zero, with or without the minus. Empty: none"),
+        ):
+            edit.setToolTip(tip)
+            edit.setPlaceholderText("None")
+            edit.textChanged.connect(self._check)
+            self._row(layout, field_label(name), edit, stretch=False)
+        self.level_hint = _hint()
+        layout.addWidget(self.level_hint)
+        layout.addStretch()
+        self.level_type_combo.currentIndexChanged.connect(self._level_type_changed)
+        return page
 
-        self.neg_levels_edit = QLineEdit(
-            ", ".join(
-                str(l)
-                for l in self.settings.get("neg_levels", [0.1, 0.3, 0.5, 0.7, 0.9])
-            )
-        )
-        self.neg_levels_edit.setPlaceholderText("e.g., 0.1, 0.3, 0.5, 0.7, 0.9")
-        neg_row.addWidget(self.neg_levels_edit)
-        levels_layout.addLayout(neg_row)
-
-        levels_layout.addStretch()
-
-        self.level_type_combo.currentIndexChanged.connect(
-            lambda: self.on_level_type_changed(self.level_type_combo.currentData())
-        )
-
-        self.tab_widget.addTab(levels_tab, "Levels")
-
-        # ========== TAB 3: APPEARANCE ==========
-        appearance_tab = QWidget()
-        appearance_layout = QVBoxLayout(appearance_tab)
-        appearance_layout.setSpacing(SPACE_M)
-        appearance_layout.setContentsMargins(0, SPACE_M, 0, 0)
-
-        def inline_label(text):
-            """A name inside a row, after a field: only as wide as itself
-            (a row's first name has the width of the others)."""
-            label = QLabel(text)
-            label.setObjectName("Hint")
-            return label
-
-        # Helper to create color combo: the default palette, then the extras
-        def create_color_combo(default_color):
-            combo = QComboBox()
-            for color in CONTOUR_LAYER_COLORS:
-                self._add_color_item(combo, CONTOUR_COLOR_NAMES[color], color)
-            combo.insertSeparator(combo.count())
-            for name, color in EXTRA_COLORS:
-                self._add_color_item(combo, name, color)
-            self._set_color(combo, default_color)
-            follow_swatches(combo)
-            return combo
-
-        # ===== Positive Contours Section =====
-        pos_row = form_block(appearance_layout, "Positive contours", pairs=3)
-
-        pos_row.addWidget(field_label("Colour"), 0, 0)
-        self.pos_color_combo = create_color_combo(
-            self.settings.get("pos_color", self.settings.get("color", "white"))
-        )
-        pos_row.addWidget(self.pos_color_combo, 0, 1)
-
-        pos_row.addWidget(inline_label("Width"), 0, 2)
-        self.pos_linewidth_spin = QDoubleSpinBox()
-        self.pos_linewidth_spin.setRange(0.5, 5.0)
-        self.pos_linewidth_spin.setSingleStep(0.5)
-        self.pos_linewidth_spin.setValue(
-            self.settings.get("pos_linewidth", self.settings.get("linewidth", 1.0))
-        )
-        pos_row.addWidget(self.pos_linewidth_spin, 0, 3)
-
-        pos_row.addWidget(inline_label("Style"), 0, 4)
-        self.pos_linestyle_combo = QComboBox()
-        self.pos_linestyle_combo.addItems(["─", "- -", "-·-", "···"])
-        linestyle_map = {"-": 0, "--": 1, "-.": 2, ":": 3}
-        current_pos = self.settings.get("pos_linestyle", "-")
-        self.pos_linestyle_combo.setCurrentIndex(linestyle_map.get(current_pos, 0))
-        pos_row.addWidget(self.pos_linestyle_combo, 0, 5)
-
-        # ===== Negative Contours Section =====
-        neg_row = form_block(appearance_layout, "Negative contours", pairs=3)
-
-        neg_row.addWidget(field_label("Colour"), 0, 0)
-        self.neg_color_combo = create_color_combo(
-            self.settings.get("neg_color", self.settings.get("color", "white"))
-        )
-        neg_row.addWidget(self.neg_color_combo, 0, 1)
-
-        neg_row.addWidget(inline_label("Width"), 0, 2)
-        self.neg_linewidth_spin = QDoubleSpinBox()
-        self.neg_linewidth_spin.setRange(0.5, 5.0)
-        self.neg_linewidth_spin.setSingleStep(0.5)
-        self.neg_linewidth_spin.setValue(
-            self.settings.get("neg_linewidth", self.settings.get("linewidth", 1.0))
-        )
-        neg_row.addWidget(self.neg_linewidth_spin, 0, 3)
-
-        neg_row.addWidget(inline_label("Style"), 0, 4)
-        self.neg_linestyle_combo = QComboBox()
-        self.neg_linestyle_combo.addItems(["─", "- -", "-·-", "···"])
-        current_neg = self.settings.get("neg_linestyle", "--")
-        self.neg_linestyle_combo.setCurrentIndex(linestyle_map.get(current_neg, 1))
-        neg_row.addWidget(self.neg_linestyle_combo, 0, 5)
-
+    def _appearance_page(self):
+        page, layout = self._page()
+        for sign, title in (("pos", "Positive contours"), ("neg", "Negative contours")):
+            grid = form_block(layout, title, pairs=3)
+            color = QComboBox()
+            for value in CONTOUR_LAYER_COLORS:
+                self._add_color_item(color, CONTOUR_COLOR_NAMES[value], value)
+            color.insertSeparator(color.count())
+            for name, value in EXTRA_COLORS:
+                self._add_color_item(color, name, value)
+            follow_swatches(color)
+            width = QDoubleSpinBox()
+            width.setRange(0.5, 5.0)
+            width.setSingleStep(0.5)
+            width.setDecimals(1)
+            width.setToolTip("Width of the lines, in points")
+            style = line_style_combo()
+            for column, (label, field) in enumerate(
+                ((field_label("Colour"), color), (_name("Width"), width), (_name("Style"), style))
+            ):
+                grid.addWidget(label, 0, 2 * column)
+                grid.addWidget(field, 0, 2 * column + 1)
+            setattr(self, f"{sign}_color_combo", color)
+            setattr(self, f"{sign}_linewidth_spin", width)
+            setattr(self, f"{sign}_linestyle_combo", style)
+        self.neg_color_combo.setToolTip("Follows the positive contours' colour while it is the same")
         self.show_labels_checkbox = QCheckBox("Contour labels")
-        self.show_labels_checkbox.setChecked(self.settings.get("show_labels", False))
-        self.show_labels_checkbox.setToolTip(
-            "Display level values on the contour lines"
-        )
-        appearance_layout.addWidget(self.show_labels_checkbox)
+        self.show_labels_checkbox.setToolTip("Write each contour's value on its line")
+        layout.addWidget(self.show_labels_checkbox)
+        layout.addStretch()
+        return page
 
-        appearance_layout.addStretch()
-
-        self.tab_widget.addTab(appearance_tab, "Appearance")
-
-        # ========== TAB 4: RMS ==========
-        rms_tab = QWidget()
-        rms_layout = QVBoxLayout(rms_tab)
-        rms_layout.setSpacing(SPACE_M)
-        rms_layout.setContentsMargins(0, SPACE_M, 0, 0)
-
-        # Default checkbox
-        self.use_default_rms_box = QCheckBox("Use default region")
-        self.use_default_rms_box.setChecked(
-            self.settings.get("use_default_rms_region", True)
-        )
-        self.use_default_rms_box.stateChanged.connect(self.toggle_rms_inputs)
-        rms_layout.addWidget(self.use_default_rms_box)
-
-        # Info
-        info_label = QLabel(
-            "A source-free region for the noise that σ levels are measured in."
-        )
-        info_label.setObjectName("Hint")
-        rms_layout.addWidget(info_label)
-
-        # Custom region inputs
+    def _rms_page(self):
+        page, layout = self._page()
+        self.use_default_rms_box = QCheckBox()
+        self.use_default_rms_box.setToolTip("Untick to give this layer a box of its own")
+        self.use_default_rms_box.toggled.connect(self._rms_choice_changed)
+        layout.addWidget(self.use_default_rms_box)
+        self.rms_hint = _hint()
+        layout.addWidget(self.rms_hint)
         self.rms_inputs_container = QWidget()
-        rms_grid = QGridLayout(self.rms_inputs_container)
-        rms_grid.setHorizontalSpacing(SPACE_M)
-        rms_grid.setVerticalSpacing(SPACE_S)
-        rms_grid.setColumnStretch(1, 1)
-        rms_grid.setColumnStretch(3, 1)
-        rms_grid.setContentsMargins(0, 0, 0, 0)
+        inputs = QVBoxLayout(self.rms_inputs_container)
+        inputs.setContentsMargins(0, 0, 0, 0)
+        inputs.setSpacing(SPACE_M)
+        grid = form_block(inputs, "Box (pixels)", pairs=2)
+        self.rms_fields = box_spins(self._check)
+        for index, (name, field) in enumerate(zip(BOX_NAMES, self.rms_fields)):
+            grid.addWidget(field_label(name), index // 2, 2 * (index % 2))
+            grid.addWidget(field, index // 2, 2 * (index % 2) + 1)
+        inputs.addWidget(_hint(BOX_NOTE))
+        layout.addWidget(self.rms_inputs_container)
+        layout.addStretch()
+        return page
 
-        self.rms_xmin_label = field_label("X min")
-        rms_grid.addWidget(self.rms_xmin_label, 0, 0)
-        self.rms_xmin = QSpinBox()
-        self.rms_xmin.setRange(0, 10000)
-        self.rms_xmin.setValue(self.settings.get("rms_box", (0, 200, 0, 130))[0])
-        rms_grid.addWidget(self.rms_xmin, 0, 1)
-
-        self.rms_xmax_label = field_label("X max")
-        rms_grid.addWidget(self.rms_xmax_label, 0, 2)
-        self.rms_xmax = QSpinBox()
-        self.rms_xmax.setRange(0, 10000)
-        self.rms_xmax.setValue(self.settings.get("rms_box", (0, 200, 0, 130))[1])
-        rms_grid.addWidget(self.rms_xmax, 0, 3)
-
-        self.rms_ymin_label = field_label("Y min")
-        rms_grid.addWidget(self.rms_ymin_label, 1, 0)
-        self.rms_ymin = QSpinBox()
-        self.rms_ymin.setRange(0, 10000)
-        self.rms_ymin.setValue(self.settings.get("rms_box", (0, 200, 0, 130))[2])
-        rms_grid.addWidget(self.rms_ymin, 1, 1)
-
-        self.rms_ymax_label = field_label("Y max")
-        rms_grid.addWidget(self.rms_ymax_label, 1, 2)
-        self.rms_ymax = QSpinBox()
-        self.rms_ymax.setRange(0, 10000)
-        self.rms_ymax.setValue(self.settings.get("rms_box", (0, 200, 0, 130))[3])
-        rms_grid.addWidget(self.rms_ymax, 1, 3)
-
-        w = self.settings.get("dim_w", 0)
-        h = self.settings.get("dim_h", 0)
-        dim_text = f"{w} × {h}" if w > 0 and h > 0 else "unknown"
-        self.rms_dims_label = QLabel(f"Contour image size: {dim_text}")
-        self.rms_dims_label.setObjectName("Hint")
-        rms_grid.addWidget(self.rms_dims_label, 2, 0, 1, 4, Qt.AlignLeft)
-
-        rms_layout.addWidget(self.rms_inputs_container)
-        rms_layout.addStretch()
-
-        self.toggle_rms_inputs()
-
-        self.tab_widget.addTab(rms_tab, "RMS")
-
-        body_row = QHBoxLayout()
-        body_row.setSpacing(SPACE_L)
-        body_row.addWidget(self._build_layer_panel())
-        body_row.addWidget(self.tab_widget, 1)
-        main_layout.addLayout(body_row, 1)
-
-        # ========== OPTIONS SHARED BY ALL LAYERS ==========
-        options_layout = QVBoxLayout()
-        options_layout.setSpacing(SPACE_S)
-        options_layout.addWidget(kicker("Options"))
-        main_layout.addLayout(options_layout)
-
-        legend_row = QHBoxLayout()
-        legend_row.setSpacing(SPACE_M)
+    def _shared_options(self):
+        """The options of all the layers together."""
+        layout = QVBoxLayout()
+        layout.setSpacing(SPACE_S)
+        layout.addWidget(kicker("Options"))
 
         self.show_legend_checkbox = QCheckBox("Show legend")
-        self.show_legend_checkbox.setChecked(self.options.get("show_legend", True))
-        self.show_legend_checkbox.setToolTip("Show a legend naming each contour layer")
-        legend_row.addWidget(self.show_legend_checkbox)
-
+        self.show_legend_checkbox.setChecked(self.options["show_legend"])
+        self.show_legend_checkbox.setToolTip("Name each contour layer in a legend on the image")
         self.legend_loc_combo = QComboBox()
         for text, value in LEGEND_POSITIONS:
             self.legend_loc_combo.addItem(text, value)
-        index = self.legend_loc_combo.findData(self.options.get("legend_loc", "upper right"))
-        self.legend_loc_combo.setCurrentIndex(max(index, 0))
+        self.legend_loc_combo.setCurrentIndex(max(self.legend_loc_combo.findData(self.options["legend_loc"]), 0))
         self.legend_loc_combo.setToolTip("Where the legend is placed on the image")
-        legend_row.addWidget(self.legend_loc_combo)
-
-        self.legend_fontsize_label = QLabel("Font size")
-        self.legend_fontsize_label.setObjectName("Hint")
-        legend_row.addWidget(self.legend_fontsize_label)
+        size_label = _name("Font size")
         self.legend_fontsize_spin = QSpinBox()
         self.legend_fontsize_spin.setRange(5, 24)
-        self.legend_fontsize_spin.setValue(int(self.options.get("legend_fontsize", 8)))
-        self.legend_fontsize_spin.setToolTip("Size of the legend text, in points")
-        legend_row.addWidget(self.legend_fontsize_spin)
-
+        self.legend_fontsize_spin.setValue(int(self.options["legend_fontsize"]))
+        self.legend_fontsize_spin.setToolTip("Size of the legend's text, in points")
         self.legend_negative_checkbox = QCheckBox("Include negative contours")
-        self.legend_negative_checkbox.setChecked(
-            self.options.get("legend_show_negative", False)
-        )
-        self.legend_negative_checkbox.setToolTip(
-            "Also list each layer's negative (dashed) contours in the legend"
-        )
-        legend_row.addWidget(self.legend_negative_checkbox)
-        legend_row.addStretch()
+        self.legend_negative_checkbox.setChecked(self.options["legend_show_negative"])
+        self.legend_negative_checkbox.setToolTip("Name the negative contours of each layer in the legend too")
+        in_legend = (self.legend_loc_combo, size_label, self.legend_fontsize_spin, self.legend_negative_checkbox)
+        self._row(layout, self.show_legend_checkbox, *in_legend)
 
-        legend_controls = (
-            self.legend_loc_combo,
-            self.legend_fontsize_label,
-            self.legend_fontsize_spin,
-            self.legend_negative_checkbox,
-        )
+        def follow(shown):
+            for widget in in_legend:
+                widget.setEnabled(shown)
 
-        def enable_legend_controls(enabled):
-            for widget in legend_controls:
-                widget.setEnabled(enabled)
-
-        self.show_legend_checkbox.toggled.connect(enable_legend_controls)
-        enable_legend_controls(self.show_legend_checkbox.isChecked())
-        options_layout.addLayout(legend_row)
-
-        shared_row = QHBoxLayout()
-        shared_row.setSpacing(SPACE_M)
+        self.show_legend_checkbox.toggled.connect(follow)
+        follow(self.show_legend_checkbox.isChecked())
 
         self.show_full_extent_checkbox = QCheckBox("Full extent")
-        self.show_full_extent_checkbox.setChecked(
-            self.options.get("show_full_extent", True)
-        )
+        self.show_full_extent_checkbox.setChecked(self.options["show_full_extent"])
         self.show_full_extent_checkbox.setToolTip(
-            "Show contours beyond 1.5x image boundaries"
+            "Draw the contours of another image as far as they go. Off: only up to\n"
+            "a quarter of this image's size beyond its edges, for when it is zoomed out"
         )
-        shared_row.addWidget(self.show_full_extent_checkbox)
-
         self.downsample_checkbox = QCheckBox("Downsample")
-        self.downsample_checkbox.setChecked(self.options.get("downsample", True))
+        self.downsample_checkbox.setChecked(self.options["downsample"])
         self.downsample_checkbox.setToolTip(
-            "Trace contours on at most 2048x2048 pixels of large contour images (faster)"
+            "Draw the contours of very large images faster: they are traced\non at most 2048 × 2048 of the pixels"
         )
-        shared_row.addWidget(self.downsample_checkbox)
-
-        shared_row.addStretch()
-        options_layout.addLayout(shared_row)
-        # Main-viewer options; video frames always show full contours
+        # (of the main window: the frames of a video always have all of them)
         self.show_full_extent_checkbox.setVisible(not self.for_video)
         self.downsample_checkbox.setVisible(not self.for_video)
+        self._row(layout, self.show_full_extent_checkbox, self.downsample_checkbox)
+        return layout
 
-        box, buttons = button_bar(
-            primary=("Apply", self.accept),
-            secondary=("Close", self.reject),
-            extras=[("Reset layer", self._reset_to_defaults)],
+    # ---------- What the fields say of each other ----------
+
+    def _show_source_rows(self, *_):
+        """The rows of the source chosen, and what its RMS box is by default."""
+        self.external_group.setVisible(self.external_image_radio.isChecked())
+        self.series_group.setVisible(self.series_radio.isChecked())
+        self._show_rms_choice()
+
+    def _update_threshold_use(self, *_):
+        """The threshold is for the products that have one."""
+        used = uses_rms(self.stokes_combo.currentText())
+        tip = (
+            "Pixels whose signal is below this many σ (the noise in the layer's RMS box) have no contours."
+            + ("" if self.for_video else "\nNor have those further from the Sun than Within, in the main window's top bar.")
+            if used
+            else "Only Lfrac, Vfrac, Q/I, U/I, U/V and PANG are cut at a multiple of the noise"
         )
-        buttons["Reset layer"].setToolTip(
-            "Reset the selected layer's settings to the defaults"
-        )
-        main_layout.addWidget(box)
+        for widget in (self.threshold_label, self.threshold_spin):
+            widget.setEnabled(used)
+            widget.setToolTip(tip)
 
-    def toggle_rms_inputs(self):
-        """Update the enabled state and visual appearance of RMS inputs."""
-        use_default = self.use_default_rms_box.isChecked()
+    def _noise_image(self):
+        """What the noise of the layer is measured in: (its size, x by y,
+        and the box it is measured in unless the layer has its own), or
+        (None, None) where that is not known."""
+        if self.same_image_radio.isChecked():
+            tab = self.parent()
+            data = getattr(tab, "current_image_data", None)
+            if self.for_video or data is None:
+                return None, None
+            return data.shape, list(tab.current_rms_box)
+        path = self.file_path_edit.text() if self.external_image_radio.isChecked() else ""
+        if not path or not os.path.exists(path):
+            return None, None
+        from ..processing.image_meta import sky_shape
 
-        # Hide/show the RMS inputs container
-        if hasattr(self, "rms_inputs_container"):
-            self.rms_inputs_container.setVisible(not use_default)
+        try:
+            size = sky_shape(path)
+        except Exception as e:
+            logger.warning(f"No size of {path}: {e}")
+            return None, None
+        return size, default_rms_box(size)
 
-    def update_external_options(self, enabled):
-        """Update the enabled state and visual appearance of external options."""
+    def _rms_choice_changed(self, default):
+        """A box of the layer's own starts as the one it had."""
+        box = None if default or self._loading_layer else self._noise_image()[1]
+        if box:
+            self._show_rms_box(box)
+        self._show_rms_choice()
+        self._store_current_layer()
 
-        # Explicitly disable/enable each widget
-        self.file_path_edit.setEnabled(enabled)
-        self.browse_button.setEnabled(enabled)
+    def _show_rms_box(self, box):
+        for field, value in zip(self.rms_fields, box):
+            field.blockSignals(True)
+            field.setValue(value)
+            field.blockSignals(False)
+        self._check()
 
-        # Also set the parent group
-        self.external_group.setEnabled(enabled)
-
-    def _update_browse_icon(self):
-        """Update browse button icon based on current palette (light/dark mode)."""
-        # Check if we're in light or dark mode by examining window color
-        palette = self.palette()
-        window_color = palette.color(palette.Window)
-        # If window color is light (high luminance), use dark icon
-        luminance = (
-            0.299 * window_color.red()
-            + 0.587 * window_color.green()
-            + 0.114 * window_color.blue()
-        )
-        if luminance > 128:
-            # Light mode - use dark icon
-            if hasattr(self, "browse_icon_dark"):
-                self.browse_button.setIcon(self.browse_icon_dark)
+    def _show_rms_choice(self):
+        """Which box the noise is measured in, in words."""
+        default = self.use_default_rms_box.isChecked()
+        of_the_image = self.same_image_radio.isChecked() and not self.for_video
+        self.use_default_rms_box.setText("The image's RMS box" if of_the_image else "Default box")
+        size, box = self._noise_image()
+        if not default:
+            hint = "σ is measured in this box. Keep it clear of sources."
+            if size:
+                hint += f" The contour image has {size[0]} × {size[1]} pixels."
+        elif of_the_image:
+            hint = "σ is measured where the image's Box RMS is"
+            if box:
+                hint += f": X {box[0]} to {box[1]}, Y {box[2]} to {box[3]}"
+            hint += ". RMS box… in the inspector changes it."
         else:
-            # Dark mode - use light icon
-            if hasattr(self, "browse_icon_light"):
-                self.browse_button.setIcon(self.browse_icon_light)
+            hint = "σ is measured in a band along the bottom of the contour image."
+        self._rms_hint_text = hint
+        self.rms_inputs_container.setVisible(not default)
+        self._check()
 
-    def _set_level_type(self, level_type):
-        self.level_type_combo.setCurrentIndex(self.level_type_combo.findData(level_type))
+    def _check(self, *_):
+        """Say what is wrong with what was typed, if anything is, and do not
+        offer to apply it."""
+        levels = box = ""
+        for name, edit in (("Positive", self.pos_levels_edit), ("Negative", self.neg_levels_edit)):
+            try:
+                read_levels(edit.text())
+            except ValueError as e:
+                levels = levels or f"{name} levels: {e}. Separate them with commas."
+        if not self.use_default_rms_box.isChecked():
+            box = box_problem([field.value() for field in self.rms_fields])
+        for hint, wrong, usual in (
+            (self.level_hint, levels, LEVEL_TYPES[self.level_type_combo.currentData()][1]),
+            (self.rms_hint, box, self._rms_hint_text),
+        ):
+            hint.setText(wrong or usual)
+            set_tone(hint, "error" if wrong else None)
+        self._primary.setEnabled(not (levels or box))
+        self._primary.setToolTip(levels or (box and f"RMS box: {box}"))
 
-    def on_level_type_changed(self, level_type):
-        """Update default levels when level type changes."""
-        # Define default levels for each type
-        defaults = {
-            "fraction": {
-                "pos": [0.1, 0.3, 0.5, 0.7, 0.9],
-                "neg": [0.1, 0.3, 0.5, 0.7, 0.9],
-            },
-            "sigma": {
-                "pos": [3, 6, 9, 12, 15, 20, 25, 30],
-                "neg": [3, 6, 9, 12, 15, 20, 25, 30],
-            },
-            "absolute": {
-                "pos": [50, 100, 500, 1000, 5000, 10000],
-                "neg": [50, 100, 500, 1000, 5000, 10000],
-            },
-        }
+    # ---------- Levels ----------
 
-        if level_type in defaults:
-            pos_levels = defaults[level_type]["pos"]
-            neg_levels = defaults[level_type]["neg"]
-            self.pos_levels_edit.setText(", ".join(str(l) for l in pos_levels))
-            self.neg_levels_edit.setText(", ".join(str(l) for l in neg_levels))
+    def _level_type_changed(self, *_):
+        """Numbers of one type mean nothing as another: start with that
+        type's own."""
+        self._fill_levels(LEVEL_TYPES[self.level_type_combo.currentData()][2])
 
-    def _apply_level_preset(self, preset_name):
-        """Apply a predefined level preset based on current level type."""
-        level_type = self.level_type_combo.currentData()
+    def _fill_levels(self, levels):
+        self.pos_levels_edit.setText(write_levels(levels))
+        self.neg_levels_edit.setText(write_levels(levels))
+        self._check()
 
-        presets = {
-            "fraction": {
-                "5levels": ([0.1, 0.3, 0.5, 0.7, 0.9], [0.1, 0.3, 0.5, 0.7, 0.9]),
-                "3levels": ([0.3, 0.6, 0.9], [0.3, 0.6, 0.9]),
-                "dense": (
-                    [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
-                    [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9],
-                ),
-            },
-            "sigma": {
-                "5levels": ([3, 6, 10, 15, 20], [3, 6, 10, 15, 20]),
-                "3levels": ([3, 10, 20], [3, 10, 20]),
-                "dense": ([3, 5, 7, 10, 15, 20, 30, 50], [3, 5, 7, 10, 15, 20, 30, 50]),
-            },
-            "absolute": {
-                "5levels": (
-                    [100, 500, 1000, 5000, 10000],
-                    [100, 500, 1000, 5000, 10000],
-                ),
-                "3levels": ([100, 1000, 10000], [100, 1000, 10000]),
-                "dense": (
-                    [50, 100, 200, 500, 1000, 2000, 5000, 10000],
-                    [50, 100, 200, 500, 1000, 2000, 5000, 10000],
-                ),
-            },
-        }
-
-        if level_type in presets and preset_name in presets[level_type]:
-            pos, neg = presets[level_type][preset_name]
-            self.pos_levels_edit.setText(", ".join(str(l) for l in pos))
-            self.neg_levels_edit.setText(", ".join(str(l) for l in neg))
-
-    def _reset_to_defaults(self):
-        """Reset the selected layer's settings to default values."""
-        color = CONTOUR_LAYER_COLORS[self._current_row % len(CONTOUR_LAYER_COLORS)]
-        self.layer_label_edit.clear()
-
-        # Source
-        self.same_image_radio.setChecked(True)
-        self.file_path_edit.clear()
-
-        # Stokes
-        self.stokes_combo.setCurrentText("I")
-        self.threshold_spin.setValue(5.0)
-
-        # Levels
-        self._set_level_type("fraction")
-        self.pos_levels_edit.setText("0.1, 0.3, 0.5, 0.7, 0.9")
-        self.neg_levels_edit.setText("0.1, 0.3, 0.5, 0.7, 0.9")
-
-        # Appearance
-        self._set_color(self.pos_color_combo, color)
-        self._set_color(self.neg_color_combo, color)
-        self.pos_linewidth_spin.setValue(1.0)
-        self.neg_linewidth_spin.setValue(1.0)
-        self.pos_linestyle_combo.setCurrentIndex(0)  # Solid
-        self.neg_linestyle_combo.setCurrentIndex(1)  # Dashed
-        if hasattr(self, "show_labels_checkbox"):
-            self.show_labels_checkbox.setChecked(False)
-
-        # RMS
-        self.use_default_rms_box.setChecked(True)
+    # ---------- The source and its Stokes ----------
 
     def browse_file(self):
-        # Check if remote mode is active
-        main_window = None
-        parent = self.parent()
-        if parent:
-            # parent could be ImageViewer, we need MainWindow
-            if hasattr(parent, "window"):
-                main_window = parent.window()
-            elif hasattr(parent, "remote_connection"):
-                main_window = parent
-
-        is_remote = (
-            main_window is not None
-            and hasattr(main_window, "remote_connection")
-            and main_window.remote_connection is not None
-            and main_window.remote_connection.is_connected()
-        )
-
-        if is_remote:
-            # Use remote file browser
+        # With a server connected, the image is chosen there
+        main_window = self.parent().window() if self.parent() else None
+        connection = getattr(main_window, "remote_connection", None)
+        if connection is not None and connection.is_connected():
             with busy("Opening the server's files…", self):
-                from ..remote.remote_file_browser import RemoteFileBrowser
                 from ..remote.file_cache import RemoteFileCache
+                from ..remote.remote_file_browser import RemoteFileBrowser
 
                 cache = getattr(main_window, "remote_cache", None) or RemoteFileCache()
-
                 # Either kind of image: a FITS file or a CASA image folder
-                browser = RemoteFileBrowser(
-                    main_window.remote_connection,
-                    cache=cache,
-                    parent=self,
-                    casa_mode=None,
-                )
-
-            def on_file_selected(path):
-                self.file_path_edit.setText(path)
-                self._update_stokes_combo_for_external(path)
-
-            browser.fileSelected.connect(on_file_selected)
+                browser = RemoteFileBrowser(connection, cache=cache, parent=self, casa_mode=None)
+            browser.fileSelected.connect(self._take_file)
             browser.exec_()
-        else:
-            # Use local file dialog
-            current = self.file_path_edit.text()
-            path = choose_image(
-                self,
-                "Select the Contour Image",
-                os.path.dirname(current.rstrip("/")) if current else "",
-            )
-            if path:
-                self.file_path_edit.setText(path)
-                # Update stokes combo based on external image
-                self._update_stokes_combo_for_external(path)
+            return
+        current = self.file_path_edit.text()
+        path = choose_image(
+            self, "Select the contour image", os.path.dirname(current.rstrip("/")) if current else ""
+        )
+        if path:
+            self._take_file(path)
+
+    def _take_file(self, path):
+        self.file_path_edit.setText(path)
+        self._update_stokes_combo_for_external(path)
+        self._show_rms_choice()
 
     def _update_stokes_combo_state(self, available_stokes):
-        """
-        Update the Stokes combo box to enable/disable items based on available Stokes.
-
-        Args:
-            available_stokes: List of available base Stokes, e.g., ["I"] or ["I", "Q", "U", "V"]
-        """
-        from ..processing.stokes import missing_planes
-        from ..ui.stokes_picker import offer_correlations
-
-        # The image's correlation planes (RR, LL...) are products too
-        offer_correlations(self.stokes_combo, len(CONTOUR_PRODUCTS), available_stokes)
-        # Enable the items whose planes the image has
-        model = self.stokes_combo.model()
-        for i in range(self.stokes_combo.count()):
-            enabled = not missing_planes(self.stokes_combo.itemText(i), available_stokes)
-
-            item = model.item(i)
-            if item:
-                if enabled:
-                    item.setFlags(item.flags() | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                else:
-                    item.setFlags(
-                        item.flags() & ~Qt.ItemIsEnabled & ~Qt.ItemIsSelectable
-                    )
+        """Offer the products of an image with ``available_stokes``: its
+        correlation planes (RR, LL...) after the usual ones, those it has no
+        planes for greyed. A product it does not have is no longer chosen."""
+        combo = self.stokes_combo
+        offer_correlations(combo, len(PRODUCTS), available_stokes)
+        offer_products(combo, available_stokes)
+        if not self._loading_layer and not combo.model().item(combo.currentIndex()).isEnabled():
+            combo.setCurrentText(next(iter(available_stokes), "I"))
 
     def _update_stokes_combo_for_external(self, imagepath):
         """Update stokes combo based on an external image file."""
@@ -831,62 +611,31 @@ class ContourSettingsDialog(QDialog):
         except Exception as e:
             logger.warning(f"Could not detect Stokes from {imagepath}: {e}")
 
-    def _layer_name(self, layer):
-        return contour_layer_name(layer, "Image" if self.for_video else "Current image")
+    def _update_stokes_for_current_source(self, *_):
+        """The Stokes choices of the image the layer is of."""
+        if not self.same_image_radio.isChecked():
+            self._update_stokes_combo_for_external(self.file_path_edit.text())
+        elif getattr(self.parent(), "imagename", None):
+            try:
+                from ..processing.stokes import get_available_stokes
+
+                self._update_stokes_combo_state(get_available_stokes(self.parent().imagename))
+            except Exception as e:
+                logger.warning(f"Could not detect Stokes: {e}")
 
     def _browse_series_dir(self):
+        start = self.series_dir_edit.text()
         if self.series_folder_picker is not None:
-            directory = self.series_folder_picker(self.series_dir_edit.text())
-            if directory:
-                self.series_dir_edit.setText(directory)
-            return
-        directory = QFileDialog.getExistingDirectory(
-            self, "Select the folder of the contour images", self.series_dir_edit.text()
-        )
+            directory = self.series_folder_picker(start)
+        else:
+            directory = QFileDialog.getExistingDirectory(self, "Select the folder of the contour images", start)
         if directory:
             self.series_dir_edit.setText(directory)
 
-    def _update_stokes_for_current_source(self):
-        """Update stokes combo based on current source selection."""
-        if self.same_image_radio.isChecked():
-            # Use parent viewer's image
-            parent = self.parent()
-            if parent and hasattr(parent, "imagename") and parent.imagename:
-                try:
-                    from ..processing.stokes import get_available_stokes
-
-                    available_stokes = get_available_stokes(parent.imagename)
-                    self._update_stokes_combo_state(available_stokes)
-                except Exception as e:
-                    logger.warning(f"Could not detect Stokes: {e}")
-        else:
-            # Use external image path
-            external_path = self.file_path_edit.text()
-            if external_path:
-                self._update_stokes_combo_for_external(external_path)
-
-    def update_dimensions_label(self, w, h):
-        """Update the image dimensions label."""
-        try:
-            if hasattr(self, "rms_dims_label") and self.rms_dims_label:
-                dim_text = f"{w} × {h}" if w > 0 and h > 0 else "unknown"
-                self.rms_dims_label.setText(f"Contour image size: {dim_text}")
-        except RuntimeError:
-            # Handle case where QLabel has been deleted
-            pass
-
-    def _update_threshold_visibility(self):
-        """Show/hide threshold controls based on selected Stokes parameter."""
-        # Derived Stokes parameters that use thresholding
-        derived_stokes = {"Q/I", "U/I", "V/I", "Lfrac", "Vfrac", "PANG"}
-        current_stokes = self.stokes_combo.currentText()
-
-        # Enable threshold controls only for derived parameters
-        is_derived = current_stokes in derived_stokes
-        self.threshold_label.setEnabled(is_derived)
-        self.threshold_spin.setEnabled(is_derived)
-
     # ---------- Layers ----------
+
+    def _layer_name(self, layer):
+        return contour_layer_name(layer, "Image" if self.for_video else "Current image")
 
     def _build_layer_panel(self):
         """The layer list with Add / Duplicate / Remove."""
@@ -895,54 +644,48 @@ class ContourSettingsDialog(QDialog):
         layout = QVBoxLayout(panel)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
-
         layout.addWidget(kicker("Layers"))
 
         self.layer_list = QListWidget()
         self.layer_list.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.layer_list.setToolTip(
-            "Contour layers drawn on the image.\n"
-            "Tick to show, untick to hide; select one to edit it."
-        )
-        layout.addWidget(self.layer_list, 1)
-
-        buttons = QHBoxLayout()
-        buttons.setSpacing(SPACE_S)
-        self.add_layer_btn = QPushButton("Add")
-        self.add_layer_btn.setToolTip("Add a contour layer")
-        self.add_layer_btn.clicked.connect(self._add_layer)
-        buttons.addWidget(self.add_layer_btn)
-        self.duplicate_layer_btn = QPushButton("Duplicate")
-        self.duplicate_layer_btn.setToolTip(
-            "Copy the selected layer, e.g. to show another Stokes of the same file"
-        )
-        self.duplicate_layer_btn.clicked.connect(self._duplicate_layer)
-        buttons.addWidget(self.duplicate_layer_btn)
-        self.remove_layer_btn = QPushButton("Remove")
-        self.remove_layer_btn.clicked.connect(self._remove_layer)
-        buttons.addWidget(self.remove_layer_btn)
-        layout.addLayout(buttons)
-
-        self.layer_count_label = QLabel()
-        self.layer_count_label.setObjectName("Hint")
-        layout.addWidget(self.layer_count_label)
-
         for layer in self.layers:
             self.layer_list.addItem(self._new_layer_item(layer))
         self.layer_list.setCurrentRow(0)
         self.layer_list.currentRowChanged.connect(self._on_layer_selected)
         self.layer_list.itemChanged.connect(self._on_layer_item_changed)
-        self._update_layer_buttons()
+        layout.addWidget(self.layer_list, 1)
 
-        # Keep the list entry's name and colour in step with the edits
-        self.layer_label_edit.textChanged.connect(self._on_layer_edited)
-        self.stokes_combo.currentTextChanged.connect(self._on_layer_edited)
-        self.file_path_edit.textChanged.connect(self._on_layer_edited)
-        self.same_image_radio.toggled.connect(self._on_layer_edited)
-        self.series_radio.toggled.connect(self._on_layer_edited)
-        self.series_dir_edit.textChanged.connect(self._on_layer_edited)
-        self.pos_color_combo.currentIndexChanged.connect(self._on_pos_color_changed)
+        self.add_layer_btn = QPushButton("Add")
+        self.add_layer_btn.clicked.connect(self._add_layer)
+        self.duplicate_layer_btn = QPushButton("Duplicate")
+        self.duplicate_layer_btn.clicked.connect(self._duplicate_layer)
+        self.remove_layer_btn = QPushButton("Remove")
+        self.remove_layer_btn.clicked.connect(self._remove_layer)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(SPACE_S)
+        for button in (self.add_layer_btn, self.duplicate_layer_btn, self.remove_layer_btn):
+            button.setAutoDefault(False)
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+
+        self.layer_count_label = QLabel()
+        self.layer_count_label.setObjectName("Hint")
+        layout.addWidget(self.layer_count_label)
+        self._update_layer_buttons()
         return panel
+
+    def _follow_edits(self):
+        """Keep the list entry's name and colour in step with the edits."""
+        for signal in (
+            self.layer_label_edit.textChanged,
+            self.stokes_combo.currentTextChanged,
+            self.file_path_edit.textChanged,
+            self.same_image_radio.toggled,
+            self.series_radio.toggled,
+            self.series_dir_edit.textChanged,
+        ):
+            signal.connect(self._store_current_layer)
+        self.pos_color_combo.currentIndexChanged.connect(self._on_pos_color_changed)
 
     def _new_layer_item(self, layer):
         item = QListWidgetItem()
@@ -952,7 +695,9 @@ class ContourSettingsDialog(QDialog):
 
     def _show_layer_on_item(self, item, layer):
         self.layer_list.blockSignals(True)
-        item.setText(self._layer_name(layer))
+        name = self._layer_name(layer)
+        item.setText(name)
+        item.setToolTip(f"{name}\nTick to show its contours, untick to hide them")
         item.setIcon(
             swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_faint"])
         )
@@ -966,9 +711,17 @@ class ContourSettingsDialog(QDialog):
     def _update_layer_buttons(self):
         count = len(self.layers)
         full = count >= MAX_CONTOUR_LAYERS
-        self.add_layer_btn.setEnabled(not full)
-        self.duplicate_layer_btn.setEnabled(not full)
-        self.remove_layer_btn.setEnabled(count > 1)
+        for button, enabled, tip, why_not in (
+            (self.add_layer_btn, not full, "Add a contour layer", f"There can be {MAX_CONTOUR_LAYERS} layers"),
+            (
+                self.duplicate_layer_btn, not full,
+                "Copy the selected layer, e.g. to show another Stokes of the same file",
+                f"There can be {MAX_CONTOUR_LAYERS} layers",
+            ),
+            (self.remove_layer_btn, count > 1, "Remove the selected layer", "The only layer: untick it to hide it"),
+        ):
+            button.setEnabled(enabled)
+            button.setToolTip(tip if enabled else why_not)
         # (not "1 of 10", which reads as a page count)
         self.layer_count_label.setText(
             f"{count} layer{'' if count == 1 else 's'} · "
@@ -990,32 +743,21 @@ class ContourSettingsDialog(QDialog):
         self._update_layer_buttons()
 
     def _add_layer(self):
-        if len(self.layers) >= MAX_CONTOUR_LAYERS:
-            return
         color = self._unused_color()
-        layer = contour_layer_settings(
-            new_contour_layer(pos_color=color, neg_color=color)
-        )
-        self._append_layer(layer)
+        self._append_layer(contour_layer_settings(new_contour_layer(pos_color=color, neg_color=color)))
         self.tab_widget.setCurrentIndex(0)
 
     def _duplicate_layer(self):
-        if len(self.layers) >= MAX_CONTOUR_LAYERS:
-            return
         self._store_current_layer()
         color = self._unused_color()
         layer = dict(self.layers[self._current_row])
-        layer.update(
-            id=new_contour_layer()["id"], label="", pos_color=color, neg_color=color
-        )
+        layer.update(id=new_contour_layer()["id"], label="", pos_color=color, neg_color=color)
         self._append_layer(layer)
         # Most often the copy is for another Stokes of the same source
         self.tab_widget.setCurrentIndex(0)
         self.stokes_combo.setFocus()
 
     def _remove_layer(self):
-        if len(self.layers) <= 1:
-            return
         row = self._current_row
         del self.layers[row]
         self._loading_layer = True  # the removed layer must not be stored back
@@ -1025,6 +767,15 @@ class ContourSettingsDialog(QDialog):
         self.layer_list.setCurrentRow(self._current_row)
         self._load_layer_into_widgets(self.layers[self._current_row])
         self._update_layer_buttons()
+
+    def _reset_to_defaults(self):
+        """Give the selected layer the settings of a new one in its place."""
+        old = self.layers[self._current_row]
+        layer = contour_layer_settings(new_contour_layer(self._current_row))
+        layer.update(id=old["id"], enabled=old.get("enabled", True))
+        self.layers[self._current_row] = layer
+        self._load_layer_into_widgets(layer)
+        self._show_layer_on_item(self.layer_list.item(self._current_row), layer)
 
     def _on_layer_selected(self, row):
         if self._loading_layer or row < 0 or row >= len(self.layers):
@@ -1041,11 +792,12 @@ class ContourSettingsDialog(QDialog):
     def _on_pos_color_changed(self, *_):
         """Negative contours keep matching the positive ones unless they were
         given a colour of their own."""
-        if not self._loading_layer and 0 <= self._current_row < len(self.layers):
-            layer = self.layers[self._current_row]
-            if self._color(self.neg_color_combo) == layer.get("pos_color"):
-                self._set_color(self.neg_color_combo, self._color(self.pos_color_combo))
-        self._on_layer_edited()
+        if self._loading_layer:
+            return
+        layer = self.layers[self._current_row]
+        if self._color(self.neg_color_combo) == layer.get("pos_color"):
+            self._set_color(self.neg_color_combo, self._color(self.pos_color_combo))
+        self._store_current_layer()
 
     @staticmethod
     def _add_color_item(combo, name, color):
@@ -1064,138 +816,97 @@ class ContourSettingsDialog(QDialog):
     def _color(combo):
         return combo.currentData() or combo.currentText()
 
-    def _on_layer_edited(self, *_):
-        if self._loading_layer:
-            return
-        self._store_current_layer()
-
-    def _store_current_layer(self):
+    def _store_current_layer(self, *_):
         """Save the widgets into the selected layer and refresh its list entry."""
-        if self._loading_layer or not (0 <= self._current_row < len(self.layers)):
+        if self._loading_layer:
             return
         layer = self._layer_from_widgets(self.layers[self._current_row])
         self.layers[self._current_row] = layer
-        item = self.layer_list.item(self._current_row)
-        if item is not None:
-            self._show_layer_on_item(item, layer)
+        self._show_layer_on_item(self.layer_list.item(self._current_row), layer)
+        self._show_own_name(layer)
+
+    def _show_own_name(self, layer):
+        """What ``layer`` is called without a label, in that field."""
+        self.layer_label_edit.setPlaceholderText(self._layer_name(dict(layer, label="")))
 
     def _load_layer_into_widgets(self, layer):
         """Show ``layer``'s settings in the tabs."""
+        layer = {**new_contour_layer(), **layer}
         self._loading_layer = True
         try:
-            self.layer_label_edit.setText(layer.get("label", ""))
-            self.layer_label_edit.setPlaceholderText(
-                self._layer_name(dict(layer, label=""))
-            )
+            self.layer_label_edit.setText(layer["label"])
+            self._show_own_name(layer)
 
-            source = layer.get("source", "same")
-            if source == "series" and self.for_video:
+            self.series_dir_edit.setText(layer.get("series_dir", ""))
+            self.series_pattern_edit.setText(layer.get("series_pattern", "*.fits"))
+            self.file_path_edit.setText(layer["external_image"])
+            if layer["source"] == "series" and self.for_video:
                 self.series_radio.setChecked(True)
-            elif source == "external":
+            elif layer["source"] == "external":
                 self.external_image_radio.setChecked(True)
             else:
                 self.same_image_radio.setChecked(True)
-            self.series_dir_edit.setText(layer.get("series_dir", ""))
-            self.series_pattern_edit.setText(layer.get("series_pattern", "*.fits"))
-            self.file_path_edit.setText(layer.get("external_image", ""))
             self._update_stokes_for_current_source()
-            self.stokes_combo.setCurrentText(layer.get("stokes", "I"))
-            self.threshold_spin.setValue(layer.get("threshold", 5.0))
+            # (contours called Vfrac V/I in 1.3, as saved video presets do)
+            self.stokes_combo.setCurrentText({"V/I": "Vfrac"}.get(layer["stokes"], layer["stokes"]))
+            self.threshold_spin.setValue(layer["threshold"])
 
             # Without its signal: changing the type resets the levels
             self.level_type_combo.blockSignals(True)
-            self._set_level_type(layer.get("level_type", "fraction"))
+            self.level_type_combo.setCurrentIndex(max(self.level_type_combo.findData(layer["level_type"]), 0))
             self.level_type_combo.blockSignals(False)
-            self.pos_levels_edit.setText(
-                ", ".join(str(l) for l in layer.get("pos_levels", []))
-            )
-            self.neg_levels_edit.setText(
-                ", ".join(str(l) for l in layer.get("neg_levels", []))
-            )
+            self.pos_levels_edit.setText(write_levels(layer["pos_levels"]))
+            self.neg_levels_edit.setText(write_levels(layer["neg_levels"]))
 
-            linestyle_map = {"-": 0, "--": 1, "-.": 2, ":": 3}
-            self._set_color(self.pos_color_combo, layer.get("pos_color", "white"))
-            self._set_color(self.neg_color_combo, layer.get("neg_color", "white"))
-            self.pos_linewidth_spin.setValue(layer.get("pos_linewidth", 1.0))
-            self.neg_linewidth_spin.setValue(layer.get("neg_linewidth", 1.0))
-            self.pos_linestyle_combo.setCurrentIndex(
-                linestyle_map.get(layer.get("pos_linestyle", "-"), 0)
-            )
-            self.neg_linestyle_combo.setCurrentIndex(
-                linestyle_map.get(layer.get("neg_linestyle", "--"), 1)
-            )
-            self.show_labels_checkbox.setChecked(layer.get("show_labels", False))
-
-            self.use_default_rms_box.setChecked(
-                layer.get("use_default_rms_region", True)
-            )
-            rms_box = layer.get("rms_box", (0, 200, 0, 130))
-            for spin, value in zip(
-                (self.rms_xmin, self.rms_xmax, self.rms_ymin, self.rms_ymax), rms_box
+            for sign, color, width, style in (
+                ("pos", self.pos_color_combo, self.pos_linewidth_spin, self.pos_linestyle_combo),
+                ("neg", self.neg_color_combo, self.neg_linewidth_spin, self.neg_linestyle_combo),
             ):
-                spin.setValue(value)
-            self.toggle_rms_inputs()
-            self.update_dimensions_label(layer.get("dim_w", 0), layer.get("dim_h", 0))
+                self._set_color(color, layer[f"{sign}_color"])
+                width.setValue(layer[f"{sign}_linewidth"])
+                style.setCurrentIndex(max(style.findData(layer[f"{sign}_linestyle"]), 0))
+            self.show_labels_checkbox.setChecked(layer["show_labels"])
+
+            self.use_default_rms_box.setChecked(layer["use_default_rms_region"])
+            self._show_rms_box(layer["rms_box"])
+            self._show_source_rows()
+            self._update_threshold_use()
         finally:
             self._loading_layer = False
 
     def _layer_from_widgets(self, layer):
         """``layer`` updated with the settings shown in the tabs."""
         settings = dict(layer)
-        settings["label"] = self.layer_label_edit.text().strip()
         if self.series_radio.isChecked():
-            settings["source"] = "series"
-        elif self.external_image_radio.isChecked():
-            settings["source"] = "external"
+            source = "series"
         else:
-            settings["source"] = "same"
-        settings["series_dir"] = self.series_dir_edit.text().strip()
-        settings["series_pattern"] = self.series_pattern_edit.text().strip() or "*.fits"
-        settings["external_image"] = self.file_path_edit.text()
-        settings["stokes"] = self.stokes_combo.currentText()
-        settings["threshold"] = self.threshold_spin.value()
-        settings["level_type"] = self.level_type_combo.currentData()
-        try:
-            pos_levels_text = self.pos_levels_edit.text()
-            settings["pos_levels"] = [
-                float(level.strip())
-                for level in pos_levels_text.split(",")
-                if level.strip()
-            ]
-        except ValueError:
-            pass  # (a typo keeps the levels there were)
-        try:
-            neg_levels_text = self.neg_levels_edit.text()
-            settings["neg_levels"] = [
-                float(level.strip())
-                for level in neg_levels_text.split(",")
-                if level.strip()
-            ]
-        except ValueError:
-            pass
-        settings["use_default_rms_region"] = self.use_default_rms_box.isChecked()
-        settings["rms_box"] = (
-            self.rms_xmin.value(),
-            self.rms_xmax.value(),
-            self.rms_ymin.value(),
-            self.rms_ymax.value(),
+            source = "external" if self.external_image_radio.isChecked() else "same"
+        settings.update(
+            label=self.layer_label_edit.text().strip(),
+            source=source,
+            series_dir=self.series_dir_edit.text().strip(),
+            series_pattern=self.series_pattern_edit.text().strip() or "*.fits",
+            external_image=self.file_path_edit.text(),
+            stokes=self.stokes_combo.currentText(),
+            threshold=self.threshold_spin.value(),
+            level_type=self.level_type_combo.currentData(),
+            use_default_rms_region=self.use_default_rms_box.isChecked(),
+            pos_color=self._color(self.pos_color_combo),
+            neg_color=self._color(self.neg_color_combo),
+            pos_linewidth=self.pos_linewidth_spin.value(),
+            neg_linewidth=self.neg_linewidth_spin.value(),
+            pos_linestyle=self.pos_linestyle_combo.currentData(),
+            neg_linestyle=self.neg_linestyle_combo.currentData(),
+            show_labels=self.show_labels_checkbox.isChecked(),
         )
-        settings["pos_color"] = self._color(self.pos_color_combo)
-        settings["neg_color"] = self._color(self.neg_color_combo)
-        settings["pos_linewidth"] = self.pos_linewidth_spin.value()
-        settings["neg_linewidth"] = self.neg_linewidth_spin.value()
-
-        # Convert linestyle display names back to matplotlib format
-        linestyle_values = ["-", "--", "-.", ":"]
-        pos_idx = self.pos_linestyle_combo.currentIndex()
-        neg_idx = self.neg_linestyle_combo.currentIndex()
-        settings["pos_linestyle"] = (
-            linestyle_values[pos_idx] if 0 <= pos_idx < len(linestyle_values) else "-"
-        )
-        settings["neg_linestyle"] = (
-            linestyle_values[neg_idx] if 0 <= neg_idx < len(linestyle_values) else "--"
-        )
-        settings["show_labels"] = self.show_labels_checkbox.isChecked()
+        for key, edit in (("pos_levels", self.pos_levels_edit), ("neg_levels", self.neg_levels_edit)):
+            try:
+                settings[key] = read_levels(edit.text())
+            except ValueError:
+                pass  # (a typo keeps the levels there were, and is not applied)
+        box = tuple(field.value() for field in self.rms_fields)
+        if not box_problem(box):
+            settings["rms_box"] = box
         return settings
 
     def get_layers(self):
@@ -1213,15 +924,3 @@ class ContourSettingsDialog(QDialog):
             "show_full_extent": self.show_full_extent_checkbox.isChecked(),
             "downsample": self.downsample_checkbox.isChecked(),
         }
-
-    def update_layer_dimensions(self, layers):
-        """Record the image dimensions found when the layers were loaded."""
-        dims = {layer.get("id"): layer for layer in layers}
-        for layer in self.layers:
-            loaded = dims.get(layer.get("id"))
-            if loaded is not None:
-                layer["dim_w"] = loaded.get("dim_w", 0)
-                layer["dim_h"] = loaded.get("dim_h", 0)
-        if 0 <= self._current_row < len(self.layers):
-            layer = self.layers[self._current_row]
-            self.update_dimensions_label(layer.get("dim_w", 0), layer.get("dim_h", 0))

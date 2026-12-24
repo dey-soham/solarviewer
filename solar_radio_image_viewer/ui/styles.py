@@ -1075,13 +1075,13 @@ def get_stylesheet(palette, is_dark=True):
         height: 14px;
         border-radius: 3px;
     }}
-    QLabel[tone="success"] {{
+    QLabel[tone="success"], QLabel#Hint[tone="success"] {{
         color: {p['success']};
     }}
-    QLabel[tone="warning"] {{
+    QLabel[tone="warning"], QLabel#Hint[tone="warning"] {{
         color: {p['warning']};
     }}
-    QLabel[tone="error"] {{
+    QLabel[tone="error"], QLabel#Hint[tone="error"] {{
         color: {p['error']};
     }}
 
@@ -1501,6 +1501,9 @@ def get_stylesheet(palette, is_dark=True):
     QCheckBox#Switch:checked {{
         color: {p['text']};
     }}
+    QCheckBox#Switch:disabled {{
+        color: {p['disabled']};
+    }}
     QCheckBox#Switch::indicator {{
         width: 24px;
         height: 14px;
@@ -1520,7 +1523,11 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['highlight']};
     }}
     QCheckBox#Switch::indicator:disabled {{
-        background-color: {p['switch_track']};
+        background-color: {p['border']};
+        image: url({assets}/switch_off_greyed.svg);
+    }}
+    QCheckBox#Switch::indicator:checked:disabled {{
+        image: url({assets}/switch_on_greyed.svg);
     }}
 
     /* ===== Sliders ===== */

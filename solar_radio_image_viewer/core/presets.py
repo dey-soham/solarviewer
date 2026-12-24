@@ -7,7 +7,7 @@ Everything is driven by the tables below:
 - ``INSTRUMENTS``: colormap, stretch, gamma and range per instrument/variant.
 
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
-the Presets menu automatically) and, if it should be applied automatically on
+the Display presets menu automatically) and, if it should be applied automatically on
 load, a rule in ``detect_instrument``.
 """
 
@@ -19,8 +19,12 @@ from typing import Dict, Optional, Tuple, Union
 import matplotlib
 import numpy as np
 
+from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.regions import statistics
+from ..processing.rms import noise_box
 from ..ui.busy import busy
+from ..ui.stretch_combo import stretch_name
 
 logger = logging.getLogger(__name__)
 
@@ -78,47 +82,27 @@ def display_range(vmin, vmax):
 
 @dataclass(frozen=True)
 class AutoRange:
-    menu_label: str
-    status_tip: str
-    status_message: str  # formatted with vmin, vmax
+    name: str  # in the Display presets menu, on the inspector's button and in the status bar
+    tip: str
     shortcut: Optional[str] = None
 
 
-# Order here is the order in the Presets menu.
+# Order here is the order in the Display presets menu. The inspector has the
+# first three.
 AUTO_RANGES = {
-    "minmax": AutoRange(
-        "Auto min/max",
-        "Set display range to data min/max",
-        "Set display range to min/max: [{vmin:.4g}, {vmax:.4g}]",
-        "F5",
-    ),
-    "p1_99": AutoRange(
-        "Auto percentile (1%,99%)",
-        "Set display range to 1st and 99th percentiles",
-        "Set display range to 1-99 percentile: [{vmin:.4g}, {vmax:.4g}]",
-        "F6",
-    ),
-    "p01_999": AutoRange(
-        "Auto percentile (0.1%,99.9%)",
-        "Set display range to the 0.1 and 99.9 percentiles",
-        "Set display range to 0.1-99.9 percentile: [{vmin:.4g}, {vmax:.4g}]",
-        "F7",
-    ),
-    "p5_95": AutoRange(
-        "Auto percentile (5%,95%)",
-        "Set display range to 5th and 95th percentiles",
-        "Set display range to 5th and 95th percentiles: [{vmin:.4g}, {vmax:.4g}]",
-    ),
-    "median_rms": AutoRange(
-        "Auto median ± 3×RMS",
-        "Set display range to median ± 3×RMS",
-        "Set display range to median±3×RMS: [{vmin:.4g}, {vmax:.4g}]",
-    ),
+    "minmax": AutoRange("Auto", "The image's minimum to its maximum", "F5"),
+    "p1_99": AutoRange("1–99%", "The 1st to the 99th percentile", "F6"),
+    "p01_999": AutoRange("0.1–99.9%", "The 0.1 to the 99.9 percentile", "F7"),
+    "p5_95": AutoRange("5–95%", "The 5th to the 95th percentile"),
+    "median_rms": AutoRange("Median ± 3σ", "The median, three times the noise in the RMS box either side"),
 }
 
 # --------------------------------------------------------------------------
 # Instrument presets
 # --------------------------------------------------------------------------
+
+# How an image opens that no preset is for: (stretch, colormap, gamma)
+USUAL_LOOK = ("power", "viridis", 1.0)
 
 
 @dataclass(frozen=True)
@@ -130,14 +114,14 @@ class Preset:
     fallback_cmap: Optional[str]  # used if cmap is missing; None keeps current
     gamma: Optional[float] = 1.0  # None keeps the current gamma
     # Display choices a preset makes; the coronagraph presets leave both
-    # off (the user turns them on in the Display tab or the Presets menu)
+    # off (the user turns them on in the Display tab or the Image menu)
     radial: str = "off"  # radial filter for display (core/radial_filter.py)
     background: bool = False  # draw the image less the background plane it carries, if any
 
 
 @dataclass(frozen=True)
 class Instrument:
-    menu_label: str
+    menu_label: str  # in the Display presets menu
     presets: Dict[Union[int, str], Preset]
     default_variant: Optional[Union[int, str]] = None
     # Used for variants not in ``presets`` (otherwise ``default_variant``)
@@ -162,7 +146,7 @@ _MAGNETOGRAM = dict(range=(-1000, 1000), stretch="linear", cmap="gray")
 
 INSTRUMENTS = {
     "AIA": Instrument(
-        "AIA presets",
+        "AIA",
         {
             94: _aia(94, "arcsinh"),
             131: _aia(131),
@@ -179,13 +163,13 @@ INSTRUMENTS = {
         shortcuts={171: "F8"},
     ),
     "HMI": Instrument(
-        "HMI preset",
+        "HMI",
         {None: Preset("HMI", fallback_cmap="gray", **_MAGNETOGRAM)},
         default_variant=None,
         shortcuts={None: "F9"},
     ),
     "EIT": Instrument(
-        "SOHO/EIT presets",
+        "SOHO/EIT",
         {
             w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", f"sohoeit{w}", "inferno")
             for w in (171, 195, 284, 304)
@@ -193,7 +177,7 @@ INSTRUMENTS = {
         default_variant=171,
     ),
     "LASCO": Instrument(
-        "SOHO/LASCO presets",
+        "SOHO/LASCO",
         {
             # Coronagraph images are shown as the departure from a smooth
             # background in units of the local spread (FNRGF): the corona
@@ -206,7 +190,7 @@ INSTRUMENTS = {
         variant_label="{}",
     ),
     "IRIS": Instrument(
-        "IRIS SJI presets",
+        "IRIS SJI",
         {
             w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", f"irissji{w}", "viridis")
             for w in (1330, 1400, 2796, 2832)
@@ -214,7 +198,7 @@ INSTRUMENTS = {
         default_variant=1330,
     ),
     "SUVI": Instrument(
-        "GOES SUVI presets",
+        "GOES SUVI",
         {
             w: Preset(
                 f"GOES SUVI {w}", "zero_p99.5", "sqrt", f"goes-rsuvi{w}", "inferno"
@@ -224,7 +208,7 @@ INSTRUMENTS = {
         unknown_variant=Preset("GOES SUVI", "zero_p99.5", "sqrt", "inferno", "inferno"),
     ),
     "STEREO": Instrument(
-        "STEREO presets",
+        "STEREO",
         {
             "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", "sdoaia171", "inferno"),
             "COR1": Preset("STEREO COR1", "p1_99", "sqrt", "soholasco2", "afmhot"),
@@ -234,7 +218,7 @@ INSTRUMENTS = {
         variant_label="{}",
     ),
     "GONG": Instrument(
-        "GONG preset",
+        "GONG",
         {None: Preset("GONG magnetogram", fallback_cmap="gray", **_MAGNETOGRAM)},
         default_variant=None,
         in_menu=False,
@@ -355,11 +339,31 @@ class PresetsMixin:
 
     Host attributes/methods used:
 
-    ``cmap_combo``, ``current_header``, ``current_image_data``, ``gamma_entry``,
-    ``imagename``, ``plot_image``, ``set_range``, ``show_status_message``,
-    ``stretch_combo``, ``update_gamma_slider_state``, ``vmax_entry``,
-    ``vmin_entry``
+    ``cmap_combo``, ``current_header``, ``current_image_data``,
+    ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
+    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
+    ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
+    ``vmax_entry``, ``vmin_entry``
     """
+
+    def take_usual_look(self):
+        """The controls as an image opens that no preset is for; nothing is
+        drawn. Returns its (stretch, colormap, gamma)."""
+        self._set_look(*USUAL_LOOK)
+        return USUAL_LOOK
+
+    def _set_look(self, stretch, cmap, gamma):
+        """Put a look on the controls, without signals: their handlers would
+        each redraw the image, only for the caller to draw it again."""
+        for combo, choice in ((self.stretch_combo, stretch), (self.cmap_combo, cmap)):
+            combo.blockSignals(True)
+            combo.setCurrentText(choice)
+            combo.blockSignals(False)
+        self.gamma_entry.setText(_format_gamma(gamma))
+        self.gamma_slider.blockSignals(True)  # (the slider shows the gamma in the box)
+        self.gamma_slider.setValue(round(min(max(gamma, 0.05), 3.0) * 20))
+        self.gamma_slider.blockSignals(False)
+        self.update_gamma_slider_state()
 
     def _current_gamma(self):
         try:
@@ -367,37 +371,46 @@ class PresetsMixin:
         except (ValueError, AttributeError):
             return 1.0
 
+    def range_by(self, mode):
+        """(vmin, vmax) of what is drawn, by a compute_range mode, and the
+        noise it was worked out from: that in the RMS box, as for all else
+        in σ, or None where the range does not rest on it or no box has any
+        (a range of σ then takes the spread of the whole image)."""
+        data = self.display_data()
+        box = noise_box(data, self.current_rms_box)[0] if mode == "median_rms" else None
+        noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
+        if not noise:
+            return (*compute_range(data, mode), None)
+        median = float(np.nanmedian(data))
+        return median - 3 * noise, median + 3 * noise, noise
+
+    def range_words(self, vmin, vmax):
+        """A display range as the status bar says it."""
+        unit = self.display_unit()
+        return f"{readable_number(vmin)} to {readable_number(vmax)}{unit and ' ' + unit}"
+
     def apply_auto_range(self, mode):
-        """Set the display range using an ``AUTO_RANGES`` mode, keeping the
-        current colormap, stretch and gamma."""
+        """Set the display range by a compute_range mode, keeping the current
+        colormap, stretch and gamma."""
         if self.current_image_data is None:
             return
 
         # (also part of a load, so nothing here may stop short of the plot)
         with busy("Setting the display range…", self):
-            self._apply_auto_range(mode)
-
-    def _apply_auto_range(self, mode):
-        vmin, vmax = compute_range(self.display_data(), mode)
-        # (the plot takes what the boxes show: the range clamped to the data)
-        vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-        if hasattr(self, "show_range_preset"):
+            vmin, vmax, noise = self.range_by(mode)
+            # (the plot takes what the boxes show: the range clamped to the data)
+            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             self.show_range_preset(mode)
-
-        stretch = (
-            self.stretch_combo.currentText()
-            if hasattr(self, "stretch_combo")
-            else "linear"
-        )
-        cmap = (
-            self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
-        )
-        self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
-
-        if self.window():
-            self.show_status_message(
-                AUTO_RANGES[mode].status_message.format(vmin=vmin, vmax=vmax)
+            self.plot_image(
+                vmin, vmax, self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()
             )
+        if mode in AUTO_RANGES:
+            said = f"Range {AUTO_RANGES[mode].name}: {self.range_words(vmin, vmax)}"
+            if noise:
+                said += f" (σ = {readable_number(noise)} in the RMS box)"
+            elif mode == "median_rms":
+                said += " (σ of the whole image: the RMS box has no noise in it)"
+            self.show_status_message(said)
 
     def apply_instrument_preset(self, instrument, variant=None, vrange=None):
         """Apply an ``INSTRUMENTS`` preset (colormap, stretch, gamma, range);
@@ -417,10 +430,8 @@ class PresetsMixin:
             self.set_range(vmin, vmax)
         else:
             vmin, vmax = vrange
-        if hasattr(self, "show_range_preset"):
-            # (the preset buttons mark the range's rule when it is one of theirs)
-            own = vrange is None and isinstance(preset.range, str)
-            self.show_range_preset(preset.range if own else None)
+        own = vrange is None and isinstance(preset.range, str)
+        self.show_range_preset(preset.range if own else None)
 
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
         cmap = resolve_cmap(preset, self.cmap_combo.currentText())
@@ -431,21 +442,7 @@ class PresetsMixin:
             )
 
         self.show_range(vmin, vmax)
-        # Without signals: their handlers would each redraw the image, only
-        # for the plot_image below to draw it again
-        self.stretch_combo.blockSignals(True)
-        self.stretch_combo.setCurrentText(preset.stretch)
-        self.stretch_combo.blockSignals(False)
-        self.update_gamma_slider_state()
-        self.cmap_combo.blockSignals(True)
-        self.cmap_combo.setCurrentText(cmap)
-        self.cmap_combo.blockSignals(False)
-        self.gamma_entry.setText(_format_gamma(gamma))
-        slider = getattr(self, "gamma_slider", None)
-        if slider is not None:  # (the slider shows the gamma in the box)
-            slider.blockSignals(True)
-            slider.setValue(round(min(max(gamma, 0.05), 3.0) * 20))
-            slider.blockSignals(False)
+        self._set_look(preset.stretch, cmap, gamma)
         # A redraw still queued from an earlier widget change (schedule_plot)
         # would replace this one with the rounded values in the entry boxes
         if getattr(self, "_plot_timer", None) is not None:
@@ -456,8 +453,7 @@ class PresetsMixin:
 
         if self.window():
             self.show_status_message(
-                f"Set {preset.label} preset: range [{vmin:.4g}, {vmax:.4g}], "
-                f"colormap={cmap}, stretch={preset.stretch}"
+                f"{preset.label} preset: {self.range_words(vmin, vmax)}, {cmap}, {stretch_name(preset.stretch)}"
             )
 
     def _auto_apply_instrument_preset(self, vrange=None):
@@ -523,7 +519,8 @@ class PresetsMixin:
 
 
 class PresetMenuMixin:
-    """Build the main window's Presets menu from the preset tables.
+    """The main window's menus of display presets, built from their tables,
+    and of the radial filter.
 
     Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via
     ``self``.
@@ -552,14 +549,8 @@ class PresetMenuMixin:
             menu.addAction(action)
 
         for mode, auto in AUTO_RANGES.items():
-            add_action(
-                preset_menu,
-                auto.menu_label,
-                auto.status_tip,
-                auto.shortcut,
-                "apply_auto_range",
-                mode,
-            )
+            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)
+        preset_menu.addSeparator()
 
         for name, inst in INSTRUMENTS.items():
             if not inst.in_menu:
@@ -589,26 +580,27 @@ class PresetMenuMixin:
                 )
             preset_menu.addMenu(submenu)
 
-        # The radial filter (core/radial_filter.py): made for coronagraph
-        # images, whose presets turn it on, offered here for any image
-        from PyQt5.QtWidgets import QActionGroup
+    def _add_radial_filter_menu(self, menu):
+        """The radial filter (core/radial_filter.py): made for coronagraph
+        images, for which the Display tab has it too, offered here for any."""
+        from PyQt5.QtWidgets import QAction, QActionGroup
 
         from .radial_filter import MODES
 
-        preset_menu.addSeparator()
-        radial_menu = QMenu("Radial filter", self)
+        radial_menu = menu.addMenu("Radial filter")
         group = QActionGroup(self)
         group.setExclusive(True)
         self.radial_filter_actions = {}
+        flatten = "Flatten the radial fall-off for display: "
+        tips = {
+            "off": "Draw the image as it is",
+            "ratio": flatten + "divide by the median brightness at each distance from the Sun",
+            "nrgf": flatten + "standard deviations from the median at each distance from the Sun",
+            "fnrgf": flatten + "standard deviations from a background that varies round the Sun too",
+        }
         for mode, (name, _) in MODES.items():
             action = QAction(name, self, checkable=True)
-            action.setStatusTip(
-                "Draw the image as it is"
-                if mode == "off"
-                else "Flatten the radial fall-off for display: divide by the median brightness at each distance from the Sun"
-                if mode == "ratio"
-                else "Flatten the radial fall-off for display: standard deviations from the median at each distance from the Sun"
-            )
+            action.setStatusTip(tips[mode])
             action.triggered.connect(lambda checked=False, m=mode: self._apply_to_current_tab("set_radial_filter", m))
             group.addAction(action)
             radial_menu.addAction(action)
@@ -622,10 +614,9 @@ class PresetMenuMixin:
         self.background_action.triggered.connect(lambda checked=False: self._apply_to_current_tab("set_background_subtraction", checked))
         radial_menu.addAction(self.background_action)
         radial_menu.aboutToShow.connect(self._check_radial_filter_action)
-        preset_menu.addMenu(radial_menu)
 
     def _check_radial_filter_action(self):
-        """The Radial Filter submenu marks the current tab's choices; the
+        """The Radial filter submenu marks the current tab's choices; the
         background entry is offered only for a file that carries one."""
         tab = self.tab_widget.currentWidget()
         mode = getattr(tab, "radial_filter", "off") if tab else "off"

@@ -15,19 +15,54 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QPushButton,
+    QSizePolicy,
     QStyle,
     QStyleOptionComboBox,
     QStylePainter,
     QWidget,
 )
 
-from ..processing.stokes import CORRELATIONS
+from ..processing.stokes import CORRELATIONS, missing_planes
 from .item_delegates import DisabledItemDelegate
 from .widgets import segmented
 
 BASE = ("I", "Q", "U", "V")
 DERIVED = ("L", "Lfrac", "Vfrac", "Q/I", "U/I", "U/V", "PANG")
 PRODUCTS = BASE + DERIVED
+# What each is, as its tooltip says
+MEANINGS = {
+    "I": "Stokes I: the total intensity",
+    "Q": "Stokes Q: linear polarization, at 0° and 90°",
+    "U": "Stokes U: linear polarization, at 45° and 135°",
+    "V": "Stokes V: circular polarization",
+    "L": "Linear polarization: √(Q² + U²)",
+    "Lfrac": "The part linearly polarized: L / I",
+    "Vfrac": "The part circularly polarized: V / I",
+    "Q/I": "Stokes Q as a part of I",
+    "U/I": "Stokes U as a part of I",
+    "U/V": "Stokes U over V",
+    "PANG": "Polarization angle in degrees: ½ arctan(U / Q)",
+}
+
+
+def offer_products(combo, available):
+    """Offer, of the products in ``combo``, those the planes ``available``
+    (as get_available_stokes lists them) give; the others are greyed, and
+    say what they lack. Quietly: a change to the current item is a change
+    of the combo's text to Qt."""
+    was_blocked = combo.blockSignals(True)
+    try:
+        for index in range(combo.count()):
+            item, name = combo.model().item(index), combo.itemText(index)
+            missing = missing_planes(name, available)
+            item.setEnabled(not missing)
+            item.setToolTip(
+                f"This image has no Stokes {' or '.join(missing)}"
+                if missing
+                else MEANINGS.get(name, f"The correlation {name}")
+            )
+    finally:
+        combo.blockSignals(was_blocked)
 
 
 def offer_correlations(combo, fixed, available):
@@ -95,13 +130,14 @@ class StokesPicker(QWidget):
         self.combo = _StokesCombo(self._follow)
         self.combo.addItems(list(PRODUCTS))
         self.combo.setItemDelegate(DisabledItemDelegate(self.combo))
-        self.combo.setToolTip("Derived Stokes products")
+        self.combo.setToolTip("What can be made of the Stokes planes: linear polarization, ratios, the polarization angle")
         # Its list is of what the buttons do not offer (the items stay, for
         # the tab to read and set)
         for row in range(len(BASE)):
             self.combo.view().setRowHidden(row, True)
-        width = self.combo.fontMetrics().horizontalAdvance("Lfrac") + 36
-        self.combo.setFixedWidth(width)
+        # As wide as its longest item, whichever is chosen
+        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        self.combo.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
 
         self._group = QButtonGroup(self)
         self._group.setExclusive(True)
@@ -109,7 +145,6 @@ class StokesPicker(QWidget):
         for name in BASE:
             button = QPushButton(name)
             button.setCheckable(True)
-            button.setToolTip(f"Stokes {name}")
             button.setFixedWidth(button.fontMetrics().horizontalAdvance("W") + 16)
             button.clicked.connect(lambda _=False, n=name: self.combo.setCurrentText(n))
             self._group.addButton(button)
@@ -120,7 +155,7 @@ class StokesPicker(QWidget):
         self.combo.currentTextChanged.connect(self._follow)
         self.combo.model().dataChanged.connect(lambda *_: self._follow_enabled())
         self._follow(self.combo.currentText())
-        self._follow_enabled()
+        offer_products(self.combo, PRODUCTS)
 
     def offer_correlations(self, available):
         """The dropdown offers the correlation planes among ``available``
@@ -137,10 +172,12 @@ class StokesPicker(QWidget):
         self.productShown.emit(text)
 
     def _follow_enabled(self):
-        """A button is enabled while its item in the combo is."""
+        """A button is enabled while its item in the combo is, and says what
+        the item's tooltip does (what it is, or why it is greyed)."""
         model = self.combo.model()
         for index in range(self.combo.count()):
             item = model.item(index)
             name = self.combo.itemText(index)
             if item is not None and name in self._buttons:
                 self._buttons[name].setEnabled(bool(item.flags() & Qt.ItemIsEnabled))
+                self._buttons[name].setToolTip(item.toolTip())

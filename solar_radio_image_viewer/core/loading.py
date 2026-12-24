@@ -14,11 +14,10 @@ import numpy as np
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
-from PyQt5.QtCore import Qt
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, coordsys_from_record, fits_header
+from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.prefetch import image_prefetcher
 from ..processing.image_data import (
     default_rms_box,
@@ -28,8 +27,12 @@ from ..processing.image_data import (
 )
 from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
 from ..ui.errors import show_error
+from ..ui.stokes_picker import offer_products
 
 logger = logging.getLogger(__name__)
+
+BEAM_TIP = "The restoring beam, in the lower left corner"
+NO_BEAM = "This image has no beam information"
 
 
 class LoadingMixin:
@@ -41,18 +44,19 @@ class LoadingMixin:
 
     ``_is_already_hpc``, ``_tb_original_imagename``, ``_tb_temp_file``,
     ``contour_layers``, ``current_roi``, ``downsample_toggle``,
-    ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``noaa_events_btn``,
+    ``give_up_measuring``, ``helioviewer_btn``, ``hpc_btn``, ``imagename``,
+    ``measured_points``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
     ``show_image_stats``, ``show_status_message``,
-    ``stokes_combo``, ``tb_btn``, ``threshold_entry``
+    ``stokes_combo``, ``stokes_picker``, ``tb_btn``, ``threshold``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
 
-    def shown_name(self, imagename=None):
-        """The name to give ``imagename`` (the tab's image): a helioprojective,
-        RA/Dec or brightness temperature view is a temporary file, which goes
-        by the image it was made from."""
+    def source_path(self, imagename=None):
+        """The file the user opened: ``imagename`` (the tab's image), or the
+        one that a helioprojective, RA/Dec or brightness temperature view of
+        it was made from."""
         path = imagename or self.imagename
         for temp, original in (
             ("_tb_temp_file", "_tb_original_imagename"),
@@ -61,7 +65,12 @@ class LoadingMixin:
         ):
             if path == getattr(self, temp, None) and getattr(self, original, None):
                 path = getattr(self, original)
-        return os.path.basename(path.rstrip("/"))
+        return path
+
+    def shown_name(self, imagename=None):
+        """The name to give ``imagename`` (the tab's image): that of the file
+        the user opened, also for a view of it in another frame or unit."""
+        return os.path.basename(self.source_path(imagename).rstrip("/"))
 
     def load_label(self, imagename=None):
         """What the load of ``imagename`` (the tab's image) says it is doing."""
@@ -73,25 +82,20 @@ class LoadingMixin:
     def _full_resolution(self, imagename, target_size):
         """(the [x, y] sky shape of the file, the downsample factor of the
         plane shown), from the image's cached metadata."""
-        from ..processing.image_meta import sky_axes
-
-        summary = casa_info(imagename).summary
-        x_idx, y_idx = sky_axes(summary["axisnames"])
-        shape = [int(n) for n in summary["shape"]]
-        full = (shape[x_idx], shape[y_idx])
+        full = sky_shape(imagename)
         return full, downsample_factor(full, target_size)
 
     def roi_at_full_resolution(self, roi=None):
         """The ROI (xlow, xhigh, ylow, yhigh) in the file's own pixels. In
         Fast mode the plane shown is every Nth pixel, so the ROI drawn on it
-        must be scaled up before CASA reads the file."""
+        must be scaled up before CASA reads the file: from its first pixel
+        to its last (the highs are past it)."""
         xlow, xhigh, ylow, yhigh = roi if roi is not None else self.current_roi
         factor = getattr(self, "_downsample", 1) or 1
-        xlow, xhigh, ylow, yhigh = (v * factor for v in (xlow, xhigh, ylow, yhigh))
-        full = getattr(self, "_full_image_shape", None)
-        if full is not None:
-            xhigh, yhigh = min(xhigh, full[0]), min(yhigh, full[1])
-        return int(xlow), int(xhigh), int(ylow), int(yhigh)
+        return (
+            int(xlow * factor), int((xhigh - 1) * factor + 1),
+            int(ylow * factor), int((yhigh - 1) * factor + 1),
+        )
 
     def _rescale_for_fast_load(self):
         """Fast load was switched and the plane shown will have other pixels:
@@ -114,10 +118,13 @@ class LoadingMixin:
         ]
         keys += [(a, ("x", "y")) for a in self.text_annotations]
         keys += [(a, ("x1", "y1", "x2", "y2")) for a in self.arrow_annotations]
+        keys += self.measured_points()
         marks = [(item, dict(item)) for item, _keys in keys]
+        disk = self.solar_disk_center
 
         def restore():
             self.current_rms_box = rms_box
+            self.solar_disk_center = disk
             for region, box in corners:
                 region.corners = box
             for layer, box in layers:
@@ -127,7 +134,10 @@ class LoadingMixin:
 
         if ratio != 1:
             self.forget_annotation_history()  # (in the pixels there were)
+            self.give_up_measuring()
             self.current_rms_box = [round(v * ratio) for v in rms_box]
+            if disk is not None:
+                self.solar_disk_center = tuple(v * ratio for v in disk)
             for region, box in corners:
                 region.corners = tuple(v * ratio for v in box)
             for layer, box in layers:
@@ -252,26 +262,9 @@ class LoadingMixin:
             # a band along the bottom, inset from the sides
             if auto_adjust_rms:
                 self.current_rms_box = default_rms_box(pix.shape)
-                for layer in self.contour_layers:
-                    if layer["source"] == "same":
-                        layer["rms_box"] = tuple(self.current_rms_box)
 
-            # For HPC/SOLAR-X or HPLN images, disk center is at world (0,0)
-            _is_hpc = self._is_already_hpc()
-            if _is_hpc and self.current_wcs:
-                try:
-                    # Use CASA coordsys to find pixel of world (0,0)
-                    # Use reference values for non-spatial axes (freq, Stokes)
-                    ref_world = list(self.current_wcs.referencevalue()["numeric"])
-                    ref_world[0] = 0.0  # SOLAR-X / HPLN = 0
-                    ref_world[1] = 0.0  # SOLAR-Y / HPLT = 0
-                    pix_origin = self.current_wcs.topixel(ref_world)["numeric"]
-                    cx, cy = float(pix_origin[0]), float(pix_origin[1])
-                    self.solar_disk_center = (cx, cy)
-                except Exception:
-                    self.solar_disk_center = (nx // 2, ny // 2)
-            else:
-                self.solar_disk_center = (nx // 2, ny // 2)
+            if self.solar_disk_auto_compute:
+                self.solar_disk_center = None  # (found anew when it is drawn)
 
             # Make sure RMS box is within image bounds
             if self.current_rms_box[1] > nx:
@@ -281,7 +274,7 @@ class LoadingMixin:
 
             # Update image stats when data is loaded
             try:
-                self.show_image_stats(rms_box=self.current_rms_box)
+                self.show_image_stats()
             except Exception as e:
                 logger.error(f"Error showing image stats: {e}")
                 self.show_status_message(f"Error showing image stats: {e}")
@@ -328,12 +321,13 @@ class LoadingMixin:
 
                 # Update HPC button based on coordinate system
                 if hasattr(self, "hpc_btn"):
-                    self.hpc_btn.setEnabled(True)
                     ctype1 = self.current_header.get("CTYPE1", "").upper()
                     ctype2 = self.current_header.get("CTYPE2", "").upper()
                     is_hpc = (
                         "HPLN" in ctype1 or "HPLT" in ctype2 or "SOLAR" in ctype1
                     )
+                    # (nothing to convert without a sky frame)
+                    self.hpc_btn.setEnabled(is_hpc or "RA" in ctype1 or "DEC" in ctype2)
 
                     if is_hpc:
                         self.hpc_btn.setText("RA/DEC")
@@ -409,11 +403,11 @@ class LoadingMixin:
 
                     # Update HPC button based on coordinate system
                     if hasattr(self, "hpc_btn"):
-                        self.hpc_btn.setEnabled(True)
                         is_hpc = (
                             "SOLAR-X" in dimension_names
                             or "HPLN-TAN" in dimension_names
                         )
+                        self.hpc_btn.setEnabled(is_hpc or "RIGHT ASCENSION" in dimension_names)
 
                         if is_hpc:
                             self.hpc_btn.setText("RA/DEC")
@@ -440,11 +434,10 @@ class LoadingMixin:
             if hasattr(self, "tb_btn"):
                 self.tb_btn.setEnabled(False)
 
-        if not self.psf:
-            self.show_beam_checkbox.setChecked(False)
-            self.show_beam_checkbox.setEnabled(False)
-        else:
-            self.show_beam_checkbox.setEnabled(True)
+        # Without a beam its switch is greyed, but stays as the user left it:
+        # the next image may have one
+        self.show_beam_checkbox.setEnabled(bool(self.psf))
+        self.show_beam_checkbox.setToolTip(BEAM_TIP if self.psf else NO_BEAM)
 
         # Enable NOAA Events button when an image is loaded
         if hasattr(self, "noaa_events_btn"):
@@ -466,14 +459,7 @@ class LoadingMixin:
 
     def _change_stokes(self, stokes):
         try:
-            threshold = float(self.threshold_entry.text())
-        except (ValueError, AttributeError):
-            threshold = 10.0
-            if hasattr(self, "threshold_entry"):
-                self.threshold_entry.setText("10.0")
-
-        try:
-            self.load_data(self.imagename, stokes, threshold)
+            self.load_data(self.imagename, stokes, self.threshold())
             self._range_stokes = stokes
         except Exception as e:
             import traceback
@@ -516,48 +502,14 @@ class LoadingMixin:
             self.show_status_message(
                 self.blank_product_note()
                 or dropped
-                or f"Stokes changed to {stokes}, display range: [{dmin:.4g}, {dmax:.4g}]"
+                or f"Stokes {stokes}: {self.range_words(dmin, dmax)}"
             )
 
     def _update_stokes_combo_state(self, available_stokes):
-        """
-        Update the Stokes combo box to enable/disable items based on available Stokes.
-
-        Args:
-            available_stokes: List of available base Stokes, e.g., ["I"] or ["I", "Q", "U", "V"]
-        """
-        if not hasattr(self, "stokes_combo") or self.stokes_combo is None:
-            return
-        picker = getattr(self, "stokes_picker", None)
-        if picker is not None:
-            picker.offer_correlations(available_stokes)
-
-        # Changing the current item's flags makes QComboBox emit
-        # currentTextChanged, which would reload and replot the image twice.
-        # Nothing is selected here, so keep the combo quiet while updating.
-        was_blocked = self.stokes_combo.blockSignals(True)
-        try:
-            # Iterate through combo items and enable/disable based on requirements
-            model = self.stokes_combo.model()
-            for i in range(self.stokes_combo.count()):
-                # Enabled when the image has the planes it is computed from
-                enabled = not missing_planes(self.stokes_combo.itemText(i), available_stokes)
-
-                # The flags alone: the item delegate greys a disabled item in
-                # the theme of the moment (a colour set here would keep the
-                # theme of the load through a theme switch)
-                item = model.item(i)
-                if item:
-                    if enabled:
-                        item.setFlags(item.flags() | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-                    else:
-                        item.setFlags(
-                            item.flags() & ~Qt.ItemIsEnabled & ~Qt.ItemIsSelectable
-                        )
-        finally:
-            self.stokes_combo.blockSignals(was_blocked)
-
-        # Store available stokes for later reference
+        """Offer the products that the image's planes ``available_stokes``
+        (["I"], ["I", "Q", "U", "V"], ["RR", "LL"]...) give."""
+        self.stokes_picker.offer_correlations(available_stokes)
+        offer_products(self.stokes_combo, available_stokes)
         self._available_stokes = available_stokes
 
     def _offer_available_stokes(self, available, requested, shown):

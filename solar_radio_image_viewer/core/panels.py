@@ -31,7 +31,10 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
+from ..dialogs.form import readable_number
+from ..processing.regions import STATISTICS
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
+from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
 from ..tools.roi_stats import NO_REGION_HINT
 from ..ui.conversion_control import ConversionControl
 from ..ui.cursor_readout import CursorReadout
@@ -39,6 +42,7 @@ from ..ui.empty_canvas import EmptyCanvas
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.searchable_combobox import ColormapSelector
+from ..ui.stretch_combo import StretchCombo
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.stokes_picker import StokesPicker
 from ..ui.styles import set_tone
@@ -52,15 +56,13 @@ from ..ui.widgets import (
     toggle_row,
     vrule,
 )
+from .loading import BEAM_TIP
+from .presets import AUTO_RANGES
 
 logger = logging.getLogger(__name__)
 
-# The display-range presets: button text, apply_auto_range mode, tooltip
-RANGE_PRESETS = (
-    ("Auto", "minmax", "The image's minimum to its maximum (F5)"),
-    ("1–99%", "p1_99", "The 1st to the 99th percentile (F6)"),
-    ("0.1–99.9%", "p01_999", "The 0.1 to the 99.9 percentile (F7)"),
-)
+# The display ranges with a button: modes of presets.AUTO_RANGES
+RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
 
 
 def _fit_rows(table):
@@ -93,7 +95,7 @@ def _key_value_table(rows, tips=None):
         if tips and label in tips:
             item.setToolTip(tips[label])
         table.setItem(row, 0, item)
-        table.setItem(row, 1, QTableWidgetItem("−"))
+        table.setItem(row, 1, QTableWidgetItem("—"))
         table.item(row, 1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     _fit_rows(table)
     return table
@@ -206,7 +208,7 @@ class PanelsMixin:
         )
         self.dir_entry.setClearButtonEnabled(False)
         # (as wide as the bar's other controls leave at the window's least width)
-        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 29)
+        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 24)
         self.dir_entry.returnPressed.connect(self._open_entered_path)
         self.browse_action = self.dir_entry.addAction(
             QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
@@ -296,29 +298,12 @@ class PanelsMixin:
         self.cmap_combo = ColormapSelector(
             preferred_items=radio_colormaps, all_items=all_colormaps
         )
-        self.cmap_combo.setCurrentText("viridis")
-        self.cmap_combo.setToolTip("Colormap")
+        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self.update_display)
         layout.addWidget(self.cmap_combo)
 
-        self.stretch_combo = QComboBox()
-        self.stretch_combo.addItems(
-            ["linear", "sqrt", "log", "arcsinh", "power", "zscale", "histeq"]
-        )
-        self.stretch_combo.setCurrentText("power")
-        self.stretch_combo.setToolTip("Stretch")
+        self.stretch_combo = StretchCombo()
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
-        stretch_tooltips = {
-            0: "Linear stretch - no transformation",
-            1: "Square root stretch - enhances faint features",
-            2: "Logarithmic stretch - enhances very faint features",
-            3: "Arcsinh stretch - similar to log but handles negative values",
-            4: "Power law stretch - adjustable using gamma",
-            5: "ZScale stretch - automatic contrast based on image statistics",
-            6: "Histogram equalization - enhances contrast by redistributing intensities",
-        }
-        for idx, tooltip in stretch_tooltips.items():
-            self.stretch_combo.setItemData(idx, tooltip, Qt.ToolTipRole)
         layout.addWidget(self.stretch_combo)
         return bar
 
@@ -422,11 +407,12 @@ class PanelsMixin:
         )
         self.helioviewer_btn.setToolTip(f"Helioviewer images{when} — SDO, SOHO, STEREO and more, with this image's field boxed")
         self.range_unit_label.setText(self.display_unit() if loaded else "")
+        self.image_unit_label.setText(self.value_unit() if loaded else "")
         self.show_radial_row()
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
         self.plot_button.setEnabled(loaded)
         if not loaded:
-            self.show_image_summary(None)
+            self.show_image_summary()
         self.observation_time = time if loaded else None
         if getattr(self, "page", None) is not None:
             self.page.pane_changed(self)
@@ -459,9 +445,10 @@ class PanelsMixin:
         grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(2)
         self.image_summary_values = {}
-        for column, name in enumerate(("Max", "RMS", "Pos. DR")):
+        for column, name in enumerate(("Max", "Box RMS", "Pos. DR")):
             label = QLabel(name)
             label.setObjectName("Meta")
+            label.setToolTip(IMAGE_STATISTICS_TIPS.get(name, ""))
             value = QLabel("—")
             value.setObjectName("Mono")
             grid.addWidget(label, 0, column)
@@ -471,18 +458,13 @@ class PanelsMixin:
         layout.addLayout(self._reading_row())
         return block
 
-    def show_image_summary(self, summary):
-        """``summary``: (height, width, rms box %, max, rms, positive DR),
-        or None with no image."""
-        if summary is None:
-            self.image_summary_meta.setText("")
-            for value in self.image_summary_values.values():
-                value.setText("—")
-            return
-        h, w, box_percent, dmax, drms, pos_dr = summary
-        self.image_summary_meta.setText(f"{w}×{h} px · RMS box {box_percent:.1f}%")
-        for name, value in (("Max", dmax), ("RMS", drms), ("Pos. DR", pos_dr)):
-            self.image_summary_values[name].setText(f"{value:.4g}" if value is not None and math.isfinite(value) else "—")
+    def show_image_summary(self, size="", found=None):
+        """``size`` (what says how large the image is) and, of its
+        statistics by name ``found``, those the summary has; nothing
+        without an image."""
+        self.image_summary_meta.setText(size)
+        for name, value in self.image_summary_values.items():
+            value.setText(readable_number(found[name]) if found else "—")
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
@@ -497,28 +479,32 @@ class PanelsMixin:
         self.show_beam_checkbox = QCheckBox("Beam")
         self.show_beam_checkbox.setChecked(True)
         self.show_beam_checkbox.setObjectName("Switch")
+        self.show_beam_checkbox.setToolTip(BEAM_TIP)
         self.show_beam_checkbox.stateChanged.connect(self.on_checkbox_changed)
-        self.beam_settings_button = _settings_button("Beam Settings", self.show_beam_settings)
+        self.beam_settings_button = _settings_button("Beam settings: its colours and width", self.show_beam_settings)
 
         self.show_grid_checkbox = QCheckBox("Grid")
         self.show_grid_checkbox.setChecked(False)
         self.show_grid_checkbox.setObjectName("Switch")
+        self.show_grid_checkbox.setToolTip("Lines of equal coordinate over the image")
         self.show_grid_checkbox.stateChanged.connect(self.on_checkbox_changed)
-        self.grid_settings_button = _settings_button("Grid Settings", self.show_grid_settings)
+        self.grid_settings_button = _settings_button("Grid settings: its colour and lines", self.show_grid_settings)
 
         self.show_solar_disk_checkbox = QCheckBox("Solar disk")
         self.show_solar_disk_checkbox.setObjectName("Switch")
+        self.show_solar_disk_checkbox.setToolTip("The Sun's outline, where the image's coordinates have it")
         self.show_solar_disk_checkbox.stateChanged.connect(self.on_checkbox_changed)
         self.solar_disk_center_button = _settings_button(
-            "Customize Solar Disk", self.set_solar_disk_center
+            "Solar disk settings: its line, place and size", self.set_solar_disk_center
         )
 
         self.show_contours_checkbox = QCheckBox("Contours")
         self.show_contours_checkbox.setChecked(False)
         self.show_contours_checkbox.setObjectName("Switch")
+        self.show_contours_checkbox.setToolTip("Contours of this image, or of others")
         self.show_contours_checkbox.stateChanged.connect(self.on_contours_switched)
         self.contour_settings_button = _settings_button(
-            "Contour Settings", self.show_contour_settings
+            "Contour settings: of which image, their levels and look", self.show_contour_settings
         )
 
         self._overlay_rows = [
@@ -560,8 +546,10 @@ class PanelsMixin:
         fields.setVerticalSpacing(3)
         self.vmin_entry = QLineEdit("0.0")
         self.vmin_entry.editingFinished.connect(self._on_range_typed)
+        self.vmin_entry.setToolTip("The value drawn in the lowest colour, and all below it")
         self.vmax_entry = QLineEdit("1.0")
         self.vmax_entry.editingFinished.connect(self._on_range_typed)
+        self.vmax_entry.setToolTip("The value drawn in the highest colour, and all above it")
         range_labels = []
         for column, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             label = QLabel(name)
@@ -612,7 +600,7 @@ class PanelsMixin:
         radial_layout.addWidget(radial_label)
         radial_layout.addWidget(self.radial_combo, 1)
         # Shown for coronagraph images, or while a filter is on (the
-        # Presets menu offers it for any image)
+        # Image menu offers it for any image)
         self.radial_row.hide()
         layout.addWidget(self.radial_row)
 
@@ -641,10 +629,11 @@ class PanelsMixin:
         self._preset_group = QButtonGroup(self)
         self._preset_group.setExclusive(True)
         buttons = []
-        for text, mode, tip in RANGE_PRESETS:
-            button = QPushButton(text)
+        for mode in RANGE_PRESETS:
+            auto = AUTO_RANGES[mode]
+            button = QPushButton(auto.name)
             button.setCheckable(True)
-            button.setToolTip(tip)
+            button.setToolTip(f"{auto.tip} ({auto.shortcut})")
             button.clicked.connect(lambda _=False, m=mode: self.apply_auto_range(m))
             self._preset_group.addButton(button)
             buttons.append(button)
@@ -685,7 +674,10 @@ class PanelsMixin:
 
     def _on_range_typed(self):
         """A range typed in is no preset's. A box that holds no number
-        goes back to the value shown, and the status bar says why."""
+        goes back to the value shown, and the status bar says why. (Qt also
+        says a box was edited when the keyboard only passed through it.)"""
+        if (self.vmin_entry.text(), self.vmax_entry.text()) == self._range_written:
+            return
         shown = getattr(self, "_last_norm_params", None)
         for index, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             try:
@@ -734,10 +726,12 @@ class PanelsMixin:
         self.update_display()
 
     def show_range_preset(self, mode):
-        """Mark the preset ``mode`` (an apply_auto_range mode, or None) as
-        the one the range came from."""
+        """The range shown came from the rule ``mode`` (a compute_range mode;
+        None: it was given): its button is marked, and the range is worked
+        out by it again when the image is read again."""
+        self.range_rule = mode
         self._preset_group.setExclusive(False)
-        for (_text, preset_mode, _tip), button in zip(RANGE_PRESETS, self._preset_group.buttons()):
+        for preset_mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(preset_mode == mode)
         self._preset_group.setExclusive(True)
 
@@ -826,7 +820,7 @@ class PanelsMixin:
         self.info_label.setObjectName("Hint")
         self.info_label.setWordWrap(True)
         block_layout.addWidget(self.info_label)
-        self.stats_table = _key_value_table(["Min", "Max", "Mean", "Std Dev", "Sum", "RMS"])
+        self.stats_table = _key_value_table(STATISTICS)
         self.stats_table.hide()
         block_layout.addWidget(self.stats_table)
         self.histogram_btn = QPushButton("Histogram")
@@ -837,6 +831,10 @@ class PanelsMixin:
         self.fit_gaussian_btn.setToolTip("Fit a 2D Gaussian to the selected region")
         self.fit_gaussian_btn.clicked.connect(self._fit_gaussian)
         self.fit_gaussian_btn.hide()
+        # What needs values in the region, with their tooltips
+        self._region_uses = {
+            button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)
+        }
         # The region's exports (the Region menu's), under one button
         self.export_region_btn = QPushButton("Export")
         self.export_region_btn.setToolTip("Export the region: as a sub-image, or as a CASA region file")
@@ -855,21 +853,12 @@ class PanelsMixin:
         layout.addWidget(block)
 
         # The whole image: its statistics appear with the image
-        block, block_layout, _ = _block("Image")
+        block, block_layout, self.image_unit_label = _block("Image", "")
         self.image_info_label = QLabel("Loads with the image")
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
         block_layout.addWidget(self.image_info_label)
-        # Short labels, so the values keep their room in a narrow panel
-        self.image_stats_table = _key_value_table(
-            ["Max", "Min", "RMS", "Box mean", "Pos. DR", "Neg. DR"],
-            tips={
-                "RMS": "RMS inside the RMS box",
-                "Box mean": "Mean inside the RMS box",
-                "Pos. DR": "Positive dynamic range: Max / RMS",
-                "Neg. DR": "Negative dynamic range: Min / RMS",
-            },
-        )
+        self.image_stats_table = _key_value_table(IMAGE_STATISTICS, tips=IMAGE_STATISTICS_TIPS)
         self.image_stats_table.hide()
         block_layout.addWidget(self.image_stats_table)
         layout.addWidget(block)

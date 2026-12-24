@@ -66,7 +66,7 @@ Heading = namedtuple("Heading", "text")
 Tip = namedtuple("Tip", "text")
 Steps = namedtuple("Steps", "items")  # numbered; items are str or Item
 Bullets = namedtuple("Bullets", "items")  # items are str or Item
-Item = namedtuple("Item", "text try_it")  # try_it: a menu path, or ("button", tooltip)
+Item = namedtuple("Item", "text try_it")  # try_it: a menu path, or ("button", name)
 Keys = namedtuple("Keys", "rows source")
 Keys.__doc__ = """A table of keys: rows of (keys, what they do), the keys a
 string or a tuple of alternatives. ``source`` says what they are checked
@@ -152,7 +152,8 @@ _IMAGE_KEYS = (
     (("Delete", "Backspace"), "Delete the selected region or annotation"),
     (("Space", "Enter"), "Redraw the image; with the **Annotate** tool, `Enter` changes the selected "
                          "annotation"),
-    ("Esc", "Leave a text field, so that the keys above reach the image; deselect"),
+    ("Esc", "Leave a text field, so that the keys above reach the image; deselect; give up a "
+            "half-drawn ruler or profile line"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -173,11 +174,11 @@ _MENU_KEYS = (
     ("F11", "{View → Toggle fullscreen}"),
     ("Ctrl+L", "{View → Log console}"),
     ("Ctrl+M", "{Image → Image metadata…}"),
-    ("F5", "{Image → Display presets → Auto min/max}"),
-    ("F6", "{Image → Display presets → Auto percentile (1%,99%)}"),
-    ("F7", "{Image → Display presets → Auto percentile (0.1%,99.9%)}"),
-    ("F8", "{Image → Display presets → AIA presets → 171 Å}"),
-    ("F9", "{Image → Display presets → HMI preset}"),
+    ("F5", "{Image → Display presets → Auto}"),
+    ("F6", "{Image → Display presets → 1–99%}"),
+    ("F7", "{Image → Display presets → 0.1–99.9%}"),
+    ("F8", "{Image → Display presets → AIA → 171 Å}"),
+    ("F9", "{Image → Display presets → HMI}"),
     ("Ctrl+T", "{Image → Annotate → Text}"),
     ("Ctrl+Shift+A", "{Image → Annotate → Arrow}"),
     ("Ctrl+Z", "{Image → Annotate → Undo}"),
@@ -255,7 +256,7 @@ SECTIONS = (
             "Look closer: scroll over the image to zoom at the pointer, drag with the middle button to "
             "move it, and press `R` to see all of it again. More in [[navigation]].",
             "Measure a source: press `B` for the **Rectangle** tool and drag a box round it, then "
-            "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std Dev, Sum "
+            "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view. More in [[opening]].",
@@ -296,7 +297,7 @@ SECTIONS = (
             "[[spectrum-viewer|Dynamic spectrum viewer]]; {File → Open dynamic spectrum…} opens one "
             "there directly.",
         )),
-        Tip("Big images open faster with **Fast load** on (inspector, **Display** tab, **Loading**): "
+        Tip("Big images open faster with **Fast load** on (inspector, **Display** tab, **Image**): "
             "they are read at a reduced resolution. Turn it off before you measure."),
         Heading("Go through a folder"),
         Para("The ‹ and › buttons in the middle of the bar under the image (**Previous file in "
@@ -350,14 +351,16 @@ SECTIONS = (
             "all colormaps**) finds any Matplotlib or solar colormap by name, reversed ones (ending "
             "in _r) too.",
             "The stretch list sets how the values between **Min** and **Max** become colours: "
-            "**linear**, **sqrt** and **log** bring out fainter and fainter emission, **arcsinh** is "
-            "like log for negative values too, and **power** follows **Gamma**.",
-            "**zscale** finds its own range in the image, as DS9's ZScale does (**Min**, **Max**, "
+            "**Linear**, **Square root** and **Log** bring out fainter and fainter emission, "
+            "**Arcsinh** is like **Log** for negative values too, and **Power** (the first choice) "
+            "follows **Gamma**.",
+            "**ZScale** finds its own range in the image, as DS9's ZScale does (**Min**, **Max**, "
             "the histogram's markers and **Auto**, **1–99%** and **0.1–99.9%** are greyed while it "
-            "is on): the faint emission around a bright Sun shows, the Sun itself is saturated. **histeq** gives each colour about as many of the pixels between **Min** "
+            "is on): the faint emission around a bright Sun shows, the Sun itself is saturated. "
+            "**Histogram eq.** gives each colour about as many of the pixels between **Min** "
             "and **Max**, so the most common values (the noise, the faint emission) get most of "
             "the colours; its colorbar is labelled at even steps.",
-            "**Gamma** (the slider and box under **Min** and **Max**) is used by the **power** "
+            "**Gamma** (the slider and box under **Min** and **Max**) is used by the **Power** "
             "stretch only: below 1 it brings out faint emission, above 1 the bright sources.",
         )),
         Heading("Intensity range"),
@@ -368,10 +371,10 @@ SECTIONS = (
             "**Auto** (`F5`) is the image's minimum to its maximum, **1–99%** (`F6`) the 1st to the "
             "99th percentile, and **0.1–99.9%** (`F7`) the 0.1 to the 99.9 percentile: wider, it keeps "
             "more of a bright source without letting one hot pixel set the range. The button "
-            "outlined is the one that set the range.",
-            "{Image → Display presets} has these too, and **Auto percentile (5%,95%)** and "
-            "**Auto median ± 3×RMS** (the median and three times the spread of the whole image "
-            "about it, either side: not the RMS of the RMS box).",
+            "outlined is the one that set the range, and it does so again when other pixels are "
+            "shown, after a new **Threshold** say.",
+            "{Image → Display presets} has these too, and **5–95%** and **Median ± 3σ**: the "
+            "median, three times the noise in the RMS box either side.",
             "**Keep for next images** shows the next images (`[`, `]`) with the same range, stretch, "
             "gamma, colormap and radial filter, for a time series; without it each new image starts "
             "from its minimum and maximum, or its instrument's preset. An image in another unit or "
@@ -382,14 +385,17 @@ SECTIONS = (
         Bullets((
             "{Image → Display presets} has the colormap, stretch and range for images of AIA, HMI, "
             "SOHO/EIT, SOHO/LASCO, IRIS SJI, GOES SUVI and STEREO, as "
-            "{Image → Display presets → AIA presets → 171 Å|F8} and "
-            "{Image → Display presets → HMI preset|F9}.",
+            "{Image → Display presets → AIA → 171 Å|F8} and "
+            "{Image → Display presets → HMI|F9}.",
             "With {Image → Display presets → Auto-apply instrument presets} on (as it is at first), "
             "an image from a known instrument opens with its preset.",
-            "{Image → Display presets → Radial filter} flattens the fall of brightness away from the "
-            "Sun, for coronagraph images: **Divide by radial median**, **Sigma from radial median** "
+        )),
+        Heading("Radial filter"),
+        Bullets((
+            "{Image → Radial filter} flattens the fall of brightness away from the Sun, for "
+            "coronagraph images: **Divide by radial median**, **Sigma from radial median** "
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
-            "appears under **Gamma** too.",
+            "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
             "In the same submenu, **Subtract background** takes away the background a prepared LASCO "
             "image carries: the F corona and stray light. For such images the **Background** row "
             "(**Subtract the F corona and stray light**) does the same.",
@@ -399,20 +405,23 @@ SECTIONS = (
              "restoring beam, at the bottom left), **Grid** (coordinate lines), **Solar disk** (the "
              "limb) and **Contours** (see [[contours]]). The gear beside each opens its settings: "
              "colours and lines, the levels of the contours, and for **Solar disk** also its centre "
-             "and size (the **Position** tab), to put a limb drawn in the wrong place right."),
-        Heading("Loading"),
+             "and size (the **Position** tab), to put a limb drawn in the wrong place right. "
+             "**Plot style…**, beside the heading, sets the title, labels, fonts, colours and "
+             "margins of the plot."),
+        Heading("Image"),
+        Para("This block gives the image's size, its Max, the noise in the RMS box (**Box RMS**) and "
+             "the positive dynamic range (**Pos. DR**). The **Statistics** tab has more ([[regions]])."),
         Bullets((
             "**Fast load** reads large images at a reduced resolution, for quick browsing; it says "
             "**preview** while it is on. Turn it off before you measure.",
-            "**RMS box…** sets where the noise (RMS) is measured: by default a band along the bottom "
-            "of the image. The RMS sets the **Threshold** of the derived Stokes products and the "
-            "image's dynamic range, so choose a part with no source in it. It applies to the image "
-            "shown: each new image, the next one with `]` too, starts again with the default band.",
-            "**Plot style…** sets the title, labels, fonts, colours and margins of the plot.",
-            "**Reload image** reads the file again from disk, after it was written anew.",
+            "**RMS box…** sets where the noise is measured: by default a band along the bottom "
+            "of the image. The noise is the σ of the **Threshold** of the ratios and the angle, of "
+            "**Median ± 3σ** and of contours in **Sigma**, and what the dynamic ranges are over, so "
+            "choose a part with no source in it. The box is drawn on the image while its window is "
+            "open; **Use region** takes the selected region's. It applies to the image shown: each "
+            "new image, the next one with `]` too, starts again with the default band.",
+            "**Reload** reads the file again from disk, after it was written anew.",
         )),
-        Tip("**Image**, at the foot of the **Display** tab, gives the image's size and its Max, RMS "
-            "and positive dynamic range (**Pos. DR**). The **Statistics** tab has more ([[regions]])."),
     )),
     Section("stokes", "Images", "Stokes and polarization", (
         Para("For images with polarization planes, the top bar chooses what is shown."),
@@ -439,11 +448,11 @@ SECTIONS = (
             "**Within** (in arcminutes, 55 at first): all six are left blank further than this from "
             "the Sun's centre; 0 shows them over the whole image.",
             "Both are greyed for I, Q, U, V, L and the correlations, which are shown as they are.",
-            "The RMS is measured in the RMS box: **RMS box…** in the **Loading** block of the "
+            "The RMS is measured in the RMS box: **RMS box…** in the **Image** block of the "
             "**Display** tab ([[display]]).",
         )),
-        Tip("A ratio that is blank all over: lower the **Threshold**, press `Enter`, then press "
-            "**Auto** (`F5`) to rescale."),
+        Tip("A ratio that is blank all over: lower the **Threshold** and press `Enter`, or widen "
+            "**Within**."),
     )),
     Section("coordinates", "Images", "Coordinates and units", (
         Para("Two switches at the top of the inspector change how the image is read."),
@@ -482,12 +491,13 @@ SECTIONS = (
             ("H", "The Pan tool"),
         ), "image"),
         Heading("With the buttons"),
-        Para("Near the right end of the bar under the image, before the layout buttons, are **Zoom "
-             "in** (`+`), the zoom level, **Zoom out** (`-`), **Reset view** (`R`) and **1°×1° Zoom** "
-             "(`1`). In a narrow window some buttons give way; their keys still work."),
+        Para("Near the right end of the bar under the image, before the layout buttons, are the "
+             "buttons to zoom in (`+`) and out (`-`), the zoom level between them, and those for the "
+             "whole image (`R`) and 1° × 1° of it (`1`). In a narrow window some buttons give way; "
+             "their keys still work."),
         Bullets((
-            "While the **Ruler** or **Profile** tool is chosen, the mouse neither zooms nor moves the "
-            "image: choose **Pan** (`H`), zoom, then measure.",
+            "Scrolling, a middle-drag and a right-drag move the view whichever tool is chosen: also "
+            "between the two clicks of the **Ruler** or the **Profile**.",
             "{View → Toggle fullscreen|F11} gives the window the whole screen.",
             "The single-letter keys reach the image only when no text field has the keyboard: press "
             "`Esc` first.",
@@ -499,14 +509,16 @@ SECTIONS = (
         Steps((
             "Choose **Rectangle** (`B`) or **Ellipse** (`E`) in the bar under the image and drag on "
             "the image. Hold `Shift` for a square or a circle.",
-            "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std Dev, Sum "
-            "and RMS and, above them, its centre and size on the sky; the status bar repeats the "
-            "main ones.",
+            "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
+            "and RMS, of the pixels whose middles it holds, and above them its centre and size on "
+            "the sky and how many pixels that is; the status bar repeats the main ones.",
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside the **Region** heading, does the same, "
             "and **Clear all** removes every region (it asks first).",
+            "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
+            "makes it again.",
         )),
         Para("Under the region's numbers:"),
         Bullets((
@@ -519,12 +531,12 @@ SECTIONS = (
              "one box follows a source through a series; annotations stay too. A region that falls "
              "off the new image is removed."),
         Heading("The whole image"),
-        Para("Under **Image**, the **Statistics** tab gives the image's Max, Min, RMS, Box mean, and "
-             "positive and negative dynamic range (**Pos. DR**, **Neg. DR**). The RMS is measured in "
-             "the box set with **RMS box…** in the **Display** tab ([[display]])."),
-        Tip("A deleted region cannot be brought back (`Ctrl+Z` undoes annotations only), and regions "
-            "are not drawn in exported figures: for a box in a figure, use the **Annotate** tool "
-            "([[annotations]])."),
+        Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
+             "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
+             "dynamic range (**Pos. DR**, **Neg. DR**), which are over the **Box RMS**. **RMS box…**, "
+             "in the **Display** tab, sets the box ([[display]])."),
+        Tip("Regions are not drawn in exported figures: for a box in a figure, use the **Annotate** "
+            "tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
         Heading("Fit a 2D Gaussian"),
@@ -534,18 +546,19 @@ SECTIONS = (
                  "Image → Fit 2D Gaussian"),
             "Choose **Fit offset** if the source sits on a background that is not zero, else "
             "**Zero background**.",
-            "**Fit result** gives the fitted component (its position, **Size**, **Position angle** "
-            "and **Flux**) and its size deconvolved from the beam; **Copy** copies them. The log, "
+            "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
+            "angle** and **Flux**) and its size deconvolved from the beam; **Copy** copies them. The log, "
             "in {View → Log console|Ctrl+L}, has more of the fit: the peak, the pixel position and "
             "the errors.",
         )),
         Para("The fit is CASA's imfit, run on the file itself in Stokes I, Q, U or V; a derived "
-             "product is fitted as Stokes I."),
+             "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
+             "region, if this is an ellipse or turned."),
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) in the bar under the image.",
-            "Click two points on the image (`Shift`: a horizontal or a vertical line). The distance "
-            "is drawn on the image and given in the status bar.",
+            "Click two points on the image (`Shift`: a horizontal or a vertical line; `Esc` gives up "
+            "the first). The distance is drawn on the image and given in the status bar.",
         )),
         Heading("Plot a profile"),
         Steps((
@@ -553,11 +566,11 @@ SECTIONS = (
             "**Continue**.",
             "Line: click the two ends of the cut (`Shift`: horizontal or vertical), correct them in "
             "**Profile cut coordinates** if needed, and press **Extract profile**.",
-            "Radial: click the centre; in **Radial profile settings** set the **Angle** (0° is "
-            "east-west) and the **Length** (100 px at first; the cut runs that far both ways), and "
-            "press **Extract profile**.",
-            "The **Flux profile** window plots the values along the cut, with the FWHM when there is "
-            "one clear peak. **Save CSV…** saves the values.",
+            "Radial: click the centre; in **Radial profile settings** set the **Angle** (0° is along "
+            "a row of the image) and the **Length** (100 px at first; the cut runs that far both "
+            "ways), and press **Extract profile**. The image shows the cut as you set it.",
+            "The **Profile** window plots the values along the cut, with the FWHM when there is one "
+            "clear peak. **Save CSV…** saves them with the pixel and the sky position of each point.",
         )),
         Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
             "until you choose another tool (`H` for **Pan** clears them)."),
@@ -566,7 +579,7 @@ SECTIONS = (
         Steps((
             "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
             "contours of its Stokes I (choose another product in the **Source** tab).",
-            Item("Its gear opens **Contour settings**.", ("button", "Contour Settings")),
+            Item("Its gear opens **Contour settings**.", ("button", "Contour settings")),
             "Change what you need and press **Apply**. The window stays open, so you can try again; "
             "**Close** closes it.",
         )),
@@ -575,16 +588,16 @@ SECTIONS = (
             "**Layers**: up to 10 sets of contours at once. **Add**, **Duplicate** and **Remove** "
             "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
             "**Appearance**, **RMS**) set the selected layer.",
-            "**Source**: the **Current image** or an **External** file (another frequency or "
+            "**Source**: the **Current image** or **Another image** (another frequency or "
             "instrument, say), and its Stokes product.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
-            "(times the RMS) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
+            "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. **Negative** levels are typed as positive "
             "numbers: with **Fraction**, 0.3 draws a contour at −0.3 times the peak.",
             "**Appearance**: the colour, line style and width of the positive and the negative "
             "contours, and **Contour labels**.",
-            "**RMS**: where the RMS of **Sigma** levels is measured: **Use default region**, or a "
-            "box of your own.",
+            "**RMS box**: where the noise of **Sigma** levels is measured: in **The image's RMS "
+            "box**, or in one of the layer's own.",
             "**Options**, for all the layers: **Show legend** (where, its **Font size**, and whether to "
             "**Include negative contours**), **Full extent** and **Downsample**.",
         )),
@@ -612,9 +625,9 @@ SECTIONS = (
             "{Image → Annotate → Arrow|Ctrl+Shift+A}, {Image → Annotate → Undo|Ctrl+Z} and "
             "{Image → Annotate → Redo|Ctrl+Shift+Z|Ctrl+Y}.",
         )),
-        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations, deletions too; it does not bring "
-            "back regions. The annotations stay when you step to the next file; their history starts "
-            "afresh after a switch between RA/Dec and Solar XY."),
+        Tip("`Ctrl+Z` undoes up to 100 changes to the annotations and the regions, deletions too. "
+            "They stay when you step to the next file; their history starts afresh after a switch "
+            "between RA/Dec and Solar XY."),
     )),
     Section("comparing", "Measure and annotate", "Comparing images", (
         Para("Two ways to look at several images: tabs, one image each ([[opening]]), or several "
@@ -1016,8 +1029,6 @@ SECTIONS = (
         Keys(_MENU_KEYS, "menu"),
         Heading("With the mouse"),
         Keys(_MOUSE, "mouse"),
-        Tip("With the **Ruler** or **Profile** tool, scrolling and dragging do not move the view: use "
-            "the keys (`+`, `-`, the arrow keys, `R`), or press `H` for **Pan**."),
     )),
     Section("troubleshooting", "Reference", "Troubleshooting", (
         Bullets((
@@ -1246,7 +1257,7 @@ def block_keys(block):
 
 def try_targets(section):
     """What the section's Try it links and buttons do: menu paths or
-    ("button", tooltip) pairs."""
+    ("button", name) pairs."""
     targets = []
     for block in section.blocks:
         if isinstance(block, (Steps, Bullets)):
@@ -1302,9 +1313,9 @@ def find_action(window, path):
     return None
 
 
-def find_button(window, tooltip):
-    """The button of ``window``'s current image tab whose tooltip is
-    ``tooltip`` (the gears of the inspector), or None."""
+def find_button(window, name):
+    """The icon-only button of ``window``'s current image tab that is called
+    ``name`` (the gears of the inspector), or None."""
     tabs = getattr(window, "tab_widget", None)
     tab = tabs.currentWidget() if tabs is not None else None
     if tab is None:
@@ -1312,11 +1323,11 @@ def find_button(window, tooltip):
     # The tab's own controls, wherever they are shown (the inspector of a
     # page of several images is the page's, not the tab's)
     owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    return next((b for b in owned + tab.findChildren(QAbstractButton) if b.toolTip() == tooltip), None)
+    return next((b for b in owned + tab.findChildren(QAbstractButton) if b.accessibleName() == name), None)
 
 
 def find_target(window, target):
-    """The QAction or button ``target`` (a menu path or ("button", tooltip)) names, or None."""
+    """The QAction or button ``target`` (a menu path or ("button", name)) names, or None."""
     if isinstance(target, tuple) and target and target[0] == "button":
         return find_button(window, target[1])
     return find_action(window, target)
@@ -1488,7 +1499,7 @@ class MainWindowFigure(QWidget):
         self._line(painter, dim, x + 2, middle + 2, x + 6, middle + 6, 1.8)
         x += 15
         self._box(painter, (x, top, 988 - x, height), p["base"], line, 5)
-        self._text(painter, scale, x + 10, middle, "power", text, 12, kept=True)
+        self._text(painter, scale, x + 10, middle, "Power", text, 12, kept=True)
         self._arrow(painter, dim, 976, middle)
         # The image and its colorbar
         self._box(painter, (0, 79, 700, 453), p["plot_bg"])
@@ -1549,13 +1560,15 @@ class MainWindowFigure(QWidget):
         self._text(painter, scale, 714 + width + 22, 136, "Statistics", dim, 12, kept=True)
         self._line(painter, line, 700, 151, 1000, 151)
         marks[7] = (1000 - gap - r, 136)
-        # The Display tab: overlays, intensity range, loading, the image's summary
+        # The Display tab: overlays, intensity range, the image's summary
         self._text(painter, scale, 714, 170, "OVERLAYS", accent, 10, bold=True)
-        for y in (182, 210):
-            for column in range(2):
-                left = 712 + 142 * column
-                self._box(painter, (left, y, 134, 24), p["surface"], None, 5)
-                self._box(painter, (left + 8, y + 8, 16, 8), off, None, 4)
+        for i, name in enumerate(("Beam", "Grid", "Solar disk", "Contours")):
+            left, middle = 714 + 142 * (i % 2), 194 + 24 * (i // 2)
+            self._box(painter, (left, middle - 4, 16, 8), off, None, 4)
+            self._text(painter, scale, left + 24, middle, name, dim, 11)
+            painter.setPen(QPen(QColor(dim), 1.2))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawEllipse(QPointF(left + 122, middle), 4, 4)
         self._text(painter, scale, 714, 252, "INTENSITY RANGE", accent, 10, bold=True)
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(soft))
@@ -1569,13 +1582,13 @@ class MainWindowFigure(QWidget):
         self._text(painter, scale, 758, 344, "Auto", text, 11, align=Qt.AlignHCenter)
         self._text(painter, scale, 850, 344, "1–99%", dim, 11, align=Qt.AlignHCenter)
         self._text(painter, scale, 942, 344, "0.1–99.9%", dim, 11, align=Qt.AlignHCenter)
-        self._text(painter, scale, 714, 374, "LOADING", accent, 10, bold=True)
-        for column in range(2):
-            self._box(painter, (712 + 142 * column, 386, 134, 22), p["surface"], None, 5)
-        self._text(painter, scale, 714, 424, "IMAGE", accent, 10, bold=True)
-        for i, (name, value) in enumerate((("Max", "1643"), ("RMS", "7.32"), ("Pos. DR", "224"))):
-            self._text(painter, scale, 714 + 92 * i, 440, name, dim, 10)
-            self._text(painter, scale, 714 + 92 * i, 456, value, text, 11)
+        self._text(painter, scale, 714, 384, "IMAGE", accent, 10, bold=True)
+        for i, (name, value) in enumerate((("Max", "1,643"), ("Box RMS", "7.32"), ("Pos. DR", "224"))):
+            self._text(painter, scale, 714 + 92 * i, 404, name, dim, 10)
+            self._text(painter, scale, 714 + 92 * i, 420, value, text, 11)
+        self._box(painter, (714, 442, 16, 8), off, None, 4)
+        self._text(painter, scale, 738, 446, "Fast load", dim, 11)
+        self._text(painter, scale, 986, 446, "RMS box…   Reload", text, 11, align=Qt.AlignRight)
         # The cursor block
         self._box(painter, (701, 472, 299, 106), p["surface"])
         self._line(painter, line, 700, 472, 1000, 472)

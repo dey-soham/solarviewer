@@ -157,7 +157,7 @@ class FileNavigationMixin:
             if loaded:
                 remember_image(path)
                 self.show_status_message(
-                    f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
+                    self.with_range_note(f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s")
                 )
             elif loaded is False:  # unreadable (None: the user cancelled)
                 forget_image(path)
