@@ -17,6 +17,7 @@ from matplotlib.patches import Ellipse
 
 from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
+from ..processing.image_meta import header_time, plane_frequency
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from .canvas import READOUT_HINT
@@ -1262,15 +1263,7 @@ class RenderingMixin:
                 image_freq = None
                 if fits_flag:
                     try:
-                        # Check both DATE-OBS (standard) and DATE_OBS (IRIS uses this)
-                        image_time = (
-                            header.get("DATE-OBS")
-                            or header.get("DATE_OBS")
-                            or header.get("STARTOBS")
-                        )
-                        # SOHO level 0 splits the date and the time
-                        if header.get("TIME-OBS") and image_time and "T" not in str(image_time):
-                            image_time = f"{image_time}T{header['TIME-OBS']}"
+                        image_time = header_time(header)
                         # Keep upto one decimal place if image_time seconds have more than one decimal place
                         if image_time and "T" in str(image_time):
                             date = image_time.split("T")[0]
@@ -1288,28 +1281,9 @@ class RenderingMixin:
                         self.show_status_message(f"Error getting image time: {e}")
                         image_time = None
 
-                    try:
-                        image_freq = header.get("FREQ")
-                        if image_freq is not None:
-                            freq_unit = header.get("FREQUNIT")
-                            if freq_unit == "Hz":
-                                image_freq = f"{image_freq * 1e-6:.2f} MHz"
-                            else:
-                                image_freq = f"{image_freq:.2f} {freq_unit}"
-                    except Exception as e:
-                        logger.error(f"Error getting image frequency: {e}")
-                        self.show_status_message(f"Error getting image frequency: {e}")
-                        image_freq = None
-
-                if "spectral2" in csys_record and image_freq is None:
-                    spectral2 = csys_record["spectral2"]
-                    wcs = spectral2.get("wcs", {})
-                    frequency_ref = wcs.get("crval", None)
-                    frequency_unit = spectral2.get("unit", None)
-                    if frequency_unit == "Hz":
-                        image_freq = f"{frequency_ref * 1e-6:.2f} MHz"
-                    else:
-                        image_freq = f"{frequency_ref:.2f} {frequency_unit}"
+                frequency = plane_frequency(header if fits_flag else None, csys_record)
+                if frequency is not None:
+                    image_freq = f"{frequency * 1e-6:.2f} MHz"
 
                 if not temp_flag:
                     t = casa_obs_time(csys_record)
