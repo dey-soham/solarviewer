@@ -1,4 +1,5 @@
 import logging
+import math
 import os
 import sys
 import threading
@@ -261,7 +262,10 @@ class SolarRadioImageTab(
         self._cached_csys_record = None  # CASA csys record cache
 
         # Debounce timers for UI responsiveness
-        self._gamma_debounce_timer = None
+        self._gamma_debounce_timer = QTimer(self)
+        self._gamma_debounce_timer.setSingleShot(True)
+        self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
+        self._loaded_threshold = 10.0  # (σ) what the image shown was read with
         self._later_timers = []  # see call_later
 
         # Contour layers (up to MAX_CONTOUR_LAYERS) and options shared by all
@@ -458,8 +462,7 @@ class SolarRadioImageTab(
             return ""
         if np.isfinite(data).any():
             return ""
-        threshold = getattr(self, "_loaded_threshold", None)
-        sigma = f" of {threshold:g}σ" if isinstance(threshold, (int, float)) else ""
+        sigma = f" of {self._loaded_threshold:g}σ"
         # (an image read without its coordinates has no limit round the Sun)
         radius = getattr(self, "_loaded_sun_limit", 0.0) if self.current_wcs is not None else 0.0
         if radius:
@@ -488,6 +491,16 @@ class SolarRadioImageTab(
             return sun_limit(float(text))
         except ValueError:
             return getattr(self, "_sun_limit", float(SUN_RADIUS_ARCMIN))
+
+    def threshold(self):
+        """How many times the noise a ratio, or the polarized intensity of an
+        angle, has to reach to be shown: as the field has it, or, if that is
+        no such number, what the image shown was read with."""
+        try:
+            value = float(self.threshold_entry.text())
+        except ValueError:
+            value = math.nan
+        return value if math.isfinite(value) and value >= 0 else self._loaded_threshold
 
     def _range_in_boxes(self):
         """(low, high) as the Min and Max boxes give it, whichever way round,
@@ -567,12 +580,7 @@ class SolarRadioImageTab(
                 self.show_status_message("Updating the display…")
 
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
-        try:
-            threshold = float(self.threshold_entry.text())
-        except (ValueError, AttributeError):
-            threshold = 10.0
-            if hasattr(self, "threshold_entry"):
-                self.threshold_entry.setText("10.0")
+        threshold = self.threshold()
 
         try:
             vmin_val, vmax_val = self._range_in_boxes()
@@ -834,26 +842,38 @@ class SolarRadioImageTab(
             # A long number would otherwise show its end, hiding sign and digits
             entry.setCursorPosition(0)
             entry.setToolTip(f"{value:.10g}")
+        self._range_written = self.vmin_entry.text(), self.vmax_entry.text()
+
+    def _typed(self, entry, name, unit, used, empty=math.nan):
+        """The number typed in ``entry``, called ``name``, with its ``unit``
+        or without, 0 or more; ``empty`` for an empty field. ``used``, the
+        one in use, for anything else, and the status bar says so. The field
+        then shows it as a plain number, which others read there."""
+        typed = entry.text().strip()
+        try:
+            value = float(typed.rstrip(unit).strip()) if typed else empty
+        except ValueError:
+            value = math.nan
+        if not (math.isfinite(value) and value >= 0):
+            value = used
+            self.show_status_message(
+                f"{name} must be a number, 0 or more{f' (not “{typed}”)' if typed else ''}: it is still {used:g}{unit[0]}"
+            )
+        if entry.text() != f"{value:g}":
+            entry.setText(f"{value:g}")
+        return value
 
     def _on_threshold_edited(self):
-        """Reload the image if the threshold was changed."""
-        if self.current_image_data is None:
-            return
-        try:
-            threshold = float(self.threshold_entry.text())
-        except ValueError:
-            return
-        if threshold != getattr(self, "_loaded_threshold", None):
+        """The threshold was typed: read the image again if it changed."""
+        threshold = self._typed(self.threshold_entry, "The threshold", "σ", self._loaded_threshold)
+        if self.current_image_data is not None and threshold != self._loaded_threshold:
             self.on_visualization_changed()
 
     def _on_sun_limit_edited(self):
         """The limit round the Sun was edited: tidy the field and, if the
         limit changed, read again what depends on it (the ratio or angle
         shown, and the contours of one), and say what it now is."""
-        limit = self.sun_limit()
-        text = f"{limit:g}"
-        if self.sun_limit_entry.text() != text:
-            self.sun_limit_entry.setText(text)
+        limit = sun_limit(self._typed(self.sun_limit_entry, "Within", "′'", self.sun_limit(), empty=0.0))
         if limit == getattr(self, "_sun_limit", float(SUN_RADIUS_ARCMIN)):
             return
         self._sun_limit = limit
@@ -882,66 +902,33 @@ class SolarRadioImageTab(
         gamma = self.gamma_slider.value() / 20.0
         self.gamma_entry.setText(f"{gamma:.1f}")
 
-        # Only update plot if using power stretch
-        if (
-            self.current_image_data is not None
-            and self.stretch_combo.currentText() == "power"
-        ):
-            # Use debouncing to avoid multiple redraws while dragging
-            if self._gamma_debounce_timer is None:
-                from PyQt5.QtCore import QTimer
-
-                self._gamma_debounce_timer = QTimer(self)
-                self._gamma_debounce_timer.setSingleShot(True)
-                self._gamma_debounce_timer.timeout.connect(self._apply_gamma_change)
-
-            # Only update the plot immediately if NOT dragging (e.g. keyboard or track click)
-            # If dragging, we wait for sliderReleased
-            if not self.gamma_slider.isSliderDown():
-                # Restart the timer (30ms delay)
-                self._gamma_debounce_timer.start(30)
+        # A drag is drawn when it ends (sliderReleased); steps, by the keyboard
+        # or a click beside the knob, a moment after the last
+        if not self.gamma_slider.isSliderDown():
+            self._gamma_debounce_timer.start(30)
 
     def _apply_gamma_change(self):
-        """Actually apply the gamma change after debounce delay."""
-        if self.current_image_data is None:
-            return
-        try:
-            gamma = float(self.gamma_entry.text())
-            vmin_val = float(self.vmin_entry.text())
-            vmax_val = float(self.vmax_entry.text())
-            stretch = self.stretch_combo.currentText()
-            cmap = self.cmap_combo.currentText()
-            self.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-        except ValueError:
-            pass
+        """Draw with the gamma in the box (the power stretch's)."""
+        if self.current_image_data is not None and self.stretch_combo.currentText() == "power":
+            self.plot_from_controls()
 
     def update_gamma_slider(self):
+        """A gamma was typed: what is no number, or more or less than the
+        slider can show (a power of 0 or less draws nothing), is put right,
+        and the status bar says so."""
+        typed = self.gamma_entry.text().strip()
         try:
-            gamma = float(self.gamma_entry.text())
-            # What the slider can show: a power of 0 or less draws nothing
-            in_range = min(max(gamma, 0.05), 3.0)
-            if in_range != gamma:
-                gamma = in_range
-                self.gamma_entry.setText(f"{gamma:g}")
-            self.gamma_slider.blockSignals(True)
-            self.gamma_slider.setValue(round(gamma * 20))
-            self.gamma_slider.blockSignals(False)
-
-            if (
-                self.current_image_data is not None
-                and self.stretch_combo.currentText() == "power"
-            ):
-                try:
-                    vmin_val = float(self.vmin_entry.text())
-                    vmax_val = float(self.vmax_entry.text())
-                    stretch = self.stretch_combo.currentText()
-                    cmap = self.cmap_combo.currentText()
-                    self.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-                except ValueError:
-                    pass
+            gamma = float(typed)
         except ValueError:
-            self.gamma_entry.setText("1.0")
-            self.gamma_slider.setValue(20)
+            gamma = math.nan
+        allowed = self.gamma_slider.value() / 20 if math.isnan(gamma) else min(max(gamma, 0.05), 3.0)
+        if allowed != gamma:
+            self.gamma_entry.setText(f"{allowed:g}")
+            self.show_status_message(f"Gamma is a number from 0.05 to 3 (not “{typed}”): it is {allowed:g}")
+        self.gamma_slider.blockSignals(True)
+        self.gamma_slider.setValue(round(allowed * 20))
+        self.gamma_slider.blockSignals(False)
+        self._apply_gamma_change()
 
     def on_stretch_changed(self, index):
         self.update_gamma_slider_state()

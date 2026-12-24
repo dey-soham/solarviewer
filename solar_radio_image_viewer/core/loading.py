@@ -48,7 +48,7 @@ class LoadingMixin:
     ``measured_points``, ``noaa_events_btn``,
     ``schedule_plot``, ``set_range``, ``show_beam_checkbox``,
     ``show_image_stats``, ``show_status_message``,
-    ``stokes_combo``, ``tb_btn``, ``threshold_entry``
+    ``stokes_combo``, ``stokes_picker``, ``tb_btn``, ``threshold``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
@@ -458,14 +458,7 @@ class LoadingMixin:
 
     def _change_stokes(self, stokes):
         try:
-            threshold = float(self.threshold_entry.text())
-        except (ValueError, AttributeError):
-            threshold = 10.0
-            if hasattr(self, "threshold_entry"):
-                self.threshold_entry.setText("10.0")
-
-        try:
-            self.load_data(self.imagename, stokes, threshold)
+            self.load_data(self.imagename, stokes, self.threshold())
             self._range_stokes = stokes
         except Exception as e:
             import traceback
