@@ -16,7 +16,7 @@ import numpy as np
 from astropy.coordinates import GCRS, EarthLocation, SkyCoord
 from astropy.time import Time
 
-from .observer import _quietly, _seen_from, names_its_observer, telescope_site
+from .observer import _quietly, _seen_from, names_its_observer, site_in_header, telescope_site
 
 logger = logging.getLogger(__name__)
 
@@ -49,61 +49,80 @@ def suns_seen(images):
     only to find a telescope it has not met yet."""
     together = {}  # where they were seen from -> their places in ``images``
     for place, (_path, header, record, _when) in enumerate(images):
-        if names_its_observer(header):
-            key = (place,)  # (each has an observer of its own)
-        elif header:
-            key = tuple(str(header.get(name)) for name in _SITE_KEYS)
-        else:
-            key = (str((record or {}).get("telescope")), str((record or {}).get("telescopeposition")))
+        # (one that names its observer has one of its own)
+        key = (place,) if names_its_observer(header) else _telescope(header, record)
         together.setdefault(key, []).append(place)
 
     suns = [None] * len(images)
-    for key, places in together.items():
+    for places in together.values():
         group = [images[place] for place in places]
         try:
-            found = _group_seen(key, group)
+            found = _group_seen(group)
         except Exception as e:
             logger.info("The Sun of %d images at once: %s", len(group), e)
-            found = [_alone(key, image) for image in group]
+            found = [_alone(image) for image in group]
         for place, sun in zip(places, found):
             suns[place] = sun
     return suns
 
 
-def _alone(key, image):
+def site_known(header):
+    """Whether ``site_of`` knows the telescope of a FITS file with ``header``
+    without a look at the file."""
+    return _telescope(header, None) in _sites or site_in_header(header) is not None
+
+
+def site_of(path, header, record=None):
+    """Where the telescope of an image was, an EarthLocation, or None if the
+    image does not say: ``path``, its FITS ``header`` ({} for a CASA image)
+    and the coordsys ``record`` of a CASA image. It opens the image with CASA
+    only to find a telescope it has not met yet and the header does not place."""
+    key = _telescope(header, record)
+    if key not in _sites:
+        site = site_in_header(header)
+        if site is None:
+            try:
+                site, _name = _quietly(telescope_site, path, header)
+            except Exception as e:
+                logger.info("The Sun as seen from the Earth's centre for %s: %s", path, e)
+        if len(_sites) >= _MOST_SITES:
+            _sites.pop(next(iter(_sites)))
+        _sites[key] = site
+    return _sites[key]
+
+
+def _telescope(header, record):
+    """What of an image says where its telescope was, as a key."""
+    if header:
+        return tuple(str(header.get(name)) for name in _SITE_KEYS)
+    return str((record or {}).get("telescope")), str((record or {}).get("telescopeposition"))
+
+
+def _alone(image):
     """The SunSeen of one image of a group, None if it has none (a time no
     ephemeris covers spoils a group, not the others in it)."""
     try:
-        return _group_seen(key, [image])[0]
+        return _group_seen([image])[0]
     except Exception as e:
         logger.warning("Where the Sun is in %s could not be worked out: %s", image[0], e)
         return None
 
 
-def _group_seen(key, images):
+def _group_seen(images):
     """The SunSeen of ``images`` that were all seen from one place."""
     times = Time([when for _path, _header, _record, when in images], scale="utc")
-    path, header, _record, _when = images[0]
+    path, header, record, _when = images[0]
     if names_its_observer(header):
         observer, _name = _quietly(_seen_from, path, header, times[0])
-        return _seen_by(observer.reshape(1), times)
-    if key not in _sites:
-        try:
-            site, _name = _quietly(telescope_site, path, header)
-        except Exception as e:
-            logger.info("The Sun as seen from the Earth's centre for %s: %s", path, e)
-            site = None
-        if len(_sites) >= _MOST_SITES:
-            _sites.pop(next(iter(_sites)))
-        _sites[key] = site
-    site = _sites[key]
+        return suns_from(observer.reshape(1), times)
+    site = site_of(path, header, record)
     if site is not None:
-        return _seen_by(SkyCoord(site.get_gcrs(times)), times)
+        return suns_from(SkyCoord(site.get_gcrs(times)), times)
 
     from astropy.coordinates import get_sun
 
     centre = EarthLocation.from_geocentric(0, 0, 0, unit=u.m)
-    seen = _seen_by(SkyCoord(centre.get_gcrs(times)), times)
+    seen = suns_from(SkyCoord(centre.get_gcrs(times)), times)
     sun = get_sun(times)  # (the centre as sun_radec has it then)
     return [
         SunSeen(float(ra), float(dec), one.north)
@@ -111,7 +130,7 @@ def _group_seen(key, images):
     ]
 
 
-def _seen_by(observer, times):
+def suns_from(observer, times):
     """The SunSeen at each of ``times`` for ``observer``, a SkyCoord in GCRS
     with a position for each time."""
     from sunpy.coordinates import Helioprojective
