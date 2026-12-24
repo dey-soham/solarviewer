@@ -3,7 +3,7 @@ SSH Connection Manager for SolarViewer Remote Mode.
 
 Provides SSH/SFTP connectivity using paramiko, with support for:
 - Key-based and password authentication
-- Reading ~/.ssh/config for host aliases
+- What ~/.ssh/config says of a server, the gateways to it included
 - Connection pooling and automatic reconnection
 """
 
@@ -20,13 +20,13 @@ from typing import Optional, List, Tuple, Callable
 from dataclasses import dataclass
 
 from .file_cache import discard, partial_path, put_in_place, server_name
+from .ssh_config import ProxyProcess, Target, fit_for_a_command, hops, look_up, read_config
 
 logger = logging.getLogger(__name__)
 
 try:
     import paramiko
     from paramiko import SSHClient, SFTPClient
-    from paramiko.config import SSHConfig
 
     HAS_PARAMIKO = True
 
@@ -105,7 +105,7 @@ class _CountingReader:
 class SSHConnectionError(Exception):
     """Exception raised for SSH connection errors."""
 
-    pass
+    gateway = ""  # the server on the way to the one asked for that it is about
 
 
 class ConnectionLost(SSHConnectionError):
@@ -175,6 +175,61 @@ def _login_refused(error):
     return isinstance(error, LoginRefused) or "authentication" in str(error).lower()
 
 
+def _as_connection_error(error, gateway=""):
+    """``error``, met while connecting, as one of SolarViewer's own;
+    ``gateway`` names the server it is about when that is not the one asked
+    for but one on the way there."""
+    if isinstance(error, SSHConnectionError):
+        error.gateway = error.gateway or gateway
+        return error
+    if isinstance(error, paramiko.BadHostKeyException):
+        plain = LoginRefused(
+            f"The host key of {error.hostname} has changed since it was trusted. "
+            "Someone may be impersonating the server. If the server really "
+            "was reinstalled, remove its old key from ~/.ssh/known_hosts "
+            f"and {KNOWN_HOSTS_FILE}."
+        )
+    elif isinstance(error, paramiko.PasswordRequiredException):
+        plain = LoginRefused(
+            f"The key for {gateway or 'the server'} is locked with a passphrase. "
+            "Unlock it in the SSH agent (ssh-add)"
+            + ("." if gateway else ", or sign in with Key file.")
+        )
+    elif "no authentication methods" in str(error).lower():  # (nothing to try)
+        plain = LoginRefused(
+            f"There is no key to sign in to {gateway or 'the server'} with, "
+            "neither in the SSH agent nor in ~/.ssh."
+        )
+    elif isinstance(error, paramiko.AuthenticationException):
+        plain = LoginRefused(
+            f"The gateway {gateway} refused the login: {error}"
+            if gateway
+            else f"Authentication failed: {error}"
+        )
+    elif gateway:
+        plain = SSHConnectionError(f"The gateway {gateway} could not be reached: {error}")
+    elif isinstance(error, paramiko.SSHException):
+        plain = SSHConnectionError(f"SSH error: {error}")
+    else:
+        plain = SSHConnectionError(f"Connection failed: {error}")
+    plain.gateway = gateway
+    return plain
+
+
+def _dialling(target, timeout, sock=None):
+    """What paramiko is told to reach ``target``, a Target, over ``sock`` if
+    there is one."""
+    kwargs = {
+        "hostname": target.hostname,
+        "port": target.port,
+        "username": target.user or getpass.getuser(),
+        "timeout": timeout,
+    }
+    if sock is not None:  # (a command may sign in to others before the server answers)
+        kwargs.update(sock=sock, banner_timeout=timeout)
+    return kwargs
+
+
 @dataclass
 class ConnectionProfile:
     """Stores SSH connection settings."""
@@ -235,7 +290,13 @@ class SSHConnection:
         self._port: int = 22
         self._username: str = ""
         self._connected: bool = False
-        self._ssh_config: Optional[SSHConfig] = None
+        # The way to a server that is not reached directly: the servers
+        # passed through, nearest first, and the commands that are the
+        # connection to one of them
+        self._gateways: list = []
+        self._proxies: list = []
+        self._node: str = ""  # the host name that counts instead of the server's (connect_node)
+        self._login_method: str = ""
         self._last_home: str = ""  # Cached home directory for non-blocking access
         self.last_error: str = ""  # why the last reconnect() failed
         # Why, if the server refused the login of the last reconnect():
@@ -255,50 +316,105 @@ class SSHConnection:
         # Store connection parameters for auto-reconnect
         self._connect_params: dict = {}
 
-        # Load SSH config if available
-        self._load_ssh_config()
+        self._ssh_config: str = self._load_ssh_config()
 
-    def _load_ssh_config(self):
-        """Load ~/.ssh/config if it exists."""
-        config_path = Path.home() / ".ssh" / "config"
-        if config_path.exists():
-            config = SSHConfig()
-            try:
-                with open(config_path) as f:
-                    config.parse(f)
-            except Exception as e:  # (a file paramiko can't read needn't stop us)
-                logger.warning(f"[SSH] Ignoring ~/.ssh/config: {e}")
-                return
-            self._ssh_config = config
+    @staticmethod
+    def _load_ssh_config() -> str:
+        """The text of ~/.ssh/config; "" without one."""
+        try:
+            return read_config()
+        except Exception as e:  # (a file paramiko can't read needn't stop us)
+            logger.warning(f"[SSH] Ignoring ~/.ssh/config: {e}")
+            return ""
 
-    def _resolve_host(self, host: str) -> dict:
-        """
-        Resolve host using SSH config.
-        Returns dict with hostname, port, user, identityfile.
-        """
-        result = {
-            "hostname": host,
-            "port": 22,
-            "user": None,
-            "identityfile": None,
-        }
+    def _resolve_host(self, host, port=None, username=None, hostname=None) -> Target:
+        """``host`` as ~/.ssh/config has it; what is given besides counts
+        before the config's."""
+        try:
+            return look_up(self._ssh_config, host, port, username, hostname)
+        except Exception as e:  # (a Match paramiko can't run)
+            logger.warning(f"[SSH] ~/.ssh/config not used for {host}: {e}")
+            return Target(host, hostname or host, port or 22, username or "")
 
-        if self._ssh_config:
-            try:
-                config = self._ssh_config.lookup(host)
-                if "hostname" in config:
-                    result["hostname"] = config["hostname"]
-                if "port" in config:
-                    result["port"] = int(config["port"])
-                if "user" in config:
-                    result["user"] = config["user"]
-                if "identityfile" in config:
-                    # Take the first identity file
-                    result["identityfile"] = os.path.expanduser(config["identityfile"][0])
-            except Exception as e:  # (a bad Port, or a Match paramiko can't run)
-                logger.warning(f"[SSH] ~/.ssh/config entry of {host} not used in full: {e}")
+    @staticmethod
+    def _new_client():
+        """An SSHClient that knows the user's servers: those of
+        ~/.ssh/known_hosts and those trusted in SolarViewer. Others are
+        confirmed first; a changed key fails."""
+        client = SSHClient()
+        client.load_system_host_keys()
+        if KNOWN_HOSTS_FILE.exists():
+            client.load_host_keys(str(KNOWN_HOSTS_FILE))
+        client.set_missing_host_key_policy(_AskAboutUnknownHosts())
+        return client
 
-        return result
+    def _way_to(self, target, keys, passphrase, timeout, behind=()):
+        """What the connection to ``target`` goes over when ~/.ssh/config
+        does not have it reached directly: a socket, or a channel of the last
+        gateway. None if it does. ``behind``: what is reached through it."""
+        if target.command:
+            if not fit_for_a_command(target):
+                raise SSHConnectionError(
+                    f"The name {target.hostname} is not one to give the ProxyCommand of ~/.ssh/config"
+                )
+            self._proxies.append(ProxyProcess(target.command))
+            return self._proxies[-1].sock
+        if not target.jump:
+            return None
+        behind = (*behind, (target.hostname, target.port))
+        gateway = None
+        for name, port, user in hops(target.jump):
+            hop = self._resolve_host(name, port, user)
+            if (hop.hostname, hop.port) in behind:
+                raise SSHConnectionError(f"~/.ssh/config has {name} reached through itself")
+            # (only the first is reached the way its own entry says)
+            sock = (
+                self._way_to(hop, keys, passphrase, timeout, behind)
+                if gateway is None
+                else self._forward(gateway, hop, timeout)
+            )
+            gateway = hop
+            self._open_gateway(hop, sock, keys, passphrase, timeout)
+        return self._forward(gateway, target, timeout)
+
+    def _open_gateway(self, hop, sock, keys, passphrase, timeout):
+        """Sign in to ``hop``, a server on the way to another, with the SSH
+        agent or key files: a password is only for the server itself."""
+        client = self._new_client()
+        self._gateways.append(client)
+        try:
+            client.connect(
+                **_dialling(hop, timeout, sock),
+                key_filename=list(dict.fromkeys([*hop.keys, *keys])),
+                passphrase=passphrase or None,
+                allow_agent=True,
+                look_for_keys=True,
+            )
+        except Exception as e:
+            raise self._failure(e, hop, gateway=hop.name) from e
+
+    def _forward(self, gateway, target, timeout):
+        """A channel to ``target`` through the last of the gateways."""
+        try:
+            return self._gateways[-1].get_transport().open_channel(
+                "direct-tcpip", (target.hostname, target.port), ("127.0.0.1", 0), timeout=timeout
+            )
+        except Exception as e:
+            why = getattr(e, "text", "") or e  # (a ChannelException's)
+            error = SSHConnectionError(
+                f"The gateway {gateway.name} could not reach {target.hostname}:{target.port}: {why}"
+            )
+            error.gateway = gateway.name
+            raise error from e
+
+    def _failure(self, error, target, gateway=""):
+        """What to raise for ``error``, met while connecting to ``target``."""
+        refused = isinstance(error, (paramiko.AuthenticationException, paramiko.BadHostKeyException))
+        if target.command and self._proxies and not refused and not isinstance(error, SSHConnectionError):
+            said = self._proxies[-1].reason()
+            if said:
+                return SSHConnectionError(f"The ProxyCommand of {target.name} ended: {said}")
+        return _as_connection_error(error, gateway)
 
     def connect(
         self,
@@ -331,47 +447,22 @@ class SSHConnection:
             if username is None:
                 username = parsed_user
 
-        # Resolve host through SSH config
-        resolved = self._resolve_host(host)
-        actual_host = resolved["hostname"]
-        actual_port = port if port is not None else resolved["port"]
-        actual_user = username if username is not None else resolved["user"]
-        actual_key = key_path if key_path is not None else resolved["identityfile"]
-
-        # Default username to current user
-        if actual_user is None:
-            actual_user = getpass.getuser()
-
-        # Expand key path
-        if actual_key:
-            actual_key = os.path.expanduser(actual_key)
+        target = self._resolve_host(host, port, username, self._node or None)
+        # (a key only named by ~/.ssh/config may be one the agent holds unlocked)
+        keys = target.keys if key_path is None else [os.path.expanduser(key_path)]
+        keys = [key for key in keys if os.path.exists(key)]
 
         try:
-            self._client = SSHClient()
-            # Known servers: the user's ~/.ssh/known_hosts and those trusted
-            # in SolarViewer. Others are confirmed first; a changed key fails.
-            self._client.load_system_host_keys()
-            if KNOWN_HOSTS_FILE.exists():
-                self._client.load_host_keys(str(KNOWN_HOSTS_FILE))
-            self._client.set_missing_host_key_policy(_AskAboutUnknownHosts())
-
-            # Build connection kwargs
-            connect_kwargs = {
-                "hostname": actual_host,
-                "port": actual_port,
-                "username": actual_user,
-                "timeout": timeout,
-                "look_for_keys": True,
-            }
+            connect_kwargs = _dialling(target, timeout, self._way_to(target, keys, passphrase, timeout))
+            connect_kwargs["look_for_keys"] = True
 
             if password:
                 # When password is provided, disable agent to avoid hardware token issues
                 connect_kwargs["password"] = password
                 connect_kwargs["allow_agent"] = False
-            elif actual_key and os.path.exists(actual_key):
+            elif keys:
                 # When explicit key is provided, disable agent to avoid hardware token issues
-                # (a key only named by ~/.ssh/config may be one the agent holds unlocked)
-                connect_kwargs["key_filename"] = actual_key
+                connect_kwargs["key_filename"] = keys[0] if len(keys) == 1 else keys
                 if passphrase:
                     connect_kwargs["passphrase"] = passphrase
                 connect_kwargs["allow_agent"] = key_path is None
@@ -379,6 +470,7 @@ class SSHConnection:
                 # Only use agent when no explicit credentials provided
                 connect_kwargs["allow_agent"] = True
 
+            self._client = self._new_client()
             self._client.connect(**connect_kwargs)
 
             # Configure keep-alive to prevent connection timeout
@@ -406,9 +498,10 @@ class SSHConnection:
             finally:
                 watchdog.cancel()
 
-            self._host = actual_host
-            self._port = actual_port
-            self._username = actual_user
+            self._host = target.hostname
+            self._port = target.port
+            self._username = connect_kwargs["username"]
+            self._login_method = getattr(getattr(transport, "auth_handler", None), "auth_method", "")
             self._connected = True
             self._connections_made += 1
 
@@ -423,34 +516,25 @@ class SSHConnection:
                 "passphrase": passphrase,
             }
 
-        except UnknownHostKey:
-            self._cleanup()
-            raise
-        except paramiko.BadHostKeyException as e:
-            self._cleanup()
-            raise LoginRefused(
-                f"The host key of {e.hostname} has changed since it was trusted. "
-                "Someone may be impersonating the server. If the server really "
-                "was reinstalled, remove its old key from ~/.ssh/known_hosts "
-                f"and {KNOWN_HOSTS_FILE}."
-            )
-        except paramiko.AuthenticationException as e:
-            self._cleanup()
-            raise LoginRefused(f"Authentication failed: {e}")
-        except paramiko.SSHException as e:
-            self._cleanup()
-            raise SSHConnectionError(f"SSH error: {e}")
-        except SSHConnectionError:
-            self._cleanup()
-            raise
         except Exception as e:
+            error = self._failure(e, target)
             self._cleanup()
-            raise SSHConnectionError(f"Connection failed: {e}")
+            if error is e:
+                raise
+            raise error from e
 
     def _cleanup(self):
         """Clean up connection resources."""
-        # The connection first: closing the SFTP channel of a live one sends
-        # a message, which waits as long as the network is stalled
+        # The nearest first: closing the SFTP channel of a live connection, or
+        # one that goes through a live gateway, sends a message, which waits
+        # as long as the network is stalled
+        for part in [*self._proxies, *self._gateways]:
+            try:
+                part.close()
+            except Exception:
+                pass
+        self._proxies, self._gateways = [], []
+
         if self._client:
             try:
                 self._client.close()
@@ -479,6 +563,15 @@ class SSHConnection:
         self._username = ""
         if clear_credentials:
             self._connect_params = {}
+
+    def connect_node(self, node: str):
+        """A new connection, made like this one and closed by the caller, to
+        ``node``: one of the servers behind this one's name (login nodes), by
+        its own."""
+        connection = SSHConnection()
+        connection._node = node
+        connection.connect(**{**self._connect_params, "port": self._port, "username": self._username})
+        return connection
 
     def reconnect(self) -> bool:
         """
@@ -587,6 +680,12 @@ class SSHConnection:
         return self._port
 
     @property
+    def signed_in_by_key(self) -> bool:
+        """Whether the server took a key (one of ~/.ssh is tried before a
+        password is sent, as by ssh)."""
+        return self._login_method == "publickey"
+
+    @property
     def timeout(self) -> float:
         """Seconds a connection attempt waits for the server."""
         return self._connect_params.get("timeout") or 30.0
@@ -606,6 +705,13 @@ class SSHConnection:
         """The paramiko Transport, or None when not connected."""
         client = self._client  # (another thread may be reconnecting)
         return client.get_transport() if client else None
+
+    def _transports(self) -> list:
+        """The Transports of the gateways, nearest first, and of the server:
+        closed in this order, none waits for a stalled network."""
+        clients = [*self._gateways, self._client]
+        found = [client.get_transport() for client in clients if client is not None]
+        return [transport for transport in found if transport is not None]
 
     def exec_command(self, command: str, timeout: float = None):
         """Run ``command`` on the server: (stdin, stdout, stderr), as paramiko's
@@ -655,9 +761,9 @@ class SSHConnection:
         the check itself) then fails at once instead of waiting for the
         server."""
         self._connected = False
-        client = self._client
-        transport = client.get_transport() if client is not None else None
-        if transport is not None:
+        for proxy in list(self._proxies):
+            proxy.close()
+        for transport in self._transports():
             try:
                 transport.close()
             except Exception:
@@ -667,15 +773,16 @@ class SSHConnection:
         """Close the connection now, from any thread, even while connect()
         is still making it there (which then fails at once). Returns whether
         there was one to close."""
-        transport = self.transport
-        if transport is None or not transport.is_active():
-            return False
-        try:
-            transport.set_log_channel(_ABORTED_LOG)
-            transport.close()
-        except Exception:
-            pass
-        return True
+        for proxy in list(self._proxies):
+            proxy.close()
+        active = [transport for transport in self._transports() if transport.is_active()]
+        for transport in active:
+            try:
+                transport.set_log_channel(_ABORTED_LOG)
+                transport.close()
+            except Exception:
+                pass
+        return bool(active)
 
     def _shared_sftp(self):
         """The connection's own SFTP session (hold ``_session`` to use it)."""
