@@ -3,7 +3,7 @@ What the calibration table visualizer shows, read and worked out (no Qt here).
 
 A CASA calibration table has a row per antenna, spectral window and solution
 time: ANTENNA1 is the antenna, ANTENNA2 the reference antenna,
-SPECTRAL_WINDOW_ID the window whose channels (CHAN_FREQ of the
+SPECTRAL_WINDOW_ID the window whose channels (CHAN_FREQ and CHAN_WIDTH of the
 SPECTRAL_WINDOW subtable) the row's CPARAM has; FLAG and SNR go with CPARAM.
 ``read_caltable`` sorts the rows into one array per spectral window, by
 solution, antenna, channel and polarization (``CalTable``).
@@ -45,6 +45,7 @@ if {"CPARAM", "FLAG", "ANTENNA1", "SPECTRAL_WINDOW_ID", "TIME"} <= set(columns) 
     for window in np.unique(arrays["SPECTRAL_WINDOW_ID"]):
         rows = tb.selectrows(np.flatnonzero(arrays["SPECTRAL_WINDOW_ID"] == window))
         arrays[f"freq_{window}"] = windows.getcell("CHAN_FREQ", int(window))
+        arrays[f"width_{window}"] = windows.getcell("CHAN_WIDTH", int(window))
         arrays[f"gain_{window}"] = rows.getcol("CPARAM")
         arrays[f"flag_{window}"] = rows.getcol("FLAG")
         if "SNR" in columns and rows.iscelldefined("SNR", 0):
@@ -78,6 +79,7 @@ class SpectralWindow:
 
     id: int
     freq: np.ndarray  # of each channel, MHz, rising
+    width: np.ndarray  # of each channel, MHz
     time: np.ndarray  # of each solution, MJD seconds; NaN: none in this window
     gain: np.ndarray  # [solution, antenna, channel, polarization]; NaN: flagged
     snr: np.ndarray  # of each gain, or None: the table does not have it
@@ -210,8 +212,9 @@ def arrange(arrays):
         here = window_id == number
         gain, flag = arrays[f"gain_{number}"], arrays[f"flag_{number}"]
         freq = arrays[f"freq_{number}"] / 1e6
-        if gain.shape[1] == 1:
-            freq = np.array([freq.mean()])  # (one solution for the whole window)
+        width = np.abs(arrays[f"width_{number}"]) / 1e6
+        if gain.shape[1] == 1:  # (one solution for the whole window)
+            freq, width = np.array([freq.mean()]), np.array([width.sum()])
         elif len(freq) != gain.shape[1]:
             raise NotShown(
                 f"Its solutions in spectral window {number} have {gain.shape[1]} channels, "
@@ -232,7 +235,7 @@ def arrange(arrays):
         moment[solution[here]] = time[here]
         snr = arrays.get(f"snr_{number}")
         windows.append(SpectralWindow(
-            int(number), freq[rising], moment, placed(gain, np.nan),
+            int(number), freq[rising], width[rising], moment, placed(gain, np.nan),
             placed(snr, np.nan) if snr is not None else None, solved,
         ))
     windows.sort(key=lambda w: w.freq[0])
@@ -324,11 +327,15 @@ def xy_phase(gain):
 def amplitude_rms(gains):
     """The RMS of the amplitude over the channels about its mean, for each
     antenna and polarization. ``gains``: [antenna, channel, polarization] of
-    each window, whose levels can differ: each is taken about its own mean."""
+    each window, whose levels can differ: each is taken about its own mean.
+    Windows of one channel have no scatter of their own: they are left out
+    or, if there are no others, taken together."""
+    wide = [gain for gain in gains if gain.shape[1] > 1]
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # (an antenna all flagged)
         offsets = [
-            np.abs(gain) - np.nanmean(np.abs(gain), axis=1, keepdims=True) for gain in gains
+            np.abs(gain) - np.nanmean(np.abs(gain), axis=1, keepdims=True)
+            for gain in wide or [np.concatenate(gains, axis=1)]
         ]
         return np.sqrt(np.nanmean(np.concatenate(offsets, axis=1) ** 2, axis=1))
 

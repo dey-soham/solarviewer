@@ -578,8 +578,8 @@ class VisualizationApp(QMainWindow):
 
     def openFile(self, path):
         """Show ``path`` in the tab for it: a file under Crossphase, a table
-        with several channels under Bandpass, one with a single channel under
-        Selfcal. Returns whether it could be read."""
+        of bandpass, or with several channels in a window, under Bandpass, any
+        other under Selfcal. Returns whether it could be read."""
         if not os.path.exists(path):
             show_error(self, "Could not load the table", f"There is no {path}.")
             return False
@@ -590,7 +590,8 @@ class VisualizationApp(QMainWindow):
         if table is None:
             return False
         channels = max(len(window.freq) for window in table.windows)
-        tab = self.bandpass_tab if channels > 1 else self.selfcal_tab
+        bandpass = channels > 1 or table.kind.startswith("B")
+        tab = self.bandpass_tab if bandpass else self.selfcal_tab
         self.tab_control.setCurrentWidget(tab)
         tab.show_table(path, table)
         return True

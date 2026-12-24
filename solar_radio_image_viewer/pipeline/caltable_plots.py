@@ -10,11 +10,11 @@ the values under the cursor.
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
-from matplotlib.dates import AutoDateFormatter, AutoDateLocator, date2num
 from matplotlib.colors import to_rgb
+from matplotlib.dates import date2num
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 
@@ -32,6 +32,12 @@ COLOURS = ("#1f77b4", "#ff7f0e")  # of the first and the second polarization
 FONT_SIZE = 9  # (that of ui.plot_theme)
 NOTE_SIZE = 8
 DENSE = 800  # points in a plot, from which on they are small dots
+DAY = 86400  # seconds
+TIME_STEPS = (  # seconds between the ticks of a time axis: parts of a day, then days
+    *(0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30),
+    *(60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200),
+    *(days * DAY for days in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000)),
+)
 
 
 @dataclass
@@ -67,6 +73,39 @@ class _AntennaLocator(Locator):
             s * 10**p for p in range(9) for s in (1, 2, 5) if (last - first + 1) / (s * 10**p) <= room
         )
         return np.arange(-(-first // step) * step, last + 1, step)
+
+
+class _TimeLocator(Locator):
+    """Ticks at round times, as close as there is room for their labels; one
+    in any case. ``text`` gives those: the time of day, at midnight the date."""
+
+    def __call__(self):
+        return self.tick_values(*sorted(self.axis.get_view_interval()))
+
+    def tick_values(self, vmin, vmax):
+        first, last = vmin * DAY, vmax * DAY
+        dated = first // DAY != last // DAY
+        em = NOTE_SIZE * self.axis.figure.dpi / 72  # (a digit is 0.64 of it wide)
+        for number, self.step in enumerate(TIME_STEPS):
+            letters = max(len(self._time(0)), 10 if dated else 0)
+            if (0.64 * letters + 0.5) * em * (last - first) <= self.step * self.axis.axes.bbox.width:
+                break
+        for self.step in TIME_STEPS[number::-1]:
+            ticks = np.arange(math.ceil(first / self.step), last // self.step + 1) * self.step / DAY
+            if len(ticks):  # (none, if the step is longer than the axis: one of a shorter step)
+                return ticks if self.step == TIME_STEPS[number] else ticks[:1]
+        return []
+
+    def _time(self, seconds):
+        """``seconds`` after midnight, as finely as the step needs."""
+        time = str(np.datetime64(round(seconds * 1000), "ms"))[11:]
+        if self.step >= 1:
+            return time[: 5 if self.step >= 60 else 8]
+        return time[: 9 + math.ceil(-math.log10(self.step))]
+
+    def text(self, x, _position=None):
+        seconds = round(x * DAY, 3) % DAY
+        return self._time(seconds) if seconds else str(np.datetime64(round(x), "D"))
 
 
 def _name_antennas(axis, table):
@@ -107,6 +146,16 @@ def _blank(choice, antenna, window=None):
     which = slice(None) if choice.solution is None else choice.solution
     windows = choice.windows if window is None else [window]
     return "flagged" if any(w.solved[which, antenna].any() for w in windows) else "no solution"
+
+
+def _solutions(choice, values):
+    """``values`` of what is shown, or the reason why there are none to draw."""
+    if not np.isfinite(values).any():
+        which = slice(None) if choice.solution is None else choice.solution
+        if any(w.solved[which].any() for w in choice.windows):
+            raise NotShown("All solutions are flagged")
+        raise NotShown("The table has no solutions in this spectral window at this time")
+    return values
 
 
 def _said(names, values, blank, unit=""):
@@ -184,30 +233,24 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
 
 
 class _Channels:
-    """Where the channels are along an x axis. Evenly spaced ones are at
-    their frequencies. Others (spectral windows apart, or gaps) stand side by
-    side, evenly, numbered with their frequencies: true to scale, windows far
-    apart would each be a sliver."""
+    """Where the channels are along an x axis. Evenly spaced ones without a
+    gap are at their frequencies. Others (spectral windows apart, say) stand
+    side by side, evenly, numbered with their frequencies: true to scale,
+    windows far apart would each be a sliver."""
 
     def __init__(self, windows):
         self.freq = np.concatenate([w.freq for w in windows])
         self.window = [w for w in windows for _ in w.freq]  # (of each channel)
-        self.gaps = []  # the channels that do not follow on the one before
-        start, step = 0, None
-        for window in windows:
-            steps = np.diff(window.freq)
-            own = np.median(steps) if len(steps) else step or 0
-            if start and not (step and np.isclose(own, step, rtol=0.1)
-                              and np.isclose(window.freq[0] - self.freq[start - 1], step, rtol=0.1)):
-                self.gaps.append(start)
-            self.gaps.extend(start + 1 + np.flatnonzero(~np.isclose(steps, own, rtol=0.1)))
-            start, step = start + len(window.freq), own
-        self.step = 1
-        self.places = np.arange(len(self.freq))
-        self.even = not self.gaps and step > 0
-        if self.even:
-            self.step, self.places = step, self.freq
-        self.name = "Frequency (MHz)" + (", channels side by side" if self.gaps else "")
+        width, steps = np.concatenate([w.width for w in windows]), np.diff(self.freq)
+        # The channels that do not follow on the one before
+        self.gaps = 1 + np.flatnonzero(~np.isclose(steps, (width[1:] + width[:-1]) / 2, rtol=0.1))
+        self.step = steps.mean() if len(steps) else width[0] or 1
+        self.even = not len(self.gaps) and np.allclose(steps, self.step, rtol=1e-3)
+        self.places = self.freq
+        if not self.even:
+            self.step, self.places = 1, np.arange(len(self.freq))
+        self.name = "Frequency (MHz)" + ("" if self.even else ", channels side by side")
+        self.alone = len(self.gaps) == len(steps)  # (no channel is next to another)
 
     def edges(self):
         return self.places[0] - self.step / 2, self.places[-1] + self.step / 2
@@ -217,8 +260,9 @@ class _Channels:
 
     def number(self, ax, most, most_gaps, **gap_line):
         """The frequencies along ``ax``, at up to ``most`` places, and a line
-        ``gap_line`` at each gap, unless there are more than ``most_gaps``."""
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=most, integer=not self.even))
+        ``gap_line`` at each gap, unless there are more than ``most_gaps`` or
+        most channels stand alone."""
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=most, integer=not self.even, min_n_ticks=1))
         if self.even:
             ax.xaxis.get_major_formatter().set_useOffset(False)
         else:
@@ -226,30 +270,31 @@ class _Channels:
             ax.xaxis.set_major_formatter(
                 FuncFormatter(lambda x, _: f"{self.freq[int(x)]:.6g}" if 0 <= x < count else "")
             )
-        for gap in self.gaps if len(self.gaps) <= most_gaps else ():
-            ax.axvline(gap - 0.5, **gap_line)
+        if len(self.gaps) <= most_gaps and len(self.gaps) < len(self.freq) / 2:
+            for gap in self.gaps:
+                ax.axvline(gap - 0.5, **gap_line)
 
 
 def _per_channel(figure, table, choice, palette, ylabel, what, values_of, joined=False):
     """A plot per antenna of ``what`` of each channel and polarization.
-    ``values_of(gain)`` gives it for the gains [channel, polarization] of one
-    spectral window, whose points are ``joined`` by a line or not."""
+    ``values_of(gain)`` gives it for the gains [channel, polarization] of
+    channels without a gap, whose points are ``joined`` by a line or not."""
     channels, names = _Channels(choice.windows), table.polarizations
-    # (a blank between two windows, so that no line joins them)
-    after = np.cumsum([len(w.freq) for w in choice.windows])[:-1]
-    x = np.insert(channels.places.astype(float), after, np.nan)
+    # (a blank at each gap, so that no line crosses it)
+    x = np.insert(channels.places.astype(float), channels.gaps, np.nan)
     few = len(channels.freq) <= 200
     style = (
         {"linewidth": 1 if few else 0.6, "marker": ".", "markersize": 5 if few else 2} if joined
         else {"linestyle": "", **_marks(len(channels.freq))}
     )
     # (a margin, so that no channel is cut at the frame)
-    margin = 0.03 * np.ptp(channels.places) or 1
+    margin = 0.03 * np.ptp(channels.places) or channels.step / 2
 
     def plot(ax, antenna):
-        values = np.concatenate([values_of(w.gain[choice.solution, antenna]) for w in choice.windows])
+        gain = np.concatenate([w.gain[choice.solution, antenna] for w in choice.windows])
+        values = np.concatenate([values_of(run) for run in np.split(gain, channels.gaps)])
         for column, colour in zip(values.T, COLOURS):
-            ax.plot(x, np.insert(column, after, np.nan), color=colour, **style)
+            ax.plot(x, np.insert(column, channels.gaps, np.nan), color=colour, **style)
         channels.number(ax, max(2, 7 - choice.grid), 10, color=palette["text_dim"], linewidth=0.8)
         ax.set_xlim(channels.places[0] - margin, channels.places[-1] + margin)
 
@@ -277,7 +322,9 @@ def per_antenna(figure, table, choice, palette):
 
 
 def unwrapped(figure, table, choice, palette):
-    # (each spectral window by itself: the turns between two are not known)
+    # (from gap to gap: the turns across one are not known)
+    if _Channels(choice.windows).alone:
+        raise NotShown("There are no channels next to each other to unwrap the phase along")
     _per_channel(
         figure, table, choice, palette, "Unwrapped phase (°)", "Phase",
         lambda gain: np.column_stack([unwrapped_phase(column) for column in gain.T]), joined=True,
@@ -319,7 +366,7 @@ def _maps(figure, table, choice, palette, maps, names, label, unit="", extend="n
 
 def _gains(choice):
     """The gains of all the channels shown, [antenna, channel, polarization]."""
-    return np.concatenate([w.gain[choice.solution] for w in choice.windows], axis=1)
+    return _solutions(choice, np.concatenate([w.gain[choice.solution] for w in choice.windows], axis=1))
 
 
 def _phase_colours(palette):
@@ -356,9 +403,7 @@ def median_deviation(figure, table, choice, palette):
 def snr(figure, table, choice, palette):
     if any(w.snr is None for w in choice.windows):
         raise NotShown("This table has no SNR column")
-    values = np.concatenate([w.snr[choice.solution] for w in choice.windows], axis=1)
-    if not np.isfinite(values).any():
-        raise NotShown("All solutions are flagged")
+    values = _solutions(choice, np.concatenate([w.snr[choice.solution] for w in choice.windows], axis=1))
     _maps(
         figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
         "SNR", extend="max", cmap="plasma", vmin=0, vmax=np.nanpercentile(values, 95) or 1,
@@ -369,8 +414,11 @@ def snr(figure, table, choice, palette):
 def xy_difference(figure, table, choice, palette):
     if len(table.polarizations) == 1:
         raise NotShown("This table has one gain for X and Y: there is no phase between them")
+    phase = xy_phase(_gains(choice))
+    if not np.isfinite(phase).any():
+        raise NotShown("X or Y is flagged in every channel: there is no phase between them")
     _maps(
-        figure, table, choice, palette, [xy_phase(_gains(choice))], ["X − Y"],
+        figure, table, choice, palette, [phase], ["X − Y"],
         "X − Y phase (°)", "°", **_phase_colours(palette),
     )
     _titled(figure, table, choice, "Phase of X relative to Y", palette, marker=None)
@@ -386,9 +434,9 @@ def _polarization_offsets(names, width):
 
 def rms_per_antenna(figure, table, choice, palette):
     """The scatter of the amplitude over the channels, a bar per antenna."""
-    rms = amplitude_rms([w.gain[choice.solution] for w in choice.windows])
-    if not np.isfinite(rms).any():
-        raise NotShown("All solutions are flagged")
+    if sum(len(w.freq) for w in choice.windows) == 1:
+        raise NotShown("There is one channel: nothing to scatter over the channels")
+    rms = _solutions(choice, amplitude_rms([w.gain[choice.solution] for w in choice.windows]))
     ax = figure.add_subplot()
     names, places = table.polarizations, np.arange(len(table.antennas))
     for values, offset, colour in zip(rms.T, _polarization_offsets(names, 0.4), COLOURS):
@@ -419,7 +467,7 @@ def gain_vs_antenna(figure, table, choice, palette):
     solution shown and channel."""
     window = choice.windows[0]
     gain = window.gain if choice.solution is None else window.gain[[choice.solution]]
-    values = amplitude_or_phase(gain, choice.what)
+    values = _solutions(choice, amplitude_or_phase(gain, choice.what))
     ax = figure.add_subplot()
     names, places = table.polarizations, np.arange(len(table.antennas))
     for p, (offset, colour) in enumerate(zip(_polarization_offsets(names, 0.3), COLOURS)):
@@ -447,23 +495,25 @@ def gain_vs_antenna(figure, table, choice, palette):
 def gain_vs_time(figure, table, choice, palette):
     """The gains of one spectral window over time, a plot per antenna, with a
     point for each channel."""
-    if len(table.times) < 2:
-        raise NotShown("This table has one solution: there is nothing to follow over time")
-    window = choice.windows[0]
-    there = np.isfinite(window.time)
-    moments = utc(window.time[there])
-    names = table.polarizations
+    window, choice = choice.windows[0], replace(choice, solution=None)
+    solutions = np.flatnonzero(np.isfinite(window.time))
+    if len(solutions) < 2:
+        this = "spectral window" if len(table.windows) > 1 else "table"
+        raise NotShown(f"This {this} has one solution: there is nothing to follow over time")
+    moments = utc(window.time[solutions])
+    places, names = date2num(moments), table.polarizations
 
     def plot(ax, antenna):
-        values = amplitude_or_phase(window.gain[there, antenna], choice.what)
+        values = amplitude_or_phase(window.gain[solutions, antenna], choice.what)
         for p, colour in zip(range(len(names)), COLOURS):
             ax.plot(moments, values[..., p], linestyle="", color=colour, **_marks(values[..., p].size))
 
         def reading(x, _y):
-            solution = np.abs(date2num(moments) - x).argmin()
+            nearest = np.abs(places - x).argmin()
+            blank = _blank(replace(choice, solution=solutions[nearest]), antenna)
             return (
-                f"{table.antenna_label(antenna)} · {str(moments[solution])[11:23]} UTC · "
-                f"{_said(names, values[solution], _blank(choice, antenna), _unit(choice.what))}"
+                f"{table.antenna_label(antenna)} · {table.time_label(solutions[nearest])} UTC · "
+                f"{_said(names, values[nearest], blank, _unit(choice.what))}"
             )
 
         ax.format_coord = reading
@@ -472,12 +522,12 @@ def gain_vs_time(figure, table, choice, palette):
     axes = _antenna_grid(
         figure, table, choice, palette, "Time (UTC)", _axis_name(choice.what), choice.what, plot
     )
-    locator = AutoDateLocator(maxticks=max(3, 8 - choice.grid))
-    formatter = AutoDateFormatter(locator)
-    # (hours and minutes without the day, which stands over the plot)
-    formatter.scaled[1 / 24] = formatter.scaled[1 / (24 * 60)] = "%H:%M"
+    # (all the times, also those with every solution flagged)
+    margin = 0.03 * (places[-1] - places[0])
+    axes[0, 0].set_xlim(places[0] - margin, places[-1] + margin)
+    locator = _TimeLocator()
     axes[0, 0].xaxis.set_major_locator(locator)
-    axes[0, 0].xaxis.set_major_formatter(formatter)
+    axes[0, 0].xaxis.set_major_formatter(FuncFormatter(locator.text))
     _titled(figure, table, choice, f"Selfcal gains: {choice.what.lower()} vs time", palette)
 
 
