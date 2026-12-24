@@ -18,6 +18,7 @@ from ...processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ...ui.activity import ActivityLabel
 from ...ui.geometry import fit_width_to_text
 from ...ui.open_image import choose_image
+from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import PathEdit, inline_unit, segmented
 from ..frame_data import THRESHOLD, why_no_product
@@ -27,6 +28,7 @@ from .helpers import (
     enable_with_reason,
     form_group,
     hint,
+    is_image,
     set_item_enabled,
     tab_page,
 )
@@ -225,11 +227,14 @@ class InputTabMixin:
     def get_smart_start_directory(self, *paths):
         """The folder a file dialog starts in: the first there is among those
         of ``paths``, the frame shown, the Input tab's folder, the main
-        window's image and the working folder; else the home folder."""
+        window's image and the working folder; else the home folder. Never
+        one of the application's cache, which clearing the cache empties."""
         candidates = [*paths, self.reference_image, self.input_directory_edit.text().strip(), self.current_file]
         for path in candidates:
-            folder = os.path.dirname(path) if path and os.path.isfile(path) else path
-            if folder and os.path.isdir(folder):
+            if not path:
+                continue
+            folder = os.path.dirname(path) if os.path.isfile(path) or is_image(path) else path
+            if os.path.isdir(folder) and not in_own_cache(folder):
                 return folder
         try:
             return os.getcwd()
