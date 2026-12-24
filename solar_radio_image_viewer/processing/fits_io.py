@@ -1,27 +1,31 @@
 """
-Make FITS files whose image is not in the primary HDU readable everywhere.
+Make FITS files CASA cannot read readable everywhere: compressed ones, and
+those whose image is not in the primary HDU.
 
 Many EUV products (e.g. GOES SUVI L2, SDO/AIA and HMI from JSOC) store the
-image tile-compressed in extension 1 with an empty primary HDU. CASA cannot
-read those, and most of SolarViewer reads ``hdul[0]``. ``readable_image_path``
-returns a cached, uncompressed single-HDU copy for such files and the original
-path for everything else, so readers can call it unconditionally.
+image tile-compressed in extension 1 with an empty primary HDU, and any FITS
+file may come gzipped. CASA reads neither, and most of SolarViewer reads
+``hdul[0]``. ``readable_image_path`` returns a cached, plain copy for such
+files and the original path for everything else, so readers can call it
+unconditionally.
 """
 
+import gzip
 import logging
 import hashlib
 import os
 import re
+import shutil
 import tempfile
 
 logger = logging.getLogger(__name__)
 
-FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz")
+FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
 
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "solarviewer_fits_cache")
 
-# (abspath, mtime_ns, size) -> path returned for it, so an unchanged file is
-# not reopened on every call
+# (abspath, mtime_ns, size, gunzip) -> path returned for it, so an unchanged
+# file is not reopened on every call
 _resolved = {}
 
 
@@ -35,13 +39,21 @@ def _image_hdu_index(hdul):
     return None
 
 
-def readable_image_path(path):
+def _is_gzipped(path):
+    """Whether the file ``path`` is gzipped, whatever its name says."""
+    with open(path, "rb") as f:
+        return f.read(2) == b"\x1f\x8b"
+
+
+def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
-    For CASA images, non-FITS files and FITS files that already have their
-    image in the primary HDU this is ``path`` itself. Otherwise the image HDU
-    is written (decompressed) to a cache file with the same base name, which
-    is reused while the source file is unchanged.
+    For CASA images, non-FITS files and plain FITS files that already have
+    their image in the primary HDU this is ``path`` itself. Otherwise the
+    image is written (decompressed) to a cache file with the same base name,
+    which is reused while the source file is unchanged. With ``gunzip`` False
+    a gzipped file with its image in the primary HDU is returned as it is:
+    astropy reads it, CASA does not.
     """
     if not path or not os.path.isfile(path) or not path.lower().endswith(FITS_SUFFIXES):
         return path
@@ -50,7 +62,7 @@ def readable_image_path(path):
         stat = os.stat(path)
     except OSError:
         return path
-    signature = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
+    signature = (os.path.abspath(path), stat.st_mtime_ns, stat.st_size, gunzip)
     resolved = _resolved.get(signature)
     if resolved is not None:
         if resolved == signature[0]:
@@ -58,24 +70,27 @@ def readable_image_path(path):
         if os.path.exists(resolved):
             return resolved
 
-    resolved = _resolve(path, stat)
+    resolved = _resolve(path, stat, gunzip)
     if resolved is not None:
         _resolved[signature] = resolved
         return path if resolved == signature[0] else resolved
     return path
 
 
-def _resolve(path, stat):
-    """Absolute path of ``path`` itself, or of its cached single-HDU copy.
+def _resolve(path, stat, gunzip=True):
+    """Absolute path of ``path`` itself, or of its cached plain copy.
 
     None if the file could not be read.
     """
     from astropy.io import fits
 
+    tmp = None
     try:
         with fits.open(path, memmap=True) as hdul:
             index = _image_hdu_index(hdul)
-            if index is None:
+            if index is None and not (
+                gunzip and hdul[0].header.get("NAXIS", 0) >= 2 and _is_gzipped(path)
+            ):
                 return os.path.abspath(path)
 
             key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}"
@@ -93,32 +108,47 @@ def _resolve(path, stat):
                 _touch(cached)
                 return cached
 
-            hdu = hdul[index]
-            header = hdu.header.copy()
-            for keyword in ("XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"):
-                header.remove(keyword, ignore_missing=True)
-            # Keep primary-header metadata that the image header lacks
-            for card in hdul[0].header.cards:
-                if card.keyword not in header and card.keyword not in (
-                    "SIMPLE",
-                    "BITPIX",
-                    "NAXIS",
-                    "EXTEND",
-                    "CHECKSUM",
-                    "DATASUM",
-                    "",
-                ):
-                    header.append(card)
-
             os.makedirs(cache_dir, exist_ok=True)
             # Per process, so a background read of the same file cannot clash
             tmp = f"{cached}.{os.getpid()}.part"
-            fits.PrimaryHDU(data=hdu.data, header=header).writeto(tmp, overwrite=True)
+            if index is None:
+                # The file as it was before gzip, its other HDUs with it (the
+                # background plane of a LASCO image is one)
+                with gzip.open(path, "rb") as packed, open(tmp, "wb") as plain:
+                    shutil.copyfileobj(packed, plain, 1 << 20)
+            else:
+                _write_image_hdu(hdul, index, tmp)
             os.replace(tmp, cached)
             return cached
     except Exception as e:
         logger.warning(f"Could not prepare {path} for reading: {e}")
+        if tmp is not None and os.path.exists(tmp):
+            os.remove(tmp)  # (a file cut short: what was unpacked of it)
         return None
+
+
+def _write_image_hdu(hdul, index, path):
+    """The image HDU ``index`` of ``hdul`` as the primary HDU of a FITS file
+    of its own, ``path``."""
+    from astropy.io import fits
+
+    hdu = hdul[index]
+    header = hdu.header.copy()
+    for keyword in ("XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"):
+        header.remove(keyword, ignore_missing=True)
+    # Keep primary-header metadata that the image header lacks
+    for card in hdul[0].header.cards:
+        if card.keyword not in header and card.keyword not in (
+            "SIMPLE",
+            "BITPIX",
+            "NAXIS",
+            "EXTEND",
+            "CHECKSUM",
+            "DATASUM",
+            "",
+        ):
+            header.append(card)
+    fits.PrimaryHDU(data=hdu.data, header=header).writeto(path, overwrite=True)
 
 
 def _touch(path):
@@ -130,25 +160,45 @@ def _touch(path):
         pass
 
 
+def casa_table_type(path):
+    """What the CASA table in the folder ``path`` holds, as its table.info
+    says it ("Image", "Measurement Set", "Calibration"; "table" where that
+    says nothing), or "" if there is no table in it."""
+    if not path:
+        return ""
+    try:
+        with open(os.path.join(path, "table.info")) as f:
+            line = f.readline()
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return line.partition("=")[2].strip() or "table"
+
+
 def is_casa_image(path):
-    """Whether ``path`` is a CASA image (a directory holding an image table)."""
-    return bool(path) and os.path.isfile(os.path.join(path, "table.info"))
+    """Whether ``path`` is a CASA image: a folder holding an image table,
+    however it is named (a Measurement Set is a table too)."""
+    return "Image" in casa_table_type(path)
 
 
 FITS_EXTENSIONS = (".fits", ".fts", ".fit")
 
 
-def is_fits(path):
+def named_as_fits(path):
     """Whether ``path`` is named as a FITS file: .fits, .fts or .fit in any
-    case, also compressed (.gz, .fz). A CASA image (a folder) is not, even
-    so named. The one rule for choosing between FITS and CASA readers."""
-    if not path:
-        return False
-    name = os.path.basename(str(path).rstrip("/\\")).lower()
+    case, also compressed (.gz, .fz). From the name alone, without looking
+    at the disk (see ``is_fits``)."""
+    name = os.path.basename(str(path or "").rstrip("/\\")).lower()
     for suffix in (".gz", ".fz"):
         if name.endswith(suffix):
             name = name[: -len(suffix)]
-    return name.endswith(FITS_EXTENSIONS) and not is_casa_image(path)
+    return name.endswith(FITS_EXTENSIONS)
+
+
+def is_fits(path):
+    """Whether ``path`` is a FITS file by its name (``named_as_fits``). A
+    CASA image (a folder) is not, even so named. The one rule for choosing
+    between FITS and CASA readers."""
+    return named_as_fits(path) and not is_casa_image(path)
 
 
 IMAGE = "image"
@@ -217,15 +267,16 @@ _exported = {}
 
 
 def fits_image_path(path):
-    """A plain FITS file with ``path``'s image in the primary HDU: for a CASA
+    """A FITS file with ``path``'s image in the primary HDU: for a CASA
     image a FITS export of it (all axes, Stokes not moved last; cached
-    while the image is unchanged), else ``readable_image_path(path)``.
+    while the image is unchanged), else ``readable_image_path(path)`` (a
+    gzipped file as it is: astropy reads it).
 
     For code that reads images with astropy only (such as videos); the main
     window reads CASA images with casatools instead.
     """
     if not is_casa_image(path):
-        return readable_image_path(path)
+        return readable_image_path(path, gunzip=False)
     from .image_meta import file_signature
 
     signature = file_signature(path)

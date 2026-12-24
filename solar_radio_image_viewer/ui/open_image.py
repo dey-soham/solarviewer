@@ -10,7 +10,8 @@ from ..processing.fits_io import is_casa_image
 from .busy import busy
 from .geometry import move_alone
 
-FITS_PATTERNS = "*.fits *.fts *.fit *.FITS *.FTS *.FIT"
+_PATTERNS = "*.fits *.fts *.fit *.fits.gz *.fts.gz *.fit.gz *.fz"
+FITS_PATTERNS = f"{_PATTERNS} {_PATTERNS.upper()}"  # (the system's dialog minds the case)
 IMAGE_FILTER = f"Images and dynamic spectra ({FITS_PATTERNS});;All files (*)"
 SPECTRUM_FILTER = f"Dynamic spectra ({FITS_PATTERNS});;All files (*)"
 
@@ -24,6 +25,8 @@ class _ImageDialog(QFileDialog):
         self.setFileMode(QFileDialog.ExistingFile)
         # Qt's own dialog: a native one cannot be told what to do with folders
         self.setOption(QFileDialog.DontUseNativeDialog, True)
+        # "Images and dynamic spectra", without its fourteen patterns
+        self.setOption(QFileDialog.HideNameFilterDetails, True)
         self.casa_image = ""
         for view in (
             self.findChild(QListView, "listView"),

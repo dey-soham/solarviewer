@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
     QLineEdit,
 )
 
-from ..processing.fits_io import SPECTRUM, fits_kind, is_fits
+from ..processing.fits_io import SPECTRUM, fits_kind, is_casa_image, named_as_fits
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
@@ -32,15 +32,6 @@ LISTING_TIMEOUT = 60
 STEP_BEHIND_S = 0.015
 
 
-def _is_image_table(path):
-    """Whether the folder ``path`` is a CASA image, however it is named."""
-    try:
-        with open(os.path.join(path, "table.info")) as f:
-            return "Image" in f.readline()
-    except (OSError, UnicodeDecodeError):
-        return False
-
-
 def _own_pattern(path):
     """The glob of what is named like ``path``: by its extension, as written
     (.FITS, .fit, .fits.gz, .im), or anything if it has none."""
@@ -56,20 +47,14 @@ def _images_in_folder(folder, pattern):
     import fnmatch
 
     images = []
-    for item in os.listdir(folder):
-        item_path = os.path.join(folder, item)
-
-        # Check if it matches the filter pattern
-        if not fnmatch.fnmatch(item, pattern):
-            continue
-
-        # Include FITS files
-        if is_fits(item_path):
-            images.append(item_path)
-        # Include CASA images (a Measurement Set is a table too)
-        elif _is_image_table(item_path):
-            images.append(item_path)
-    # Sort alphabetically
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if not fnmatch.fnmatch(entry.name, pattern):
+                continue
+            # (which are folders comes with the listing: nothing more is
+            # asked of the disk for a file)
+            if is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name):
+                images.append(entry.path)
     return sorted(images)
 
 
