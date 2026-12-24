@@ -4,6 +4,8 @@ geomagnetic, solar wind and solar indices, and the GOES X-ray plot.
 """
 
 import logging
+from datetime import datetime, time, timedelta
+
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QDialog,
@@ -453,86 +455,46 @@ class ConditionsTabMixin:
 
             import numpy as np
             from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+            from matplotlib.dates import AutoDateLocator, ConciseDateFormatter
             from matplotlib.figure import Figure
             from pandas.plotting import register_matplotlib_converters
 
             register_matplotlib_converters()
 
-            # Create figure
             fig = Figure(figsize=(12, 6), tight_layout=True)
             ax = fig.add_subplot()
             levels = []  # what is drawn in the theme's colours
+            channels = (("xrsa", "#1f77b4", "0.5–4 Å"), ("xrsb", "#d62728", "1–8 Å"))
+            for t in ts_list:
+                df = t.to_dataframe()
+                for column, color, label in channels:  # (not the quality flags beside them)
+                    if column in df.columns:
+                        flux = df[column].to_numpy(dtype=float)
+                        flux = np.where(flux > 0, flux, np.nan)  # nothing measured: a gap in the line
+                        ax.plot(df.index, flux, color=color, label=label, linewidth=1.0)
 
-            # Try native SunPy TimeSeries.plot() first, fallback to manual plotting if it fails
-            # (e.g., due to xarray multi-dimensional indexing deprecation in newer versions)
-            try:
-                for t in ts_list:
-                    t.plot(axes=ax)
-            except (IndexError, TypeError, ValueError):
-                # Fallback: manual plotting with proper GOES styling
-                fig.clear()  # Clear the failed attempt
-                ax = fig.add_subplot()
+            ax.set_yscale("log")
+            ax.set_ylim(1e-9, 1e-2)  # X100
+            for flare_class, level in {"A": 1e-8, "B": 1e-7, "C": 1e-6, "M": 1e-5, "X": 1e-4}.items():
+                levels.append(ax.axhline(y=level, linestyle="--", alpha=0.5, linewidth=0.8))
+                levels.append(ax.text(
+                    1.0, level, f" {flare_class}", transform=ax.get_yaxis_transform(),  # at the edge, wherever a zoom goes
+                    va="center", ha="left", fontsize=9,
+                ))
+            ax.legend(loc="upper right")
+            ax.grid(True, alpha=0.3, which="both")
 
-                # Color scheme for GOES channels
-                colors = {
-                    "xrsa": "#1f77b4",
-                    "xrsb": "#d62728",
-                }  # Blue for short, Red for long
-                labels = {"xrsa": "GOES 0.5-4 Å", "xrsb": "GOES 1-8 Å"}
-
-                for t in ts_list:
-                    # Convert to DataFrame to avoid xarray multi-dimensional indexing deprecation
-                    df = t.to_dataframe()
-
-                    # Only plot the actual flux columns (xrsa and xrsb), not quality flags
-                    for col in ["xrsa", "xrsb"]:
-                        if col in df.columns:
-                            data = df[col].values
-                            # Filter out invalid values (zeros, negatives, NaN)
-                            valid_mask = (data > 0) & np.isfinite(data)
-                            times = df.index[valid_mask]
-                            values = data[valid_mask]
-                            ax.plot(
-                                times,
-                                values,
-                                color=colors.get(col, "gray"),
-                                label=labels.get(col, col),
-                                linewidth=1.0,
-                            )
-
-                # Set logarithmic scale for Y-axis (essential for GOES plots)
-                ax.set_yscale("log")
-
-                # Set Y-axis limits and flare classification levels
-                ax.set_ylim(1e-9, 1e-3)
-
-                # Add flare classification horizontal lines and labels
-                flare_levels = {
-                    "A": 1e-8,
-                    "B": 1e-7,
-                    "C": 1e-6,
-                    "M": 1e-5,
-                    "X": 1e-4,
-                }
-                for flare_class, level in flare_levels.items():
-                    levels.append(ax.axhline(y=level, linestyle="--", alpha=0.5, linewidth=0.8))
-                    levels.append(
-                        ax.text(
-                            ax.get_xlim()[1],
-                            level,
-                            f" {flare_class}",
-                            va="center",
-                            ha="left",
-                            fontsize=9,
-                        )
-                    )
-
-                # Labels and formatting
-                ax.set_xlabel("Time (UTC)")
-                ax.set_ylabel("Flux (W/m²)")
-                ax.legend(loc="upper right")
-                ax.grid(True, alpha=0.3, which="both")
-
+            # The whole day in hours, as in the band: the title has the date
+            start = datetime.combine(event_date, time())
+            ax.set_xlim(start, start + timedelta(days=1))
+            clock = ["%Y", "%b", "%d", "%H:%M", "%H:%M", "%H:%M:%S"]
+            locator = AutoDateLocator()
+            ax.xaxis.set_major_locator(locator)
+            ax.xaxis.set_major_formatter(
+                ConciseDateFormatter(locator, formats=clock, zero_formats=clock, show_offset=False)
+            )
+            ax.set_xlabel("Time (UTC)")
+            ax.set_ylabel("Flux (W/m²)")
             ax.set_title(f"GOES X-ray flux, {event_date:%Y-%m-%d}")
 
             # A window of its own, kept until it is closed
