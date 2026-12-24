@@ -1679,6 +1679,7 @@ class DynamicSpectraDialog(QDialog):
         self._remote_result = None
         self._last_container = ""
         self._result_path = None
+        self._last_view = None  # "local" or "server", once _startup has shown one
         self._summary_rows = []  # [(name label, value label)] of the summary, reused
         self._reads = 0  # bytes the run under way reads, about
         self._params = {}
@@ -2438,12 +2439,10 @@ class DynamicSpectraDialog(QDialog):
     def _sync_run_on_buttons(self):
         (self.server_btn if self._last_view == "server" else self.local_btn).setChecked(True)
 
-    _last_view = "local"
-
     def _switch_view(self, kind):
         """Show the controls for ``kind`` ("local" or "server")."""
         previous = self._last_view
-        if previous != kind:
+        if previous is not None:  # (what its field has now, typed a moment ago maybe)
             _put("last_data_server" if previous == "server" else "last_data_local",
                  self.data_edit.text())
         self._last_view = kind
