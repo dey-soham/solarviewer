@@ -11,6 +11,7 @@ import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
 from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path
+from ..processing.image_meta import header_frame
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, take_stokes
 from ..processing.outputs import complete, output_name
@@ -67,10 +68,8 @@ def _pixel_grid(header):
     )
 
 
-def _is_solar(header):
-    """Whether a FITS image's axes are Solar X/Y."""
-    axes = [str(header.get(f"CTYPE{axis}", "")).upper() for axis in (1, 2)]
-    return any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR"))
+FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
+NO_SKY = "The image has no sky coordinates"  # (neither of these)
 
 
 def _check_like(header, shift):
@@ -82,10 +81,11 @@ def _check_like(header, shift):
         raise ValueError(f"It has {sizes[0]} pixels, and the reference image {sizes[1]}")
     if not np.allclose(grid[2:], reference[2:], rtol=1e-4):
         raise ValueError("Its pixels are not as large as those of the reference image")
-    solar = _is_solar(header)
-    if solar != shift["is_hpc"]:
-        own, other = ("Solar X/Y", "RA/Dec") if solar else ("RA/Dec", "Solar X/Y")
-        raise ValueError(f"It is in {own}, and the reference image in {other}")
+    own, other = header_frame(header), "solar" if shift["is_hpc"] else "radec"
+    if own is None:
+        raise ValueError(NO_SKY)
+    if own != other:
+        raise ValueError(f"It is in {FRAMES[own]}, and the reference image in {FRAMES[other]}")
 
 
 def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
@@ -492,6 +492,8 @@ class SolarPhaseCenter:
             - 'is_hpc': bool - Whether the image is in helioprojective coordinates
             - 'warning': str or None - What tells that the Gaussian was fitted to a
               burst or a bright region and not to the disk (``sun_centre.burst_sign``)
+            - 'gaussian_failed': bool - The Gaussian fit failed: the centre of mass
+              was taken
             - 'not_found': str or None - Why the Sun was not found in the image (the
               apparent position is then None, and 'needs_shift' says nothing)
             - 'seen_from': str or None - Whose Sun 'true_ra' and 'true_dec' are: the
@@ -509,6 +511,7 @@ class SolarPhaseCenter:
             "needs_shift": False,
             "is_hpc": False,
             "warning": None,
+            "gaussian_failed": False,
             "not_found": None,
             "seen_from": None,
             "grid": None,
@@ -533,12 +536,13 @@ class SolarPhaseCenter:
             )
             working_fits = temp_fits_file
         # Now work exclusively with FITS file
-        header = fits.getheader(working_fits)
+        # (a damaged one raises: that is no image without a Sun)
+        data, header = fits.getdata(working_fits, header=True)
         result["grid"] = _pixel_grid(header)
 
         # Auto-detect HPC if not specified
         if is_hpc is None:
-            is_hpc = _is_solar(header)
+            is_hpc = header_frame(header) == "solar"
             if is_hpc:
                 print("Detected helioprojective coordinates (Solar-X/Y)")
 
@@ -603,8 +607,6 @@ class SolarPhaseCenter:
         apparent_pix_y = None
 
         try:
-            data = fits.getdata(working_fits)
-
             # Get 2D data
             if data.ndim == 4:
                 data_2d = data[0, 0, :, :]
@@ -627,7 +629,7 @@ class SolarPhaseCenter:
 
                 except Exception as e:
                     print(f"Gaussian fitting failed: {e}, using center-of-mass")
-                    fit_gaussian = False  # Fall back to center of mass
+                    result["gaussian_failed"] = True
 
             # Method 2: Center of mass (fallback or default): the middle of the
             # emission above the threshold, within 5 degrees of the image
@@ -645,7 +647,7 @@ class SolarPhaseCenter:
                     data_2d, sigma * sun_centre.threshold_noise(data_2d), circular_mask
                 )
                 if centre is None:
-                    raise ValueError(f"no emission above {sigma:g} x RMS")
+                    raise ValueError(f"no emission above {sigma:g} × RMS")
                 apparent_pix_x, apparent_pix_y = float(centre[0]), float(centre[1])
 
             # Convert pixel position to world coordinates using WCS
@@ -674,10 +676,7 @@ class SolarPhaseCenter:
 
         except Exception as e:
             print(f"Error in apparent position calculation: {e}")
-            result["not_found"] = str(e) or type(e).__name__
-            import traceback
-
-            traceback.print_exc()
+            result["not_found"] = reason(e)
 
         finally:
             # Clean up temp FITS file if we created one
@@ -1035,10 +1034,10 @@ def main():
         )
         if phase_result["apparent_pix_x"] is None or phase_result["apparent_pix_y"] is None:
             # (not "no shift needed": there is nothing to tell it by)
-            reason = phase_result.get("not_found")
+            why = phase_result.get("not_found")
             print(
                 f"Error: the Sun was not found in {args.imagename}"
-                + (f" ({reason})" if reason else "")
+                + (f" ({why})" if why else "")
                 + ": nothing was shifted"
             )
             return

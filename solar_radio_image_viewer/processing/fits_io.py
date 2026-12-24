@@ -278,6 +278,7 @@ def casa_observation_date(path):
 
     return Time(mjd, format="mjd").isot
 
+
 # Keywords CASA writes itself from the image's coordinates and beam; when
 # also in an image's extra keywords (miscinfo, e.g. copied from a FITS
 # header) CASA refuses to export it

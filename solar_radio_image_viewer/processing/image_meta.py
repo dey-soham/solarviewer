@@ -90,17 +90,20 @@ def header_frequency(header):
     return None
 
 
+def header_frame(header):
+    """What the sky axes of a FITS ``header`` are in: "solar" (Solar X/Y),
+    "radec" or None."""
+    axes = [str(header.get(key, "")).upper() for key in ("CTYPE1", "CTYPE2")]
+    if any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR")):
+        return "solar"
+    return "radec" if "RA" in axes[0] or "DEC" in axes[1] else None
+
+
 def sky_frame(path):
-    """What the sky axes of the image ``path`` are in: "solar" (Solar X/Y),
-    "radec", or None (neither, or it cannot be read)."""
+    """As header_frame, for the image ``path`` (None too if it cannot be read)."""
     try:
         if is_fits(path):
-            header = fits_header(path)
-            axes = [str(header.get(key, "")).upper() for key in ("CTYPE1", "CTYPE2")]
-            if any(name in axis for axis in axes for name in ("HPLN", "HPLT", "SOLAR")):
-                return "solar"
-            if "RA" in axes[0] or "DEC" in axes[1]:
-                return "radec"
+            return header_frame(fits_header(path))
         csys = casa_info(path).coordsys()
         frame = str(csys.referencecode("direction") or "").upper()
         names = [name.upper() for name in csys.names()]

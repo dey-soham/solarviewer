@@ -22,7 +22,9 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.fits_io import as_fits, is_fits
+from ..processing.image_meta import sky_frame
 from ..processing.outputs import complete, output_name
+from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
 from ..ui.errors import show_error
@@ -309,9 +311,8 @@ class PhaseShiftDialog(BatchWindow):
         except Exception as e:
             show_error(
                 self,
-                "Calculation error",
-                f"Could not work out the phase shift from {name}: {e}\n\nThe reference "
-                "image must show the Sun and have an observation date.",
+                "Not started",
+                f"The Sun could not be measured in {name}.\n\n{reason(e)}",
                 traceback.format_exc(),
             )
             return
@@ -332,21 +333,22 @@ class PhaseShiftDialog(BatchWindow):
                 f"Sun at {_position(shift)}, as seen from "
                 f"{shift.get('seen_from') or 'the centre of the Earth'}"
             )
+        if shift.get("gaussian_failed"):
+            self.log("Warning: the Gaussian fit failed, the centre of mass is taken")
         if shift.get("apparent_pix_x") is None or shift.get("apparent_pix_y") is None:
             # (not "no shift needed": there is nothing to tell it by, and every image would fail)
-            why = shift.get("not_found") or ""
-            self.log(f"The Sun was not found in {name}" + (f": {why}" if why else ""), "failed")
+            why = f": {shift['not_found']}" if shift.get("not_found") else ""
+            self.log(f"The Sun was not found in {name}{why}", "failed")
             self.say("Not shifted: the Sun was not found")
             show_error(
                 self,
                 "The Sun was not found",
-                f"The Sun could not be found in {name}, so there is no shift to work out.\n\n"
+                f"The Sun could not be found in {name}{why}.\n\n"
                 + (
-                    "Use a reference image that shows the Sun, or find it by Centre of mass."
+                    "Use an image that shows the Sun, or find it by Centre of mass."
                     if self.use_gaussian()
-                    else "Lower the threshold, or use a reference image that shows the Sun."
+                    else "Lower the threshold, or use an image that shows the Sun."
                 ),
-                why,
             )
             return False
         if shift.get("assumed"):
@@ -406,9 +408,11 @@ def measure_reference(reference, use_gaussian, sigma, export):
     ``export``: Cancel kills this process, and the caller knows that name and
     can remove the file, unlike the one cal_solar_phaseshift would write next
     to the image."""
-    from ..coordinates.move_phasecenter import SolarPhaseCenter
+    from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
 
     with as_fits(reference, export) as image:
+        if sky_frame(image) is None:
+            raise ValueError(NO_SKY)
         return SolarPhaseCenter(msname=None).cal_solar_phaseshift(
             imagename=image, fit_gaussian=use_gaussian, sigma=sigma
         )
