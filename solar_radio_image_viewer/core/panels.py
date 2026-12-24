@@ -42,6 +42,7 @@ from ..ui.empty_canvas import EmptyCanvas
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.searchable_combobox import ColormapSelector
+from ..ui.stretch_combo import StretchCombo
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.stokes_picker import StokesPicker
 from ..ui.styles import set_tone
@@ -60,12 +61,8 @@ from .presets import AUTO_RANGES
 
 logger = logging.getLogger(__name__)
 
-# The display-range presets: button text, apply_auto_range mode, tooltip
-RANGE_PRESETS = (
-    ("Auto", "minmax", "The image's minimum to its maximum (F5)"),
-    ("1–99%", "p1_99", "The 1st to the 99th percentile (F6)"),
-    ("0.1–99.9%", "p01_999", "The 0.1 to the 99.9 percentile (F7)"),
-)
+# The display ranges with a button: modes of presets.AUTO_RANGES
+RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
 
 
 def _fit_rows(table):
@@ -211,7 +208,7 @@ class PanelsMixin:
         )
         self.dir_entry.setClearButtonEnabled(False)
         # (as wide as the bar's other controls leave at the window's least width)
-        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 29)
+        self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 24)
         self.dir_entry.returnPressed.connect(self._open_entered_path)
         self.browse_action = self.dir_entry.addAction(
             QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
@@ -301,29 +298,12 @@ class PanelsMixin:
         self.cmap_combo = ColormapSelector(
             preferred_items=radio_colormaps, all_items=all_colormaps
         )
-        self.cmap_combo.setCurrentText("viridis")
-        self.cmap_combo.setToolTip("Colormap")
+        self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
         self.cmap_combo.colormapSelected.connect(self.update_display)
         layout.addWidget(self.cmap_combo)
 
-        self.stretch_combo = QComboBox()
-        self.stretch_combo.addItems(
-            ["linear", "sqrt", "log", "arcsinh", "power", "zscale", "histeq"]
-        )
-        self.stretch_combo.setCurrentText("power")
-        self.stretch_combo.setToolTip("Stretch")
+        self.stretch_combo = StretchCombo()
         self.stretch_combo.currentIndexChanged.connect(self.on_stretch_changed)
-        stretch_tooltips = {
-            0: "Linear stretch - no transformation",
-            1: "Square root stretch - enhances faint features",
-            2: "Logarithmic stretch - enhances very faint features",
-            3: "Arcsinh stretch - similar to log but handles negative values",
-            4: "Power law stretch - adjustable using gamma",
-            5: "ZScale stretch - automatic contrast based on image statistics",
-            6: "Histogram equalization - enhances contrast by redistributing intensities",
-        }
-        for idx, tooltip in stretch_tooltips.items():
-            self.stretch_combo.setItemData(idx, tooltip, Qt.ToolTipRole)
         layout.addWidget(self.stretch_combo)
         return bar
 
@@ -566,8 +546,10 @@ class PanelsMixin:
         fields.setVerticalSpacing(3)
         self.vmin_entry = QLineEdit("0.0")
         self.vmin_entry.editingFinished.connect(self._on_range_typed)
+        self.vmin_entry.setToolTip("The value drawn in the lowest colour, and all below it")
         self.vmax_entry = QLineEdit("1.0")
         self.vmax_entry.editingFinished.connect(self._on_range_typed)
+        self.vmax_entry.setToolTip("The value drawn in the highest colour, and all above it")
         range_labels = []
         for column, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             label = QLabel(name)
@@ -618,7 +600,7 @@ class PanelsMixin:
         radial_layout.addWidget(radial_label)
         radial_layout.addWidget(self.radial_combo, 1)
         # Shown for coronagraph images, or while a filter is on (the
-        # Presets menu offers it for any image)
+        # Image menu offers it for any image)
         self.radial_row.hide()
         layout.addWidget(self.radial_row)
 
@@ -647,10 +629,11 @@ class PanelsMixin:
         self._preset_group = QButtonGroup(self)
         self._preset_group.setExclusive(True)
         buttons = []
-        for text, mode, tip in RANGE_PRESETS:
-            button = QPushButton(text)
+        for mode in RANGE_PRESETS:
+            auto = AUTO_RANGES[mode]
+            button = QPushButton(auto.name)
             button.setCheckable(True)
-            button.setToolTip(tip)
+            button.setToolTip(f"{auto.tip} ({auto.shortcut})")
             button.clicked.connect(lambda _=False, m=mode: self.apply_auto_range(m))
             self._preset_group.addButton(button)
             buttons.append(button)
@@ -691,7 +674,10 @@ class PanelsMixin:
 
     def _on_range_typed(self):
         """A range typed in is no preset's. A box that holds no number
-        goes back to the value shown, and the status bar says why."""
+        goes back to the value shown, and the status bar says why. (Qt also
+        says a box was edited when the keyboard only passed through it.)"""
+        if (self.vmin_entry.text(), self.vmax_entry.text()) == self._range_written:
+            return
         shown = getattr(self, "_last_norm_params", None)
         for index, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             try:
@@ -740,10 +726,12 @@ class PanelsMixin:
         self.update_display()
 
     def show_range_preset(self, mode):
-        """Mark the preset ``mode`` (an apply_auto_range mode, or None) as
-        the one the range came from."""
+        """The range shown came from the rule ``mode`` (a compute_range mode;
+        None: it was given): its button is marked, and the range is worked
+        out by it again when the image is read again."""
+        self.range_rule = mode
         self._preset_group.setExclusive(False)
-        for (_text, preset_mode, _tip), button in zip(RANGE_PRESETS, self._preset_group.buttons()):
+        for preset_mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(preset_mode == mode)
         self._preset_group.setExclusive(True)
 

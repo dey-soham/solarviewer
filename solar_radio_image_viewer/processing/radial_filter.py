@@ -28,7 +28,7 @@ import warnings
 
 import numpy as np
 
-# mode -> (name in the Display tab and Presets menu, unit shown on the colorbar)
+# mode -> (name in the Display tab and the Image menu, unit shown on the colorbar)
 MODES = {
     "off": ("Off", None),
     "ratio": ("Divide by radial median", "relative to radial median"),

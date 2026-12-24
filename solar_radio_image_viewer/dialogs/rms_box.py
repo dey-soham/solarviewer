@@ -29,7 +29,8 @@ class RmsBoxDialog(QDialog):
         layout = dialog_layout(self)
         about = QLabel(
             "The noise is measured in this box: for the dynamic ranges, the threshold of "
-            "ratios and angles and contour levels in σ. Keep it clear of sources."
+            "ratios and angles, contour levels in σ and the range Median ± 3σ. Keep it clear "
+            "of sources."
         )
         about.setWordWrap(True)
         about.setObjectName("Hint")

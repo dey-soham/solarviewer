@@ -38,6 +38,7 @@ from .ui.styles import (
 from .ui.app import apply_theme
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
+from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
@@ -238,6 +239,8 @@ class SolarRadioImageTab(
         # Coordinate-transformed copies of contour images, by source path
         self._contour_conversions = {}
 
+        self.range_rule = None  # how the range shown was found (show_range_preset)
+        self._range_written = None  # the Min/Max boxes' texts, not the user's own
         # The open settings windows, by name (see settings_window)
         self.settings_windows = {}
 
@@ -352,6 +355,7 @@ class SolarRadioImageTab(
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
+        self.take_usual_look()
         self._name_icon_only_controls()
 
     def chrome(self):
@@ -688,6 +692,10 @@ class SolarRadioImageTab(
                     self._native_view = self._view_kind()
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range("minmax")
+            elif reload_data and self.range_rule:
+                # Other pixels may be there now (another threshold, RMS box
+                # or resolution): a range found from them is found again
+                self.apply_auto_range(self.range_rule)
             else:
                 self.plot_image(
                     vmin_val,
@@ -760,24 +768,9 @@ class SolarRadioImageTab(
             is_preset_matched = self._auto_apply_instrument_preset(given)
 
         if not is_preset_matched:
-            # Reset to defaults if the previous load was a preset
+            # Not in the look of the last image's preset
             if getattr(self, "_was_preset_image", False):
-                if hasattr(self, "cmap_combo"):
-                    self.cmap_combo.blockSignals(True)
-                    self.cmap_combo.setCurrentText("viridis")
-                    self.cmap_combo.blockSignals(False)
-                if hasattr(self, "stretch_combo"):
-                    self.stretch_combo.blockSignals(True)
-                    self.stretch_combo.setCurrentText("linear")
-                    self.stretch_combo.blockSignals(False)
-                    self.update_gamma_slider_state()
-                if hasattr(self, "gamma_entry"):
-                    self.gamma_entry.blockSignals(True)
-                    self.gamma_entry.setText("1.0")
-                    self.gamma_entry.blockSignals(False)
-                cmap = "viridis"
-                stretch = "linear"
-                gamma = 1.0
+                stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
                 vmin_val = float(np.nanmin(self.display_data()))
@@ -937,7 +930,7 @@ class SolarRadioImageTab(
         if self.current_image_data is not None:
             self.schedule_plot()
         if self.window():
-            self.show_status_message(f"Changed stretch to {stretch}")
+            self.show_status_message(f"Stretch: {stretch_name(stretch)}")
 
     def update_gamma_slider_state(self):
         """Grey what the stretch does not use: Gamma is the power
@@ -945,10 +938,14 @@ class SolarRadioImageTab(
         whatever Min and Max say."""
         stretch = self.stretch_combo.currentText()
         is_power = stretch == "power"
-        self.gamma_slider.setEnabled(is_power)
-        self.gamma_entry.setEnabled(is_power)
+        for widget in (self.gamma_slider, self.gamma_entry):
+            widget.setEnabled(is_power)
+            widget.setToolTip(
+                "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
+                if is_power else "Only the Power stretch has a gamma"
+            )
         uses_range = stretch != "zscale"
-        note = "Not used by zscale: it finds its own range in the image."
+        note = f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
         for widget, tip in getattr(self, "_range_controls", {}).items():
             widget.setEnabled(uses_range)
             if widget is not self.levels:

@@ -52,7 +52,7 @@ class MenusMixin:
 
     Host attributes/methods used:
 
-    ``_add_preset_actions``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
+    ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
     ``add_new_tab``, ``close_current_tab``, ``disconnect_remote``,
@@ -185,7 +185,8 @@ class MenusMixin:
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
-        display presets, annotations, fits and the selected region."""
+        display presets and filter, annotations, fits and the selected
+        region."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M")
@@ -201,6 +202,7 @@ class MenusMixin:
         presets.addAction(self.auto_preset_act)
         presets.addSeparator()
         self._add_preset_actions(presets)
+        self._add_radial_filter_menu(menu)
 
         # The Annotate tool's commands (tools/annotations.py)
         self.setup_annotate_menu(menu.addMenu("Annotate"))

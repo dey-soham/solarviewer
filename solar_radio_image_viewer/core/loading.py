@@ -501,7 +501,7 @@ class LoadingMixin:
             self.show_status_message(
                 self.blank_product_note()
                 or dropped
-                or f"Stokes changed to {stokes}, display range: [{dmin:.4g}, {dmax:.4g}]"
+                or f"Stokes {stokes}: {self.range_words(dmin, dmax)}"
             )
 
     def _update_stokes_combo_state(self, available_stokes):
