@@ -3,12 +3,12 @@ Rendering the image tab: plot_image and its drawing steps.
 """
 
 import logging
+import math
 import os
+import re
 import weakref
 
 import matplotlib
-import re
-
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -175,7 +175,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``text_annotations``
+    ``sun_on_image``, ``text_annotations``
     """
 
     def _get_render_state(self):
@@ -230,17 +230,20 @@ class RenderingMixin:
         return getattr(self, "_radial_filter", "off")
 
     def _radial_centre(self):
-        """The Sun's centre in the image's pixels (x, y): the reference
-        pixel of the loaded coordinate system, else the middle."""
-        data = self.current_image_data
+        """What the radial filter's rings are around, in the image's pixels
+        (x, y): the Sun, where the solar disk has it. Where that is not
+        known, or far from the image (one of another source), the reference
+        pixel; the middle if that is off the image."""
+        nx, ny = self.current_image_data.shape
+        middle = (nx - 1) / 2, (ny - 1) / 2
+        sun = self.sun_on_image()[0] if self.solar_disk_auto_compute else self.solar_disk_center
+        if sun is not None and math.dist(sun, middle) < 3 * math.hypot(nx, ny):  # (false of NaN)
+            return sun
         try:
-            ref = self.current_wcs.referencepixel()["numeric"][0:2]
-            cx, cy = float(ref[0]), float(ref[1])
-            if 0 <= cx < data.shape[0] and 0 <= cy < data.shape[1]:
-                return cx, cy
+            x, y = (float(v) for v in self.current_wcs.referencepixel()["numeric"][:2])
         except Exception:
-            pass
-        return (data.shape[0] - 1) / 2, (data.shape[1] - 1) / 2
+            return middle
+        return (x, y) if 0 <= x < nx and 0 <= y < ny else middle
 
     # The background plane a prepared coronagraph image carries (the F
     # corona and stray light under it, LASCO_CALIBRATION.md) can be taken
