@@ -96,7 +96,8 @@ TOKENS = {
 
 # Roles a widget takes with ``widget.setObjectName(role)``:
 #   PrimaryButton   the one main action of a window or dialog (accent outline)
-#   LinkButton      a text button in the accent, no border ("RMS box…")
+#   LinkButton      a text button in the accent, no border ("RMS box…"; flush="true": its
+#                   text lines up with the text above and below it)
 #   GhostButton     a plain text button, no border or fill until hovered ("Run in background")
 #   IconOnlyButton  a square icon button with a border
 #   IconOnlyNBGButton  a square icon button with no background
@@ -143,6 +144,8 @@ TOKENS = {
 #   PickerArrow     its earlier / later buttons
 #   PickerRule      the line above its time row
 #   SmallCheck      a QCheckBox in the small type with a 14px box
+#   Chip            a QCheckBox in an outline of its own: one of a row where any
+#                   number can be on (ui.widgets.chips)
 #   ImageWell       a QFrame or QScrollArea showing a picture on black
 #   Segmented       a QWidget holding a row of checkable buttons, one on
 #   HeaderSegmented the same on a filled track with no border (the header)
@@ -224,6 +227,7 @@ ROLES = (
     "PickerArrow",
     "PickerRule",
     "SmallCheck",
+    "Chip",
     "ImageWell",
     "Segmented",
     "HeaderSegmented",
@@ -1077,6 +1081,37 @@ def get_stylesheet(palette, is_dark=True):
         height: 14px;
         border-radius: 3px;
     }}
+
+    /* A row of choices, any number on: each has its own outline and box,
+       where a segmented row is one outline round one choice */
+    QCheckBox#Chip {{
+        background-color: transparent;
+        color: {p['text_secondary']};
+        border: 1px solid {p['divider']};
+        border-radius: {RADIUS}px;
+        padding: 0px {SPACE_S}px;
+        min-height: {CONTROL_HEIGHT - 2}px;
+        spacing: 6px;
+        font-weight: 500;
+    }}
+    QCheckBox#Chip:hover {{
+        color: {p['text']};
+        background-color: {p['hover']};
+    }}
+    QCheckBox#Chip:checked {{
+        color: {p['text_bright']};
+        border-color: {p['highlight']};
+    }}
+    QCheckBox#Chip:disabled {{
+        color: {p['disabled']};
+        background-color: transparent;
+        border-color: {p['border']};
+    }}
+    QCheckBox#Chip::indicator {{
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+    }}
     QLabel[tone="success"] {{
         color: {p['success']};
     }}
@@ -1184,6 +1219,16 @@ def get_stylesheet(palette, is_dark=True):
     QPushButton#LinkButton:disabled {{
         color: {p['disabled']};
         border-color: transparent;
+    }}
+    /* The first thing on a line: its text lines up with the lines above and
+       below, and there is no room at its left for a ground */
+    QPushButton#LinkButton[flush="true"] {{
+        border-left-width: 0px;
+        padding-left: 0px;
+    }}
+    QPushButton#LinkButton[flush="true"]:hover {{
+        background-color: transparent;
+        text-decoration: underline;
     }}
     QPushButton#GhostButton {{
         background-color: transparent;

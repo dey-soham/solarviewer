@@ -8,6 +8,7 @@ Pieces every window is built from, so they all read the same way.
   group box (no border), for grouping within an already framed area
 - ``kicker``: a block's small-capitals heading in the accent
 - ``segmented``: a row of choices in one outlined group, one chosen
+- ``chips``: a row of choices each with its own outline, any number on
 - ``link_button``: a text button in the accent with no border
 - ``toggle_row``: a switch with its name and settings button on a surface
 - ``vrule``: a short vertical line between groups in a bar
@@ -36,7 +37,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import SPACE_L, SPACE_M, SPACE_S, STATUS_DOT, theme_manager
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, theme_manager
 
 
 def dialog_layout(dialog):
@@ -140,11 +141,28 @@ def segmented(buttons, parent=None, stretch=False, role="Segmented"):
     return group
 
 
-def link_button(text, slot=None, parent=None):
+def chips(boxes, parent=None):
+    """``boxes`` (QCheckBoxes, any number of them on) in a row, in the Chip
+    role: each has an outline and a tick of its own, so that the row does not
+    read as ``segmented``'s one choice. Returns the row's widget."""
+    row = QWidget(parent)
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(SPACE_XS)
+    for box in boxes:
+        box.setObjectName("Chip")
+        box.setCursor(Qt.PointingHandCursor)
+        layout.addWidget(box)
+    return row
+
+
+def link_button(text, slot=None, parent=None, flush=False):
     """A text button in the accent with no border, for a small action
-    beside a line ("RMS box…", "All recent files →")."""
+    beside a line ("RMS box…", "All recent files →"). ``flush``: it begins a
+    line, and its text lines up with the lines above and below."""
     button = QPushButton(text, parent)
     button.setObjectName("LinkButton")
+    button.setProperty("flush", flush)
     button.setCursor(Qt.PointingHandCursor)
     if slot is not None:
         button.clicked.connect(slot)
