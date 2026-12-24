@@ -698,8 +698,11 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
     paths = discover_ms(paths)
     infos, failed = _read_infos(paths, None, datacolumn, with_bytes=True, max_workers=max_workers,
                                 progress=progress)
+    failed += [(i["path"], "it has no rows") for i in infos if not i["nrow"]]  # (a run leaves them out)
     ms_list = []
     for i in infos:
+        if not i["nrow"]:
+            continue
         ms_list.append({
             "name": i["name"], "path": i["path"], "nrow": i["nrow"],
             "nchan": i["nchan"], "nspw": i["nspw"],

@@ -457,9 +457,10 @@ def _first(d, *names, default=None):
 def _range(d, lo_names, hi_names, pair_names):
     """(lo, hi) from separate keys or a two-item list, or (None, None)."""
     pair = _first(d, *pair_names)
-    if isinstance(pair, (list, tuple)) and len(pair) == 2:
-        return pair[0], pair[1]
-    return _first(d, *lo_names), _first(d, *hi_names)
+    if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+        pair = _first(d, *lo_names), _first(d, *hi_names)
+    known = all(v is not None and math.isfinite(v) for v in pair)
+    return tuple(pair) if known else (None, None)
 
 
 def normalize_summary(raw):
@@ -759,7 +760,7 @@ def describe_summary(summary, p=None):
     rows = [("Layout", layout)]
     if summary.get("failed"):
         n = len(summary["failed"])
-        rows.append(("Skipped", f"{n} of {count + n} could not be read and {'are' if n > 1 else 'is'} left out: "
+        rows.append(("Skipped", f"{n} of {count + n} cannot be used and {'are' if n > 1 else 'is'} left out: "
                                 f"{summary['failed'][0]}" + (" …" if n > 1 else "")))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
