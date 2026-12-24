@@ -313,6 +313,8 @@ def drop_outside_ticks(cbar, vmin, vmax):
         axis.set_ticks(ticks)
         return
     low, high = min(vmin, vmax), max(vmin, vmax)
+    # (a logarithmic scale starts above a range that reaches below zero)
+    low, high = max(low, cbar.norm.vmin), min(high, cbar.norm.vmax)
     valid = [t for t in axis.get_ticklocs() if low <= t <= high]
     if len(valid) >= 2:
         axis.set_ticks(valid)
