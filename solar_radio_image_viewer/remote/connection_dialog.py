@@ -10,6 +10,7 @@ Passwords and passphrases are kept in the system keyring only, and only when
 the user has them remembered there: the file of saved servers never has them.
 """
 
+import contextlib
 import dataclasses
 import getpass
 import json
@@ -1189,8 +1190,14 @@ class ConnectionDialog(SnugDialog):
         try:
             with open(self.PROFILES_FILE, "r") as f:
                 data = json.load(f)
-        except (OSError, ValueError) as e:
+        except OSError as e:
             logger.warning(f"Saved servers not read: {e}")
+            return
+        except ValueError as e:  # (a slip in editing it, say)
+            aside = self.PROFILES_FILE.with_name(self.PROFILES_FILE.name + ".damaged")
+            logger.warning(f"Saved servers not read, the file is kept as {aside}: {e}")
+            with contextlib.suppress(OSError):  # (the next server saved writes a new one)
+                os.replace(self.PROFILES_FILE, aside)
             return
         for entry in data if isinstance(data, list) else ():
             try:
