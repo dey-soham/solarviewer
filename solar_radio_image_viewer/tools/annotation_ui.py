@@ -28,14 +28,13 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..dialogs.form import color_combo, field_label, form_block, swatch_icon
+from ..dialogs.form import color_combo, field_label, form_block, line_style_combo, swatch_icon
 from ..ui.styles import SPACE_XS, set_hand_cursor, themed
 from ..ui.widgets import button_bar, dialog_layout, empty_note, vrule
 from .annotation_model import (
     ARROW,
     COLORS,
     EVEN,
-    LINE_STYLES,
     SHAPE,
     SHAPE_TYPES,
     SOLAR_RADII,
@@ -617,9 +616,7 @@ class AnnotationProperties(QDialog):
 
         grid = form_block(layout, "Style", pairs=2)
         self.shape_color = color_combo(COLORS)
-        self.shape_line = QComboBox()
-        for name, value in LINE_STYLES:
-            self.shape_line.addItem(name, value)
+        self.shape_line = line_style_combo()
         self.shape_line_width = _spin(0.5, 10.0, 1.5, 0.5)
         self.shape_opacity = _spin(0.05, 1.0, 0.9, 0.1, 2)
         self.shape_fill = QCheckBox("Fill")

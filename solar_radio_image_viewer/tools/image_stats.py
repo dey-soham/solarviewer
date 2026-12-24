@@ -32,11 +32,9 @@ class ImageStatsMixin:
 
     ``contour_layers``, ``current_image_data``, ``current_rms_box``,
     ``image_info_label``, ``image_stats_table``, ``imagename``,
-    ``on_visualization_changed``, ``show_image_summary``,
-    ``show_status_message``
+    ``on_visualization_changed``, ``settings_window``,
+    ``settings_windows``, ``show_image_summary``, ``show_status_message``
     """
-
-    _rms_dialog = None  # the open RMS box dialog
 
     def show_image_stats(self):
         """Show the image's statistics, and the noise in its RMS box."""
@@ -70,21 +68,18 @@ class ImageStatsMixin:
             size + (f", {blank:,} blank" if blank else "") + f" · {share}" + (f" ({note})" if note else "")
         )
         self.show_image_summary(f"{size} · {share}", found)
-        if self._rms_dialog is not None:
-            self._rms_dialog.show_image()
+        window = self.settings_windows.get("RMS box")
+        if window is not None:
+            window.show_image()
 
     def show_rms_box_dialog(self):
-        """The window for the RMS box, one at a time."""
+        """The window for the RMS box, beside the image."""
         from ..dialogs.rms_box import RmsBoxDialog
 
         if self.current_image_data is None:
+            self.show_status_message("Open an image first")
             return
-        if self._rms_dialog is None:
-            self._rms_dialog = RmsBoxDialog(self)
-            self._rms_dialog.finished.connect(lambda: setattr(self, "_rms_dialog", None))
-        self._rms_dialog.show()
-        self._rms_dialog.raise_()
-        self._rms_dialog.activateWindow()
+        self.settings_window("RMS box", lambda: RmsBoxDialog(self))
 
     def set_rms_box(self, box):
         """Measure the noise in ``box`` = (x1, x2, y1, y2), and work out again

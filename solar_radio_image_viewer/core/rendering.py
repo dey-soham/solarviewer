@@ -38,11 +38,6 @@ from ..ui.busy import busy
 logger = logging.getLogger(__name__)
 
 
-from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
-
-_PAD_KEYS = ("pad_left", "pad_right", "pad_top", "pad_bottom")
-
-
 def _spread_ticks(norm, vmin, vmax, most):
     """Up to ``most`` round values between ``vmin`` and ``vmax``, no two
     closer along a colorbar of ``norm`` than a fair share of it."""
@@ -175,13 +170,15 @@ class RenderingMixin:
     ``arrow_annotations``, ``beam_style``, ``canvas``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``draw_contours``,
     ``_draw_solar_disk``, ``figure``, ``grid_style``, ``imagename``,
-    ``init_region_editor``, ``measured_points``, ``plot_settings``, ``psf``,
-    ``redraw_measurements``, ``shape_annotations``,
+    ``init_region_editor``, ``_labels_were_of``, ``measured_points``,
+    ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
-    ``show_status_message``, ``solar_disk_style``, ``text_annotations``
+    ``show_status_message``, ``solar_disk_auto_compute``,
+    ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
+    ``text_annotations``
     """
 
-    def _get_render_state(self, tight_layout=False):
+    def _get_render_state(self):
         """
         Capture the current structural state of the plot.
         Returns a dict of values that, if changed, require a full redraw.
@@ -194,7 +191,6 @@ class RenderingMixin:
             ),
             "wcs_id": id(self.current_wcs) if self.current_wcs else None,
             "fits_flag": self._cached_fits_flag,
-            "tight_layout": tight_layout,
             # Overlay states
             "show_beam": self.show_beam_checkbox.isChecked(),
             "show_grid": self.show_grid_checkbox.isChecked(),
@@ -218,7 +214,7 @@ class RenderingMixin:
         state["grid_settings"] = str(self.grid_style)
         state["beam_settings"] = str(self.beam_style)
         state["solar_disk_settings"] = str(self.solar_disk_style)
-        state["plot_settings"] = str(self.plot_settings)
+        state["plot_settings"] = str(self.plot_style())
         state["shape_annotations"] = str(self.shape_annotations)
         state["text_annotations"] = str(self.text_annotations)
         state["arrow_annotations"] = str(self.arrow_annotations)
@@ -584,7 +580,6 @@ class RenderingMixin:
         cmap="viridis",
         gamma=1.0,
         interpolation="nearest",
-        tight_layout=False,
         preserve_view=True,
     ):
         if isinstance(cmap, str) and cmap not in matplotlib.colormaps:
@@ -634,7 +629,7 @@ class RenderingMixin:
 
         norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
         if self._try_fast_redraw(
-            norm, cmap, stretch, gamma, vmin_val, vmax_val, tight_layout, preserve_view
+            norm, cmap, stretch, gamma, vmin_val, vmax_val, preserve_view
         ):
             return
 
@@ -642,7 +637,7 @@ class RenderingMixin:
         # while it is drawn (loading hands the event loop a turn, and a
         # compare page may set the pane compact then), and a drawing
         # recorded as what it is not would never be done again
-        state = self._get_render_state(tight_layout=tight_layout)
+        state = self._get_render_state()
         self.figure.clear()
         # Fresh norm for the new image (the one above may be attached to the old one)
         norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
@@ -713,7 +708,7 @@ class RenderingMixin:
         self.redraw_measurements()
         self._init_box_zoom(ax)
 
-        self._apply_layout_settings(tight_layout)
+        self._apply_layout_settings()
 
         # Draw now rather than when idle, so it happens under the wait cursor
         self.canvas.draw()
@@ -801,7 +796,7 @@ class RenderingMixin:
             self._cached_data_id = id(data)
 
     def _try_fast_redraw(
-        self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, tight_layout, preserve_view
+        self, norm, cmap, stretch, gamma, fp_vmin, fp_vmax, preserve_view
     ):
         """Update the existing image in place if the plot structure is unchanged.
 
@@ -809,7 +804,7 @@ class RenderingMixin:
         """
         # FAST PATH OPTIMIZATION: Update existing plot if structure hasn't changed
         # MUST BE DONE BEFORE figure.clear()
-        current_state = self._get_render_state(tight_layout=tight_layout)
+        current_state = self._get_render_state()
 
         can_fast_path = (
             hasattr(self, "image_plot")
@@ -1526,8 +1521,39 @@ class RenderingMixin:
         ps = self.plot_settings
         return ps.get("axis_tick_fontsize", 10) * 1.4 + ps.get("axis_label_fontsize", 12) * 1.6 + 9
 
+    def _labels_are_of(self):
+        """What the labels typed in the plot style name, as shown now: each
+        holds as long as that stays."""
+        self._refresh_metadata_cache()
+        frame = wcs_kind(self._get_wcs_object(
+            self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
+        ))
+        return {"title": self.source_path(), "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
+
+    def plot_style(self):
+        """``plot_settings``, less the labels that would misname what is
+        shown: a title typed for another image, a colorbar label for another
+        unit, axis labels for the other sky frame."""
+        style = dict(self.plot_settings)
+        for label, now in self._labels_are_of().items():
+            if self._labels_were_of.get(label, now) != now:
+                style[label] = ""
+        return style
+
+    def set_plot_style(self, settings):
+        """Draw the plot with ``settings``; the labels in them are of what is
+        shown. Another image's own, which they do not have, are kept for it."""
+        kept, were_of = self.plot_settings, dict(self._labels_were_of)
+        self.plot_settings = dict(settings)
+        for label, now in self._labels_are_of().items():
+            if not settings[label] and were_of.get(label, now) != now:
+                self.plot_settings[label] = kept[label]
+            else:
+                self._labels_were_of[label] = now
+        self.schedule_plot("Plot style applied")
+
     def _apply_plot_customization(self, ax, cb):
-        """Apply self.plot_settings: labels, fonts, colors, ticks, borders."""
+        """Apply the plot style: labels, fonts, colors, ticks, borders."""
         from ..processing.plot_style import apply_plot_settings
         from ..ui.styles import theme_manager
 
@@ -1538,7 +1564,7 @@ class RenderingMixin:
         apply_plot_settings(
             ax,
             cb,
-            self.plot_settings,
+            self.plot_style(),
             self.figure,
             dark=theme_manager.is_dark,
             bunit=self.display_unit() or None,
@@ -1771,26 +1797,20 @@ class RenderingMixin:
         else:
             levels.set_range(vmin_val, vmax_val)
 
-    def _apply_layout_settings(self, tight_layout):
-        """Matplotlib's tight layout, if turned on in Plot Customization
-        (set again whenever the canvas is resized); otherwise the custom
-        padding set there, or margins sized for the fonts and the canvas
-        when that padding is the default."""
-        ps = self.plot_settings
-        if ps.get("use_tight_layout", False):
-            self.figure.tight_layout()
-            return
-        pads = {k: ps.get(k, DEFAULT_PLOT_SETTINGS[k]) for k in _PAD_KEYS}
-        if all(pads[k] == DEFAULT_PLOT_SETTINGS[k] for k in _PAD_KEYS):
-            pads.update(self._margins_for_fonts())
-        self.figure.subplots_adjust(
-            left=pads["pad_left"],
-            right=pads["pad_right"],
-            top=pads["pad_top"],
-            bottom=pads["pad_bottom"],
-            wspace=ps.get("pad_wspace", 0.2),
-            hspace=ps.get("pad_hspace", 0.2),
-        )
+    def plot_margins(self):
+        """The margins of the figure: the user's (the plot style's), or
+        those made for the fonts and the size of the canvas."""
+        pads = self._margins_for_fonts()
+        if not self.plot_settings.get("use_tight_layout", True) and not self.compact_plot:
+            # (the colorbar stands to the right of the image: it keeps its room)
+            room = pads["pad_right"]
+            pads = {key: self.plot_settings[key] for key in pads}
+            pads["pad_right"] = min(pads["pad_right"], room)
+        return pads
+
+    def _apply_layout_settings(self):
+        """Set the figure's margins, again whenever the canvas is resized."""
+        self.figure.subplots_adjust(**{key[len("pad_"):]: pad for key, pad in self.plot_margins().items()})
 
     def _fit_title(self, title):
         """``title`` on two lines (the time, then the rest) when the canvas
@@ -1849,4 +1869,4 @@ class RenderingMixin:
     def relayout_for_size(self):
         """Margins again for a canvas of a new size (the resize hook)."""
         if self.current_image_data is not None and self.figure.axes:
-            self._apply_layout_settings(False)
+            self._apply_layout_settings()

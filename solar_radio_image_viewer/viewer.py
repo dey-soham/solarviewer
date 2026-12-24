@@ -21,7 +21,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QVBoxLayout,
     QPushButton,
-    QDialogButtonBox,
     # QPlainTextEdit,
     # QListWidget,
 )
@@ -38,7 +37,7 @@ from .ui.app import apply_theme
 from .ui.geometry import fit_to_screen
 from .ui.icons import get_resource_path, launcher_icon, themed_icon
 from .ui.document_tabs import DocumentTabs
-from .ui.widgets import StatusDotButton, button_bar
+from .ui.widgets import StatusDotButton
 from .utils.update_checker import CHECK_AT_STARTUP, SKIPPED as SKIPPED_UPDATE, check_for_updates
 from .version import __version__
 from .tools import (
@@ -237,6 +236,9 @@ class SolarRadioImageTab(
         # Coordinate-transformed copies of contour images, by source path
         self._contour_conversions = {}
 
+        # The open settings windows, by name (see settings_window)
+        self.settings_windows = {}
+
         # Track non-modal dialogs to prevent garbage collection
         self._open_dialogs = []
 
@@ -267,6 +269,7 @@ class SolarRadioImageTab(
 
         # Plot customization settings
         self.plot_settings = default_style(DEFAULT_PLOT_SETTINGS)
+        self._labels_were_of = {}  # what its labels were typed for (plot_style)
 
         # Rendering optimization state
         self._last_rendered_state = {}
@@ -554,8 +557,6 @@ class SolarRadioImageTab(
 
     def _update_visualization(self, colormap_name, dir_load, reload_data):
         """on_visualization_changed's work, run with the wait cursor."""
-        tight_layout = False  # (the layout itself is decided in _apply_layout_settings)
-
         main_window = self.window()
         if main_window:
             if reload_data:
@@ -667,11 +668,10 @@ class SolarRadioImageTab(
                         stretch,
                         cmap,
                         gamma,
-                        tight_layout=tight_layout,
                         preserve_view=False,
                     )
                 else:
-                    self._show_new_image(stretch, cmap, gamma, tight_layout)
+                    self._show_new_image(stretch, cmap, gamma)
                 # What Reset goes back to, and what a file step converts again
                 self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
                 if getattr(self, "_native_view", None) is None and self.current_image_data is not None:
@@ -685,7 +685,6 @@ class SolarRadioImageTab(
                     stretch,
                     cmap,
                     gamma,
-                    tight_layout=tight_layout,
                     preserve_view=not dir_load,
                 )
 
@@ -732,7 +731,7 @@ class SolarRadioImageTab(
             show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
 
-    def _show_new_image(self, stretch, cmap, gamma, tight_layout):
+    def _show_new_image(self, stretch, cmap, gamma):
         """A new image as it opens with nothing kept: unfiltered, with its
         instrument's preset or from its minimum to its maximum; in the
         range a linked pane handed it for its step, if any."""
@@ -786,7 +785,6 @@ class SolarRadioImageTab(
                 stretch,
                 cmap,
                 gamma,
-                tight_layout=tight_layout,
                 preserve_view=False,
             )
 
@@ -1016,167 +1014,39 @@ class SolarRadioImageTab(
 
         self.schedule_plot()
 
+    def settings_window(self, name, make):
+        """Show the settings window ``name`` beside the image: the one that
+        is open, or a new one from ``make()``. It is in ``settings_windows``
+        until it is closed."""
+        window = self.settings_windows.get(name)
+        if window is None:
+            window = self.settings_windows[name] = make()
+            window.setAttribute(Qt.WA_DeleteOnClose)
+            window.finished.connect(lambda: self.settings_windows.pop(name, None))
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
     def show_beam_settings(self):
-        """Show non-modal beam settings dialog."""
         from .dialogs import BeamSettingsDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_beam_settings_dialog")
-            and self._beam_settings_dialog is not None
-        ):
-            try:
-                if self._beam_settings_dialog.isVisible():
-                    self._beam_settings_dialog.raise_()
-                    self._beam_settings_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._beam_settings_dialog = None
-
-        dialog = BeamSettingsDialog(self, beam_style=self.beam_style)
-        self._beam_settings_dialog = dialog
-
-        # Set up for non-modal behavior
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(lambda: setattr(self, "_beam_settings_dialog", None))
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
+        self.settings_window("beam", lambda: BeamSettingsDialog(self, self.beam_style))
 
     def show_grid_settings(self):
-        """Show non-modal grid settings dialog."""
         from .dialogs import GridSettingsDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_grid_settings_dialog")
-            and self._grid_settings_dialog is not None
-        ):
-            try:
-                if self._grid_settings_dialog.isVisible():
-                    self._grid_settings_dialog.raise_()
-                    self._grid_settings_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._grid_settings_dialog = None
-
-        dialog = GridSettingsDialog(self, grid_style=self.grid_style)
-        self._grid_settings_dialog = dialog
-
-        # Set up for non-modal behavior
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(lambda: setattr(self, "_grid_settings_dialog", None))
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
-        )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
+        self.settings_window("grid", lambda: GridSettingsDialog(self, self.grid_style))
 
     def show_plot_customization_dialog(self):
-        """Open a non-modal plot customization dialog."""
+        """The plot's labels, fonts, colours and margins, beside the image."""
         from .dialogs import PlotCustomizationDialog
 
-        # If dialog already exists and is visible, just raise it
-        if (
-            hasattr(self, "_plot_customization_dialog")
-            and self._plot_customization_dialog is not None
-        ):
-            try:
-                if self._plot_customization_dialog.isVisible():
-                    self._plot_customization_dialog.raise_()
-                    self._plot_customization_dialog.activateWindow()
-                    return
-            except RuntimeError:
-                self._plot_customization_dialog = None
-
-        dialog = PlotCustomizationDialog(self, self.plot_settings)
-        self._plot_customization_dialog = dialog
-
-        # Store reference to viewer
-        viewer = self
-
-        def on_apply():
-            """Apply settings without closing dialog."""
-            try:
-                from PyQt5 import sip
-
-                if sip.isdeleted(dialog):
-                    return
-
-                if not viewer:
-                    try:
-                        dialog.close()
-                    except RuntimeError:
-                        pass
-                    return
-
-                viewer.plot_settings = dialog.get_settings()
-                # Refresh the plot with new settings
-                if viewer.current_image_data is not None:
-                    try:
-                        vmin_val = float(viewer.vmin_entry.text())
-                        vmax_val = float(viewer.vmax_entry.text())
-                        stretch = viewer.stretch_combo.currentText()
-                        cmap = viewer.cmap_combo.currentText()
-                        gamma = float(viewer.gamma_entry.text())
-                        viewer.plot_image(vmin_val, vmax_val, stretch, cmap, gamma)
-                    except (ValueError, AttributeError):
-                        viewer.plot_image()
-                viewer.show_status_message("Plot settings applied")
-            except RuntimeError:
-                # Dialog was likely deleted during long-running plot update
-                pass
-            except Exception as e:
-                if viewer:
-                    viewer.show_status_message(f"Error applying settings: {e}")
-
-        def on_close():
-            dialog.close()
-
-        def on_dialog_destroyed():
-            if hasattr(viewer, "_plot_customization_dialog"):
-                viewer._plot_customization_dialog = None
-
-        # Its buttons here apply at once and leave the window open
-        button_box = dialog.findChild(QDialogButtonBox)
-        if button_box:
-            bar, _ = button_bar(
-                primary=("Apply", on_apply), secondary=("Close", on_close),
-                extras=[("Reset to defaults", dialog.reset_to_defaults)],
-            )
-            button_box.parentWidget().layout().replaceWidget(button_box, bar)
-            button_box.deleteLater()
-
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(on_dialog_destroyed)
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
-            )
+        self.settings_window(
+            "plot style",
+            lambda: PlotCustomizationDialog(
+                self, {**self.plot_style(), **self.plot_margins()}, apply=self.set_plot_style
+            ),
         )
-        self._open_dialogs.append(dialog)
-
-        dialog.show()
 
     '''def _toggle_fullscreen(self):
         """Toggle fullscreen mode for the main window"""

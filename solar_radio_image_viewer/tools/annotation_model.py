@@ -41,7 +41,6 @@ TOOLS = {
 TOOL_NAMES = {"text": "Text", "arrow": "Arrow", "rectangle": "Rectangle", "ellipse": "Ellipse"}
 
 COLORS = ["yellow", "white", "red", "cyan", "lime", "magenta", "orange", "blue", "black"]
-LINE_STYLES = [("Solid", "-"), ("Dashed", "--"), ("Dotted", ":"), ("Dash-dot", "-.")]
 SHAPE_TYPES = ["circle", "ellipse", "square", "rectangle"]
 # The shapes with both sides always the same, and those that can be turned
 EVEN = ("circle", "square")

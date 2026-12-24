@@ -10,9 +10,9 @@ from ..processing.image_data import default_rms_box
 from ..processing.regions import statistics
 from ..processing.rms import MIN_BOX_PIXELS
 from ..ui.geometry import fit_width_to_text
-from ..ui.styles import set_hand_cursor
+from ..ui.styles import set_hand_cursor, set_tone
 from ..ui.widgets import button_bar, dialog_layout
-from .form import BOX_NAMES, BOX_NOTE, box_spins, field_label, form_block, readable_number
+from .form import BOX_NAMES, BOX_NOTE, box_problem, box_spins, field_label, form_block, readable_number
 
 
 class RmsBoxDialog(QDialog):
@@ -65,7 +65,6 @@ class RmsBoxDialog(QDialog):
         buttons["Default box"].setToolTip("The box an image opens with: a band along its bottom")
         layout.addWidget(bar)
         set_hand_cursor(self)
-        self.setAttribute(Qt.WA_DeleteOnClose)
         self.show_image()
         self.show_region()
         about.setMinimumWidth(bar.sizeHint().width())
@@ -124,17 +123,18 @@ class RmsBoxDialog(QDialog):
         x1, x2, y1, y2 = box = self.box()
         self._layer.rms_box = box
         self._layer.refresh()
-        there = x2 > x1 and y2 > y1
-        found, measured = statistics(self._tab.current_image_data[x1:x2, y1:y2] if there else ())
+        problem = box_problem(box)
+        found, measured = statistics(() if problem else self._tab.current_image_data[x1:x2, y1:y2])
         usable = measured >= MIN_BOX_PIXELS
-        if not there:
-            text = f"“{BOX_NAMES[0 if x2 <= x1 else 2]}” has to be less than “{BOX_NAMES[1 if x2 <= x1 else 3]}”"
+        if problem:
+            text = problem
         elif not usable:
             text = f"{measured} measured pixels: {MIN_BOX_PIXELS} are needed"
         else:
             unit = self._tab.value_unit()
             text = f"Box RMS {readable_number(found['RMS'])}{unit and ' ' + unit} · {measured:,} pixels"
         self.found_label.setText(text)
+        set_tone(self.found_label, None if usable else "error")
         self.set_button.setEnabled(usable)
         self.set_button.setToolTip("" if usable else "The box has too few measured pixels")
 

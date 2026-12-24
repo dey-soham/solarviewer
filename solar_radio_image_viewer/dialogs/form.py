@@ -9,7 +9,7 @@ import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
+from PyQt5.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
 from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
 from ..ui.widgets import kicker
@@ -76,7 +76,7 @@ def color_combo(colors, current=None):
     is the item's data, the text its capitalised form."""
     combo = QComboBox()
     for color in colors:
-        combo.addItem(color.capitalize(), color)
+        combo.addItem({"gray": "Grey"}.get(color, color.capitalize()), color)
     combo.setCurrentIndex(max(combo.findData(current), 0))
     follow_swatches(combo)
     return combo
@@ -100,6 +100,64 @@ def box_spins(changed):
         spin.valueChanged.connect(changed)
         spins.append(spin)
     return spins
+
+
+def box_problem(box):
+    """What is wrong with the box typed in the fields of box_spins, or ""."""
+    x1, x2, y1, y2 = box
+    for low, high, names in ((x1, x2, BOX_NAMES[:2]), (y1, y2, BOX_NAMES[2:])):
+        if high <= low:
+            return "“{}” has to be less than “{}”".format(*names)
+    return ""
+
+
+def width_spin(value):
+    """A field for the width of a line, in points."""
+    spin = QDoubleSpinBox()
+    spin.setRange(0.5, 5.0)
+    spin.setSingleStep(0.5)
+    spin.setDecimals(1)
+    spin.setValue(value)
+    spin.setToolTip("In points")
+    return spin
+
+
+def opacity_spin(value):
+    spin = QDoubleSpinBox()
+    spin.setRange(0.1, 1.0)
+    spin.setSingleStep(0.1)
+    spin.setValue(value)
+    spin.setToolTip("From 0.1, barely there, to 1, solid")
+    return spin
+
+
+def settings_applied(name, settings, switch):
+    """What the status bar says of ``settings`` ("Grid settings") that were
+    applied to what ``switch`` shows, called ``name`` beside it."""
+    if switch.isChecked():
+        return f"{settings} applied"
+    return f"{settings} saved: turn on {name} to see them"
+
+
+def apply_overlay_style(viewer, key, name, style):
+    """Draw the overlay ``key`` ("grid"), called ``name``, in ``style`` on
+    ``viewer``: an image tab, or the Create Video window."""
+    getattr(viewer, f"{key}_style").update(style)
+    viewer.schedule_plot()
+    switch = getattr(viewer, f"show_{key}_checkbox", None) or getattr(viewer, f"show_{key}_check")
+    viewer.show_status_message(settings_applied(name, f"{name} settings", switch))
+
+
+LINE_STYLES = (("Solid", "-"), ("Dashed", "--"), ("Dotted", ":"), ("Dash-dot", "-."))
+
+
+def line_style_combo(current="-"):
+    """A choice of line styles, Matplotlib's name for each its data."""
+    combo = QComboBox()
+    for name, style in LINE_STYLES:
+        combo.addItem(name, style)
+    combo.setCurrentIndex(max(combo.findData(current), 0))
+    return combo
 
 
 def canvas_ground(canvas):

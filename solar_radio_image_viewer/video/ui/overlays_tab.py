@@ -30,10 +30,6 @@ from ..lightcurve import (
     QUANTITIES,
     default_line_plot,
 )
-from ...processing.plot_style import (
-    DEFAULT_PLOT_SETTINGS,
-    default_style,
-)
 from ...ui.styles import themed
 from .helpers import hint
 
@@ -422,11 +418,7 @@ class OverlaysTabMixin:
     def _edit_plot_settings(self):
         from ...dialogs.plot_customization import PlotCustomizationDialog
 
-        dialog = PlotCustomizationDialog(
-            self,
-            self.plot_settings or dict(default_style(DEFAULT_PLOT_SETTINGS), use_tight_layout=True),
-            tight_layout_default=True,
-        )
+        dialog = PlotCustomizationDialog(self, self.plot_settings)
         if dialog.exec_() == QDialog.Accepted:
             self._set_plot_settings(dialog.get_settings(), "customized")
 
@@ -462,7 +454,7 @@ class OverlaysTabMixin:
         )
         # (with a tight layout, as videos start; Customize turns it off)
         self._set_plot_settings(
-            dict(tab.plot_settings, use_tight_layout=True), "from the main window"
+            dict(tab.plot_style(), use_tight_layout=True), "from the main window"
         )
         from ..annotations import annotations_from_viewer
 

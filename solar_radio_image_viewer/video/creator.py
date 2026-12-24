@@ -912,8 +912,6 @@ def _apply_frame_plot_settings(fig, ax, cbar, header, plot_settings, report):
             right=right,
             top=settings["pad_top"],
             bottom=settings["pad_bottom"],
-            wspace=settings["pad_wspace"],
-            hspace=settings["pad_hspace"],
         )
 
 

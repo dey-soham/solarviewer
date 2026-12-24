@@ -409,7 +409,7 @@ class RoiStatsMixin:
 
     ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
     ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
-    ``region_mode``, ``_region_layer``, ``region_links_dot``, ``_rms_dialog``,
+    ``region_mode``, ``_region_layer``, ``region_links_dot``, ``settings_windows``,
     ``_region_uses``, ``regions``, ``selected_region``,
     ``show_status_message``, ``stats_table``
     """
@@ -860,8 +860,9 @@ class RoiStatsMixin:
         self.delete_region_btn.setVisible(delete)
         self.region_links_dot.setVisible(delete and clear)
         self.clear_regions_btn.setVisible(clear)
-        if self._rms_dialog is not None:  # (it can take the selected region's box)
-            self._rms_dialog.show_region()
+        window = self.settings_windows.get("RMS box")
+        if window is not None:  # (it can take the selected region's box)
+            window.show_region()
 
     def region_tool_changed(self):
         """Another tool: the regions are drawn (and offered for editing)
