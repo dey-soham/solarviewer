@@ -1,14 +1,133 @@
 """
-Small pieces shared by the dynamic spectrum viewer: the background reader
-of a server's file, rebinning and noise statistics, and drift rates (with
-the Newkirk density model).
+Small pieces shared by the dynamic spectrum viewer: greying a control with
+the reason, the background reader of a server's file, rebinning and noise
+statistics, times, and drift rates (with the Newkirk density model).
 """
 
+import contextlib
 import logging
+import os
+from datetime import datetime, timedelta
+
 import numpy as np
 from PyQt5.QtCore import pyqtSignal, QThread
+from PyQt5.QtWidgets import QWidget
 
 logger = logging.getLogger(__name__)
+
+
+def utc(seconds, digits=6):
+    """MJD ``seconds`` (as the times are kept) as a datetime in UTC, rounded
+    to ``digits`` after the point: they are good to a microsecond only, and
+    written to fewer digits 38.5999995 would read 38.59."""
+    return datetime(1858, 11, 17) + timedelta(seconds=round(float(seconds), digits))
+
+
+def clock(seconds, digits=2, dated=False):
+    """MJD ``seconds`` as the time of day, "13:00:50.25", with ``digits``
+    after the point; ``dated``: its day before it. Without any it is the
+    second as a clock shows it ("13:00:50"): samples often lie at half
+    seconds, and rounded, two of them would read the same."""
+    when = utc(seconds, digits or 3)
+    text = f"{when:%H:%M:%S.%f}"[: 8 + (digits + 1 if digits else 0)]
+    return f"{when:%m-%d} {text}" if dated else text
+
+
+def digits_apart(values, least=2, most=6):
+    """How many digits after the point (``least`` to ``most``) tell the first
+    thousand of ``values``, in seconds or in MHz, apart as they are written."""
+    if values is None:
+        return least
+    sample = np.unique(np.asarray(values[:1000], np.float64))
+    for digits in range(least, most):
+        # (none: whole seconds, as a clock shows them)
+        written = np.round(sample, digits) if digits else np.floor(np.round(sample, 3))
+        if len(np.unique(written)) == len(sample):
+            return digits
+    return most
+
+
+def set_usable(control, reason=""):
+    """``control`` (an action, or a widget with all in it) usable; or, for a
+    ``reason``, greyed, its tooltip the reason in place of its own."""
+    control.setEnabled(not reason)
+    parts = [control]
+    if isinstance(control, QWidget):
+        parts += control.findChildren(QWidget)
+    for part in parts:
+        own = part.property("own_tip")  # (kept while the reason shows)
+        if reason:
+            if own is None:
+                part.setProperty("own_tip", part.toolTip())
+            part.setToolTip(reason)
+        elif own is not None:
+            part.setToolTip(own)
+            part.setProperty("own_tip", None)
+
+
+def set_tip(control, tip):
+    """``control``'s own tooltip, now or, while it is greyed, once it is
+    usable again."""
+    if control.property("own_tip") is None:
+        control.setToolTip(tip)
+    else:
+        control.setProperty("own_tip", tip)
+
+
+def listed(parts):
+    """``parts`` in a sentence: "", "a", "a and b", "a, b and c"."""
+    return " and ".join(part for part in (", ".join(parts[:-1]), *parts[-1:]) if part)
+
+
+def file_stem(path):
+    """The name of the FITS file ``path`` without its folder and extension
+    (compressed or not): what files made from it are named after."""
+    name = os.path.basename(str(path))
+    for ending in (".gz", ".fz"):
+        if name.lower().endswith(ending):
+            name = name[: -len(ending)]
+    stem, extension = os.path.splitext(name)
+    return stem if extension.lower() in (".fits", ".fts", ".fit") else name
+
+
+def write_replacing(path, write, cancelled):
+    """``write(name)`` to a name beside ``path``, which it then replaces, or
+    (if ``cancelled`` meanwhile) leaves as it was; off the GUI thread."""
+    from ..ui.background import Cancelled
+
+    # (the name's end stays: Matplotlib takes the format from it)
+    folder, name = os.path.split(path)
+    partial = os.path.join(folder, f".part-{name}")
+    try:
+        write(partial)
+        if cancelled():
+            raise Cancelled()
+        os.replace(partial, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(partial)
+        raise
+
+
+def value_texts(values):
+    """``values`` as a colorbar writes them: three digits, or as many more
+    as tell them apart (limits close together do not all read 1e+05)."""
+    texts = []
+    for digits in range(3, 9):
+        texts = [f"{v:.{digits}g}" for v in values]
+        if len(set(texts)) == len(set(values)):
+            break
+    return texts
+
+
+# The percentiles between which each choice of Limits puts the colours
+PERCENTILES = {
+    "0-100%": (0.0, 100.0),
+    "0.1-99.9%": (0.1, 99.9),
+    "0.5-99.5%": (0.5, 99.5),
+    "1-99%": (1.0, 99.0),
+    "5-95%": (5.0, 95.0),
+}
 
 
 class _RemoteRead(QThread):

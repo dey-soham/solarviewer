@@ -36,6 +36,36 @@ def factors_for(sensitivity, edges=True):
     return lines + (edge, edge)
 
 
+FEW_CHANNELS = 32
+COARSE_STEP = 0.01  # from a channel to the next, as a share of the frequency
+UNEVEN_SHARE = 0.05  # of the channels, next to a step half as wide again (or as narrow)
+
+
+def why_no_edges(freqs, count):
+    """Why the edge kernels are better left out for a file of ``count``
+    channels at ``freqs`` (None if not known), in words that follow "with";
+    "" when they suit it.
+
+    They compare three channels with the next two, so the wider those five
+    are, the more the bursts' own spectra and the receiver's response look
+    like edges. Of made-up bursts without any RFI in fine channels over 20 to
+    80 MHz they flag 9%, in channels 1% of the frequency apart 13%, and 2.6%
+    apart 25% (the line kernels: 0.4% in all of them)."""
+    if count < FEW_CHANNELS:
+        return f"only {count} channels"
+    if freqs is None:
+        return ""
+    freqs = np.sort(np.asarray(freqs, np.float64))
+    steps = np.diff(freqs)
+    if np.median(steps / np.maximum((freqs[1:] + freqs[:-1]) / 2, 1e-12)) > COARSE_STEP:
+        step = float(np.median(steps))
+        return f"channels {step:.2g} MHz apart" if step >= 0.01 else f"channels {step * 1000:.2g} kHz apart"
+    near = np.sort(np.stack([steps[1:], steps[:-1]]), axis=0)
+    if (near[1] > 1.5 * near[0]).mean() > UNEVEN_SHARE:
+        return "unevenly spaced channels"
+    return ""
+
+
 def _pass(data, weights, axis, mode):
     return correlate1d(data, np.asarray(weights, data.dtype), axis=axis, mode=mode, cval=0.0)
 

@@ -8,39 +8,27 @@ import os
 import gc
 import json
 import posixpath
+import re
 import threading
 import time
 from concurrent.futures import Future
 from types import SimpleNamespace
+from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
-from PyQt5.QtWidgets import (
-    QApplication,
-    QFileDialog,
-    QMessageBox,
-    QDialog,
-    QLineEdit,
-    QTableWidget,
-    QTableWidgetItem,
-    QHeaderView,
-    QAbstractItemView,
-    QTabWidget,
-)
+from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
 from PyQt5 import QtWidgets
-from PyQt5.QtCore import QSettings, Qt, QTimer
-from PyQt5.QtGui import QFont, QColor
-from ..ui.styles import FONT_SMALL, MONO_FAMILY, themed
-
-from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
-logger = logging.getLogger(__name__)
-
+from PyQt5.QtCore import QSettings, QTimer
 
 from ..ui.activity import begin_activity, track_thread
 from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
-from ..ui.recent_files import forget_spectrum, remember_spectrum
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
-from ..ui.geometry import fit_to_screen
+from ..ui.errors import show_error
+from ..ui.open_image import SPECTRUM_FILTER
+from ..ui.recent_files import forget_spectrum, last_image_folder, recent_spectra, remember_spectrum
+from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
+
+logger = logging.getLogger(__name__)
 
 
 class _NoDataImage:
@@ -59,9 +47,82 @@ class _NoDataImage:
         x[x == self._nodata] = np.nan
         return x
 
-    @property
-    def T(self):
-        return self[...].T
+
+class _InOrder:
+    """An image whose rows or columns the file does not list in the order of
+    their times or frequencies (a band after a higher one, pieces put
+    together that overlap), read in that order. ``rows`` and ``columns``:
+    the file's, as they follow each other; None where they do already."""
+
+    def __init__(self, data, rows, columns):
+        self._data, self._orders = data, (rows, columns)
+        self.shape, self.ndim, self.size, self.dtype = data.shape, data.ndim, data.size, data.dtype
+
+    def __getitem__(self, key):
+        rows, columns = (part if order is None else order[part] for part, order in zip(key, self._orders))
+        if isinstance(rows, np.ndarray) and isinstance(columns, np.ndarray):
+            return self._data[np.ix_(rows, columns)]
+        return self._data[rows, columns]
+
+
+def in_order(image, time_dim, orders):
+    """``image`` with its time samples and its channels in the ``orders``
+    (of the one, of the other) that ``order_of`` gave."""
+    if orders[0] is None and orders[1] is None:
+        return image
+    return _InOrder(image, *(orders if time_dim == 0 else orders[::-1]))
+
+
+def order_of(values, either_way=False):
+    """The order in which ``values`` rise; None when the file has them so
+    (or falling, if ``either_way`` will do)."""
+    steps = np.diff(values)
+    if (steps >= 0).all() or (either_way and (steps <= 0).all()):
+        return None
+    return np.argsort(values, kind="stable")
+
+
+def times_of_each(times):
+    """``times`` (seconds) with one of its own for each sample: one that has
+    none (NaN), or that of the sample before (a file may give them to the
+    second only), follows that by as much as samples do here, or by less
+    where the next is nearer. None if they tell one instant at the most."""
+    times = np.asarray(times, dtype=np.float64)
+    given = np.flatnonzero(np.isfinite(times))
+    given = given[np.r_[True, np.diff(times[given]) != 0][: len(given)]]
+    if len(given) == len(times):
+        return times
+    if len(given) < 2:
+        return None
+    steps = np.diff(times[given]) / np.diff(given)
+    usual = np.median(np.abs(steps))
+    step = np.sign(np.median(steps)) * np.r_[np.minimum(np.abs(steps), usual), usual]
+    rows = np.arange(len(times))
+    before = np.maximum(np.searchsorted(given, rows, "right") - 1, 0)  # the time given that each follows
+    return times[given[before]] + (rows - given[before]) * step[before]
+
+
+class Plane(NamedTuple):
+    """One plane of an image cube in the file, e.g. a Stokes parameter."""
+
+    hdu: int
+    number: int
+
+
+_STOKES = {
+    1: "I", 2: "Q", 3: "U", 4: "V", -1: "RR", -2: "LL", -3: "RL", -4: "LR", -5: "XX", -6: "YY", -7: "XY", -8: "YX",
+}
+
+
+def plane_name(header, axis, number):
+    """What plane ``number`` along FITS axis ``axis`` of a cube is: the
+    Stokes parameter the axis gives, else its number, from 1."""
+    if "STOKES" in str(header.get(f"CTYPE{axis}", "")).upper():
+        first, step = header.get(f"CRVAL{axis}", 1), header.get(f"CDELT{axis}", 1)
+        code = first + (number + 1 - header.get(f"CRPIX{axis}", 1)) * step
+        if code in _STOKES:
+            return f"Stokes {_STOKES[code]}"
+    return f"Plane {number + 1}"
 
 
 def open_local_spectrum(path):
@@ -86,6 +147,30 @@ _SECONDS_PER = {"d": 86400.0, "h": 3600.0, "min": 60.0, "ms": 0.001}
 _SECOND_NAMES = ("s", "sec", "second", "seconds")
 
 
+_MHZ_PER = {"hz": 1e-6, "khz": 1e-3, "mhz": 1.0, "ghz": 1e3}
+
+# A table's column of frequencies, its unit in its name or not: FREQ_MHz,
+# FREQ, FREQUENCY, "Frequency [MHz]"
+_FREQUENCY_COLUMN = re.compile(r"^FREQ(S|UENCY|UENCIES)?[ _]*[\[(]?([KMG]?HZ)?[\])]?$", re.IGNORECASE)
+
+
+def frequencies_in_mhz(values, *said):
+    """(``values`` in MHz, the unit assumed). ``said``: where the file may
+    give their unit, the first that does counts: a unit (CUNIT, TUNIT) or a
+    name that holds it ("Frequency [MHz]", "FREQ_MHz"). When none does,
+    FITS means Hz, but e-CALLISTO and others write MHz: values that would be
+    100 GHz and more in MHz are taken as Hz, the rest as MHz, and the unit
+    taken is returned (None when the file gives it)."""
+    values = np.asarray(values, dtype=np.float64)
+    for text in said:
+        found = re.search(r"(?<![A-Z])[KMG]?HZ(?![A-Z])", str(text or "").upper())
+        if found:
+            return values * _MHZ_PER[found.group().lower()], None
+    known = np.abs(values[np.isfinite(values)])
+    unit = "Hz" if known.size and known.max() >= 1e5 else "MHz"
+    return values * _MHZ_PER[unit.lower()], unit
+
+
 def observation_start(header):
     """DATE-OBS as an astropy Time, completed by TIME-OBS when DATE-OBS is
     the date alone (as e-CALLISTO and Yamagawa files write them), or None.
@@ -107,16 +192,17 @@ def observation_start(header):
 
 
 def axes_from_header(header, naxis1, naxis2):
-    """(time axis in MJD seconds, frequency axis in MHz) of a spectrum
-    described by its header's CTYPE, CRVAL, CDELT, CRPIX and CUNIT (either
-    None if the header does not describe that axis).
+    """(time axis in MJD seconds, frequency axis in MHz, the frequencies'
+    unit if it had to be assumed) of a spectrum described by its header's
+    CTYPE, CRVAL, CDELT, CRPIX and CUNIT (either axis None if the header
+    does not describe it).
 
     A CRPIX of 0 is taken as 0-based (pixel 0 at CRVAL: e-CALLISTO and
     Yamagawa files). A time CRVAL is Unix seconds, a JD or an MJD in days,
     or seconds: of the day of DATE-OBS (the instant TIME-OBS or DATE-OBS
     itself names, when it equals it) or from DATE-OBS.
     """
-    time_axis = freq_axis = None
+    time_axis = freq_axis = assumed = None
     for ax_idx, naxis in ((1, naxis1), (2, naxis2)):
         ctype = str(header.get(f"CTYPE{ax_idx}", "")).upper()
         cunit = str(header.get(f"CUNIT{ax_idx}", "")).strip().lower()
@@ -125,14 +211,7 @@ def axes_from_header(header, naxis1, naxis2):
         crpix = float(header.get(f"CRPIX{ax_idx}", 1))
         offsets = np.arange(naxis) - (crpix - 1 if crpix != 0 else 0)
         if "FREQ" in ctype:
-            freqs = crval + offsets * cdelt
-            if cunit == "hz":
-                freqs /= 1e6
-            elif cunit == "khz":
-                freqs /= 1000.0
-            elif cunit == "ghz":
-                freqs *= 1000.0
-            freq_axis = freqs
+            freq_axis, assumed = frequencies_in_mhz(crval + offsets * cdelt, cunit, ctype)
         elif "TIME" in ctype:
             per_second = _SECONDS_PER.get(cunit, 1.0)
             in_seconds = cunit in _SECOND_NAMES
@@ -160,48 +239,27 @@ def axes_from_header(header, naxis1, naxis2):
                 else:
                     ref_s = (day_s if date_only else start_s) + crval_s
             time_axis = ref_s + offsets * cdelt * per_second
-    return time_axis, freq_axis
+    return time_axis, freq_axis, assumed
 
 
-class _HeaderTable(QTableWidget):
-    """A FITS header as Keyword | Value | Comment that fills its width at
-    any size: the keyword as wide as the longest, the value as wide as its
-    values up to a share of the room, the comment taking the rest. A value
-    or comment too long for its column wraps onto more lines (a long
-    HISTORY line reads whole). No sideways scrolling."""
+class NotASpectrum(ValueError):
+    """Why a readable file cannot be shown as a dynamic spectrum, in words
+    for the user."""
 
-    VALUE_SHARE = 0.5  # of the room after the keyword, at most, for the value
 
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setTextElideMode(Qt.ElideNone)
-        self.setWordWrap(True)  # (at spaces, or anywhere in a long path)
-        # Each row as tall as its wrapped text needs, again at every width
-        self.verticalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        header = self.horizontalHeader()
-        header.setMinimumSectionSize(48)
-        header.setStretchLastSection(True)
-        self._value_wants = 0
-
-    def fit_columns(self):
-        """Measure what the keyword and value columns want (after filling)."""
-        self.resizeColumnToContents(0)
-        self.resizeColumnToContents(1)
-        self._value_wants = self.columnWidth(1)
-        self._share()
-
-    def _share(self):
-        header = self.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Fixed)
-        header.setSectionResizeMode(1, QHeaderView.Interactive)
-        room = self.viewport().width() - self.columnWidth(0)
-        if room > 0 and self._value_wants:
-            self.setColumnWidth(1, max(80, min(self._value_wants, int(room * self.VALUE_SHARE))))
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self._share()
+def why_not_opened(name, error):
+    """What to tell the user when the file ``name`` could not be opened."""
+    if isinstance(error, NotASpectrum):
+        return f"{name} cannot be shown as a dynamic spectrum: {error}."
+    if isinstance(error, FileNotFoundError):
+        return f"{name} is not there any more."
+    if isinstance(error, IsADirectoryError):
+        return f"{name} is a folder. Choose a FITS file in it."
+    if isinstance(error, PermissionError):
+        return f"You may not read {name} (its permissions do not allow it)."
+    if isinstance(error, OSError) and ("SIMPLE" in str(error) or "corrupt FITS" in str(error)):
+        return f"{name} is not a FITS file, or it is damaged."
+    return f"{name} could not be read. It may be damaged, or cut short."
 
 
 class SpectraFilesMixin:
@@ -211,26 +269,30 @@ class SpectraFilesMixin:
 
     Host attributes/methods used:
 
-    ``_NOISE_NAMES``, ``_bandpass_scope``, ``_cache_page``, ``_completeLoad``,
-    ``_data_cache``, ``_display_data``, ``_get_slice_data``,
-    ``_is_bandpass_enabled``, ``_redisplay``, ``_remote_reads``,
-    ``_restore_masks``, ``_select_region``, ``_total_pages``,
-    ``_updateNavigationStats``, ``_update_mask_summary``,
-    ``_update_undo_actions``, ``canvas``, ``current_theme``, ``imageMenu``,
-    ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``, ``redo_stack``,
-    ``swapAct``, ``undo_stack``
+    ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_bandpass_scope``,
+    ``_cache_page``, ``_completeLoad``, ``_data_cache``, ``_display_data``,
+    ``_forget_measurements``, ``_get_slice_data``, ``_is_bandpass_enabled``,
+    ``_previewing``, ``_redisplay``, ``_remote_reads``, ``_restore_masks``,
+    ``_select_region``, ``_total_pages``, ``_updateNavigationStats``,
+    ``_update_mask_summary``, ``_update_status_summary``,
+    ``_update_undo_actions``, ``canvas``, ``imageMenu``, ``link``,
+    ``loadSlice``, ``logger``, ``minimap``, ``navModeCombo``, ``overviewAct``,
+    ``redo_stack``, ``undo_stack``, ``updateHoverInfo``
     """
 
     @staticmethod
     def _image_data(hdu, index):
-        """An HDU's image as 2-D (leading axes of length 1 dropped), or None."""
+        """Image ``index`` of the file as 2-D (axes of length 1 before the
+        last two dropped), or None: that of ``hdu``, or a Plane of its cube."""
         if index != 0 and not getattr(hdu, "is_image", True):
             return None  # a table
         data = hdu.data
         if data is None or getattr(data, "ndim", 0) < 2:
             return None
-        while data.ndim > 2 and data.shape[0] == 1:
-            data = data[0]
+        while data.ndim > 2 and 1 in data.shape[:-2]:
+            data = data[(slice(None),) * data.shape.index(1) + (0,)]
+        if isinstance(index, Plane) and data.ndim == 3:
+            data = data[index.number]
         if data.ndim != 2:
             return None
         nodata = hdu.header.get("NODATA")
@@ -241,11 +303,30 @@ class SpectraFilesMixin:
                 pass
         return data
 
+    def _images_in(self, hdul):
+        """[(index, name, data)] of the file's 2-D images: an HDU's own
+        (index: its number), or the planes of its cube (a Plane each)."""
+        images = []
+        for i, hdu in enumerate(hdul):
+            data = self._image_data(hdu, i)
+            if data is not None:
+                images.append((i, hdu.name or f"HDU {i}", data))
+                continue
+            shape = hdu.shape if getattr(hdu, "is_image", False) else ()
+            stacked = [axis for axis, n in enumerate(shape[:-2]) if n > 1]
+            for number in range(shape[stacked[0]] if len(stacked) == 1 else 0):
+                plane = Plane(i, number)
+                name = plane_name(hdu.header, len(shape) - stacked[0], number)
+                images.append((plane, name, self._image_data(hdu, plane)))
+        return images
+
     def _header_of(self, index, hdul=None):
-        """HDU ``index``'s header (of the open file, or of ``hdul``), with
-        the primary header's cards it lacks (e.g. DATE-OBS, when the image
-        is in an extension)."""
+        """The header of image ``index`` (of the open file, or of ``hdul``),
+        with the primary header's cards it lacks (e.g. DATE-OBS, when the
+        image is in an extension)."""
         hdul = self.hdul if hdul is None else hdul
+        if isinstance(index, Plane):
+            index = index.hdu
         header = hdul[index].header
         if index == 0:
             return header
@@ -257,15 +338,17 @@ class SpectraFilesMixin:
                 header.append(card)
         return header
 
-    def _image(self):
-        """The image shown: the spectrum, or another of the file's images
-        of the same shape (View > Image), e.g. a noise image."""
-        return self._image_data(self.hdul[self._image_index], self._image_index)
+    def _image(self, index=None, time_dim=None):
+        """The image shown: the spectrum, or another of the file's images of
+        the same shape (View > Data shown), e.g. a noise image; or ``index``.
+        Its time samples (along ``time_dim``) and channels in order."""
+        index = self._image_index if index is None else index
+        image = self._image_data(self.hdul[index.hdu if isinstance(index, Plane) else index], index)
+        return in_order(image, self._time_dim if time_dim is None else time_dim, self._orders)
 
-    def _fill_image_menu(self, shape):
-        """View > Data Shown: the file's images that can be shown in place of
-        the spectrum (``_images``: the primary image and extensions of the
-        spectrum's ``shape``)."""
+    def _fill_image_menu(self):
+        """View > Data shown: the file's images that can be shown in place of
+        the spectrum (``_images``: those of its shape)."""
         self.imageMenu.clear()
         group = QtWidgets.QActionGroup(self.imageMenu)
         for i, name in self._images:
@@ -274,20 +357,23 @@ class SpectraFilesMixin:
             act.setChecked(i == self._image_index)
             act.triggered.connect(lambda _=False, i=i: self.showImage(i))
             group.addAction(act)
-        # (the submenu's entry is its menuAction: disabling the menu alone
-        # leaves the entry looking and opening as if enabled)
-        self.imageMenu.menuAction().setEnabled(len(self._images) > 1)
-        # Swapping time and frequency only applies to square images
-        self.swapAct.setEnabled(shape[0] == shape[1])
 
     def _check_shown_image(self):
-        """View > Data Shown ticks the image shown (not one that failed)."""
+        """View > Data shown ticks the image shown (not one that failed)."""
         for act, (i, _) in zip(self.imageMenu.actions(), self._images):
             act.setChecked(i == self._image_index)
 
+    def _image_name(self):
+        """The name in the file of the image shown, when it is one of several
+        and not the spectrum itself ("STDDEV", "Stokes V"); else ""."""
+        index = self._image_index
+        if index == self._spectrum_index and not isinstance(index, Plane):
+            return ""
+        return str(dict(self._images).get(index, ""))
+
     def _image_label(self, index, name):
-        """How View > Data Shown names the file's image ``index``."""
-        if index == self._spectrum_index:
+        """How View > Data shown names the file's image ``index``."""
+        if index == self._spectrum_index and not isinstance(index, Plane):
             return "Dynamic spectrum"
         if str(name).upper() in self._NOISE_NAMES:
             return f"Noise per pixel ({name})"
@@ -300,7 +386,7 @@ class SpectraFilesMixin:
         name = dict(self._images).get(index, "")
         shown = self._image_label(index, name)
         try:
-            view = self._read_view(f"Reading {shown}…", self._image_data(self.hdul[index], index))
+            view = self._read_view(f"Reading {shown}…", self._image(index))
             self._image_index = index
             self._stop_remote_reads()
             self._data_cache.clear()
@@ -312,7 +398,7 @@ class SpectraFilesMixin:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Cancelled", 5000)
             else:
-                QMessageBox.critical(self, "Error", f"Failed to show {name}:\n{e}")
+                show_error(self, "Could not show the image", f"The file's image {name} could not be read.", e)
             return
         self.statusBar().showMessage(f"Showing: {shown}", 5000)
 
@@ -354,7 +440,7 @@ class SpectraFilesMixin:
         """Whether the overview is also built from every sample (a burst
         shorter than a block then shows in the strip): always for a local
         file; for one on a server, where it means reading all of it, only
-        if View > Overview from Every Sample on Server Files is on."""
+        if View > Overview from every sample on server files is on."""
         return self._remote is None or self.overviewAct.isChecked()
 
     def _show_overview(self, skip, overview):
@@ -366,7 +452,7 @@ class SpectraFilesMixin:
         self._full_lowres_data = overview
 
         # Minimap makes its own copy internally, so pass view directly
-        self.minimap.set_full_data(overview.T)
+        self.minimap.set_full_data(overview.T, self._full_freq_axis)
         # Then, in the background, from every sample (a burst shorter than
         # a block shows in the strip, as its maximum)
         self._overview_exact = False
@@ -374,7 +460,7 @@ class SpectraFilesMixin:
             self._start_overview_stats()
 
     def onOverviewToggled(self, on):
-        """View > Overview from Every Sample on Server Files: remembered;
+        """View > Overview from every sample on server files: remembered;
         for a file open on a server, started now, or stopped (the strip
         then shows the every-k-th-sample overview again)."""
         QSettings("SolarViewer", "DynamicSpectrumViewer").setValue("overview_remote", on)
@@ -395,7 +481,7 @@ class SpectraFilesMixin:
                 if type(e).__name__ == "Cancelled":
                     self.statusBar().showMessage("Cancelled", 5000)
                 else:
-                    QMessageBox.critical(self, "Error", f"Failed to read the overview:\n{e}")
+                    show_error(self, "Could not read the overview", "The server did not send it.", e)
                 return
             self._show_overview(skip, overview)
             self._updateNavigationStats()
@@ -406,7 +492,7 @@ class SpectraFilesMixin:
     def _guess_time_dim(data, header, nt):
         """Which axis of the image (numpy order) is time: the one as long
         as the time axis (``nt`` samples); for a square image the header's
-        (CTYPE), else the rows (View > Swap Time and Frequency corrects it)."""
+        (CTYPE), else the rows (View > Swap time and frequency corrects it)."""
         if data.shape[0] != data.shape[1]:
             return 0 if data.shape[0] == nt else 1
         # numpy axis 0 is FITS axis 2, axis 1 is FITS axis 1
@@ -418,18 +504,11 @@ class SpectraFilesMixin:
 
     def swapTimeAndFrequency(self):
         """Take the image's other axis as time (square images the header
-        doesn't describe)."""
-        if not self.hdul:
-            return
-        data = self._image()
-        if data.shape[0] != data.shape[1]:
-            QMessageBox.information(
-                self,
-                "Swap time and frequency",
-                "The image's axes have different lengths, so which is time is certain.",
-            )
-            return
+        doesn't describe; of others the lengths say it)."""
         time_dim = 1 - self._time_dim
+        data = self._image(time_dim=time_dim) if self.hdul else None
+        if data is None or data.shape[0] != data.shape[1]:
+            return
         try:
             view = self._read_view("Reading the image…", data, time_dim)
             self._time_dim = time_dim
@@ -442,10 +521,10 @@ class SpectraFilesMixin:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Cancelled", 5000)
             else:
-                QMessageBox.critical(self, "Error", f"Failed to swap the axes:\n{e}")
+                show_error(self, "Could not swap the axes", "The image could not be read again.", e)
             return
         self.statusBar().showMessage(
-            f"Time is now the image's {'rows' if self._time_dim == 0 else 'columns'}.", 5000
+            f"Time is now along the image's {'rows' if self._time_dim == 0 else 'columns'}", 5000
         )
 
     def _start_overview_stats(self):
@@ -486,11 +565,8 @@ class SpectraFilesMixin:
                 return
             self._full_lowres_data = np.ascontiguousarray(mean, dtype=np.float32)
             self._cached_bandpass_profile = None
-            self.minimap.set_full_data(np.ascontiguousarray(peak.T))
+            self.minimap.set_full_data(np.ascontiguousarray(peak.T), self._full_freq_axis)
             self._updateNavigationStats()
-            self.statusBar().showMessage(
-                "Overview built from every sample (the strip shows each block's maximum)", 5000
-            )
             if self._is_bandpass_enabled and self._bandpass_scope == "file":
                 self._redisplay()
 
@@ -499,7 +575,7 @@ class SpectraFilesMixin:
                 self._overview_job = None
                 self.logger.info(f"Overview from every k-th sample only: {message}")
                 self.statusBar().showMessage(
-                    f"The overview uses every {skip}th sample ({message})", 8000
+                    f"The strip shows one sample in {skip} only, so short bursts may be missing: {message}", 8000
                 )
 
         job.progress.connect(progress)
@@ -540,8 +616,18 @@ class SpectraFilesMixin:
         return seconds
 
     def _interpret_time_column(self, t_raw, header):
-        """Interpret a raw TIME column from a FITS binary table."""
-        t_first = float(t_raw[0])
+        """Interpret a raw TIME column from a FITS binary table (None if it
+        holds no time)."""
+        if t_raw.dtype.kind in "SU":  # (written out: 2023-02-25T13:00:00)
+            from astropy.time import Time as AstroTime
+
+            try:
+                return AstroTime(np.char.strip(t_raw), scale="utc").mjd * 86400.0
+            except ValueError:
+                raise NotASpectrum(f"its first time, {t_raw[0]}, is not written as a date and time") from None
+        if not np.isfinite(t_raw).any():
+            return None
+        t_first = float(t_raw[np.isfinite(t_raw)][0])
 
         # Each candidate: (label, conversion_func producing MJD-seconds)
         candidates = [
@@ -623,7 +709,7 @@ class SpectraFilesMixin:
         """
         if not fileName:
             fileName, _ = QFileDialog.getOpenFileName(
-                self, "Open FITS file", "", "FITS files (*.fits *.fts);;All files (*)"
+                self, "Open dynamic spectrum", self._open_folder(), SPECTRUM_FILTER
             )
         if not fileName:
             return
@@ -646,11 +732,22 @@ class SpectraFilesMixin:
         finally:
             self._working -= 1
 
+    def _open_folder(self):
+        """Where the Open dialog starts: the folder of the spectrum shown,
+        else of the last one opened, else of the last image."""
+        if self.current_filename and self._remote is None:
+            return os.path.dirname(self.current_filename)
+        lately = recent_spectra()
+        return os.path.dirname(lately[0]) if lately else last_image_folder()
+
     def _open(self, fileName, remote):
         """Read the file off the GUI thread (a file that can't be read, or
         Cancel, leaves the one shown, its masks and its undo history as they
-        are), then show it."""
-        shown = os.path.basename(fileName)
+        are), then show it. Raises NotSliceable for one on a server that
+        only a whole copy will show."""
+        from ..remote.remote_fits import NotSliceable
+
+        shown = os.path.basename(fileName.rstrip("/"))
         opened = []
 
         def read(progress, cancelled):
@@ -668,6 +765,8 @@ class SpectraFilesMixin:
         label = f"Reading {shown} from the server…" if remote else f"Opening {shown}…"
         try:
             hdul, file = self._server_work(label, read)
+        except NotSliceable:
+            raise
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Opening cancelled", 5000)
@@ -675,7 +774,10 @@ class SpectraFilesMixin:
             self.logger.error(f"Failed to open FITS file: {e}")
             if not opened and remote is None:
                 forget_spectrum(fileName)
-            QMessageBox.critical(self, "Error", f"Failed to open FITS file:\n{e}")
+            show_error(
+                self, "Could not open the file", why_not_opened(shown, e),
+                None if isinstance(e, NotASpectrum) else e,
+            )
             return
 
         try:
@@ -685,7 +787,7 @@ class SpectraFilesMixin:
             self.logger.exception(f"Failed to open or plot FITS file: {e}")
             # (part shown: nothing of it, or of the file before, is kept)
             self._close_file()
-            QMessageBox.critical(self, "Error", f"Failed to open FITS file:\n{e}")
+            show_error(self, "Could not show the file", f"{shown} was read, but it could not be shown.", e)
 
     def _read_file(self, hdul, progress):
         """All that showing the file ``hdul`` takes from it. Runs off the GUI
@@ -693,70 +795,96 @@ class SpectraFilesMixin:
         ``progress(stage=...)`` says what it is reading. (Memory-mapped or
         not, an image's data is read or mapped once, here.)"""
         progress(stage="Finding the spectrum…")
-        # The spectrum: the first 2-D image, primary or extension
-        spectrum = next(
-            (i for i, hdu in enumerate(hdul) if self._image_data(hdu, i) is not None), None
-        )
-        if spectrum is None:
-            raise ValueError("the file has no 2-D image (dynamic spectrum)")
-        data_ref = self._image_data(hdul[spectrum], spectrum)
-        images = []
-        for i, hdu in enumerate(hdul):
-            data = self._image_data(hdu, i)
-            if data is not None and data.shape == data_ref.shape:
-                images.append((i, hdu.name or f"HDU {i}"))
+        # The spectrum: the first 2-D image, primary or extension, or the
+        # first plane of a cube; those of its shape can be shown in its place
+        images = self._images_in(hdul)
+        if not images:
+            raise NotASpectrum("it has no 2-D image")
+        spectrum, _, data_ref = images[0]
+        images = [(i, name) for i, name, data in images if data.shape == data_ref.shape]
         header = self._header_of(spectrum, hdul)
 
-        # Detect if large (e.g., > 10^7 pixels)
-        is_large = data_ref.size > 1e7 or data_ref.shape[0] > 10000
+        # (by the values it holds: a long file of few channels is small)
+        is_large = data_ref.size > self.LARGE_FILE
 
         progress(stage="Reading the time and frequency axes…")
-        time_axis, freq_axis = self._read_axes(hdul, header, data_ref)
+        time_axis, freq_axis, assumed_unit = self._read_axes(hdul, header, data_ref)
+        times_given = time_axis
+        time_axis = None if times_given is None else times_of_each(times_given)
         if time_axis is None:
-            raise ValueError(
-                "it does not give its times: no TIME_AXIS table, TIME column or time axis in the header"
+            raise NotASpectrum(
+                "it does not give its times (a TIME_AXIS table, a TIME column or a time axis in the header)"
             )
         nt = len(time_axis)
         if nt not in data_ref.shape:
-            raise ValueError(f"it has {nt} times, but the image's shape is {data_ref.shape}")
+            raise NotASpectrum(
+                f"it gives {nt} times, but its image has {data_ref.shape[0]} × {data_ref.shape[1]} samples"
+            )
         time_dim = self._guess_time_dim(data_ref, header, nt)
+        nf = data_ref.shape[1 - time_dim]
+        notes = []  # what the user should know of how it was read
+        without = np.count_nonzero(time_axis != times_given)
+        if without:
+            notes.append(f"{without} of its {nt} samples have no time of their own: spread between the others")
+        if freq_axis is None:
+            notes.append("it gives no frequencies, so its channels are numbered")
+        elif len(freq_axis) != nf or not np.isfinite(freq_axis).all() or (nf > 1 and np.ptp(freq_axis) == 0):
+            notes.append(f"its frequencies do not fit its {nf} channels, so these are numbered")
+            freq_axis = None
+        elif assumed_unit:
+            notes.append(f"its frequencies have no unit: taken as {assumed_unit}")
+
+        # Whatever is looked up by its time or its frequency (the rows of a
+        # mask, of a page) relies on the samples being in their order
+        orders = order_of(time_axis), None if freq_axis is None else order_of(freq_axis, either_way=True)
+        if any(order is not None for order in orders):
+            if hasattr(data_ref, "min_step"):  # (on a server, where only slices of it can be read)
+                from ..remote.remote_fits import NotSliceable
+
+                raise NotSliceable("its samples are not in the order of their times and frequencies")
+            data_ref = in_order(data_ref, time_dim, orders)
+            if orders[0] is not None:
+                time_axis = times_of_each(time_axis[orders[0]])
+            if orders[1] is not None:
+                freq_axis = freq_axis[orders[1]]
 
         progress(stage="Reading the spectrum…" if not is_large else "Reading the overview…")
         return SimpleNamespace(
             spectrum=spectrum,
             images=images,
             headers=[(hdu.name if hdu.name else f"HDU {i}", hdu.header) for i, hdu in enumerate(hdul)],
-            metadata=str(header),
             is_large=is_large,
             time_axis=time_axis,
             freq_axis=freq_axis,
+            orders=orders,
+            notes=notes,
             time_dim=time_dim,
-            shape=data_ref.shape,
             view=read_view(data_ref, time_dim, nt, not is_large),
         )
 
     def _read_axes(self, hdul, header, data_ref):
-        """(time axis, frequency axis) of the file: from its tables, else
-        from its header (either None if neither has it)."""
-        time_axis = None
-        freq_axis = None
+        """(time axis, frequency axis, the frequencies' unit if it had to be
+        assumed) of the file: from its tables (TIME_AXIS and FREQ_AXIS
+        first), else from its header; either axis None if neither has it."""
+        time_axis = freq_axis = assumed = None
+        ctypes = [str(header.get(f"CTYPE{i}", "")) for i in (1, 2)]
+        named = next((c for c in ctypes if "FREQ" in c.upper()), "")  # ("Frequency [MHz]")
 
-        for hdu in hdul:
-            if hdu.name.upper() == "TIME_AXIS":
-                time_axis = self._table_time_axis(hdu)
-            elif hdu.name.upper() == "FREQ_AXIS":
-                freq_axis = hdu.data["FREQ_MHz"]
-            elif isinstance(hdu, fits.BinTableHDU):
-                cols = [c.name.upper() for c in hdu.columns]
-                if "TIME" in cols and time_axis is None:
+        tables = [hdu for hdu in hdul if getattr(hdu, "columns", None) is not None]
+        for hdu in sorted(tables, key=lambda hdu: hdu.name.upper() not in ("TIME_AXIS", "FREQ_AXIS")):
+            columns = {c.name.upper(): c for c in hdu.columns}
+            if time_axis is None:
+                if "TIME_MJD" in columns:
+                    time_axis = self._table_time_axis(hdu)
+                elif "TIME" in columns:
                     t_raw = np.array(hdu.data["TIME"].tolist()).flatten()
                     if len(t_raw) > 0:
                         time_axis = self._interpret_time_column(t_raw, header)
-                column = next((c for c in ("FREQ", "FREQUENCY") if c in cols), None)
-                if column and freq_axis is None:
-                    f_raw = np.array(hdu.data[column].tolist()).flatten()
-                    if len(f_raw) > 0:
-                        freq_axis = f_raw
+            column = next((c for c in columns.values() if _FREQUENCY_COLUMN.match(c.name)), None)
+            if column is not None and freq_axis is None:
+                f_raw = np.array(hdu.data[column.name].tolist()).flatten()
+                if len(f_raw) > 0:
+                    freq_axis, assumed = frequencies_in_mhz(f_raw, column.unit, column.name, named)
 
         if time_axis is None or freq_axis is None:
             try:
@@ -765,60 +893,77 @@ class SpectraFilesMixin:
                     data_ref.shape[1] if len(data_ref.shape) > 1 else 0,
                 )
                 naxis2 = header.get("NAXIS2", data_ref.shape[0])
-                header_time, header_freq = axes_from_header(header, int(naxis1), int(naxis2))
+                header_time, header_freq, unit = axes_from_header(header, int(naxis1), int(naxis2))
                 if time_axis is None:
                     time_axis = header_time
                 if freq_axis is None:
-                    freq_axis = header_freq
+                    freq_axis, assumed = header_freq, unit
             except Exception as wcs_err:
                 self.logger.warning(f"Axis extraction error: {wcs_err}")
-        return time_axis, freq_axis
+        return time_axis, freq_axis, assumed
 
     def _show_file(self, fileName, remote, hdul, file):
         """The file read by ``_read_file`` replaces the one shown."""
-        # Close previous file handle if any
         self._stop_remote_reads()
         self._stop_overview()
-        if self.hdul:
-            self.hdul.close()
-        self.current_filename = fileName
-        self._data_cache.clear()
-        self._remote = remote
-        self._goto_time = None
-        self._range = None
-        self._select_region(None)
-        self.canvas.mark_time(None)
-        self._cached_bandpass_profile = None  # Invalidate bandpass cache
-        self._global_masked_freq_indices.clear()  # Clear stale masks
-        self._masks = []
-        self._keeps = []
-        self.undo_stack.clear()
-        self.redo_stack.clear()
-        self._update_mask_summary()
-        gc.collect()  # Force memory release
-
+        before, self.hdul = self.hdul, hdul
         self.logger.info(f"Opening FITS file: {fileName}")
-        self.hdul = hdul
+        self.current_filename = fileName
+        self._remote = remote
         self._spectrum_index = self._image_index = file.spectrum
         self._images = file.images
         self._all_headers = file.headers
-        self._metadata = file.metadata
         self._is_large_file = file.is_large
         self._full_time_axis = file.time_axis
         self._full_freq_axis = file.freq_axis
         self._time_dim = file.time_dim
+        self._orders = file.orders
+        if before is not None:
+            before.close()
 
-        self._fill_image_menu(file.shape)
-        self._restore_masks()
+        # Nothing of the one before: what was read, marked, masked or measured
+        self._data_cache.clear()
+        self._cached_bandpass_profile = None
+        self._goto_time = None
+        self._range = None
+        self._masks = []
+        self._keeps = []
+        self._global_masked_freq_indices.clear()
+        self._saved_cleaning = None
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self._select_region(None)
+        self._forget_measurements()
+        self._update_mask_summary()
+        gc.collect()  # Force memory release
+
+        self._name_window()
+        self._fill_image_menu()
+        restored = self._restore_masks()
         self._show_view(file.view, choose_mode=True)
+        if self.canvas.hovered is None:
+            self.updateHoverInfo("", "", None)
+        self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
 
         self.undo_stack.clear()
         self.redo_stack.clear()
         self._update_undo_actions()
         gc.collect()  # Force memory release
-        self.statusBar().showMessage(f"Loaded {os.path.basename(fileName)}", 5000)
+        said = [f"Loaded {os.path.basename(fileName)}", *file.notes, *([restored] if restored else [])]
+        self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
         if remote is None:
             remember_spectrum(fileName)
+
+    def _name_window(self):
+        """The window's title names the file shown; the metadata window, if
+        open, shows that file's (none left: it closes)."""
+        name = os.path.basename(self.current_filename)
+        self.setWindowTitle(f"{name} — {self.TITLE}" if name else self.TITLE)
+        if self._metadata_dialog is not None:
+            if name:
+                self._metadata_dialog.show_file(self.current_filename, self._all_headers)
+            else:
+                self._metadata_dialog.close()
 
     # -------------------------- Files on a server -------------------------------
     def openRemote(self):
@@ -881,6 +1026,7 @@ class SpectraFilesMixin:
                 f"Reading {posixpath.basename(path)} from the server…",
                 lambda *_: RemoteFits(files, path),
             )
+            self.openFile(name, remote=remote)
         except NotSliceable as e:
             # Only a whole copy will do
             try:
@@ -891,7 +1037,7 @@ class SpectraFilesMixin:
                 if type(error).__name__ == "Cancelled":
                     self.statusBar().showMessage("Opening cancelled", 5000)
                 else:
-                    QMessageBox.critical(self, "Error", f"Failed to open {name}:\n{error}")
+                    show_error(self, "Could not open the file", f"{name} could not be read.", error)
                 return
             reply = QMessageBox.question(
                 self,
@@ -916,18 +1062,15 @@ class SpectraFilesMixin:
                 if type(e).__name__ == "Cancelled":
                     self.statusBar().showMessage("Opening cancelled", 5000)
                 else:
-                    QMessageBox.critical(self, "Error", f"Failed to download:\n{e}")
+                    show_error(self, "Could not download the file", f"{name} could not be copied here.", e)
                 return
             self.openFile(local)
-            return
         except Exception as e:
             if type(e).__name__ == "Cancelled":
                 self.statusBar().showMessage("Opening cancelled", 5000)
             else:
                 self.logger.exception(f"Failed to open {name}")
-                QMessageBox.critical(self, "Error", f"Failed to open {name}:\n{e}")
-            return
-        self.openFile(name, remote=remote)
+                show_error(self, "Could not open the file", f"{name} could not be read.", e)
 
     def _server_work(self, label, work, parent=None):
         """``work(progress, cancelled)`` on a thread, the window drawing and
@@ -1015,9 +1158,6 @@ class SpectraFilesMixin:
         def done(result):
             if hdul is not self.hdul:
                 return
-            if result[0] is None:
-                failed("see the log")
-                return
             self._cache_page(page_idx, *result)
             if page_idx == self._current_page:
                 self.statusBar().clearMessage()
@@ -1031,9 +1171,14 @@ class SpectraFilesMixin:
                         self._read_page(near)
 
         def failed(message):
-            if hdul is self.hdul and page_idx == self._current_page:
-                where = " from the server" if self._remote else ""
-                self.statusBar().showMessage(f"Reading{where} failed: {message}")
+            if hdul is not self.hdul:
+                return
+            self.logger.error(f"{self._reading(page_idx)} failed: {message}")
+            if page_idx == self._current_page:
+                self._pending_page = -1  # (nothing more comes)
+                self._update_status_summary()
+                preview = ". This is only its preview" if self._previewing() else ""
+                self.statusBar().showMessage(f"{self._reading(page_idx)} failed: {message}{preview}")
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1045,6 +1190,11 @@ class SpectraFilesMixin:
         read.finished.connect(finished)
         read.start()
 
+    def _reading(self, page_idx):
+        """"Reading page 3 from the server"."""
+        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
+        return f"Reading {part}{' from the server' if self._remote else ''}"
+
     def _wait_for_page(self, page_idx):
         """The pill says the view is waiting for page ``page_idx``, being
         read (read-ahead, which nobody waits for, says nothing)."""
@@ -1052,9 +1202,7 @@ class SpectraFilesMixin:
         read = self._remote_reads.get(page_idx)
         if read is None:
             return
-        where = " from the server" if self._remote else ""
-        part = "the time range" if self._nav_mode == "Range" else f"page {page_idx + 1}"
-        read.waited = f"Reading {part}{where}…"
+        read.waited = f"{self._reading(page_idx)}…"
         read.task = begin_activity(read.waited, self, blocking=False)
         self._page_read = read
 
@@ -1106,6 +1254,7 @@ class SpectraFilesMixin:
         self._full_time_axis = None
         self._full_freq_axis = None
         self._all_headers = []
+        self._name_window()
         self.canvas.clear_plot()
         self.minimap.set_full_data(None)
         self._select_region(None)
@@ -1120,129 +1269,21 @@ class SpectraFilesMixin:
 
     # --------------------- View Metadata Dialog ---------------------------------
     def viewMetadata(self):
-        """Show all FITS HDU metadata."""
-        if not self._all_headers:
-            QMessageBox.information(self, "Metadata", "No metadata available.")
-            return
-
-        # If a dialog is already open, raise it and return
-        if self._metadata_dialog is not None:
-            self._metadata_dialog.raise_()
-            self._metadata_dialog.activateWindow()
-            return
-
-        with busy("Opening the metadata…", self):
-            self._build_metadata_window()
-
-    def _build_metadata_window(self):
-        # Create a non-modal dialog
-        dlg = QDialog(self, Qt.Window)
-        self._metadata_dialog = dlg
-        dlg.setAttribute(Qt.WA_DeleteOnClose)
-
-        def on_close():
-            self._metadata_dialog = None
-
-        dlg.finished.connect(on_close)
-        dlg.setWindowTitle("FITS file metadata")
-        fit_to_screen(dlg, 750, 750)
-
-        main_layout = dialog_layout(dlg)
-
-        # The file's name as a plain line (as in the main window's metadata),
-        # then a filter across the tables
-        main_layout.addWidget(ElidedLabel(os.path.basename(self.current_filename), "DetailName"))
-        search_input = QLineEdit()
-        search_input.setPlaceholderText("Filter keywords, values and comments…")
-        search_input.setClearButtonEnabled(True)
-        main_layout.addWidget(search_input)
-
-        tab_widget = QTabWidget()
-        main_layout.addWidget(tab_widget, 1)
-
-        # Typography for technical data
-        mono_font = QFont(MONO_FAMILY, FONT_SMALL)
-        mono_font.setStyleHint(QFont.TypeWriter)
-        bold_mono = QFont(mono_font)
-        bold_mono.setBold(True)
-        comments = []
-
-        for hdu_name, hdu_header in self._all_headers:
-            table = _HeaderTable()
-            table.setColumnCount(3)
-            table.setHorizontalHeaderLabels(["Keyword", "Value", "Comment"])
-            table.verticalHeader().setVisible(False)
-            table.setSelectionBehavior(QAbstractItemView.SelectRows)
-            table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-            table.setAlternatingRowColors(True)
-            table.setShowGrid(False)
-
-            h_header = table.horizontalHeader()
-            h_header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-
-            cards = hdu_header.cards
-            table.setRowCount(len(cards))
-            for i, card in enumerate(cards):
-                k = QTableWidgetItem(str(card.keyword))
-                k.setFont(bold_mono)
-
-                value = str(card.value) if card.value is not None else ""
-                v = QTableWidgetItem(value)
-                v.setFont(mono_font)
-
-                comment = str(card.comment) if card.comment else ""
-                c = QTableWidgetItem(comment)
-                c.setFont(mono_font)
-                comments.append(c)
-
-                table.setItem(i, 0, k)
-                table.setItem(i, 1, v)
-                table.setItem(i, 2, c)
-
-            table.fit_columns()
-            tab_widget.addTab(table, hdu_name)
-
-        def tint_comments(palette):
-            for item in comments:
-                item.setForeground(QColor(palette["text_secondary"]))
-
-        themed(dlg, tint_comments)
-
-        def filter_active_tab(text):
-            text = text.lower()
-            tbl = tab_widget.currentWidget()
-            if not tbl:
-                return
-            for i in range(tbl.rowCount()):
-                match = any(
-                    text in (tbl.item(i, j).text().lower() if tbl.item(i, j) else "")
-                    for j in range(tbl.columnCount())
-                )
-                tbl.setRowHidden(i, not match)
-
-        search_input.textChanged.connect(filter_active_tab)
-        tab_widget.currentChanged.connect(
-            lambda: filter_active_tab(search_input.text())
-        )
-
-        box, _ = button_bar(
-            secondary=("Close", dlg.close),
-            extras=[("Copy to clipboard", self._copy_metadata_to_clipboard)],
-        )
-        main_layout.addWidget(box)
-        dlg.show()
-
-    def _copy_metadata_to_clipboard(self):
-        """Format and copy all metadata to clipboard."""
+        """The headers of the file shown, in a window that stays beside the
+        viewer and follows it to the next file."""
         if not self._all_headers:
             return
+        if self._metadata_dialog is None:
+            from .spectra_metadata import MetadataWindow
 
-        lines = []
-        for hdu_name, hdu_header in self._all_headers:
-            lines.append(f"=== HDU: {hdu_name} ===")
-            lines.append(str(hdu_header))
-            lines.append("\n")
+            with busy("Opening the metadata…", self):
+                self._metadata_dialog = MetadataWindow(self)
+                self._metadata_dialog.finished.connect(self._metadata_closed)
+                self._metadata_dialog.show_file(self.current_filename, self._all_headers)
+                self._metadata_dialog.show()
+            return
+        self._metadata_dialog.raise_()
+        self._metadata_dialog.activateWindow()
 
-        text = "\n".join(lines)
-        QApplication.clipboard().setText(text)
-        self.statusBar().showMessage("Metadata copied to clipboard", 3000)
+    def _metadata_closed(self):
+        self._metadata_dialog = None
