@@ -403,6 +403,8 @@ class MainWindow(
         # The limits set by hand, for each kind of values, and the kind in use
         self._limits_set = {}
         self._limits_of = None
+        self._scale_chosen = False  # by hand: a file opened keeps it then
+        self._scale_open = False  # to be chosen for the file being shown
 
         self._setupLogger()
         self._createActions()
@@ -1134,7 +1136,7 @@ class MainWindow(
         group = QButtonGroup(block)
         for mode, tip in (
             ("Linear", "Colours in proportion to the values"),
-            ("Log", "Brings out faint emission the most"),
+            ("Log", "Equal ratios of the values in equal steps of colour: brings out faint emission the most"),
             ("Sqrt", "Brings out faint emission"),
             ("Gamma", "The values to a power you set: below 1 brings out faint emission, above 1 the bright"),
         ):
@@ -2042,6 +2044,8 @@ class MainWindow(
         self.canvas.set_data(
             self._original_data, self._time_axis, self._freq_axis, filename=self.current_filename
         )
+        if self._scale_open:
+            self._suit_scale()
         self.canvas.draw_spectrum(fast=fast)
         self.levels.set_data(self._original_data, self.canvas._vmin, self.canvas._vmax)
         if not fast:
@@ -2277,9 +2281,19 @@ class MainWindow(
     # ----------------------- Scale / Colormap Controls --------------------------
     @pyqtSlot(str)
     def onScaleModeChanged(self, mode):
+        """The scale chosen by hand, which the files opened next keep."""
+        self._scale_chosen = True
         self._scaleButtons[mode].setChecked(True)
         self.canvas.set_scale_mode(mode)
         self._show_row(self.gammaLabel, self.gammaRow, mode == "Gamma")
+
+    def _suit_scale(self):
+        """The file just opened is drawn in the Log scale if the Linear one
+        would leave it black."""
+        self._scale_open = False
+        mode = self.canvas.suited_scale()
+        self._scaleButtons[mode].setChecked(True)
+        self.canvas._scale_mode = mode
 
     @pyqtSlot(int)
     def onGammaChanged(self, sliderValue):

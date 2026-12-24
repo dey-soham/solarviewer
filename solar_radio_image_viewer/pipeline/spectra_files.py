@@ -942,6 +942,7 @@ class SpectraFilesMixin:
         self._name_window()
         self._fill_image_menu()
         restored = self._restore_masks()
+        self._scale_open = not self._scale_chosen
         self._show_view(file.view, choose_mode=True)
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
