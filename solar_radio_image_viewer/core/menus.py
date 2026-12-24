@@ -23,6 +23,7 @@ from ..ui.recent_files import (
 )
 from ..ui.styles import theme_manager
 from .file_navigation import what_to_open
+from .session import SESSION
 
 logger = logging.getLogger(__name__)
 
@@ -93,11 +94,13 @@ class MenusMixin:
     ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``disconnect_remote``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
+    ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
-    ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
+    ``launch_radio_data_downloader_gui``, ``offer_sessions``,
+    ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
     ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
     ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
@@ -192,6 +195,7 @@ class MenusMixin:
             action.setEnabled(not missing[what])
             action.setStatusTip(missing[what] or tip)
             action.setToolTip(missing[what])
+        self.offer_sessions()
 
     def explain_shortcut(self, event):
         """Qt passes the key of a greyed command on as any other: say in the
@@ -216,6 +220,9 @@ class MenusMixin:
         self.recent_menu = menu.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
+
+        menu.addSeparator()
+        self.create_session_commands(menu)
 
         menu.addSeparator()
         self._action(menu, "New tab", self.handle_add_tab, "An empty tab, for another image", "Ctrl+N")
@@ -504,6 +511,8 @@ class MenusMixin:
         Of one of several, ``refused`` takes why there is nothing to open."""
         if kind == SPECTRUM:
             return self.open_spectrum(found)
+        if kind == SESSION:
+            return self.open_session(found, refused)
         if found is None:
             self.statusBar().showMessage("Cancelled")
             return None

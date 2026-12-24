@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
@@ -469,6 +469,8 @@ class RemoteModeMixin:
 
         for pane in self.all_panes():
             pane.follow_server()
+        if connected:
+            QTimer.singleShot(0, self.open_waiting_images)
 
     def _on_remote_status_clicked(self):
         """The status bar's button: connect, disconnect at once, or make the

@@ -123,6 +123,18 @@ def brightness_unit(path):
     return str(unit or "").strip()
 
 
+def flux_scale(unit):
+    """Which of the units the viewer converts between the brightness ``unit``
+    is: "jy" (Jy/beam), "k", or None for any other."""
+    unit = (unit or "").strip().lower()
+    return "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
+
+
+def own_view(path):
+    """(sky frame, flux_scale) that the image ``path`` is in itself."""
+    return sky_frame(path), flux_scale(brightness_unit(path))
+
+
 def file_signature(path):
     """Identity of ``path``'s current contents, or None if it cannot be read.
 

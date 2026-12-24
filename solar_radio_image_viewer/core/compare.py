@@ -1376,6 +1376,22 @@ class ImagePage(QWidget):
         self._resize_slots(size)
         self._place_panes()
 
+    def arrange(self, size, slots, full_axes=False, colorbar=False):
+        """Lay a new page out as a session has it, before its images are
+        there: ``size`` slots with a pane in each of ``slots`` (its first
+        pane in the first of them). Returns the panes, by their slots."""
+        for switch, on in (
+            (self._compare_panel.full_axes_switch, full_axes),
+            (self._compare_panel.colorbar_switch, colorbar),
+        ):
+            switch.setChecked(bool(on))
+        if size not in self._layout_actions or size <= max(slots):
+            size = self._fitting_layout(max(slots) + 1)
+        self.slots = [None] * size
+        self.slots[slots[0]] = self._active
+        self.set_layout(size)
+        return {slot: self.slots[slot] or self.new_pane(slot) for slot in slots}
+
     def _resize_slots(self, size):
         """``size`` slots: more are empty at the end; with fewer, the panes
         keep their slots if they fit, else close up from the first."""

@@ -28,6 +28,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.recent_files import forget_image, remember_image
+from .session import SESSION, SUFFIX
 
 logger = logging.getLogger(__name__)
 
@@ -76,14 +77,16 @@ _TABLE_USE = {
 
 
 def what_to_open(path):
-    """What opening the local ``path`` means, as (kind, path): IMAGE or
-    SPECTRUM, and the file to open, which for a folder is the first image in
+    """What opening the local ``path`` means, as (kind, path): IMAGE,
+    SPECTRUM or SESSION, and the file to open, which for a folder is the first image in
     it (the first dynamic spectrum where it holds no image). Or (None, why
     there is nothing to open, for the user). Reads folders and headers, so
     on a thread."""
     name = os.path.basename(path.rstrip("/")) or path
     if not os.path.exists(path):
         return None, f"{path} does not exist."
+    if path.lower().endswith(SUFFIX) and not os.path.isdir(path):
+        return SESSION, path
     if not os.path.isdir(path) or is_casa_image(path):
         return (SPECTRUM if fits_kind(path) == SPECTRUM else IMAGE), path
     table = casa_table_type(path)
@@ -268,6 +271,7 @@ class FileNavigationMixin:
         the one before. Its pixels and header follow at once (load_data)."""
         self._reset_hpc_state()
         self.imagename = path
+        self.session_waiting = None
         if self._arriving is not None:
             self._note_server_image(self._arriving)
         else:

@@ -1,0 +1,480 @@
+"""
+The window's sessions: File > Save session…, Open session… and Reopen last
+session, and the session SolarViewer keeps by itself while it runs.
+
+``core/session.py`` has what a session is, ``core/session_panes.py`` what it
+keeps of a pane.
+"""
+
+import logging
+import os
+import threading
+from datetime import datetime
+from pathlib import Path
+
+from PyQt5.QtCore import QRect, QSettings, QTimer
+from PyQt5.QtWidgets import QFileDialog, QMessageBox
+
+from ..tools.roi_stats import Region
+from ..ui.background import Cancelled, one_wait, run_in_thread
+from ..ui.busy import busy
+from ..ui.errors import IMAGE_NEEDED, show_error
+from ..ui.recent_files import forget_image, last_image_folder, remember_image
+from ..version import __version__
+from .session import (
+    FORMAT,
+    SUFFIX,
+    VERSION,
+    Files,
+    SessionError,
+    images_in,
+    pane_state,
+    read_session,
+    summary,
+    write_session,
+)
+from .session_panes import open_as_kept, open_waiting, wait_for_server
+
+logger = logging.getLogger(__name__)
+
+SESSION_FILTER = f"SolarViewer sessions (*{SUFFIX});;All files (*)"
+# The settings' name for whether SolarViewer starts with the last session
+REOPEN_AT_START = "startup/reopen_last_session"
+# How often what is open is kept, if it changed
+KEEP_EVERY_MS = 60_000
+
+LAST_SESSION = "the last session"
+NO_LAST_SESSION = "There is no last session yet: it is kept when SolarViewer is closed with an image open"
+
+
+def sessions_folder():
+    """Where the sessions kept by themselves are, beside the logs and the
+    crash reports (crash_handler)."""
+    return Path.home() / ".solarviewer" / "sessions"
+
+
+def _read(path, kept):
+    """(the session in the file ``path``, its Files, looked for). One
+    ``kept`` by SolarViewer itself names files by their whole paths alone.
+    Reads disks, so on a thread."""
+    session = read_session(path)
+    files = Files(None if kept else os.path.dirname(os.path.abspath(path)))
+    files.look_up(session)
+    return session, files
+
+
+class SessionsMixin:
+    """Saves what is open in the window, and opens it again.
+
+    Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via ``self``.
+
+    Host attributes/methods used:
+
+    ``add_new_tab``, ``all_panes``, ``close_tab``, ``remote_connection``,
+    ``say_unopened``, ``tab_widget``, ``tabs``
+    """
+
+    kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
+    _keep_timer = None  # running from when the window is up
+    _kept = None  # what was kept last
+    _session_path = None  # the session saved or opened last
+
+    # ------------------------------------------------------------- the commands
+    def save_session(self):
+        """File > Save session…: what is open, to a file the user names."""
+        from ..helioviewer_export import ask_save_path
+
+        if not any(pane.current_image_data is not None for pane in self.all_panes()):
+            self.statusBar().showMessage(IMAGE_NEEDED)
+            return
+        name = self._session_path or os.path.join(self._session_folder(), f"session{SUFFIX}")
+        path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
+        if not path:
+            return
+        try:
+            state = self.session_state(Files(os.path.dirname(os.path.abspath(path))))
+            write_session(path, state)
+        except SessionError as e:
+            show_error(self, "Could not save the session", str(e))
+            return
+        self._session_path = path
+        remember_image(path)
+        self.statusBar().showMessage(f"Session saved: {os.path.basename(path)} · {summary(state)}")
+
+    def _session_folder(self):
+        """Where a session is saved, unless the user says otherwise: beside
+        the image shown."""
+        pane = self.tab_widget.currentWidget()
+        return pane.source_folder() if pane is not None and pane.imagename else last_image_folder()
+
+    def choose_session(self):
+        """File > Open session…"""
+        start = os.path.dirname(self._session_path) if self._session_path else self._session_folder()
+        path, _ = QFileDialog.getOpenFileName(self, "Open session", start, SESSION_FILTER)
+        if path:
+            self.open_session(path)
+
+    def open_session(self, path, refused=None):
+        """Open the session in the file ``path``. Returns whether it is open,
+        None if the user cancelled. Of one of several files ``refused`` takes
+        why there is nothing to open."""
+        name = os.path.basename(path)
+        try:
+            opened = self._open_kept_as(name, path, kept=False)
+        except SessionError as e:
+            forget_image(path)
+            if refused is None:
+                show_error(self, "Could not open the session", str(e))
+            else:
+                refused.append((str(e), None))
+            return False
+        if opened:
+            self._session_path = path
+            remember_image(path)
+        return opened
+
+    def reopen_last_session(self):
+        """File > Reopen last session: what was open when SolarViewer was last
+        closed, or when it was cut short."""
+        self.reopen_session(next(iter(self.sessions_to_reopen()), None))
+
+    def reopen_session(self, path):
+        """Open one of ``sessions_to_reopen``."""
+        if path is None:
+            self.statusBar().showMessage(NO_LAST_SESSION)
+            return False
+        try:
+            opened = self._open_kept_as(LAST_SESSION, path, kept=True)
+        except SessionError as e:
+            logger.warning(f"The session kept in {path}: {e}")
+            show_error(self, "Could not reopen the session", str(e))
+            opened = False
+        if opened is not None:
+            self.kept_sessions.taken(path)
+        return opened
+
+    def sessions_to_reopen(self):
+        """The paths of what was open last, the newest first: the sessions
+        that were cut short, and that of the last closing."""
+        kept = self.kept_sessions
+        last = [kept.last] if kept.last.exists() else []
+        return [*kept.cut_short, *last]
+
+    def offer_sessions(self):
+        """The commands of the File menu that have what they need."""
+        any_image = any(pane.current_image_data is not None for pane in self.all_panes())
+        some_last = bool(self.sessions_to_reopen())
+        for action, offered, why in (
+            (self.save_session_act, any_image, IMAGE_NEEDED),
+            (self.reopen_session_act, some_last, NO_LAST_SESSION),
+        ):
+            action.setEnabled(offered)
+            action.setStatusTip(self._session_tips[action] if offered else why)
+            action.setToolTip("" if offered else why)
+
+    def create_session_commands(self, menu):
+        """The commands, in the File ``menu``."""
+        self.save_session_act = self._action(
+            menu, "Save session…", self.save_session,
+            "Save everything that is open, and how it is shown, to come back to")
+        self._action(menu, "Open session…", self.choose_session,
+                     "Open a saved session: its tabs and images, as they were")
+        self.reopen_session_act = self._action(
+            menu, "Reopen last session", self.reopen_last_session,
+            "Open what was open when SolarViewer was last closed")
+        self._session_tips = {act: act.statusTip() for act in (self.save_session_act, self.reopen_session_act)}
+        menu.setToolTipsVisible(True)  # (a greyed command's says why)
+
+    # --------------------------------------------------------------- saving
+    def session_state(self, files):
+        """What is open in the window, as a session names files (``files``), or
+        None if no image is."""
+        tabs, active = [], 0
+        for index, page in enumerate(self.tabs):
+            tab = self._tab_state(page, self.tab_widget.tabBar().given_name(index), files)
+            if tab is None:
+                continue
+            if page is self.tab_widget.currentPage():
+                active = len(tabs)
+            tabs.append(tab)
+        if not tabs:
+            return None
+        return {
+            "format": FORMAT,
+            "version": VERSION,
+            "saved_by": f"SolarViewer {__version__}",
+            "saved": datetime.now().isoformat(timespec="seconds"),
+            "active_tab": active,
+            "tabs": tabs,
+        }
+
+    def _tab_state(self, page, name, files):
+        panes = [pane and self._pane_state(pane, files) for pane in page.slots]
+        if not any(panes):
+            return None
+        return {
+            "name": name,  # (as the user calls it, else "")
+            "layout": page.layout_size,
+            "active_pane": page.slots.index(page.active_pane),
+            "axes": page.full_axes,
+            "colorbar": page.colorbar,
+            "linked_by": dict(page.sync.on),
+            "inspector": page.inspector_tabs.tabText(page.inspector_tabs.currentIndex()),
+            "panes": panes,
+        }
+
+    @staticmethod
+    def _pane_state(pane, files):
+        if pane.session_waiting is not None:
+            return pane.session_waiting
+        if pane.current_image_data is None:
+            return None
+        image = pane._server_image
+        if image is not None:
+            named = {"server": image.account, "path": image.path}
+        else:
+            named = files.name(pane.source_path())
+        return {"file": named, **pane_state(pane, files)}
+
+    # -------------------------------------------------------------- opening
+    def _open_kept_as(self, name, path, kept):
+        """Open the session in the file ``path``, called ``name``, where the
+        user says to, if images are open. Whether it is, None if they
+        cancelled. Raises SessionError."""
+        try:
+            session, files = run_in_thread(self, f"Opening {name}…", _read, str(path), kept)
+        except Cancelled:
+            return None
+        here = True
+        if any(pane.imagename or pane.session_waiting for pane in self.all_panes()):
+            here = self._ask_open_here(name, session)
+            if here is None:
+                return None
+        return self._restore(session, files, here, name)
+
+    def _ask_open_here(self, name, session):
+        """Whether the ``session`` replaces what is open (True), or its tabs
+        are added (False); None for neither."""
+        title = f"Open {name}?"
+        box = QMessageBox(QMessageBox.Question, title, title, parent=self)
+        box.setInformativeText(
+            f"It has {summary(session)}. Open here closes the tabs that are open now; "
+            "they can also stay, with those of the session after them."
+        )
+        add = box.addButton("Add to the open tabs", QMessageBox.ActionRole)
+        here = box.addButton("Open here", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(here)
+        for button in (add, here):  # (a box as narrow as its text would cut theirs)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
+        box.exec_()
+        return {here: True, add: False}.get(box.clickedButton())
+
+    def _restore(self, session, files, here, name):
+        """Open the tabs of ``session``: the one in front first, each image
+        drawn once, behind what is shown until its tab is whole. What was open
+        is closed once the first is there, if ``here``. Returns whether
+        anything opened, None if the user cancelled before that."""
+        refused = []  # why each image that did not open did not, and its details
+        tabs = {}  # the tab's place in the session -> (its state, its panes that can open, by slot)
+        for place, tab in enumerate(session["tabs"]):
+            panes = {}
+            for slot, state in enumerate(tab.get("panes") or []):
+                named = state.get("file") if isinstance(state, dict) else None
+                if not isinstance(named, dict):
+                    continue
+                if "server" in named or files.is_there(files.find(named)):
+                    panes[slot] = state
+                else:
+                    refused.append((f"{files.find(named)} does not exist.", None))
+            if panes:
+                tabs[place] = tab, panes
+        front = session.get("active_tab", 0)
+        order = sorted(tabs, key=lambda place: (place != front, place))
+        total = sum("server" not in state["file"] for _tab, panes in tabs.values() for state in panes.values())
+        before = list(self.tabs) if here or not any(p.imagename for p in self.all_panes()) else []
+        pages, done, cancelled = {}, 0, False  # place -> page
+
+        with busy(f"Opening {name}…", self), one_wait(self) as work:
+            for place in order:
+                tab, states = tabs[place]
+                page, panes = self._page_for(tab, states, self._place_for(place, pages))
+                for slot in sorted(states, key=lambda slot: (slot != tab.get("active_pane"), slot)):
+                    if cancelled:
+                        break
+                    done += "server" not in states[slot]["file"]
+                    cancelled = not self._open_pane(
+                        page, panes[slot], states[slot], files, refused, work, (done, total)
+                    )
+                if not self._finish_page(page, tab, panes):
+                    if cancelled:
+                        break
+                    continue
+                if not pages:
+                    self.tab_widget.setCurrentWidget(page)
+                    for old in before:
+                        self.close_tab(self.tabs.index(old))
+                pages[place] = page
+                if cancelled:
+                    break
+        self._say_restored(name, session, refused, files, pages, cancelled)
+        self.open_waiting_images()
+        return True if pages else None if cancelled else False
+
+    def _place_for(self, place, pages):
+        """Where among the tabs the session's tab ``place`` goes: beside those
+        of its ``pages`` that are open."""
+        after = [p for p in pages if p < place]
+        if after:
+            return self.tabs.index(pages[max(after)]) + 1
+        return self.tabs.index(pages[min(pages)]) if pages else len(self.tabs)
+
+    def _page_for(self, tab, states, place):
+        """A new page for ``tab``, behind the one shown, and its panes for
+        ``states``, by their slots, still empty."""
+        page = self.add_new_tab(str(tab.get("name") or "Tab"), place=place).page
+        panes = page.arrange(tab.get("layout"), list(states), tab.get("axes"), tab.get("colorbar"))
+        for pane in panes.values():
+            pane.linked = False  # (until all are there: no pane follows one that opens)
+            pane.prepare_unseen()
+        # As large as it will be seen: its images are drawn for that size
+        page.setGeometry(self.tab_widget.currentPage().geometry())
+        page.grab(QRect(0, 0, 1, 1))  # (which lays a hidden widget out)
+        return page, panes
+
+    def _open_pane(self, page, pane, state, files, refused, work, position):
+        """Open ``state``'s image in ``pane``. False if the user cancelled. One
+        that does not open leaves its pane empty."""
+        named = state["file"]
+        if "server" in named:
+            wait_for_server(pane, state)
+            return True
+        path = files.find(named)
+        pane.batch_position = position if position[1] > 1 else None
+        pane.batch_refused = refused
+        try:
+            work.part(pane.load_label(path), position[0] - 1, position[1])
+            if open_as_kept(pane, state, path, files) is None:
+                return False
+            if pane.current_image_data is not None:
+                pane._scan_directory_files(rescan_only=True)
+        except Cancelled:
+            return False
+        finally:
+            pane.batch_position = pane.batch_refused = None
+        return True
+
+    def _finish_page(self, page, tab, panes):
+        """``page`` has the images it will have: the rest of ``tab``. False if
+        there is none, and then the page is gone."""
+        there = {
+            slot: pane for slot, pane in panes.items()
+            if pane.current_image_data is not None or pane.session_waiting is not None
+        }
+        if not there:
+            self.close_tab(self.tabs.index(page))
+            return False
+        for slot, pane in panes.items():
+            if slot not in there:
+                page.remove_pane(pane)
+        active = there.get(tab.get("active_pane")) or next(iter(there.values()))
+        page.set_active_pane(active)
+        self.tab_widget.tabBar().rename(self.tabs.index(page), str(tab.get("name") or ""))
+        for index in range(page.inspector_tabs.count()):
+            if page.inspector_tabs.tabText(index) == tab.get("inspector") and page.inspector_tabs.isTabVisible(index):
+                page.inspector_tabs.setCurrentIndex(index)
+        # The panes follow each other from here on
+        ways = tab.get("linked_by") or {}
+        page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
+        for slot, pane in there.items():
+            pane.linked = tab["panes"][slot].get("linked", True) is not False
+        self._renew_region_keys(page)
+        page.refresh_sync()
+        page.update_title()
+        return True
+
+    @staticmethod
+    def _renew_region_keys(page):
+        """The regions of the ``page`` get keys no region has yet; those that
+        were the same in several panes still are."""
+        keys = {}
+        for pane in page.panes:
+            for region in pane.regions:
+                if region.key not in keys:
+                    keys[region.key] = Region(region.shape, region.corners).key
+                region.key = keys[region.key]
+
+    def _say_restored(self, name, session, refused, files, pages, cancelled):
+        """What came of opening ``session``, in the status bar; what did not
+        open, in one window."""
+        total = len(images_in(session))
+        opened = [pane for page in pages.values() for pane in page.panes]
+        shown = sum(pane.current_image_data is not None for pane in opened)
+        waiting = {pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting}
+        if cancelled:
+            said = f"Cancelled: {shown} of {total} images opened"
+        else:
+            what = "Last session" if name == LAST_SESSION else name
+            said = f"{what}: {shown} image{'' if shown == 1 else 's'} opened"
+        if waiting:
+            said += f" · {total - shown - len(refused)} wait for a connection to {', '.join(sorted(waiting))}"
+        self.statusBar().showMessage(said)
+        notes = [(note, None) for note in files.missing]
+        if refused or notes:
+            self.say_unopened(refused + notes, total)
+
+    # ------------------------------------------------------- a server's images
+    def open_waiting_images(self):
+        """Open the images of a session that wait for the server connected to
+        now."""
+        connection = self.remote_connection
+        if connection is None or not connection.is_connected():
+            return
+        for pane in self.all_panes():
+            state = pane.session_waiting
+            if state is not None and state["file"]["server"] == connection.connection_info:
+                if open_waiting(pane, connection, Files()) is None:
+                    return  # (cancelled: the others wait on)
+
+    # ------------------------------------------------- the one kept by itself
+    def start_keeping_session(self):
+        """From now on (the window is up) what is open is kept: every minute
+        if it changed, and when SolarViewer is closed."""
+        self._keep_timer = QTimer(self)
+        self._keep_timer.timeout.connect(self._keep_session)
+        self._keep_timer.start(KEEP_EVERY_MS)
+
+    def _keep_session(self):
+        """Keep what is open, on a thread, if it is not as it was kept last."""
+        state = self.session_state(Files())
+        now = state and (state["active_tab"], state["tabs"])
+        if state is None or now == self._kept:
+            return
+        self._kept = now
+
+        def write():
+            try:
+                self.kept_sessions.keep(state)
+            except (OSError, SessionError) as e:
+                logger.warning(f"What is open could not be kept: {e}")
+
+        threading.Thread(target=write, name="keep-session", daemon=True).start()
+
+    def close_session(self):
+        """SolarViewer closes: what is open is the last session."""
+        if self._keep_timer is None:
+            return
+        self._keep_timer.stop()
+        try:
+            self.kept_sessions.close(self.session_state(Files()))
+        except Exception:
+            logger.warning("The last session could not be kept", exc_info=True)
+
+    def reopen_at_start(self):
+        """The last session, if the user wants to start with it. Not one that
+        was cut short: something in it may be why (the welcome page offers
+        it)."""
+        wanted = QSettings("SolarViewer", "SolarViewer").value(REOPEN_AT_START, False, type=bool)
+        if wanted and not self.kept_sessions.cut_short and self.kept_sessions.last.exists():
+            self.reopen_last_session()

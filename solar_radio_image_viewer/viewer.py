@@ -79,6 +79,8 @@ from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.remote_mode import NOT_CONNECTED
+from .core.session import KeptSessions
+from .core.session_window import SessionsMixin, sessions_folder
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
@@ -90,6 +92,7 @@ from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
+from .processing.image_meta import flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
@@ -230,6 +233,12 @@ class SolarRadioImageTab(
         self._converted_from = None  # The file they are copies of
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
+
+        # Of the session its image came with (core/session.py): the entries
+        # nothing here knows, with that image; and, while the image waits for
+        # a connection to its server, all there is of it
+        self.session_unknown = None, {}
+        self.session_waiting = None
 
         # Coordinate-transformed copies of contour images, by source path
         self._contour_conversions = {}
@@ -841,9 +850,7 @@ class SolarRadioImageTab(
         "radec"/"solar"/None and "jy"/"k"/None."""
         from .core.compare_sync import frame_kind
 
-        unit = (getattr(self, "_current_bunit", "") or "").strip().lower()
-        scale = "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
-        return frame_kind(self), scale
+        return frame_kind(self), flux_scale(getattr(self, "_current_bunit", ""))
 
     def set_range(self, vmin_val, vmax_val):
         if self.current_image_data is None:
@@ -1180,6 +1187,7 @@ class SolarRadioImageTab(
 
 class SolarRadioImageViewerApp(
     MenusMixin,
+    SessionsMixin,
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
@@ -1223,6 +1231,10 @@ class SolarRadioImageViewerApp(
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
+
+        # What was open last, and what is open now
+        self.kept_sessions = KeptSessions(sessions_folder())
+        self.kept_sessions.take_over()
 
         # Remote mode state
         self.remote_connection = None  # SSHConnection when connected
@@ -1283,8 +1295,11 @@ class SolarRadioImageViewerApp(
         it is doing in the status bar, the pill and its Cancel dialog, which
         need the window on screen (and the splash, always on top, gone)."""
         paths, self._start_paths = self._start_paths, []
+        self.start_keeping_session()
         if paths:
             self.open_paths(paths)
+        else:
+            self.reopen_at_start()
 
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where
@@ -1381,15 +1396,20 @@ class SolarRadioImageViewerApp(
             number += 1
         self.add_new_tab(f"Tab {number}")
 
-    def add_new_tab(self, name, on_stage=None):
+    def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it
-        goes in ``tabs``)."""
+        goes in ``tabs``). It comes last and is shown, or, given its
+        ``place`` among the tabs, goes there behind the one shown."""
         page = ImagePage(name)
         pane = SolarRadioImageTab(page, name, on_stage)
         page.add_pane(pane)
-        self.tabs.append(page)
-        self.tab_widget.addTab(page, name)
-        self.tab_widget.setCurrentWidget(page)
+        if place is None:
+            self.tabs.append(page)
+            self.tab_widget.addTab(page, name)
+            self.tab_widget.setCurrentWidget(page)
+        else:
+            self.tabs.insert(place, page)
+            self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
 
         # Refresh icons to match current theme
@@ -1633,6 +1653,7 @@ class SolarRadioImageViewerApp(
             return
         # Gone at once: the cleaning up below takes a moment
         self.hide()
+        self.close_session()
         image_prefetcher.shutdown()
         series_pool.shutdown()
         background.shutdown()
