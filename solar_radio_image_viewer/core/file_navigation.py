@@ -97,7 +97,7 @@ class FileNavigationMixin:
     ``contour_layers``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``_last_file_btn``, ``_next_file_btn``,
     ``on_visualization_changed``, ``_open_dialogs``, ``_prev_file_btn``,
-    ``_load_target_size``, ``_reset_hpc_state``,
+    ``_load_target_size``, ``_reset_hpc_state``, ``_server_image``,
     ``show_status_message``, ``stokes_combo``, ``threshold_entry``,
     ``update_tab_name_from_path``, ``window``
     """

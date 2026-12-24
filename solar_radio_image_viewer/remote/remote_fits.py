@@ -523,7 +523,7 @@ class RemoteArray:
         connection = self._file.files.connection
         connection.ensure_connected()
         if connection.transport is None:
-            raise SSHConnectionError(connection.last_error or "Not connected to remote server")
+            raise SSHConnectionError(connection.last_error or "Not connected to the server")
         channel = connection.transport.open_session()
         try:
             channel.exec_command(command)

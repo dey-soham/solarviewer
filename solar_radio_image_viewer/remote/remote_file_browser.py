@@ -315,7 +315,7 @@ except Exception as exc:
             if self.connection.is_connected():
                 self._sftp = self.connection.open_sftp()
             else:
-                raise SSHConnectionError("SSH client not connected")
+                raise SSHConnectionError("Not connected to the server")
             if self._cancelled:
                 return
             self._sftp.get_channel().settimeout(SERVER_TIMEOUT)

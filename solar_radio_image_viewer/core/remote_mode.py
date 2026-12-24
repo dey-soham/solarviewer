@@ -376,8 +376,9 @@ class RemoteModeMixin:
         except ImportError as e:
             show_error(
                 self,
-                "Missing dependency",
-                "Remote mode requires paramiko. Install it with:\n\npip install paramiko",
+                "Could not open the connection dialog",
+                "Connecting to a server needs the Python package paramiko. Install it with:\n\n"
+                "pip install paramiko",
                 str(e),
             )
         except Exception:
@@ -510,7 +511,7 @@ class RemoteModeMixin:
                 "Connection lost",
                 f"The connection to {server} was lost. It is tried again now and then; click to try now",
             ),
-            "refused": ("Connection lost", f"{server} refused the login. Click to sign in again"),
+            "refused": ("Login refused", f"{server} refused the login. Click to sign in again"),
             "reconnecting": (
                 "Reconnecting…",
                 f"Connecting to {server} again. File > Remote server > Disconnect gives up",
@@ -900,7 +901,7 @@ class RemoteModeMixin:
             elif connection.login_refused:
                 logger.warning("[SSH] Health check: the server refused the login; not trying again")
                 self.statusBar().showMessage(
-                    f"{server} refused the login and is not tried again: click Connection lost to sign in", 0
+                    f"{server} refused the login and is not tried again: click Login refused to sign in", 0
                 )
             else:
                 self._reconnect_failures += 1

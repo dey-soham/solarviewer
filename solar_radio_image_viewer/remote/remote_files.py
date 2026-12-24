@@ -118,7 +118,7 @@ class RemoteFiles:
         except queue.Empty:
             self.connection.ensure_connected()
             if self.connection.transport is None:
-                raise SSHConnectionError(self.connection.last_error or "Not connected to remote server")
+                raise SSHConnectionError(self.connection.last_error or "Not connected to the server")
             sftp = self.connection.transport.open_sftp_client()
             with self._lock:
                 self._all_channels.append(sftp)
