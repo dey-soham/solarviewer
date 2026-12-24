@@ -98,7 +98,7 @@ NATIVE_SCALE = {
     "GONG": 1.07,
 }
 
-# What a measurement shows, by its name; a few by detector
+# What a measurement shows, by its name; a few by detector, instrument or observatory
 SHOWS = {
     "94": "Fe XVIII · 6 MK flare plasma",
     "131": "Fe VIII/XXI · flares",
@@ -135,7 +135,12 @@ SHOWS_BY_DETECTOR = {
     "CCOR-1": "White light · 3.7 to 17 solar radii",
     "XRT": "Soft X-rays",
     "SXT": "Soft X-rays",
-    "RHESSI": "Hard X-ray image",
+    "RHESSI": "Hard X-rays",
+}
+SHOWS_BY_MEASUREMENT = {  # (what the X-ray and EUV telescopes take in visible light)
+    ("SXT", "white-light"): "White light · photosphere",
+    ("TRACE", "white-light"): "White light · photosphere",
+    ("XRT", "Gband"): "G band · photosphere",
 }
 
 OBSERVATORY_NAMES = {
@@ -190,6 +195,12 @@ class Source:
     def layer(self) -> str:
         """The layer string a request takes: ``[sourceId,visible,opacity]``."""
         return f"[{self.source_id},1,100]"
+
+    @property
+    def label(self) -> str:
+        """The name beside ``shows``, in the browser's list: RHESSI's long ones
+        leave out how the image was made, which ``shows`` ends with."""
+        return self.name.removesuffix(f" {self.measurement}") if self.observatory == "RHESSI" else self.name
 
     @property
     def observatory_name(self) -> str:
@@ -256,10 +267,16 @@ def cadence_for(instrument: str, detector: str = "", measurement: str = "") -> i
     return CADENCE_BY_MEASUREMENT.get((key, measurement), CADENCE.get(key, CADENCE.get(instrument, CADENCE_DEFAULT)))
 
 
-def shows_for(instrument: str, detector: str, measurement: str) -> str:
-    if (detector or instrument) in SHOWS_BY_DETECTOR:
-        return SHOWS_BY_DETECTOR[detector or instrument]
-    return SHOWS.get(measurement, "")
+def shows_for(instrument: str, detector: str, measurement: str, observatory: str = "") -> str:
+    """What the images show, in a few words. (XRT's detectors are its
+    filters; RHESSI's instruments are its energy bands, and its measurements
+    the ways an image is made.)"""
+    if (instrument, measurement) in SHOWS_BY_MEASUREMENT:
+        return SHOWS_BY_MEASUREMENT[instrument, measurement]
+    known = next((SHOWS_BY_DETECTOR[key] for key in (detector, instrument, observatory) if key in SHOWS_BY_DETECTOR), "")
+    if observatory == "RHESSI":
+        return f"{known} · {measurement}"
+    return known or SHOWS.get(measurement, "")
 
 
 def _parse_time(text) -> Optional[datetime]:
@@ -316,7 +333,7 @@ def _source(path: Tuple[str, ...], leaf: dict, name: str) -> Source:
         cadence=cadence_for(instrument, detector, measurement),
         native_scale=NATIVE_SCALE.get(detector or instrument, NATIVE_SCALE.get(instrument)),
         fov=fov_for(instrument, detector, observatory),
-        shows=shows_for(instrument, detector, measurement),
+        shows=shows_for(instrument, detector, measurement, observatory),
     )
 
 
@@ -468,7 +485,7 @@ def _known_source(row) -> Source:
         cadence=cadence_for(instrument, detector, measurement),
         native_scale=NATIVE_SCALE.get(detector or instrument, NATIVE_SCALE.get(instrument)),
         fov=fov_for(instrument, detector, observatory),
-        shows=shows_for(instrument, detector, measurement),
+        shows=shows_for(instrument, detector, measurement, observatory),
     )
 
 

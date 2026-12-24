@@ -38,8 +38,8 @@ TIMEOUT = 30  # s, for one request
 RSUN_ARCSEC = 959.63
 MOST_JPX_FRAMES = 1000  # the server thins a longer answer and says so in its message
 EVENT_TYPES = ("FL", "AR")
-EVENT_STEP = 10 * 60  # s between the instants flares are asked at
-MOST_EVENT_CALLS = 25
+EVENT_STEP = 10 * 60  # s, the most between the instants flares are asked at
+MOST_EVENT_CALLS = 25  # (but no more requests than this: over a long range the instants lie further apart)
 SMALL_SIDE = 1024  # px left of an archive image for the viewer, at least, unless it is asked for whole
 FITS_HISTORY = "Helioviewer display values (8-bit log-scaled), not DN"
 HEADER_TIME = "%Y-%m-%dT%H:%M:%S"
@@ -467,29 +467,38 @@ def jp2_header(image_id: int):
 # ---------------------------------------------------------------- events
 
 
+def event_instants(start: datetime, end: datetime) -> List[datetime]:
+    """The instants flares between ``start`` and ``end`` are asked at."""
+    span = max(0.0, (end - start).total_seconds())
+    gaps = min(MOST_EVENT_CALLS - 1, math.ceil(span / EVENT_STEP))
+    return [start + timedelta(seconds=span * i / max(1, gaps)) for i in range(gaps + 1)]
+
+
+def event_gap(start: datetime, end: datetime) -> float:
+    """Seconds between two of those instants: a flare shorter than this can
+    fall between them, and is then not among :func:`events`."""
+    instants = event_instants(start, end)
+    return (instants[1] - instants[0]).total_seconds() if len(instants) > 1 else 0.0
+
+
 def events(start: datetime, end: datetime, types: Sequence[str] = EVENT_TYPES, check: Optional[Callable[[], None]] = None) -> List[dict]:
     """HEK events of ``types`` between ``start`` and ``end``, as Helioviewer's
     flat rows (``event_type``, ``frm_name``, ``event_starttime``,
     ``event_peaktime``, ``event_endtime``, ``hpc_x``, ``hpc_y``, ``fl_goescls``,
     ``ar_noaanum``, ``kb_archivid``…). Helioviewer only answers with the events
-    active at one instant, so the range is asked at several, every
-    ``EVENT_STEP`` seconds up to ``MOST_EVENT_CALLS`` of them; a flare shorter
-    than the step between two instants can be missed. Active regions last the
-    day, so one instant is enough for them. ``check`` is called between
-    requests, to stop."""
+    active at one instant, so the range is asked at several
+    (:func:`event_instants`). Active regions last the day, so one instant is
+    enough for them. ``check`` is called between requests, to stop."""
     types = tuple(types)
     rows: dict = {}
     short = tuple(t for t in types if t != "AR")
     if "AR" in types:
         _add_events(rows, start + (end - start) / 2, ("AR",))
     if short:
-        span = max(0.0, (end - start).total_seconds())
-        count = min(MOST_EVENT_CALLS, int(span // EVENT_STEP) + 1)
-        step = span / max(1, count - 1) if count > 1 else 0
-        for i in range(count):
+        for when in event_instants(start, end):
             if check:
                 check()
-            _add_events(rows, start + timedelta(seconds=step * i), short)
+            _add_events(rows, when, short)
     return list(rows.values())
 
 
@@ -594,11 +603,12 @@ def fits_from_jp2(jp2: bytes, header, reduce: Optional[int] = None, history: str
     header = header.copy()
     factor = 2 ** reduce
     if factor > 1:
-        for axis in ("1", "2"):
-            if "CDELT" + axis in header:
-                header["CDELT" + axis] = float(header["CDELT" + axis]) * factor
-            if "CRPIX" + axis in header:
-                header["CRPIX" + axis] = (float(header["CRPIX" + axis]) - 0.5) / factor + 0.5
+        for key in ("CDELT1", "CDELT2", "CD1_1", "CD1_2", "CD2_1", "CD2_2"):  # (some telescopes write a matrix alone)
+            if key in header:
+                header[key] = float(header[key]) * factor
+        for key in ("CRPIX1", "CRPIX2"):
+            if key in header:
+                header[key] = (float(header[key]) - 0.5) / factor + 0.5
     header["NAXIS1"], header["NAXIS2"] = data.shape[1], data.shape[0]
     header["BITPIX"] = -32
     for key in ("BLANK", "BSCALE", "BZERO"):

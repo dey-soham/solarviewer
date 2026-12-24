@@ -18,6 +18,7 @@ All times are naive UTC datetimes.
 import dataclasses
 import logging
 import math
+import re
 import threading
 import weakref
 from collections import OrderedDict
@@ -29,7 +30,7 @@ from typing import List, Optional, Tuple
 
 from PyQt5 import sip
 from PyQt5.QtCore import QDate, QDateTime, QPointF, QRectF, QSettings, QSize, QThread, QTime, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -41,6 +42,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QPlainTextEdit,
     QPushButton,
     QShortcut,
     QSizePolicy,
@@ -69,15 +71,15 @@ from .noaa_events.widgets import ElidedLabel, set_source_note, source_note
 from .ui.activity import ActivityLabel
 from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
-from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
-from .ui.icons import themed_icon, transport_icon
+from .ui.icons import launcher_icon, themed_icon, transport_icon
 from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
 from .ui.widgets import empty_note, kicker, link_button, segmented, vrule
 from .video.ui.progress import WorkDialog
 
 logger = logging.getLogger(__name__)
 
+TITLE = "Helioviewer browser"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 TIME_QT_FORMAT = "yyyy-MM-dd HH:mm:ss"
 CUSTOM = "custom"  # the span of a range typed into Start and End
@@ -105,7 +107,14 @@ FAR_S = 3600  # an image this far from the time asked for is said to be far
 DEFAULT_INSTRUMENT = "AIA 171"
 OVERLAY_OPACITY = 60  # % when a second layer is added
 SOURCE_ROLE, GROUP_ROLE, DIM_ROLE, NOTE_ROLE = Qt.UserRole, Qt.UserRole + 1, Qt.UserRole + 2, Qt.UserRole + 3
-SHOWS_LEAST = 96  # px the list keeps for what an instrument shows, whatever the names' length
+NAMES_LEAST = 136  # px the list keeps for the names: "GOES CCOR-1" and shorter
+SHOWS_USUAL = "White light · 3.7 to 30 solar radii"  # the longest of what the instruments show, but for KCor's
+LIST_WIDTH = 520  # px, the left column at first: names and what the instruments show in full
+LIST_LEAST = 170  # px, the least height of the list: six instruments
+WELL_LEAST = 240  # px, that of the image: its labels still have room
+FIELD_ROOM = 52  # px a time field takes beside its text: its margins and the calendar button
+MESSAGE_WIDTH = 600  # px, the widest line of a message in the image's place
+LINK_TIPS = {"Retry": "Ask again for what did not come", "Load the rest": "Download the images that are not in yet"}
 HELIOVIEWER_NOTE = (
     'Images: <a href="https://helioviewer.org/">Helioviewer.org</a> · events: HEK via Helioviewer · '
     "times are the archive's records"
@@ -159,8 +168,11 @@ def py_time(value):
 
 
 def parse_field(text) -> Optional[datetime]:
-    """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime, or None."""
-    text = (text or "").strip()
+    """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime,
+    also as a header or a message has it to copy (``2024-05-14T16:15:00.352Z``,
+    ``2024-05-14 16:15 UTC``); or None."""
+    text = re.sub(r"\s*(UTC?|Z)$", "", (text or "").strip())
+    text = re.sub(r"(?<=:\d\d)\.\d*$", "", re.sub(r"(?<=\d)T(?=\d)", " ", text))
     for fmt in (TIME_FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(text, fmt)
@@ -198,6 +210,8 @@ def typical_gap(times: List[datetime]) -> Optional[float]:
 def megabytes(count: int, width: int, height: int) -> str:
     """``60 MB``: about what ``count`` screenshots of the size take to download."""
     mb = count * width * height * PNG_BYTES_PER_PIXEL / 1e6
+    if mb >= 1000:
+        return f"{mb / 1000:.1f} GB"
     return f"{mb:.0f} MB" if mb >= 10 else f"{mb:.1f} MB"
 
 
@@ -547,6 +561,10 @@ class SourceTree(QTreeWidget):
             return
         super().mousePressEvent(event)
 
+    def mouseDoubleClickEvent(self, event):
+        if not event.modifiers() & Qt.ControlModifier:  # (that is the second layer's click, twice)
+            super().mouseDoubleClickEvent(event)
+
 
 class SourceDelegate(QStyledItemDelegate):
     """Group rows in the strong text, the second and third columns muted, an
@@ -583,7 +601,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def __init__(self, opener=None, target: Optional[Target] = None, loader: Optional[FrameLoader] = None, settings: Optional[QSettings] = None):
         super().__init__(use.main_window(opener) if opener is not None else None)
         self._opener = weakref.ref(opener) if opener is not None else None
-        self.setWindowTitle("Helioviewer browser")
+        self.setWindowTitle(TITLE)
         self.target = target or Target()
         self.settings = settings if settings is not None else QSettings(*SETTINGS)
         # What is loaded
@@ -600,6 +618,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.lwa_notes: List[str] = []
         self._lwa_known = False  # the frames of the movie load under way are known, and shown
         self._lwa_request = None  # what ``_load_lwa`` was asked for the frames shown
+        self._range_shown = None  # the Start and End that the frames shown are of
         self.region: Optional[hvw.Region] = None  # the reframed field, None for the full one
         self.overlay: Optional[Tuple[catalog.Source, int]] = None  # the composite's second layer and its opacity
         self.radio_fov = self.target.fov
@@ -613,7 +632,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._jobs = OrderedDict()
         self._closing = False
         self._close_after_export = False
-        self._load_at: Optional[datetime] = None
+        self._instrument = self.target.instrument or ""  # what the list selects when its entries come
+        self._prompting = False  # the well says what a Load would bring (_show_empty)
         # The range: what Start and End last held, what the user typed since,
         # and the time of interest in it (its frame is the one shown first)
         self._filled = (None, None)
@@ -670,7 +690,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.splitter.addWidget(self._build_left())
         self.splitter.addWidget(self._build_image_column())
         self.splitter.setStretchFactor(1, 1)
-        self.splitter.setSizes([400, 1000])
         page = QVBoxLayout()
         page.setContentsMargins(SPACE_L, SPACE_S, SPACE_L, SPACE_S)  # (both columns clear of the footer)
         page.setSpacing(SPACE_S)
@@ -752,6 +771,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.retry_link.hide()
         line.addWidget(self.retry_link)
         self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setToolTip("Stop what is said at the left; the images that are in stay")
         self.cancel_btn.clicked.connect(self.cancel_latest_job)
         self.cancel_btn.hide()
         line.addWidget(self.cancel_btn)
@@ -781,7 +801,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         # Room for a whole time and the calendar button, and little more:
         # there are two of them (polished first: the theme sets the font's size)
         field.ensurePolished()
-        room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + 40
+        room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
         # The calendar shades the days to the range's other end
@@ -795,7 +815,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         button.setObjectName("IconOnlyNBGButton")
         button.setIconSize(QSize(18, 18))
         button.setMinimumWidth(ICON_BUTTON_LEAST)
-        button.setToolTip(tip)
+        self._explain(button, tip)
         themed(button, lambda palette: button.setIcon(QIcon(themed_icon(icon))))
         button.clicked.connect(lambda: self.step_range(direction))
         return button
@@ -823,11 +843,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter instruments (Ctrl+F)")
+        self.filter_edit.setToolTip("Words of the name, the observatory or what it shows: 171, stereo, corona (Return loads the first one listed)")
         self.filter_edit.setClearButtonEnabled(True)
-        self.filter_edit.textChanged.connect(self._filter_tree)
+        self.filter_edit.textChanged.connect(self._filter_typed)
+        self.filter_edit.returnPressed.connect(self._filter_entered)
         layout.addWidget(self.filter_edit)
+        self.filter_note = QLabel("No instrument has these words")
+        self.filter_note.setObjectName("Hint")
+        self.filter_note.hide()
+        layout.addWidget(self.filter_note)
 
         self.tree = SourceTree()
+        self.tree.setMinimumHeight(LIST_LEAST)
         self.tree.setHeaderLabels(["Instrument", "Shows", "Cadence"])
         self.tree.setColumnCount(3)
         header = self.tree.header()
@@ -847,7 +874,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.tree.setItemDelegate(SourceDelegate(self.tree))
         self.tree.itemSelectionChanged.connect(self._selection_changed)
         self.tree.overlay_picked.connect(self._overlay_picked)
-        self.tree.setToolTip("Click an instrument; Ctrl+click another to lay it over as a second layer")
+        self.tree.itemDoubleClicked.connect(self._item_double_clicked)
+        self.tree.setToolTip("Double-click an instrument to load it; Ctrl+click another to lay it over as a second layer")
         self.tree.resized.connect(self._size_columns)
         self.lwa_group = None
         layout.addWidget(self.tree, 1)
@@ -857,13 +885,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         note = QHBoxLayout(self.instruments_note)
         note.setContentsMargins(0, 0, 0, 0)
         note.setSpacing(SPACE_S)
-        self.instruments_note_label = QLabel(
-            "Helioviewer did not answer: these are the usual instruments, and may not all have images."
-        )
+        self.instruments_note_label = QLabel("")
         self.instruments_note_label.setObjectName("Hint")
         self.instruments_note_label.setWordWrap(True)
         note.addWidget(self.instruments_note_label, 1)
-        note.addWidget(link_button("Retry", self.load_instruments), 0, Qt.AlignTop)
+        ask_again = link_button("Retry", self.load_instruments)
+        ask_again.setToolTip("Ask Helioviewer for its instruments again")
+        note.addWidget(ask_again, 0, Qt.AlignTop)
         self.instruments_note.hide()
         layout.addWidget(self.instruments_note)
 
@@ -886,6 +914,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.opacity_label.setObjectName("DetailMono")
         chip.addWidget(self.opacity_label)
         self.overlay_remove = link_button("Remove", self.remove_overlay)
+        self.overlay_remove.setToolTip("Load the instrument alone again")
         chip.addWidget(self.overlay_remove)
         self.overlay_chip.hide()
         layout.addWidget(self.overlay_chip)
@@ -902,7 +931,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             button.setProperty("labels", (label, label))
             button.setToolTip(
                 "The field of the radio image this browser was opened from" if arcsec is None
-                else f"{hvw.arcsec_text(arcsec)} across ({arcsec / hv.RSUN_ARCSEC:.1f} solar radii)"
+                else f"{arcsec / hv.RSUN_ARCSEC:.1f} solar radii across: {hvw.arcsec_text(arcsec)} from 1 AU"
             )
             self.fov_group.addButton(button, i)
             self.fov_buttons.append(button)
@@ -912,11 +941,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.fov_buttons[-1].setVisible(self.radio_fov is not None)
         self.fov_row = segmented(self.fov_buttons)
         layout.addWidget(self.fov_row)
+        line = QHBoxLayout()
+        line.setSpacing(SPACE_S)
         self.fov_hint = QLabel("")
         self.fov_hint.setObjectName("Hint")
         self.fov_hint.setWordWrap(True)
         self.fov_hint.hide()
-        layout.addWidget(self.fov_hint)
+        line.addWidget(self.fov_hint, 1)
+        self.full_field_link = link_button("Back to full field", self.back_to_full_field)
+        self.full_field_link.setToolTip("Load the preset's field again, in place of the region")
+        self.full_field_link.hide()
+        line.addWidget(self.full_field_link)
+        layout.addLayout(line)
 
         layout.addSpacing(SPACE_XS)
         self.view = hvw.FrameView(settings=self.settings)
@@ -933,10 +969,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
         caption = QHBoxLayout()
         caption.setSpacing(SPACE_S)
-        self.caption_name = QLabel("")
+        self.filter_edit.ensurePolished()
+        caption.addStrut(self.filter_edit.sizeHint().height())  # (level with the filter; the image, with the list)
+        self.caption_name = ElidedLabel("")
         self.caption_name.setObjectName("SectionTitle")
-        caption.addWidget(self.caption_name)
-        caption.addStretch()
+        caption.addWidget(self.caption_name, 1)
         self.caption_time = QLabel("")
         self.caption_time.setObjectName("Mono")
         caption.addWidget(self.caption_time)
@@ -944,6 +981,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.caption_offset.setObjectName("DetailMono")
         self.caption_offset.setProperty("muted", "true")
         caption.addWidget(self.caption_offset)
+        self.diff_hint = QLabel("")
+        self.diff_hint.setObjectName("DetailMono")
+        self.diff_hint.hide()
+        caption.addWidget(self.diff_hint)
+        self.set_base_link = link_button("Set base here", self.set_base_here)
+        self.set_base_link.hide()
+        caption.addWidget(self.set_base_link)
         caption.addSpacing(SPACE_S)
         self.caption_count = QLabel("")
         self.caption_count.setObjectName("Meta")
@@ -951,6 +995,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         layout.addLayout(caption)
 
         self.well = QStackedWidget()
+        self.well.setMinimumHeight(WELL_LEAST)
         self.well.addWidget(self.view)
         self.message = QFrame()
         self.message.setObjectName("ImageWell")
@@ -958,14 +1003,22 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
         column.addStretch()
         self.message_label = empty_note("")
-        column.addWidget(self.message_label)
+        self.message_label.setMaximumWidth(MESSAGE_WIDTH)
+        column.addLayout(self._centred(self.message_label))
         self.message_activity = ActivityLabel()
         self.message_activity.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.message_activity.hide()
         column.addWidget(self.message_activity, 0, Qt.AlignCenter)
+        # What a request came back with, in full: shown where the message is, to be read or copied
+        self.details_text = QPlainTextEdit()
+        self.details_text.setReadOnly(True)
+        self.details_text.setMaximumSize(MESSAGE_WIDTH, 110)
+        self.details_text.hide()
+        column.addLayout(self._centred(self.details_text))
         links = QHBoxLayout()
         links.addStretch()
-        self.details_link = link_button("Show details…", self._show_details)
+        self.details_link = link_button("Show details", self._toggle_details)
+        self.details_link.setToolTip("What the request came back with, in full")
         self.details_link.hide()
         links.addWidget(self.details_link)
         self.frame_retry_link = link_button("Retry", self.retry_failed)
@@ -994,6 +1047,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.view.set_radio_field(self.radio_fov, self._radio_label())
         return panel
 
+    @staticmethod
+    def _centred(widget):
+        """A row with ``widget`` in the middle, up to its greatest width."""
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(widget, 1000)
+        row.addStretch(1)
+        return row
+
     def _build_footer(self):
         bar = QFrame()
         bar.setObjectName("CanvasBar")
@@ -1015,7 +1077,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             button.setObjectName("IconOnlyNBGButton")
             button.setIconSize(QSize(16, 16))
             button.setMinimumWidth(ICON_BUTTON_LEAST)
-            button.setToolTip(tip)
+            self._explain(button, tip)
             button.clicked.connect(slot)
             setattr(self, attribute, button)
             self.transport_buttons.append((button, kind))
@@ -1059,23 +1121,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.diff_group.buttonClicked.connect(lambda button: self.set_diff_mode(DIFF_MODES[self.diff_group.id(button)]))
         self.diff_row = segmented(self.diff_buttons)
         layout.addWidget(self.diff_row)
-        self.diff_hint = QLabel("")
-        self.diff_hint.setObjectName("Hint")
-        self.diff_hint.hide()
-        layout.addWidget(self.diff_hint)
-        self.set_base_link = link_button("Set base here", self.set_base_here)
-        self.set_base_link.setToolTip("Make the frame shown the base the others are compared with")
-        self.set_base_link.hide()
-        layout.addWidget(self.set_base_link)
         self.reframe_btn = QPushButton("Reframe")
         self.reframe_btn.setCheckable(True)
         self.reframe_btn.setToolTip("Drag a box on the image to load that region at full detail (G)")
         self.reframe_btn.toggled.connect(self._reframe_toggled)
         layout.addWidget(self.reframe_btn)
-        self.full_field_link = link_button("Back to full field", self.back_to_full_field)
-        self.full_field_link.setProperty("labels", ("Back to full field", "Full field"))
-        self.full_field_link.hide()
-        layout.addWidget(self.full_field_link)
         layout.addStretch()
 
         self.zoom_buttons = []
@@ -1096,8 +1146,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.zoom_row.setSizePolicy(keep)
         layout.addWidget(self.zoom_row)
 
-        self.save_btn = QPushButton("Save frame")
-        self.save_btn.setProperty("labels", ("Save frame", "Save"))
+        self.save_btn = QPushButton("Save frame…")
+        self.save_btn.setProperty("labels", ("Save frame…", "Save…"))
         self.save_btn.setToolTip("Save the frame as shown, or without the overlays and the difference, as a PNG with a JSON record of what it is (Ctrl+S)")
         self.save_btn.clicked.connect(self.save_current_frame)
         layout.addWidget(self.save_btn)
@@ -1127,10 +1177,16 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         button.setObjectName("IconOnlyNBGButton")
         button.setIconSize(QSize(18, 18))
         button.setMinimumWidth(ICON_BUTTON_LEAST)
-        button.setToolTip(tip)
+        self._explain(button, tip)
         button.clicked.connect(slot)
         self.zoom_buttons.append((button, icon))
         return button
+
+    @staticmethod
+    def _explain(button, tip):
+        """The tooltip of a button that has only an icon, and its name for a screen reader."""
+        button.setToolTip(tip)
+        button.setAccessibleName(tip.split(" (")[0])
 
     def _setup_shortcuts(self):
         # Space and Return are not window shortcuts: a focused button, switch
@@ -1188,7 +1244,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             button.setIcon(transport_icon(kind, palette))
         self.play_btn.setIcon(transport_icon("pause" if self.playback.playing else "play", palette))
         for button, icon in self.zoom_buttons:
-            button.setIcon(QIcon(themed_icon(icon)))
+            button.setIcon(launcher_icon(icon, button.iconSize().width()))
         self.tree.viewport().update()
 
     def _restore_settings(self):
@@ -1198,12 +1254,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._check_choice(self.step_group, STEPS, None if step in ("", None, "None") else int(step))
         fps = self.settings.value(KEY.format("fps"), 4, type=int)
         self.playback.set_fps(fps)
-        sizes = self.settings.value(KEY.format("splitter"))
-        if sizes:
-            try:
-                self.splitter.setSizes([int(s) for s in sizes])
-            except (TypeError, ValueError):
-                pass
+        # (a list that was dragged shut is back; what the window has beyond the two goes to the image)
+        width = self.settings.value(KEY.format("list_width"), 0, type=int) or LIST_WIDTH
+        self.splitter.setSizes([width, LIST_WIDTH])
 
     def _reopen(self):
         """The last range loaded; with none, the last span about now."""
@@ -1352,6 +1405,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         set_tone(self.summary_label, tone)
         label, self._summary_slot = link or ("", None)
         self.retry_link.setText(label)
+        self.retry_link.setToolTip(LINK_TIPS.get(label, ""))
         self._show_summary()
 
     def _summarise(self):
@@ -1361,7 +1415,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         failed = [frame.error for frame in wanted if frame.state == FAILED]
         ready = sum(frame.state == READY for frame in wanted)
         if not text:
-            text = "Pick an instrument and a time range, then press Load."
+            text = "Nothing loaded yet"  # (what to do is in the image's place: _show_empty)
         elif not self.loading and ready < len(wanted):
             each = "frames" if self.lwa_mode else "images"
             if ready + len(failed) < len(wanted):  # it was cancelled
@@ -1542,11 +1596,15 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.set_range(start + move, end + move, focus=None if self._focus is None else self._focus + move)
         except OverflowError:
             self.say(f"There is no date {'before' if direction < 0 else 'after'} {(start if direction < 0 else end):%Y-%m-%d}")
+            return
+        if self.frames:  # (they are the range's before)
+            self.say(f"{span_text(start + move, end + move)} · press Load")
 
     def from_image(self):
         when = pane_time(self.opener())
         if when is None:
-            self.say("The image open in SolarViewer has no observation time")
+            there = getattr(use.pane_of(self.opener()), "imagename", "")
+            self.say("The image open in SolarViewer has no observation time" if there else "No image is open in SolarViewer")
             return
         self.set_time(when)
         self.say(f"Time taken from the image: {when:%Y-%m-%d %H:%M:%S} UTC")
@@ -1574,6 +1632,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.instruments_note.hide()
         if self.sources_thread is not None:  # asked again: the note's Retry
             _park(self.sources_thread)
+            self._instrument = self.selected_name() or self._instrument
         self._clear_helioviewer_items()
         self.sources = []
         row = QTreeWidgetItem()
@@ -1595,21 +1654,23 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.sources = list(sources)
         if problem:
             self.instruments_problem = problem
-            self.instruments_note_label.setToolTip(problem)
+            self.instruments_note_label.setText(f"{problem}: these are the usual instruments, and may not all have images.")
             self.instruments_note.show()
         for observatory, group in catalog.group_by_observatory(self.sources):
             item = QTreeWidgetItem()
-            item.setText(0, observatory)
+            item.setText(0, hvw.observer_name(observatory))
             item.setToolTip(0, catalog.OBSERVATORY_NAMES.get(observatory, observatory))
             item.setData(0, GROUP_ROLE, True)
             item.setFlags(Qt.ItemIsEnabled)
             for source in group:
                 child = QTreeWidgetItem()
-                child.setText(0, source.name)
+                child.setText(0, source.label)
                 child.setText(1, source.shows)
                 child.setText(2, cadence_text(source.cadence))
                 child.setData(0, SOURCE_ROLE, source)
-                child.setToolTip(0, f"{source.name}\n{source.observatory_name}\nImages usually {cadence_text(source.cadence)} apart")
+                lines = [source.name, source.shows, source.observatory_name, f"Images usually {cadence_text(source.cadence)} apart"]
+                for column in range(3):
+                    child.setToolTip(column, "\n".join(line for line in lines if line))
                 item.addChild(child)
             place = self.tree.topLevelItemCount()
             if self.lwa_group is not None:  # it stays last
@@ -1623,7 +1684,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._dim_by_range()
         self._filter_tree(self.filter_edit.text())
         if not self.tree.selectedItems():
-            wanted = self.target.instrument or self.settings.value(KEY.format("instrument"), DEFAULT_INSTRUMENT)
+            wanted = self._instrument or self.settings.value(KEY.format("instrument"), DEFAULT_INSTRUMENT)
             self.select_named(wanted) or self.select_named(DEFAULT_INSTRUMENT)
         if self.tree.selectedItems():
             self.tree.scrollToItem(self.tree.selectedItems()[0])
@@ -1632,17 +1693,21 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _size_columns(self):
         """The three columns in the list's width: the name column as wide as
-        the longest name, but never wider than half of what the cadence
-        leaves, so that what an instrument shows is not cut off for a few
-        long names (a long name is elided; its tooltip has it whole)."""
+        the longest name if the cadence and what the instruments show leave
+        that much (a name or a text that is elided is whole in its tooltip)."""
         metrics = self.tree.fontMetrics()
+        small = QFont(self.tree.font())
+        small.setPointSizeF(FONT_META)  # ("to 2011-01-11", in the cadence's place: SourceDelegate)
+        small = QFontMetrics(small)
         header = self.tree.header()
         widest = max((metrics.horizontalAdvance(item.text(0)) for _group, item in self._items()), default=80)
         wanted = widest + 2 * self.tree.indentation() + SPACE_L
-        third = max((metrics.horizontalAdvance(item.text(2)) for _group, item in self._items()), default=40) + SPACE_L
+        third = max(((small if item.data(2, NOTE_ROLE) else metrics).horizontalAdvance(item.text(2)) for _group, item in self._items()), default=0)
+        third = max(third + SPACE_L, header.sectionSizeHint(2))
         room = self.tree.viewport().width() or self.tree.width()
         if room > 0:
-            wanted = min(wanted, max(120, min(room - third - SHOWS_LEAST, (room - third) // 2)))
+            shows = metrics.horizontalAdvance(SHOWS_USUAL) + SPACE_L
+            wanted = min(wanted, max(NAMES_LEAST, room - third - shows))
         header.resizeSection(0, wanted)
         header.resizeSection(2, third)
 
@@ -1668,7 +1733,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             item.setText(1, "12 bands, 34–84 MHz" if lwa.view_of(entry) == lwa.MONTAGE else "Radio, one band")
             item.setText(2, "10–60 s")
             item.setData(0, SOURCE_ROLE, entry)
-            item.setToolTip(0, f"{entry[0]}\nFrom OVRO-LWA's daily movie, not from Helioviewer.\nFrames come every 10 to 60 s, with gaps.")
+            for column in range(3):
+                item.setToolTip(column, f"{entry[0]}\nFrom OVRO-LWA's daily movie, not from Helioviewer.\nFrames come every 10 to 60 s, with gaps.")
             group.addChild(item)
         self.tree.addTopLevelItem(group)
         group.setFirstColumnSpanned(True)
@@ -1698,7 +1764,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             item.setData(2, DIM_ROLE, bool(note))
             item.setData(2, NOTE_ROLE, bool(note))
             item.setText(2, note or cadence_text(source.cadence))
-            item.setToolTip(2, f"Images {note}" if note else "")
+            item.setToolTip(2, f"Helioviewer has {source.name} images {note}" if note else item.toolTip(0))
         self._size_columns()
         self.tree.viewport().update()
 
@@ -1714,6 +1780,24 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
                 item.setHidden(hide)
                 shown += not hide
             group.setHidden(bool(words) and shown == 0 and group.childCount() > 0)
+        self.filter_note.setVisible(bool(words) and all(item.isHidden() for _group, item in self._items()))
+
+    def _filter_typed(self, text):
+        self._filter_tree(text)
+        if self._prompting:
+            self._show_empty()  # (an instrument the words leave out is not selected for now)
+
+    def _filter_entered(self):
+        """Return in the filter loads the instrument selected or, when the
+        words leave it out, the first listed that has images of the range."""
+        listed = [item for _group, item in self._items() if not item.isHidden()]
+        if not listed:
+            return
+        if not any(item.isSelected() for item in listed):
+            first = next((item for item in listed if not item.data(0, DIM_ROLE)), listed[0])
+            self.tree.clearSelection()
+            first.setSelected(True)
+        self.load()
 
     def _entry_named(self, name):
         for _group, item in self._items():
@@ -1749,6 +1833,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return ""
         return source.name if isinstance(source, catalog.Source) else source[0]
 
+    def _item_double_clicked(self, item, _column):
+        if item.data(0, SOURCE_ROLE):
+            self.load()
+
     def _selection_changed(self):
         source = self.selected_source()
         if source is None:
@@ -1758,9 +1846,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.fov_row.setEnabled(not is_lwa)
         self._refresh_fov_hint()
         if not is_lwa:
+            far = source.observatory in catalog.FAR_OBSERVATORIES
+            self._offer(self.fov_buttons[-1], f"The radio image's field is as seen from the Earth: {source.name} sees the Sun from elsewhere" if far else "")
             self._fov_for_source(source)
             if self.overlay is not None and self.overlay[0].source_id == source.source_id:
                 self.remove_overlay()
+        if not self.frames and not self.loading and self.planner is None:
+            self._show_empty()  # (it names the instrument)
 
     # ------------------------------------------------------------ the field of view and the second layer
 
@@ -1789,7 +1881,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.fov_group.setExclusive(True)
         self._refresh_fov_hint()
         self.full_field_link.setVisible(region is not None)
-        self._fit_labels()
 
     def _refresh_fov_hint(self):
         """What the presets do not say of the field."""
@@ -1854,7 +1945,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.say("That is the layer shown already: Ctrl+click another instrument")
             return
         self.overlay = (source, self.opacity_slider.value())
-        self.overlay_label.setText(f"Overlay: {source.name}")
+        self.overlay_label.setText(f"Second layer: {source.name}")
         self.overlay_chip.show()
         self._fov_for_source(primary)
         self.say(f"{source.name} laid over {primary.name} at {self.overlay[1]} % · press Load")
@@ -1887,7 +1978,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def load(self):
         """Find the images of the range and download them, those nearest the
-        time of interest first (the first ones, when the range has none)."""
+        time of interest first (the first ones, when the range has none).
+        For the range shown already (another instrument of it, another field,
+        a region) that is the time looked at."""
         self._fields_committed()  # Return in a field loads before the field says it was edited
         got = self.range_fields()
         if got is None:
@@ -1901,6 +1994,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._remember(start, end)
         self.settings.setValue(KEY.format("step"), self.step_seconds() if self.step_seconds() is not None else "")
         at = self._focus if self._focus is not None and start <= self._focus <= end else None
+        if self.frames and self.current is not None and self._range_shown == (start, end):
+            at = self.frames[self.current].wanted
         self._stop_everything()
         if isinstance(source, catalog.Source):
             self._load_helioviewer(source, at, start, end)
@@ -1982,11 +2077,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             if self._flares_missing():
                 self.band.set_events_note(f"The flares were not fetched: {plain}")
             return
-        self.plan = self.loaded = None
+        self._nothing_loaded()
         self.set_summary(plain, "error", retry, tip)
         self._show_message(
-            f"{plain}: the list of {name} images could not be fetched. {advice}",
-            details=(plain, raw) if more else None, retry="Retry",
+            f"{plain}: the list of {name} images could not be fetched.\n{advice}",
+            details=raw if more else None, retry="Retry",
         )
 
     def _take_plan(self, request, plan):
@@ -1997,13 +2092,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.lwa_mode = False
         self._leave_lwa_look()
         self.plan, self.loaded = plan, request
+        self._range_shown = (plan.start, plan.end)
         self._take_frames(plan.frames)
         self._set_region(request.region)
         self.view.set_observer(source.observatory)
         self.toggles.set_earth_view(self.view.earth_view, source.observatory_name)
-        self.caption_name.setText(f"{source.name} · {source.observatory_name}")
         over = request.overlay
-        self.caption_name.setToolTip(f"Overlay: {over[0].name} at {over[1]} %, the archive's image nearest each time" if over else "")
+        both = [source, over[0]] if over else [source]
+        seen_by = list(dict.fromkeys(hvw.observer_name(each.observatory) for each in both))
+        self.caption_name.setText(f"{self.source_name()} · {source.observatory_name if len(seen_by) == 1 else ' and '.join(seen_by)}")
+        self.caption_name.setToolTip(f"{over[0].name} is laid over at {over[1]} %: the archive's image nearest each time" if over else "")
+        self._name_window(plan.start)
         set_source_note(self.source_line, HELIOVIEWER_NOTE)
         self.band.set_plan(plan)
         self._load_goes(plan.start, plan.end)
@@ -2011,19 +2110,19 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if not plan.frames:
             # Where the nearest image is, and a way to it
             where = outside_note(plan.start, plan.end, plan.nearest_outside)
-            parts = [f"No {source.name} images between {span_text(plan.start, plan.end)}", where, plan.message]
+            parts = [f"No {source.name} images for {span_text(plan.start, plan.end)}", where, plan.message]
             self.loaded_text, self.loaded_tone = " · ".join(part for part in parts if part), "warning"
             self._summarise()
             self.loader.release()
             self._show_message(
-                f"Helioviewer has no {source.name} images in this range." + (f" {where}." if where else ""),
+                f"Helioviewer has no {source.name} images in this range." + (f"\n{where}." if where else ""),
                 go_to=plan.nearest_outside if where else None,
             )
             return
         # With no time of interest in the range, the frames show from the first
         at = request.at
         nearest = plan.nearest(at) if at is not None else plan.frames[0]
-        summary = plan_summary(source.name, plan, self.loader.memory_bytes)
+        summary = plan_summary(self.source_name(), plan, self.loader.memory_bytes)
         far = far_note(at, nearest.observed) if at is not None else ""
         self.loaded_text, self.loaded_tone = f"{summary} · {far}" if far else summary, "warning" if far else None
         self._download(plan)
@@ -2031,8 +2130,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if self.current is None:
             self.show_frame(nearest.index)
 
+    def _name_window(self, day):
+        """What is loaded in the title bar: several browsers can be open."""
+        self.setWindowTitle(f"{self.source_name()}, {day:%Y-%m-%d} — {TITLE}")
+
     def _take_frames(self, frames, notes=None):
         """``frames`` are the ones shown from now on, none of them yet."""
+        self.playback.pause()
         self.frames = frames
         self.frame_notes = notes or {}
         self.current = None
@@ -2042,15 +2146,18 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         for label in (self.caption_time, self.caption_offset, self.caption_count):
             label.setText("")
             label.setToolTip("")
+        self.diff_hint.hide()
+        self.set_base_link.hide()
         self._find_base()
         self._refresh_controls()
 
     def _download(self, plan):
-        """Download what ``plan`` orders, nearest the time of interest first."""
+        """Download what ``plan`` orders, nearest the frame shown first (with
+        none shown yet, the time of interest)."""
         self.loading = True
         self._summarise()
         self.begin_job("frames", f"Downloading 0 of {len(plan.order())}", self.cancel_loading)
-        self.loader.start(plan, at=self.loaded.at)
+        self.loader.start(plan, at=self.loaded.at if self.current is None else self.frames[self.current].observed)
 
     def retry_failed(self):
         """Fetch what the last load did not bring: the list of images, the
@@ -2179,7 +2286,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.band.set_events_note(f"The flares could not be fetched: {error}")
             return
         self.events_rows = rows
-        self.band.set_events(rows)
+        self.band.set_events(rows, hv.event_gap(thread.start_time, thread.end_time))
         self.view.set_events(rows)
 
     def _load_goes(self, start, end):
@@ -2256,6 +2363,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             return
         entry, at = request[:2]
         self._lwa_known, self._lwa_request = True, request
+        self._range_shown = self._filled if request[-1] is not None else request[2:4]  # (a day's movie filled the fields itself)
         self.loader.release()  # Helioviewer's frames go: the movie has a budget of its own
         self.plan = self.loaded = None
         self.lwa_mode = True
@@ -2265,6 +2373,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._set_region(None)
         self.caption_name.setText(f"{entry[0]} · {lwa.OBSERVATORY}")
         self.caption_name.setToolTip("")
+        self._name_window(self.frames[0].observed)
         set_source_note(self.source_line, LWA_NOTE)
         self.band.set_goes({})
         self.band.set_events_note("")
@@ -2321,7 +2430,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         kept = " The frames shown are the last ones." if self.frames else ""
         self.set_summary(text + kept, "error", ("Retry", self.load))
         if not self.frames:
-            self._show_message(text, retry="Retry")
+            self._show_message(text.replace(". ", ".\n"), retry="Retry")  # (what happened, then what to do)
         elif self._flares_missing():
             self._fetch_events(self.plan.start, self.plan.end)
 
@@ -2396,6 +2505,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.view.set_frame(frame if frame.pixmap is shown else dataclasses.replace(frame, pixmap=shown), difference=shown is not pixmap)
         self.message_activity.stop()
         self.well.setCurrentWidget(self.view)
+        self._show_tools()
         self._zoom_changed()
 
     def _show_missing(self, frame, state):
@@ -2423,7 +2533,21 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             cadence = self.plan.source.cadence if self.plan is not None else 60
             self.caption_offset.setText(offset_text(offset) if frame.wanted != frame.observed else "")
             set_tone(self.caption_offset, "warning" if abs(offset) > cadence else None)
+        self.caption_offset.setToolTip(self.caption_time.toolTip())
         self.caption_count.setText(f"Frame {frame.index + 1} of {len(self.frames)}")
+        self._show_subtracted(frame)
+
+    def _show_subtracted(self, frame):
+        """Beside the time, that of the image subtracted; and, to choose
+        another base, the link that takes this one."""
+        mode, subtracted = self.diff_mode(), self._reference_of(frame.index)
+        base = mode == "Base" and subtracted is None
+        self.diff_hint.setText("the base" if base else f"minus {self.frames[subtracted].observed:%H:%M:%S}" if subtracted is not None else "")
+        self.diff_hint.setToolTip(self.caption_time.toolTip())
+        self.diff_hint.setVisible(bool(self.diff_hint.text()))
+        self.set_base_link.setVisible(self.diff_mode_name == "Base")
+        self.set_base_link.setEnabled(not base)
+        self.set_base_link.setToolTip("This frame is the base" if base else "Subtract this frame from the others")
 
     def _provenance_tip(self, frame) -> str:
         lines = [f"Observed {frame.observed:%Y-%m-%d %H:%M:%S} UTC"]
@@ -2442,11 +2566,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _show_message(self, text, spinner=None, details=None, retry="", go_to=None):
         """The well's message page: ``text``, a spinner with ``spinner``'s
-        text, Show details… for ``details`` (a title and the error in full),
-        a link named ``retry`` that fetches what is missing, and a way to
-        the image at ``go_to`` (the nearest one, when the range has none)."""
+        text, Show details for ``details`` (the error in full), a link named
+        ``retry`` that fetches what is missing, and a way to the image at
+        ``go_to`` (the nearest one, when the range has none)."""
+        self._prompting = False
         self._go_to = go_to
         self.go_link.setVisible(go_to is not None)
+        self.go_link.setToolTip(f"Load the images around {go_to:%Y-%m-%d %H:%M} UTC" if go_to is not None else "")
         self.message_label.setText(text)
         self.message_label.setVisible(bool(text))
         if spinner:
@@ -2455,25 +2581,44 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         else:
             self.message_activity.stop()
             self.message_activity.hide()
-        self._details = details
+        self.details_text.setPlainText(details or "")
+        self.details_text.hide()
+        self.details_link.setText("Show details")
         self.details_link.setVisible(bool(details))
         self.frame_retry_link.setText(retry)
+        self.frame_retry_link.setToolTip(LINK_TIPS.get(retry, ""))
         self.frame_retry_link.setVisible(bool(retry))
         self.well.setCurrentWidget(self.message)
+        self._show_tools()
 
     def _show_empty(self):
-        """Nothing is loaded: what a Load would bring, and how."""
+        """Nothing is loaded: what a Load would bring."""
+        self._nothing_loaded()
         start, end = self._fields()
-        valid = start is not None and end is not None and not range_problem(start, end)
-        when = f" from {span_text(start, end)}" if valid else ""
-        self._show_message(f"Choose an instrument and press Load for images{when}.")
+        name = self.selected_name()
+        if start is None or end is None or range_problem(start, end):
+            text = "Give a range of times, then press Load."
+        elif not name:
+            text = f"Choose an instrument, then press Load for its images of {span_text(start, end)}."
+        elif self._entry_named(name).data(2, NOTE_ROLE):  # (dimmed in the list)
+            text = f"Helioviewer has {name} images only {self._entry_named(name).text(2)}: choose another time or instrument."
+        else:
+            text = f"Press Load for the {name} images of {span_text(start, end)}."
+        self._show_message(text)
+        self._prompting = True
         self.loaded_text, self.loaded_tone = "", None
         self._summarise()
 
-    def _show_details(self):
-        """Show details…: the error in full, in the app's error dialog (asked for, so not in the way)."""
-        title, raw = self._details
-        show_error(self, title, "This is what the request came back with.", raw)
+    def _nothing_loaded(self):
+        """No list of images, and no name of one over the well or on the title bar."""
+        self.plan = self.loaded = None
+        self.caption_name.setText("")
+        self.setWindowTitle(TITLE)
+
+    def _toggle_details(self):
+        shown = self.details_text.isHidden()
+        self.details_text.setVisible(shown)
+        self.details_link.setText("Hide details" if shown else "Show details")
 
     def _refresh_controls(self):
         """What the footer offers, by the frames shown: with none there is
@@ -2544,17 +2689,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self.diff_base_index = there[0].index if there else 0
         if when is not None and there:
             self.diff_base_index = min(there, key=lambda f: abs((f.observed - when).total_seconds())).index
-        self._refresh_diff_hint()
-
-    def _refresh_diff_hint(self):
-        base = self.diff_mode_name in ("Base", "Base = radio time")
-        if base and 0 <= self.diff_base_index < len(self.frames):
-            self.diff_hint.setText(f"vs {self.frames[self.diff_base_index].observed:%H:%M:%S}")
-            self.diff_hint.show()
-        else:
-            self.diff_hint.hide()
-        self.set_base_link.setVisible(self.diff_mode_name == "Base")
-        self._fit_labels()
+        if self.current is not None:
+            self._show_caption(self.frames[self.current])
 
     def diff_mode(self) -> str:
         """(For the exports.) "None", "Running" or "Base"."""
@@ -2599,7 +2735,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _playing_changed(self, playing):
         self.play_btn.setIcon(transport_icon("pause" if playing else "play", theme_manager.palette))
-        self.play_btn.setToolTip("Pause (P, Space)" if playing else "Play (P, Space)")
+        self._explain(self.play_btn, "Pause (P, Space)" if playing else "Play (P, Space)")
 
     def _check_fps(self, fps):
         button = self.fps_group.button(fps)
@@ -2641,10 +2777,13 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _show_tools(self):
         """The zoom and the line under the well are there with a frame to
-        zoom and to read off."""
+        zoom and to read off, and rest while a message has its place."""
         shown = self.view.frame is not None
         self.zoom_row.setVisible(shown)
         self.readout.setVisible(shown)
+        in_view = self.well.currentWidget() is self.view
+        self.zoom_row.setEnabled(in_view)
+        self.readout.set_image_shown(in_view)
 
     def _toggle_reframe(self):
         if self.reframe_btn.isEnabled():
@@ -2654,9 +2793,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
     def _reframe_toggled(self, on):
         if on:
-            if self.view.frame_geometry is None:
+            if self.view.frame_geometry is None or self.well.currentWidget() is not self.view:
                 self.reframe_btn.setChecked(False)
-                self.say("Wait for a frame, then drag a box on it")
+                self.say("Wait for the image, then drag a box on it" if self.loading else "Go to a frame that has its image, then drag a box on it")
                 return
             self.playback.pause()
             self.view.start_reframe()
@@ -2680,6 +2819,8 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.view.cancel_reframe()
         elif self.band.cancel_drag():
             pass
+        elif self.filter_edit.hasFocus() and self.filter_edit.text():
+            self.filter_edit.clear()
         elif self.band.axis.zoomed:
             self.band.axis.whole_range()
 
@@ -2692,6 +2833,12 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return self.current or 0
 
     def source_name(self):
+        """What the frames show: the instrument, and the one laid over it."""
+        if self.loaded is not None and self.loaded.overlay is not None:
+            return f"{self.instrument_name()} + {self.loaded.overlay[0].name}"
+        return self.instrument_name()
+
+    def instrument_name(self):
         if self.lwa_mode and self.frames:
             held = self.caption_name.text().split(" · ")[0]
             return held or lwa.ALL_BANDS
@@ -2742,7 +2889,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     # ------------------------------------------------------------ the window
 
     def _footer_buttons(self):
-        return self.diff_buttons + [self.reframe_btn, self.full_field_link, self.link_btn, self.save_btn, self.use_btn, self.export_btn]
+        return self.diff_buttons + [self.reframe_btn, self.link_btn, self.save_btn, self.use_btn, self.export_btn]
 
     @staticmethod
     def _saving(bar, button):
@@ -2750,7 +2897,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         pair = button.property("labels")
         if not pair or not button.isVisibleTo(bar):
             return 0
-        metrics = bar.fontMetrics()
+        metrics = button.fontMetrics()
         return max(0, metrics.horizontalAdvance(pair[0]) - metrics.horizontalAdvance(pair[1]))
 
     @classmethod
@@ -2780,13 +2927,14 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         bars do not size the window (they would hold it at their full
         labels); the window itself stops where the short ones end."""
         width = self.width()
-        # The header's short width is taken before its labels change: its
-        # segments sit in frames of their own, and the row only learns their
-        # new widths with the next layout pass
+        # The short widths are taken before the labels change: the segments
+        # sit in frames of their own, and a bar only learns their new widths
+        # with the next layout pass
         header_full, header_short = self._bar_widths(self.header, self.span_buttons + self.step_buttons, self._compact)
+        footer_short = self._footer_width(2)
         footer = next((level for level in (0, 1) if self._footer_width(level) <= width), 2)
         self._set_compact(header_full > width or width < NARROW_WIDTH, footer)
-        self.setMinimumWidth(max(header_short, self._footer_width(2), 0))
+        self.setMinimumWidth(max(header_short, footer_short))
         self.band.set_compact(width < NARROW_WIDTH)
 
     def _set_compact(self, compact, footer=None):
@@ -2842,7 +2990,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._drop_events_fetch()
         _park(self.sources_thread)
         self.loader.close(wait_ms=0)  # a request under way is parked, not waited for
-        self.settings.setValue(KEY.format("splitter"), self.splitter.sizes())
+        self.settings.setValue(KEY.format("list_width"), self.splitter.sizes()[0])
         # The frames go now: the theme's hold on the window can outlast it
         self.view.set_frame(None)
         self.frames = []

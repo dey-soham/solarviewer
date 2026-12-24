@@ -82,6 +82,8 @@ class WorkDialog(QDialog):
         self.accept()
 
 
+QUIT_WAIT_MS = 2000  # how long the application's end waits for a job to stop and clear up
+
 _jobs = set()  # those running: a QThread must outlive its run, whatever became of its window
 
 
@@ -140,5 +142,8 @@ def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…"):
     dialog.cancel_requested.connect(lambda: state.update(cancelled=True))
     QTimer.singleShot(0, job.start)  # (finish must come after exec_)
     dialog.exec_()
+    if not dialog._finished:  # SolarViewer is quitting, which ends its dialogs: no half-written file is left
+        state["cancelled"] = True
+        job.wait(QUIT_WAIT_MS)
     dialog.deleteLater()
     return Outcome(state["result"], state["error"], state["cancelled"])

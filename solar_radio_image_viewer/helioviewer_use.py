@@ -140,6 +140,8 @@ def fits_file(opener, frame, name, whole=False, say=None, dialog_parent=None):
         logger.warning("No FITS for %s (id %s): %r", what, frame.image_id, trouble[0])
         show_error(dialog_parent, f"Could not get the archive image of {what}", hv.explained(trouble[0]), outcome.error)
         return None
+    if outcome.result is None:  # (SolarViewer is quitting: its dialogs end before what they wait for)
+        return None
     return Path(outcome.result)
 
 
@@ -221,6 +223,7 @@ def open_beside(opener, frame, name, whole=False, say=None, dialog_parent=None):
 def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's contours on the radio image, as a new external contour
     layer that is loaded and switched on; the layer, or None."""
+    from .core.contours import LOAD_FAILED
     from .processing.contour_layers import new_contour_layer
 
     why_not = why_not_contours(opener)
@@ -235,14 +238,17 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
     layer = new_contour_layer(
         len(pane.contour_layers), source="external", external_image=str(path), label=describe(frame, name), enabled=True
     )
+    switch = getattr(pane, "show_contours_checkbox", None)
+    shown = switch is not None and switch.isChecked()
     pane.contour_layers.append(layer)
     pane.load_contour_data(layer)
     if layer.get("contour_data") is None:
         pane.contour_layers.remove(layer)
+        if shown and not switch.isChecked():
+            switch.setChecked(True)  # (a Cancel switches every contour off: those shown before stay)
         if say:
-            say(f"Could not read contours from {path.name}")
+            say(f"Could not read contours from {path.name}" if layer["loaded_path"] is LOAD_FAILED else "Cancelled")
         return None
-    switch = getattr(pane, "show_contours_checkbox", None)
     if switch is not None and not switch.isChecked():
         switch.setChecked(True)  # (draws the layers it has, this one loaded)
     elif hasattr(pane, "on_checkbox_changed"):

@@ -965,27 +965,26 @@ SECTIONS = (
         Para("Solar images from Helioviewer (SDO, SOHO, STEREO and more) over a time range, to see "
              "a radio image in context. It needs the network."),
         Bullets((
-            Item("{Apps → Helioviewer browser} opens on the time of the image open in the main window "
-                 "and loads its images at once; without an image, it opens on the last range used. "
-                 "The sun button in the inspector header opens half an hour either side of the "
-                 "image's time, and marks that time on the band (**Radio image**).",
+            Item("{Apps → Helioviewer browser} opens on the image in the current tab, as the sun button in "
+                 "its inspector header does: it loads the images of half an hour either side of its time "
+                 "at once, and marks that time on the band (**Radio image**). Without an image, it opens "
+                 "on the last range used.",
                  "Apps → Helioviewer browser"),
-            "Click an instrument in the list at the left (hold `Ctrl` and click a second one to lay it "
-            "over the first), set **Start** and **End** (UTC), or a **Span** about the middle (48 "
-            "hours at most), and press **Load**.",
+            "Double-click an instrument in the list at the left to load it (hold `Ctrl` and click a second "
+            "one to lay it over the first). For other times, set **Start** and **End** (UTC), or a "
+            "**Span** about the middle (48 hours at most), and press **Load**.",
             "Step through the frames, or play them, with the buttons under the image (`P` plays and "
             "pauses, `[` and `]` step); the band under it shows the frames and the flares of the "
             "range.",
             "The difference buttons show each frame minus the one before it (**Running**) or minus a "
-            "base frame (**Base**, or **Base = radio time** when opened with the sun button in the "
-            "inspector header), and "
+            "base frame (**Base**, or **Base = radio time** when opened on an image), and "
             "**Reframe** loads a region you drag at full detail.",
-            "**Export…** writes a movie (MP4, GIF) or PNG frames, **Save frame** the frame shown, and "
+            "**Export…** writes a movie (MP4, GIF) or PNG frames, **Save frame…** the frame shown, and "
             "**Use in viewer** fetches the frame's FITS image for SolarViewer: in a new tab, beside "
             "the radio image, or as a contour layer. **Copy Helioviewer link** puts a link to the same "
             "view on helioviewer.org on the clipboard.",
         )),
-        Tip("Keep the image's tab open while you use the browser it opened."),
+        Tip("The browser stays open when the tab of the image it was opened from is closed."),
     ), "other"),
     Section("downloads", "Other windows", "Downloading data", (
         Heading("Solar images"),

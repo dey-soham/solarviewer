@@ -777,8 +777,12 @@ def get_stylesheet(palette, is_dark=True):
         border: 1px solid {p['divider']};
         border-radius: {RADIUS}px;
     }}
-    QFrame#ImageWell QLabel {{ /* on black in both themes */
+    /* (the well is black in either theme: what lies on it takes the dark one's colours) */
+    QFrame#ImageWell QLabel {{
         color: {DARK_PALETTE['text_secondary']};
+    }}
+    QFrame#ImageWell QPushButton#LinkButton {{
+        color: {DARK_PALETTE['link']};
     }}
     QFrame#RecentRow {{
         background-color: transparent;
@@ -1576,6 +1580,15 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QCheckBox#Switch:disabled {{
         color: {p['disabled']};
+    }}
+    QLabel#SwitchLabel {{
+        color: {p['text_dim']};
+    }}
+    QLabel#SwitchLabel[on="true"] {{
+        color: {p['text']};
+    }}
+    QFrame#Surface[on="true"] {{
+        border: 1px solid {p['border_light']};
     }}
     QCheckBox#Switch::indicator {{
         width: 24px;
