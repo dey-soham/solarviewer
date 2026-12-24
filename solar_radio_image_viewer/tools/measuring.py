@@ -16,6 +16,8 @@ from .roi_stats import shift_held
 
 logger = logging.getLogger(__name__)
 
+GIVEN_UP = "Line given up: click the first point again"
+
 
 def length_text(arcsec):
     """An angle as the Ruler writes it: 36.10″, or 52.83′ from a minute on."""
@@ -109,7 +111,7 @@ class MeasuringMixin:
         """Esc gives up the line being drawn, or the cut whose dialog is
         open: the tool waits for a first click again."""
         if event.key == "escape" and self.give_up_measuring():
-            self.show_status_message("Line given up: click the first point again")
+            self.show_status_message(GIVEN_UP)
             self.canvas.key_taken = True  # (not the window's key as well)
 
     def give_up_measuring(self):

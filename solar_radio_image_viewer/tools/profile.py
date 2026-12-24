@@ -32,7 +32,7 @@ from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
 from ..ui.widgets import button_bar, dialog_layout, segmented
-from .measuring import point_text, take_off
+from .measuring import GIVEN_UP, point_text, take_off
 from .preview import contrast_colors, halo, measure_preview
 
 logger = logging.getLogger(__name__)
@@ -290,9 +290,16 @@ class ProfileMixin:
         dialog.setWindowTitle(title)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         set_hand_cursor(dialog)
-        dialog.rejected.connect(self._clear_profile)
+
+        def given_up():
+            if self._profile_dialog is dialog:  # (else what clears the cut closes it)
+                self._clear_profile()
+                self.show_status_message(GIVEN_UP)
+
+        dialog.rejected.connect(given_up)
         self._profile_dialog = dialog
         self._measured_image = self.imagename
+        self.show_status_message(f"{title}: Extract profile plots the cut, Esc gives it up")
         return dialog, dialog_layout(dialog)
 
     def _cut_buttons(self, dialog, ends, radial):
