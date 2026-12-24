@@ -767,13 +767,12 @@ class PanelsMixin:
             "Read large images at a lower resolution, to look through them quickly.\n"
             "Values and statistics are then of the pixels read."
         )
-        # Says "preview" while the image shown is the reduced one
+        # Says "preview" while the image shown is a reduced one (show_image_stats)
         self.downsample_status = QLabel("")
         self.downsample_status.setObjectName("Hint")
         set_tone(self.downsample_status, "success")
 
         def update_fast_load_status(checked):
-            self.downsample_status.setText("preview" if checked else "")
             # Contour data is reloaded at the new resolution
             self.invalidate_contours()
             if self.current_image_data is not None and self.imagename:
@@ -790,7 +789,6 @@ class PanelsMixin:
                     self.downsample_toggle.blockSignals(True)
                     self.downsample_toggle.setChecked(not checked)
                     self.downsample_toggle.blockSignals(False)
-                    self.downsample_status.setText("" if checked else "preview")
                     return
                 if view is not None:
                     self._show_same_part(view)

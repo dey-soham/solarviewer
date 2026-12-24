@@ -420,8 +420,8 @@ SECTIONS = (
         Para("This block gives the image's size, its Max, the noise in the RMS box (**Box RMS**) and "
              "the positive dynamic range (**Pos. DR**). The **Statistics** tab has more ([[regions]])."),
         Bullets((
-            "**Fast load** reads large images at a reduced resolution, for quick browsing; it says "
-            "**preview** while it is on. Turn it off before you measure.",
+            "**Fast load** reads large images at a reduced resolution, for quick browsing; **preview** "
+            "beside it says that the image shown was read so. Turn it off before you measure.",
             "**RMS box…** sets where the noise is measured: by default a band along the bottom "
             "of the image. The noise is the σ of the **Threshold** of the ratios and the angle, of "
             "**Median ± 3σ** and of contours in **Sigma**, and what the dynamic ranges are over, so "
