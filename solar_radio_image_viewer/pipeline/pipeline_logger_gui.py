@@ -405,6 +405,8 @@ class LogTableWidget(QTableView):
         return self.currentIndex().row()
 
     def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
+        # (the scroll bar may still end where the rows before did)
+        self.executeDelayedItemsLayout()
         # Capture current horizontal scroll position
         h_val = self.horizontalScrollBar().value()
         # Perform standard scroll (handles vertical positioning smoothly)
@@ -927,6 +929,9 @@ class PipelineLoggerGUI(QMainWindow):
         # Whether new lines scroll the table to them: not once one has gone to
         # a line further up
         self._follows = True
+        # Where one last scrolled to, for when the filters change: the first
+        # line in view, by its number in the log, or None: the end
+        self._place = 0
 
         # Initialize empty queue for logs
         self.log_queue = Queue()
@@ -1259,6 +1264,8 @@ class PipelineLoggerGUI(QMainWindow):
 
     def _on_scrolled(self, value):
         self._follows = value == self.log_table.verticalScrollBar().maximum()
+        row, numbers = self.log_table.rowAt(0), self.log_model.numbers
+        self._place = numbers[row] if not self._follows and 0 <= row < len(numbers) else None
 
     def _on_selected(self, *_):
         selection = self.log_table.selectionModel()
@@ -1275,7 +1282,7 @@ class PipelineLoggerGUI(QMainWindow):
     def _scroll_to_bottom(self):
         """Scroll to the last row."""
         if self.log_table.rowCount() > 0:
-            self.log_table.scrollToBottom()
+            self._go_to_end()
             self.log_table.selectRow(self.log_table.rowCount() - 1)
 
     def _jump_to_next_error(self):
@@ -1305,26 +1312,24 @@ class PipelineLoggerGUI(QMainWindow):
     def _change(self, change, *args, **kwargs):
         """Fill the table anew with ``change``, a method of the model, and
         come back to where it stood: to the end if it was there, else to the
-        line selected, else to the first one in view (or those next to them,
-        if they are gone)."""
+        line selected, else to where one last scrolled (or to the lines after
+        them, if they are gone)."""
         table, model = self.log_table, self.log_model
-        bar = table.verticalScrollBar()
-        follows, at_end = self._follows, 0 < bar.maximum() == bar.value()
+        follows, place = self._follows, self._place
         row = table.currentRow() if table.selectionModel().hasSelection() else -1
         selected = model.numbers[row] if row >= 0 else None
-        first = model.numbers[table.rowAt(0)] if bar.value() else 0
         change(*args, **kwargs)
-        if selected is not None and model.row_of(selected) < len(model.numbers):
-            row = model.row_of(selected)
-            if model.numbers[row] == selected:
-                self._select(row)
-            else:
-                self._show_row(row, QAbstractItemView.PositionAtCenter)
-        elif not at_end:
-            self._show_row(model.row_of(first), QAbstractItemView.PositionAtTop)
-        if follows and at_end:
+        row = len(model.numbers) if selected is None else model.row_of(selected)
+        beside = row < len(model.numbers)  # the line selected, or one after it
+        if beside and model.numbers[row] == selected:
+            table.selectRow(row)
+        if place is None and (follows or not beside):
             table.scrollToBottom()
-        self._follows = follows
+        elif beside:
+            self._show_row(row, QAbstractItemView.PositionAtCenter)
+        else:
+            self._show_row(model.row_of(place), QAbstractItemView.PositionAtTop)
+        self._follows, self._place = follows, place
 
     # ------------------------------------------------------------ filtering
 
@@ -1436,7 +1441,7 @@ class PipelineLoggerGUI(QMainWindow):
 
     def _go_to_end(self):
         self.log_table.scrollToBottom()
-        self._follows = True
+        self._follows, self._place = True, None
 
     def _toggle_auto_refresh(self, on):
         """Follow the log file, or leave it; new lines wait until it is on."""
@@ -1520,7 +1525,7 @@ class PipelineLoggerGUI(QMainWindow):
                 self.log_model.set_logs(entries)
                 self.log_table.scrollToTop()  # (from where the log before stood)
                 self.log_table.horizontalScrollBar().setValue(0)
-                self._follows = True
+                self._follows, self._place = True, 0
                 if self.log_model.tail:
                     self._go_to_end()
         self.log_monitor.follow(loader.path, position, loader.tail, loader.lines)
