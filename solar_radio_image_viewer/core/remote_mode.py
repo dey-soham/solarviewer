@@ -16,8 +16,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
-from ..ui.styles import set_hand_cursor, set_tone
+from ..ui.errors import ask, show_error, show_warning
 
 logger = logging.getLogger(__name__)
 
@@ -59,8 +58,10 @@ def _masks_dir():
 
 
 def _sunpy_dirs():
-    # Check both ~/sunpy and ~/.sunpy
-    return [Path.home() / "sunpy", Path.home() / ".sunpy"]
+    """SunPy's own folders, ~/sunpy and ~/.sunpy (but for a checkout of its
+    source, which is not a cache)."""
+    folders = [Path.home() / "sunpy", Path.home() / ".sunpy"]
+    return [folder for folder in folders if not (folder / ".git").exists()]
 
 
 def _legacy_dir():
@@ -74,113 +75,75 @@ def _helioviewer_dir():
     return helioviewer_api.cache_root()
 
 
-def _helioviewer_apart():
-    """Whether the Helioviewer folder lies outside the main cache (counted on its own then)."""
-    try:
-        _helioviewer_dir().relative_to(_cache_root())
-    except ValueError:
-        return True
-    return False
+# The caches, in the order Manage cache lists them: name, and what each holds
+_CACHES = {
+    "remote": ("Server files", "Images and other files opened from servers over SSH."),
+    "pieces": ("Dynamic spectrum slices", "Parts of dynamic spectra read from servers."),
+    "masks": ("Dynamic spectrum masks", "The masks drawn on dynamic spectra. Clearing forgets them."),
+    "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
+    "helioviewer": ("Helioviewer frames", "Images of the Helioviewer browser, kept to 2 GB."),
+    "other": (
+        "Other downloads",
+        "Calibration tables for LASCO and SECCHI images, time tables, and answers of web services.",
+    ),
+    "sunpy": (
+        "SunPy's data",
+        "Everything in SunPy's own folders: AIA pointing tables, .nc files, and what was downloaded "
+        "with SunPy outside SolarViewer.",
+    ),
+    "old": ("Old cache", "That of SolarViewer's earlier versions."),
+}
 
 
-def _measure_caches(remote_cache):
-    """[(key, name, bytes, files, description)] of each cache."""
+def _inside(folder):
+    return list(folder.iterdir()) if folder.is_dir() else []
 
-    def size_of(*folders, pattern="*"):
+
+def _cache_paths(key):
+    """The files and folders that are the cache ``key``. Between them the
+    caches have all there is in the main cache folder."""
+    root = _cache_root()
+    remote = root / "remote"
+    if key == "remote":
+        # (all but the slices, and the cache's list of what it has)
+        return [path for path in _inside(remote) if path.name not in ("pieces", "cache_metadata.json")]
+    if key == "other":
+        listed = {remote, _masks_dir(), root / "noaa_events", _helioviewer_dir()}
+        return [path for path in _inside(root) if path not in listed]
+    return {
+        "pieces": [_pieces_dir()],
+        "masks": [_masks_dir()],
+        "noaa": [root / "noaa_events"],
+        "helioviewer": [_helioviewer_dir()],
+        "sunpy": _sunpy_dirs(),
+        "old": [_legacy_dir()],
+    }[key]
+
+
+def _cache_place(key):
+    """Where the cache ``key`` is, for its tooltip."""
+    if key in ("remote", "other"):
+        folders = [_cache_root() / ("remote" if key == "remote" else "")]
+    else:
+        folders = [path for path in _cache_paths(key) if path.exists()]
+    return " and ".join(str(folder) for folder in folders)
+
+
+def _measure_caches():
+    """[(key, bytes, files)] of the caches that hold something."""
+    measured = []
+    for key in _CACHES:
         size = count = 0
         try:
-            for folder in folders:
-                found = _folder_size(folder, pattern)
+            for path in _cache_paths(key):
+                found = _folder_size(path) if path.is_dir() else (path.stat().st_size, 1) if path.exists() else (0, 0)
                 size += found[0]
                 count += found[1]
-        except Exception:
-            pass
-        return size, count
-
-    try:
-        remote_size, remote_count = remote_cache.get_cache_size()
-    except Exception:
-        remote_size = remote_count = 0
-    cache_info = [
-        (
-            "remote",
-            "Remote Files Cache",
-            remote_size,
-            remote_count,
-            "Downloaded files from remote SSH servers",
-        ),
-        # Slices of dynamic spectra read from servers, and their masks
-        (
-            "pieces",
-            "Dynamic Spectrum Slices",
-            *size_of(_pieces_dir()),
-            "Parts of dynamic spectra read from servers (read again when needed)",
-        ),
-        (
-            "masks",
-            "Dynamic Spectrum Masks",
-            *size_of(_masks_dir(), pattern="*.json"),
-            "Masks drawn on dynamic spectra (clearing forgets them)",
-        ),
-        (
-            "noaa",
-            "Solar Activity Cache",
-            *size_of(_cache_root() / "noaa_events"),
-            "Solar events, active regions, conditions, and spectrographs",
-        ),
-    ]
-
-    # The Helioviewer browser's frames (PNG with a JSON sidecar each) and FITS files
-    helioviewer_size, helioviewer_count = size_of(_helioviewer_dir())
-    if helioviewer_size > 0:
-        cache_info.append(
-            (
-                "helioviewer",
-                "Helioviewer Frames",
-                helioviewer_size,
-                helioviewer_count,
-                "Images from the Helioviewer browser, kept to 2 GB (downloaded again when needed)",
-            )
-        )
-
-    sunpy_size, sunpy_count = size_of(*_sunpy_dirs())
-    if sunpy_size > 0:
-        cache_info.append(
-            (
-                "sunpy",
-                "Sunpy Data Cache",
-                sunpy_size,
-                sunpy_count,
-                "Everything in ~/sunpy and ~/.sunpy, SunPy's own folders: AIA pointing "
-                "tables, .nc files, and any data downloaded with SunPy outside SolarViewer",
-            )
-        )
-
-    # Old solarviewer_cache (if exists)
-    old_cache_size, old_cache_count = size_of(_legacy_dir())
-    if old_cache_size > 0:
-        cache_info.append(
-            (
-                "old",
-                "Legacy Cache",
-                old_cache_size,
-                old_cache_count,
-                "Old cache location (~/.solarviewer_cache)",
-            )
-        )
-    return cache_info
-
-
-# Each cache, as named once cleared
-_CLEARED_NAMES = {
-    "remote": "Remote Files",
-    "pieces": "Dynamic Spectrum Slices",
-    "masks": "Dynamic Spectrum Masks",
-    "noaa": "Solar Activity",
-    "helioviewer": "Helioviewer Frames",
-    "sunpy": "Sunpy Data",
-    "old": "Legacy Cache",
-}
+        except OSError as e:
+            logger.warning(f"Could not measure all of the {key} cache: {e}")
+        if size:
+            measured.append((key, size, count))
+    return measured
 
 
 def _sunpy_folders_text(format_size):
@@ -205,17 +168,13 @@ def _clear_cache(key, remote_cache):
         if key == "remote":
             remote_cache.clear_cache()
         else:
-            folders = {
-                "pieces": [_pieces_dir()],
-                "masks": [_masks_dir()],
-                "noaa": [_cache_root() / "noaa_events"],
-                "helioviewer": [_helioviewer_dir()],
-                "sunpy": _sunpy_dirs(),
-                "old": [_legacy_dir()],
-            }[key]
-            for folder in folders:
-                if folder.exists():
-                    shutil.rmtree(folder)
+            for path in _cache_paths(key):
+                # (a link to a folder elsewhere stays, and what is in there goes)
+                for item in _inside(path) if path.is_symlink() else [path]:
+                    if item.is_dir() and not item.is_symlink():
+                        shutil.rmtree(item)
+                    elif item.exists() or item.is_symlink():
+                        item.unlink()
         return True
     except Exception as e:
         logger.error(f"Error clearing the {key} cache: {e}")
@@ -224,19 +183,7 @@ def _clear_cache(key, remote_cache):
 
 def _total_cache_size():
     """Bytes in all the caches."""
-    total_size = 0
-    # 1. Main solarviewer cache (~/.cache/solarviewer): this includes remote
-    # files, noaa events, and the Helioviewer frames unless $XDG_CACHE_HOME
-    # puts them elsewhere. 2. Sunpy cache. 3. Legacy cache.
-    folders = [_cache_root(), *_sunpy_dirs(), _legacy_dir()]
-    if _helioviewer_apart():
-        folders.append(_helioviewer_dir())
-    for folder in folders:
-        try:
-            total_size += _folder_size(folder)[0]
-        except Exception:
-            pass
-    return total_size
+    return sum(size for _key, size, _files in _measure_caches())
 
 
 def _disconnect(connection):
@@ -478,18 +425,8 @@ class RemoteModeMixin:
             self._health_check_timer.stop()
 
     def show_cache_manager(self):
-        """Show cache management dialog with options to clear different cache types."""
-        from PyQt5.QtWidgets import (
-            QCheckBox,
-            QDialog,
-            QFrame,
-            QHBoxLayout,
-            QLabel,
-            QPushButton,
-            QVBoxLayout,
-        )
-
-        from ..ui.widgets import button_bar, dialog_layout
+        """What SolarViewer keeps on this computer, to clear what the user ticks."""
+        from ..dialogs.cache_manager import CacheDialog
 
         # Check if dialog is already open
         if hasattr(self, "_cache_manager_dialog") and self._cache_manager_dialog:
@@ -503,206 +440,102 @@ class RemoteModeMixin:
 
             self.remote_cache = RemoteFileCache()
         try:
-            cache_info = run_in_thread(
-                self, "Measuring the caches…", _measure_caches, self.remote_cache
-            )
+            measured = run_in_thread(self, "Measuring the caches…", _measure_caches)
         except Cancelled:
             self.statusBar().showMessage("Cancelled", 3000)
             return
 
-        dialog = QDialog(self)
+        dialog = CacheDialog(
+            [(key, *_CACHES[key], _cache_place(key), size, files) for key, size, files in measured],
+            self._format_size,
+            self,
+        )
         self._cache_manager_dialog = dialog  # Keep reference
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.finished.connect(lambda: setattr(self, "_cache_manager_dialog", None))
-
-        dialog.setWindowTitle("Cache manager")
-        set_hand_cursor(dialog)
-        dialog.setMinimumWidth(500)
-        layout = dialog_layout(dialog)
-
-        desc = QLabel("Select which caches to clear. This action cannot be undone.")
-        desc.setWordWrap(True)
-        desc.setObjectName("Hint")
-        layout.addWidget(desc)
-
-        # Create checkboxes for each cache type
-        checkboxes = {}
-        total_size = 0
-
-        for key, name, size, count, description in cache_info:
-            if size > 0:  # Only show categories that have data
-                group = QFrame()
-                group.setObjectName("Card")
-                group_layout = QVBoxLayout(group)
-                group_layout.setContentsMargins(12, 8, 12, 8)
-                group_layout.setSpacing(4)
-
-                # Checkbox with name and size
-                files = "1 file" if count == 1 else f"{count} files"
-                cb = QCheckBox(f"{name} ({self._format_size(size)}, {files})")
-                cb.setChecked(False)
-                checkboxes[key] = cb
-                group_layout.addWidget(cb)
-
-                # Description
-                desc_label = QLabel(description)
-                desc_label.setObjectName("Hint")
-                desc_label.setWordWrap(True)
-                desc_label.setIndent(cb.sizeHint().height())  # under the name, past the box
-                group_layout.addWidget(desc_label)
-
-                layout.addWidget(group)
-                total_size += size
-
-        if not checkboxes:
-            # Nothing to choose or clear: say so, and only Close
-            desc.setText("All caches are empty.")
-            box, _ = button_bar(secondary=("Close", dialog.reject))
-            layout.addWidget(box)
-            dialog.show()  # Non-modal
-            dialog.raise_()
-            dialog.activateWindow()
-            return
-
-        layout.addStretch()
-
-        # Buttons
-        btn_layout = QHBoxLayout()
-
-        select_all_btn = QPushButton("Select all")
-        select_all_btn.setAutoDefault(False)
-        select_all_btn.clicked.connect(
-            lambda: [
-                cb.setChecked(True) for cb in checkboxes.values() if cb.isEnabled()
-            ]
-        )
-        btn_layout.addWidget(select_all_btn)
-
-        if checkboxes:
-            total_label = QLabel(f"Total: {self._format_size(total_size)}")
-            total_label.setObjectName("Hint")
-            btn_layout.addWidget(total_label)
-
-        btn_layout.addStretch()
-
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.setAutoDefault(False)
-        cancel_btn.clicked.connect(dialog.reject)
-        btn_layout.addWidget(cancel_btn)
-
-        clear_btn = QPushButton("Clear selected")
-        clear_btn.setAutoDefault(False)
-        set_tone(clear_btn, "error")
-
-        def do_clear():
-            # Get list of selected cache keys
-            selected_keys = [k for k, cb in checkboxes.items() if cb.isChecked()]
-
-            if not selected_keys:
-                self.statusBar().showMessage(
-                    "No cache categories selected to clear", 5000
-                )
-                return
-
-            # Confirm before clearing
-            reply = QMessageBox.question(
-                self,
-                "Clear the selected caches?",
-                f"Are you sure you want to clear the selected caches ({len(selected_keys)})?\n\nThis action cannot be undone.",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-
-            if reply != QMessageBox.Yes:
-                return
-            if "masks" in selected_keys:
-                reply = QMessageBox.warning(
-                    self,
-                    "Clear the masks?",
-                    "Clearing the dynamic spectrum masks forgets the masks drawn on "
-                    "every spectrum (File > Save Masks keeps a copy). Clear them?",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                )
-                if reply != QMessageBox.Yes:
-                    selected_keys.remove("masks")
-                    if not selected_keys:
-                        return
-            if "sunpy" in selected_keys:
-                # These are SunPy's folders, not SolarViewer's alone: say
-                # which, and what else is in them
-                folders = _sunpy_folders_text(self._format_size)
-                reply = QMessageBox.warning(
-                    self,
-                    "Delete SunPy's folders?",
-                    "Clearing the Sunpy Data Cache deletes everything in:\n\n"
-                    f"{folders}\n\n"
-                    "These are SunPy's own folders. Data downloaded with SunPy outside "
-                    "SolarViewer (Fido, sample data) is kept there by default and is "
-                    "deleted too. Delete them?",
-                    QMessageBox.Yes | QMessageBox.No,
-                    QMessageBox.No,
-                ) if folders else QMessageBox.Yes
-                if reply != QMessageBox.Yes:
-                    selected_keys.remove("sunpy")
-                    if not selected_keys:
-                        return
-
-            cleared = []
-            try:
-                for number, key in enumerate(selected_keys, 1):
-                    name = _CLEARED_NAMES[key]
-                    clearing = f"Clearing {name} ({number} of {len(selected_keys)})…"
-                    if run_in_thread(dialog, clearing, _clear_cache, key, self.remote_cache):
-                        cleared.append(name)
-            except Cancelled:
-                # A deletion under way cannot be stopped; the rest is spared
-                self.statusBar().showMessage(
-                    f"Stopped: {name} is still being cleared, the caches after it are kept",
-                    8000,
-                )
-                self._update_cache_menu_item()
-                dialog.reject()
-                return
-
-            if "remote" in selected_keys:
-                from ..remote import RemoteFileBrowser
-
-                if hasattr(RemoteFileBrowser, "_listing_cache"):
-                    RemoteFileBrowser._listing_cache.clear()
-
-            if cleared:
-                self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 5000)
-                QMessageBox.information(
-                    self,
-                    "Caches cleared",
-                    "Successfully cleared:\n• " + "\n• ".join(cleared),
-                )
-                self._update_cache_menu_item()
-                dialog.accept()
-            else:
-                QMessageBox.warning(self, "Could not clear the caches", "The selected caches were not cleared. Check that no other window is using them and try again.")
-
-        clear_btn.clicked.connect(do_clear)
-        btn_layout.addWidget(clear_btn)
-
-        def follow_choice():
-            """Clear selected only with something selected, Select all
-            only with something left to select."""
-            chosen = [cb.isChecked() for cb in checkboxes.values()]
-            clear_btn.setEnabled(any(chosen))
-            # (in red only while it can clear: the tone has no dimmed look)
-            set_tone(clear_btn, "error" if any(chosen) else None)
-            select_all_btn.setEnabled(not all(chosen))
-
-        for cb in checkboxes.values():
-            cb.toggled.connect(follow_choice)
-        follow_choice()
-
-        layout.addLayout(btn_layout)
+        dialog.clearRequested.connect(self._clear_caches)
         dialog.show()  # Non-modal
         dialog.raise_()
         dialog.activateWindow()
+
+    def _may_clear(self, keys):
+        """Those of the caches ``keys`` that the user wants cleared, once told
+        what cannot be fetched again. None at all: they thought better of it."""
+        dialog = self._cache_manager_dialog
+        if set(keys) - {"masks", "sunpy"} and not ask(
+            dialog,
+            "Clear the selected caches?",
+            "What they hold is deleted from this computer. It is fetched again when it is needed.",
+            "Clear",
+        ):
+            return []
+        if "masks" in keys and not ask(
+            dialog,
+            "Forget the masks?",
+            "The masks drawn on every dynamic spectrum are lost. File > Save masks… in the dynamic "
+            "spectrum viewer keeps those of a spectrum in a file.",
+            "Forget them",
+            "Keep them",
+            QMessageBox.Warning,
+        ):
+            keys = [key for key in keys if key != "masks"]
+        # These are SunPy's folders, not SolarViewer's alone: say which, and
+        # what else is in them
+        if "sunpy" in keys and not ask(
+            dialog,
+            "Delete SunPy's folders?",
+            f"{_sunpy_folders_text(self._format_size)}\n\n"
+            "They are SunPy's own. What was downloaded with SunPy outside SolarViewer (Fido, sample "
+            "data) is kept there too, and goes with them.",
+            "Delete them",
+            "Keep them",
+            QMessageBox.Warning,
+        ):
+            keys = [key for key in keys if key != "sunpy"]
+        return keys
+
+    def _clear_caches(self, selected_keys):
+        """Clear the caches ticked in Manage cache, and close it."""
+        dialog = self._cache_manager_dialog
+        selected_keys = self._may_clear(selected_keys)
+        if not selected_keys:
+            return
+
+        cleared = []
+        try:
+            for number, key in enumerate(selected_keys, 1):
+                name = _CACHES[key][0]
+                clearing = f"Clearing {name} ({number} of {len(selected_keys)})…"
+                if run_in_thread(dialog, clearing, _clear_cache, key, self.remote_cache):
+                    cleared.append(name)
+        except Cancelled:
+            # A deletion under way cannot be stopped; the rest is spared
+            self.statusBar().showMessage(
+                f"Stopped: {name} is still being cleared, the caches after it are kept",
+                8000,
+            )
+            self._update_cache_menu_item()
+            dialog.reject()
+            return
+
+        if "remote" in selected_keys:
+            from ..remote import RemoteFileBrowser
+
+            if hasattr(RemoteFileBrowser, "_listing_cache"):
+                RemoteFileBrowser._listing_cache.clear()
+
+        self._update_cache_menu_item()
+        if cleared:
+            self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 8000)
+        left = [_CACHES[key][0] for key in selected_keys if not any(c.startswith(_CACHES[key][0]) for c in cleared)]
+        dialog.accept()
+        if left:
+            show_warning(
+                self,
+                "Not everything could be cleared",
+                f"Some of it is left: {', '.join(left)}. Close the windows that use it and try again. "
+                "View > Log console says what stood in the way.",
+            )
 
     def _format_size(self, size_bytes: int) -> str:
         """Format bytes to human readable string."""

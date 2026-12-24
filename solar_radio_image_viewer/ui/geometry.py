@@ -5,7 +5,7 @@ Window sizes that fit the screen they open on.
 import os
 
 from PyQt5.QtCore import QSize
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QWidget
 
 # Desktops whose window manager (GNOME's, and those built on it) fastens a
 # modal dialog to the window it was opened from
@@ -44,6 +44,16 @@ def fit_to_screen(window, width, height, fraction=0.9):
     if minimum.width() > max_w or minimum.height() > max_h:
         window.setMinimumSize(min(minimum.width(), max_w), min(minimum.height(), max_h))
     window.resize(min(width, max_w), min(height, max_h))
+
+
+def needed_height(widget, width):
+    """How tall ``widget`` has to be to show all its text at ``width``. (A
+    size hint goes by the width a wrapped text would like, and such a text is
+    then cut.)"""
+    for child in widget.findChildren(QWidget):
+        child.ensurePolished()  # (one not shown yet has the font it was made with)
+        child.updateGeometry()  # (what changed inside a block is news to the layout around it)
+    return widget.layout().totalHeightForWidth(width)
 
 
 def fit_width_to_text(widget, sample):

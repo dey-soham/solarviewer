@@ -8,6 +8,7 @@ Prevents IP blocking by enforcing delays between requests and caching responses.
 import time
 import hashlib
 import json
+import re
 from pathlib import Path
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
@@ -15,6 +16,8 @@ import requests
 from threading import Lock
 
 from ..version import __version__
+
+_RESPONSE_FILE = re.compile(r"[0-9a-f]{32}\.json")  # (see _get_cache_key)
 
 
 class RateLimitedSession:
@@ -48,15 +51,14 @@ class RateLimitedSession:
         return urlparse(url).netloc
 
     def _enforce_rate_limit(self, domain: str):
-        """Enforce minimum delay since last request to this domain."""
+        """Wait until the minimum delay since the last request to this domain
+        is over. (Not with the lock held: the other domains need not wait.)"""
         with self.lock:
-            if domain in self.last_request_time:
-                elapsed = time.time() - self.last_request_time[domain]
-                if elapsed < self.min_delay:
-                    sleep_time = self.min_delay - elapsed
-                    time.sleep(sleep_time)
-
-            self.last_request_time[domain] = time.time()
+            now = time.monotonic()
+            turn = max(now, self.last_request_time.get(domain, -self.min_delay) + self.min_delay)
+            self.last_request_time[domain] = turn
+        if turn > now:
+            time.sleep(turn - now)
 
     def get(self, url: str, **kwargs) -> requests.Response:
         """
@@ -104,6 +106,7 @@ class CachedSession(RateLimitedSession):
 
     Caches successful responses to disk with configurable TTL.
     Prevents redundant requests and speeds up repeated fetches.
+    Those too old to be used go as the next session starts.
     """
 
     def __init__(
@@ -128,6 +131,7 @@ class CachedSession(RateLimitedSession):
 
         self.cache_dir = Path(cache_dir)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self._forget_old_responses()
 
     def _get_cache_key(self, url: str) -> str:
         """Generate cache key from URL."""
@@ -137,32 +141,15 @@ class CachedSession(RateLimitedSession):
         """Get path to cache file for given key."""
         return self.cache_dir / f"{cache_key}.json"
 
-    def _is_cache_valid(self, cache_path: Path) -> bool:
-        """Check if cached response is still valid (not expired)."""
-        if not cache_path.exists():
-            return False
-
+    def _load_from_cache(self, cache_path: Path) -> Optional[Dict[str, Any]]:
+        """The cached response, if there is one not older than the TTL."""
         try:
             with open(cache_path, "r") as f:
                 cached = json.load(f)
-
-            cached_time = datetime.fromisoformat(cached["timestamp"])
-            age = datetime.now() - cached_time
-
-            return age < self.cache_ttl
-        except (json.JSONDecodeError, KeyError, ValueError):
-            return False
-
-    def _load_from_cache(self, cache_path: Path) -> Optional[Dict[str, Any]]:
-        """Load cached response if valid."""
-        if not self._is_cache_valid(cache_path):
+            age = datetime.now() - datetime.fromisoformat(cached["timestamp"])
+        except (OSError, ValueError, KeyError):  # (none, or half written)
             return None
-
-        try:
-            with open(cache_path, "r") as f:
-                return json.load(f)
-        except (json.JSONDecodeError, IOError):
-            return None
+        return cached if age < self.cache_ttl else None
 
     def _save_to_cache(self, cache_path: Path, url: str, response: requests.Response):
         """Save response to cache."""
@@ -221,22 +208,15 @@ class CachedSession(RateLimitedSession):
         response.from_cache = False
         return response
 
-    def clear_cache(self):
-        """Remove all cached responses."""
+    def _forget_old_responses(self):
+        """Delete the responses older than the TTL."""
+        oldest = time.time() - self.cache_ttl.total_seconds()
         for cache_file in self.cache_dir.glob("*.json"):
             try:
-                cache_file.unlink()
-            except OSError:
-                pass
-
-    def cleanup_expired_cache(self):
-        """Remove expired cache entries."""
-        for cache_file in self.cache_dir.glob("*.json"):
-            if not self._is_cache_valid(cache_file):
-                try:
+                if _RESPONSE_FILE.fullmatch(cache_file.name) and cache_file.stat().st_mtime < oldest:
                     cache_file.unlink()
-                except OSError:
-                    pass
+            except OSError:
+                pass  # (another process was faster)
 
 
 def _is_bot_check(text):

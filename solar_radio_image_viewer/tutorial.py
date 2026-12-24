@@ -1044,8 +1044,9 @@ SECTIONS = (
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
-                 "Helioviewer frames and SunPy's data. It clears what you tick. Downloads are not in "
-                 "it: delete them from their folder (%%~/solar_data%% at first).",
+                 "Helioviewer frames, calibration tables and other small downloads, and SunPy's data. "
+                 "It clears what you tick. What you download with the **Download** menu is not in it: "
+                 "delete that from its folder (%%~/solar_data%% at first).",
                  "File → Manage cache…"),
             "**Is there a newer version?** {Help → Check for updates…} says so, and can update "
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "

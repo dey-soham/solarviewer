@@ -29,7 +29,7 @@ from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
 from ..ui.app import SETTINGS, display_scale, saved_window_system, smallest_ui_scale
 from ..ui.busy import busy
 from ..ui.errors import ask
-from ..ui.geometry import available_size, fit_width_to_text
+from ..ui.geometry import available_size, fit_width_to_text, needed_height
 from ..ui.looks import (
     GAMMA_MAX,
     GAMMA_MIN,
@@ -95,17 +95,11 @@ class PreferencesDialog(QDialog):
         set_hand_cursor(self)
 
     def showEvent(self, event):
-        """As tall as its wrapped hints need at the width it opens at, and
-        never shorter (the size Qt picks goes by the width a hint would
-        like, and the hints were then cut)."""
+        """As tall as its hints need at its least width, and never shorter."""
         super().showEvent(event)
         if event.spontaneous():  # (back from being minimised)
             return
-        for label in self.findChildren(QLabel):
-            label.ensurePolished()  # (in the stylesheet's font, not the one it was made with)
-        layout = self.layout()
-        layout.activate()
-        height = layout.totalHeightForWidth(self.minimumWidth())
+        height = needed_height(self, self.minimumWidth())
         room = int(available_size(self).height() * 0.9)
         if height > room:
             # A large scale on a small screen, which is changed here: the tabs

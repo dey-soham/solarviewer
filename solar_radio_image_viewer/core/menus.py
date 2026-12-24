@@ -219,7 +219,7 @@ class MenusMixin:
         self.disconnect_remote_act.setVisible(False)  # until connected
         self.clear_cache_act = self._action(
             menu, "Manage cache…", self.show_cache_manager,
-            "View and manage cached data (remote files, NOAA events, etc.)")
+            "View and manage cached data (remote files, solar activity, etc.)")
         menu.aboutToShow.connect(self._update_cache_menu_item)
 
         menu.addSeparator()

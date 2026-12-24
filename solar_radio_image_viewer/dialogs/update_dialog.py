@@ -3,6 +3,7 @@ from ..ui.activity import ActivityLabel
 from ..ui.app import SETTINGS
 from ..ui.busy import begin_busy, end_busy
 from ..ui.errors import ask, message_box, show_error
+from ..ui.geometry import needed_height
 from ..ui.widgets import button_bar, dialog_layout, kicker, link_button
 from .form import field_label, form_block
 from ..ui.styles import SPACE_S, set_tone
@@ -259,13 +260,8 @@ class UpdateDialog(QDialog):
         self._fit()
 
     def _fit(self):
-        """As tall as its text needs at the width it has. (adjustSize() goes
-        by the width the text would like, and a wrapped command or path is
-        then cut short.)"""
-        for widget in self.findChildren(QWidget):
-            widget.ensurePolished()  # (a label just shown still has the font it was made with)
-            widget.updateGeometry()  # (what changed inside a block is news to the window's layout)
-        self.resize(self.width(), self.layout().totalHeightForWidth(self.width()))
+        """As tall as its text needs at the width it has."""
+        self.resize(self.width(), needed_height(self, self.width()))
 
     def _show_notes(self, update):
         """What is new, or that the notes do not say; always the way to read more."""
