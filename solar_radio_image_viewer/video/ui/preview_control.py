@@ -101,15 +101,15 @@ class PreviewMixin:
             panel.show_problems([])
             return
 
+        place = self._place_in(files)
         if files != self._preview_files:
-            place = self._place_in(files)
             self._preview_files = files
             # Other frames: fetch only the sample until asked for all again
             self._end_render_all()
-            panel.slider.blockSignals(True)
-            panel.slider.setRange(0, len(files) - 1)
-            panel.slider.setValue(place)
-            panel.slider.blockSignals(False)
+        panel.slider.blockSignals(True)
+        panel.slider.setRange(0, len(files) - 1)
+        panel.slider.setValue(place)
+        panel.slider.blockSignals(False)
         panel.slider.setEnabled(len(files) > 1)
 
         index = panel.slider.value()
