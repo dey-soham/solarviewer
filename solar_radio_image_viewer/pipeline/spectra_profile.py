@@ -74,6 +74,29 @@ class Profile:
         return np.insert(self.positions, cut, np.nan), np.insert(self.values, cut, np.nan)
 
 
+def line_in_view(profile, view, columns):
+    """``profile``'s line over ``view`` (from, to), as x and y: the samples
+    there, or, where there are many to each of the ``columns`` pixels, the
+    lowest and the highest in each (a long light curve draws at once, and no
+    spike is left out). Broken where nothing was measured."""
+    x, y, gaps = profile.positions, profile.values, profile.gaps
+    if x[-1] < x[0]:  # (channels from high to low)
+        x, y, gaps = x[::-1], y[::-1], gaps[::-1]
+    if len(x) <= 4 * columns or not (np.diff(x) >= 0).all():
+        return profile.broken
+    low, high = view
+    first, last = max(0, np.searchsorted(x, low) - 1), np.searchsorted(x, high, "right") + 1
+    x, y, gaps = x[first:last], y[first:last], gaps[first : last - 1]
+    cut = np.flatnonzero(gaps) + 1
+    if len(x) > 4 * columns:
+        pixel = np.floor((x - low) * columns / (high - low))
+        starts = np.flatnonzero(np.r_[True, (np.diff(pixel) > 0) | gaps])
+        cut = 2 * np.flatnonzero(np.r_[False, gaps][starts])
+        ends = np.stack((np.fmin.reduceat(y, starts), np.fmax.reduceat(y, starts)), axis=1)
+        x, y = np.repeat(x[starts], 2), ends.ravel()
+    return np.insert(x, cut, np.nan), np.insert(y, cut, np.nan)
+
+
 def profiles_at(canvas, ti, fi):
     """The light curve and the spectrum through sample (``ti``, ``fi``) of
     the data ``canvas`` shows; where that is, (time, frequency) as along
@@ -207,6 +230,15 @@ class ProfilePlot(pg.PlotWidget):
             self.addItem(item, ignoreBounds=True)
             item.hide()
         self.scene().sigMouseMoved.connect(self._on_mouse)
+        box = self.getViewBox()
+        box.sigXRangeChanged.connect(self._draw_line)
+        box.sigResized.connect(self._draw_line)
+
+    def _draw_line(self, *_):
+        """The curve, as much of it as can be seen."""
+        box = self.getViewBox()
+        if self.profile is not None:
+            self.curve.setData(*line_in_view(self.profile, box.viewRange()[0], max(100, int(box.width()))))
 
     def show_profile(self, profile, view):
         """Draw ``profile``, the part of it in ``view`` (from, to) in view."""
@@ -229,9 +261,9 @@ class ProfilePlot(pg.PlotWidget):
         self._hide_readout()
         box = self.getViewBox()
         box.setLimits(xMin=low, xMax=high, minXRange=min(high - low, 4 * (high - low) / max(1, len(x) - 1)))
-        self.curve.setData(*p.broken)
         self.whole = (low, high)
         self.set_view(max(low, view[0]), min(high, view[1]))
+        self._draw_line()
 
     def set_view(self, low, high):
         """Show ``low`` to ``high`` of the axis (all of it if that is

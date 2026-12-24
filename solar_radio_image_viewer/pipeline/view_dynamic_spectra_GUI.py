@@ -56,7 +56,15 @@ from PyQt5.QtGui import QCursor, QKeySequence
 
 from ..ui.app import apply_theme
 from ..ui.busy import busy
-from ..ui.styles import CONTROL_HEIGHT, FONT_META, palette_for as get_palette, theme_manager, themed
+from ..ui.styles import (
+    CONTROL_HEIGHT,
+    FONT_META,
+    SPACE_L,
+    SPACE_M,
+    palette_for as get_palette,
+    theme_manager,
+    themed,
+)
 from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
@@ -74,53 +82,130 @@ from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import fit_to_screen
 
 
+class _ControlScroll(QScrollArea):
+    """``blocks`` of controls, one under the other, scrolling up and down
+    only: as wide as they need, ``least`` px at the least. The scroll bar
+    stands in their right margin, so nothing moves when it comes."""
+
+    SIDE = 14  # px left and right of the blocks
+
+    def __init__(self, blocks, least):
+        super().__init__()
+        self._least = least
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
+        body = QWidget()
+        body.setObjectName("PanelBody")
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(self.SIDE, 16, self.SIDE, 16)
+        layout.setSpacing(24)
+        for block in blocks:
+            layout.addWidget(block)
+        layout.addStretch()
+        self.setWidget(body)
+        self.verticalScrollBar().rangeChanged.connect(self._make_room)
+
+    def _bar_width(self):
+        bar = self.verticalScrollBar()
+        return bar.sizeHint().width() if bar.maximum() > bar.minimum() else 0
+
+    def _make_room(self):
+        self.widget().layout().setContentsMargins(self.SIDE, 16, self.SIDE - self._bar_width(), 16)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.LayoutRequest and watched is self.widget():
+            # (the blocks may need another width)
+            self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
+        return super().eventFilter(watched, event)
+
+
+class _ImageTimeButton(QPushButton):
+    """"Image at 12:25:00": as wide as any time needs, so that the bar keeps
+    still while the time follows the cursor."""
+
+    def sizeHint(self):
+        def width(text):
+            return self.fontMetrics().size(Qt.TextShowMnemonic, text).width()
+
+        widest = "Image at 00:00:00".replace("0", max("0123456789", key=width))
+        return super().sizeHint() + QSize(max(0, width(widest) - width(self.text())), 0)
+
+    minimumSizeHint = sizeHint
+
+
 class _FittingBar(QFrame):
-    """A bar of controls that gives way while it is too narrow for them all:
-    its grouped buttons stand closer (the CanvasBar role's ``tight`` look),
-    then it leaves out what it can do without (``spare``), one at a time."""
+    """A bar of controls in a row that gives way while it is too narrow for
+    them all: they stand closer (its grouped buttons too, the CanvasBar
+    role's ``tight`` look), then it leaves out what it can do without
+    (``spare``), one at a time."""
 
     SLACK = 8  # px to spare before one comes back (it does not flicker)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._spare = {}  # widget: whether it belongs in the bar as things are
+        QHBoxLayout(self).setSpacing(SPACE_L)
+        self._spare = {}  # (widget, ...): whether they belong in the bar as things are
         self._tight = False
-        self._gain = None  # what standing closer saves (px), once measured
+        self._saves = None  # {button: what it saves (px) when tight}, once measured
 
-    def add_spare(self, *widgets):
-        """``widgets`` can be left out, the first of them first."""
-        self._spare.update(dict.fromkeys(widgets, True))
+    def add_spare(self, *spare):
+        """Each of ``spare``, a widget or several that go together, can be
+        left out, the first of them first."""
+        self._spare.update((item if isinstance(item, tuple) else (item,), True) for item in spare)
 
     def set_wanted(self, widget, wanted):
         """Whether the spare ``widget`` has a place in the bar now, if there
         is room."""
-        self._spare[widget] = bool(wanted)
+        self._spare[(widget,)] = bool(wanted)
         self.fit()
 
-    def _belongs(self, widget):
-        """Whether the spare ``widget`` has a place in the bar now (not in a
-        part of it that is hidden)."""
-        holder = widget.parentWidget()
-        return self._spare[widget] and (holder is self or not holder.isHidden())
+    def _belongs(self, widgets):
+        """Whether these spare ``widgets`` have a place in the bar now (not in
+        a part of it that is hidden)."""
+        holder = widgets[0].parentWidget()
+        return self._spare[widgets] and (holder is self or not holder.isHidden())
 
     @staticmethod
-    def _takes(widget):
-        return widget.sizeHint().width() + widget.parentWidget().layout().spacing()
+    def _takes(widgets):
+        return sum(widget.sizeHint().width() + widget.parentWidget().layout().spacing() for widget in widgets)
+
+    def _gain(self):
+        """What standing closer saves, with what is in the bar."""
+        if self._saves is None:
+            return 0
+        row = self.layout()
+        gaps = sum(not row.itemAt(i).isEmpty() for i in range(row.count())) - 1
+        buttons = sum(px for button, px in self._saves.items() if button.isVisibleTo(self))
+        return buttons + (SPACE_L - SPACE_M) * gaps
+
+    @classmethod
+    def _least(cls, item):
+        """The width of ``item`` of a row, a widget or a row itself, without
+        what is hidden. (Added up here: a layout asked afresh posts itself
+        another pass, which would ask again, for ever.)"""
+        row = item.layout()
+        if row is None:
+            return item.minimumSize().width()
+        widths = [cls._least(row.itemAt(i)) for i in range(row.count()) if not row.itemAt(i).isEmpty()]
+        sides = row.contentsMargins()
+        return sides.left() + sum(widths) + row.spacing() * max(0, len(widths) - 1) + sides.right()
 
     def _need(self):
-        """The width of all that belongs in the bar, the buttons apart."""
-        self.layout().invalidate()
-        need = self.layout().minimumSize().width() + (self._gain if self._tight else 0)
-        for widget in self._spare:
-            there = not widget.isHidden() and not widget.parentWidget().isHidden()
-            if self._belongs(widget) != there:
-                need += -self._takes(widget) if there else self._takes(widget)
+        """The width of all that belongs in the bar, when not tight."""
+        need = self._least(self.layout()) + (self._gain() if self._tight else 0)
+        for widgets in self._spare:
+            there = not widgets[0].isHidden() and not widgets[0].parentWidget().isHidden()
+            if self._belongs(widgets) != there:
+                need += -self._takes(widgets) if there else self._takes(widgets)
         return need
 
     def _set_tight(self, tight):
         if tight == self._tight:
             return
         self._tight = tight
+        self.layout().setSpacing(SPACE_M if tight else SPACE_L)
         self.setProperty("tight", "true" if tight else "false")
         for button in self.findChildren(QPushButton):
             button.style().unpolish(button)
@@ -130,31 +215,31 @@ class _FittingBar(QFrame):
             button.updateGeometry()
 
     def fit(self):
-        if self._gain is None:
+        if self._saves is None:
             if not self.isVisible():
                 return
-            loose = self._need()
-            self._gain = 0
+            loose = {button: button.sizeHint().width() for button in self.findChildren(QPushButton)}
             self._set_tight(True)
-            self._gain = loose - self._need()
+            self._saves = {button: width - button.sizeHint().width() for button, width in loose.items()}
             self.updateGeometry()
         need = self._need()
         self._set_tight(need > self.width() - (self.SLACK if self._tight else 0))
         if self._tight:
-            need -= self._gain
-        for widget in self._spare:
-            shown = self._belongs(widget)
-            if shown and need > self.width() - (self.SLACK if widget.isHidden() else 0):
+            need -= self._gain()
+        for widgets in self._spare:
+            shown, hidden = self._belongs(widgets), widgets[0].isHidden()
+            if shown and need > self.width() - (self.SLACK if hidden else 0):
                 shown = False
-                need -= self._takes(widget)
-            if shown == widget.isHidden():
-                widget.setVisible(shown)
+                need -= self._takes(widgets)
+            if shown == hidden:
+                for widget in widgets:
+                    widget.setVisible(shown)
 
     def minimumSizeHint(self):
         """The width it can do with."""
-        least = self._need() - (self._gain or 0)
-        least -= sum(self._takes(widget) for widget in self._spare if self._belongs(widget))
-        return QSize(max(0, least) if self._gain is not None else 0, super().minimumSizeHint().height())
+        least = self._need() - self._gain()
+        least -= sum(self._takes(widgets) for widgets in self._spare if self._belongs(widgets))
+        return QSize(max(0, least) if self._saves is not None else 0, super().minimumSizeHint().height())
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -664,7 +749,7 @@ class MainWindow(
         width = QSettings("SolarViewer", "DynamicSpectrumViewer").value(
             "panel/width", self.PANEL_WIDTH, type=int
         )
-        width = min(max(width, panel.minimumWidth()), self.PANEL_LIMITS[1])
+        width = min(max(width, self.PANEL_LIMITS[0]), self.PANEL_LIMITS[1])
         self.mainSplitter.setSizes([max(1, self.width() - width), width])
         self.mainSplitter.splitterMoved.connect(
             lambda *_: QSettings("SolarViewer", "DynamicSpectrumViewer").setValue(
@@ -687,9 +772,8 @@ class MainWindow(
         bar = _FittingBar()
         bar.setObjectName("TimeBar")
         bar.setFixedHeight(44)
-        layout = QHBoxLayout(bar)
+        layout = bar.layout()
         layout.setContentsMargins(inset, 0, 14, 0)
-        layout.setSpacing(16)
         # (the time bar is always there: navGroup is it, for the mixins)
         self.navGroup = bar
 
@@ -711,13 +795,13 @@ class MainWindow(
             button.clicked.connect(lambda _=False, v=value: self.navModeCombo.setCurrentText(v))
             group.addButton(button)
             self._modeButtons[value] = button
-        layout.addWidget(segmented(list(self._modeButtons.values()), role="HeaderSegmented"))
 
-        # Left: the mode's setting (the page length, or the range's times);
-        # middle: where in the file (the pager, the span shown); right: Go to
+        # Left: the mode and its setting (the page length, or the range's
+        # times); middle: where in the file (the pager, the span shown);
+        # right: Go to
         left = QHBoxLayout()
         left.setSpacing(16)
-        left.addWidget(layout.takeAt(0).widget())  # (the mode switch)
+        left.addWidget(segmented(list(self._modeButtons.values()), role="HeaderSegmented"))
         self.pagesWidget = QWidget()
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
@@ -788,7 +872,7 @@ class MainWindow(
         self.gotoEdit.returnPressed.connect(self.onGoToTime)
         layout.addWidget(self.gotoEdit)
         # (the times shown are in the status bar too, and Enter does what Show does)
-        bar.add_spare(perPage, self.firstBtn, self.lastBtn, self.pageSpanLabel, self.rangeShowBtn)
+        bar.add_spare(perPage, (self.firstBtn, self.lastBtn), self.pageSpanLabel, self.rangeShowBtn)
         return bar
 
     def _pager(self):
@@ -831,10 +915,10 @@ class MainWindow(
         muted = self._palette["text_secondary"]
         self.pageLabel.setText(f'&nbsp;{page} <span style="color:{muted}">/ {pages}</span>&nbsp;')
 
-    def _tool_button(self, icon_name, text, tip, key="", checkable=True):
+    def _tool_button(self, icon_name, text, tip, key="", checkable=True, kind=QPushButton):
         """A button of the tool bar; without a ``text``, read out as the
         first words of its tooltip. ``key``: its shortcut, a letter."""
-        button = QPushButton(text)
+        button = kind(text)
         button.setCheckable(checkable)
         button.setToolTip(tip)
         if not text:
@@ -854,9 +938,8 @@ class MainWindow(
         bar = _FittingBar()
         bar.setObjectName("CanvasBar")
         bar.setFixedHeight(44)
-        layout = QHBoxLayout(bar)
+        layout = bar.layout()
         layout.setContentsMargins(14, 0, 14, 0)
-        layout.setSpacing(16)
 
         self.panBtn = self._tool_button(
             "pan", "Pan",
@@ -903,7 +986,9 @@ class MainWindow(
 
         # A command, not a mode: SolarViewer's image at the cursor's time
         # (or the time last clicked)
-        self.imageAtTimeBtn = self._tool_button("sun", "Image at cursor", "", checkable=False)
+        self.imageAtTimeBtn = self._tool_button(
+            "sun", "Image at cursor", "", checkable=False, kind=_ImageTimeButton
+        )
         self.imageAtTimeBtn.clicked.connect(self.onImageAtTime)
         layout.addWidget(self.imageAtTimeBtn)
         layout.addStretch()
@@ -931,23 +1016,9 @@ class MainWindow(
         panelLayout.setContentsMargins(0, 0, 0, 0)
         panelLayout.setSpacing(0)
 
-        rightScroll = QScrollArea()
-        self.controlScroll = rightScroll
-        rightScroll.setWidgetResizable(True)
-        rightScroll.setFrameShape(QFrame.NoFrame)
-        rightScroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        rightScroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
-        controlPanel = QWidget()
-        controlPanel.setObjectName("PanelBody")
-        rightLayout = QVBoxLayout(controlPanel)
-        rightLayout.setContentsMargins(14, 16, 14, 16)
-        rightLayout.setSpacing(24)
         self.displayBlock, self.cleanBlock = self._display_block(), self._clean_block()
-        rightLayout.addWidget(self.displayBlock)
-        rightLayout.addWidget(self.cleanBlock)
-        rightLayout.addStretch()
-        rightScroll.setWidget(controlPanel)
-        panelLayout.addWidget(rightScroll, 1)
+        self.controlScroll = _ControlScroll([self.displayBlock, self.cleanBlock], self.PANEL_LIMITS[0])
+        panelLayout.addWidget(self.controlScroll, 1)
 
         # The drift measured (Drift tool), over the cursor
         self.driftPanel = QFrame()
@@ -988,11 +1059,6 @@ class MainWindow(
 
         self.cursorReadout = CursorReadout(rows=("Time", "Frequency", "Intensity"), state="no spectrum")
         panelLayout.addWidget(self.cursorReadout)
-        # Never narrower than its controls need (none clipped)
-        panel.setMinimumWidth(max(
-            self.PANEL_LIMITS[0],
-            controlPanel.minimumSizeHint().width() + rightScroll.verticalScrollBar().sizeHint().width(),
-        ))
         return panel
 
     def _field_label(self, text):

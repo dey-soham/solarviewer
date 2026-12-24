@@ -335,12 +335,14 @@ class SpectraSavingMixin:
             st = settings
             used = [
                 name for name, on in (
-                    ("ConvRFI (Zhang et al. 2023)" + ("" if st.edges else " without sharp edges"), st.convrfi),
+                    ("ConvRFI (Zhang et al. 2023)" + ("" if st.edges else ", without sharp edges"), st.convrfi),
                     ("SumThreshold (Offringa et al. 2010)", st.sumthreshold),
                     ("noise ratio", st.noise and self._noise_image() is not None),
                 ) if on
             ]
-            header.add_history(f"  RFI flagged automatically: {', '.join(used) or 'no detector chosen'}")
+            header.add_history("  RFI flagged automatically, by")
+            for name in used or ["no detector"]:  # (a line of its own each: 72 characters fit)
+                header.add_history(f"    {name}")
             def limit(share):
                 return f"> {share:.0%}" if share < 1 else "off"
 
