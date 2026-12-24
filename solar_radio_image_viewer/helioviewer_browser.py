@@ -29,7 +29,7 @@ from time import monotonic
 from typing import List, Optional, Tuple
 
 from PyQt5 import sip
-from PyQt5.QtCore import QDate, QDateTime, QPointF, QRectF, QSettings, QSize, QThread, QTime, QTimer, Qt, pyqtSignal
+from PyQt5.QtCore import QPointF, QRectF, QSettings, QSize, QThread, QTimer, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontMetrics, QIcon, QKeySequence, QPainter, QPen, QPixmap, QPolygonF
 from PyQt5.QtWidgets import (
     QAbstractButton,
@@ -81,7 +81,6 @@ logger = logging.getLogger(__name__)
 
 TITLE = "Helioviewer browser"
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
-TIME_QT_FORMAT = "yyyy-MM-dd HH:mm:ss"
 CUSTOM = "custom"  # the span of a range typed into Start and End
 # (label, compact label, seconds each side of the time; None: the whole UTC day; CUSTOM: as typed)
 SPANS = (
@@ -151,20 +150,6 @@ def _park(thread):
 
 
 # ---------------------------------------------------------------- times
-
-
-def utc_time(when):
-    """A naive UTC datetime as a UTC QDateTime; an invalid one for None."""
-    if when is None:
-        return QDateTime()
-    return QDateTime(QDate(when.year, when.month, when.day), QTime(when.hour, when.minute, when.second), Qt.UTC)
-
-
-def py_time(value):
-    """A QDateTime as a naive UTC datetime."""
-    value = value.toUTC()
-    day, moment = value.date(), value.time()
-    return datetime(day.year(), day.month(), day.day(), moment.hour(), moment.minute(), moment.second())
 
 
 def parse_field(text) -> Optional[datetime]:
@@ -1504,12 +1489,6 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             start = at - timedelta(seconds=int(length.total_seconds() // 2))
             return start, start + length
         return at - timedelta(seconds=span), at + timedelta(seconds=span)
-
-    @staticmethod
-    def _time_of(field):
-        """The field's text as a UTC QDateTime (invalid if it does not parse)."""
-        value = QDateTime.fromString(field.text().strip() + " UTC", TIME_QT_FORMAT + " t")
-        return value.toUTC() if value.isValid() else value
 
     def _take_typed(self) -> Optional[str]:
         """What the user typed into Start and End since they were last

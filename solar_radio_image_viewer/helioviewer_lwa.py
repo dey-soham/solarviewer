@@ -63,7 +63,6 @@ MOST_PIXELS = 4000 * 4000  # of a checked image: they are 1200 by 975
 MEMORY_BYTES = 1536 * 1024 * 1024  # all the frames of a load, as the window holds them
 BYTES_PER_PIXEL = 4
 MOST_FRAMES = 5000
-MOST_DAYS = 7  # of movies in a range before the browser asks: each is a 5 to 20 MB download
 MOST_RUNS = 40  # of frames, picked in ffmpeg; beyond, the frames between are read and dropped
 
 
