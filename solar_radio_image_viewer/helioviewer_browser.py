@@ -18,6 +18,7 @@ All times are naive UTC datetimes.
 import dataclasses
 import logging
 import math
+import re
 import threading
 import weakref
 from collections import OrderedDict
@@ -168,8 +169,11 @@ def py_time(value):
 
 
 def parse_field(text) -> Optional[datetime]:
-    """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime, or None."""
-    text = (text or "").strip()
+    """``2024-05-14 16:15:00`` (seconds and the time optional) as a datetime,
+    also as a header or a message has it to copy (``2024-05-14T16:15:00.352Z``,
+    ``2024-05-14 16:15 UTC``); or None."""
+    text = re.sub(r"\s*(UTC?|Z)$", "", (text or "").strip())
+    text = re.sub(r"(?<=:\d\d)\.\d*$", "", re.sub(r"(?<=\d)T(?=\d)", " ", text))
     for fmt in (TIME_FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
         try:
             return datetime.strptime(text, fmt)

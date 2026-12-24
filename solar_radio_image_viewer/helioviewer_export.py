@@ -596,7 +596,6 @@ class ExportDialog(QDialog):
         self.speed_label = QLabel("Speed")
         speed.addWidget(self.speed_label)
         self.fps = SegmentedControl([f"{n} fps" for n in FPS_CHOICES])
-        self.fps.setToolTip("Frames a second: at first the speed the window plays at")
         self.fps.setSelectedIndex(FPS_CHOICES.index(settings.fps) if settings.fps in FPS_CHOICES else 2)
         speed.addWidget(self.fps)
         speed.addStretch()
@@ -646,6 +645,7 @@ class ExportDialog(QDialog):
         animation = self.kind.selectedText() != "PNG frames"
         self.fps.setEnabled(animation)
         self.speed_label.setEnabled(animation)
+        self.fps.setToolTip("Frames a second: at first the speed the window plays at" if animation else "A folder of images has no speed")
         if not frames:
             text = "No frame has loaded yet"
         elif len(frames) == 1:
