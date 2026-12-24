@@ -137,7 +137,6 @@ class _Strip(QWidget):
 class DocumentTabs(QStackedWidget):
     """The pages, one per image tab, under the tab strip."""
 
-    currentChanged = pyqtSignal(int)
     tabCloseRequested = pyqtSignal(int)
 
     def __init__(self, parent=None):
@@ -162,7 +161,6 @@ class DocumentTabs(QStackedWidget):
 
         self._bar.currentChanged.connect(self._show_current)
         self._bar.tabCloseRequested.connect(self.tabCloseRequested)
-        super().currentChanged.connect(self.currentChanged)
 
     def _show_current(self, index):
         if 0 <= index < self.count():
