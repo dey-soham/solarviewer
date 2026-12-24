@@ -915,7 +915,7 @@ SECTIONS = (
             "and the server's name back to its own; **Read header** shows a file's header before it "
             "is downloaded.",
             "`[` and `]` step through the images of the server's folder. Each is downloaded once, and "
-            "again only if it has changed there.",
+            "again only if it has changed there; reloading an image looks for that too.",
         )),
         Bullets((
             "**Save to list** keeps the server for next time, under its **Name**. **Remember in "

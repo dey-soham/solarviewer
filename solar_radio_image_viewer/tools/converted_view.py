@@ -172,9 +172,9 @@ class ConvertedViewMixin:
         return False
 
     def reload_image(self):
-        """Read the file again, which may have changed on disk; an image
-        shown converted is converted from it again."""
-        if not self.copy_is_here(self.source_path()):
+        """Read the file again, which may have changed on disk or on its
+        server; an image shown converted is converted from it again."""
+        if not self.copy_is_current():
             return
         if self.source_path() != self.imagename:
             view = self._view_kind()
@@ -189,7 +189,9 @@ class ConvertedViewMixin:
                 return
         self._cached_imagename = None  # (its header, as drawn)
         self.invalidate_contours()
-        self.on_visualization_changed()
+        shown = self.on_visualization_changed()
+        if shown and self._server_image is not None and self._server_connection() is None:
+            self.show_status_message(f"Only the copy here was read again. {self._why_away()}")
 
     def _times(self, shown, view):
         """What the values of the image in the view ``shown`` are multiplied

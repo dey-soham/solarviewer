@@ -812,7 +812,9 @@ class PanelsMixin:
         # Display changes apply as they are made; this reads the image
         # again, which is rarely needed
         self.plot_button = link_button("Reload", self.reload_image)
-        self.plot_button.setToolTip("Read the image again from disk")
+        self.plot_button.setToolTip(
+            "Read the image again from disk. One on a server is fetched again if it has changed there"
+        )
         row.addWidget(self.plot_button)
         return row
 
