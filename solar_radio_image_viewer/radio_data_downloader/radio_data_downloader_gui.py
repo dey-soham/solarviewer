@@ -54,7 +54,6 @@ from ..ui.activity import activity
 from ..ui.date_picker import attach_date_picker
 from ..ui.download_parts import (
     LOG_LINES_SHOWN,
-    CloseWithViewer,
     Spinner,
     Timeline,
     _duration_text,
@@ -1360,6 +1359,10 @@ class RadioDataDownloaderGUI(QDialog):
     def is_downloading(self):
         return self.download_worker is not None and self.download_worker.isRunning()
 
+    def work_to_stop(self):
+        """What closing this window stops, for SolarViewer to ask about as it closes."""
+        return "Radio spectra are being downloaded" if self.is_downloading() else ""
+
     def cancel_download(self):
         if self.is_downloading():
             self.download_worker.cancel()
@@ -1459,7 +1462,6 @@ def launch_gui(parent=None, initial_datetime=None) -> RadioDataDownloaderGUI:
         window = RadioDataDownloaderGUI(parent, initial_datetime=initial_datetime)
         if parent is not None:
             parent._radio_downloader = window
-            CloseWithViewer(window, parent)
     if window.isMinimized():
         window.showNormal()
     window.show()

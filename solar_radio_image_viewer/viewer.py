@@ -12,6 +12,7 @@ import matplotlib.pyplot as plt
 import matplotlib.style as mplstyle
 from matplotlib import rcParams
 
+from PyQt5 import sip
 from PyQt5.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -85,7 +86,7 @@ from .processing.contour_layers import default_contour_options, new_contour_laye
 from .processing.prefetch import image_prefetcher
 from .processing.image_data import ImageUnreadable
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
-from .ui.errors import show_error
+from .ui.errors import ask, show_error
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -1108,8 +1109,6 @@ class SolarRadioImageTab(
         def on_apply():
             """Apply settings without closing dialog."""
             try:
-                from PyQt5 import sip
-
                 if sip.isdeleted(dialog):
                     return
 
@@ -1739,7 +1738,48 @@ class SolarRadioImageViewerApp(
         else:
             super().keyPressEvent(event)
 
+    def _close_other_windows(self):
+        """Close the windows opened from this one as if each were closed by
+        hand: it keeps its settings, and stops what it is doing. Asks first
+        if that would lose work (a downloader's ``work_to_stop()`` says what).
+        Whether they have all gone: one making a video closes only once that
+        has stopped, and this window then closes after it."""
+        others = [
+            window
+            for window in QApplication.topLevelWidgets()
+            if window is not self and window.isVisible() and window.windowType() in (Qt.Window, Qt.Dialog)
+        ]
+        work = [window.work_to_stop() for window in others if hasattr(window, "work_to_stop")]
+        work = [sentence for sentence in work if sentence]
+        if work and not ask(
+            self,
+            "Stop and close SolarViewer?",
+            " ".join(f"{sentence}." for sentence in work) + " Closing SolarViewer stops that.",
+            "Stop and close",
+            "Keep it open",
+        ):
+            return False
+        for window in others:
+            if not sip.isdeleted(window):
+                window.close()
+        self._closing_after = [w for w in others if not sip.isdeleted(w) and w.isVisible()]
+        if not self._closing_after:
+            return True
+        self.statusBar().showMessage("Stopping what is still running, then closing…")
+        QTimer.singleShot(100, self._close_after_others)
+        return False
+
+    def _close_after_others(self):
+        """Close once the windows still stopping their work have gone."""
+        if any(not sip.isdeleted(w) and w.isVisible() for w in self._closing_after):
+            QTimer.singleShot(100, self._close_after_others)
+        else:
+            self.close()
+
     def closeEvent(self, event):
+        if not self._close_other_windows():
+            event.ignore()
+            return
         # Gone at once: the cleaning up below takes a moment
         self.hide()
         image_prefetcher.shutdown()
@@ -1753,9 +1793,7 @@ class SolarRadioImageViewerApp(
             page.cleanup()
         super().closeEvent(event)
 
-        # Ensure the entire application (including Log Console) quits
-        from PyQt5.QtWidgets import QApplication
-
+        # Ensure the entire application (including the log console) quits
         QApplication.instance().quit()
 
 
