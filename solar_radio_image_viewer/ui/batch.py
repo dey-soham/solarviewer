@@ -35,7 +35,6 @@ from PyQt5.QtWidgets import (
     QDialog,
     QFileDialog,
     QFrame,
-    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -224,6 +223,7 @@ STOKES_TIPS = {
     "Split": "Every plane an image has, each in a file of its own: name_I.fits, name_Q.fits…",
 }
 
+CLOSE_TIP = "Close this window (Esc)"
 SCAN_DELAY_MS = 300  # after the last keystroke in a folder or pattern
 SCAN_WAIT_S = 0.1  # a folder listed within this shows nothing of the scan
 SCAN_POLL_MS = 50
@@ -246,6 +246,17 @@ def _short_home(path):
     if path == home or path.startswith(home + os.sep):
         return "~" + path[len(home):]
     return path
+
+
+def _short_folder(folder):
+    """The path of a folder for the summary, with "…" for the middle of a long
+    one: "~/…/2023/images"."""
+    folder = _short_home(folder)
+    parts = folder.split(os.sep)
+    lead = 1 if parts[0] else 2  # ("~", "/data")
+    if len(folder) <= 40 or len(parts) < lead + 4:
+        return folder
+    return os.sep.join([*parts[:lead], "…", *parts[-2:]])
 
 
 def _base(path):
@@ -282,7 +293,7 @@ class BatchWindow(QDialog):
     ``start_images`` are for it. Its worker returns what else there is to say
     of the output than that it was made ("copied"), and raises if it was not.
 
-    While a batch runs, the form is dimmed and Cancel reads Stop; closing
+    While a batch runs, the form is disabled and Cancel reads Stop; closing
     the window stops the batch too, and closes the window once the
     workers are gone.
     """
@@ -292,6 +303,8 @@ class BatchWindow(QDialog):
     DONE = "Done:"  # the last line of the log: Done: 3 of 4
     NOUN = ("file", "files")  # what one task makes
     SUMMARY_ROWS = ()  # the summary's names, in order
+    WIDEST_LABEL = "Reference"  # of the form's rows, whose controls stand in line
+    STARTS = "The images are left as they are: the results are new files"  # the main button's tooltip
 
     def __init__(self, parent, title):
         super().__init__(parent)
@@ -309,12 +322,14 @@ class BatchWindow(QDialog):
         self._problem = None
         self._ran = False  # the side shows a finished run until the form changes
         self.output_folder = ""
+        self.made_images = []  # by the last run, in the order of its images
         self.out_dir_edit = self.output_pattern_edit = None  # (until output_block)
         self._suggested = "", ""  # for these two, last
         self.stokes_buttons = None  # (until stokes_row)
         self._planes_of = None  # the image whose Stokes planes _planes are
         self._planes = STANDARD_STOKES
         self.left_out = 0  # of the matching files: made by an earlier run
+        self._makes_images = False  # (start_images does)
         self._scan_key = None  # (folder, pattern) that _scan_files is, or will be, of
         self._scan_files = []  # None if there is no such folder
         self._scan_future = None  # the listing under way
@@ -345,6 +360,7 @@ class BatchWindow(QDialog):
     # ------------------------------------------------------------ the form
     def _build_form(self):
         scroll = QScrollArea()
+        scroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes from field to field)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         self.form = QWidget()
@@ -361,6 +377,11 @@ class BatchWindow(QDialog):
 
         self.form_layout.addStretch()
         set_hand_cursor(self)
+        # Tab goes through the form, then to the buttons below, made before it
+        fields = [w for w in self.form.findChildren(QWidget) if w.focusPolicy() & Qt.TabFocus]
+        order = [fields[-1], self.folder_button, self.open_button, self.cancel_button, self.ok_button]
+        for before, after in zip(order, order[1:]):
+            self.setTabOrder(before, after)
         self.update_summary()
         # Never narrower than the form and the summary's least width, so the
         # form needs no scroll bar under it; only a screen too small for
@@ -374,6 +395,27 @@ class BatchWindow(QDialog):
         if need > self.minimumWidth():
             self.setMinimumWidth(need)
             self.resize(max(self.width(), need), self.height())
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not event.spontaneous():
+            self.show_whole_form()
+            # Ready to type in what is missing, or to start
+            first = next((e for e in self.form.findChildren(QLineEdit) if e.isVisibleTo(self)), None)
+            (first if first is not None and not first.text() else self.ok_button).setFocus()
+
+    def show_whole_form(self):
+        """Make the window as tall as its form, if the screen has the room:
+        what a choice brings in would be out of sight at its foot."""
+        from .geometry import available_size
+
+        if not self.isVisible() or self.isMaximized() or self.isFullScreen():
+            return
+        view = self.form.parentWidget()
+        missing = self.form_layout.totalHeightForWidth(view.width()) - view.height()
+        if missing > 0:
+            most = int(available_size(self).height() * 0.9)
+            self.resize(self.width(), max(self.height(), min(self.height() + missing, most)))
 
     def block(self, title, aside=None):
         """A titled block of the form; returns (layout, aside label or None)."""
@@ -390,23 +432,25 @@ class BatchWindow(QDialog):
         self.form_layout.addLayout(layout)
         return layout, label
 
-    @staticmethod
-    def row_label(text):
+    def row_label(self, text):
         """A row's name at its left, as the downloaders' Cadence and Source."""
         label = QLabel(text)
         label.setObjectName("Hint")
-        label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Reference") + 8)
+        label.setMinimumWidth(label.fontMetrics().horizontalAdvance(self.WIDEST_LABEL) + 8)
         return label
 
-    def path_row(self, edit, browse, name=None, button="Browse…"):
-        """``edit`` with a Browse button calling ``browse``, after ``name``."""
+    def path_row(self, edit, browse, name=None, tip="", browse_tip=""):
+        """``edit``, with the tooltip ``tip``, and a Browse button calling
+        ``browse``, after ``name``."""
         row = QHBoxLayout()
         row.setSpacing(8)
         if name:
             row.addWidget(self.row_label(name))
+        edit.setToolTip(tip)
         edit.textChanged.connect(self.schedule_summary)
         row.addWidget(edit, 1)
-        browse_button = QPushButton(button)
+        browse_button = QPushButton("Browse…")
+        browse_button.setToolTip(browse_tip)
         browse_button.setAutoDefault(False)
         browse_button.clicked.connect(browse)
         row.addWidget(browse_button)
@@ -451,7 +495,7 @@ class BatchWindow(QDialog):
         """A named row of segmented choices, with a note after them.
         Returns (row layout, buttons, note label)."""
         row = QHBoxLayout()
-        row.setSpacing(10)
+        row.setSpacing(8)
         row.addWidget(self.row_label(name))
         group, buttons = self.choice(labels, tooltips, then)
         row.addWidget(group)
@@ -469,7 +513,15 @@ class BatchWindow(QDialog):
     def input_rows(self, layout, folder, pattern):
         self.dir_edit = PathEdit(folder)
         self.dir_edit.setPlaceholderText("The folder the images are in")
-        layout.addLayout(self.path_row(self.dir_edit, self.browse_directory, "Folder"))
+        layout.addLayout(
+            self.path_row(
+                self.dir_edit,
+                self.browse_directory,
+                "Folder",
+                "Its images are taken, not those of the folders inside it",
+                "Choose the folder the images are in",
+            )
+        )
         self.dir_edit.editingFinished.connect(lambda: self.input_folder_chosen(self.dir_edit.text()))
         self.pattern_edit = QLineEdit(pattern)
         self.pattern_edit.setPlaceholderText("*.fits, sun_*.fits, *.image")
@@ -488,16 +540,27 @@ class BatchWindow(QDialog):
 
     def output_rows(self, layout, folder, pattern):
         self.out_dir_edit = PathEdit(folder)
-        self.out_dir_edit.setPlaceholderText("A folder, or a name for one inside the input folder")
-        layout.addLayout(self.path_row(self.out_dir_edit, self.browse_output_directory, "Folder"))
+        self.out_dir_edit.setPlaceholderText("A path, or a subfolder's name")
+        layout.addLayout(
+            self.path_row(
+                self.out_dir_edit,
+                self.browse_output_directory,
+                "Folder",
+                "Where the new files go: a path, or the name of a folder inside that of the images.\n"
+                "It is made if it is not there",
+                "Choose the folder for the new files",
+            )
+        )
         self.output_pattern_edit = QLineEdit(pattern)
-        self.output_pattern_edit.setToolTip("* stands for each input image's name")
+        self.output_pattern_edit.setToolTip(
+            "The names of the new files: * stands for each image's name, without its extension"
+        )
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(self.row_label("Names"))
         self.output_pattern_edit.textChanged.connect(self.schedule_summary)
         row.addWidget(self.output_pattern_edit, 1)
-        hint = QLabel("* is the input's name")
+        hint = QLabel("* is the image's name")
         hint.setObjectName("Meta")
         hint.setWordWrap(True)
         row.addWidget(hint)
@@ -551,6 +614,8 @@ class BatchWindow(QDialog):
         row.setSpacing(8)
         self.multiprocessing_check = QCheckBox()
         self.multiprocessing_check.setObjectName("Switch")
+        self.multiprocessing_check.setAccessibleName("Several images at once")
+        self.multiprocessing_check.setToolTip("Off: one image after the other, which takes the least memory")
         self.multiprocessing_check.setChecked(True)
         row.addWidget(self.multiprocessing_check, 0, Qt.AlignVCenter)
         text = QVBoxLayout()
@@ -756,7 +821,13 @@ class BatchWindow(QDialog):
     def _build_summary(self):
         from .widgets import kicker, rule
 
+        # (scrolls where very long names leave no room for the rest)
+        scroll = QScrollArea()
+        scroll.setFocusPolicy(Qt.NoFocus)
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         page = QWidget()
+        scroll.setWidget(page)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
@@ -803,6 +874,7 @@ class BatchWindow(QDialog):
         # height of all its lines, squeezing the rows.
         self.files_box = QWidget()
         self.files_box.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
+        self.files_box.setMinimumHeight(3 * self.files_list.fontMetrics().lineSpacing())
         self.files_list.setParent(self.files_box)
         self.files_box.installEventFilter(self)
         self._file_names, self._files_total = [], 0
@@ -811,7 +883,7 @@ class BatchWindow(QDialog):
         self.note_label = self._label("", "Meta")
         self.note_label.setWordWrap(True)
         layout.addWidget(self.note_label)
-        return page
+        return scroll
 
     def _build_progress(self):
         from .widgets import kicker_row, rule
@@ -879,8 +951,15 @@ class BatchWindow(QDialog):
         self.folder_button.clicked.connect(self.show_folder)
         self.folder_button.hide()
         layout.addWidget(self.folder_button)
+        self.open_button = QPushButton("Open in new tab")
+        self.open_button.setObjectName("GhostButton")
+        self.open_button.setAutoDefault(False)
+        self.open_button.clicked.connect(self.open_result)
+        self.open_button.hide()
+        layout.addWidget(self.open_button)
         self.cancel_button = QPushButton("Cancel")
         self.cancel_button.setObjectName("GhostButton")
+        self.cancel_button.setToolTip(CLOSE_TIP)
         self.cancel_button.setAutoDefault(False)
         self.cancel_button.clicked.connect(self.cancel_or_abort)
         layout.addWidget(self.cancel_button)
@@ -897,9 +976,9 @@ class BatchWindow(QDialog):
 
     def summary(self):
         """What a run would make, as a dict: ``count`` (the headline),
-        ``sub`` (the line under it), ``rows`` {name: rich text},
-        ``files`` (input paths to list), ``note``, and ``problem`` (why it
-        cannot run yet, or None)."""
+        ``sub`` (the line under it), ``rows`` {name: rich text}, ``tips``
+        {name: tooltip}, ``files`` (input paths to list), ``note``, and
+        ``problem`` (why it cannot run yet, or None)."""
         return {}
 
     def images_summary(self, images, verb="Convert"):
@@ -908,10 +987,13 @@ class BatchWindow(QDialog):
         n = len(images)
         folder = self.dir_edit.text().strip()
         self.files_count_label.setText(f"{n} found" if folder else "")
-        processes = min(self.processes(), n)
-        rows = {"Speed": "One at a time" if processes < 2 else f"{processes} at once"}
+        rows, tips = {}, {}
+        if n:
+            processes = min(self.processes(), n)
+            rows["Speed"] = "One at a time" if processes < 2 else f"{processes} at once"
         if folder:
-            rows["From"] = f"{_escape(_short_home(folder))} · {_escape(self.pattern_edit.text().strip())}"
+            rows["From"] = f"{_escape(_short_folder(folder))} · {_escape(self.pattern_edit.text().strip())}"
+            tips["From"] = folder
         if not folder:
             problem = "Choose the folder the images are in"
         elif self._scan_files is None:
@@ -922,6 +1004,7 @@ class BatchWindow(QDialog):
             problem = self._output_problem()
         info = self.outputs_summary(images, problem)
         info["rows"].update(rows)
+        info["tips"].update(tips)
         if self.left_out:
             info["note"] = (
                 "1 image is left out: an earlier run made it."
@@ -936,17 +1019,31 @@ class BatchWindow(QDialog):
     def outputs_summary(self, images, problem=None):
         """Of ``summary``: the first file a run makes of ``images``, their
         Stokes planes, and why it cannot (``problem``, or one of the names)."""
-        info = {"rows": {}, "problem": problem}
+        info = {"rows": {}, "tips": {}, "problem": problem}
         if self.stokes_buttons is not None:
             self._offer_stokes(images[0] if images else None)
-            info["rows"]["Stokes"] = self._stokes_text()
             stokes = self.stokes()
+            if images:
+                info["rows"]["Stokes"] = self._stokes_text()
             if not problem and stokes in STANDARD_STOKES and stokes not in self._planes:
                 info["problem"] = f"{_base(images[0])} has no Stokes {stokes} plane: choose another"
         if images and not problem:
-            info["rows"]["Output"] = _escape(_short_home(self._first_output(images[0])))
+            output = os.path.abspath(self._first_output(images[0]))
+            info["rows"]["Output"] = _escape(self._place_of(output, images))
+            info["tips"]["Output"] = output
             info["problem"] = info["problem"] or self._names_problem(images)
         return info
+
+    @staticmethod
+    def _place_of(output, images):
+        """Where the first of ``images`` is saved, for the summary: the path
+        ``output``, from the images' folder if it is in there."""
+        folder, name = os.path.split(output)
+        source = os.path.dirname(os.path.abspath(images[0]))
+        if folder == source:
+            return f"{name} · {'beside the image' if len(images) == 1 else 'among the images'}"
+        inside = folder.startswith(source.rstrip(os.sep) + os.sep)
+        return os.path.join(os.path.relpath(folder, source) if inside else _short_folder(folder), name)
 
     def update_summary(self, *args):
         if self._batch is not None:
@@ -955,6 +1052,8 @@ class BatchWindow(QDialog):
             self._ran = False
             self.side_pages.setCurrentIndex(0)
             self.folder_button.hide()
+            self.open_button.hide()
+            self.footer_note.show()
             self._scan_key = None  # the run may have added to the folder
         self._scan_asked = False
         info = self.summary() or {}
@@ -972,13 +1071,16 @@ class BatchWindow(QDialog):
             count = f"{count[0]}" + f"<span style='color:{secondary}'> {_escape(count[1])}</span>"
         self.count_label.setText(count or "—")
         self.count_sub.setText(self._problem or info.get("sub", ""))
-        set_tone(self.count_sub, "warning" if self._problem and not scanning else None)
-        rows = info.get("rows", {})
+        # (to be asked for what is not given yet is no warning)
+        wrong = self._problem and not scanning and not self._problem.startswith(("Choose", "Name"))
+        set_tone(self.count_sub, "warning" if wrong else None)
+        rows, tips = info.get("rows", {}), info.get("tips", {})
         for key, (name, value) in self.summary_values.items():
             text = rows.get(key)
             name.setVisible(text is not None)
             value.setVisible(text is not None)
             value.setText(_breakable(text) if text else "")
+            value.setToolTip(tips.get(key, ""))
         files = info.get("files", [])
         self.files_rule.setVisible(bool(files))
         self.files_head.setVisible(bool(files))
@@ -995,6 +1097,7 @@ class BatchWindow(QDialog):
         self.note_label.setText(info.get("note", ""))
         self.note_label.setVisible(bool(info.get("note")))  # (its room to the rows above)
         self.ok_button.setEnabled(self._problem is None)
+        self.ok_button.setToolTip(self._problem or f"{self.STARTS} (Enter)")
         verb = info.get("verb")
         if verb:
             self.ok_button.setText(verb)
@@ -1112,6 +1215,11 @@ class BatchWindow(QDialog):
         skip = box.addButton(f"Skip {them}", QMessageBox.AcceptRole) if some else None
         replace = box.addButton(f"Replace {them}", QMessageBox.AcceptRole)
         box.setDefaultButton(skip or box.button(QMessageBox.Cancel))
+        for button in box.buttons():
+            # (a message box has room for the least width of its buttons, which
+            # the stylesheet gives them whatever they say)
+            button.ensurePolished()
+            button.setMinimumWidth(button.sizeHint().width())
         box.exec_()
         if box.clickedButton() is replace:
             return "replace"
@@ -1120,6 +1228,7 @@ class BatchWindow(QDialog):
     def start_images(self, worker, tasks):
         """Run ``worker`` on the (image, output, ...) ``tasks``."""
         split = self.stokes_buttons is not None and self.stokes() == "Split"
+        self._makes_images = True
         self.start_batch(
             worker,
             tasks,
@@ -1136,14 +1245,17 @@ class BatchWindow(QDialog):
         self.output_folder = output_folder
         self._noun = noun or self.NOUN
         self._done = self._failed = 0
+        self._worked = []
         self._total = len(tasks)
         self._started = time.time()
         self.progress_kicker.setText(self.RUNNING.upper())
         self.side_pages.setCurrentIndex(1)
-        self._set_form_locked(True)
+        self.form.setEnabled(False)
         self.ok_button.setEnabled(False)
         self.folder_button.hide()
+        self.open_button.hide()
         self.cancel_button.setText("Stop")
+        self.cancel_button.setToolTip("Stop now: what is done by then is kept (Esc)")
         self.cancel_button.setEnabled(True)
         self._close_after_batch = False
         runner = BatchRunner(worker, tasks, processes, parent=self, cleanup=cleanup)
@@ -1164,15 +1276,6 @@ class BatchWindow(QDialog):
 
     def batch_running(self):
         return self._batch is not None
-
-    def _set_form_locked(self, locked):
-        self.form.setEnabled(not locked)
-        if locked:
-            effect = QGraphicsOpacityEffect(self.form)
-            effect.setOpacity(0.45)
-            self.form.setGraphicsEffect(effect)
-        else:
-            self.form.setGraphicsEffect(None)
 
     def _tick(self):
         if self._started is None:
@@ -1240,7 +1343,9 @@ class BatchWindow(QDialog):
     def batch_result(self, task, value):
         """Log ``value``, what the worker returned for ``task``; return
         whether the task worked."""
-        self.log(f"{_base(task[0])} → {_base(task[1])}", value or "")
+        image, made = _base(task[0]), _base(task[1])
+        # (the names the new files get here have the image's own in them)
+        self.log(made if image_stem(image) in made else f"{image} → {made}", value or "")
         return True
 
     def batch_error(self, task, message):
@@ -1257,6 +1362,7 @@ class BatchWindow(QDialog):
             self._failed += 1
         else:
             self._done += 1
+            self._worked.append(index)
         self._render_progress()
 
     def _on_batch_error(self, index, message):
@@ -1270,13 +1376,14 @@ class BatchWindow(QDialog):
         self._timer.stop()
         self._tick()
         self._started = None
-        self._set_form_locked(False)
+        self.form.setEnabled(True)
         self.cancel_button.setText("Close")
+        self.cancel_button.setToolTip(CLOSE_TIP)
         self.cancel_button.setEnabled(True)
         self.ok_button.setEnabled(True)
         self._ran = True
         if runner.aborted:
-            self.log("Stopped before the end", "stopped")
+            self.log("Stopped before the end")
             heading = "Stopped"
         elif self._failed and not self._done:
             heading = "Failed"
@@ -1287,6 +1394,7 @@ class BatchWindow(QDialog):
         self.progress_kicker.setText(heading.upper())
         self._render_progress(finished=True)
         self.folder_button.setVisible(bool(self._done and self.output_folder))
+        self._offer_to_open([runner.tasks[index] for index in sorted(self._worked)])
         if self._close_after_batch:
             super().reject()
         else:
@@ -1296,3 +1404,23 @@ class BatchWindow(QDialog):
     def show_folder(self):
         if self.output_folder:
             QDesktopServices.openUrl(QUrl.fromLocalFile(self.output_folder))
+
+    def _offer_to_open(self, tasks):
+        """After the ``tasks`` that worked: a button that shows what they made,
+        if they made images and the main window is there to show them."""
+        self.made_images = [output for _, output, *_ in tasks] if self._makes_images else []
+        if not self.made_images or not hasattr(self.parent(), "open_path"):
+            return
+        self.open_button.setToolTip(
+            f"Show {_base(self.made_images[0])} in the main window, in a tab of its own"
+            + ("; the next file key goes on to the others" if len(self.made_images) > 1 else "")
+        )
+        self.open_button.show()
+        self.footer_note.hide()  # (of what a run writes; its room to the buttons)
+
+    def open_result(self):
+        """Open the first image the run made in a new tab of the main window."""
+        window, path = self.parent(), self.made_images[0]
+        window.open_path(path, window.add_new_tab(_base(path)))
+        window.raise_()
+        window.activateWindow()

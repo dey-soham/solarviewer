@@ -40,6 +40,7 @@ class PhaseShiftDialog(BatchWindow):
     DONE = "Shifted"
     NOUN = ("image", "images")
     SUMMARY_ROWS = ("Image", "Reference", "From", "Method", "Stokes", "Output", "Speed")
+    WIDEST_LABEL = "Find the Sun by"
 
     def __init__(self, parent=None, imagename=None, batch_mode=False):
         super().__init__(parent, "Solar phase centre shift")
@@ -50,18 +51,38 @@ class PhaseShiftDialog(BatchWindow):
         row, self.mode_buttons, _ = self.choice_row(
             "Shift",
             ("One image", "A folder"),
-            ("", "Every matching image in a folder, by the offset one reference image shows"),
+            (
+                "One image, by the offset it shows itself",
+                "Every matching image in a folder, by the offset one reference image shows",
+            ),
             then=self.update_mode_ui,
         )
         layout.addLayout(row)
         self.single_file_widget, single = self._part_of(layout)
         self.image_path_edit = PathEdit(imagename or "")
         self.image_path_edit.setPlaceholderText("A FITS file or CASA image")
-        single.addLayout(self.path_row(self.image_path_edit, self.browse_image, "Image"))
+        single.addLayout(
+            self.path_row(
+                self.image_path_edit,
+                self.browse_image,
+                "Image",
+                "The image to shift. It is not changed: the shifted one is a new file",
+                "Choose the image to shift",
+            )
+        )
         self.batch_file_widget, batch = self._part_of(layout)
         self.reference_image_edit = PathEdit(imagename or "")
         self.reference_image_edit.setPlaceholderText("The image the shift is worked out from")
-        batch.addLayout(self.path_row(self.reference_image_edit, self.browse_reference_image, "Reference"))
+        batch.addLayout(
+            self.path_row(
+                self.reference_image_edit,
+                self.browse_reference_image,
+                "Reference",
+                "The Sun is measured in this image, and the others are shifted as it is.\n"
+                "They must have its size, its pixels and its axes",
+                "Choose the reference image",
+            )
+        )
         self.input_rows(batch, folder, pattern)
 
         # Method
@@ -79,10 +100,11 @@ class PhaseShiftDialog(BatchWindow):
         self.sigma_widget = QWidget()
         sigma_row = QHBoxLayout(self.sigma_widget)
         sigma_row.setContentsMargins(0, 0, 0, 0)
-        sigma_row.setSpacing(10)
+        sigma_row.setSpacing(8)
         sigma_row.addWidget(self.row_label("Threshold"))
         self.sigma_spinbox = QDoubleSpinBox()
         self.sigma_spinbox.setRange(1.0, 20.0)
+        self.sigma_spinbox.setDecimals(1)
         self.sigma_spinbox.setValue(10.0)
         self.sigma_spinbox.setSingleStep(0.5)
         self.sigma_spinbox.setSuffix(" × RMS")
@@ -102,15 +124,15 @@ class PhaseShiftDialog(BatchWindow):
         centre_row.setSpacing(8)
         self.visual_center_check = QCheckBox()
         self.visual_center_check.setObjectName("Switch")
+        self.visual_center_check.setAccessibleName("Move the Sun to the image centre")
+        self.visual_center_check.setToolTip("Off: only the coordinates change, every pixel stays")
         self.visual_center_check.setChecked(True)
         self.visual_center_check.toggled.connect(self.update_summary)
         centre_row.addWidget(self.visual_center_check, 0, Qt.AlignVCenter)
         text = QVBoxLayout()
         text.setSpacing(1)
         text.addWidget(QLabel("Move the Sun to the image centre"))
-        desc = QLabel(
-            "Moves the pixels too, so the disk sits in the middle. The edge that comes in is blank"
-        )
+        desc = QLabel("Moves the pixels too, which leaves an edge of the image blank")
         desc.setObjectName("Meta")
         desc.setWordWrap(True)
         text.addWidget(desc)
@@ -121,8 +143,17 @@ class PhaseShiftDialog(BatchWindow):
         layout, _ = self.block("Save to")
         self.single_output_widget, single = self._part_of(layout)
         self.output_path_edit = PathEdit("")
-        self.output_path_edit.setPlaceholderText("centered_<name>.fits next to the image")
-        single.addLayout(self.path_row(self.output_path_edit, self.browse_output, "File"))
+        self.output_path_edit.setPlaceholderText("centered_<name>.fits")
+        single.addLayout(
+            self.path_row(
+                self.output_path_edit,
+                self.browse_output,
+                "File",
+                "The new file: a path, or a name for one beside the image. Left empty, it is\n"
+                "beside the image too, with centered_ before its name",
+                "Choose where to save the shifted image",
+            )
+        )
         self.batch_output_widget, batch = self._part_of(layout)
         self.output_rows(batch, "", "")
 
@@ -168,9 +199,11 @@ class PhaseShiftDialog(BatchWindow):
         self.batch_output_widget.setVisible(batch)
         self.multiprocessing_widget.setVisible(batch)
         self.files_count_label.setVisible(batch)
+        self.show_whole_form()
 
     def _update_method_options(self):
         self.sigma_widget.setVisible(not self.use_gaussian())
+        self.show_whole_form()
 
     def browse_image(self):
         path = choose_image(self, "Select the input image")
@@ -220,6 +253,7 @@ class PhaseShiftDialog(BatchWindow):
             info = self.images_summary(images, "Shift")
             if reference:
                 info["rows"]["Reference"] = _escape(_base(reference))
+                info["tips"]["Reference"] = reference
             if not reference:
                 info["problem"] = "Choose the reference image the shift is worked out from"
             elif not os.path.exists(reference):
@@ -235,6 +269,7 @@ class PhaseShiftDialog(BatchWindow):
             info["verb"] = "Shift the image"
             if images:
                 info["rows"]["Image"] = _escape(_base(images[0]))
+                info["tips"]["Image"] = images[0]
         info["sub"] = "with the Sun at its true position" + (
             ", moved to the centre" if self.visual_center_check.isChecked() else ""
         )
@@ -294,8 +329,8 @@ class PhaseShiftDialog(BatchWindow):
             self.log("Helioprojective image: the Sun goes to (0, 0)")
         elif not shift.get("assumed"):
             self.log(
-                f"Sun at RA {shift.get('true_ra', 0):.4f}°, Dec {shift.get('true_dec', 0):.4f}°, "
-                f"as seen from {shift.get('seen_from') or 'the centre of the Earth'}"
+                f"Sun at {_position(shift)}, as seen from "
+                f"{shift.get('seen_from') or 'the centre of the Earth'}"
             )
         if shift.get("apparent_pix_x") is None or shift.get("apparent_pix_y") is None:
             # (not "no shift needed": there is nothing to tell it by, and every image would fail)
@@ -315,20 +350,19 @@ class PhaseShiftDialog(BatchWindow):
             )
             return False
         if shift.get("assumed"):
-            centre = f"RA {shift['true_ra']:.4f}°, Dec {shift['true_dec']:.4f}°"
             unknown = f"Where the Sun was in {name} is not known: {shift['assumed']}"
             self.log(f"Warning: {unknown}")
             answer = QMessageBox.question(
                 self,
                 "Where was the Sun?",
-                f"{unknown}.\n\nTake the image's phase centre, {centre}, for the Sun's position?",
+                f"{unknown}.\n\nTake the image's phase centre, {_position(shift)}, for the Sun's position?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
             if answer != QMessageBox.Yes:
                 self.say("Not shifted: where the Sun was is not known")
                 return False
-            self.log(f"Sun taken to be at {centre}")
+            self.log(f"Sun taken to be at {_position(shift)}")
         warning = shift.get("warning")
         if warning:
             # (found by the Gaussian fit: a burst, or a region far brighter than the disk)
@@ -358,6 +392,12 @@ class PhaseShiftDialog(BatchWindow):
                 self.say("Not shifted: no shift needed")
                 return False
         return True
+
+
+def _position(shift):
+    """Where the Sun is to go, in words. (With the minus sign, not a hyphen,
+    after which the log may break a line.)"""
+    return f"RA {shift['true_ra'] % 360:.4f}°, Dec {shift['true_dec']:.4f}°".replace("-", "−")
 
 
 def measure_reference(reference, use_gaussian, sigma, export):

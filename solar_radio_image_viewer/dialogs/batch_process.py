@@ -40,6 +40,7 @@ class BatchProcessDialog(BatchWindow):
     RUNNING = "Measuring"
     NOUN = ("image", "images")
     SUMMARY_ROWS = ("Threshold",)
+    STARTS = "Add up the pixels of each image"
 
     def __init__(self, parent=None):
         super().__init__(parent, "Batch processing")

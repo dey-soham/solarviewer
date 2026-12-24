@@ -83,13 +83,26 @@ def call_function(module, name, *args, **kwargs):
     return getattr(importlib.import_module(module), name)(*args, **kwargs)
 
 
+# What astropy, numpy and CASA say of a file that is no FITS file, or was cut
+# short (a copy or download that was stopped)
+_DAMAGED = (
+    "No SIMPLE card found",
+    "Empty or corrupt FITS file",
+    "buffer is too small for requested array",
+    "Error reading from FITS image",
+)
+
+
 def reason(error):
     """Why something failed, in words for the user: what ``error`` says, if
     it is one raised to say so."""
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
+    said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
+    if any(words in said for words in _DAMAGED):
+        return "It is not a FITS file, or a damaged one"
     if isinstance(error, OSError) and error.strerror:
         return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
-    if isinstance(error, (ValueError, RuntimeError, OSError)) and str(error):
-        return str(error)
-    return f"{type(error).__name__}: {error}"
+    if said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception):
+        return said
+    return f"{type(error).__name__}: {said}"

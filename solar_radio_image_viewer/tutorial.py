@@ -726,7 +726,7 @@ SECTIONS = (
         Heading("In the windows for a folder"),
         Bullets((
             "**Folder** and **Matching** choose the images (*.fits, say); **Save to** gives the folder "
-            "and the **Names** of the new files (* stands for the input's name). Images already in "
+            "and the **Names** of the new files (* stands for the image's name). Images already in "
             "the chosen system, unit or format are copied, and new files saved among the images are "
             "not taken for images the next time.",
             "**Stokes**, in **Solar phase centre shift** and **Transform coordinates**: **All** writes "
@@ -735,7 +735,8 @@ SECTIONS = (
             "If some of the new files are there already, you are asked once whether to replace or to "
             "skip them. Skip them to go on with a run that was stopped.",
             "While it runs, the window shows the progress and a log, and **Cancel** becomes **Stop**. "
-            "**Show folder** opens the results.",
+            "Then **Show folder** shows the folder with the new files, and **Open in new tab** the "
+            "first of them in the main window.",
         )),
     )),
     Section("videos", "Save and convert", "Videos", (

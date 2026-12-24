@@ -6,7 +6,7 @@ import os
 import shutil
 
 from ..processing.fits_io import is_casa_image, is_fits, readable_image_path
-from ..processing.image_meta import sky_frame
+from ..processing.image_meta import fits_header, sky_frame
 from ..processing.outputs import complete
 from ..ui.batch import BatchWindow, beside, how_many
 
@@ -93,6 +93,7 @@ def convert_image(task):
         if is_casa_image(image):
             shutil.copytree(image, part)
             return "copied"
+        fits_header(image)  # (says what is wrong with a file CASA only cannot open)
         source, in_solar = image, sky_frame(image) == "solar"
         if in_solar:
             # CASA would take Solar X/Y for the sky near RA 0, Dec 0
