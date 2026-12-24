@@ -60,22 +60,12 @@ def _name_frequency(path):
 
 
 def _header_frequency(header):
-    """Frequency (MHz) of an image from its header, or None."""
-    if header is None:
-        return None
-    for i in range(1, int(header.get("NAXIS", 0)) + 1):
-        if "FREQ" in str(header.get(f"CTYPE{i}", "")).upper():
-            try:
-                return float(header[f"CRVAL{i}"]) / 1e6  # Hz
-            except (KeyError, TypeError, ValueError):
-                return None
-    for key in ("FREQ", "RESTFRQ", "OBSFREQ"):
-        if header.get(key):
-            try:
-                return float(header[key]) / 1e6
-            except (TypeError, ValueError):
-                pass
-    return None
+    """Frequency (MHz) of an image from its header, or None: as in its title,
+    that of the channel it shows."""
+    from ..processing.image_meta import plane_frequency
+
+    frequency = plane_frequency(header)
+    return None if frequency is None else frequency / 1e6
 
 
 class ToolLink(QObject):

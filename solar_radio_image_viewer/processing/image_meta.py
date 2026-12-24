@@ -303,14 +303,15 @@ def plane_frequency(header=None, csys_record=None):
     first channel (whatever its reference channel is), or None: from its
     coordinate system (``csys_record``, a coordsys record), its FITS
     ``header``'s axes, or else what an image without such an axis (one
-    converted to Solar X/Y, for instance) has left of it: FREQ, RESTFRQ, or
-    the value of an axis without a name."""
+    converted to Solar X/Y, for instance) has left of it: FREQ, RESTFRQ,
+    OBSFREQ, or the value of an axis without a name."""
     header = header if header is not None else {}
     for first_channel, source in (
         (_channel_of_record, csys_record),
         (_channel_of_header, header),
         (lambda h: (h.get("FREQ"), h.get("FREQUNIT")), header),
         (lambda h: (h.get("RESTFRQ", h.get("RESTFREQ")), "Hz"), header),
+        (lambda h: (h.get("OBSFREQ"), None), header),
         (_left_of_an_axis, header),
     ):
         try:
