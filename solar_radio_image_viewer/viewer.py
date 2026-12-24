@@ -1020,7 +1020,7 @@ class SolarRadioImageTab(
     def _show_settings_windows(self, shown):
         """The settings windows are there while the image they are about is:
         over that of another tab, they would seem to be about it."""
-        for window in (*self.settings_windows.values(), self._annot_properties):
+        for window in (*self.settings_windows.values(), self._annot_properties, self._profile_dialog):
             if window is not None:
                 window.setAttribute(Qt.WA_ShowWithoutActivating)
                 window.setVisible(shown)
