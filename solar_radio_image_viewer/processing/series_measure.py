@@ -152,13 +152,10 @@ class _Move:
     of the two."""
 
     def __init__(self, start, end):
-        turn = np.identity(2)
-        if start.solar != end.solar:
-            # The axes of the sky turned to those of the Sun, or back
-            north = math.radians(end.north if start.solar else start.north)
-            turn = np.array([[math.cos(north), -math.sin(north)], [math.sin(north), math.cos(north)]])
-            if start.solar:
-                turn = turn.T
+        # The axes of the sky are turned against the Sun's by its pole, by
+        # another angle in Solar X/Y (none) and on another day
+        north = math.radians(end.north - start.north)
+        turn = np.array([[math.cos(north), math.sin(north)], [-math.sin(north), math.cos(north)]])
         self.matrix = np.linalg.solve(end.sky, turn @ start.sky)
         self.start, self.end = np.array(start[:2]), np.array(end[:2])
 
