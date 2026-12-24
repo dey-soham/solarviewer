@@ -1162,6 +1162,7 @@ class SolarRadioImageTab(
                 extras=[("Reset to defaults", dialog.reset_to_defaults)],
             )
             button_box.parentWidget().layout().replaceWidget(button_box, bar)
+            button_box.setParent(None)  # (at once, or Enter would press its Apply)
             button_box.deleteLater()
 
         dialog.setAttribute(Qt.WA_DeleteOnClose)

@@ -240,6 +240,7 @@ class ContoursMixin:
             bar, buttons = button_bar(primary=("Apply", on_apply), secondary=("Close", on_close))
             apply_btn = buttons["Apply"]
             button_box.parentWidget().layout().replaceWidget(button_box, bar)
+            button_box.setParent(None)  # (at once, or Enter would press its Apply)
             button_box.deleteLater()
 
         dialog.setAttribute(Qt.WA_DeleteOnClose)

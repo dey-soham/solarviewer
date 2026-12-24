@@ -50,7 +50,7 @@ def dialog_layout(dialog):
 
 def button_bar(primary=None, secondary=None, extras=(), parent=None):
     """A dialog's buttons: ``primary`` ("Apply", slot) is the main action,
-    outlined in the accent and the default; ``secondary`` ("Cancel", slot)
+    outlined in the accent and what Enter presses; ``secondary`` ("Cancel", slot)
     closes or cancels; ``extras`` [("Reset", slot), ...] are other actions,
     kept to the left, with ``secondary`` then ``primary`` at the right (the
     stylesheet's button-layout, the same on every platform).
@@ -73,9 +73,11 @@ def button_bar(primary=None, secondary=None, extras=(), parent=None):
         buttons[text] = button
     if primary is not None:
         text, slot = primary
+        # (The box makes it the dialog's default as it is shown. Not here: a
+        # button that is one before it is in a dialog stays unknown to it, and
+        # Enter then presses the first other button)
         button = box.addButton(text, QDialogButtonBox.AcceptRole)
         button.setObjectName("PrimaryButton")
-        button.setDefault(True)
         button.clicked.connect(slot)
         buttons[text] = button
     return box, buttons
