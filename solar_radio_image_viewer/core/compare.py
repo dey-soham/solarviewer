@@ -1608,7 +1608,14 @@ class ImagePage(QWidget):
     def update_title(self):
         window = self.window()
         if hasattr(window, "set_tab_title"):
-            window.set_tab_title(self, self.title())
+            window.set_tab_title(self, self.title(), self.tab_caption())
+
+    def tab_caption(self):
+        """The time and frequency of a tab's one image ("13:25:00 ·
+        110.74 MHz"), which stand for a long file name."""
+        if len(self.panes) != 1:
+            return ""
+        return " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
 
     # --------------------------------------------------------- lifetime
     def refresh_icons(self):

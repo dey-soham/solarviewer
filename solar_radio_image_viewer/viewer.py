@@ -1540,13 +1540,14 @@ class SolarRadioImageViewerApp(
         """Every pane of every tab."""
         return [pane for page in self.tabs for pane in page.panes]
 
-    def set_tab_title(self, page, title):
-        """Name ``page``'s tab, and the window after the current one."""
+    def set_tab_title(self, page, title, caption=""):
+        """Name ``page``'s tab (``caption``: what stands for a name too long
+        for it), and the window after the current one."""
         try:
             index = self.tabs.index(page)
         except ValueError:
             return
-        self.tab_widget.setTabText(index, title)
+        self.tab_widget.setTabText(index, title, caption)
         self.update_window_title()
 
     def update_window_title(self, *args):

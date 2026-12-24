@@ -7,6 +7,8 @@ its mixins use (``addTab``, ``currentWidget``, ``tabText``...); its
 ``strip`` is the widget that goes in the menu bar's corner.
 """
 
+import os
+
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QIcon, QResizeEvent
 from PyQt5.QtWidgets import (
@@ -22,10 +24,30 @@ from PyQt5.QtWidgets import (
 
 from .icons import themed_icon
 
+TAB_WIDTH = 220  # at most, in pixels
+
+
+def tab_labels(names, captions, fits):
+    """What to write on tabs of images called ``names``: the name where it
+    ``fits``, else the image's caption (its time and frequency: the names of
+    a series are long, and alike for all that can be read of them), else,
+    where two captions are the same, the name from where they part."""
+    short = [name if fits(name) or not caption else caption for name, caption in zip(names, captions)]
+    labels = []
+    for name, label in zip(names, short):
+        alike = {other for other, its_label in zip(names, short) if its_label == label}
+        if label != name and len(alike) > 1:
+            shared = os.path.commonprefix(sorted(alike))
+            start = max(shared.rfind(mark) for mark in "_-. ") + 1
+            label = "…" + name[start:] if start > 1 else name
+        labels.append(label)
+    return labels
+
 
 class DocumentTabBar(QTabBar):
     """The strip of tabs: flat, each outlined in the accent while open;
-    double-click renames one."""
+    double-click renames one. Each tab knows its image's name and caption
+    (``describe``) and shows what tells it from the others."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -33,7 +55,7 @@ class DocumentTabBar(QTabBar):
         self.setDrawBase(False)
         self.setExpanding(False)
         self.setUsesScrollButtons(True)
-        self.setElideMode(Qt.ElideRight)
+        self.setElideMode(Qt.ElideMiddle)
         self.setTabsClosable(True)
         self.setFocusPolicy(Qt.NoFocus)
 
@@ -42,15 +64,54 @@ class DocumentTabBar(QTabBar):
         if index >= 0:
             # A modal dialog rather than in-place editing (which crashed)
             new_text, ok = QInputDialog.getText(
-                self, "Edit tab name", "Enter new tab name:", text=self.tabText(index)
+                self, "Rename tab", "Name of the tab (empty: the image's own)", text=self.name(index)
             )
-            if ok and new_text:
-                self.setTabText(index, new_text)
+            if ok:
+                self.rename(index, new_text.strip())
         super().mouseDoubleClickEvent(event)
+
+    # ------------------------------------------------------------ names
+    def _known(self, index):
+        return dict(self.tabData(index) or {"name": self.tabText(index), "caption": "", "given": ""})
+
+    def name(self, index):
+        """The whole name of the tab: the one the user gave it, else its
+        image's."""
+        known = self._known(index)
+        return known["given"] or known["name"]
+
+    def describe(self, index, name, caption=""):
+        """The tab shows the image ``name``, told from others by ``caption``."""
+        self._keep(index, name=name, caption=caption)
+
+    def rename(self, index, given):
+        """The user calls the tab ``given``, whatever image it shows; with
+        "" it is called after its image again."""
+        self._keep(index, given=given)
+
+    def _keep(self, index, **what):
+        if not 0 <= index < self.count():
+            return
+        known = self._known(index)
+        if {**known, **what} != known:
+            self.setTabData(index, {**known, **what})
+            self.refresh_labels()
+
+    def refresh_labels(self):
+        room = TAB_WIDTH - 60  # (the paddings and the close button)
+        fits = lambda text: self.fontMetrics().horizontalAdvance(text) <= room  # noqa: E731
+        known = [self._known(index) for index in range(self.count())]
+        labels = tab_labels([k["name"] for k in known], [k["caption"] for k in known], fits)
+        for index, (k, label) in enumerate(zip(known, labels)):
+            label = (k["given"] or label).replace("&", "&&")  # (not a mnemonic)
+            if label != self.tabText(index):
+                self.setTabText(index, label)
+            words = [k["name"], k["caption"] if k["caption"] != k["name"] else ""]
+            self.setTabToolTip(index, "\n".join(word for word in words if word))
 
     def tabSizeHint(self, index):
         size = super().tabSizeHint(index)
-        return QSize(min(size.width(), 220), size.height())
+        return QSize(min(size.width(), TAB_WIDTH), size.height())
 
     def minimumTabSizeHint(self, index):
         # Tabs are never squeezed to "Ta…": past the room, they scroll
@@ -122,6 +183,7 @@ class DocumentTabs(QStackedWidget):
         if page is not None:
             self.removeWidget(page)
         self._bar.removeTab(index)
+        self._bar.refresh_labels()
         self._relayout()
 
     def _relayout(self):
@@ -179,13 +241,16 @@ class DocumentTabs(QStackedWidget):
         self.setCurrentIndex(self.indexOf(page))
 
     def tabText(self, index):
-        return self._bar.tabText(index)
+        """The tab's whole name (what is written on it may be shorter)."""
+        return self._bar.name(index)
 
-    def setTabText(self, index, text):
-        if text == self._bar.tabText(index):
-            return
-        self._bar.setTabText(index, text)
-        self._relayout()
+    def setTabText(self, index, text, caption=""):
+        """The tab is of the image ``text``; ``caption`` ("13:25:00 ·
+        110.74 MHz") stands for a name too long for it."""
+        before = [self._bar.tabText(i) for i in range(self._bar.count())]
+        self._bar.describe(index, text, caption)
+        if [self._bar.tabText(i) for i in range(self._bar.count())] != before:
+            self._relayout()
 
     def setTabToolTip(self, index, text):
         self._bar.setTabToolTip(index, text)
