@@ -1906,6 +1906,7 @@ class MainWindow(
             popup.close()
         self.canvas.release_gl()
         self._bin_timer.stop()
+        self._rfi_timer.stop()
         self._stop_remote_reads(wait=True)
         self.hdul = None  # (a page about to be read, or just read, starts no reading any more)
         if self._remote_files is not None:

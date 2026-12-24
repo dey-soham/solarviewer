@@ -1158,7 +1158,8 @@ class SpectraFilesMixin:
             read.deleteLater()
 
         def done(result):
-            if hdul is not self.hdul:
+            # (stopped: it came as the pages, or the range, became others)
+            if read.stopped or hdul is not self.hdul:
                 return
             self._cache_page(page_idx, *result)
             if page_idx == self._current_page:
@@ -1173,7 +1174,7 @@ class SpectraFilesMixin:
                         self._read_page(near)
 
         def failed(message):
-            if hdul is not self.hdul:
+            if read.stopped or hdul is not self.hdul:
                 return
             self.logger.error(f"{self._reading(page_idx)} failed: {message}")
             if page_idx == self._current_page:

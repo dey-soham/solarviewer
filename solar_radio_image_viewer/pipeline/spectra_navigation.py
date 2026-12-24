@@ -178,6 +178,7 @@ class SpectraNavigationMixin:
             self._page_step = 1 if page_to_load > last else -1  # (the way the view is moving)
         self._last_page_loaded = page_to_load
         self._pending_page = page_to_load
+        load = self._load = object()  # (once there is a later one, this one does nothing more)
 
         # 1. Instant Preview from RAM (Feature 5 Optimized)
         # We do this FIRST even if cached, to provide instantaneous visual feedback of the button press.
@@ -194,12 +195,12 @@ class SpectraNavigationMixin:
             self.logger.info(f"Loaded page {page_to_load} from cache")
             # Schedule the high-res update to allow the fast-preview to be drawn first
             QTimer.singleShot(
-                10, lambda: self._completeLoad(page_to_load, data, time_axis, freq_axis)
+                10, lambda: load is self._load and self._completeLoad(page_to_load, data, time_axis, freq_axis)
             )
             return
 
         # 3. Schedule Full-res Data (Async Load from file)
-        QTimer.singleShot(10, lambda: self._loadFullRes(page_to_load))
+        QTimer.singleShot(10, lambda: load is self._load and self._loadFullRes(page_to_load))
 
     def _only_preview(self, then):
         """Whether the page shows as its preview only, saying so: what is
