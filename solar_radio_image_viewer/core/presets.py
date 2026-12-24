@@ -24,6 +24,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.image_meta import magnetograph_shows
 from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
@@ -83,6 +84,7 @@ class Instrument:
     # Used for variants not in ``presets`` (otherwise ``default_variant``)
     unknown_variant: Optional[Preset] = None
     variant_label: str = "{} Å"  # menu label for each variant
+    variant_names: Dict[Union[int, str], str] = field(default_factory=dict)  # else these
     shortcuts: Dict[Union[int, str], str] = field(default_factory=dict)
     in_menu: bool = True
 
@@ -98,7 +100,29 @@ def _aia(wavelength, stretch="sqrt", gamma=None):
     )
 
 
-_MAGNETOGRAM = dict(range=(-1000, 1000), stretch="linear", cmap="gray")
+# What a magnetograph's image shows (processing.image_meta.magnetograph_shows)
+# and how it is drawn: the field in one range for all, the brightness of the
+# disc and its velocity, which has the spacecraft's own in it, in the range
+# they fill
+_MAGNETOGRAPH = {
+    "MAGNETOGRAM": ("magnetogram", (-1000, 1000), "gray"),
+    "CONTINUUM": ("continuum", "p01_999", "gray"),
+    "VELOCITY": ("Doppler velocity", "p1_99", "RdBu_r"),
+}
+
+
+def _magnetograph(name, **more):
+    return Instrument(
+        name,
+        {
+            shows: Preset(f"{name} {words}", limits, "linear", cmap, "gray")
+            for shows, (words, limits, cmap) in _MAGNETOGRAPH.items()
+        },
+        default_variant="MAGNETOGRAM",
+        variant_names={shows: words[0].upper() + words[1:] for shows, (words, *_) in _MAGNETOGRAPH.items()},
+        **more,
+    )
+
 
 INSTRUMENTS = {
     "AIA": Instrument(
@@ -118,12 +142,9 @@ INSTRUMENTS = {
         default_variant=171,
         shortcuts={171: "F8"},
     ),
-    "HMI": Instrument(
-        "HMI",
-        {None: Preset("HMI", fallback_cmap="gray", **_MAGNETOGRAM)},
-        default_variant=None,
-        shortcuts={None: "F9"},
-    ),
+    "HMI": _magnetograph("HMI", shortcuts={"MAGNETOGRAM": "F9"}),
+    # (drawn as HMI's, whose presets the menu has)
+    "MDI": _magnetograph("MDI", in_menu=False),
     "EIT": Instrument(
         "SOHO/EIT",
         {
@@ -171,12 +192,7 @@ INSTRUMENTS = {
         unknown_variant=Preset("STEREO", "minmax", "linear", "viridis", "viridis"),
         variant_label="{}",
     ),
-    "GONG": Instrument(
-        "GONG",
-        {None: Preset("GONG magnetogram", fallback_cmap="gray", **_MAGNETOGRAM)},
-        default_variant=None,
-        in_menu=False,
-    ),
+    "GONG": _magnetograph("GONG", in_menu=False),
 }
 
 
@@ -239,7 +255,7 @@ def detect_instrument(header, filename):
         wavelnth_int = 0
 
     if telescop == "SDO/HMI" or "HMI" in instrume or "hmi" in fname:
-        return "HMI", None
+        return "HMI", magnetograph_shows(header, fname).upper()
     if telescop == "SDO/AIA" or "aia" in fname:
         wv = wavelnth_int
         if wv == 0 and "aia" in fname:
@@ -258,6 +274,8 @@ def detect_instrument(header, filename):
             elif "cal_3" in fname:
                 det = "C3"
         return "LASCO", "C3" if "C3" in det else "C2"
+    if (telescop == "SOHO" and "MDI" in instrume) or fname.startswith(("mdi", "fd_m_", "fd_ic_")):
+        return "MDI", magnetograph_shows(header, fname).upper()
     if telescop == "IRIS" or "SJI" in instrume or "iris" in fname or "sji" in fname:
         wv = wavelnth_int
         if wv == 0 and ("iris" in fname or "sji" in fname):
@@ -271,7 +289,7 @@ def detect_instrument(header, filename):
             )
         return "SUVI", wv
     if "GONG" in telescop or "GONG" in instrume or "gong" in fname:
-        return "GONG", None
+        return "GONG", magnetograph_shows(header, fname).upper()
     stereo_names = {
         "EUVI": ("euvi", "eua", "eub"),
         "COR1": ("cor1", "c1a", "c1b"),
@@ -522,23 +540,11 @@ class PresetMenuMixin:
         for name, inst in INSTRUMENTS.items():
             if not inst.in_menu:
                 continue
-            if list(inst.presets) == [None]:
-                preset = inst.presets[None]
-                add_action(
-                    preset_menu,
-                    inst.menu_label,
-                    f"Set display range and colormap for {preset.label}",
-                    inst.shortcuts.get(None),
-                    "apply_instrument_preset",
-                    name,
-                    None,
-                )
-                continue
             submenu = QMenu(inst.menu_label, self)
             for variant, preset in inst.presets.items():
                 add_action(
                     submenu,
-                    inst.variant_label.format(variant),
+                    inst.variant_names.get(variant) or inst.variant_label.format(variant),
                     f"Set display range and colormap for {preset.label}",
                     inst.shortcuts.get(variant),
                     "apply_instrument_preset",
