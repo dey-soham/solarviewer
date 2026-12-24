@@ -49,6 +49,7 @@ class LevelsHistogram(QWidget):
         super().__init__(parent)
         self._counts = None
         self._edges = None
+        self._empty = "No image"  # what stands in place of the bars
         self._vmin = 0.0
         self._vmax = 1.0
         self._drag = None  # "min" or "max" while a marker is dragged
@@ -97,12 +98,20 @@ class LevelsHistogram(QWidget):
             except (TypeError, ValueError):
                 pass
         self._values = None
+        self._empty = "No image"
         if data is not None:
-            values = np.asarray(data).ravel()
-            if values.size > SAMPLE:
-                values = values[:: max(1, values.size // SAMPLE)]
+            everything = np.asarray(data).ravel()
+            values = everything[:: max(1, everything.size // SAMPLE)]
             values = values[np.isfinite(values)]
-            if values.size >= 2 and np.nanmax(values) > np.nanmin(values):
+            if values.size == 0 or values.min() == values.max():
+                # (a ratio may have a few values among a million blanks)
+                values = everything[np.isfinite(everything)]
+            if values.size == 0:
+                self._empty = "Every pixel is blank"
+            elif values.min() == values.max():
+                blanks = ", or blank" if values.size < everything.size else ""
+                self._empty = f"Every pixel is {values[0]:.6g}{blanks}"
+            else:
                 self._values = values
         if self._values is None:
             self._counts = self._edges = None
@@ -168,7 +177,7 @@ class LevelsHistogram(QWidget):
         if self._counts is None:
             ax.axhline(0.02, color=palette["outline"], linewidth=1)
             ax.text(
-                0.5, 0.55, "No image", ha="center", va="center",
+                0.5, 0.55, self._empty, ha="center", va="center",
                 color=palette["text_secondary"], fontsize=8, transform=ax.transAxes,
             )
             ax.set_xlim(0, 1)
