@@ -20,7 +20,7 @@ import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
-from ..processing.fits_io import image_stem, is_casa_image, is_fits
+from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path
 from ..processing.image_meta import fits_header
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
@@ -323,7 +323,7 @@ class ExportsMixin:
         tab = self._tab_to_export()
         if tab is not None and not tab.current_roi:
             QMessageBox.warning(
-                self, "No region", "Draw a region first, with the Rectangle or Ellipse tool"
+                self, "No region", "Draw a region first, with the Rectangle or Ellipse tool."
             )
             return None
         return tab
@@ -494,7 +494,7 @@ class ExportsMixin:
                     "importfits",
                     "imagename",
                     path,
-                    fitsimage=os.path.abspath(source),
+                    fitsimage=os.path.abspath(readable_image_path(source)),
                     overwrite=True,
                 )
             self._saved("CASA image", path, note, _all_planes(tab))

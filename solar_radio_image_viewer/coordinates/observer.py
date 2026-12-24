@@ -138,7 +138,7 @@ def _seen_from(fits_file, header, obstime):
         return observer, header.get("TELESCOP")
 
     ia_tool = IA()
-    ia_tool.open(fits_file)
+    ia_tool.open(readable_image_path(fits_file))
     metadata_dict = ia_tool.summary(list=False, verbose=True)
     lat, long, height, named = extract_telescope_position(metadata_dict)
     ia_tool.close()
