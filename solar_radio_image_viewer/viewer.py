@@ -1299,14 +1299,17 @@ class SolarRadioImageViewerApp(
 
         self.setWindowTitle("SolarViewer")
 
+        # Low enough for a 1920x1080 laptop at 150% (fit_to_screen lowers it
+        # further where that does not fit); the bars need the width
+        self.setMinimumHeight(560)
         fit_to_screen(self, 1920, 1080)
+        self.setMinimumWidth(1100)
 
         # The image tabs: their strip at the right end of the menu bar
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
-        self.setMinimumSize(1100, 720)
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
