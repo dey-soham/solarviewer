@@ -171,9 +171,9 @@ class PanelsMixin:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
-    ``current_image_data``, ``imagename``, ``invalidate_contours``,
-    ``launch_helioprojective_viewer``, ``offer_zoom``, ``on_checkbox_changed``,
-    ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
+    ``contour_note``, ``current_image_data``, ``imagename``,
+    ``invalidate_contours``, ``launch_helioprojective_viewer``,
+    ``offer_zoom``, ``on_checkbox_changed``, ``on_contours_switched``, ``prepare_contours``, ``_contours_cancelled``,
     ``on_stokes_changed``, ``on_stretch_changed``,
     ``on_visualization_changed``, ``open_helioviewer_with_time``,
     ``open_path``, ``_pixels_read``, ``_rescale_for_fast_load``,
@@ -788,8 +788,9 @@ class PanelsMixin:
                     self.downsample_toggle.blockSignals(False)
                     self.downsample_status.setText("" if checked else "preview")
                     return
-                self._show_same_part(view)
-                self.show_status_message(self._pixels_read())
+                if view is not None:
+                    self._show_same_part(view)
+                self.show_status_message(self.contour_note() or self._pixels_read())
 
         self.downsample_toggle.stateChanged.connect(update_fast_load_status)
         row.addWidget(self.downsample_toggle)
