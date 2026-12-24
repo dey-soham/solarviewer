@@ -316,14 +316,9 @@ def pane_caption(pane):
     time = str(getattr(pane, "observation_time", "") or "")
     name = pane_name(pane)
     words = []
-    for part in (part.strip() for part in title.split("|")):
-        if part.startswith("Time:"):
+    for part in (part.strip() for part in title.split(" · ")):
+        if time and part.startswith(time.replace("T", " ", 1)):
             continue
-        if part.startswith("Freq:"):
-            part = part[5:].strip()
-        if time and part.startswith(time):
-            part = part[len(time) :].strip()
-        part = part.replace("$\\AA$", "Å").strip()
         if part and part != name and part != "No Image":
             words.append(part)
     clock = ""

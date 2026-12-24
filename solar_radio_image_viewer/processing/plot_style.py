@@ -8,6 +8,38 @@ main window's plot.
 """
 
 import copy
+import os
+
+FONT_FAMILY = ["Inter", "DejaVu Sans"]  # (the second for the signs Inter has not: ☉)
+_ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
+_FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf")
+_font_params = None
+
+
+def font_params():
+    """Matplotlib rcParams that set a figure's text, the superscripts of its
+    hours, minutes and seconds too, in the application's own font. {} where
+    the font files are missing."""
+    global _font_params
+    if _font_params is None:
+        from matplotlib import font_manager
+
+        try:
+            for name in _FONT_FILES:
+                font_manager.fontManager.addfont(os.path.join(_ASSETS, name))
+        except (OSError, RuntimeError):
+            _font_params = {}
+        else:
+            _font_params = {
+                "font.family": FONT_FAMILY,
+                "mathtext.fontset": "custom",
+                "mathtext.rm": "Inter",
+                "mathtext.it": "Inter",
+                "mathtext.bf": "Inter:bold",
+                "mathtext.fallback": "stixsans",
+            }
+    return dict(_font_params)
+
 
 DEFAULT_SOLAR_DISK_STYLE = {
     "color": "white",
@@ -73,9 +105,11 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
     the colorbar unless ``ps`` gives a label. ``on_error(message)`` hears of
     settings that could not be applied.
     """
-    theme_text = "#ffffff" if dark else "#000000"
-    theme_tick = "#e0e0e0" if dark else "#333333"
-    theme_border = "#ffffff" if dark else "#000000"
+    # (in the dark theme the frame stands back: white lines round an image
+    # outshine its faint parts)
+    theme_text = "#e9e9ed" if dark else "#000000"
+    theme_tick = "#9397ab" if dark else "#333333"
+    theme_border = "#7d8198" if dark else "#000000"
 
     # Get text color for labels and title
     text_color = ps.get("text_color", "auto")
@@ -155,7 +189,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
 
         # Set colorbar label - use custom label or BUNIT from image
         # (none for a quantity without a unit: a ratio's colorbar is bare)
-        colorbar_label = ps.get("colorbar_label", "") or bunit or ""
+        colorbar_label = ps.get("colorbar_label", "") or _scaled_unit(cb, bunit or "")
         cb_label_kwargs = {"fontsize": ps.get("colorbar_label_fontsize", 10)}
         if text_color:
             cb_label_kwargs["color"] = text_color
@@ -225,6 +259,45 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
     # Apply border width to colorbar
     for spine in cb_spines:
         spine.set_linewidth(border_width)
+
+
+def _scaled_unit(cb, unit):
+    """The colorbar's label for values in ``unit``: "10⁶ K" for values in the
+    millions (or thousandths), its ticks then counted in that power, instead
+    of a "1e6" standing on its own over the bar."""
+    import math
+
+    from matplotlib.ticker import ScalarFormatter
+
+    largest = max((abs(v) for v in (cb.norm.vmin, cb.norm.vmax) if v is not None), default=0)
+    axis = cb.ax.xaxis if cb.orientation == "horizontal" else cb.ax.yaxis
+    formatter = axis.get_major_formatter()
+    if not isinstance(formatter, ScalarFormatter) or not (math.isfinite(largest) and largest > 0):
+        return unit
+    power = 3 * math.floor(math.log10(largest) / 3)
+    if not unit or -3 < power < 6:
+        return unit
+    formatter.set_powerlimits((power, power))
+    axis.get_offset_text().set_visible(False)
+    return f"$10^{{{power}}}$ {unit}"
+
+
+def strip_beside(ax, gap_pt, width_pt):
+    """An axes locator: a strip ``width_pt`` wide and as tall as ``ax`` is
+    drawn (the box its image settles into, once its aspect is applied),
+    ``gap_pt`` to its right, both in points: right on screen, and in a file
+    of another resolution."""
+    from matplotlib.transforms import Bbox
+
+    def locate(_axes, _renderer):
+        ax.apply_aspect()
+        figure = ax.get_figure(root=True)
+        box, scale = ax.bbox, figure.dpi / 72.0
+        left = box.x1 + gap_pt * scale
+        strip = Bbox.from_extents(left, box.y0, left + width_pt * scale, box.y1)
+        return figure.transSubfigure.inverted().transform_bbox(strip)
+
+    return locate
 
 
 def drop_outside_ticks(cbar, vmin, vmax):

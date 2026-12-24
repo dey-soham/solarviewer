@@ -1817,8 +1817,12 @@ def get_stylesheet(palette, is_dark=True):
 
 
 def get_matplotlib_params(palette, is_dark=True):
-    """Matplotlib rcParams drawing figures in the palette's colours."""
+    """Matplotlib rcParams drawing figures in the palette's colours and the
+    application's font."""
+    from ..processing.plot_style import font_params
+
     return {
+        **font_params(),
         "figure.facecolor": palette["window"] if is_dark else palette["plot_bg"],
         "figure.edgecolor": palette["border"],
         "axes.facecolor": palette["plot_bg"],

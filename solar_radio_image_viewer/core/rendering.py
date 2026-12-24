@@ -141,6 +141,9 @@ RADIAL_LABELS = {
 COMPACT_CB_HEIGHT_PT = 6
 COMPACT_CB_GAP_PT = 5
 COMPACT_CB_TICKS = 5  # at most this many values along it
+# The colorbar of a single image: its gap from the image and its width
+CB_GAP_PT = 9
+CB_WIDTH_PT = 13
 
 
 def _drawn_range(norm, stretch, vmin, vmax):
@@ -1129,8 +1132,8 @@ class RenderingMixin:
                 self.image_plot = im
                 if fits_flag:
                     if header["CTYPE1"] == "HPLN-TAN":
-                        ax.set_xlabel("Solar X")
-                        ax.set_ylabel("Solar Y")
+                        ax.set_xlabel("Solar X (arcsec)")
+                        ax.set_ylabel("Solar Y (arcsec)")
                     elif header["CTYPE1"] == "SOLAR-X":
                         ax.set_xlabel(f"Solar X ({header.get('CUNIT1', 'arcsec')})")
                         ax.set_ylabel(f"Solar Y ({header.get('CUNIT2', 'arcsec')})")
@@ -1171,12 +1174,7 @@ class RenderingMixin:
                     )
                 else:
                     ax.coords.grid(False)
-                if (
-                    wcs_obj.wcs.ctype[0] == "RA---SIN"
-                    or wcs_obj.wcs.ctype[0] == "RA---TAN"
-                ):
-                    ax.coords[0].set_major_formatter("hh:mm:ss.s")
-                    ax.coords[1].set_major_formatter("dd:mm:ss")
+                self._format_sky_axes(ax, wcs_obj)
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
@@ -1208,6 +1206,36 @@ class RenderingMixin:
             ax.set_xlabel("Pixel X")
             ax.set_ylabel("Pixel Y")
         return ax, im
+
+    @staticmethod
+    def _format_sky_axes(ax, wcs_obj):
+        """The tick labels of a sky image: right ascension in hours, Solar
+        X/Y in plain arcseconds, each no more precise than its ticks are
+        apart, whatever the zoom."""
+        import astropy.units as u
+
+        kind = str(wcs_obj.wcs.ctype[0])
+        for coord in (ax.coords[0], ax.coords[1]):
+            if coord.coord_type in ("longitude", "latitude"):
+                if kind.startswith("HPL"):
+                    coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
+                elif kind.startswith("RA") and coord.coord_type == "longitude":
+                    coord.set_format_unit(u.hourangle)
+            coord.set_ticklabel(exclude_overlapping=True)
+
+    @staticmethod
+    def _title_time(time):
+        """An observation time ("2023-03-10T13:25:00.3") as the title gives
+        it: "2023-03-10 13:25:00.3 UT", or as it is when it is no such time."""
+        text = str(time).strip().rstrip("Z").replace("T", " ", 1)
+        return f"{text} UT" if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) else text
+
+    def _title_product(self):
+        """What the title says of the Stokes product shown: nothing for I."""
+        product = self.stokes_combo.currentText()
+        if product in ("", "I"):
+            return ""
+        return f"Stokes {product}" if product in ("Q", "U", "V") else product
 
     def _set_plot_title(self, ax, fits_flag, header, csys_record):
         """Title with observation time, frequency / instrument."""
@@ -1277,34 +1305,35 @@ class RenderingMixin:
                     else:
                         image_time = None
 
+                when = self._title_time(image_time) if image_time else None
                 if fits_flag:
                     if (
                         header.get("TELESCOP") == "SOHO"
                         and header.get("INSTRUME") == "LASCO"
                     ):
-                        title = f"{image_time} | {header['TELESCOP']} {header['INSTRUME']} {header.get('DETECTOR', '')}"
+                        title = f"{when} · {header['TELESCOP']} {header['INSTRUME']} {header.get('DETECTOR', '')}"
                     elif (
                         header.get("TELESCOP") == "SOHO"
                         and header.get("INSTRUME") == "EIT"
                     ):
                         wl = header.get("WAVELNTH", "")
                         title = (
-                            f"{image_time} | {header['TELESCOP']} {header['INSTRUME']} {wl} Å"
+                            f"{when} · {header['TELESCOP']} {header['INSTRUME']} {wl} Å"
                             if wl
-                            else f"{image_time} | {header['TELESCOP']} {header['INSTRUME']}"
+                            else f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
                         )
                     elif (
                         header.get("TELESCOP") == "SOHO"
                         and header.get("INSTRUME") == "MDI"
                     ):
                         title = (
-                            f"{image_time} | {header['TELESCOP']} {header['INSTRUME']}"
+                            f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
                         )
                     elif header.get("TELESCOP") == "SDO/AIA":
                         wl = header.get("WAVELNTH", "")  # (a converted image may lack it)
-                        title = f"{image_time} | {header['TELESCOP']} {wl} $\\AA$" if wl else f"{image_time} | {header['TELESCOP']}"
+                        title = f"{when} · {header['TELESCOP']} {wl} Å" if wl else f"{when} · {header['TELESCOP']}"
                     elif header.get("TELESCOP") == "SDO/HMI":
-                        title = f"{image_time} | {header['TELESCOP']}"
+                        title = f"{when} · {header['TELESCOP']}"
                     elif (
                         header.get("INSTRUME") == "SJI"
                         or header.get("TELESCOP") == "IRIS"
@@ -1312,24 +1341,24 @@ class RenderingMixin:
                         # IRIS SJI
                         wl = header.get("TWAVE1", header.get("WAVELNTH", ""))
                         title = (
-                            f"{image_time} | IRIS SJI {wl} Å"
+                            f"{when} · IRIS SJI {wl} Å"
                             if wl
-                            else f"{image_time} | IRIS SJI"
+                            else f"{when} · IRIS SJI"
                         )
                     elif "SUVI" in str(header.get("INSTRUME", "")):
                         # GOES SUVI
                         sat = header.get("TELESCOP", "GOES")
                         wl = header.get("WAVELNTH", "")
                         title = (
-                            f"{image_time} | {sat} SUVI {wl} Å"
+                            f"{when} · {sat} SUVI {wl} Å"
                             if wl
-                            else f"{image_time} | {sat} SUVI"
+                            else f"{when} · {sat} SUVI"
                         )
                     elif "GONG" in str(header.get("TELESCOP", "")) or "GONG" in str(
                         header.get("INSTRUME", "")
                     ):
                         # GONG
-                        title = f"{image_time} | GONG Magnetogram"
+                        title = f"{when} · GONG Magnetogram"
                     elif (
                         header.get("TELESCOP") == "STEREO"
                         and header.get("INSTRUME") == "SECCHI"
@@ -1337,14 +1366,14 @@ class RenderingMixin:
                         # STEREO SECCHI (COR1, COR2, EUVI)
                         obs = header.get("OBSRVTRY", "STEREO").replace("_", "-")
                         det = header.get("DETECTOR", "")
-                        title = f"{image_time} | {obs} {det}"
+                        title = f"{when} · {obs} {det}"
 
                     elif image_time is not None and image_freq is not None:
-                        title = f"Time: {image_time} | Freq: {image_freq}"
+                        title = f"{when} · {image_freq}"
                     elif image_time is not None and image_freq is None:
-                        title = f"Time: {image_time}"
+                        title = when
                     elif image_time is None and image_freq is not None:
-                        title = f"Freq: {image_freq}"
+                        title = image_freq
                     else:
                         title = (
                             os.path.basename(self.imagename)
@@ -1353,11 +1382,11 @@ class RenderingMixin:
                         )
 
                 elif image_time is not None and image_freq is None:
-                    title = f"Time: {image_time}"
+                    title = when
                 elif image_time is None and image_freq is not None:
-                    title = f"Freq: {image_freq}"
+                    title = image_freq
                 elif image_time is not None and image_freq is not None:
-                    title = f"Time: {image_time} | Freq: {image_freq}"
+                    title = f"{when} · {image_freq}"
                 else:
                     title = (
                         os.path.basename(self.imagename)
@@ -1365,6 +1394,9 @@ class RenderingMixin:
                         else "No Image"
                     )
                 self.plot_title = title
+                product = self._title_product()
+                if product:  # (a figure of Stokes V, saved, must say so)
+                    title = f"{title} · {product}"
                 ax.set_title("" if self.compact_plot else self._fit_title(title))
                 if hasattr(self, "show_observation_time"):
                     self.show_observation_time(image_time)
@@ -1397,23 +1429,16 @@ class RenderingMixin:
                 drop_outside_ticks(cb, vmin_val, vmax_val)
             self.colorbar = cb
             return cb
-        # For non-linear stretches, filter ticks to only show those within data range
-        if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
-            cb = self.figure.colorbar(
-                im,
-                ax=ax,
-                aspect=30,
-            )
-            # Remove ticks that are outside the actual data range
-            from ..processing.plot_style import drop_outside_ticks
+        from ..processing.plot_style import drop_outside_ticks, strip_beside
 
+        # Beside the image and as tall as it, whatever box its aspect gives
+        # it in the window (its place in the figure is the locator's)
+        cax = self.figure.add_axes([0.9, 0.1, 0.02, 0.8], label="colorbar")
+        cax.set_axes_locator(strip_beside(ax, CB_GAP_PT, CB_WIDTH_PT))
+        cb = self.figure.colorbar(im, cax=cax)
+        # For non-linear stretches, only the ticks within the range
+        if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             drop_outside_ticks(cb, vmin_val, vmax_val)
-        else:
-            cb = self.figure.colorbar(
-                im,
-                ax=ax,
-                aspect=30,
-            )
         self.colorbar = cb
         return cb
 
@@ -1755,12 +1780,13 @@ class RenderingMixin:
         )
 
     def _fit_title(self, title):
-        """``title`` on two lines ("Time: ...\\nFreq: ...") when the canvas
+        """``title`` on two lines (the time, then the rest) when the canvas
         is too narrow for it on one: Matplotlib centres a title over the
         axes and would cut a long one off at both sides."""
         width = self.figure.get_size_inches()[0] * self.figure.dpi
-        if " | " in title and width < 1100:
-            return title.replace(" | ", "\n", 1)
+        size = self.plot_settings.get("title_fontsize", 12) * self.figure.dpi / 72.0
+        if " · " in title and len(title) * size * 0.62 > width * 0.7:
+            return title.replace(" · ", "\n", 1)
         return title
 
     def _margins_for_fonts(self):
@@ -1799,7 +1825,7 @@ class RenderingMixin:
         top_px = title * 1.5 * title_lines * px + 10
         bottom_px = (tick * 1.4 + label * 1.6) * px + 12
         left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12
-        right_px = (cb_tick * 0.6 * 6 + cb_label * 1.6) * px + 10
+        right_px = (CB_GAP_PT + CB_WIDTH_PT + cb_tick * 0.62 * 6 + cb_label * 1.8 + 6) * px + 8
         return {
             "pad_left": min(0.35, left_px / max(width, 1)),
             "pad_right": max(0.6, 1 - right_px / max(width, 1)),
