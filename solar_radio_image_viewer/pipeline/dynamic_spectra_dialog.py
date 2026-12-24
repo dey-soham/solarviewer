@@ -3140,22 +3140,30 @@ class DynamicSpectraDialog(QDialog):
                 _put("last_browse", os.path.dirname(chosen[0]))
                 self.data_edit.setText("; ".join(chosen))
 
-    def _browse_remote_folder(self):
+    def _pick_on_server(self, title, start):
+        """The folder picked on the server, "" if none. The browser opens at
+        ``start``, the folder the field has now, or where it was last."""
         if not self._connected():
             self._connect_dialog()
-            return
-        try:
-            from ..remote import RemoteFileBrowser, RemoteFileCache
-        except ImportError as e:
-            QMessageBox.warning(self, "Server not available", str(e))
-            return
+            return ""
+        from ..remote import RemoteFileBrowser, RemoteFileCache
+
+        if start.startswith("/"):
+            RemoteFileBrowser._last_paths[self._conn.host] = start
         picked = []
         browser = RemoteFileBrowser(self._conn, cache=RemoteFileCache(), parent=self, pick="folder")
-        browser.setWindowTitle("Choose the folder of Measurement Sets (or one MS) on the server")
+        browser.setWindowTitle(title)
         browser.pathPicked.connect(picked.append)
         browser.exec_()
+        return picked[0] if picked else ""
+
+    def _browse_remote_folder(self):
+        now = (self._paths() or [""])[0].rstrip("/")
+        picked = self._pick_on_server(
+            "Choose the folder of Measurement Sets (or one MS) on the server",
+            posixpath.dirname(now) if now.lower().endswith(".ms") else now)
         if picked:
-            self.data_edit.setText(picked[0])
+            self.data_edit.setText(picked)
 
     def _browse_output(self):
         if self._is_server():
@@ -3172,23 +3180,11 @@ class DynamicSpectraDialog(QDialog):
 
     def _browse_remote_output(self):
         """Pick the server folder for the output; the file name is kept."""
-        if not self._connected():
-            self._connect_dialog()
-            return
-        try:
-            from ..remote import RemoteFileBrowser, RemoteFileCache
-        except ImportError as e:
-            QMessageBox.warning(self, "Server not available", str(e))
-            return
-        picked = []
-        browser = RemoteFileBrowser(self._conn, cache=RemoteFileCache(), parent=self, pick="folder")
-        browser.setWindowTitle("Choose the server folder for the output file")
-        browser.pathPicked.connect(picked.append)
-        browser.exec_()
+        folder, name = posixpath.split(self.output_edit.text().strip())
+        picked = self._pick_on_server("Choose the server folder for the output file", folder)
         if picked:
-            name = posixpath.basename(self.output_edit.text().strip()) or "dynamic_spectrum.fits"
             self._output_touched = True
-            self.output_edit.setText(posixpath.join(picked[0], name))
+            self.output_edit.setText(posixpath.join(picked, name or "dynamic_spectrum.fits"))
 
     def _browse_download(self):
         d = QFileDialog.getExistingDirectory(
