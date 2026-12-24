@@ -75,6 +75,21 @@ class _AntennaLocator(Locator):
         return np.arange(-(-first // step) * step, last + 1, step)
 
 
+class _ValueLocator(MaxNLocator):
+    """Ticks of a y axis at round values: about ``most`` of them, or as few as
+    there is room for."""
+
+    def __init__(self, most):
+        super().__init__(nbins=most)
+        self._most = most
+
+    def tick_values(self, vmin, vmax):
+        line = NOTE_SIZE * self.axis.figure.dpi / 72 * 1.35  # (its height, px)
+        room = int(self.axis.axes.bbox.height / line) - 1
+        self.set_params(nbins=max(1, min(self._most, room)))
+        return super().tick_values(vmin, vmax)
+
+
 class _TimeLocator(Locator):
     """Ticks at round times, as close as there is room for their labels; one
     in any case. ``text`` gives those: the time of day, at midnight the date."""
@@ -202,7 +217,9 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
     """A page of plots of ``what``, one per antenna, on one x axis.
     ``plot(ax, antenna)`` draws one and says whether it had anything to draw."""
     size, count = choice.grid, len(table.antennas)
-    axes = figure.subplots(size, size, sharex=True, squeeze=False)
+    # (so few that they leave rows or columns of the page empty have it all)
+    rows, columns = min(size, math.ceil(count / size)), min(size, count)
+    axes = figure.subplots(rows, columns, sharex=True, squeeze=False)
     for place, ax in enumerate(axes.flat):
         antenna = choice.page * size**2 + place
         if antenna >= count:
@@ -210,7 +227,7 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
             continue
         ax.set_title(table.antenna_label(antenna))
         ax.grid(linewidth=0.5)
-        ax.yaxis.set_major_locator(MaxNLocator(nbins=max(3, 7 - size)))
+        ax.yaxis.set_major_locator(_ValueLocator(max(3, 7 - rows)))
         if plot(ax, antenna):
             _not_too_close(ax, what)
         else:
@@ -221,7 +238,7 @@ def _antenna_grid(figure, table, choice, palette, xlabel, ylabel, what, plot):
                 fontsize=NOTE_SIZE, color=palette["text_secondary"],
                 backgroundcolor=palette["plot_bg"],  # (over the line between two windows)
             )
-        if antenna + size >= count:  # (the lowest plot of its column)
+        if antenna + columns >= count:  # (the lowest plot of its column)
             ax.tick_params(labelbottom=True)
     names = {"color": palette["text_secondary"], "fontsize": FONT_SIZE}
     figure.supxlabel(xlabel, **names)

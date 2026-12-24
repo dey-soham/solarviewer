@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
+from matplotlib.layout_engine import ConstrainedLayoutEngine
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QColor, QKeySequence, QPalette
 from PyQt5.QtWidgets import (
@@ -167,7 +168,9 @@ class PlotTab(QWidget):
         self.facts_label.hide()
         layout.addWidget(self.facts_label)
 
-        self.figure = Figure(layout="constrained")
+        # (a margin at the right: the layout does not see that the title of a
+        # small plot is wider than the plot)
+        self.figure = Figure(layout=ConstrainedLayoutEngine(rect=(0, 0, 0.99, 1)))
         self.canvas = FigureCanvas(self.figure)
         self.canvas.get_default_filename = self.picture_name
         self.canvas.mpl_connect("motion_notify_event", self._show_reading)
