@@ -1644,6 +1644,7 @@ class SolarRadioImageViewerApp(
         # Tabs get no close event of their own when the window closes
         for page in self.tabs:
             page.cleanup()
+        self._drop_connection()  # (what still fetches from a server ends, not the process after it)
         super().closeEvent(event)
 
         # Ensure the entire application (including the log console) quits

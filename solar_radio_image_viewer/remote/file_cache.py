@@ -15,7 +15,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Optional, Dict, Tuple
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +70,7 @@ class CacheEntry:
     cached_time: float
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return dict(vars(self))  # (asdict takes ten times as long)
 
     @classmethod
     def from_dict(cls, data: dict) -> "CacheEntry":
@@ -141,7 +141,7 @@ class RemoteFileCache:
             partial = meta_path.with_name(f"{meta_path.name}.{os.getpid()}.part")
             try:
                 with open(partial, "w") as f:
-                    json.dump(data, f, indent=2)
+                    f.write(json.dumps(data))  # (json.dump is several times slower)
                 os.replace(partial, meta_path)
             except OSError as e:
                 logger.warning(f"Cache list not saved: {e}")
@@ -275,26 +275,31 @@ class RemoteFileCache:
             pass
         return total
 
+    def _partials(self):
+        """(path, id of the process that writes it) of the copies not whole."""
+        for root, folders, files in os.walk(self.cache_dir):
+            for name in folders + files:
+                partial = _PARTIAL.search(name)
+                if partial:
+                    yield os.path.join(root, name), int(partial[1])
+            folders[:] = [f for f in folders if f != self.PIECES_DIR and not _PARTIAL.search(f)]
+
     def _remove_leftovers(self):
         """Delete what a download left a day or more ago when the application
         was killed (one that fails or is stopped deletes its own)."""
         from ..processing.temp_files import _running
 
-        for root, folders, files in os.walk(self.cache_dir):
-            for name in folders + files:
-                partial = _PARTIAL.search(name)
-                if not partial or _running(int(partial[1])):
-                    continue
-                path = os.path.join(root, name)
-                try:
-                    # (its process may run on another machine, which has the
-                    # same home folder)
-                    old = time.time() - os.path.getmtime(path) > 86400
-                except OSError:
-                    continue
-                if old:
-                    discard(path)
-            folders[:] = [f for f in folders if f != self.PIECES_DIR and not _PARTIAL.search(f)]
+        for path, process in self._partials():
+            if _running(process):
+                continue
+            try:
+                # (its process may run on another machine, which has the
+                # same home folder)
+                old = time.time() - os.path.getmtime(path) > 86400
+            except OSError:
+                continue
+            if old:
+                discard(path)
 
     def get_cache_size(self) -> Tuple[int, int]:
         """
@@ -324,7 +329,7 @@ class RemoteFileCache:
     def clear_cache(self, keep=()):
         """
         Delete the copies, but those in ``keep`` (local paths: the ones
-        open in a window, which reads them again).
+        open in a window, which reads them again) and those being fetched.
 
         Raises:
             OSError: something could not be deleted. What is left stays
@@ -353,7 +358,11 @@ class RemoteFileCache:
         if not self.cache_dir.exists():
             return
 
+        from ..processing.temp_files import _running
+
         kept = {str(path).rstrip("/\\") for path in keep}
+        # (being fetched now, here or by another of the application's windows)
+        kept |= {path for path, process in self._partials() if _running(process)}
         with self._lock:
             cleared = [key for key, entry in self._metadata.items() if entry.local_path not in kept]
         # (the slices of spectra are cleared on their own: Dynamic Spectrum Slices)
