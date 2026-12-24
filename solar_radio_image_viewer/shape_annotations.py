@@ -11,32 +11,15 @@ import math
 
 from matplotlib.patches import Circle, Ellipse, Rectangle
 
+# (the tools take both from here)
+from .processing.image_meta import pixel_scales_deg, world_degrees  # noqa: F401
+
 logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
 # Drawing
 # ---------------------------------------------------------------------------
-
-def pixel_scales_deg(csys):
-    """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
-    by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
-    from astropy import units as u
-
-    increments = csys.increment()["numeric"][0:2]
-    units = csys.units()[0:2]
-    return [abs(float(v) * u.Unit(unit).to(u.deg)) for v, unit in zip(increments, units)]
-
-
-def world_degrees(csys, x, y):
-    """The world position in degrees of pixel (x, y) of ``csys``, by the
-    axes' own units and the image's projection."""
-    from astropy import units as u
-
-    world = csys.toworld([x, y] + [0] * (csys.naxes() - 2))["numeric"][0:2]
-    units = csys.units()[0:2]
-    return [float(v) * u.Unit(unit).to(u.deg) for v, unit in zip(world, units)]
-
 
 def _get_pixel_scale_deg(tab):
     """Return the pixel scale in degrees from the tab's WCS, or None."""

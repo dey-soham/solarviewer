@@ -1,0 +1,625 @@
+"""
+What a worker process measures of the images of a series.
+
+``series.measure_series`` and its siblings send lists of paths here, through
+``series_pool``, and get one small result back for each: the pixels stay here.
+An image is read once, as the viewer reads it (``image_data.read_image``),
+whatever is measured of it.
+"""
+
+import logging
+import math
+from functools import cached_property, lru_cache
+from typing import NamedTuple, Optional
+
+import numpy as np
+
+from .fits_io import is_casa_image
+from .image_data import default_rms_box, downsample_factor, read_image, read_new_image
+from .image_meta import (
+    casa_info,
+    coordsys_from_record,
+    file_signature,
+    fits_header,
+    world_degrees,
+)
+from .line_cut import Line, values_at
+from .maps import beam_arcsec
+from .regions import region_pixels, statistics
+from .rms import noise_box
+from .series import QUANTITIES, SOURCE_QUANTITIES, Row
+from .series_frames import Frame, read_frame, why
+from .source_fit import NoFit, ellipse_spread, fit_gaussian, patch
+from .stokes import product_unit
+
+logger = logging.getLogger(__name__)
+
+# The solid angle of a beam in units of the product of its two FWHM
+BEAM_AREA = math.pi / (4 * math.log(2))
+# The brightness temperature (K) of 1 Jy at 1 GHz in a beam of 1 x 1 arcsec, as
+# processing/maps.py has it
+KELVIN = 1.222e6
+# What is positive wherever there is anything: a negative source is none
+POSITIVE = ("I", "RR", "LL", "XX", "YY", "L", "Lfrac")
+# An image that points further from the Sun than this (degrees) is not of it
+NEAR_THE_SUN = 10
+
+
+def read_headers(paths):
+    """For series.read_frames: (file_signature, Frame) of each of ``paths``."""
+    return [(file_signature(path), read_frame(path)) for path in paths]
+
+
+# ---------------------------------------------------------------------------
+# Where the Sun is
+# ---------------------------------------------------------------------------
+
+
+class _NoPlace(Exception):
+    """Why it is not known where the Sun is in an image."""
+
+
+class SunPlace(NamedTuple):
+    """Where the Sun's centre is in an image, and how its pixels lie on the
+    sky there."""
+
+    x: float  # in pixels of the image as it is read
+    y: float
+    # Arcsec to the east and to the north for one pixel, along x and along y:
+    # [[east_x, east_y], [north_x, north_y]]. In Solar X/Y east is where X
+    # falls, and north is the Sun's.
+    sky: np.ndarray
+    solar: bool  # an image in Solar X/Y
+    north: float  # position angle of the Sun's north pole (degrees), 0 in Solar X/Y
+
+
+def _is_solar(axis):
+    """Whether the axis of the name ``axis`` is one of Solar X/Y."""
+    return str(axis).upper().startswith("HPLN") or "SOLAR" in str(axis).upper()
+
+
+class _Sky:
+    """The coordinates of the pixels of an image, from its coordsys
+    ``record`` and FITS ``header``."""
+
+    def __init__(self, record, header):
+        self.csys = coordsys_from_record(record)
+        # (CASA names the axes of a FITS image in HPLN and HPLT Right
+        # Ascension and Declination)
+        self.solar = _is_solar(header.get("CTYPE1") or self.csys.names()[0])
+
+    def pixel(self, lon, lat):
+        """The pixel (x, y) at the longitude and latitude in degrees."""
+        from astropy import units as u
+
+        world = list(self.csys.referencevalue()["numeric"])
+        world[:2] = (v * u.deg.to(u.Unit(unit)) for v, unit in zip((lon, lat), self.csys.units()))
+        return tuple(float(v) for v in self.csys.topixel(world)["numeric"][:2])
+
+    def degrees(self, x, y):
+        """The longitude and latitude in degrees of the pixel (x, y)."""
+        return world_degrees(self.csys, x, y)
+
+    def matrix(self, x, y):
+        """SunPlace.sky at the pixel (x, y)."""
+        columns = []
+        for dx, dy in ((0.5, 0), (0, 0.5)):
+            (lon1, lat1), (lon2, lat2) = self.degrees(x - dx, y - dy), self.degrees(x + dx, y + dy)
+            along = ((lon2 - lon1 + 180) % 360 - 180) * math.cos(math.radians((lat1 + lat2) / 2))
+            columns.append((-along if self.solar else along, lat2 - lat1))
+        return np.array(columns).T * 3600
+
+    @cached_property
+    def at_reference(self):
+        """SunPlace.sky at the reference pixel: the size and the directions of
+        the pixels as the header gives them."""
+        return self.matrix(*(float(v) for v in self.csys.referencepixel()["numeric"][:2]))
+
+
+def _sun_place(sky, sun, frame, who):
+    """The SunPlace of an image: with the coordinates ``sky`` (None for none),
+    the Sun at ``sun`` (a SunSeen, or None) and the header ``frame``. Raises
+    _NoPlace, whose text names the image as ``who``."""
+    if sky is None:
+        raise _NoPlace(f"{who} has no coordinates")
+    if sky.solar:
+        lon = lat = north = 0.0
+    elif frame.time is None:
+        raise _NoPlace(f"{who} has no time")
+    elif sun is None:
+        raise _NoPlace(f"it is not known where the Sun was when {who} was taken")
+    else:
+        lon, lat, north = sun
+        lon1, lat1 = (math.radians(v) for v in sky.degrees(*sky.csys.referencepixel()["numeric"][:2]))
+        lon2, lat2 = math.radians(lon), math.radians(lat)
+        near = math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon1 - lon2)
+        if near < math.cos(math.radians(NEAR_THE_SUN)):
+            raise _NoPlace(f"{who} is not of the Sun")
+    try:
+        x, y = sky.pixel(lon, lat)
+        place = SunPlace(x, y, sky.matrix(x, y), sky.solar, north)
+    except Exception as e:
+        logger.info("No place of the Sun in %s: %s", frame.path, e)
+        raise _NoPlace(f"the Sun cannot be placed in {who}") from e
+    if not np.isfinite([x, y, *place.sky.flat]).all() or abs(np.linalg.det(place.sky)) < 1e-12:
+        raise _NoPlace(f"the Sun cannot be placed in {who}")
+    return place
+
+
+class _Move:
+    """Takes the pixels of the image a region was drawn on to those of the
+    same places on the Sun in another: ``start`` and ``end`` are the SunPlace
+    of the two."""
+
+    def __init__(self, start, end):
+        turn = np.identity(2)
+        if start.solar != end.solar:
+            # The axes of the sky turned to those of the Sun, or back
+            north = math.radians(end.north if start.solar else start.north)
+            turn = np.array([[math.cos(north), -math.sin(north)], [math.sin(north), math.cos(north)]])
+            if start.solar:
+                turn = turn.T
+        self.matrix = np.linalg.solve(end.sky, turn @ start.sky)
+        self.start, self.end = np.array(start[:2]), np.array(end[:2])
+
+    def points(self, points):
+        """``points``, an array [..., (x, y)], in the other image."""
+        return self.end + (np.asarray(points, dtype=float) - self.start) @ self.matrix.T
+
+    def region(self, region):
+        """The RegionSpec ``region`` in the other image. Where the pixels are
+        alike (its edges would move by less than a quarter of one) it moves by
+        whole ones, so that it holds as many as before: a light curve must not
+        jump each time an edge passes over a pixel."""
+        x1, y1, x2, y2 = region.corners
+        middle = np.array([(x1 + x2) / 2, (y1 + y2) / 2])
+        moved = self.points(middle)
+        reach = math.hypot(x2 - x1, y2 - y1) / 2
+        if np.abs(self.matrix - np.identity(2)).max() * reach < 0.25:
+            dx, dy = (int(v) for v in np.rint(moved - middle))
+            return region._replace(corners=(x1 + dx, y1 + dy, x2 + dx, y2 + dy))
+        angle = math.radians(region.angle)
+        along = self.matrix @ (math.cos(angle), math.sin(angle))
+        across = self.matrix @ (-math.sin(angle), math.cos(angle))
+        half_w, half_h = abs(x2 - x1) / 2 * math.hypot(*along), abs(y2 - y1) / 2 * math.hypot(*across)
+        x, y = (float(v) for v in moved)
+        return region._replace(
+            corners=(x - half_w, y - half_h, x + half_w, y + half_h),
+            angle=math.degrees(math.atan2(along[1], along[0])),
+        )
+
+
+# ---------------------------------------------------------------------------
+# One image
+# ---------------------------------------------------------------------------
+
+
+class _Head(NamedTuple):
+    """What is read of an image before its pixels."""
+
+    path: str
+    signature: Optional[tuple]  # file_signature of what was read
+    frame: Frame
+    sun: Optional[tuple]  # SunSeen, where it was asked for and is known
+
+
+def _header(path):
+    return {} if is_casa_image(path) else fits_header(path)
+
+
+def _heads(items, suns):
+    """The _Head of each of ``items``: (path, what an earlier run found of its
+    Sun: (signature, SunSeen or None), or None). With ``suns`` the Sun is
+    worked out for all the others at once."""
+    heads, unseen = [], []
+    for at, (path, known) in enumerate(items):
+        signature, frame = file_signature(path), read_frame(path)
+        seen = known is not None and known[0] == signature
+        heads.append(_Head(path, signature, frame, known[1] if seen else None))
+        if suns and not seen and frame.time is not None:
+            header = _header(path)
+            if not _is_solar(header.get("CTYPE1")):  # (there it is at 0, 0)
+                record = None if header else casa_info(path).csys_record
+                unseen.append((at, (path, header, record, frame.time)))
+    if unseen:
+        from ..coordinates.sun_seen import suns_seen
+
+        for (at, _image), sun in zip(unseen, suns_seen([image for _at, image in unseen])):
+            heads[at] = heads[at]._replace(sun=sun)
+    return heads
+
+
+class _Image:
+    """An image as the viewer shows it, and what turns its numbers into others."""
+
+    def __init__(self, head, settings):
+        self.head, self.frame = head, head.frame
+        self.notes = []
+        # The box of a new image depends on its size as it is read
+        factor = downsample_factor(self.frame.shape, settings.target_size)
+        box = settings.rms_box or default_rms_box([-(-n // factor) for n in self.frame.shape])
+        read = (read_image if settings.rms_box else read_new_image)(
+            head.path,
+            settings.stokes,
+            settings.threshold,
+            tuple(int(v) for v in box),
+            settings.target_size,
+            sun_radius=settings.sun_radius,
+        )
+        self.pix = read.pix
+        # Every ``step``th pixel was read (one CASA cannot open is read whole)
+        self.step = 1 if self.pix.shape == tuple(self.frame.shape) else factor
+        self.rms_box = settings.rms_box or default_rms_box(self.pix.shape)
+        self.stokes = read.stokes
+        self.unit = product_unit(read.stokes, self.frame.unit)
+        self._read = read._replace(pix=None)
+
+    @cached_property
+    def sky(self):
+        """Its coordinates, None for an image without."""
+        if self._read.csys_record is None:
+            return None
+        try:
+            return _Sky(self._read.csys_record, self._read.header or {})
+        except Exception as e:
+            logger.info("No coordinates of %s: %s", self.head.path, e)
+            return None
+
+    @cached_property
+    def sun(self):
+        """Its SunPlace. Raises _NoPlace."""
+        return _sun_place(self.sky, self.head.sun, self.frame, "this image")
+
+    @cached_property
+    def pixel_area(self):
+        """Square arcsec, None without coordinates."""
+        area = 0.0 if self.sky is None else abs(np.linalg.det(self.sky.at_reference))
+        return area if np.isfinite(area) and area > 0 else None
+
+    @cached_property
+    def beam(self):
+        """The major and minor axis (FWHM, arcsec) and position angle
+        (degrees) of its beam, None without one. Of an image with a beam for
+        each plane, the first."""
+        beam = self._read.psf
+        if beam and "beams" in beam:
+            beam = beam["beams"].get("*0", {}).get("*0")
+        try:
+            major, minor = beam_arcsec(beam)
+            return (major, minor, float(beam["positionangle"]["value"])) if major > 0 and minor > 0 else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    @cached_property
+    def noise(self):
+        """The RMS in the RMS box, or where the viewer measures it when that
+        is blank; NaN when it cannot be measured."""
+        box, note = noise_box(self.pix, self.rms_box)
+        if note:
+            self.notes.append(f"Noise: {note}")
+        return math.nan if box is None else statistics(self.pix[box[0] : box[1], box[2] : box[3]])[0]["RMS"]
+
+    @cached_property
+    def beam_spread(self):
+        """The covariance of the beam in pixels, None without one."""
+        if self.beam is None or self.pixel_area is None:
+            return None
+        to_pixels = np.linalg.inv(self.sky.at_reference[::-1])  # (from north and east)
+        return to_pixels @ ellipse_spread(*self.beam) @ to_pixels.T
+
+    def solar_xy(self, x, y):
+        """Solar X and Y in arcsec of the pixel (x, y), and the matrix that
+        takes a step in pixels there to one in Solar X/Y. Raises _NoPlace."""
+        north = math.radians(self.sun.north)
+        lon, lat = self.sky.degrees(x, y)
+        if self.sun.solar:
+            place = tuple(((v + 180) % 360 - 180) * 3600 for v in (lon, lat))
+        else:
+            from ..coordinates.sun_seen import solar_xy
+
+            place = solar_xy(self.head.sun, lon, lat)
+        to_east, to_north = self.sky.matrix(x, y)
+        steps = np.array([
+            to_north * math.sin(north) - to_east * math.cos(north),
+            to_east * math.sin(north) + to_north * math.cos(north),
+        ])
+        return place, steps
+
+    def region(self, region):
+        """What the RegionSpec ``region`` holds (None: the whole image)."""
+        if region is None:
+            return Measured(self, self.pix, (0, 0), None)
+        found = region_pixels(region.shape, region.corners, region.angle, self.pix.shape)
+        if found is None:
+            return Measured(self, self.pix[:0], (0, 0), None)
+        (x1, x2, y1, y2), held = found
+        return Measured(self, self.pix[x1:x2, y1:y2], (x1, y1), held)
+
+    def cut_off(self, region, held):
+        """How many of the pixels of ``region`` are off the image, which has
+        the Measured ``held``."""
+        size, pixels = np.array(self.pix.shape), held.block.shape
+        if held.held is None and region is None:
+            return 0
+        if pixels[0] and held.corner[0] > 0 and held.corner[1] > 0 and (held.corner + np.array(pixels) < size).all():
+            return 0  # (it does not touch the edge)
+        # The same region on an image that has room for it
+        reach = int(np.abs(region.corners).max()) + int(size.max())
+        corners = [v + reach for v in region.corners]
+        whole = region_pixels(region.shape, corners, region.angle, (3 * reach, 3 * reach))
+        return (0 if whole is None else int(whole[1].sum())) - held.values.size
+
+
+def _kelvin_per_jansky(frequency, area):
+    """The brightness temperature (K) of 1 Jy at ``frequency`` (Hz) in a beam
+    whose two FWHM make ``area`` (square arcsec)."""
+    return KELVIN / (frequency / 1e9) ** 2 / area
+
+
+@lru_cache(maxsize=64)
+def _brightness_unit(unit):
+    """What ``unit`` is ("beam", "K" or "pixel" for Jy/beam, K, Jy/pixel), and
+    how many of those it is: ("beam", 0.001) for "mJy/beam". (None, 0.0) for
+    any other."""
+    from astropy import units as u
+
+    for kind, base in (("beam", u.Jy / u.beam), ("K", u.K), ("pixel", u.Jy / u.pix)):
+        try:
+            return kind, float(u.Unit(unit).to(base))
+        except (ValueError, TypeError):  # (it is no unit, or another)
+            continue
+    return ("K", 1.0) if unit.upper() == "KELVIN" else (None, 0.0)
+
+
+class Measured:
+    """The pixels a region holds of an image: what the functions of
+    ``series.QUANTITIES`` are given. NaN and None are what is not known."""
+
+    def __init__(self, image, block, corner, held):
+        self.image = image
+        self.block = block  # the part of the image it is in, [x, y]
+        self.corner = corner  # the pixel (x, y) that begins at
+        self.held = held  # which of its pixels are held; None: all
+        self.values = block.ravel() if held is None else block[held]
+
+    @cached_property
+    def statistics(self):
+        """{name: value}, as processing/regions.py names them."""
+        return statistics(self.values)[0]
+
+    @cached_property
+    def maximum(self):
+        """The Max of the statistics: without the rest of them, which take
+        longer than any other part of a curve of the peak, if all is known."""
+        peak = self.values.max() if self.values.size else math.nan
+        return peak if math.isfinite(peak) else self.statistics["Max"]
+
+    @cached_property
+    def median(self):
+        known = self.values[np.isfinite(self.values)]
+        return float(np.median(known.astype(np.float64, copy=False))) if known.size else math.nan
+
+    @cached_property
+    def flux(self):
+        """The flux density in Jy."""
+        kind, scale = _brightness_unit(self.image.unit)
+        total, area = self.statistics["Sum"] * scale, self.image.pixel_area
+        if kind == "pixel":
+            return total * self.image.step**2  # (each stands for those left out)
+        if kind == "beam" and self.image.beam and area:
+            major, minor, _angle = self.image.beam
+            return total * area / (BEAM_AREA * major * minor)
+        if kind == "K" and self.image.frame.frequency and area:
+            # (in Jy/beam of any beam, whose size drops out)
+            return total * area / (BEAM_AREA * _kelvin_per_jansky(self.image.frame.frequency, 1))
+        return None
+
+    @cached_property
+    def brightness(self):
+        """The brightness temperature in K of the maximum."""
+        kind, scale = _brightness_unit(self.image.unit)
+        peak = float(self.maximum) * scale
+        if kind == "beam" and self.image.beam and self.image.frame.frequency:
+            major, minor, _angle = self.image.beam
+            return peak * _kelvin_per_jansky(self.image.frame.frequency, major * minor)
+        return peak if kind == "K" else None
+
+    @property
+    def noise(self):
+        return self.image.noise
+
+    @property
+    def snr(self):
+        """The maximum over the noise: None where there is none (a uniform
+        image), or it is lost in the rounding of the values."""
+        noise, peak = self.image.noise, self.statistics["Max"]
+        return peak / noise if noise > 1e-12 * max(abs(peak), abs(self.statistics["Min"])) else None
+
+    @cached_property
+    def known(self):
+        """Which pixels of ``block`` are held and not blank."""
+        return np.isfinite(self.block) if self.held is None else self.held & np.isfinite(self.block)
+
+    @cached_property
+    def peak_at(self):
+        """The pixel (x, y) of the maximum, the first of several; (None, None)
+        when all is blank."""
+        if not self.known.any():
+            return None, None
+        x, y = np.unravel_index(np.argmax(np.where(self.known, self.block, -np.inf)), self.block.shape)
+        return int(x) + self.corner[0], int(y) + self.corner[1]
+
+
+# ---------------------------------------------------------------------------
+# What series.py asks for
+# ---------------------------------------------------------------------------
+
+
+def find_suns(parts):
+    """(signature, SunSeen or None) of each path of the lists ``parts``: many at
+    once take little longer than one."""
+    return [[(head.signature, head.sun) for head in _heads([(path, None) for path in part], True)] for part in parts]
+
+
+def look_at(items, settings, follow):
+    """For the image the regions were drawn on, no pixel of which is read:
+    where the Sun is in it (with ``follow``; a SunPlace, or why it is not
+    known), and its arcsec per pixel along x and along y (None without
+    coordinates)."""
+    who = "the image it was drawn on"
+    found = []
+    for head in _heads(items, follow):
+        place = scales = sky = None
+        if head.frame.error:
+            place = f"{who} could not be read"
+        else:
+            factor = downsample_factor(head.frame.shape, settings.target_size)
+            try:
+                sky = _Sky(casa_info(head.path).csys_record, _header(head.path))
+                # (every ``factor``th pixel is read, from the first)
+                scales = tuple(float(v) * factor for v in np.hypot(*sky.at_reference))
+            except Exception as e:
+                logger.info("No coordinates of %s: %s", head.path, e)
+                sky = None
+            try:
+                place = _sun_place(sky, head.sun, head.frame, who)
+                place = place._replace(x=place.x / factor, y=place.y / factor, sky=place.sky * factor)
+            except _NoPlace as e:
+                place = str(e)
+        found.append((place, scales))
+    return found
+
+
+def measure_images(items, settings, start, suns, job, arguments):
+    """The :class:`series.Row` of each of ``items`` (see _heads) and its
+    signature. ``start``: where the Sun is in the image the regions were
+    drawn on (a SunPlace), why that is not known (text), or None if they are
+    not to move. ``job`` ("regions", "line" or "source") is what is measured,
+    with its ``arguments``."""
+    found = []
+    for head in _heads(items, suns):
+        row = _row(head, settings, start, suns, _JOBS[job], arguments)
+        if file_signature(head.path) != head.signature:  # it was written meanwhile
+            (head,) = _heads([(head.path, None)], suns)
+            row = _row(head, settings, start, suns, _JOBS[job], arguments)
+            if file_signature(head.path) != head.signature:
+                row = Row(head.frame, None, error="The file is being written")
+        found.append((row, head.signature))
+    return found
+
+
+def _row(head, settings, start, suns, measure, arguments):
+    """The Row of one image; what goes wrong is its ``error``."""
+    if head.frame.error:
+        return Row(head.frame, None, error=head.frame.error)
+    try:
+        image = _Image(head, settings)
+        move = sun = None
+        if start is not None:
+            try:
+                if isinstance(start, str):
+                    raise _NoPlace(start)
+                move = _Move(start, image.sun)
+            except _NoPlace as e:
+                image.notes.append(f"Not moved with the Sun: {e}")
+        values, placed = measure(image, move, *arguments)
+        if suns:
+            try:
+                sun = image.sun[:2]
+            except _NoPlace:
+                pass
+        return Row(head.frame, values, image.unit, placed, sun, " · ".join(image.notes))
+    except Exception as e:
+        logger.info("%s was not measured: %s", head.path, e)
+        return Row(head.frame, None, error=why(e))
+
+
+def _number(value):
+    """``value`` as a float, None for what is not known."""
+    return float(value) if value is not None and math.isfinite(value) else None
+
+
+def _placed(image, move, region, name):
+    """The RegionSpec ``region`` as it lies in ``image``, and what it holds;
+    a note says, by its ``name``, when it is off the image."""
+    if region is not None and move is not None:
+        region = move.region(region)
+    held = image.region(region)
+    if image.cut_off(region, held):
+        image.notes.append(f"{name} is {'partly ' if held.values.size else ''}off the image")
+    return region, held
+
+
+def _measure_regions(image, move, regions, quantities):
+    """series.measure_series: a dict {quantity: value} for each region."""
+    values, placed = [], []
+    for number, region in enumerate(regions, 1):
+        name = "The region" if len(regions) == 1 else getattr(region, "name", "") or f"Region {number}"
+        region, held = _placed(image, move, region, name)
+        values.append({name: _number(QUANTITIES[name].function(held)) for name in quantities})
+        placed.append(region)
+    return tuple(values), tuple(placed)
+
+
+def _cut(image, move, corners, width):
+    """series.cut_series: the values along the line through ``corners``."""
+    points = np.stack(Line(corners).across(width), axis=-1)
+    if move is not None:
+        points, corners = move.points(points), move.points(corners)
+    values = values_at(image.pix, points[..., 0], points[..., 1])
+    known = np.isfinite(values)
+    count = known.sum(axis=1)
+    total = np.where(known, values, 0).sum(axis=1, dtype=np.float64)
+    along = np.divide(total, count, out=np.full(len(count), np.nan), where=count > 0)
+    return along.astype(np.float32), tuple((float(x), float(y)) for x, y in corners)
+
+
+def _source(image, move, region):
+    """series.track_series: SOURCE_QUANTITIES of the source in ``region``."""
+    region, held = _placed(image, move, region, "The region")
+    found = dict.fromkeys(SOURCE_QUANTITIES)
+    sign = 1
+    if image.stokes not in POSITIVE and held.values.size and -held.statistics["Min"] > held.statistics["Max"]:
+        sign, held = -1, Measured(image, -held.block, held.corner, held.held)
+
+    def place(name, x, y):
+        """Note where something is; the matrix to Solar X/Y, if there is one."""
+        found[f"{name}_x"], found[f"{name}_y"] = x, y
+        try:
+            solar, steps = image.solar_xy(x, y)
+        except _NoPlace:
+            return None
+        found[f"{name}_solar_x"], found[f"{name}_solar_y"] = solar
+        return steps
+
+    (left, low), (x, y) = held.corner, held.peak_at
+    if x is None or not held.maximum > 0:
+        image.notes.append("There is no source in the region")
+    else:
+        peak = float(held.maximum)
+        found["peak"] = sign * peak
+        place("peak", x, y)
+        strong = patch(held.known & (held.block >= peak / 2), (x - left, y - low))
+        weights = held.block[strong].astype(np.float64)
+        place("centroid", *(corner + np.average(axis, weights=weights) for corner, axis in zip((left, low), np.nonzero(strong))))
+        try:
+            fit = fit_gaussian(held.block, held.known, (x - left, y - low), image.beam_spread, image.noise)
+        except NoFit as e:
+            image.notes.append(f"No Gaussian was fitted: {e}")
+        else:
+            fit = fit._replace(x=fit.x + left, y=fit.y + low)
+            found["fit_peak"], found["fit_ground"] = sign * fit.peak, sign * fit.ground
+            found["fit_peak_error"] = math.sqrt(fit.covariance[0, 0])
+            steps = place("fit", fit.x, fit.y)
+            found["fit_x_error"], found["fit_y_error"] = fit.place_errors(np.identity(2))
+            if steps is not None:
+                found["fit_solar_x_error"], found["fit_solar_y_error"] = fit.place_errors(steps)
+            found["major_px"], found["minor_px"], found["angle_px"] = fit.axes(np.identity(2))[0]
+            if image.pixel_area is not None:
+                on_sky, errors = fit.axes(image.sky.matrix(fit.x, fit.y)[::-1])  # from north to east
+                for name, value, error in zip(("major", "minor", "angle"), on_sky, errors):
+                    found[name], found[f"{name}_error"] = value, error
+    return ({name: _number(value) for name, value in found.items()},), (region,)
+
+
+_JOBS = {"regions": _measure_regions, "line": _cut, "source": _source}

@@ -113,6 +113,26 @@ def coordsys_from_record(record):
     return csys
 
 
+def pixel_scales_deg(csys):
+    """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
+    by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
+    from astropy import units as u
+
+    increments = csys.increment()["numeric"][0:2]
+    units = csys.units()[0:2]
+    return [abs(float(v) * u.Unit(unit).to(u.deg)) for v, unit in zip(increments, units)]
+
+
+def world_degrees(csys, x, y):
+    """The world position in degrees of pixel (x, y) of ``csys``, by the
+    axes' own units and the image's projection."""
+    from astropy import units as u
+
+    world = csys.toworld([x, y] + [0] * (csys.naxes() - 2))["numeric"][0:2]
+    units = csys.units()[0:2]
+    return [float(v) * u.Unit(unit).to(u.deg) for v, unit in zip(world, units)]
+
+
 class CasaInfo:
     """What ``ia.open`` of an image reports: summary, coordsys, beam, units."""
 

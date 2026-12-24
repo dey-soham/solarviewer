@@ -10,6 +10,12 @@ run in subprocesses, scripts and tests without a GUI:
 - ``stokes``: list the Stokes parameters an image provides
 - ``rms``: RMS estimation and masking far from the Sun
 - ``maps``: brightness temperature <-> flux density maps
+- ``regions``: the pixels a region holds, and the statistics of pixels
+- ``line_cut``: the values of an image along a line
+- ``series``: the images of a folder in time and frequency, and what is
+  measured of all of them (``series_frames``, its first half;
+  ``series_measure``, what its worker processes run, kept by ``series_pool``;
+  ``source_fit``, a Gaussian and its errors)
 - ``models``: analytic 2D models used for fitting
 - ``norms``: matplotlib normalizations for display stretches (sqrt, asinh, ...)
 - ``sky_view``: the view (zoom and pan) kept from one image to the one replacing it
