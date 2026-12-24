@@ -10,8 +10,8 @@ from ..processing.fits_io import is_casa_image
 from .busy import busy
 from .geometry import move_alone
 
-# (compressed ones too: e-CALLISTO's spectra come as .fit.gz)
-FITS_PATTERNS = "*.fits *.fts *.fit *.FITS *.FTS *.FIT *.fits.gz *.fts.gz *.fit.gz *.fits.fz"
+_PATTERNS = "*.fits *.fts *.fit *.fits.gz *.fts.gz *.fit.gz *.fz"
+FITS_PATTERNS = f"{_PATTERNS} {_PATTERNS.upper()}"  # (the system's dialog minds the case)
 IMAGE_FILTER = f"Images and dynamic spectra ({FITS_PATTERNS});;All files (*)"
 SPECTRUM_FILTER = f"Dynamic spectra ({FITS_PATTERNS});;All files (*)"
 

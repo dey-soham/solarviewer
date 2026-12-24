@@ -28,7 +28,7 @@ from ..ui.errors import show_error
 from ..ui.styles import SPACE_M, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout
 from .rfi_flagging import FILL_METHODS, why_no_edges
-from .spectra_common import _RemoteRead, set_tip, set_usable
+from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
 logger = logging.getLogger(__name__)
 
 # What automatic RFI flagging does besides the sensitivity (the Settings
@@ -54,13 +54,13 @@ class SpectraMasksMixin:
 
     ``_NOISE_NAMES``, ``_ask_save_path``, ``_binned``, ``_channel_count``,
     ``_cleaning``, ``_do``, ``_file_ranges``, ``_full_freq_axis``,
-    ``_full_time_axis``, ``_image``, ``_image_data``, ``_image_index``,
-    ``_images``, ``_part``, ``_previewing``, ``_redisplay``, ``_remote``,
-    ``_rfi_cache``, ``_rfi_options``, ``_save_folder``, ``_saved_cleaning``,
-    ``_shown_raw``, ``_spectrum_index``, ``_time_dim``,
-    ``_update_status_summary``, ``canvas``, ``current_filename``,
-    ``extendMaskBtn``, ``extendSelectedAct``, ``hdul``, ``keepBtn``,
-    ``logger``, ``maskSummary``, ``rfiNote``, ``rfiSlider``, ``roiButton``
+    ``_full_time_axis``, ``_image``, ``_image_index``, ``_images``, ``_part``,
+    ``_previewing``, ``_redisplay``, ``_remote``, ``_rfi_cache``,
+    ``_rfi_options``, ``_save_folder``, ``_saved_cleaning``, ``_shown_raw``,
+    ``_spectrum_index``, ``_time_dim``, ``_update_status_summary``,
+    ``canvas``, ``current_filename``, ``extendMaskBtn``,
+    ``extendSelectedAct``, ``keepBtn``, ``logger``, ``maskSummary``,
+    ``rfiNote``, ``rfiSlider``, ``roiButton``
     """
 
     MOST_FLAGGED = 0.5  # a page's share flagged above which the message says how to flag less
@@ -136,7 +136,7 @@ class SpectraMasksMixin:
         self._global_masked_freq_indices = channels
         self._mask_version += 1
         self._update_mask_summary()
-        return f"with the masks from last time ({self.maskSummary.text()}; Clear removes them)"
+        return f"with the masks from last time ({listed(self._mask_words())}; Clear removes them)"
 
     def _region_saved(self, region):
         """A region of the file as times and frequencies, for a masks file."""
@@ -169,7 +169,9 @@ class SpectraMasksMixin:
         file or others)."""
         if not self._masks and not self._global_masked_freq_indices and not self._keeps:
             return
-        fileName = self._ask_save_path(self, "Save masks", "_masks.json", "Masks (*.json)")
+        fileName = self._ask_save_path(
+            self, "Save masks", "_masks.json", "Masks (*.json)", stem=file_stem(self.current_filename)
+        )
         if not fileName:
             return
         freqs = self._full_freq_axis
@@ -181,13 +183,17 @@ class SpectraMasksMixin:
             "channels_mhz": [float(freqs[c]) for c in channels] if freqs is not None else [],
             "channels": [int(c) for c in channels] if freqs is None else [],
         }
-        try:
-            with open(fileName, "w") as f:
+
+        def write(name):
+            with open(name, "w") as f:
                 json.dump(saved, f, indent=1)
+
+        try:
+            write_replacing(fileName, write, lambda: False)
         except OSError as e:
             show_error(self, "Could not save the masks", f"{fileName} could not be written.", e)
             return
-        self.statusBar().showMessage(f"Saved {self.maskSummary.text()} to {fileName}", 8000)
+        self.statusBar().showMessage(f"Saved {listed(self._mask_words())} to {fileName}", 8000)
 
     def loadMasks(self):
         """Add the masks and Keep boxes of a file saved with Save masks
@@ -231,25 +237,24 @@ class SpectraMasksMixin:
             for old, new in ((before[0], masks), (before[2], keeps))
         )
         self._do(("set", (before, (after[0], before[1] | channels, after[1]))))
-        loaded = self._mask_words(len(masks), len(channels), len(keeps))
+        loaded = listed(self._mask_words(masks, channels, keeps))
         self.statusBar().showMessage(f"Loaded {loaded} from {name}", 8000)
 
-    @staticmethod
-    def _mask_words(masks, channels, keeps):
-        """"2 masks · 5 channels · 1 kept", or "none yet"."""
-        parts = []
-        if masks:
-            parts.append(f"{masks} mask{'s' * (masks != 1)}")
-        if channels:
-            parts.append(f"{channels} channel{'s' * (channels != 1)}")
-        if keeps:
-            parts.append(f"{keeps} kept")
-        return " · ".join(parts) or "none yet"
+    def _mask_words(self, *kinds):
+        """How many there are of each: ["2 masks", "5 channels", "1 Keep
+        box"]; of the open file, or of the masks, channels and Keep boxes
+        given."""
+        masks, channels, keeps = kinds or (self._masks, self._global_masked_freq_indices, self._keeps)
+        return [
+            f"{len(some)} {one if len(some) == 1 else many}"
+            for some, one, many in (
+                (masks, "mask", "masks"), (channels, "channel", "channels"), (keeps, "Keep box", "Keep boxes"),
+            )
+            if some
+        ]
 
     def _update_mask_summary(self):
-        self.maskSummary.setText(
-            self._mask_words(len(self._masks), len(self._global_masked_freq_indices), len(self._keeps))
-        )
+        self.maskSummary.setFullText(" · ".join(self._mask_words()) or "none yet")
         self._update_status_summary()
 
     # ------------------------------ RFI flags -----------------------------------
@@ -304,7 +309,7 @@ class SpectraMasksMixin:
             return None
         for i, name in self._images:
             if i != self._spectrum_index and str(name).upper() in self._NOISE_NAMES:
-                return self._image_data(self.hdul[i], i)
+                return self._image(i)
         return None
 
     def _noise_rows(self, noise, start, stop, cache=True):
@@ -851,7 +856,7 @@ class SpectraMasksMixin:
         """Clear all masks, drawn and extended, and the Keep boxes (Undo
         brings them back)."""
         if self._agreed(
-            "Clear masks", f"Clear {self.maskSummary.text()}?",
+            "Clear masks", f"Clear {listed(self._mask_words())}?",
             "They are taken off the whole file. Undo brings them back while it is open.", "Clear",
         ):
             self._select_region(None)

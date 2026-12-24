@@ -71,14 +71,13 @@ class SpectraSavingMixin:
     ``_binned_axes``, ``_calculate_window_samples``, ``_freq_axis``,
     ``_full_freq_axis``, ``_full_time_axis``, ``_global_masked_freq_indices``,
     ``_header_of``, ``_image``, ``_image_index``, ``_image_label``,
-    ``_images``, ``_is_bandpass_enabled``, ``_keeps``,
+    ``_image_name``, ``_is_bandpass_enabled``, ``_keeps``,
     ``_mark_cleaning_saved``, ``_masked``, ``_masks``, ``_nav_mode``,
     ``_noise_image``, ``_noise_rows``, ``_original_data``, ``_page_origin``,
     ``_previewing``, ``_range``, ``_remote``, ``_rfi_enabled``,
     ``_rfi_options``, ``_rfi_page_flags``, ``_rfi_settings``, ``_server``,
-    ``_server_work``, ``_shown_raw``, ``_spectrum_index``, ``_time_axis``,
-    ``_time_dim``, ``_total_pages``, ``canvas``, ``current_filename``,
-    ``hdul``, ``logger``
+    ``_server_work``, ``_shown_raw``, ``_time_axis``, ``_time_dim``,
+    ``_total_pages``, ``canvas``, ``current_filename``, ``hdul``, ``logger``
     """
 
     _saved_to = ""  # the folder last saved to, where the next save starts
@@ -93,15 +92,22 @@ class SpectraSavingMixin:
             return os.path.dirname(os.path.abspath(self.current_filename))
         return next((os.path.dirname(path) for path in recent_spectra()), "")
 
-    def _ask_save_path(self, parent, title, ending, filters, endings=()):
-        """The file to save to, or "" if none: suggested beside the spectrum,
-        named after it with ``ending`` ("_cleaned.fits"). A name typed
-        without one of ``endings`` (that of ``ending`` by default) gets the
-        chosen filter's. Never the file that is open."""
-        own = os.path.splitext(ending)[1]
+    def _shown_stem(self):
+        """What files made from what is shown are named after: the spectrum,
+        and the image of the file if it is another ("sun_STDDEV")."""
         stem = file_stem(self.current_filename) or "spectrum"
+        image = re.sub(r"\W+", "_", self._image_name())
+        return f"{stem}_{image}" if image else stem
+
+    def _ask_save_path(self, parent, title, ending, filters, endings=(), stem=None):
+        """The file to save to, or "" if none: suggested beside the spectrum,
+        named after what is shown (or ``stem``) with ``ending``
+        ("_cleaned.fits"). A name typed without one of ``endings`` (that of
+        ``ending`` by default) gets the chosen filter's. Never the file that
+        is open."""
+        own = os.path.splitext(ending)[1]
         path, chosen = QFileDialog.getSaveFileName(
-            parent, title, os.path.join(self._save_folder(), stem + ending), filters
+            parent, title, os.path.join(self._save_folder(), (stem or self._shown_stem()) + ending), filters
         )
         if not path:
             return ""
@@ -223,7 +229,6 @@ class SpectraSavingMixin:
 
         if self._remote is not None:
             RemoteFileBrowser._last_paths[files.host] = posixpath.dirname(self._remote.path)
-        stem = file_stem(self.current_filename) or "spectrum"
         picked = []
         browser = RemoteFileBrowser(files.connection, cache=files.cache, parent=self, pick="folder")
         browser.pathPicked.connect(picked.append)
@@ -231,7 +236,7 @@ class SpectraSavingMixin:
         if not picked:
             return
         name, ok = QInputDialog.getText(
-            self, "Save to server", f"File name in {picked[0]}", text=f"{stem}_cleaned.fits"
+            self, "Save to server", f"File name in {picked[0]}", text=f"{self._shown_stem()}_cleaned.fits"
         )
         name = name.strip()
         if not ok or not name:
@@ -318,6 +323,8 @@ class SpectraSavingMixin:
         for text in uneven:
             header.add_comment(text)
         header.add_history("Cleaned with the SolarViewer Dynamic Spectrum Viewer:")
+        if self._image_name():
+            header.add_history(f"  image: {self._image_name()}")
         if self._masks or self._global_masked_freq_indices:
             header.add_history(
                 f"  {len(self._masks)} masked regions, "
@@ -345,7 +352,7 @@ class SpectraSavingMixin:
                 )
             header.add_history(
                 f"  whole channels {limit(st.channel_limit)}, whole times {limit(st.time_limit)}"
-                + (f", {len(self._keeps)} kept regions" if self._keeps else "")
+                + (f", {len(self._keeps)} Keep box{'es' * (len(self._keeps) != 1)}" if self._keeps else "")
             )
         if self._bin != (1, 1):
             header.add_history(f"  averaged {self._bin[0]} time samples x {self._bin[1]} channels")
@@ -549,8 +556,8 @@ class SpectraSavingMixin:
         if unit.lower() in ("amplitude", "intensity", "power", "flux", "flux density"):
             # (what is measured, not its unit: "Amplitude" in this package's own spectra)
             name, unit = unit.capitalize(), ""
-        if self._image_index != self._spectrum_index:
-            name = self._image_label(self._image_index, dict(self._images).get(self._image_index, ""))
+        if self._image_name():
+            name = self._image_label(self._image_index, self._image_name())
         if self._is_bandpass_enabled and not original:
             if self._bandpass_method == "divide":
                 return f"{name} / background"

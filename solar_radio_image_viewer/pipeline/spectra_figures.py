@@ -114,6 +114,21 @@ class _Round(AutoLocator):
         return super().tick_values(vmin * self._times, vmax * self._times) / self._times
 
 
+def _round_values(norm, apart=0.1):
+    """Values to name on the colorbar of ``norm``, whose colours are not in
+    proportion to them: round ones from the top down, each at least ``apart``
+    of the bar from the last (or evenly along it, when few are round)."""
+    low, high = norm.vmin, norm.vmax
+    top = np.log10(max(abs(low), abs(high), high - low))
+    sizes = [m * 10.0**k for k in range(int(top) - 6, int(top) + 2) for m in (1, 2, 5)]
+    chosen, last = [], 2.0
+    for value in sorted({0.0, *sizes, *(-v for v in sizes)}, reverse=True):
+        if low <= value <= high and last - norm(value) >= apart:
+            chosen.append(value)
+            last = norm(value)
+    return chosen if len(chosen) > 2 else list(norm.inverse(np.linspace(0, 1, 6)))
+
+
 class _Values(Formatter):
     """A colorbar's values, as the viewer's colorbar writes them (not over a
     "1e10")."""
@@ -141,8 +156,8 @@ class SpectrumPicture:
 
     def norm(self, low, high):
         """The values' colours between two limits, scaled as the view is."""
-        if not high > low:
-            high = low + 1e-9
+        if not high > low:  # (by enough to tell apart, however large)
+            high = low + max(1e-9, abs(low) * 1e-9)
         if self.mode == "Log":
             span = high - low
             return FuncNorm(
@@ -204,9 +219,8 @@ class SpectrumPicture:
     def colorbar(self, fig, image, ax, label=""):
         """A colorbar of ``image`` beside ``ax``."""
         bar = fig.colorbar(image, ax=ax, pad=0.02)
-        low, high = image.norm.vmin, image.norm.vmax
-        if self.mode == "Log" and high > low:  # (evenly along the bar)
-            bar.ax.yaxis.set_major_locator(FixedLocator(image.norm.inverse(np.linspace(0, 1, 6))))
+        if self.mode != "Linear":
+            bar.ax.yaxis.set_major_locator(FixedLocator(_round_values(image.norm)))
         bar.ax.yaxis.set_major_formatter(_Values())
         bar.ax.yaxis.set_minor_formatter(NullFormatter())
         if label:

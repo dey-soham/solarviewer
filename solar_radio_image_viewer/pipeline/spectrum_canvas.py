@@ -371,6 +371,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.cross_section_active = False
         self.drift_active = False
         self._popups = []  # profiles and comparisons open (closed with the viewer)
+        self._cursor_at = None  # where the cursor is over the plots (scene position)
         self.hovered = None  # (time index, frequency index) of the sample under the cursor
         self.why_blank = None  # says why the sample at two such has no value
         self._follower = None  # the profile window that follows the clicks
@@ -490,8 +491,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.flag_plot.hideAxis("left")
         self.flag_plot.getAxis("bottom").setHeight(self.AXIS_HEIGHT)
         self.flag_plot.setXRange(0, 100, padding=0)
-        # (90 px wide: only the ends labelled)
-        self.flag_plot.getAxis("bottom").setTicks([[(0, "0"), (100, "100% flagged")], []])
+        # (90 px wide: only the ends labelled, and its name under them)
+        self.flag_plot.getAxis("bottom").setTicks([[(0, "0"), (100, "100%")], []])
         self.flag_plot.getAxis("bottom").setStyle(hideOverlappingLabels=False)
         self.flag_plot.setMouseEnabled(x=False, y=False)
         self.flag_plot.setMaximumWidth(0)
@@ -499,8 +500,10 @@ class PyQtGraphSpectrumCanvas(QWidget):
 
         # The date under the time ticks, at the right ("UTC · 2022-03-28")
         self.date_label = pg.LabelItem("", justify="right")
-        self.date_label.setMaximumHeight(18)
-        self.graphics_widget.addItem(self.date_label, row=1, col=0)
+        self.share_label = pg.LabelItem("", justify="center")
+        for column, label in ((0, self.date_label), (2, self.share_label)):
+            label.setMaximumHeight(18)
+            self.graphics_widget.addItem(label, row=1, col=column)
 
         # ROI for masking
         self.roi_rect = None
@@ -519,6 +522,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         pg.setConfigOption("useOpenGL", False)
 
         self.plot_item.vb.sigXRangeChanged.connect(lambda *_: self.timesInView.emit())
+        self.plot_item.vb.sigRangeChanged.connect(lambda *_: self._read_again())
         # Connect mouse events
         self.image_item.scene().sigMouseMoved.connect(self._on_mouse_move)
         self.image_item.scene().sigMouseClicked.connect(self._on_mouse_click)
@@ -577,37 +581,15 @@ class PyQtGraphSpectrumCanvas(QWidget):
         if not hasattr(self, "colorbar_vb") or self._vmin is None:
             return
         try:
-            vmin, vmax = self._vmin, self._vmax
-
-            # Generate tick values based on scale mode
+            # The limits and three values between them, evenly along the bar
+            # (its 0 to 255): those whose colours are there in the scaling shown
+            along = np.linspace(0, 1, 5)
             if self._scale_mode == "Log":
-                # For log scale, use log-spaced ticks
-                if vmin > 0:
-                    log_min = np.log10(max(vmin, 1e-10))
-                    log_max = np.log10(vmax)
-                    log_ticks = np.linspace(log_min, log_max, 3)
-                    tick_values = 10**log_ticks
-                else:
-                    # If vmin <= 0, fallback to linear
-                    tick_values = np.linspace(vmin, vmax, 5)
-            elif self._scale_mode == "Sqrt":
-                # For sqrt scale, use sqrt-spaced ticks
-                sqrt_ticks = np.linspace(np.sqrt(max(0, vmin)), np.sqrt(vmax), 5)
-                tick_values = sqrt_ticks**2
-            elif self._scale_mode == "Gamma":
-                # For gamma scale, use gamma-spaced ticks
-                gamma_ticks = np.linspace(0, 1, 5) ** (1 / max(self._gamma, 0.1))
-                tick_values = vmin + gamma_ticks * (vmax - vmin)
-            else:  # Linear
-                tick_values = np.linspace(vmin, vmax, 5)
-
-            # Create custom tick labels for the colorbar axis
-            # Map raw values to normalized positions (0..255): where the
-            # colour of that value is on the bar, in the scaling shown
-            ticks = [
-                (float(self._apply_scaling(v)) * 255.0, text)
-                for v, text in zip(tick_values, value_texts(tick_values))
-            ]
+                part = (10.0**along - 1) / 9
+            else:
+                part = along ** (1 / max({"Sqrt": 0.5, "Gamma": self._gamma}.get(self._scale_mode, 1.0), 0.01))
+            tick_values = self._vmin + part * (self._vmax - self._vmin)
+            ticks = [(float(y) * 255.0, text) for y, text in zip(along, value_texts(tick_values))]
 
             self.colorbar_axis.setTicks([ticks])
             # As wide as its longest value ("4.18e+10"): pyqtgraph hides a
@@ -773,6 +755,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._apply_canvas_theme_colors()
         self._align_share_plot()
         self._mark_profile()
+        self._read_again()
 
     # Values sampled for the percentile limits (enough for stable limits)
     LIMIT_SAMPLES = 1_000_000
@@ -889,7 +872,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _draw_share(self):
         plot = self.flag_plot
         plot.clear()
-        if self._share is None:
+        # (room at the right for the half of "100%" that sticks out)
+        shown = self._share is not None
+        self.graphics_widget.ci.layout.setContentsMargins(0, 8, 14 if shown else 0, 0)
+        self._style_label(self.share_label, "Flagged" if shown else "")
+        self.share_label.setMaximumWidth(90 if shown else 0)
+        if not shown:
             plot.hide()
             plot.setMaximumWidth(0)
             return
@@ -1012,8 +1000,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
     def _apply_scaling(self, data):
         """Apply intensity scaling (Linear/Log/Sqrt/Gamma) and return normalized float [0, 1]."""
         vmin, vmax = self._vmin, self._vmax
-        if vmax == vmin:
-            vmax = vmin + 1e-9
+        if vmax == vmin:  # (by enough to tell apart, however large)
+            vmax = vmin + max(1e-9, abs(vmin) * 1e-9)
 
         # Clip and normalize to [0, 1]
         data_clipped = np.clip(data, vmin, vmax)
@@ -1415,6 +1403,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         readout (hoverChanged) and its time and frequency (cursorSample)."""
         if self._data is None:
             return
+        self._cursor_at = pos
 
         try:
             mouse_point = self.plot_item.vb.mapSceneToView(pos)
@@ -1467,6 +1456,12 @@ class PyQtGraphSpectrumCanvas(QWidget):
         for item in (self.cross_v, self.cross_h, self.chip):
             item.hide()
 
+    def _read_again(self):
+        """The readout of the sample under the cursor, which rests while the
+        data or the view changed."""
+        if self._cursor_at is not None and self._extent is not None:
+            self._on_mouse_move(self._cursor_at)
+
     def _leave_sample(self):
         """The cursor is on no sample."""
         self.hovered = None
@@ -1474,6 +1469,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.hoverChanged.emit("", "", float("nan"))
 
     def leaveEvent(self, event):
+        self._cursor_at = None
         self._leave_sample()
         super().leaveEvent(event)
 
@@ -1522,7 +1518,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._filename = None
         self.set_boxes([])
         self.set_selected_box(None)
-        self._hide_crosshair()
+        self._cursor_at = None
+        self._leave_sample()
         self.date_label.setText("")
 
     def _theme_palette(self):
@@ -1531,11 +1528,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
             parent = parent.parent()
         return get_palette(getattr(parent, "current_theme", "dark"))
 
+    def _style_label(self, label, text):
+        label.setText(text, color=self._theme_palette()["text_secondary"], size=f"{FONT_META}pt")
+
     def _style_date_label(self):
-        p = self._theme_palette()
-        self.date_label.setText(
-            getattr(self, "_date_text", ""), color=p["text_secondary"], size=f"{FONT_META}pt"
-        )
+        self._style_label(self.date_label, getattr(self, "_date_text", ""))
 
     def _apply_canvas_theme_colors(self):
         """Ticks in monospace (text_dim), axis titles muted, no axis lines:
@@ -1561,6 +1558,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self.plot_item.vb.setBorder(pg.mkPen(edge, width=1))
         self.flag_plot.vb.setBorder(pg.mkPen(edge, width=1))
         self._style_date_label()
+        self._style_label(self.share_label, self.share_label.text)
 
         # The crosshair: text at 55%; the chip on the ground at 86% (the
         # dark theme's colours over a dark image, the light theme's over

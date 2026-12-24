@@ -13,6 +13,7 @@ import threading
 import time
 from concurrent.futures import Future
 from types import SimpleNamespace
+from typing import NamedTuple
 import numpy as np
 from astropy.io import fits
 from PyQt5.QtWidgets import QDialog, QFileDialog, QMessageBox
@@ -49,6 +50,28 @@ class _NoDataImage:
     @property
     def T(self):
         return self[...].T
+
+
+class Plane(NamedTuple):
+    """One plane of an image cube in the file, e.g. a Stokes parameter."""
+
+    hdu: int
+    number: int
+
+
+_STOKES = {
+    1: "I", 2: "Q", 3: "U", 4: "V", -1: "RR", -2: "LL", -3: "RL", -4: "LR", -5: "XX", -6: "YY", -7: "XY", -8: "YX",
+}
+
+
+def plane_name(header, number):
+    """What plane ``number`` of a cube is: the Stokes parameter its third
+    axis gives, else its number, from 1."""
+    if "STOKES" in str(header.get("CTYPE3", "")).upper():
+        code = header.get("CRVAL3", 1) + (number + 1 - header.get("CRPIX3", 1)) * header.get("CDELT3", 1)
+        if code in _STOKES:
+            return f"Stokes {_STOKES[code]}"
+    return f"Plane {number + 1}"
 
 
 def open_local_spectrum(path):
@@ -200,19 +223,23 @@ class SpectraFilesMixin:
     ``_total_pages``, ``_updateNavigationStats``, ``_update_mask_summary``,
     ``_update_status_summary``, ``_update_undo_actions``, ``canvas``,
     ``imageMenu``, ``link``, ``loadSlice``, ``logger``, ``minimap``,
-    ``navModeCombo``, ``overviewAct``, ``redo_stack``, ``undo_stack``
+    ``navModeCombo``, ``overviewAct``, ``redo_stack``, ``undo_stack``,
+    ``updateHoverInfo``
     """
 
     @staticmethod
     def _image_data(hdu, index):
-        """An HDU's image as 2-D (leading axes of length 1 dropped), or None."""
+        """Image ``index`` of the file as 2-D (axes of length 1 before the
+        last two dropped), or None: that of ``hdu``, or a Plane of its cube."""
         if index != 0 and not getattr(hdu, "is_image", True):
             return None  # a table
         data = hdu.data
         if data is None or getattr(data, "ndim", 0) < 2:
             return None
-        while data.ndim > 2 and data.shape[0] == 1:
-            data = data[0]
+        while data.ndim > 2 and 1 in data.shape[:-2]:
+            data = data[(slice(None),) * data.shape.index(1) + (0,)]
+        if isinstance(index, Plane) and data.ndim == 3:
+            data = data[index.number]
         if data.ndim != 2:
             return None
         nodata = hdu.header.get("NODATA")
@@ -223,11 +250,29 @@ class SpectraFilesMixin:
                 pass
         return data
 
+    def _images_in(self, hdul):
+        """[(index, name, data)] of the file's 2-D images: an HDU's own
+        (index: its number), or the planes of its cube (a Plane each)."""
+        images = []
+        for i, hdu in enumerate(hdul):
+            data = self._image_data(hdu, i)
+            if data is not None:
+                images.append((i, hdu.name or f"HDU {i}", data))
+                continue
+            shape = hdu.shape if getattr(hdu, "is_image", False) else ()
+            planes = [n for n in shape[:-2] if n > 1]
+            for number in range(planes[0] if len(planes) == 1 else 0):
+                plane = Plane(i, number)
+                images.append((plane, plane_name(hdu.header, number), self._image_data(hdu, plane)))
+        return images
+
     def _header_of(self, index, hdul=None):
-        """HDU ``index``'s header (of the open file, or of ``hdul``), with
-        the primary header's cards it lacks (e.g. DATE-OBS, when the image
-        is in an extension)."""
+        """The header of image ``index`` (of the open file, or of ``hdul``),
+        with the primary header's cards it lacks (e.g. DATE-OBS, when the
+        image is in an extension)."""
         hdul = self.hdul if hdul is None else hdul
+        if isinstance(index, Plane):
+            index = index.hdu
         header = hdul[index].header
         if index == 0:
             return header
@@ -239,10 +284,11 @@ class SpectraFilesMixin:
                 header.append(card)
         return header
 
-    def _image(self):
-        """The image shown: the spectrum, or another of the file's images
-        of the same shape (View > Image), e.g. a noise image."""
-        return self._image_data(self.hdul[self._image_index], self._image_index)
+    def _image(self, index=None):
+        """The image shown: the spectrum, or another of the file's images of
+        the same shape (View > Data shown), e.g. a noise image; or ``index``."""
+        index = self._image_index if index is None else index
+        return self._image_data(self.hdul[index.hdu if isinstance(index, Plane) else index], index)
 
     def _fill_image_menu(self):
         """View > Data shown: the file's images that can be shown in place of
@@ -261,9 +307,17 @@ class SpectraFilesMixin:
         for act, (i, _) in zip(self.imageMenu.actions(), self._images):
             act.setChecked(i == self._image_index)
 
+    def _image_name(self):
+        """The name in the file of the image shown, when it is one of several
+        and not the spectrum itself ("STDDEV", "Stokes V"); else ""."""
+        index = self._image_index
+        if index == self._spectrum_index and not isinstance(index, Plane):
+            return ""
+        return str(dict(self._images).get(index, ""))
+
     def _image_label(self, index, name):
-        """How View > Data Shown names the file's image ``index``."""
-        if index == self._spectrum_index:
+        """How View > Data shown names the file's image ``index``."""
+        if index == self._spectrum_index and not isinstance(index, Plane):
             return "Dynamic spectrum"
         if str(name).upper() in self._NOISE_NAMES:
             return f"Noise per pixel ({name})"
@@ -276,7 +330,7 @@ class SpectraFilesMixin:
         name = dict(self._images).get(index, "")
         shown = self._image_label(index, name)
         try:
-            view = self._read_view(f"Reading {shown}…", self._image_data(self.hdul[index], index))
+            view = self._read_view(f"Reading {shown}…", self._image(index))
             self._image_index = index
             self._stop_remote_reads()
             self._data_cache.clear()
@@ -457,9 +511,6 @@ class SpectraFilesMixin:
             self._cached_bandpass_profile = None
             self.minimap.set_full_data(np.ascontiguousarray(peak.T), self._full_freq_axis)
             self._updateNavigationStats()
-            self.statusBar().showMessage(
-                "Overview built from every sample (the strip shows each block's maximum)", 5000
-            )
             if self._is_bandpass_enabled and self._bandpass_scope == "file":
                 self._redisplay()
 
@@ -468,7 +519,7 @@ class SpectraFilesMixin:
                 self._overview_job = None
                 self.logger.info(f"Overview from every k-th sample only: {message}")
                 self.statusBar().showMessage(
-                    f"The overview uses every {skip}th sample ({message})", 8000
+                    f"The strip shows one sample in {skip} only, so short bursts may be missing: {message}", 8000
                 )
 
         job.progress.connect(progress)
@@ -673,18 +724,13 @@ class SpectraFilesMixin:
         ``progress(stage=...)`` says what it is reading. (Memory-mapped or
         not, an image's data is read or mapped once, here.)"""
         progress(stage="Finding the spectrum…")
-        # The spectrum: the first 2-D image, primary or extension
-        spectrum = next(
-            (i for i, hdu in enumerate(hdul) if self._image_data(hdu, i) is not None), None
-        )
-        if spectrum is None:
+        # The spectrum: the first 2-D image, primary or extension, or the
+        # first plane of a cube; those of its shape can be shown in its place
+        images = self._images_in(hdul)
+        if not images:
             raise NotASpectrum("it has no 2-D image")
-        data_ref = self._image_data(hdul[spectrum], spectrum)
-        images = []
-        for i, hdu in enumerate(hdul):
-            data = self._image_data(hdu, i)
-            if data is not None and data.shape == data_ref.shape:
-                images.append((i, hdu.name or f"HDU {i}"))
+        spectrum, _, data_ref = images[0]
+        images = [(i, name) for i, name, data in images if data.shape == data_ref.shape]
         header = self._header_of(spectrum, hdul)
 
         # (by the values it holds: a long file of few channels is small)
@@ -803,6 +849,8 @@ class SpectraFilesMixin:
         self._fill_image_menu()
         restored = self._restore_masks()
         self._show_view(file.view, choose_mode=True)
+        if self.canvas.hovered is None:
+            self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
 
         self.undo_stack.clear()

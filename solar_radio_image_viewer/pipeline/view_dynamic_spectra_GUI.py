@@ -60,7 +60,7 @@ from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.widgets import kicker, kicker_row, link_button, segmented, vrule
+from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
 from .spectra_common import PERCENTILES, _channel_medians, drift_rate, rebin, set_tip, set_usable, utc
 from .spectra_files import SpectraFilesMixin
 from .spectra_masks import SpectraMasksMixin
@@ -216,12 +216,12 @@ class MainWindow(
         self._remote_reads = {}  # page index -> _RemoteRead
         self._page_read = None  # the read the view waits for (on the pill)
         self._working = 0  # work being waited for (see _server_work)
-        self._spectrum_index = 0  # HDU of the spectrum (the first 2-D image)
+        self._spectrum_index = 0  # the spectrum: the first 2-D image (its HDU, or a Plane)
         self._time_dim = 0  # the image's time axis (numpy order)
-        self._image_index = 0  # HDU of the image shown (_image)
+        self._image_index = 0  # the image shown (_image)
         self._selected_region = None  # ("mask"|"keep", region) for Delete
         self._goto_time = None  # time to center on once its page is shown
-        self._images = []  # [(HDU index, name)] that can be shown
+        self._images = []  # [(index, name)] of those that can be shown
         self._original_data = None  # Working data (float array with NaNs)
         self._time_axis = None
         self._freq_axis = None
@@ -366,7 +366,7 @@ class MainWindow(
         )
         self.exitAct = action("Exit", self.close, "Close the viewer and its windows", "Ctrl+Q")
 
-        self.undoAct = action("Undo", self.undo, "Take back the last change to the masks and Keep boxes", "Ctrl+Z")
+        self.undoAct = action("Undo", self.undo, "Take back the last mask, Keep box or Revert", "Ctrl+Z")
         self.redoAct = action("Redo", self.redo, "Make the change taken back again", "Ctrl+Y", "Ctrl+Shift+Z")
         # Delete the selected mask or Keep region (selected by a click with
         # the Mask or Keep tool); typing in a box keeps its own Delete
@@ -538,9 +538,10 @@ class MainWindow(
         paths = recent_spectra()
         names = [os.path.basename(path) for path in paths]
         for path, name in zip(paths, names):
+            shown = name if len(name) <= 60 else f"{name[:28]}…{name[-28:]}"
             if names.count(name) > 1:
-                name += f"  ·  {os.path.basename(os.path.dirname(path))}"
-            action = menu.addAction(name.replace("&", "&&"))
+                shown += f"  ·  {os.path.basename(os.path.dirname(path))}"
+            action = menu.addAction(shown.replace("&", "&&"))
             action.setToolTip(path)
             action.triggered.connect(lambda _=False, p=path: self.openFile(p))
         if not paths:
@@ -977,7 +978,7 @@ class MainWindow(
         self.driftPanel.hide()
         panelLayout.addWidget(self.driftPanel)
 
-        self.cursorReadout = CursorReadout(rows=("Time", "Frequency", "Intensity"), state="no data")
+        self.cursorReadout = CursorReadout(rows=("Time", "Frequency", "Intensity"), state="no spectrum")
         panelLayout.addWidget(self.cursorReadout)
         # Never narrower than its controls need (none clipped)
         panel.setMinimumWidth(max(
@@ -1101,7 +1102,10 @@ class MainWindow(
         # The values' histogram with the range on it, its markers dragged
         # to set the range by eye (as in SolarViewer's inspector); the
         # spectrum follows a drag every so often, and in full on release
-        self.levels = LevelsHistogram(of="spectrum")
+        self.levels = LevelsHistogram()
+        self.levels.canvas.setToolTip(
+            "Drag the markers to set the limits.\nDouble-click for the lowest to the highest value (Auto)."
+        )
         self.levels.rangeEdited.connect(self._on_levels_dragged)
         self.levels.rangeChanged.connect(self._on_levels_set)
         self.levels.fitRequested.connect(lambda: self._limitsButtons["auto"].click())
@@ -1210,13 +1214,13 @@ class MainWindow(
 
         # 1. Masks
         card, head, body = self._step_card(1, "Masks")
-        self.maskSummary = QLabel()
-        self.maskSummary.setObjectName("Meta")
-        self.maskSummary.setToolTip("Masks hold for the whole file and come back when it is opened again")
-        head.addWidget(self.maskSummary)
+        self.maskSummary = ElidedLabel(role="Meta", mode=Qt.ElideRight)
+        self.maskSummary.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        head.addWidget(self.maskSummary, 1)
         hint = QLabel(
             'Draw with <span style="font-weight:600">Mask</span> in the toolbar to blank time or frequency ranges'
         )
+        hint.setToolTip("Masks hold for the whole file, and come back when it is opened again")
         hint.setObjectName("Hint")
         hint.setWordWrap(True)
         body.addWidget(hint)
@@ -1429,7 +1433,7 @@ class MainWindow(
     def updateHoverInfo(self, time_str, freq_str, val):
         """The pinned readout: the sample under the cursor, or why none."""
         if not time_str and not freq_str:
-            self.cursorReadout.set_state("off" if self._original_data is not None else "no data")
+            self.cursorReadout.set_state("off the spectrum" if self._original_data is not None else "no spectrum")
             return
         muted = self._palette["text_secondary"]
         if val is None or np.isnan(val):
@@ -1522,10 +1526,11 @@ class MainWindow(
         # (16px between the items, 12px from the window's edges)
         self.pageStatus.setContentsMargins(10, 0, 8, 0)
         self.cleanStatus.setContentsMargins(8, 0, 0, 0)
-        self.toolStatus.setContentsMargins(0, 0, 10, 0)
-        self.fileLabel = QLabel()  # the file shown (the plot has no title)
-        self.fileLabel.setObjectName("FileName")
-        self.fileLabel.setContentsMargins(0, 0, 8, 0)
+        self.toolStatus.setContentsMargins(8, 0, 10, 0)
+        # The file shown (the plot has no title); a long name leaves room for
+        # what the bar says (resizeEvent)
+        self.fileLabel = ElidedLabel(role="FileName")
+        self.fileLabel.setSizePolicy(QtWidgets.QSizePolicy.Preferred, QtWidgets.QSizePolicy.Preferred)
         self.statusBar().addWidget(self.pageStatus)
         self.statusBar().addWidget(self.cleanStatus)
         self.statusBar().addPermanentWidget(self.fileLabel)
@@ -1542,9 +1547,11 @@ class MainWindow(
         if not hasattr(self, "toolStatus"):
             return
         name = os.path.basename(self.current_filename) if self.current_filename else ""
+        if name and self._image_name():
+            name += f"  ·  {self._image_name()}"
         if name and self._previewing():
             name += "  ·  loading full resolution…"
-        self.fileLabel.setText(name)
+        self.fileLabel.setFullText(name)
 
         times = self._full_time_axis
         span = ""
@@ -1555,9 +1562,9 @@ class MainWindow(
         self.navGroup.set_wanted(self.pageSpanLabel, self._nav_mode != "Range")
         self.pagerWidget.setVisible(self._nav_mode == "Windowed")
         self.viewStack.setCurrentIndex(0 if self.hdul is None else 1)
+        self.levels.setVisible(self.hdul is not None)
         if self.hdul is None:
             self.emptyCanvas.refresh()
-            self.levels.set_data(None)
 
         if times is None:
             page = "No file open"
@@ -1672,13 +1679,18 @@ class MainWindow(
             }}
             QWidget#TimeBar QPushButton#NavButton:disabled {{ color: {p["disabled"]}; }}
             QFrame#HeaderSegmented QPushButton {{ font-size: 9pt; }}
+            QFrame#HeaderSegmented QPushButton:checked:disabled,
+            QFrame#CanvasBar QFrame#Segmented QPushButton:checked:disabled {{
+                color: {p["disabled"]};
+                border-color: {p["border"]};
+            }}
             QFrame#CanvasBar QFrame#Segmented QPushButton {{
                 font-size: 9pt;
                 min-height: 20px;
                 padding: 0px 10px;
             }}
             QFrame#CanvasBar[tight="true"] QFrame#Segmented QPushButton {{ padding: 0px 6px; }}
-            QFrame#CanvasBar QFrame#Segmented QPushButton:checked {{
+            QFrame#CanvasBar QFrame#Segmented QPushButton:checked:enabled {{
                 color: {p["highlight"]};
                 border-color: {p["highlight"]};
             }}
@@ -1764,6 +1776,11 @@ class MainWindow(
         for child in widget.children():
             if isinstance(child, QtWidgets.QWidget):
                 self._setHandCursorRecursive(child)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "fileLabel"):
+            self.fileLabel.setMaximumWidth(self.width() * 2 // 5)
 
     def closeEvent(self, event):
         if self._working:
