@@ -68,7 +68,8 @@ class SpectraSavingMixin:
 
     ``_apply_keeps``, ``_apply_masks``, ``_bandpass_method``,
     ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
-    ``_calculate_window_samples``, ``_freq_axis``, ``_full_freq_axis``,
+    ``_calculate_window_samples``, ``_channel_count``, ``_freq_axis``,
+    ``_full_freq_axis``,
     ``_full_time_axis``, ``_global_masked_freq_indices``, ``_header_of``,
     ``_image``, ``_image_index``, ``_image_label``, ``_image_name``,
     ``_is_bandpass_enabled``, ``_keeps``, ``_mark_cleaning_saved``,
@@ -422,8 +423,7 @@ class SpectraSavingMixin:
         if self._nav_mode == "Windowed":
             starts = range(self._page_origin, total, self._calculate_window_samples())
         else:
-            nf = len(self._full_freq_axis) if self._full_freq_axis is not None else 1
-            block = max(time_bin, 16_000_000 // max(nf, 1))
+            block = max(time_bin, 16_000_000 // max(self._channel_count(), 1))
             first, last = self._range if self._nav_mode == "Range" and self._range else (0, 0)
             starts = [*range(0, first, block), first, *range(last, total, block)]
         edges = {min(max(round(s / time_bin) * time_bin, 0), total) for s in starts} | {0, total}

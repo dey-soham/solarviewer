@@ -268,7 +268,8 @@ class SpectraNavigationMixin:
 
     def _keep_mode(self, mode):
         """Stay in ``mode`` (another was chosen, then given up): the switch
-        says so, and a page whose read was stopped is read after all."""
+        says so, and what was stopped for the other is done after all: the
+        page's read, or its flagging."""
         names = {"Full": "Full Spectrum", "Windowed": "Windowed", "Range": "Time Range"}
         self.navModeCombo.blockSignals(True)
         self.navModeCombo.setCurrentText(names[mode])
@@ -277,6 +278,8 @@ class SpectraNavigationMixin:
         self._show_nav_mode()
         if self._previewing():
             self.loadSlice()
+        else:
+            self._redisplay()
 
     def onNavModeChanged(self, mode):
         if not self.hdul:
@@ -452,7 +455,7 @@ class SpectraNavigationMixin:
         except ValueError as e:
             self.statusBar().showMessage(str(e), 8000)
             return
-        if t1 < t0 and t1 + 86400 <= times[-1] and "-" not in self.rangeToEdit.text():
+        if t1 < t0 and t1 + 86400 <= times[-1] and not re.search("[-/]", self.rangeToEdit.text()):
             t1 += 86400  # (from 23:00 to 01:00: of the next day)
         t0, t1 = sorted((t0, t1))
         slack = 0.1 * self._sample_dt()  # (the boxes' times are rounded)

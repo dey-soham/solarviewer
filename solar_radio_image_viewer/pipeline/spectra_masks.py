@@ -460,8 +460,10 @@ class SpectraMasksMixin:
                 overlay = shares
             if o["share"]:
                 share = np.nanmean(shares, axis=0)
+                if freq_axis is None:  # (the channels are where their numbers are)
+                    freq_axis = np.arange(len(share))
         self.canvas.set_overlay(overlay)
-        self.canvas.set_channel_share(share, freq_axis if share is not None else None)
+        self.canvas.set_channel_share(share, freq_axis)
         self._show_keep_boxes(time_axis)
 
     def _show_keep_boxes(self, time_axis=None):
@@ -707,9 +709,9 @@ class SpectraMasksMixin:
         sample = self.canvas._index_at(x, y) if self.canvas._data is not None else None
         hits = []
         if sample is not None and self._shown_raw is not None and not self._previewing():
-            t, _, f, _ = self._file_ranges(sample[0], sample[0], sample[1], sample[1])
+            t0, t1, f0, f1 = self._file_ranges(sample[0], sample[0], sample[1], sample[1])
             regions = self._keeps if self.keepBtn.isChecked() else self._masks
-            hits = [r for r in regions if r[0] <= t < r[1] and r[2] <= f < r[3]]
+            hits = [r for r in regions if r[0] < t1 and t0 < r[1] and r[2] < f1 and f0 < r[3]]
         self._select_region(("keep" if self.keepBtn.isChecked() else "mask", hits[-1]) if hits else None)
         if hits:
             self.statusBar().showMessage("Selected: Delete removes it, Esc lets it go", 5000)
