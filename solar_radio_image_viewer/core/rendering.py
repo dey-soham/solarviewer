@@ -148,6 +148,15 @@ CB_GAP_PT = 9
 CB_WIDTH_PT = 13
 
 
+def _name_sky_axes(ax, first, second):
+    """Write ``first`` and ``second`` at the image's two sky axes, wherever
+    those stand (declination is along the bottom of an image turned on its
+    side). By the axis, not with set_xlabel: a WCSAxes works all its ticks
+    out anew for that, which takes longer than drawing the image."""
+    ax.coords[0].set_axislabel(first)
+    ax.coords[1].set_axislabel(second)
+
+
 def _drawn_range(norm, stretch, vmin, vmax):
     """The range the image is drawn with: ZScale's own and a logarithm's,
     which has no zero, else ``vmin``-``vmax`` (the Min and Max of the
@@ -1141,38 +1150,7 @@ class RenderingMixin:
                     interpolation=interpolation,
                 )
                 self.image_plot = im
-                if fits_flag:
-                    if header["CTYPE1"] == "HPLN-TAN":
-                        ax.set_xlabel("Solar X (arcsec)")
-                        ax.set_ylabel("Solar Y (arcsec)")
-                    elif header["CTYPE1"] == "SOLAR-X":
-                        ax.set_xlabel(f"Solar X ({header.get('CUNIT1', 'arcsec')})")
-                        ax.set_ylabel(f"Solar Y ({header.get('CUNIT2', 'arcsec')})")
-                    else:
-                        ax.set_xlabel("Right Ascension (J2000)")
-                        ax.set_ylabel("Declination (J2000)")
-                elif wcs_obj.wcs.ctype[0] == "RA---SIN":
-                    ax.set_xlabel("Right Ascension (J2000)")
-                    ax.set_ylabel("Declination (J2000)")
-                elif wcs_obj.wcs.ctype[0] == "SOLAR-X":
-                    if csys_record["linear0"]["units"][0] == "arcsec":
-                        ax.set_xlabel("Solar X (arcsec)")
-                        ax.set_ylabel("Solar Y (arcsec)")
-                    elif csys_record["linear0"]["units"][0] == "arcmin":
-                        ax.set_xlabel("Solar X (arcmin)")
-                        ax.set_ylabel("Solar Y (arcmin)")
-                    elif csys_record["linear0"]["units"][0] == "deg":
-                        ax.set_xlabel("Solar X (deg)")
-                        ax.set_ylabel("Solar Y (deg)")
-                    else:
-                        ax.set_xlabel("Solar X")
-                        ax.set_ylabel("Solar Y")
-                elif wcs_obj.wcs.ctype[0] == "RA---TAN":
-                    ax.set_xlabel("Right Ascension (J2000)")
-                    ax.set_ylabel("Declination (J2000)")
-                else:
-                    ax.set_xlabel("Right Ascension (J2000)")
-                    ax.set_ylabel("Declination (J2000)")
+                _name_sky_axes(ax, *self._sky_axis_names(wcs_obj, fits_flag, header, csys_record))
                 if (
                     hasattr(self, "show_grid_checkbox")
                     and self.show_grid_checkbox.isChecked()
@@ -1217,6 +1195,23 @@ class RenderingMixin:
             ax.set_xlabel("Pixel X")
             ax.set_ylabel("Pixel Y")
         return ax, im
+
+    @staticmethod
+    def _sky_axis_names(wcs_obj, fits_flag, header, csys_record):
+        """What the two sky axes of the image are called, its first one first."""
+        kind = header["CTYPE1"] if fits_flag else wcs_obj.wcs.ctype[0]
+        if fits_flag and kind == "HPLN-TAN":
+            units = ("arcsec", "arcsec")
+        elif kind != "SOLAR-X":
+            return "Right Ascension (J2000)", "Declination (J2000)"
+        elif fits_flag:
+            units = header.get("CUNIT1", "arcsec"), header.get("CUNIT2", "arcsec")
+        else:
+            unit = csys_record["linear0"]["units"][0]
+            if unit not in ("arcsec", "arcmin", "deg"):
+                return "Solar X", "Solar Y"
+            units = (unit, unit)
+        return f"Solar X ({units[0]})", f"Solar Y ({units[1]})"
 
     @staticmethod
     def _format_sky_axes(ax, wcs_obj):
