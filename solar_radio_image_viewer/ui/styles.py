@@ -783,7 +783,7 @@ def get_stylesheet(palette, is_dark=True):
         border: none;
         border-radius: {RADIUS}px;
     }}
-    QFrame#RecentRow:hover {{
+    QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
         background-color: {p['surface']};
     }}
     QFrame#RecentRow QLabel {{

@@ -5,10 +5,13 @@ list of their own, the dynamic spectra opened in the spectrum viewer.
 """
 
 import os
+import threading
 
 from PyQt5.QtCore import QSettings
 
 MAX_RECENT = 30
+# How long to wait for the disks the files are on (s)
+LOOK_FOR = 0.3
 
 
 def _settings():
@@ -22,17 +25,40 @@ def _stored(key="recent_images"):
     return [str(path) for path in value or []]
 
 
+def ask_disk(what, paths):
+    """``what(path)`` for each of ``paths``, by path. A network folder out of
+    reach does not answer, and the window would hang on it: what is not
+    known after LOOK_FOR is left out."""
+    known = {}
+
+    def ask():
+        for path in paths:
+            known[path] = what(path)
+
+    asking = threading.Thread(target=ask, name="recent-files", daemon=True)
+    asking.start()
+    asking.join(LOOK_FOR)
+    return dict(known)
+
+
+def _there(paths):
+    """Those of ``paths`` that exist, as far as is known (opening one says
+    so if it does not)."""
+    known = ask_disk(os.path.exists, paths) if paths else {}
+    return [path for path in paths if known.get(path, True)]
+
+
 def recent_images():
     """The recently opened images that still exist, most recent first."""
-    return [path for path in _stored() if os.path.exists(path)]
+    return _there(_stored())
 
 
 def remember_image(path):
     """Put the local image ``path`` (FITS file or CASA image folder) first in
     the recent list, and remember its folder."""
-    path = os.path.abspath(path.rstrip("/\\") or path)
+    path = os.path.abspath(path)
     # (files gone since are dropped first, so they do not take up the slots)
-    paths = [path] + [p for p in _stored() if p != path and os.path.exists(p)]
+    paths = [path] + _there([p for p in _stored() if p != path])
     settings = _settings()
     settings.setValue("recent_images", paths[:MAX_RECENT])
     settings.setValue("last_image_folder", os.path.dirname(path))
@@ -40,6 +66,7 @@ def remember_image(path):
 
 def forget_image(path):
     """Take ``path`` off the recent list (it could not be opened)."""
+    path = os.path.abspath(path)
     settings = _settings()
     settings.setValue("recent_images", [p for p in _stored() if p != path])
 
@@ -50,14 +77,13 @@ def clear_recent_images():
 
 def recent_spectra():
     """The dynamic spectra opened recently that still exist, most recent first."""
-    return [path for path in _stored("recent_spectra") if os.path.exists(path)]
+    return _there(_stored("recent_spectra"))
 
 
 def remember_spectrum(path):
     """Put the local dynamic spectrum ``path`` first in its recent list."""
     path = os.path.abspath(path)
-    stored = _stored("recent_spectra")
-    paths = [path] + [p for p in stored if p != path and os.path.exists(p)]
+    paths = [path] + _there([p for p in _stored("recent_spectra") if p != path])
     _settings().setValue("recent_spectra", paths[:MAX_RECENT])
 
 
@@ -74,4 +100,4 @@ def clear_recent_spectra():
 def last_image_folder():
     """The folder of the last image opened, if it still exists, else ""."""
     folder = str(_settings().value("last_image_folder", "") or "")
-    return folder if os.path.isdir(folder) else ""
+    return folder if folder and ask_disk(os.path.isdir, [folder]).get(folder) else ""

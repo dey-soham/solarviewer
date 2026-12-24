@@ -12,7 +12,7 @@ os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
 import argparse
-from PyQt5.QtCore import QSettings
+from PyQt5.QtCore import QSettings, QTimer, QUrl
 
 # Import theme manager FIRST, before viewer
 from .ui.styles import theme_manager, ThemeManager
@@ -59,10 +59,6 @@ class LoaderThread(QThread):
     # What holds a step up from outside, how far it is, and a hint; "" when
     # it no longer does (CASA looking for newer data of its own)
     waiting = pyqtSignal(str, str, str)
-
-    def __init__(self, imagename):
-        super().__init__()
-        self.imagename = imagename
 
     def _step(self, message, percent):
         """Say what is imported next, and how many of the steps are done."""
@@ -132,16 +128,18 @@ def main():
 Examples:
   solarviewer                      # Launch standard viewer
   solarviewer image.fits           # Open image.fits in standard viewer
+  solarviewer a.fits b.fits        # Open each in a tab of its own
+  solarviewer folder/              # Open the first image of a folder
   sv image.fits                    # Same as above using short command
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
 
     parser.add_argument(
-        "imagename",
-        nargs="?",
-        default=None,
-        help="Path to the image file to open (FITS or CASA format)",
+        "paths",
+        nargs="*",
+        metavar="path",
+        help="An image (FITS or CASA), a dynamic spectrum, or a folder of images to open",
     )
     parser.add_argument(
         "-f",
@@ -191,11 +189,15 @@ Examples:
         success = uninstall_desktop_integration()
         sys.exit(0 if success else 1)
 
-    # Check if the specified image file exists
-    if args.imagename and not os.path.exists(args.imagename):
-        print(f"Error: Image file '{args.imagename}' not found.")
-        print("Please provide a valid path to an image file.")
-        sys.exit(1)
+    # What to open, as paths of this computer (a desktop may give addresses).
+    # What is not there is said here at once, and by the window once it is up
+    start = [
+        QUrl(path).toLocalFile() if path.startswith("file:") else os.path.abspath(path)
+        for path in args.paths
+    ]
+    for path in start:
+        if not os.path.exists(path):
+            print(f"solarviewer: {path} does not exist", file=sys.stderr)
 
     # Crash reports of earlier sessions that crashed in native code (a
     # segfault, an abort), made before this session writes to the log; and
@@ -231,7 +233,7 @@ Examples:
     LogConsole.get_instance()
 
     # 2. Setup Loading Thread
-    loader = LoaderThread(args.imagename)
+    loader = LoaderThread()
 
     # Container for the window (to be populated by thread callback)
     window_container = {"window": None}
@@ -264,7 +266,7 @@ Examples:
             apply_theme(app)
 
             # Instantiate the main window now that classes are imported and theme is active
-            win = ViewerClass(args.imagename, fast_preview=args.fast, on_stage=splash.step)
+            win = ViewerClass(start, fast_preview=args.fast, on_stage=splash.step)
             window_container["window"] = win
 
             # Remember the theme chosen in the View menu
@@ -315,9 +317,9 @@ Examples:
 
             refresh_in_background()
 
-            # An image named on the command line: with the window up and the
-            # splash gone, so that what loading it says can be seen
-            win.open_start_image()
+            # What the command line named: with the window up and the splash
+            # gone, so that what loading it says can be seen
+            QTimer.singleShot(0, win.open_start_image)
 
         except Exception as e:
             import traceback

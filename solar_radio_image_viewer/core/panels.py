@@ -38,6 +38,7 @@ from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
+from ..ui.open_image import path_from_text
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.stokes_picker import StokesPicker
@@ -329,7 +330,7 @@ class PanelsMixin:
         """Open the path typed or pasted into the file field."""
         import os
 
-        path = os.path.expanduser(self.dir_entry.text().strip().strip("'\""))
+        path = path_from_text(self.dir_entry.text())
         if path and os.path.exists(path):
             self.open_path(path)
         elif path:

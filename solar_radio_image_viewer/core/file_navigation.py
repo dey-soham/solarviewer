@@ -14,6 +14,7 @@ from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 from ..processing.fits_io import (
     IMAGE,
     SPECTRUM,
+    casa_table_type,
     fits_kind,
     is_casa_image,
     named_as_fits,
@@ -61,6 +62,45 @@ def _images_in_folder(folder, pattern, known=()):
             ):
                 images.append(entry.path)
     return sorted(images)
+
+
+# What opens the CASA tables that hold no image, by their type
+_TABLE_USE = {
+    "Measurement Set": "a Measurement Set, not an image. Apps > Create dynamic spectra… "
+    "makes a dynamic spectrum of it.",
+    "Calibration": "a calibration table, not an image. Apps > Calibration table visualizer "
+    "shows it.",
+}
+
+
+def what_to_open(path):
+    """What opening the local ``path`` means, as (kind, path): IMAGE or
+    SPECTRUM, and the file to open, which for a folder is the first image in
+    it (the first dynamic spectrum where it holds no image). Or (None, why
+    there is nothing to open, for the user). Reads folders and headers, so
+    on a thread."""
+    name = os.path.basename(path.rstrip("/")) or path
+    if not os.path.exists(path):
+        return None, f"{path} does not exist."
+    if not os.path.isdir(path) or is_casa_image(path):
+        return (SPECTRUM if fits_kind(path) == SPECTRUM else IMAGE), path
+    table = casa_table_type(path)
+    if table:
+        return None, f"{name} is {_TABLE_USE.get(table, 'a CASA table, not an image.')}"
+    try:
+        images = _images_in_folder(path, "*")
+        with os.scandir(path) as entries:
+            folders = any(entry.is_dir() for entry in entries)
+    except OSError as e:
+        return None, f"The folder {name} could not be read: {e.strerror or e}."
+    for image in images:
+        if fits_kind(image) != SPECTRUM:
+            return IMAGE, image
+    if images:
+        return SPECTRUM, images[0]
+    return None, f"The folder {name} holds no FITS files or CASA images" + (
+        ". The folders in it are not looked into." if folders else "."
+    )
 
 
 def _image_to_step_to(paths, unreadable):

@@ -4,6 +4,9 @@ folder). A dynamic spectrum is a FITS file too; the window sends it to the
 Dynamic Spectrum Viewer.
 """
 
+import os
+
+from PyQt5.QtCore import QUrl
 from PyQt5.QtWidgets import QDialog, QFileDialog, QHeaderView, QListView, QTreeView
 
 from ..processing.fits_io import is_casa_image
@@ -14,6 +17,16 @@ _PATTERNS = "*.fits *.fts *.fit *.fits.gz *.fts.gz *.fit.gz *.fz"
 FITS_PATTERNS = f"{_PATTERNS} {_PATTERNS.upper()}"  # (the system's dialog minds the case)
 IMAGE_FILTER = f"Images and dynamic spectra ({FITS_PATTERNS});;All files (*)"
 SPECTRUM_FILTER = f"Dynamic spectra ({FITS_PATTERNS});;All files (*)"
+
+
+def path_from_text(text):
+    """The path that ``text``, typed or pasted, names: without the quotes a
+    shell or a file manager puts round it, a file:// address as its path,
+    "~" as the home folder."""
+    text = text.strip().strip("'\"")
+    if text.startswith("file:"):
+        return QUrl(text).toLocalFile()
+    return os.path.expanduser(text)
 
 
 class _ImageDialog(QFileDialog):

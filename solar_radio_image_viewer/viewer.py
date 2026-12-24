@@ -58,7 +58,6 @@ from .tools import (
 )
 from .core.presets import display_range
 from .processing.colormaps import ensure_solar_colormaps
-from .processing.fits_io import SPECTRUM, fits_kind
 from .core import (
     CanvasMixin,
     ContoursMixin,
@@ -1315,14 +1314,15 @@ class SolarRadioImageViewerApp(
     RemoteModeMixin,
     QMainWindow,
 ):
-    def __init__(self, imagename=None, fast_preview=False, on_stage=None):
-        """``imagename`` is opened by :meth:`open_start_image`, once the
-        window is up. ``on_stage(text, percent)`` hears how the building of
-        the window goes (the splash screen)."""
+    def __init__(self, start=None, fast_preview=False, on_stage=None):
+        """``start``, a path or a list of them, is opened by
+        :meth:`open_start_image`, once the window is up. ``on_stage(text,
+        percent)`` hears how the building of the window goes (the splash
+        screen)."""
         super().__init__()
 
         self._fast_preview = fast_preview
-        self._start_image = None  # opens imagename: see open_start_image
+        self._start_paths = [start] if isinstance(start, str) else list(start or [])
         on_stage = on_stage or (lambda text, percent: None)
 
         # Initialize bundled fonts before any widgets are created
@@ -1400,33 +1400,13 @@ class SolarRadioImageViewerApp(
         if self._fast_preview and hasattr(first_tab, "downsample_toggle"):
             first_tab.downsample_toggle.setChecked(True)
 
-        if imagename and os.path.exists(imagename) and fits_kind(imagename) == SPECTRUM:
-            self._start_image = lambda: self.open_spectrum(imagename)
-        elif imagename and os.path.exists(imagename):
-            first_tab.imagename = imagename
-            first_tab.dir_entry.setText(imagename)
-            first_tab.update_tab_name_from_path(imagename)
-
-            # (not if the tab is closed first)
-            self._start_image = lambda: first_tab.call_later(
-                0, lambda: first_tab.open_image_path(imagename)
-            )
-        """else:
-            first_tab.imagename = get_resource_path("assets/splash.fits")
-            QTimer.singleShot(
-                20,
-                lambda: first_tab.on_visualization_changed(
-                    dir_load=True, colormap_name="inferno"
-                ),
-            )"""
-
     def open_start_image(self):
-        """Open the image given to the constructor. Only now: a load says what
+        """Open the paths given to the constructor. Only now: a load says what
         it is doing in the status bar, the pill and its Cancel dialog, which
         need the window on screen (and the splash, always on top, gone)."""
-        opening, self._start_image = self._start_image, None
-        if opening is not None:
-            opening()
+        paths, self._start_paths = self._start_paths, []
+        if paths:
+            self.open_paths(paths)
 
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where
@@ -1456,8 +1436,8 @@ class SolarRadioImageViewerApp(
         self.setCentralWidget(central)
 
     def dragEnterEvent(self, event):
-        """Handle drag enter events for file dropping."""
-        if event.mimeData().hasUrls():
+        """Files and folders of this computer can be dropped here."""
+        if any(url.isLocalFile() for url in event.mimeData().urls()):
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1475,37 +1455,10 @@ class SolarRadioImageViewerApp(
             event.acceptProposedAction()
 
     def _process_dropped_urls(self, urls):
-        """Process dropped URLs and open them in tabs."""
-        files = [
-            (i, url.toLocalFile())
-            for i, url in enumerate(urls)
-            if url.isLocalFile() and os.path.exists(url.toLocalFile())
-        ]
-        total = len(files)
-        with busy(f"Opening {total} files…" if total > 1 else "Opening the file…", self):
-            for number, (i, file_path) in enumerate(files, 1):
-                if fits_kind(file_path) == SPECTRUM:
-                    self.open_spectrum(file_path)
-                    continue
-
-                # If there's only one tab and it's empty, use it. Otherwise add tab.
-                current_tab = self.tab_widget.currentWidget()
-                if current_tab and not current_tab.imagename and i == 0:
-                    target_tab = current_tab
-                else:
-                    basename = os.path.basename(file_path.rstrip("/"))
-                    target_tab = self.add_new_tab(basename)
-
-                if total > 1:
-                    target_tab.batch_position = (number, total)
-                shown = target_tab.open_image_path(file_path)
-                target_tab.batch_position = None
-                if shown is None:  # the user cancelled: the rest too
-                    if total > number:
-                        self.statusBar().showMessage(
-                            f"Cancelled: {total - number} more not opened", 8000
-                        )
-                    break
+        """Open the files and folders dropped on the window."""
+        paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
+        if paths:
+            self.open_paths(paths)
 
     def _on_update_available(self, latest_ver):
         """Show the update button when an update is found (one the user

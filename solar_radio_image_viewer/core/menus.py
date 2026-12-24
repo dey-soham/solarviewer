@@ -7,10 +7,15 @@ import os
 
 from PyQt5.QtCore import QEvent, QObject, Qt
 from PyQt5.QtWidgets import QAction, QApplication, QWidget
+from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.busy import busy
+from ..ui.errors import show_error
+from ..ui.recent_files import clear_recent_images, forget_image, last_image_folder, recent_images
 from ..ui.styles import (
     theme_manager,
 )
+from .file_navigation import what_to_open
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +60,12 @@ class MenusMixin:
     ``_add_preset_actions``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``disconnect_remote``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
+    ``open_spectrum``,
     ``save_sub_image``, ``save_tb_map_as_fits``, ``show_about_dialog``,
     ``setup_annotate_menu``,
     ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
@@ -68,7 +74,7 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
     ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
-    ``toggle_theme``
+    ``tabs``, ``toggle_theme``
     """
 
     def create_menus(self):
@@ -283,7 +289,6 @@ class MenusMixin:
         from PyQt5.QtWidgets import QFileDialog
 
         from ..ui.open_image import SPECTRUM_FILTER
-        from ..ui.recent_files import last_image_folder
 
         path, _ = QFileDialog.getOpenFileName(
             self, "Open dynamic spectrum", last_image_folder(), SPECTRUM_FILTER
@@ -293,8 +298,6 @@ class MenusMixin:
 
     def _fill_recent_menu(self):
         """File > Open Recent: the images opened lately, newest first."""
-        from ..ui.recent_files import clear_recent_images, recent_images
-
         menu = self.recent_menu
         menu.clear()
         paths = recent_images()
@@ -316,23 +319,90 @@ class MenusMixin:
 
     def open_path(self, path, tab=None):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
-        the Dynamic Spectrum Viewer, an image in ``tab``, else in the current
-        tab (in a new one if that shows an image from a server). Every way
-        of opening a file comes through here. Returns whether it loaded
-        (None if the user cancelled), as ``open_image_path``."""
-        from ..processing.fits_io import SPECTRUM, fits_kind
-
-        # Reads the file's headers, however slow the disk or long the file
-        name = os.path.basename(path.rstrip("/"))
-        try:
-            kind = run_in_thread(self, f"Opening {name}…", fits_kind, path)
-        except Cancelled:
-            self.statusBar().showMessage("Cancelled")
-            return None
-        if kind == SPECTRUM:
-            return self.open_spectrum(path)
+        the Dynamic Spectrum Viewer, an image, or the first one of a folder,
+        in ``tab``, else in the current tab (in a new one if that shows an
+        image from a server). Every way of opening a file comes through here
+        or ``open_paths``. Returns whether it loaded (None if the user
+        cancelled), as ``open_image_path``."""
+        kind, found = self._look_into(path)
+        if kind != IMAGE:
+            return self._open_no_image(kind, found)
         if tab is None:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False):
-                tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
-        return tab.open_image_path(path)
+                tab = self.add_new_tab(os.path.basename(found.rstrip("/")))
+        return tab.open_image_path(found)
+
+    def open_paths(self, paths):
+        """Open each of ``paths`` (dropped on the window, or named on the
+        command line) where it belongs, as ``open_path``, but the first image
+        in the current tab only if that is empty, and the others each in a
+        tab of its own. Cancel leaves the rest unopened. Where there was
+        nothing to open is said at the end, in one window."""
+        total = len(paths)
+        refused = []
+        with busy(f"Opening {total} files…" if total > 1 else "Opening the file…", self):
+            for number, path in enumerate(paths, 1):
+                kind, found = self._look_into(path)
+                if kind == IMAGE:
+                    opened = self._open_in_own_tab(found, (number, total) if total > 1 else None)
+                elif kind == SPECTRUM or found is None:
+                    opened = self._open_no_image(kind, found)
+                else:
+                    refused.append(found)
+                    opened = False
+                if opened is None:  # the user cancelled: the rest too
+                    if total > number:
+                        self.statusBar().showMessage(f"Cancelled: {total - number} more not opened", 8000)
+                    break
+        if refused:
+            self._say_unopened(refused, total)
+
+    def _look_into(self, path):
+        """What opening ``path`` means (file_navigation.what_to_open): reads
+        its headers, however slow the disk. (None, None) if the user
+        cancelled."""
+        name = os.path.basename(path.rstrip("/")) or path
+        try:
+            kind, found = run_in_thread(self, f"Opening {name}…", what_to_open, path)
+        except Cancelled:
+            return None, None
+        if kind is None:
+            forget_image(path)
+        return kind, found
+
+    def _open_no_image(self, kind, found):
+        """The rest of ``open_path`` for what _look_into found no image in."""
+        if kind == SPECTRUM:
+            return self.open_spectrum(found)
+        if found is None:
+            self.statusBar().showMessage("Cancelled")
+            return None
+        self._say_unopened([found])
+        return False
+
+    def _say_unopened(self, reasons, total=1):
+        """Why there was nothing to open in some of the ``total`` paths."""
+        title = "Nothing to open" if total == 1 else f"Could not open {len(reasons)} of {total} files"
+        self.statusBar().showMessage(reasons[0] if total == 1 else title)
+        show_error(self, title, "\n\n".join(reasons))
+
+    def _open_in_own_tab(self, path, position):
+        """Open the image ``path`` in the current tab if that is empty, else
+        in a new one, which goes again if the image does not load.
+        ``position``: (n, of) where it is one of several."""
+        before = self.tab_widget.currentPage()
+        tab = self.tab_widget.currentWidget()
+        added = tab is None or bool(tab.imagename)
+        if added:
+            tab = self.add_new_tab(os.path.basename(path.rstrip("/")))
+        tab.batch_position = position
+        try:
+            shown = tab.open_image_path(path)
+        finally:
+            tab.batch_position = None
+        if added and not shown and tab.page in self.tabs:
+            self.close_tab(self.tabs.index(tab.page))
+            if before in self.tabs:
+                self.tab_widget.setCurrentWidget(before)
+        return shown

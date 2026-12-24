@@ -1509,7 +1509,7 @@ class ImagePage(QWidget):
 
     # ----------------------------------------------------------- drops
     def dragEnterEvent(self, event):
-        if event.mimeData().hasUrls() and self.layout_size > 1:
+        if self.layout_size > 1 and any(url.isLocalFile() for url in event.mimeData().urls()):
             event.acceptProposedAction()
         else:
             event.ignore()
@@ -1520,11 +1520,7 @@ class ImagePage(QWidget):
     def dropEvent(self, event):
         """A file dropped on a pane replaces its image; on a slot (or the
         gaps), it goes in a new pane; more files fill the slots after."""
-        paths = [
-            url.toLocalFile()
-            for url in event.mimeData().urls()
-            if url.isLocalFile() and os.path.exists(url.toLocalFile())
-        ]
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         if not paths or self._opening_drop:
             event.ignore()
             return
