@@ -260,9 +260,10 @@ def size_text(size):
 
 
 def progress_text(done, total):
-    """``done`` of ``total`` bytes as "142 / 380 MB"."""
+    """``done`` of ``total`` bytes as "142 / 380 MB", or "1.2 / 11.7 GB"
+    (a whole GB can take minutes to come)."""
     unit, scale = next(((u, s) for u, s in _UNITS if total >= s), ("B", 1))
-    digits = 1 if total / scale < 10 and scale > 1 else 0
+    digits = 1 if scale >= 1024**3 or (total / scale < 10 and scale > 1) else 0
     return f"{done / scale:.{digits}f} / {total / scale:.{digits}f} {unit}"
 
 
