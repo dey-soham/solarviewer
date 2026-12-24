@@ -2279,7 +2279,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             self.band.set_events_note(f"The flares could not be fetched: {error}")
             return
         self.events_rows = rows
-        self.band.set_events(rows)
+        self.band.set_events(rows, hv.event_gap(thread.start_time, thread.end_time))
         self.view.set_events(rows)
 
     def _load_goes(self, start, end):

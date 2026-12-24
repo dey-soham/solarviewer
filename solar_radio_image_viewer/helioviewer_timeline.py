@@ -232,7 +232,7 @@ class FrameBand(QWidget):
         self.mark = None  # (label, datetime, tooltip): the radio image's time
         self.flares = []  # (start, peak, end, label, tip) datetimes
         self._events = None  # the event rows once fetched; None before, or after a failure
-        self._events_note = ""  # what the flare lane says in their place
+        self._events_note = ""  # what the flare lane says of them, or in their place
         self._compact = False
         self._press = None  # the x a drag started from
         self._drag = None
@@ -319,11 +319,16 @@ class FrameBand(QWidget):
         self.mark = None if when is None else (label, when, tip or f"{label} · {when:%Y-%m-%d %H:%M:%S} UTC")
         self._set_height()
 
-    def set_events(self, rows):
-        """The flares among Helioviewer's event rows, on the X-ray lane."""
+    def set_events(self, rows, gap=0):
+        """The flares among Helioviewer's event rows, on the X-ray lane. Those
+        shorter than ``gap`` seconds may not be among them: over a long range
+        that is most flares, so the lane says it."""
         self._events = list(rows)
-        self._events_note = ""
         self.flares = flare_lane(self._events)
+        self._events_note = ""
+        if gap > hv.EVENT_STEP:
+            missing = f"shorter than {offset_text(gap)[1:]} can be missing over a range this long"
+            self._events_note = f"Flares {missing}" if self.flares else f"{NO_FLARES} · those {missing}"
         self._peak_step = None
         self._set_height()
 
@@ -873,11 +878,11 @@ class FrameBand(QWidget):
         if edge is not None and edge.contains(QPointF(pos)):
             return EDGE_TIP
         left = self.axis.x_of(self.axis.start, self)
-        if pos.x() < left:
-            return self._events_note
         y = self.RULER
         for name in self.lanes():
             if y <= pos.y() < y + self.LANE + 2:
+                if pos.x() < left:
+                    return self._events_note if name == "X-ray" else ""
                 if name == "Frames":
                     index = self._frame_at(pos.x())
                     if index is not None:
@@ -887,13 +892,13 @@ class FrameBand(QWidget):
                     x = self.axis.x_of(self.axis.hours_of(self.mark[1]), self)
                     if abs(pos.x() - max(left, min(self.axis.x_of(self.axis.end, self), x))) <= self.LANE:
                         return self.mark[2]
-                elif self._events_note:
-                    return self._events_note
                 else:
                     for start, _peak, end, _label, tip in self.flares:
                         x0 = self.axis.x_of(self.axis.hours_of(start), self) - 3
                         if x0 <= pos.x() <= max(self.axis.x_of(self.axis.hours_of(end), self), x0 + 6) + 3:
                             return tip
+                    if self._events_note:
+                        return self._events_note
             y += self.LANE + 2
         return HINT if self._in_column(pos.x()) else ""
 
