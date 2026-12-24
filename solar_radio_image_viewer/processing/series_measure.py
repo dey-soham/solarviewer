@@ -20,7 +20,7 @@ from .image_meta import (
     casa_info,
     coordsys_from_record,
     file_signature,
-    fits_header,
+    image_header,
     world_degrees,
 )
 from .line_cut import Line, values_at
@@ -28,9 +28,10 @@ from .maps import beam_arcsec
 from .regions import region_pixels, statistics
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
-from .series_frames import Frame, read_frame, why
+from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
 from .source_fit import NoFit, ellipse_spread, fit_gaussian, patch
 from .stokes import product_unit
+from .temp_files import copies_for_now
 
 logger = logging.getLogger(__name__)
 
@@ -201,7 +202,7 @@ class _Head(NamedTuple):
 
 
 def _header(path):
-    return {} if is_casa_image(path) else fits_header(path)
+    return {} if is_casa_image(path) else image_header(path)
 
 
 def _heads(items, suns):
@@ -235,14 +236,15 @@ class _Image:
         # The box of a new image depends on its size as it is read
         factor = downsample_factor(self.frame.shape, settings.target_size)
         box = settings.rms_box or default_rms_box([-(-n // factor) for n in self.frame.shape])
-        read = (read_image if settings.rms_box else read_new_image)(
-            head.path,
-            settings.stokes,
-            settings.threshold,
-            tuple(int(v) for v in box),
-            settings.target_size,
-            sun_radius=settings.sun_radius,
-        )
+        with copies_for_now():
+            read = (read_image if settings.rms_box else read_new_image)(
+                head.path,
+                settings.stokes,
+                settings.threshold,
+                tuple(int(v) for v in box),
+                settings.target_size,
+                sun_radius=settings.sun_radius,
+            )
         self.pix = read.pix
         # Every ``step``th pixel was read (one CASA cannot open is read whole)
         self.step = 1 if self.pix.shape == tuple(self.frame.shape) else factor
@@ -528,7 +530,7 @@ def _row(head, settings, start, suns, measure, arguments):
         return Row(head.frame, values, image.unit, placed, sun, " · ".join(image.notes))
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)
-        return Row(head.frame, None, error=why(e))
+        return Row(head.frame, None, error=CUT_SHORT if cut_short(head.path) else why(e))
 
 
 def _number(value):

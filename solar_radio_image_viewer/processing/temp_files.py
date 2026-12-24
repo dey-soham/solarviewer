@@ -18,6 +18,7 @@ import shutil
 import tempfile
 import time
 import uuid
+from contextlib import contextmanager
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ OLD_SESSION_FILES_AGE_HOURS = 24
 
 # Temporary files and folders of a SolarViewer process, and its process id
 _SESSION_ITEM = re.compile(
-    r"^(?:sv_contour_transformed_|solarviewer_(?:hpc|radec|tb|flux)_temp_|solarviewer-video-)"
+    r"^(?:sv_contour_transformed_|solarviewer_(?:hpc|radec|tb|flux|unpacked)_temp_|solarviewer-video-)"
     r"p(?P<pid>\d+)-"
     r"|^temp_hpc(?:_all)?.*_(?P<pid2>\d+)\.fits$"
     r"|^solarviewer_radec_export_(?P<pid3>\d+)\.fits$"
@@ -46,6 +47,23 @@ def session_id():
     """A unique id for one session's temporary file names: "p<pid>-<hex>",
     so the files of processes no longer running can be told apart."""
     return f"p{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+@contextmanager
+def copies_for_now():
+    """While it is open, the copies fits_io makes of compressed images are not
+    kept in its cache but removed at the end: for a process that reads image
+    after image, whose copies would fill the disk before the cache is next
+    cleaned (not for one that reads on several threads)."""
+    from . import fits_io
+
+    cache = fits_io.CACHE_DIR
+    fits_io.CACHE_DIR = os.path.join(tempfile.gettempdir(), f"solarviewer_unpacked_temp_{session_id()}")
+    try:
+        yield
+    finally:
+        shutil.rmtree(fits_io.CACHE_DIR, ignore_errors=True)
+        fits_io.CACHE_DIR = cache
 
 
 def _running(pid):

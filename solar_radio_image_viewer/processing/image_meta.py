@@ -14,7 +14,7 @@ import os
 import threading
 from collections import OrderedDict
 
-from .fits_io import readable_image_path
+from .fits_io import _image_hdu_index, readable_image_path
 
 logger = logging.getLogger(__name__)
 
@@ -203,6 +203,26 @@ def fits_header(imagename):
         with fits.open(readable_image_path(imagename), memmap=True) as hdul:
             header = hdul[0].header.copy()
         _cache_put(_fits_headers, signature, header)
+    return header.copy()
+
+
+def image_header(imagename):
+    """What the header of the image in the FITS file ``imagename`` says of it:
+    that of fits_header (but for how the values are stored), read without
+    unpacking a compressed image. For many files, whose copies would fill the
+    disk."""
+    signature = file_signature(imagename)
+    header = _cache_get(_fits_headers, signature)
+    if header is None:
+        from astropy.io import fits
+
+        with fits.open(imagename, memmap=True) as hdul:
+            index = _image_hdu_index(hdul)
+            header = hdul[index or 0].header.copy()
+            if index is None:
+                _cache_put(_fits_headers, signature, header)
+            else:
+                header.extend(hdul[0].header, unique=True)
     return header.copy()
 
 

@@ -9,6 +9,7 @@ import math
 import os
 import re
 import threading
+import warnings
 from bisect import bisect_left
 from collections import Counter, OrderedDict
 from datetime import datetime, timedelta
@@ -21,8 +22,8 @@ from .image_meta import (
     casa_info,
     casa_obs_time,
     file_signature,
-    fits_header,
     header_time,
+    image_header,
     plane_frequency,
     sky_axes,
 )
@@ -30,10 +31,11 @@ from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
 
 MEASURE = f"{__package__}.series_measure"  # what the workers run
-# What is said of an image whose process ended before it was read, and of one
-# that was not reached
+# What is said of an image whose process ended before it was read, of one that
+# was not reached, and of one whose download or copy was broken off
 LOST = "The process that read it ended: the file may be damaged, or the memory was used up"
 NOT_READ = "Not read"
+CUT_SHORT = "The file is cut short: part of its image is missing"
 
 # ---------------------------------------------------------------------------
 # What the headers say
@@ -93,7 +95,25 @@ def why(error):
         return "The file is not there any more"
     if isinstance(error, IsADirectoryError):
         return "It is a folder, not an image"
-    return " ".join(str(error).split()) or type(error).__name__
+    if isinstance(error, PermissionError):
+        return "You have no permission to read it"
+    # (CASA ends with the place in its code)
+    text = re.sub(r"^Exception: |\s*\.\.\. thrown by .*", "", " ".join(str(error).split()))
+    return text or type(error).__name__
+
+
+def cut_short(path):
+    """Whether the FITS file ``path`` ends before its headers say it does."""
+    from astropy.io import fits
+
+    with warnings.catch_warnings(record=True) as said:
+        warnings.simplefilter("always")
+        try:
+            with fits.open(path) as hdul:
+                len(hdul)  # (looks for every one of them)
+        except Exception:  # (no FITS file, or not even a header)
+            return False
+    return any("truncated" in str(warning.message) for warning in said)
 
 
 def read_frame(path):
@@ -119,7 +139,7 @@ def read_frame(path):
             frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
             planes = get_available_stokes(path)
         else:
-            header = fits_header(path)
+            header = image_header(path)
             kinds = [str(header.get(f"CTYPE{axis}", "")).strip().upper() for axis in (1, 2)]
             if header.get("NAXIS", 0) < 2:
                 raise ValueError("There is no image in it")
