@@ -2,6 +2,7 @@
 Frames tab: which frames make the video.
 """
 
+import os
 from contextlib import nullcontext
 
 from PyQt5.QtCore import Qt, pyqtSignal
@@ -12,6 +13,8 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QPushButton,
     QSpinBox,
+    QStyle,
+    QStyledItemDelegate,
     QTableWidget,
     QTableWidgetItem,
 )
@@ -29,6 +32,54 @@ def gap_text(gap):
     """How long after an image a contour file was seen ("+3.2 s"), or before
     it ("−3.2 s")."""
     return ("−" if gap < 0 else "+") + _format_duration(abs(gap))
+
+
+class _NameDelegate(QStyledItemDelegate):
+    """The names of a column of the table. One that does not fit is shortened
+    where all are alike, so that those of a series are still told apart."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._alike = None  # how many letters all share at their start and at their end
+
+    def tell_apart(self, names):
+        """``names`` are those of the column."""
+        names = list(set(names))
+        self._alike = len(names) > 1 and (
+            len(os.path.commonprefix(names)), len(os.path.commonprefix([name[::-1] for name in names]))
+        )
+
+    def initStyleOption(self, option, index):
+        super().initStyleOption(option, index)
+        style = option.widget.style()
+        margin = style.pixelMetric(QStyle.PM_FocusFrameHMargin, option, option.widget) + 1
+        room = style.subElementRect(QStyle.SE_ItemViewItemText, option, option.widget).width() - 2 * margin
+        if room > 0 and self._alike:
+            option.text = self._shortened(option.text, option.fontMetrics, room)
+
+    def _shortened(self, name, metrics, room):
+        def part(first, last):
+            return ("…" if first else "") + name[first:last] + ("…" if last < len(name) else "")
+
+        def fits(first, last):
+            return first >= 0 and last <= len(name) and metrics.horizontalAdvance(part(first, last)) <= room
+
+        if fits(0, len(name)):
+            return name
+        # What tells it apart, and as much as fits of what stands before and after
+        first = self._alike[0]
+        last = max(first, len(name) - self._alike[1])
+        if not fits(first, last):
+            cut = "…" if first else ""
+            room -= metrics.horizontalAdvance(cut)
+            return cut + metrics.elidedText(name[first:last], Qt.ElideMiddle, room)
+        while True:
+            if fits(first - 1, last):
+                first -= 1
+            elif not fits(first, last + 1):
+                return part(first, last)
+            if fits(first, last + 1):
+                last += 1
 
 
 class _FramesTable(QTableWidget):
@@ -72,13 +123,11 @@ class FramesTabMixin:
             form.addRow(hint(name), edit)
         self.frame_every_spinbox = QSpinBox()
         self.frame_every_spinbox.setRange(1, 1000)
-        self.frame_every_spinbox.setPrefix("every ")
-        self.frame_every_spinbox.setSuffix(" frame")
+        self.frame_every_spinbox.setSpecialValueText("every frame")  # (for 1)
+        self.frame_every_spinbox.setPrefix("one of every ")
+        self.frame_every_spinbox.setSuffix(" frames")
         self.frame_every_spinbox.setKeyboardTracking(False)
-        self.frame_every_spinbox.setToolTip("Every image, or fewer: every 2nd, 3rd… of them")
-        self.frame_every_spinbox.valueChanged.connect(
-            lambda n: self.frame_every_spinbox.setSuffix(" frame" if n == 1 else " frames")
-        )
+        self.frame_every_spinbox.setToolTip("All images, or fewer: every 2nd, 3rd… of them")
         form.addRow(hint("Use"), self.frame_every_spinbox)
 
         self.frames_summary_label = QLabel()
@@ -105,7 +154,11 @@ class FramesTabMixin:
         self.frames_table.verticalHeader().setVisible(False)
         self.frames_table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.frames_table.setWordWrap(False)
-        self.frames_table.setTextElideMode(Qt.ElideMiddle)  # (long names differ at their end)
+        self.frames_table.setTextElideMode(Qt.ElideMiddle)
+        self._name_delegates = {}
+        for column in (IMAGE, CONTOURS):
+            self._name_delegates[column] = _NameDelegate(self.frames_table)
+            self.frames_table.setItemDelegateForColumn(column, self._name_delegates[column])
         self.frames_table.setSelectionBehavior(QAbstractItemView.SelectRows)
         header = self.frames_table.horizontalHeader()
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -265,6 +318,8 @@ class FramesTabMixin:
                         f"{name} (only subtracted)" if row == subtracted else name
                     )
             self._subtracted_row = subtracted
+        for column, delegate in self._name_delegates.items():
+            delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
         table.blockSignals(False)
         table.viewport().update()
         self._rows_in = used[1:] if subtracted is not None else used
