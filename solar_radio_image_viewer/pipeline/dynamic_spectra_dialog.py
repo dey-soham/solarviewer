@@ -70,6 +70,10 @@ ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dyn
 MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency channels when it averages
 MANY_MS = 16  # from this many subbands, "auto" is one channel per subband
 # (both mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS; a test compares them)
+# The products a spectrum can be made of, besides Stokes I (the mean of the first
+# or the last pair of LINEAR or CIRCULAR); as make_dynamic_spectra.POL_CHOICES
+LINEAR, CIRCULAR, STOKES = ("XX", "YY", "XY", "YX"), ("RR", "LL", "RL", "LR"), ("Q", "U", "V")
+PRODUCTS = LINEAR + CIRCULAR + STOKES
 DIRECT_SERVER_CPUS = 8  # processes for a direct run on a shared login node
 # How fast the engine reads, in bytes per second: each process at best (as
 # remote_dynspec.THROUGHPUT_BYTES_PER_S_PER_CPU, measured), and all of them
@@ -386,7 +390,7 @@ def normalize_summary(raw):
     count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, windows
     [[fmin, fmax, channels], ...] of its spectral windows, tmin, tmax in MJD
     seconds, bytes, storage), nchan, nspw, fmin, fmax, tmin, tmax, bytes,
-    rows, ncorr. Missing facts are None or 0.
+    rows, corr (the correlations found). Missing facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -445,7 +449,7 @@ def normalize_summary(raw):
         "bytes": int(_first(raw, "bytes", "total_bytes", default=sum(i["bytes"] for i in items)) or 0),
         "rows": int(_first(raw, "est_rows", "rows", "nrow", "total_rows",
                            default=sum(i["nrow"] for i in items)) or 0),
-        "ncorr": int(_first(raw, "ncorr", "n_corr", "ncorrelations", default=0) or 0),
+        "corr": [c for c in PRODUCTS if any(c in (e.get("corr") or ()) for e in entries)],
         "failed": [
             f"{os.path.basename(str(f.get('path', f)))}: {f.get('error', '')}" if isinstance(f, dict) else str(f)
             for f in (raw.get("failed") or [])
@@ -680,8 +684,8 @@ def describe_summary(summary, p=None):
     size = format_size(summary["bytes"]) if summary["bytes"] else "?"
     if summary["rows"]:
         size += f", {format_count(summary['rows'])} rows"
-    if summary["ncorr"]:
-        size += f", {summary['ncorr']} correlations"
+    if summary["corr"]:
+        size += " of " + ", ".join(summary["corr"])
     rows.append(("Size", size))
     rows.append(("Spectrum", spectrum_text(summary, p or {})))
     return rows
@@ -1476,6 +1480,7 @@ class DynamicSpectraDialog(QDialog):
         self._recommendation = None  # (mode, reason, est_seconds)
         self._mode_touched = False
         self._cpus = {}  # the CPUs set for each kind of run (see _run_kind)
+        self._product = "I"  # the product wanted, which other data may have again
         self._runner = None
         self._handle = None
         self._offset = 0
@@ -1771,13 +1776,10 @@ class DynamicSpectraDialog(QDialog):
         left.addWidget(kicker("Polarization"))
         grid = form(left)
         grid.addWidget(QLabel("Product"), 0, 0)
-        self.pol_combo = QComboBox()
-        for label, value in (
-            ("Stokes I", "I"), ("XX", "XX"), ("YY", "YY"), ("XY", "XY"), ("YX", "YX"),
-        ):
-            self.pol_combo.addItem(label, value)
+        self.pol_combo = QComboBox()  # (its products: _fill_products)
         grid.addWidget(self.pol_combo, 0, 1)
-        grid.addWidget(self._hint("Stokes I is the mean of the parallel hands (XX and YY)."), 1, 1)
+        self.pol_hint = self._hint("")
+        grid.addWidget(self.pol_hint, 1, 1)
         left.addStretch()
 
         right.addWidget(kicker("Baselines"))
@@ -2001,7 +2003,8 @@ class DynamicSpectraDialog(QDialog):
 
         tips = {
             self.binwidth_spin: "Width of one time pixel in the spectrum. Larger is smaller and smoother.",
-            self.pol_combo: "Stokes I is the mean of the parallel hands (XX and YY, or RR and LL) that are unflagged.",
+            self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
+                            "Where one hand is flagged, Stokes I is the other alone.",
             self.startfreq_spin: "Lowest frequency to include; Auto keeps everything.",
             self.endfreq_spin: "Highest frequency to include; Auto keeps everything.",
             self.tstart_edit: "First time to include (blank = from the start of the data).",
@@ -2059,6 +2062,7 @@ class DynamicSpectraDialog(QDialog):
         ):
             changed.connect(self._plan_changed)
         self.ncpu_spin.valueChanged.connect(self._cpus_changed)
+        self.pol_combo.currentIndexChanged.connect(self._product_chosen)
         self.log_toggle.clicked.connect(self._toggle_log)
         self.now_btn.clicked.connect(lambda: self._mode_chosen("direct"))
         self.slurm_btn.clicked.connect(lambda: self._mode_chosen("slurm"))
@@ -2118,8 +2122,9 @@ class DynamicSpectraDialog(QDialog):
         self.uv_all_check.setChecked(bool(_get("uv_all", False, bool)))
         self.autocorr_check.setChecked(bool(_get("autocorr", False, bool)))
         self._uv_all_toggled()
-        i = self.pol_combo.findData(_get("pol", "I"))
-        self.pol_combo.setCurrentIndex(max(0, i))
+        self._product = str(_get("pol", "I"))
+        # Until data is read: the products of the kind of data used last
+        self._fill_products(next((p for p in (CIRCULAR, STOKES) if self._product in p), LINEAR))
         i = self.freqres_combo.findData(_get("freqres", "auto"))
         self.freqres_combo.setCurrentIndex(max(0, i))
         self.chanavg_spin.setValue(num("chanavg", 1, int, 1, 65536))
@@ -2150,7 +2155,7 @@ class DynamicSpectraDialog(QDialog):
         _put("uvmax", self.uvmax_spin.value())
         _put("uv_all", self.uv_all_check.isChecked())
         _put("autocorr", self.autocorr_check.isChecked())
-        _put("pol", self.pol_combo.currentData())
+        _put("pol", self._product)
         _put("freqres", self.freqres_combo.currentData())
         _put("chanavg", self.chanavg_spin.value())
         for kind, n in self._cpus.items():
@@ -2172,6 +2177,29 @@ class DynamicSpectraDialog(QDialog):
         self.uv_all_check.setEnabled(not auto)
         for w in (self.uvmin_spin, self.uvmax_spin):
             w.setEnabled(not auto and not self.uv_all_check.isChecked())
+
+    def _fill_products(self, corr):
+        """The products to choose from: Stokes I, and the data's correlations
+        ``corr``. The one wanted stays chosen where the data has it."""
+        self.pol_combo.blockSignals(True)
+        self.pol_combo.clear()
+        self.pol_combo.addItem("Stokes I", "I")
+        for product in corr:
+            self.pol_combo.addItem(f"Stokes {product}" if product in STOKES else product, product)
+        self.pol_combo.setCurrentIndex(max(0, self.pol_combo.findData(self._product)))
+        self.pol_combo.blockSignals(False)
+        hands = [c for c in LINEAR[:2] if c in corr] or [c for c in CIRCULAR[:2] if c in corr]
+        said = []
+        if self._product not in ("I", *corr):
+            said.append(f"The data has no {self._product}, so Stokes I is chosen.")
+        if len(hands) == 2:
+            said.append(f"Stokes I is the mean of {hands[0]} and {hands[1]}.")
+        elif hands:
+            said.append(f"Stokes I is {hands[0]} alone in this data.")
+        self.pol_hint.setText(" ".join(said))
+
+    def _product_chosen(self, _index):
+        self._product = self.pol_combo.currentData()
 
     def _host_key(self):
         host = getattr(self._conn, "host", "") if self._conn is not None else ""
@@ -2630,6 +2658,7 @@ class DynamicSpectraDialog(QDialog):
             self._scan_failed(token, RuntimeError("no ms found"))
             return
         self._set_scan_text("", None)
+        self._fill_products(self._summary["corr"] or LINEAR)
         self._fill_default_output()
         self._plan_changed()
         self._update_state()
