@@ -8,6 +8,7 @@ import contextlib
 import logging
 import os
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import numpy as np
 from PyQt5.QtCore import pyqtSignal, QThread
@@ -118,6 +119,15 @@ def value_texts(values):
         if len(set(texts)) == len(set(values)):
             break
     return texts
+
+
+def folder_apart(path, others):
+    """The folder of ``path``, with as many of those it lies in as tell it
+    from the folders of ``others``: "spectra", or "day1/spectra"."""
+    parts = Path(path).parent.parts
+    others = [Path(other).parent.parts for other in others]
+    count = next((n for n in range(1, len(parts)) if all(parts[-n:] != p[-n:] for p in others)), len(parts))
+    return os.path.join(*parts[-count:])
 
 
 # The percentiles between which each choice of Limits puts the colours

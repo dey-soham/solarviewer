@@ -802,8 +802,8 @@ SECTIONS = (
             "To remove a mask or a Keep box, click it with the **Mask** or **Keep** tool and press "
             "`Delete` (the viewer's {ds:Edit → Delete region}); `Esc` deselects it.",
             "**Profile** (`P`): click for the light curve at that frequency and the spectrum at that "
-            "time. Their window follows the next clicks, until **Follow clicks** is switched off; "
-            "**Save CSV…** saves the values, **Save plot…** a picture.",
+            "time. Their window follows the next clicks, and what cleaning changes, until **Follow "
+            "clicks** is switched off; **Save CSV…** saves the values, **Save plot…** a picture.",
             "**Drift** (`D`): click a burst's start, then its end, for its drift rate and the speed of "
             "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
             "takes them as text).",

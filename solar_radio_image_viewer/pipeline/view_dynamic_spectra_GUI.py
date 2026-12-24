@@ -76,6 +76,7 @@ from .spectra_common import (
     clock,
     digits_apart,
     drift_rate,
+    folder_apart,
     listed,
     rebin,
     set_tip,
@@ -639,7 +640,8 @@ class MainWindow(
         for path, name in zip(paths, names):
             shown = name if len(name) <= 60 else f"{name[:28]}…{name[-28:]}"
             if names.count(name) > 1:
-                shown += f"  ·  {os.path.basename(os.path.dirname(path))}"
+                alike = [other for other in paths if other != path and os.path.basename(other) == name]
+                shown += f"  ·  {folder_apart(path, alike)}"
             action = menu.addAction(shown.replace("&", "&&"))
             action.setToolTip(path)
             action.triggered.connect(lambda _=False, p=path: self.openFile(p))

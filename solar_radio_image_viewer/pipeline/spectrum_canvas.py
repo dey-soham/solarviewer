@@ -1094,15 +1094,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             # Save original mouseDragEvent before overriding
             self._orig_mouseDragEvent = self.plot_item.vb.mouseDragEvent
 
-            # Disconnect cross-section click handler during ROI mode
-            try:
-                self.plot_item.scene().sigMouseClicked.disconnect(self._on_mouse_click)
-            except Exception:
-                pass
-            try:
-                self.plot_item.scene().sigMouseClicked.connect(self._roi_click)
-            except TypeError:
-                pass
+            # A click is for the regions, not for the profiles
+            self.plot_item.scene().sigMouseClicked.disconnect(self._on_mouse_click)
+            self.plot_item.scene().sigMouseClicked.connect(self._roi_click)
 
             # Override mouseDragEvent — this is what PyQtGraph actually calls
             # during click-and-drag operations (not mouseMoveEvent)
@@ -1111,18 +1105,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.setCursor(Qt.ArrowCursor)
 
             # Restore normal mouse behavior
-            try:
-                self.plot_item.scene().sigMouseClicked.disconnect(self._roi_click)
-            except TypeError:
-                pass
-            try:
-                self.plot_item.scene().sigMouseClicked.connect(self._on_mouse_click)
-            except Exception:
-                pass
-
-            # Restore saved original handler
-            if hasattr(self, "_orig_mouseDragEvent"):
-                self.plot_item.vb.mouseDragEvent = self._orig_mouseDragEvent
+            self.plot_item.scene().sigMouseClicked.disconnect(self._roi_click)
+            self.plot_item.scene().sigMouseClicked.connect(self._on_mouse_click)
+            self.plot_item.vb.mouseDragEvent = self._orig_mouseDragEvent
 
             # Remove visual rects if exist
             if hasattr(self, "_roi_rect_item") and self._roi_rect_item is not None:
@@ -1446,8 +1431,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 self.cursorSample.emit(*self._sample_values(time_idx, freq_idx))
             self._show_crosshair(x, y, val)
 
-        except Exception:
-            pass  # (e.g. the mouse left while data changed)
+        except Exception:  # (raised at every move of the mouse it would bury the window in reports)
+            self.logger.debug("Reading the sample under the cursor failed", exc_info=True)
 
     def _show_crosshair(self, x, y, val):
         """1px lines through (x, y) and, 8px down and right of it (left of
