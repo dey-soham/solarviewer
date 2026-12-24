@@ -222,7 +222,8 @@ SECTIONS = (
             "opens again where you left it.",
             "Names in **bold** are written as the window shows them; keys look like `Ctrl+O`; and "
             "{Image → Fit 2D Gaussian} means the **Fit 2D Gaussian** item of the **Image** menu.",
-            "Most controls say what they do when the pointer rests on them.",
+            "Most controls say what they do when the pointer rests on them, and a greyed command says "
+            "what it needs: an image, or a region.",
         )),
         Heading("Start SolarViewer"),
         Bullets((
@@ -268,10 +269,10 @@ SECTIONS = (
         Para("One window holds the images: they are opened, shown, measured and saved here. "
              "The numbers on the drawing match the list under it."),
         Figure("main-window", _MAIN_WINDOW_LEGEND),
-        Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer's windows, the Dynamic spectrum "
-            "viewer included, between the dark and the light theme (in the light theme it reads "
-            "**Switch to dark mode**). **Create dynamic spectra**, the **Calibration table "
-            "visualizer** and the **Log viewer** change theme only when they are opened again."),
+        Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
+            "between the dark and the light theme (in the light theme it reads **Switch to dark "
+            "mode**). {File → Preferences…|Ctrl+,} has the theme too, the size of text and controls "
+            "(**UI scale**), how images open, and what SolarViewer looks for as it starts."),
     )),
     # ------------------------------------------------------------ Images
     Section("opening", "Images", "Opening and browsing", (
@@ -349,14 +350,16 @@ SECTIONS = (
             "all colormaps**) finds any Matplotlib or solar colormap by name, reversed ones (ending "
             "in _r) too.",
             "The stretch list sets how the values between **Min** and **Max** become colours: "
-            "**linear**, **sqrt** and **log** bring out fainter and fainter emission, **arcsinh** is "
-            "like log for negative values too, and **power** follows **Gamma**.",
-            "**zscale** finds its own range in the image, as DS9's ZScale does (**Min**, **Max**, "
+            "**Linear**, **Square root** and **Log** bring out fainter and fainter emission, "
+            "**Arcsinh** is like **Log** for negative values too, and **Power** (the first choice) "
+            "follows **Gamma**.",
+            "**ZScale** finds its own range in the image, as DS9's ZScale does (**Min**, **Max**, "
             "the histogram's markers and **Auto**, **1–99%** and **0.1–99.9%** are greyed while it "
-            "is on): the faint emission around a bright Sun shows, the Sun itself is saturated. **histeq** gives each colour about as many of the pixels between **Min** "
+            "is on): the faint emission around a bright Sun shows, the Sun itself is saturated. "
+            "**Histogram eq.** gives each colour about as many of the pixels between **Min** "
             "and **Max**, so the most common values (the noise, the faint emission) get most of "
             "the colours; its colorbar is labelled at even steps.",
-            "**Gamma** (the slider and box under **Min** and **Max**) is used by the **power** "
+            "**Gamma** (the slider and box under **Min** and **Max**) is used by the **Power** "
             "stretch only: below 1 it brings out faint emission, above 1 the bright sources.",
         )),
         Heading("Intensity range"),
@@ -385,6 +388,8 @@ SECTIONS = (
             "{Image → Display presets → HMI preset|F9}.",
             "With {Image → Display presets → Auto-apply instrument presets} on (as it is at first), "
             "an image from a known instrument opens with its preset.",
+            "{File → Preferences…|Ctrl+,}, **Images**, has the colormap, stretch and gamma that images "
+            "without a preset open with.",
             "{Image → Display presets → Radial filter} flattens the fall of brightness away from the "
             "Sun, for coronagraph images: **Divide by radial median**, **Sigma from radial median** "
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
@@ -1005,9 +1010,9 @@ SECTIONS = (
     ), "other"),
     # ------------------------------------------------------------ Reference
     Section("keyboard", "Reference", "Keyboard and mouse", (
-        Para("The keys used most. `F1` in the main window, or the button below, lists every one, read "
-             "from the menus themselves. The keys work in the main window, once its image has been "
-             "clicked."),
+        Para("The keys used most. `F1` in the main window, or the button below, lists every one, and "
+             "finds one by its key or by what it does. The keys work in the main window, once its "
+             "image has been clicked."),
         Button("All keyboard shortcuts (F1)", "Help → Keyboard shortcuts"),
         Heading("On the image"),
         Keys(_IMAGE_KEYS, "image"),
@@ -1027,20 +1032,24 @@ SECTIONS = (
             "%%python -m casaconfig --update-all%%.",
             "**A window says a package is missing.** Some parts need packages that are not always "
             "installed: python-casacore for the [[calibration-logs|Calibration table visualizer]], "
-            "and for reading "
-            "Measurement Sets on this computer in **Create dynamic spectra** (a server can read them "
-            "instead); paramiko for servers. The message says what to install. Without the keyring "
-            "package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "and for reading Measurement Sets on this computer in **Create dynamic spectra** (a server "
+            "can read them instead); paramiko for servers. The message says what to install. Without "
+            "the keyring package, **Remember in system keyring** is greyed (its tooltip says so).",
+            "**FITS images show pixels, not coordinates, and CASA images do not open.** CASA does not "
+            "load: the message in the status bar, or in the window that needs it, says why and how to "
+            "install it.",
             "**A file is not in the Open window.** Compressed files (.fits.gz, .fit.gz) show only when "
             "you choose **All files (*)** as the type of file.",
             "**The keys do nothing.** A text field has the keyboard, or another window is in front: "
-            "click the image in the main window, or press `Esc`.",
+            "click the image in the main window, or press `Esc`. Where a key's command needs an image "
+            "or a region first, the status bar says so.",
             "**What happened?** {View → Log console|Ctrl+L} shows SolarViewer's messages (**Copy "
             "all** copies them); they are also written to %%~/.solarviewer/logs/solarviewer.log%%. "
-            "After an unexpected error a crash report is saved in %%~/.solarviewer/crash_reports%%.",
+            "After an unexpected error a message says where the crash report is "
+            "(%%~/.solarviewer/crash_reports%%) and how to send it.",
             "Four of the **Apps** windows (Dynamic spectrum viewer, Create dynamic spectra, Calibration table "
             "visualizer, Log viewer) are programs of their own: their messages are not in the Log "
-            "console. Start SolarViewer from a terminal to see them there.",
+            "console, but in log files beside SolarViewer's (**Open its folder** in the Log console).",
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
@@ -1050,15 +1059,17 @@ SECTIONS = (
                  "File → Manage cache…"),
             "**Is there a newer version?** {Help → Check for updates…} says so, and can update "
             "SolarViewer. When one is found at start-up, **Update available** appears in the status "
-            "bar.",
+            "bar; {File → Preferences…}, **Startup**, turns that look off.",
             Item("**The window is too large or too small, or its text is blurred.** "
                  "{File → Preferences…|Ctrl+,}, **Appearance**, sets the **UI scale** and, on Linux, the "
                  "**Window system** (**Automatic**, **X11 (XWayland)** or **Wayland**: Wayland gives "
                  "sharper text on a scaled screen, but its windows cannot bring themselves to the "
                  "front). Both change when SolarViewer starts again.",
                  "File → Preferences…"),
-            "**Reporting a problem.** {Help → About SolarViewer} gives the developer's e-mail address. "
-            "Say what you did and what happened, and attach the log file and any crash report.",
+            "**Reporting a problem.** {Help → About SolarViewer} has the link **Report a problem**, the "
+            "developer's e-mail address, and what SolarViewer runs on (**Runs on**), to copy into the "
+            "report. Say what you did and what happened, and attach the log file and any crash report; "
+            "look through them first, as they name your files.",
         )),
     )),
 )
@@ -1477,7 +1488,7 @@ class MainWindowFigure(QWidget):
         self._line(painter, dim, x + 2, middle + 2, x + 6, middle + 6, 1.8)
         x += 15
         self._box(painter, (x, top, 988 - x, height), p["base"], line, 5)
-        self._text(painter, scale, x + 10, middle, "power", text, 12, kept=True)
+        self._text(painter, scale, x + 10, middle, "Power", text, 12, kept=True)
         self._arrow(painter, dim, 976, middle)
         # The image and its colorbar
         self._box(painter, (0, 79, 700, 453), p["plot_bg"])
