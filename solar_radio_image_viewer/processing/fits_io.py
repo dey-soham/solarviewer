@@ -13,10 +13,12 @@ unconditionally.
 import gzip
 import logging
 import hashlib
+import math
 import os
 import re
 import shutil
 import tempfile
+import time
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +253,50 @@ def fits_kind(path):
         logger.debug(f"Not a readable FITS file {path}: {e}")
         return None
     return IMAGE if has_image else None
+
+
+def still_being_written(path, now=None):
+    """Whether the image at ``path`` is not all there yet: a pipeline or a
+    copy is still writing it. A FITS file is when it changed within the last
+    minute and is shorter than its headers say; a compressed file or a CASA
+    image, whose sizes say nothing, when it changed in the last two seconds."""
+    try:
+        if os.path.isdir(path):
+            with os.scandir(path) as entries:
+                changed = max((entry.stat().st_mtime for entry in entries), default=os.path.getmtime(path))
+            whole = None
+        else:
+            changed = os.path.getmtime(path)
+            whole = None if path.lower().endswith((".gz", ".fz")) else False
+        age = (time.time() if now is None else now) - changed
+        if whole is None:
+            return age < 2
+        return age < 60 and not _as_long_as_its_headers_say(path)
+    except OSError:
+        return False
+
+
+def _as_long_as_its_headers_say(path):
+    """Whether the FITS file ``path`` holds all the data its headers name
+    (and names some: an empty primary HDU is written before the image)."""
+    from astropy.io import fits
+
+    size = os.path.getsize(path)
+    named = end = after = 0
+    try:
+        with open(path, "rb") as f:
+            while after < size:
+                f.seek(after)
+                header = fits.Header.fromfile(f)
+                shape = [header[f"NAXIS{n}"] for n in range(1, header["NAXIS"] + 1)]
+                values = header.get("PCOUNT", 0) + (math.prod(shape) if shape else 0)
+                data = abs(header["BITPIX"]) // 8 * header.get("GCOUNT", 1) * values
+                named += data
+                end = f.tell() + data
+                after = f.tell() + -(-data // 2880) * 2880  # (it ends on a block)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False  # a header cut short
+    return named > 0 and end <= size
 
 
 def _axis_kind(ctype):

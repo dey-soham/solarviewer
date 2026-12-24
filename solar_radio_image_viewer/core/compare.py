@@ -893,19 +893,14 @@ class ImagePage(QWidget):
         self._sync_button = sync_button(self)
         self._sync_button.hide()
         # The file-stepping keys, for the active pane ([ ] { })
-        for keys, name in (
-            ("[", "_on_prev_file"),
-            ("]", "_on_next_file"),
-            ("{", "_on_first_file"),
-            ("}", "_on_last_file"),
-        ):
+        for keys, kind in (("[", "prev"), ("]", "next"), ("{", "first"), ("}", "last")):
             QShortcut(QKeySequence(keys), self).activated.connect(
-                lambda name=name: self._active_step(name)
+                lambda kind=kind: self._active_step(kind)
             )
 
-    def _active_step(self, name):
+    def _active_step(self, kind):
         if self._active is not None:
-            getattr(self._active, name)()
+            self._active.step_by_key(kind)
 
     def _build_inspector(self):
         """The column at the right: the active pane's header, the Display

@@ -22,6 +22,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QPushButton,
     QDialogButtonBox,
+    QLineEdit,
     # QPlainTextEdit,
     # QListWidget,
 )
@@ -371,10 +372,11 @@ class SolarRadioImageTab(
     def update_tab_name_from_path(self, path):
         """The pane shows the image at ``path``: its tab is named after it
         (through the page, which names the tab for its panes). A copy made
-        for another unit or frame keeps the name of the image it is of."""
+        for another unit or frame keeps the name of the image it is of. A
+        pane with no image (it could not be shown) names nothing."""
         from .core.compare import is_own_copy, pane_name
 
-        if path and self.page is not None:
+        if path and self.imagename and self.page is not None:
             name = pane_name(self) if is_own_copy(path) else ""
             self.page.pane_renamed(self, name or os.path.basename(path.rstrip("/")))
 
@@ -525,35 +527,46 @@ class SolarRadioImageTab(
         self.on_visualization_changed(colormap_name=colormap_name, reload_data=False)
 
     def on_visualization_changed(
-        self, colormap_name=None, dir_load=False, reload_data=True
+        self, colormap_name=None, dir_load=False, reload_data=True, path=None
     ):
         """
         Handle visualization parameter changes.
 
         Args:
             colormap_name: Optional colormap to use
-            dir_load: Whether this is a directory load (applies presets)
+            dir_load: Whether the image is a new one (it opens as new images
+                do: with its instrument's preset, or its whole range)
             reload_data: If False, skip load_data and just redraw (faster for viz-only changes)
+            path: The image to open in the place of the one shown (with
+                ``dir_load``). The tab goes over to it once it is read: if it
+                cannot be, or the user cancels, the tab is as it was.
 
         Returns True once shown, False if loading or drawing failed (after
         saying why), None if the user cancelled loading.
         """
-        if not hasattr(self, "imagename") or not self.imagename:
+        if not path and not getattr(self, "imagename", None):
             QMessageBox.warning(self, "No image", "Please open an image first.")
             return False
 
-        label = self.load_label() if reload_data else "Updating the display…"
+        label = self.load_label(path) if reload_data else "Updating the display…"
         with busy(label, self):
-            return self._update_visualization(colormap_name, dir_load, reload_data)
+            return self._update_visualization(colormap_name, dir_load, reload_data, path)
 
-    def _update_visualization(self, colormap_name, dir_load, reload_data):
+    def _update_visualization(self, colormap_name, dir_load, reload_data, path=None):
         """on_visualization_changed's work, run with the wait cursor."""
         tight_layout = False  # (the layout itself is decided in _apply_layout_settings)
+        # Whether the tab is the new image's, or still that of the one before
+        gone_over = path is None
+
+        def go_over():
+            nonlocal gone_over
+            gone_over = True
+            self._go_over_to(path)
 
         main_window = self.window()
         if main_window:
             if reload_data:
-                self.show_status_message(self.load_label())
+                self.show_status_message(self.load_label(path))
             else:
                 self.show_status_message("Updating the display…")
 
@@ -623,11 +636,12 @@ class SolarRadioImageTab(
                     vmin_val = vmax_val = None
                 # A new image lacking the selected product shows Stokes I
                 stokes = self.load_data(
-                    self.imagename,
+                    path or self.imagename,
                     stokes,
                     threshold,
                     auto_adjust_rms=dir_load,
                     fallback_stokes="I" if dir_load else None,
+                    on_read=go_over if path else None,
                 )
                 self._range_stokes = stokes
                 # (A new image starts unfiltered, below)
@@ -698,13 +712,10 @@ class SolarRadioImageTab(
         except Exception as e:
             import traceback
 
-            name = os.path.basename(str(self.imagename).rstrip("/"))
-            if dir_load:
+            name = os.path.basename(str(path or self.imagename).rstrip("/"))
+            if dir_load and gone_over:
                 # Show no image rather than the last one under this one's name
-                self.current_image_data = None
-                self.figure.clear()
-                self.show_empty_hint()
-                self.canvas.draw_idle()
+                self._show_no_image(for_now=isinstance(e, Cancelled))
             if isinstance(e, Cancelled):
                 if main_window:
                     self.show_status_message(f"Loading {name} cancelled")
@@ -725,6 +736,26 @@ class SolarRadioImageTab(
                 )
             show_error(self, "Could not show the image", message, traceback.format_exc())
             return False
+
+    def _show_no_image(self, for_now=False):
+        """The tab as it was before its first image, with nothing left of the
+        last one to read or to press. ``for_now``: the loading of a converted
+        copy was cancelled, and what converted it shows the image again."""
+        self.current_image_data = None
+        self.figure.clear()
+        if not for_now:
+            self._reset_hpc_state()
+            self.imagename = None
+            self.current_wcs = self.psf = self.current_header = None
+            self._current_bunit = ""
+            self._last_norm_params = None
+            self.show_range(0.0, 1.0)
+            self.show_range_preset(None)
+            self.levels.set_data(None)
+            if self.page is not None:
+                self.page.pane_renamed(self, "")
+        self.show_empty_hint()
+        self.canvas.draw_idle()
 
     def _show_new_image(self, stretch, cmap, gamma, tight_layout):
         """A new image as it opens with nothing kept: unfiltered, with its
@@ -1707,6 +1738,8 @@ class SolarRadioImageViewerApp(
             or event.key() == Qt.Key_Return
             or event.key() == Qt.Key_Enter
         ):
+            if isinstance(self.focusWidget(), QLineEdit):
+                return  # (the field has taken its Enter, and said what came of it)
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
                 current_tab.schedule_plot(done="Plot updated")
@@ -1714,6 +1747,7 @@ class SolarRadioImageViewerApp(
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
+                current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
         elif (
             self.tab_widget.currentWidget() is not None

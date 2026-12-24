@@ -182,7 +182,13 @@ class LoadingMixin:
         return read
 
     def load_data(
-        self, imagename, stokes, threshold, auto_adjust_rms=False, fallback_stokes=None
+        self,
+        imagename,
+        stokes,
+        threshold,
+        auto_adjust_rms=False,
+        fallback_stokes=None,
+        on_read=None,
     ):
         """Read the ``stokes`` product of ``imagename`` and make it the tab's
         image; returns the product shown.
@@ -191,15 +197,19 @@ class LoadingMixin:
         a plane ``stokes`` needs shows that product instead, after a warning,
         and the Stokes choices are limited to those the image offers.
 
+        ``on_read`` is called once the image is read, before anything of the
+        tab changes (a new image: the tab takes its name then).
+
         Raises Cancelled if the user cancels the read, StokesUnavailable or
         ImageUnreadable if it fails; the tab is unchanged then.
         """
         target_size = self._load_target_size()
+        rms_box = tuple(self.current_rms_box)
         read = self._read_image(
             imagename,
             stokes,
             threshold,
-            tuple(self.current_rms_box),
+            rms_box,
             target_size,
             fallback_stokes,
             new_image=auto_adjust_rms,
@@ -208,20 +218,23 @@ class LoadingMixin:
             auto_adjust_rms
             and read.pix is not None
             and uses_rms(read.stokes)
-            and default_rms_box(read.pix.shape) != list(self.current_rms_box)
+            and tuple(default_rms_box(read.pix.shape)) != rms_box
         ):
             # A new image's ratios are measured against its own RMS box, not
             # the previous image's
-            self.current_rms_box = default_rms_box(read.pix.shape)
-            if read.rms_box != tuple(self.current_rms_box):  # read ahead
+            rms_box = tuple(default_rms_box(read.pix.shape))
+            if read.rms_box != rms_box:  # read ahead
                 read = self._read_image(
                     imagename,
                     read.stokes,
                     threshold,
-                    tuple(self.current_rms_box),
+                    rms_box,
                     target_size,
                     None,
                 )._replace(available=read.available)
+        if on_read is not None:
+            on_read()
+        self.current_rms_box = list(rms_box)
         if fallback_stokes is not None:
             self._offer_available_stokes(read.available, stokes, read.stokes)
 

@@ -302,7 +302,17 @@ class PathEdit(QLineEdit):
     is shown shortened while it is not being typed in, as ``elided_path``
     does: the name at its end whole, "…" among the folders before it (a
     plain line edit shows the end, cut in mid-letter); its tooltip is then
-    the whole path."""
+    the whole path. ``restore`` puts back the path it was last given
+    (``setText``), in place of what was typed since."""
+
+    _given = ""
+
+    def setText(self, text):
+        self._given = text
+        super().setText(text)
+
+    def restore(self):
+        super().setText(self._given)
 
     def _shortened(self):
         """(the text as it fits, where it goes), or None when the whole

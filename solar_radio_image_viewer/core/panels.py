@@ -57,6 +57,8 @@ from ..ui.widgets import (
 logger = logging.getLogger(__name__)
 
 # The display-range presets: button text, apply_auto_range mode, tooltip
+STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
+
 RANGE_PRESETS = (
     ("Auto", "minmax", "The image's minimum to its maximum (F5)"),
     ("1–99%", "p1_99", "The 1st to the 99th percentile (F6)"),
@@ -417,6 +419,8 @@ class PanelsMixin:
         if not loaded:
             self.tb_btn.clear()
             self.hpc_btn.clear()
+            for button in (self.tb_btn, self.hpc_btn, self.noaa_events_btn, self.helioviewer_btn):
+                button.setEnabled(False)  # (loading an image enables them)
         when = f" around {_clock(time)} UT" if time else ""
         self.noaa_events_btn.setToolTip(
             f"Solar activity{when} — NOAA events, active regions, CMEs"
@@ -500,6 +504,8 @@ class PanelsMixin:
             self.image_summary_meta.setText("")
             for value in self.image_summary_values.values():
                 value.setText("—")
+            self.image_info_label.setText(STATS_TO_COME)
+            self.image_stats_table.hide()
             return
         h, w, box_percent, dmax, drms, pos_dr = summary
         self.image_summary_meta.setText(f"{w}×{h} px · RMS box {box_percent:.1f}%")
@@ -896,7 +902,7 @@ class PanelsMixin:
 
         # The whole image: its statistics appear with the image
         block, block_layout, _ = _block("Image")
-        self.image_info_label = QLabel("Loads with the image")
+        self.image_info_label = QLabel(STATS_TO_COME)
         self.image_info_label.setObjectName("Hint")
         self.image_info_label.setWordWrap(True)
         block_layout.addWidget(self.image_info_label)

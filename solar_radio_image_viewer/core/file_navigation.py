@@ -1,30 +1,32 @@
 """
-Opening files and stepping through a directory (local or remote).
+Opening files and stepping through a folder (of this computer or a server).
 """
 
 import logging
 from contextlib import nullcontext
 import os
+import threading
 import time
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtWidgets import (
-    QLineEdit,
-)
+from PyQt5 import sip
+from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..processing.fits_io import SPECTRUM, fits_kind, is_casa_image, named_as_fits
+from ..processing.fits_io import (
+    IMAGE,
+    SPECTRUM,
+    fits_kind,
+    is_casa_image,
+    named_as_fits,
+    still_being_written,
+)
+from ..processing.image_meta import file_signature
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.recent_files import forget_image, last_image_folder, remember_image
-from ..ui.styles import SPACE_S, set_hand_cursor
-from ..ui.widgets import dialog_layout
 
 logger = logging.getLogger(__name__)
-
-
-from ..ui.geometry import fit_to_screen
 
 # A server silent for this long (s) while listing a folder is given up on
 LISTING_TIMEOUT = 60
@@ -41,9 +43,10 @@ def _own_pattern(path):
     return f"*{extension}"
 
 
-def _images_in_folder(folder, pattern):
+def _images_in_folder(folder, pattern, known=()):
     """The FITS files and CASA images in ``folder`` matching the glob
-    ``pattern``, sorted. On a thread: a network disk can take its time."""
+    ``pattern``, sorted. On a thread: a network disk can take its time.
+    ``known`` are images found in it before, taken as such again."""
     import fnmatch
 
     images = []
@@ -52,10 +55,61 @@ def _images_in_folder(folder, pattern):
             if not fnmatch.fnmatch(entry.name, pattern):
                 continue
             # (which are folders comes with the listing: nothing more is
-            # asked of the disk for a file)
-            if is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name):
+            # asked of the disk for a file, nor for an image known)
+            if entry.path in known or (
+                is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name)
+            ):
                 images.append(entry.path)
     return sorted(images)
+
+
+def _image_to_step_to(paths, unreadable):
+    """The first of ``paths`` a step can show, as its place in them (None if
+    there is none), and one that is still being written, if any was passed
+    over ("" if not). Dynamic spectra have a viewer of their own, files may
+    have gone, and those in ``unreadable`` (path: file_signature when they
+    would not open) have been tried unless they changed since. Reads the
+    files' headers, so on a thread."""
+    unfinished = ""
+    for place, path in enumerate(paths):
+        if not os.path.exists(path):
+            continue
+        if path in unreadable and unreadable[path] == file_signature(path):
+            continue
+        if still_being_written(path):
+            unfinished = unfinished or path
+        elif fits_kind(path) != SPECTRUM:
+            return place, unfinished
+    return None, unfinished
+
+
+class FolderLook(QObject):
+    """One listing of a folder on a thread, while its pane goes on: hands
+    ``listed(self, images)`` over on the window's thread (images None if the
+    folder could not be read)."""
+
+    listed = pyqtSignal(object, object)
+    _running: set = set()  # kept from the garbage collector until they end
+
+    def __init__(self, folder, pattern, files, waiting):
+        super().__init__()
+        self.folder, self.pattern = folder, pattern
+        self.files = files  # the pane's list when it began
+        self.waiting = waiting  # who to tell what is new
+        self.next = None  # who asked since: for another look after this one
+
+    def start(self):
+        FolderLook._running.add(self)
+        self.listed.connect(lambda look, _images: FolderLook._running.discard(look))
+        threading.Thread(target=self._list, name="look-at-folder", daemon=True).start()
+
+    def _list(self):
+        try:
+            images = _images_in_folder(self.folder, self.pattern, set(self.files))
+        except OSError as e:
+            logger.info(f"Could not list {self.folder}: {e}")
+            images = None
+        self.listed.emit(self, images)
 
 
 class FileNavigationMixin:
@@ -65,10 +119,11 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``dir_entry``, ``figure``, ``_file_pos_label``,
-    ``_first_file_btn``, ``_last_file_btn``, ``_next_file_btn``,
-    ``on_visualization_changed``, ``_open_dialogs``, ``_prev_file_btn``,
-    ``_load_target_size``, ``_reset_hpc_state``,
+    ``contour_layers``, ``current_image_data``, ``dir_entry``, ``figure``,
+    ``_file_pos_label``, ``_first_file_btn``, ``imagename``,
+    ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
+    ``on_visualization_changed``, ``_open_dialogs``, ``page``,
+    ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``show_status_message``, ``stokes_combo``, ``threshold_entry``,
     ``update_tab_name_from_path``, ``window``
     """
@@ -80,7 +135,11 @@ class FileNavigationMixin:
     # The download cancelled last, which stops only at its next data, so
     # kept likewise (see _await_ending_download)
     _ending_download = None
-    _last_step_end = 0.0  # when the last next/previous step ended
+    _last_step_end = 0.0  # when the last step ended
+    _step_settling = False  # ...with the keys pressed during it yet to come
+    _folder_look = None  # the FolderLook under way (refresh_file_list)
+    _unreadable = None  # path: file_signature of files steps pass over
+    _file_list_window = None  # the File list window, while open
 
     def _stepped(self, kind):
         """The page hears of a step ("prev", "next", "first", "last"): the
@@ -123,32 +182,50 @@ class FileNavigationMixin:
         import time
 
         start_time = time.time()
-        self._reset_hpc_state()  # Clear HPC state for new image
-        self._is_remote_mode = False
-        self._remote_file_list = []
-        self._remote_base_dir = None
-        self.imagename = path
-        self.dir_entry.setText(path)
-        # Clear contour data so it gets reloaded for new image
-        self.invalidate_contours()
-        # Clear figure to prevent restoring old view limits
-        self.figure.clear()
         # In a page, the image opens to the frame and view of the panes it
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         with page.sync.joining(self) if page is not None else nullcontext():
-            loaded = self.on_visualization_changed(dir_load=True)
-            self.update_tab_name_from_path(path)  # Update tab name
+            loaded = self.on_visualization_changed(dir_load=True, path=path)
             if loaded:
+                self._is_remote_mode = False
+                self._remote_file_list = []
+                self._remote_base_dir = None
                 remember_image(path)
                 self.show_status_message(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
                 )
-            elif loaded is False:  # unreadable (None: the user cancelled)
-                forget_image(path)
-            # Scan directory for file navigation
-            self._scan_directory_files()
+                # The other images of its folder, to step through
+                self._scan_directory_files()
+        if loaded is False:  # unreadable (None: the user cancelled)
+            forget_image(path)
+        if not loaded:
+            self._name_unopened(path)
         return loaded
+
+    def _go_over_to(self, path):
+        """The image at ``path`` is read, and takes the place of the one the
+        tab shows: its name everywhere, and nothing kept of what was made of
+        the one before. Its pixels and header follow at once (load_data)."""
+        self._reset_hpc_state()
+        self.imagename = path
+        self.dir_entry.setText(path)
+        self.invalidate_contours()
+        # Cleared, so that the view of the image before is not put back (a
+        # step does that itself where the new image fits it: _step_view)
+        self.figure.clear()
+        self.update_tab_name_from_path(path)
+
+    def _name_unopened(self, path):
+        """``path`` did not open, and the tab is as it was: the path field
+        names the image shown again. With none shown it keeps ``path``, for
+        Enter to try once more (a file still being copied)."""
+        if self.current_image_data is None:
+            self.dir_entry.setText(path)
+            self._file_list, self._file_list_index = [], -1
+            self._update_nav_buttons()
+        else:
+            self.dir_entry.restore()
 
     def _select_remote_file(self, main_window):
         """
@@ -248,44 +325,46 @@ class FileNavigationMixin:
             self.show_status_message(f"Loaded local file: {basename} ({elapsed:.2f}s)")
         return loaded
 
+    def _shown_path(self):
+        """The file the image shown was opened from, "" with none: not the
+        temporary copy a Solar XY or K view of it is."""
+        from .compare import image_path
+
+        return image_path(self).rstrip("/")
+
+    def _folder_name(self):
+        """What to call the folder stepped through."""
+        folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
+        folder = str(folder or "").rstrip("/")
+        return os.path.basename(folder) or folder or "the folder"
+
     def _scan_directory_files(self, rescan_only=False):
-        """Scan the base directory for FITS/image files matching the filter pattern
+        """List the images beside the one shown that match the filter
+        pattern, to step through.
 
         Args:
             rescan_only: If True, don't change the filter pattern (user manually set it)
         """
-        import os
-
-        if not self.imagename:
+        path = self._shown_path()
+        if not path:
             return
 
-        # Ensure we're in local mode when scanning local directory
+        # A folder of this computer from here on
         self._is_remote_mode = False
-        if hasattr(self, "_remote_file_list"):
-            self._remote_file_list = []
-        if hasattr(self, "_remote_base_dir"):
-            self._remote_base_dir = None
+        self._remote_file_list = []
+        self._remote_base_dir = None
 
-        # The folder holding the image (a CASA image is a folder, and a path
-        # to one may end in a slash)
-        imagename = self.imagename.rstrip("/")
-        self._file_base_dir = os.path.dirname(imagename)
-        default_pattern = _own_pattern(imagename)
-
-        if not self._file_base_dir:
-            self._file_base_dir = "."
-
-        # Always update filter pattern to match current file's extension when opening a new file
+        # The folder holding the image (a CASA image is a folder itself)
+        self._file_base_dir = os.path.dirname(path) or "."
         if not rescan_only:
-            # Update filter pattern to match the extension of the currently opened file
-            self._file_filter_pattern = default_pattern
+            # What is named like the file just opened
+            self._file_filter_pattern = _own_pattern(path)
 
-        # Get all items in directory
         self._scanning_folder = True
         try:
-            self._file_list = run_in_thread(
+            files = run_in_thread(
                 self,
-                f"Listing {os.path.basename(self._file_base_dir.rstrip('/')) or self._file_base_dir}…",
+                f"Listing {self._folder_name()}…",
                 _images_in_folder,
                 self._file_base_dir,
                 self._file_filter_pattern,
@@ -294,27 +373,114 @@ class FileNavigationMixin:
             if isinstance(e, Cancelled):
                 self.show_status_message("Listing the folder cancelled")
             else:
-                logger.error(f"Error scanning directory: {e}")
-                self.show_status_message(f"Error scanning directory: {e}")
-            self._file_list = []
-            self._file_list_index = -1
-            self._update_nav_buttons()
-            return
+                logger.error(f"Could not list {self._file_base_dir}: {e}")
+                self.show_status_message(f"Could not list {self._folder_name()}: {getattr(e, 'strerror', None) or e}")
+            files = []
         finally:
             self._scanning_folder = False
 
-        # Find current file index
-        current_path = os.path.abspath(self.imagename)
-        self._file_list_index = -1
-        for i, path in enumerate(self._file_list):
-            if os.path.abspath(path) == current_path:
-                self._file_list_index = i
-                break
-
-        self._update_nav_buttons()
-        if getattr(self, "_prefetch_after_scan", False):
+        self._take_file_list(files)
+        if files and getattr(self, "_prefetch_after_scan", False):
             self._prefetch_after_scan = False
             self._prefetch_neighbour_files()
+
+    def _take_file_list(self, files):
+        """The folder holds ``files`` now. The image shown stays, at its
+        place among them. Returns those that were not in the list before."""
+        known = set(self._file_list)
+        self._file_list = files
+        self._file_list_index = self._place_of(self._shown_path())
+        self._update_nav_buttons()
+        return [path for path in files if path not in known]
+
+    def _place_of(self, path):
+        """Where the local file ``path`` is in the file list, or -1."""
+        if not path:
+            return -1
+        # (the list's paths are the folder's, however ``path`` is written)
+        beside = os.path.join(self._file_base_dir or "", os.path.basename(path))
+        if beside in self._file_list and os.path.abspath(beside) == os.path.abspath(path):
+            return self._file_list.index(beside)
+        full = os.path.abspath(path)
+        return next((i for i, listed in enumerate(self._file_list) if os.path.abspath(listed) == full), -1)
+
+    def _can_look_again(self):
+        """Whether the files stepped through are a folder's of this
+        computer, where more may have been written since it was listed."""
+        return bool(self._file_base_dir) and not self._is_remote_mode and bool(self._shown_path())
+
+    def refresh_file_list(self, on_done=None):
+        """Look at the folder again without waiting for it: images written
+        to it since join the file list in their places, the one shown stays,
+        and the position label counts them. ``on_done(added)``, if given, is
+        then called with the paths that are new ([] if there are none, or
+        the folder could not be read). Returns whether there is a folder to
+        look at.
+
+        Cheap enough to be asked every few seconds, by a timer or a file
+        system watcher: only names not listed before are looked into, and
+        there is one look at a time (asked again meanwhile, it looks once
+        more after it). A file added may still be growing
+        (``fits_io.still_being_written``, on a thread)."""
+        if not self._can_look_again():
+            return False
+        waiting = [on_done] if on_done is not None else []
+        look = self._folder_look
+        if look is not None and (look.folder, look.pattern) == (self._file_base_dir, self._file_filter_pattern):
+            look.next = (look.next or []) + waiting
+            return True
+        self._start_folder_look(waiting)
+        return True
+
+    def _start_folder_look(self, waiting):
+        look = FolderLook(self._file_base_dir, self._file_filter_pattern, self._file_list, waiting)
+        look.listed.connect(self._folder_looked_at)
+        self._folder_look = look
+        look.start()
+
+    def _folder_looked_at(self, look, images):
+        """The look at the folder has ended (refresh_file_list)."""
+        if sip.isdeleted(self):
+            return
+        current = look is self._folder_look
+        if current:
+            self._folder_look = None
+        added = []
+        same = self._can_look_again() and (look.folder, look.pattern) == (
+            self._file_base_dir, self._file_filter_pattern,
+        )
+        if same and images is not None and look.files is not self._file_list:
+            # Listed anew meanwhile (a step at the end of the folder), and
+            # perhaps after this look: this one may be the older
+            look.next = look.waiting + (look.next or [])
+            look.waiting = []
+        elif same and images is not None and images != self._file_list:
+            added = self._take_file_list(images)
+        for tell in look.waiting:
+            tell(added)
+        if look.next is not None:
+            if same and current and self._folder_look is None:
+                self._start_folder_look(look.next)
+            else:
+                for tell in look.next:
+                    tell([])
+
+    def _look_again(self):
+        """List the folder once more, waiting for it. Returns whether there
+        are files that were not listed before. Raises Cancelled."""
+        try:
+            files = run_in_thread(
+                self,
+                f"Looking for newer files in {self._folder_name()}…",
+                _images_in_folder,
+                self._file_base_dir,
+                self._file_filter_pattern,
+                set(self._file_list),
+            )
+        except OSError as e:
+            logger.warning(f"Could not list {self._file_base_dir}: {e}")
+            return False
+        return bool(self._take_file_list(files))
 
     def _prefetch_neighbour_files(self):
         """Start reading the files either side of the current one in the
@@ -348,49 +514,72 @@ class FileNavigationMixin:
             self.sun_limit(),
         )
 
+    def _neighbours(self):
+        """The places in the file list before and after the image shown (-1
+        and the list's length where it has none). An image the list leaves
+        out, by the filter, is between the two its name would be between."""
+        if self._file_list_index >= 0:
+            return self._file_list_index - 1, self._file_list_index + 1
+        # (a server's files are listed whatever the case of their names)
+        order = str.lower if self._is_remote_mode else str
+        name = order(os.path.basename(self._shown_path()))
+        after = sum(order(os.path.basename(path)) < name for path in self._file_list)
+        return after - 1, after
+
     def _update_nav_buttons(self):
-        """Update navigation button states and position label"""
+        """The buttons, the position label and the File list window follow
+        the file list and the place in it of the image shown."""
         if not hasattr(self, "_prev_file_btn"):
             return
-
-        # Enable/disable buttons based on position
-        has_prev = self._file_list_index > 0
-        has_next = (
-            self._file_list_index >= 0
-            and self._file_list_index < len(self._file_list) - 1
-        )
-
-        # First/Prev need previous files
-        self._first_file_btn.setEnabled(has_prev)
-        self._prev_file_btn.setEnabled(has_prev)
-
-        # Next/Last need next files
-        self._next_file_btn.setEnabled(has_next)
-        self._last_file_btn.setEnabled(has_next)
-
-        # Update position label
         total = len(self._file_list)
-        if total > 0:
-            if self._file_list_index >= 0:
-                current = self._file_list_index + 1
-                filename = os.path.basename(self._file_list[self._file_list_index])
-                self._file_pos_label.setText(f"{current}/{total}")
-                self._file_pos_label.setToolTip(
-                    f"File {current} of {total}: {filename}\nFilter: {self._file_filter_pattern}"
+        place = self._file_list_index
+        before, after = self._neighbours()
+        opened = bool(self._shown_path())
+        # At the end of a folder of this computer, a step looks there again
+        looks = self._can_look_again()
+        for button, tip, there in (
+            (self._first_file_btn, "First file in the folder ({)", total > 0 and place != 0),
+            (self._prev_file_btn, "Previous file in the folder ([)", before >= 0),
+        ):
+            button.setEnabled(there)
+            if not there:
+                tip += ": this is the first one" if total else ", once an image is open"
+            button.setToolTip(tip)
+        for button, tip, there in (
+            (self._next_file_btn, "Next file in the folder (])", after < total),
+            (self._last_file_btn, "Last file in the folder (})", total > 0 and place != total - 1),
+        ):
+            button.setEnabled(there or looks)
+            if not there:
+                tip += (
+                    ": looks for files written after this one" if looks
+                    else ": this is the last one" if total else ", once an image is open"
                 )
-            else:
-                # Current file not in filtered list
-                self._file_pos_label.setText(f"-/{total}")
-                self._file_pos_label.setToolTip(
-                    f"Current file excluded by filter\n{total} matching files found\nFilter: {self._file_filter_pattern}"
-                )
-        else:
-            self._file_pos_label.setText("")
+            button.setToolTip(tip)
+
+        for button, name, use in (
+            (self._filter_btn, "File filter", f"which files to step through (now {self._file_filter_pattern})"),
+            (self._playlist_btn, "File list", "the files stepped through, to pick one"),
+        ):
+            button.setEnabled(opened)
+            button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+
+        folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
+        where = f"{folder}\nFilter: {self._file_filter_pattern}"
+        if place >= 0:
+            self._file_pos_label.setText(f"{place + 1}/{total}")
             self._file_pos_label.setToolTip(
-                f"No files match filter: {self._file_filter_pattern}"
-                if self._file_filter_pattern != "*"
-                else "No files found"
+                f"File {place + 1} of {total}: {os.path.basename(self._file_list[place])}\n{where}"
             )
+        elif opened:
+            self._file_pos_label.setText(f"—/{total}")
+            self._file_pos_label.setToolTip(
+                (f"The image shown is not in the list of {total}" if total else "No file listed") + f"\n{where}"
+            )
+        else:
+            self._file_pos_label.setText("—/—")
+            self._file_pos_label.setToolTip("Which file of its folder the image is, once one is open")
+        self._show_in_file_list()
 
     def _populate_remote_file_list(
         self, main_window, remote_dir, casa_mode, current_local_path, on_done=None
@@ -845,17 +1034,24 @@ except Exception:
         if not run_in_thread(self, "Stopping the last download…", thread.wait, limit_ms):
             raise RuntimeError("the last download has not stopped yet, try again in a moment")
 
-    def _load_file_index(self, new_index, done="Loaded"):
+    def _load_file_index(self, new_index, done="Loaded", kind=None):
         """Load file ``new_index`` of the file list (as next/previous do);
         once it is shown, the status bar says ``done`` and its name. A
         dynamic spectrum in the list goes to the Dynamic Spectrum Viewer and
-        the tab keeps its image."""
+        the tab keeps its image. ``kind``: what the file holds (fits_kind),
+        where that has been read."""
         new_path = self._file_list[new_index]
-        if not self._is_remote_mode and fits_kind(new_path) == SPECTRUM:
-            main_window = self.window()
-            if hasattr(main_window, "open_spectrum"):
-                return main_window.open_spectrum(new_path)
-            return False
+        if not self._is_remote_mode:
+            try:
+                kind = kind or run_in_thread(self, self.load_label(new_path), fits_kind, new_path)
+            except Cancelled:
+                self.show_status_message(f"Loading {os.path.basename(new_path)} cancelled")
+                return None
+            if kind == SPECTRUM:
+                main_window = self.window()
+                if hasattr(main_window, "open_spectrum"):
+                    return main_window.open_spectrum(new_path)
+                return False
         before = (self._file_list_index, self.imagename)
         self._file_list_index = new_index
 
@@ -874,20 +1070,17 @@ except Exception:
         try:
             if self._is_remote_mode:
                 shown = self._load_remote_file(new_path)
-                if not shown and self.imagename == before[1]:
-                    self._file_list_index = before[0]  # the image stayed
             else:
-                self._reset_hpc_state()
-                self.imagename = new_path
-                self.dir_entry.setText(new_path)
-                self.invalidate_contours()
-                # Cleared: the view of the image before is put back by the
-                # drawing itself, where the new one fits it (_step_view)
-                self.figure.clear()
-                shown = self.on_visualization_changed(dir_load=True)
-                self.update_tab_name_from_path(new_path)
+                shown = self.on_visualization_changed(dir_load=True, path=new_path)
             if shown:
                 self._convert_as_before(frame, unit, unit_first)
+            elif self.imagename == before[1]:
+                self._file_list_index = before[0]  # the image stayed
+            if not self._is_remote_mode:
+                self._note_readable(new_path, shown)
+                if self._file_list[new_index : new_index + 1] != [new_path]:
+                    # (the folder was looked at meanwhile: other places)
+                    self._file_list_index = self._place_of(new_path if shown else self._shown_path())
         finally:
             view, self._step_view = self._step_view, None
             self._step_display = None
@@ -953,324 +1146,236 @@ except Exception:
             self._toggle_tb_mode()
         return self._view_kind()[1] == unit
 
-    def _step_file(self, start, step, done="Loaded"):
-        """Load the first image from ``start`` on, ``step`` places at a time:
-        next/previous step over dynamic spectra, which have their own viewer."""
-        index = start
-        while 0 <= index < len(self._file_list):
-            if self._is_remote_mode or fits_kind(self._file_list[index]) != SPECTRUM:
-                return self._load_file_index(index, done)
-            index += step
-        return False
+    def _note_readable(self, path, shown):
+        """The file at ``path`` opened (``shown``) or would not (False):
+        steps pass over it from now on, until it changes."""
+        if self._unreadable is None:
+            self._unreadable = {}
+        if shown:
+            self._unreadable.pop(path, None)
+        elif shown is False:
+            try:
+                self._unreadable[path] = run_in_thread(self, self.load_label(path), file_signature, path)
+            except Cancelled:
+                pass  # (it is tried again)
 
-    def _behind_last_step(self):
-        """Whether this is a key's step that came in behind the last one: the
-        repeats of a held key wait out a slow image, and would go on stepping
-        long after it is let go. (Each click of a button counts.)"""
-        now = time.monotonic()
-        behind = self.sender() is None and now - self._last_step_end < STEP_BEHIND_S
-        if behind:
-            self._last_step_end = now
-        return behind
+    def _say_of_step(self, message):
+        """The status bar says ``message`` of a step, unless the pane only
+        follows another one's."""
+        page = getattr(self, "page", None)
+        if page is None or not page.sync._busy:
+            self.show_status_message(message)
 
-    def _step_and_tell(self, start, step, kind, done="Loaded"):
-        """Step, and the panes following this one step too unless the user
-        cancelled. Returns what _step_file does; the _on_*_file methods
-        return False when there was nothing to do, so None always means
-        cancelled."""
+    def _image_to_go_to(self, kind):
+        """The path of the image a step (``kind``: "prev", "next", "first" or
+        "last") goes to, or None, the status bar saying why. A step forward
+        that finds nothing looks at the folder again, for images written to
+        it since; one to the last file always does. Raises Cancelled."""
+        forward = kind in ("next", "last")
+        may_look = forward and self._can_look_again()
+        if kind == "last" and may_look:
+            self._look_again()
+            may_look = False
+        path, unfinished = self._first_image(kind)
+        if path is None and may_look and self._look_again():
+            path, unfinished = self._first_image(kind)
+        if path is not None:
+            return path
+
+        folder = self._folder_name()
+        if unfinished:
+            why = f"{os.path.basename(unfinished)} is still being written"
+        elif self._places_ahead(kind):
+            why = (
+                f"No image {'after' if forward else 'before'} this one in {folder}: only "
+                "dynamic spectra, or files that could not be read"
+            )
+        elif forward and self._can_look_again():
+            why = f"No newer file in {folder}"
+        elif self._file_list:
+            why = f"This is the {'last' if forward else 'first'} file in {folder}"
+        else:
+            return None
+        self._say_of_step(why)
+        return None
+
+    def _places_ahead(self, kind):
+        """The places in the file list a step looks for an image at, in its
+        order: from the image's neighbour or the list's end, short of the
+        image itself."""
+        before, after = self._neighbours()
+        total = len(self._file_list)
+        places = {
+            "prev": range(before, -1, -1),
+            "next": range(after, total),
+            "first": range(total),
+            "last": range(total - 1, -1, -1),
+        }[kind]
+        if self._file_list_index in places:
+            places = places[: places.index(self._file_list_index)]
+        return places
+
+    def _first_image(self, kind):
+        """What _image_to_step_to finds for this step, as (its path or None,
+        the path of one still being written or ""). A server's files are not
+        looked into. Raises Cancelled."""
+        paths = [self._file_list[place] for place in self._places_ahead(kind)]
+        if not paths or self._is_remote_mode:
+            return paths[0] if paths else None, ""
+        found, unfinished = run_in_thread(
+            self, self.load_label(paths[0]), _image_to_step_to, paths, dict(self._unreadable or {})
+        )
+        return paths[found] if found is not None else None, unfinished
+
+    def _step_and_tell(self, kind, done="Loaded"):
+        """Go to the previous, next, first or last image of the file list,
+        and the panes following this one go too unless the user cancelled.
+        Returns whether it is shown: False also when there was no image to go
+        to, so None always means cancelled."""
+        try:
+            path = self._image_to_go_to(kind)
+        except Cancelled:
+            self.show_status_message("Cancelled")
+            return None
+        if path is None or path not in self._file_list:
+            return False
         # (the panes that step with this one take its range once they
         # have: compare_sync's stepping and frame_stepped)
         page = getattr(self, "page", None)
         with page.sync.stepping(self) if page is not None else nullcontext():
-            shown = self._step_file(start, step, done)
+            shown = self._load_file_index(self._file_list.index(path), done, IMAGE)
         if shown is not None:
             self._stepped(kind)
-        if kind in ("prev", "next"):
-            self._last_step_end = time.monotonic()
         return shown
+
+    def step_by_key(self, kind):
+        """One of the keys [ ] { }: a step ("prev", "next", "first" or
+        "last"), unless it came in behind the last one. The repeats of a held
+        key wait out a slow image, and would go on stepping long after it is
+        let go."""
+        if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
+            return False
+        try:
+            return getattr(self, f"_on_{kind}_file")()
+        finally:
+            # (a timer of 0 ms fires once the input waiting has been handled)
+            self._step_settling = True
+            QTimer.singleShot(0, self._step_settled)
+
+    def _step_settled(self):
+        self._step_settling = False
+        self._last_step_end = time.monotonic()
 
     def _on_prev_file(self):
         """Load the previous file in the file list"""
-        if self._file_list_index <= 0 or self._behind_last_step():
-            return False
-        return self._step_and_tell(self._file_list_index - 1, -1, "prev")
+        return self._step_and_tell("prev")
 
     def _on_next_file(self):
         """Load the next file in the file list"""
-        if (
-            self._file_list_index < 0
-            or self._file_list_index >= len(self._file_list) - 1
-            or self._behind_last_step()
-        ):
-            return False
-        return self._step_and_tell(self._file_list_index + 1, 1, "next")
+        return self._step_and_tell("next")
 
     def _on_first_file(self):
         """Load the first file in the file list"""
-        if not self._file_list or self._file_list_index <= 0:
-            return False
-        return self._step_and_tell(0, 1, "first", "Loaded first file:")
+        return self._step_and_tell("first", "Loaded first file:")
 
     def _on_last_file(self):
         """Load the last file in the file list"""
-        if not self._file_list or self._file_list_index >= len(self._file_list) - 1:
-            return False
-        return self._step_and_tell(len(self._file_list) - 1, -1, "last", "Loaded last file:")
+        return self._step_and_tell("last", "Loaded last file:")
 
     def _show_filter_dialog(self):
-        """Show a dialog to set the file filter pattern"""
+        """Ask which files of the folder to step through"""
+        from ..dialogs.file_list import FileFilterDialog
+
+        dialog = FileFilterDialog(self)
+        asked = dialog.exec_() == FileFilterDialog.Accepted
+        dialog.deleteLater()
+        if asked:
+            self.set_file_filter(dialog.pattern())
+
+    def list_folder_names(self, on_done):
+        """``on_done(names)`` with the names of all the images of the folder
+        stepped through, whatever the filter: at once for a server's (listed
+        when one was opened), else when a thread has listed it."""
+        if self._is_remote_mode:
+            on_done([entry.name for entry in self._remote_file_list])
+            return
+        look = FolderLook(self._file_base_dir or ".", "*", self._file_list, [])
+        look.listed.connect(
+            lambda _look, images: on_done([os.path.basename(path) for path in images or ()])
+        )
+        look.start()
+
+    def set_file_filter(self, pattern):
+        """Step through the files matching the glob ``pattern`` (all of them
+        with none)."""
         import fnmatch
 
-        from PyQt5.QtWidgets import QInputDialog
+        self._file_filter_pattern = pattern or "*"
+        if self._is_remote_mode:
+            # Filter the remote file list using the pattern
+            filtered = [
+                e
+                for e in self._remote_file_list
+                if fnmatch.fnmatch(e.name, self._file_filter_pattern)
+            ]
+            self._file_list = [e.path for e in filtered]
 
-        from PyQt5.QtWidgets import QLabel
-
-        ask = QInputDialog(self)
-        ask.setWindowTitle("File filter pattern")
-        ask.setLabelText(
-            "The files to step through. * stands for any part of a name, "
-            "as in *-image.fits, chunk_*.fits or *.image"
-        )
-        ask.setTextValue(self._file_filter_pattern)
-        ask.setOkButtonText("Apply")
-        for label in ask.findChildren(QLabel):
-            label.setWordWrap(True)  # (the line breaks where the dialog's width ends)
-        ask.setMinimumWidth(380)
-        ok = ask.exec_() == QInputDialog.Accepted
-        pattern = ask.textValue()
-
-        if ok:
-            self._file_filter_pattern = pattern if pattern else "*"
-
-            # Check if in remote mode
-            if self._is_remote_mode and self._remote_file_list:
-                # Filter the remote file list using the pattern
-                filtered = [
-                    e
-                    for e in self._remote_file_list
-                    if fnmatch.fnmatch(e.name, self._file_filter_pattern)
-                ]
-                self._file_list = [e.path for e in filtered]
-
-                # Find current file in filtered list
-                current_basename = (
-                    os.path.basename(self.imagename) if self.imagename else ""
-                )
-                self._file_list_index = -1
-                for i, e in enumerate(filtered):
-                    if e.name == current_basename:
-                        self._file_list_index = i
-                        break
-
-                self._update_nav_buttons()
-            else:
-                # Local mode - rescan directory
-                self._scan_directory_files(rescan_only=True)
-
-            if self._file_list:
-                self.show_status_message(
-                    f"Found {len(self._file_list)} files matching '{self._file_filter_pattern}'"
-                )
-            else:
-                self.show_status_message(
-                    f"No files found matching '{self._file_filter_pattern}'"
-                )
-
-            # If playlist dialog is open, refresh it to show new filtered list
-            if hasattr(self, "_playlist_dialog") and self._playlist_dialog:
-                try:
-                    if self._playlist_dialog.isVisible():
-                        # Close and re-open to refresh with new filter/list
-                        # This is the simplest way to ensure all widgets (badge, list) are updated
-                        # We use QTimer to avoid potential issues with closing/opening in the same event
-                        QTimer.singleShot(
-                            0, lambda: self._show_playlist_dialog(force_refresh=True)
-                        )
-                except RuntimeError:
-                    self._playlist_dialog = None
-
-    def _show_playlist_dialog(self, force_refresh=False):
-        """Show a non-modal dialog listing all files in the current file list"""
-        from PyQt5.QtWidgets import (
-            QDialog,
-            QHBoxLayout,
-            QLabel,
-            QListWidget,
-            QListWidgetItem,
-        )
-
-        from ..ui.widgets import button_bar
-
-        # Check if file list exists
-        if not self._file_list and not self._is_remote_mode:
-            self.show_status_message("No files found. Load an image first.")
-            return
-
-        # If dialog already exists and is visible, just raise it (unless force_refresh is True)
-        if hasattr(self, "_playlist_dialog") and self._playlist_dialog is not None:
-            try:
-                if self._playlist_dialog.isVisible():
-                    if force_refresh:
-                        self._playlist_dialog.close()
-                    else:
-                        self._playlist_dialog.raise_()
-                        self._playlist_dialog.activateWindow()
-                        return
-            except RuntimeError:
-                # Dialog was deleted, create a new one
-                self._playlist_dialog = None
-
-        dialog = QDialog(self)
-        dialog.setWindowTitle("File list")
-        set_hand_cursor(dialog)
-        dialog.setMinimumSize(440, 300)  # (the search field, and names as long as a LOFAR image's whole)
-        fit_to_screen(dialog, 550, 700)
-
-        # Store reference to prevent garbage collection
-        self._playlist_dialog = dialog
-
-        layout = dialog_layout(dialog)
-
-        # Search box, with the filter and file count beside it
-        header_layout = QHBoxLayout()
-        header_layout.setSpacing(SPACE_S)
-
-        search_input = QLineEdit()
-        search_input.setPlaceholderText("Search files…")
-        search_input.setClearButtonEnabled(True)
-        header_layout.addWidget(search_input, 1)
-
-        # The filter and the count as a plain note (a badge read as a button)
-        count = len(self._file_list)
-        info_note = QLabel(f"{self._file_filter_pattern} · {count} file{'' if count == 1 else 's'}")
-        info_note.setObjectName("Meta")
-        info_note.setToolTip("The file filter pattern and the files it matches")
-        header_layout.addWidget(info_note)
-
-        layout.addLayout(header_layout)
-
-        # File list: the names, each item keeping its place in the list
-        file_list_widget = QListWidget()
-        # A name too long for the window keeps its start and its end
-        file_list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        file_list_widget.setTextElideMode(Qt.ElideMiddle)
-
-        def add_item(index, path):
-            item = QListWidgetItem(os.path.basename(path))
-            item.setData(Qt.UserRole, index)
-            item.setToolTip(os.path.basename(path))
-            file_list_widget.addItem(item)
-
-        original_items = list(enumerate(self._file_list))
-        for i, path in original_items:
-            add_item(i, path)
-
-        # Search/filter function
-        def filter_files(search_text):
-            search_text = search_text.lower().strip()
-            file_list_widget.clear()
-
-            if not search_text:
-                # Show all items
-                for idx, path in original_items:
-                    add_item(idx, path)
-                # Restore selection
-                if self._file_list_index >= 0:
-                    file_list_widget.setCurrentRow(self._file_list_index)
-            else:
-                # Filter items
-                for idx, path in original_items:
-                    filename = os.path.basename(path).lower()
-                    if search_text in filename:
-                        add_item(idx, path)
-
-        search_input.textChanged.connect(filter_files)
-
-        # Highlight current file
-        if self._file_list_index >= 0:
-            file_list_widget.setCurrentRow(self._file_list_index)
-
-        layout.addWidget(file_list_widget, stretch=1)
-
-        # Store references for use in callbacks
-        viewer = self
-
-        def on_open():
-            """Handle opening a selected file with proper error handling"""
-            try:
-                # Check if viewer is still valid
-                if not viewer or not hasattr(viewer, "_file_list"):
-                    dialog.close()
-                    return
-
-                # Get selected item
-                current_item = file_list_widget.currentItem()
-                if not current_item:
-                    viewer.show_status_message("Please select a file first.")
-                    return
-
-                original_idx = current_item.data(Qt.UserRole)
-                if original_idx is None or original_idx < 0 or original_idx >= len(viewer._file_list):
-                    viewer.show_status_message("Invalid file selection.")
-                    return
-
-                new_path = viewer._file_list[original_idx]
-
-                # A local file may have gone since the list was made
-                if not viewer._is_remote_mode and not os.path.exists(new_path):
-                    viewer.show_status_message(
-                        f"File no longer exists: {os.path.basename(new_path)}"
-                    )
-                    return
-
-                remote = viewer._is_remote_mode
-                if viewer._load_file_index(original_idx):
-                    # Clear search and refresh list to show current selection
-                    try:
-                        search_input.clear()
-                        if remote:
-                            file_list_widget.setCurrentRow(original_idx)
-                    except RuntimeError:
-                        # Dialog was closed during the download, that's okay
-                        pass
-
-            except RuntimeError:
-                # Viewer was deleted
-                dialog.close()
-            except Exception as e:
-                try:
-                    viewer.show_status_message(f"Error loading file: {str(e)}")
-                except Exception:
-                    pass
-
-        def on_double_click(item):
-            on_open()
-
-        def on_close():
-            dialog.close()
-
-        def on_dialog_destroyed():
-            """Clean up reference when dialog is destroyed"""
-            if getattr(viewer, "_playlist_dialog", None) == dialog:
-                viewer._playlist_dialog = None
-
-        file_list_widget.itemDoubleClicked.connect(on_double_click)
-        box, _ = button_bar(primary=("Open", on_open), secondary=("Close", on_close))
-        layout.addWidget(box)
-
-        # Set up dialog for non-modal behavior
-        dialog.setAttribute(Qt.WA_DeleteOnClose)
-        dialog.destroyed.connect(on_dialog_destroyed)
-
-        # Track dialog for garbage collection
-        dialog.destroyed.connect(
-            lambda: (
-                self._open_dialogs.remove(dialog)
-                if dialog in self._open_dialogs
-                else None
+            # Find current file in filtered list
+            current_basename = (
+                os.path.basename(self.imagename) if self.imagename else ""
             )
-        )
-        self._open_dialogs.append(dialog)
+            self._file_list_index = -1
+            for i, e in enumerate(filtered):
+                if e.name == current_basename:
+                    self._file_list_index = i
+                    break
 
-        # Show as non-modal
-        dialog.show()
+            self._update_nav_buttons()
+        else:
+            self._scan_directory_files(rescan_only=True)
+
+        found = len(self._file_list)
+        self.show_status_message(
+            f"{found or 'No'} file{'' if found == 1 else 's'} in {self._folder_name()} "
+            f"match{'es' if found == 1 else ''} {self._file_filter_pattern}"
+        )
+
+    def _show_playlist_dialog(self):
+        """The File list window: the files stepped through, to pick one"""
+        from ..dialogs.file_list import FileListWindow
+
+        window = self._file_list_window
+        if window is not None and not sip.isdeleted(window):
+            window.raise_()
+            window.activateWindow()
+            return
+        window = FileListWindow(self)
+        window.setAttribute(Qt.WA_DeleteOnClose)
+        self._file_list_window = window
+        self._open_dialogs.append(window)
+        window.destroyed.connect(lambda: self._file_list_closed(window))
+        window.show()
+
+    def _file_list_closed(self, window):
+        if self._file_list_window is window:
+            self._file_list_window = None
+        if window in self._open_dialogs:
+            self._open_dialogs.remove(window)
+
+    def _show_in_file_list(self):
+        """The File list window, if open, shows the files there are now."""
+        window = self._file_list_window
+        if window is not None and not sip.isdeleted(window):
+            window.refresh()
+
+    def open_listed(self, path):
+        """Open ``path``, one of the file list, picked by the user. Returns
+        whether it is shown (None if the user cancelled)."""
+        if path not in self._file_list:
+            self.show_status_message(f"{os.path.basename(path)} is no longer in the list")
+            return False
+        page = getattr(self, "page", None)
+        if page is not None:  # (the pane may not be the one in front)
+            page.set_active_pane(self)
+            self.window().tab_widget.setCurrentWidget(page)
+        return self._load_file_index(self._file_list.index(path))
