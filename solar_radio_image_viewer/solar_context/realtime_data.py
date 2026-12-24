@@ -69,18 +69,6 @@ class KpIndexData:
         """Get NOAA geomagnetic storm scale level based on max Kp."""
         return storm_words(self.kp_max)
 
-    @property
-    def tone(self) -> Optional[str]:
-        """Get the tone of the Kp value (None when very quiet)."""
-        kp = self.kp_max
-        if kp >= 7:
-            return "error"
-        elif kp >= 4:
-            return "warning"
-        elif kp >= 2:
-            return "success"
-        return None
-
 
 @dataclass
 class F107FluxData:

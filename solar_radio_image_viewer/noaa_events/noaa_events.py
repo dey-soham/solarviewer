@@ -205,24 +205,6 @@ class SolarEvent:
         return f"{begin} – {end}"
 
     @property
-    def duration_minutes(self) -> Optional[int]:
-        """Calculate event duration in minutes."""
-        try:
-            if not self.begin_time or not self.end_time:
-                return None
-            begin = _clock(self.begin_time)
-            end = _clock(self.end_time)
-            if begin == "////" or end == "////":
-                return None
-            begin_mins = int(begin[:2]) * 60 + int(begin[2:])
-            end_mins = int(end[:2]) * 60 + int(end[2:])
-            if end_mins < begin_mins:
-                end_mins += 24 * 60  # Crosses midnight
-            return end_mins - begin_mins
-        except (ValueError, IndexError):
-            return None
-
-    @property
     def flare_class(self) -> Optional[str]:
         """Extract flare class for XRA events (e.g., 'M1.9')."""
         if self.event_type == "XRA":

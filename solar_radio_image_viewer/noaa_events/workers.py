@@ -14,7 +14,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 from typing import Optional
 from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt, QThread, pyqtSignal
 from PyQt5.QtGui import QImage, QImageReader
@@ -161,7 +161,7 @@ def saved_early(path, day):
     still grow, so that it can be partial: one saved after that is final, and
     the archive is not asked again."""
     try:
-        saved = datetime.utcfromtimestamp(os.path.getmtime(path)).date()
+        saved = datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).date()
     except OSError:
         return False
     return still_growing(day) or (saved - day).days <= GROWING_DAYS

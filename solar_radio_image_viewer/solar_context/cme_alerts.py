@@ -60,13 +60,6 @@ class CMEEvent:
             return "Extreme"
 
     @property
-    def tone(self) -> str:
-        """Get the tone for the speed and Earth-directed status."""
-        if self.is_earth_directed:
-            return "error" if self.speed >= 1500 else "warning"
-        return "success"
-
-    @property
     def start_time_str(self) -> str:
         """Format start time."""
         return self.start_time.strftime("%Y-%m-%d %H:%M")
