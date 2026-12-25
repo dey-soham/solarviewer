@@ -88,12 +88,16 @@ class Layer(NamedTuple):
     # Where its colour starts and where it is full, in the unit of its image
     low: Optional[float] = None
     high: Optional[float] = None
+    # Of another series than that of the image on screen: one of its files, to
+    # find the others by
+    like: str = ""
+    source: str = ""  # as that of a picture
 
 
 class Picture(NamedTuple):
     """An image under the colours, as :func:`pictures_of` makes them."""
 
-    path: str
+    path: str  # "" while there is none
     ring: tuple = (None, None)  # what is shown of it, from and to in solar radii
     low: Optional[float] = None  # where it is black and at its brightest, in the unit of its image
     high: Optional[float] = None
@@ -101,6 +105,7 @@ class Picture(NamedTuple):
     top: float = 0.85  # its brightest, 0 to 1: dimmed, so that the colours over it lead
     filter: str = ""  # a radial filter (radial_filter.MODES), "" for none
     shown: bool = True
+    source: str = ""  # Helioviewer's name of its instrument ("AIA 171"), for one that is from there
 
 
 class Composite(NamedTuple):
@@ -179,6 +184,19 @@ def pictures_of(paths):
         pixel = np.linalg.norm(np.diff(place.directions([0, 1], [0, 0]), axis=0))
         found.append((float(pixel), picture))
     return tuple(picture for _, picture in sorted(found, key=lambda item: item[0]))
+
+
+def picture_from(source):
+    """The :class:`Picture` of an instrument of Helioviewer, by its name there,
+    until its image has come."""
+    ring = CORONAGRAPHS.get(source.partition("-")[0].rpartition(" ")[2])
+    return Picture("", ring, gamma=1.0, top=0.75, source=source) if ring else Picture("", source=source)
+
+
+def in_order(pictures):
+    """The ``pictures`` as they lie on each other, the finest first: a part of
+    the disk, the whole of it, and the coronagraphs from the inside out."""
+    return tuple(sorted(pictures, key=lambda picture: tuple(edge or 0 for edge in picture.ring)))
 
 
 def _whole_disk(place):

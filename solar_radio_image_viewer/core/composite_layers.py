@@ -30,15 +30,15 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``composite_images``, ``go_to_file``,
-    ``go_to_plane``, ``image_summary_meta``,
-    ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
+    ``composite_files``, ``_composite_stays``, ``composite_images``, ``fetch_image``, ``_fetching``,
+    ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
+    ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
     ``plane``, ``planes``,
     ``_server_image``, ``set_composite``, ``show_composite``,
-    ``show_status_message``, ``shown_composite``, ``source_path``,
+    ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
     ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
-    ``turn_composite``, ``_update_stokes_combo_state``, ``_view_kind``, ``window``
+    ``turn_composite``, ``_update_stokes_combo_state``, ``_view_asked``, ``_view_kind``, ``window``
     """
 
     layers_block = None
@@ -55,6 +55,7 @@ class CompositeLayersMixin:
         block.colour_wanted.connect(self._offer_colours)
         block.menu_wanted.connect(self._offer_layer_menu)
         block.remove_wanted.connect(self.remove_layer)
+        block.stop_wanted.connect(self.leave_image)
         block.add_wanted.connect(self.offer_composites)
         block.reset_wanted.connect(self.reset_composite)
         block.changed.connect(self._draw_layers_otherwise)
@@ -106,40 +107,50 @@ class CompositeLayersMixin:
     def _layer_lines(self):
         """The Line of each image, from the top down: the highest frequency
         first, as in the key, and the pictures last."""
-        from ..processing.companions import of_channels
         from ..processing.composite_words import layer_row, picture_row
 
-        facts, kelvin = self.shown_composite().facts, self._in_kelvin()
-        layers, pictures = facts.composite.layers, facts.composite.pictures
-        lines, own = [], self.own_layer()
-        for i, layer in enumerate(layers):
-            row, drawn = layer_row(facts, i, kelvin), facts.layers[i]
-            name = os.path.basename(layer.path)
-            if of_channels(layers):
-                name += f", {self.planes()[layer.plane].name}"
-            if drawn.error:
-                tip = drawn.error
-            elif i == own:
-                tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
-            else:
-                tip = f"{name}\nClick to have it as the image of this tab"
-            lines.append(Line(i, row.name, row.offset, row.value, layer.colour, layer.shown, row.drawn, own=i == own, tip=tip))
-        if facts.composite.kind == "frequencies":
+        facts, kelvin, own = self.shown_composite().facts, self._in_kelvin(), self.own_number()
+        composite, lines = facts.composite, []
+        for i, layer in enumerate(composite.layers):
+            lines.append(self._line_of(i, layer, layer_row(facts, i, kelvin), facts.layers[i], own))
+        if composite.kind == "frequencies":
             lines.reverse()
-        for i, picture in enumerate(pictures):
-            row, drawn = picture_row(facts, i), facts.pictures[i]
-            tip = drawn.error or os.path.basename(picture.path)
-            lines.append(
-                Line(len(layers) + i, row.name, row.offset, row.value, "", picture.shown, row.drawn, row.far, tip=tip)
-            )
+        for i, picture in enumerate(composite.pictures):
+            number, row = len(composite.layers) + i, picture_row(facts, i)
+            lines.append(self._line_of(number, picture, row, facts.pictures[i], own))
         return lines
 
-    def own_layer(self):
-        """The number of the layer that is the image of the pane, None if it is
-        not in its composite."""
-        own = os.path.abspath(self.source_path()), self.plane
-        images = [(layer.path and os.path.abspath(layer.path), layer.plane) for layer in self.composite.layers]
-        return images.index(own) if own in images else None
+    def _line_of(self, number, image, row, drawn, own):
+        """The Line of an ``image``, a layer or a picture: what is said of it in
+        the key, ``row``, and how it is ``drawn``; ``own``: which is the pane's."""
+        from ..processing.companions import of_channels
+
+        layers, value, busy = self.composite.layers, row.value, False
+        name = os.path.basename(image.path)
+        if number < len(layers) and of_channels(layers):
+            name += f", {self.planes()[image.plane].name}"
+        waits = self.fetching_words(image)
+        if waits is not None:
+            value, tip, busy = waits
+        elif drawn.error:
+            tip = f"{name}\n{drawn.error}" if name else drawn.error
+        elif number == own:
+            tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
+        else:
+            tip = f"{name}\nClick to have it as the image of this tab"
+        return Line(
+            number, row.name, row.offset, value, getattr(image, "colour", ""), image.shown, row.drawn, row.far,
+            own=number == own, busy=busy, tip=tip,
+        )
+
+    def own_number(self):
+        """The number of the image of the composite, its layers before its
+        pictures, that is the one of the pane; None if none is."""
+        path, plane = os.path.abspath(self.source_path()), self.plane
+        images = [(layer.path, layer.plane) for layer in self.composite.layers]
+        images += [(picture.path, plane) for picture in self.composite.pictures]
+        there = (n for n, (of, at) in enumerate(images) if of and (os.path.abspath(of), at) == (path, plane))
+        return next(there, None)
 
     def _in_kelvin(self):
         return self._view_kind()[1] == "k"
@@ -192,18 +203,40 @@ class CompositeLayersMixin:
     # ---------------------------------------------------------- the images
     def go_to_layer(self, number):
         """The image of a row is that of the pane from now on. The composite
-        stays as it is: only what is measured is another image."""
+        stays as it is: only what is measured is another image. One that is still
+        to come from Helioviewer is asked for."""
         self.canvas.setFocus()
-        drawn = (*self.composite.layers, *self.composite.pictures)[number]
-        if number >= len(self.composite.layers) or number == self.own_layer():
+        composite, own = self.composite, self.own_number()
+        image, of_layers = (*composite.layers, *composite.pictures)[number], number < len(composite.layers)
+        path = self.layer_files()[number] if of_layers else image.path
+        if number == own or image.source in self._fetching:
             return
-        path = self.layer_files()[number]
-        if not path:
+        if not path and image.source:
+            self.fetch_image(image.source)
+        elif not path:
             self.show_status_message(f"{self._name_of(number)}: no image at this time")
         elif path == self.composite_files()[1]:  # (another channel of the cube)
-            self.go_to_plane(drawn.plane)
+            self.go_to_plane(image.plane)
+        elif self._is_remote_mode and not (of_layers and not image.like):
+            self.show_status_message(
+                f"{self._name_of(number)} is on this computer, and the images of this tab on a server: "
+                "its menu opens it in a new tab"
+            )
         else:
-            self.go_to_file(path)
+            self._composite_stays, self._view_asked = True, self._sky_view()
+            try:
+                self.go_to_file(path, None if self._is_remote_mode else self._view_for(path, of_layers))
+            finally:
+                self._composite_stays, self._view_asked = False, None
+
+    def _view_for(self, path, of_layers):
+        """The (sky frame, unit) that the image ``path`` of the composite is
+        converted to, for the pane to stay in its own: None each where the file
+        is in that."""
+        from ..processing.image_meta import sky_frame
+
+        frame, unit = self._view_kind()
+        return None if frame == sky_frame(path) else frame, unit if of_layers and unit == "k" else None
 
     def _name_of(self, number):
         return next((line.name for line in self._layer_lines() if line.number == number), "")
@@ -240,7 +273,7 @@ class CompositeLayersMixin:
         alone is no composite."""
         composite = self.composite
         images, count = [*composite.layers, *composite.pictures], len(composite.layers)
-        if number == self.own_layer():
+        if number == self.own_number():
             self.show_status_message("The image of this tab is always in its composite: hide it with its eye instead")
             return
         name = self._name_of(number)
@@ -320,7 +353,7 @@ class CompositeLayersMixin:
         composite, menu = self.composite, QMenu(self)
         menu.setToolTipsVisible(True)
         image = (*composite.layers, *composite.pictures)[number]
-        own, of_layers = number == self.own_layer(), number < len(composite.layers)
+        own, of_layers = number == self.own_number(), number < len(composite.layers)
         menu.addAction("Hide" if image.shown else "Show").triggered.connect(lambda: self.hide_layer(number))
         menu.addAction("It alone, or all again").triggered.connect(lambda: self.hide_layer(number, alone=True))
         if of_layers:
@@ -329,6 +362,12 @@ class CompositeLayersMixin:
         opened = menu.addAction("Open in a new tab")
         opened.setEnabled(bool(image.path))
         opened.triggered.connect(lambda: self._open_layer_apart(number))
+        if image.source in self._fetching:
+            menu.addAction("Stop fetching").triggered.connect(lambda: self.leave_image(number))
+        elif image.source:
+            nearest = menu.addAction("Nearest in time, from Helioviewer")
+            nearest.setToolTip("The image nearest to that of this tab now, where a step has gone away from it")
+            nearest.triggered.connect(lambda: self.fetch_image(image.source))
         remove = menu.addAction("Take out")
         remove.setEnabled(not own)
         remove.setToolTip("The image of this tab is always in its composite" if own else "")

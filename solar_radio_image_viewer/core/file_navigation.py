@@ -914,7 +914,7 @@ class FileNavigationMixin:
         if not run_in_thread(self, "Stopping the last download…", thread.wait, limit_ms):
             raise RuntimeError("the last download has not stopped yet, try again in a moment")
 
-    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False, display=None):
+    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False, display=None, view=None):
         """Load file ``new_index`` of the file list (as next/previous do);
         once it is shown, the status bar says ``done`` and its name. A
         dynamic spectrum in the list goes to the Dynamic Spectrum Viewer and
@@ -922,7 +922,8 @@ class FileNavigationMixin:
         where that has been read. ``stepping``: a dynamic spectrum, or a
         server's file that would not open before, is left alone, and
         PASSED_OVER returned. ``display``: the one it is kept in, lock or
-        none (a _shown_display)."""
+        none (a _shown_display). ``view``: the (sky frame, unit) it is converted
+        to, as converted_to gives them; None: those of the image before."""
         listed_path = new_path = self._file_list[new_index]
         server_image = None
         if self._is_remote_mode:
@@ -955,7 +956,7 @@ class FileNavigationMixin:
         # sky frame and unit it was converted to, and with the range lock
         # on the display (read here: a converted image is loaded twice, as
         # the file is and then converted)
-        frame, unit = self.converted_to()
+        frame, unit = view or self.converted_to()
         self._step_view = self._view_shown(turned=frame is not None)
         self._step_display = display or (self._shown_display() if self.range_locked else None)
         # The file as it is stays unseen when a converted view follows it
@@ -992,14 +993,15 @@ class FileNavigationMixin:
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
         return shown
 
-    def go_to_file(self, path):
+    def go_to_file(self, path, view=None):
         """The image ``path`` in the place of the one shown, as a step goes to
-        one (in its view, sky frame and unit), from any folder: that is the one
-        stepped through from then on. On the server it is one of that. Returns
-        what _load_file_index does."""
+        one (in its view, sky frame and unit, or converted to ``view``: see
+        _load_file_index), from any folder: that is the one stepped through from
+        then on. On the server it is one of that. Returns what _load_file_index
+        does."""
         place = self.place_in_list(path) if self._is_remote_mode else self._place_of(path)
         if place >= 0:
-            return self._load_file_index(place)
+            return self._load_file_index(place, view=view)
         base, pattern, listed = self._file_base_dir, self._file_filter_pattern, self._file_list
         if self._is_remote_mode:
             files = [path]
@@ -1016,7 +1018,7 @@ class FileNavigationMixin:
             self._file_base_dir = folder
         self._file_filter_pattern = _own_pattern(path)
         self._take_file_list(files)
-        shown = self._load_file_index(files.index(path)) if path in files else False
+        shown = self._load_file_index(files.index(path), view=view) if path in files else False
         if not shown:
             self._file_base_dir, self._file_filter_pattern = base, pattern
             self._take_file_list(listed)

@@ -43,6 +43,7 @@ class Line(NamedTuple):
     drawn: bool = True
     far: bool = False  # the offset is large enough to be a warning
     own: bool = False  # it is the image of the pane
+    busy: bool = False  # it is on its way
     tip: str = ""
 
 
@@ -55,6 +56,7 @@ class LayersBlock(QWidget):
     colour_wanted = pyqtSignal(int, QPoint)  # another colour, to be chosen at this place of the screen
     menu_wanted = pyqtSignal(int, QPoint)
     remove_wanted = pyqtSignal(int)
+    stop_wanted = pyqtSignal(int)  # it is not to be waited for
     add_wanted = pyqtSignal()
     reset_wanted = pyqtSignal()
     changed = pyqtSignal(str, object)  # how they are drawn: a field of the Composite, what it is to be
@@ -274,11 +276,19 @@ class LayerRow(QFrame):
             layout.addWidget(button)
         self.name, self.offset, self.value = QLabel(), QLabel(), QLabel()
         self.offset.setObjectName("Meta")
-        self.value.setObjectName("Mono")
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         layout.addWidget(self.name)
         layout.addWidget(self.offset)
         layout.addWidget(self.value, 1)  # (with room for a longer one: it changes with the pointer)
+        self.stop_button = QToolButton()
+        self.stop_button.setObjectName("RowButton")
+        self.stop_button.setFixedSize(18, 18)
+        self.stop_button.setIconSize(QSize(10, 10))
+        self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
+        self.stop_button.setAccessibleName("Stop fetching")
+        self.stop_button.setToolTip("Do not wait for it")
+        self.stop_button.clicked.connect(lambda: self._block.stop_wanted.emit(self.line.number))
+        layout.addWidget(self.stop_button)
         themed(self, lambda _palette: self._draw())
 
     def show_line(self, line):
@@ -286,13 +296,17 @@ class LayerRow(QFrame):
         before, self.line = self.line, line
         # (every drawing lights all labels of the page: panels' show_image_context)
         for label in (self.name, self.offset, self.value):
-            label.setEnabled(line.shown and line.drawn)
+            label.setEnabled(line.shown and line.drawn or label is self.value and not line.drawn)
         self.value.setText(line.value)
         if line == before:
             return
         self.name.setText(line.name)
         self.offset.setText(line.offset)
         set_tone(self.offset, "warning" if line.far else None)
+        # (numbers stand in columns, words do not)
+        self.value.setObjectName("Mono" if line.drawn else "Meta")
+        set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
+        self.stop_button.setVisible(line.busy)
         self.setToolTip(line.tip)
         self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
         self.setProperty("own", line.own)
@@ -310,6 +324,7 @@ class LayerRow(QFrame):
         if self.line is None:
             return
         shown = self.line.shown
+        self.stop_button.setIcon(launcher_icon("pane_close.svg", 10))
         self.eye.setIcon(launcher_icon("eye.svg" if shown else "eye_off.svg", SWATCH + 1))
         self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Alt+click: it alone, or all again)")
         self.swatch.setIcon(_swatch(self.line.colour, self.line.shown and self.line.drawn, self.devicePixelRatioF()))

@@ -105,6 +105,9 @@ class CompositeCard(QFrame):
                 if wanted.choice.possible:
                     self._asked(wanted.choice)
                     return
+                if wanted.choice.elsewhere:
+                    wanted.folder_button.setFocus(Qt.TabFocusReason)
+                    return
             focused = self.focusWidget()
             if focused is None or focused.focusPolicy() == Qt.NoFocus:  # (a row that is greyed now)
                 self._focus_first()
@@ -126,12 +129,16 @@ class CompositeCard(QFrame):
         super().closeEvent(event)
         self.closed.emit()
 
-    def show_above(self, button):
-        """Over the ``button``, their right edges in line."""
+    def show_above(self, button, kind=""):
+        """Over the ``button``, their right edges in line. ``kind``: the row
+        that is asked for has the keys."""
         self._button, self._wanted = button, None
         self._place()
         self.show()
         self._focus_first()
+        asked = next((row for row in self.rows if row.kind == kind and row.focusPolicy() != Qt.NoFocus), None)
+        if asked is not None:
+            asked.setFocus(Qt.TabFocusReason)
 
     def _place(self):
         """As high as its rows need, over its button."""
@@ -181,10 +188,11 @@ class ChoiceRow(QFrame):
         words.addLayout(name)
         words.addWidget(self.said)
         layout.addLayout(words, 1)
-        self.options, self.ticks = QComboBox(), TickBox()
+        self.options, self.ticks = OptionBox(), TickBox()
         for box in (self.options, self.ticks):
             box.setFixedWidth(OPTIONS_WIDTH)
             layout.addWidget(box)
+        self.options.currentIndexChanged.connect(self._say)
         self.folder_button = link_button("Other folder…", self.elsewhere.emit)
         self.folder_button.setToolTip("Look for the images of the other frequencies in a folder you choose")
         layout.addWidget(self.folder_button)
@@ -203,7 +211,6 @@ class ChoiceRow(QFrame):
         live = choice.possible or choice.looking
         self.title.setText(choice.title)
         self.title.setEnabled(live)
-        self.said.setText(choice.said)
         self.tick.setVisible(there)
         self.folder_button.setVisible(choice.elsewhere)
         self.options.setVisible(bool(choice.possible and choice.options and not choice.most))
@@ -211,17 +218,24 @@ class ChoiceRow(QFrame):
         if choice.options and choice.most:
             self.ticks.offer(choice.options, choice.chosen, choice.always, choice.most)
         elif choice.options:
-            self.options.clear()
-            self.options.addItems(choice.options)
-            self.options.setCurrentIndex(choice.chosen[0] if choice.chosen else 0)
+            self.options.offer(choice.options, choice.chosen[0])
+        self._say()
         self.setFocusPolicy(Qt.StrongFocus if live else Qt.NoFocus)
         self.setCursor(Qt.PointingHandCursor if live else Qt.ArrowCursor)
         self.setAccessibleName(choice.title)
-        self.setAccessibleDescription(choice.said)
         self.setProperty("live", live)
         self.style().unpolish(self)
         self.style().polish(self)
         self._draw()
+
+    def _say(self):
+        """What it is made of, with the option that is chosen now."""
+        if self._choice is None:
+            return
+        option = self.choice.option if self._choice.possible else None
+        said = option.said if option is not None and option.said else self._choice.said
+        self.said.setText(said)
+        self.setAccessibleDescription(said)
 
     def _draw(self):
         if self._choice is not None:
@@ -242,6 +256,47 @@ class ChoiceRow(QFrame):
                 rows[step].setFocus(Qt.TabFocusReason)
         else:
             super().keyPressEvent(event)
+
+
+class OptionBox(QComboBox):
+    """The images, or the ways, to choose from in a row: what cannot be chosen
+    is greyed and says why."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setToolTip("Which image to take")
+        self.setAccessibleName("Which image")
+        self.setModel(QStandardItemModel(self))
+        self.setItemDelegate(DisabledItemDelegate(self))
+
+    def offer(self, options, chosen):
+        """The ``options`` (composite_choices.Option), the one numbered
+        ``chosen`` in the box."""
+        self.blockSignals(True)  # (one is chosen after the other)
+        self.model().clear()
+        for option in options:
+            item = QStandardItem(option.listed or option.name)
+            item.setData(option.name, Qt.UserRole)
+            item.setEnabled(not option.why)
+            item.setToolTip(option.why or option.said)
+            self.model().appendRow(item)
+        self.setCurrentIndex(chosen)
+        self.blockSignals(False)
+        self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + 2 * SPACE_M)  # (which the closed box cuts)
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            event.ignore()  # (it makes the row)
+        else:
+            super().keyPressEvent(event)
+
+    def paintEvent(self, event):
+        painter, option = QStylePainter(self), QStyleOptionComboBox()
+        self.initStyleOption(option)
+        room = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self).width()
+        option.currentText = self.fontMetrics().elidedText(self.currentData() or "", Qt.ElideRight, room)
+        painter.drawComplexControl(QStyle.CC_ComboBox, option)
+        painter.drawControl(QStyle.CE_ComboBoxLabel, option)
 
 
 class TickBox(QComboBox):

@@ -14,11 +14,22 @@ from PyQt5.QtCore import QObject, Qt, pyqtSignal
 from PyQt5.QtWidgets import QAction, QFileDialog
 
 from ..processing.companions import HERE, look
-from ..processing.composite_choices import LATER, MADE, TITLES, Shown, choices, made_of
-from ..processing.instruments import detect_instrument
+from ..processing.composite_choices import (
+    LATER,
+    MADE,
+    TITLES,
+    Open,
+    Shown,
+    choices,
+    layers_of,
+    made_of,
+    to_remember,
+)
+from ..processing.instruments import detect_instrument, of_coronagraph, short_name
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import COMPOSITE_NEEDED, ITSELF_NEEDED, say_image_needed
 from ..ui.icons import launcher_icon
+from ..ui.open_image import choose_image
 from ..ui.styles import themed
 from ..ui.widgets import segmented
 
@@ -28,7 +39,11 @@ logger = logging.getLogger(__name__)
 COMMANDS = {
     "frequencies": "Every frequency of the folder at the time of the image, each in a colour of its own",
     "contours": "The 50 % contour of every frequency at the time of the image, over the image",
+    "euv": "An image of the extreme ultraviolet under the image: one that is open, the nearest from Helioviewer, a file",
+    "corona": "A coronagraph's image round the image: one that is open, the nearest from Helioviewer, a file",
+    "radio": "A radio image over an image of the extreme ultraviolet or of a coronagraph: one that is open, or a file",
 }
+ASK = "euv", "corona", "radio"  # which image it is to be, is asked with the card
 BUTTON_TIP = "Composite (C): several images in one picture"
 
 
@@ -79,13 +94,13 @@ class CompositeControlsMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``call_later``, ``canvas_bar``, ``compared``, ``composite``, ``composite_around``,
-    ``composite_files``, ``current_header``, ``current_image_data``,
-    ``image_frequency``, ``own_name``, ``page``, ``_place_of_axes``, ``plane``, ``planes``,
-    ``set_composite``, ``show_status_message``, ``source_path``,
-    ``stokes_combo``, ``_time_of_image``, ``_tool_button``, ``window``
+    ``composite_files``, ``current_header``, ``current_image_data``, ``fetch_images``, ``_fetching``,
+    ``image_frequency``, ``_is_remote_mode``, ``own_name``, ``page``, ``_place_of_axes``, ``plane``, ``planes``,
+    ``set_composite``, ``show_status_message``, ``shown_composite``, ``source_folder``, ``source_path``,
+    ``stokes_combo``, ``_time_of_image``, ``_tool_button``, ``_view_kind``, ``window``
     """
 
-    _picked: dict = {}  # what was chosen the last time in the rows of the card: kind -> (options, numbers)
+    _picked: dict = {}  # what was chosen the last time in the rows of the card, by their kind (to_remember)
     _composite_card = None
     _composite_look = None  # a _Look that runs
     _composite_found = None  # the Around found last
@@ -102,9 +117,10 @@ class CompositeControlsMixin:
         return segmented([button])
 
     # --------------------------------------------------------- the card
-    def offer_composites(self, folder=None):
+    def offer_composites(self, folder=None, kind=""):
         """The card with what can be made of the image on screen, and of those
-        in ``folder`` if it is not to be those beside it."""
+        in ``folder`` if it is not to be those beside it. The keys are on the row
+        of this ``kind``, if one is asked for."""
         if self.current_image_data is None:
             say_image_needed(self)
             return
@@ -123,7 +139,7 @@ class CompositeControlsMixin:
         known = None if folder else self._around_known()
         self._fill_card(known)
         bar = self.canvas_bar
-        card.show_above(self.composite_button if self.composite_button.isVisibleTo(bar) else bar)
+        card.show_above(self.composite_button if self.composite_button.isVisibleTo(bar) else bar, kind)
         self._look_around(folder, known)
 
     def _card_closed(self):
@@ -197,9 +213,12 @@ class CompositeControlsMixin:
         composite = self.composite
         if composite is None:
             return ()
-        if composite.kind == "frequencies" and not composite.colour:
-            return ("contours",)
-        return (composite.kind,)
+        kinds = {"corona" if picture.ring[0] else "euv" for picture in composite.pictures}
+        if composite.kind != "frequencies":
+            kinds.add(composite.kind)
+        elif len(composite.layers) > 1:
+            kinds.add("frequencies" if composite.colour else "contours")
+        return kinds
 
     def _shown_image(self):
         """The composite_choices.Shown of the image on screen."""
@@ -208,38 +227,67 @@ class CompositeControlsMixin:
             no_place = ""
         except ValueError as e:
             no_place = str(e)
-        time = self._time_of_image()
-        instrument = detect_instrument(self.current_header or {}, self.source_path())
+        path, frequency = self.composite_files()[1], self.image_frequency()
         beside = [pane for pane in self.page.panes if pane.current_image_data is not None]
+        kind = self.image_kind()
         return Shown(
-            path=self.composite_files()[1],
-            radio=instrument is None or self.image_frequency() is not None,
-            clock=f"{time:%H:%M:%S}" if time else "",
+            path=path,
+            kind=kind,
+            name="" if kind == "radio" else short_name(self.current_header or {}, path),
+            time=self._time_of_image(),
+            frequency=frequency and frequency * 1e6,
+            plane=self.plane,
             product=self.stokes_combo.currentText(),
             stokes=tuple(self._available_stokes),
             no_place=no_place,
             beside=tuple(pane.own_name() for pane in beside),
+            open=tuple(self._images_open()),
+            under=tuple(self._kinds_there()),
         )
+
+    def image_kind(self):
+        """What the image shown is to a composite: a "radio" image, or a picture
+        of the Sun's disk, "euv", or of the "corona"."""
+        instrument = detect_instrument(self.current_header or {}, self.source_path())
+        if instrument is None or self.image_frequency() is not None:
+            return "radio"
+        return "corona" if of_coronagraph(instrument) else "euv"
+
+    def _images_open(self):
+        """The images of the other panes of the window, each file once, as
+        composite_choices.Open."""
+        found = {}
+        for pane in self.window().all_panes():
+            if pane.current_image_data is None or pane.source_path() == self.source_path():
+                continue
+            path, kind = pane.source_path(), pane.image_kind()
+            name = pane.own_name() if kind == "radio" else short_name(pane.current_header or {}, path)
+            found[path] = Open(path, name, kind, pane._time_of_image(), pane.layers_to_give() if kind == "radio" else ())
+        return found.values()
+
+    def layers_to_give(self):
+        """What the radio image of the pane gives another composite: the layers
+        of its own one, if that has several frequencies, or itself."""
+        from ..processing.composite import Layer
+
+        composite = self.composite
+        if composite is not None and composite.kind == "frequencies" and all(layer.path for layer in composite.layers):
+            return composite.layers
+        frequency = self.image_frequency()
+        product = layers_of(self.stokes_combo.currentText())
+        return (Layer(self.source_path(), product, self.plane, frequency and frequency * 1e6),)
 
     # ------------------------------------------------------- making one
     def make_composite(self, kind):
-        """Make what the row ``kind`` of the card says, as it stands there."""
+        """Make what the row ``kind`` of the card says, as it stands there; if
+        that is a question of which image, the card asks it."""
         if self.current_image_data is None:
             say_image_needed(self)
             return
-        (files, path), stop = self.composite_files(), threading.Event()
-        try:
-            self._composite_found = run_in_thread(
-                self, "Looking for the images of the same time…", _look_around,
-                path, files, self.composite_folder, self._around_known(), stop.is_set,
-            )
-        except Cancelled:
-            stop.set()
-            self.show_status_message("Composite cancelled")
+        if kind in ASK:
+            self.offer_composites(kind=kind)
             return
-        except Exception as e:
-            logger.exception("The images of the other frequencies could not be looked for")
-            self.show_status_message(f"No composite: the folder could not be read: {e}")
+        if not self._look_now():
             return
         rows = choices(self._shown_image(), self._around_known(), self._picked)
         choice = next(row for row in rows if row.kind == kind)
@@ -248,20 +296,72 @@ class CompositeControlsMixin:
         else:
             self.show_status_message(f"{choice.title}: {choice.said}")
 
+    def _look_now(self):
+        """Find out what is around the image, the window waiting for it. Returns
+        whether that is known; the status bar says why not."""
+        (files, path), stop = self.composite_files(), threading.Event()
+        try:
+            self._composite_found = run_in_thread(
+                self, "Looking for the images of the same time…", _look_around,
+                path, files, self.composite_folder, self._around_known(), stop.is_set,
+            )
+            return True
+        except Cancelled:
+            stop.set()
+            self.show_status_message("Composite cancelled")
+        except Exception as e:
+            logger.exception("The images of the other frequencies could not be looked for")
+            self.show_status_message(f"No composite: the folder could not be read: {e}")
+        return False
+
     def make_choice(self, choice):
-        """Make what a row of the card says."""
+        """Make what a row of the card says, and have what it needs from
+        Helioviewer fetched."""
+        option = choice.option
+        if option is not None and not option.path and not option.source:  # (a file)
+            path = choose_image(self, TITLES[choice.kind], self.source_folder())
+            if not path:
+                return
+            choice = choice._replace(options=(option._replace(path=path),), chosen=(0,))
+        remembered = to_remember(choice)
+        if remembered is not None:
+            self._picked[choice.kind] = remembered
         around = self._around_known()
-        if around is None:
+        if around is None and self._is_remote_mode and self._look_now():  # (what is there has to be fetched)
+            around = self._around_known()
+        if around is None and (choice.most or self._is_remote_mode):
             return  # (the pane went to another image in between)
-        self._picked[choice.kind] = choice.options, choice.chosen
-        composite = made_of(choice, self._shown_image(), around.spectrum(), self.composite)
+        found = around.spectrum() if choice.most else ()
+        try:
+            composite = run_in_thread(
+                self, f"{choice.title}…", made_of, choice, self._shown_image(), found, self.composite
+            )
+        except Cancelled:
+            self.show_status_message("Composite cancelled")
+            return
+        except ValueError as e:
+            self.show_status_message(f"No composite: {e}")
+            return
+        turned = self._view_kind()[0]
         if self.set_composite(composite, around):
-            what = "Composite" if composite.colour else "Contours"
-            drawn = len(self.shown_composite().facts.shown)
-            of = f"{drawn} frequenc{'y' if drawn == 1 else 'ies'}"
-            if drawn < len(composite.layers):
-                of += f", {len(composite.layers) - drawn} not drawn"
-            self.show_status_message(f"{what} of {of}: C shows the image alone")
+            self.fetch_images()
+            self.show_status_message(self._said_of_composite(turned != self._view_kind()[0]))
+
+    def _said_of_composite(self, turned):
+        """What the status bar says of a composite that was made. ``turned``: the
+        pane went to Solar X/Y with it."""
+        from ..processing.composite_words import source_name, what_it_is
+
+        if self._fetching:
+            names = " and ".join(map(source_name, self._fetching))
+            return f"{names} {'is' if len(self._fetching) == 1 else 'are'} on the way from Helioviewer"
+        facts = self.shown_composite().facts
+        composite = facts.composite
+        said = f"{'Composite' if composite.colour else 'Contours'} of {what_it_is(facts)}"
+        missing = sum(bool(drawn.error) for drawn in (*facts.layers, *facts.pictures))
+        if missing:
+            said += f", {missing} not drawn"
+        return f"{said}{', in Solar X/Y' if turned else ''}: C shows the image alone"
 
 
 class CompositeCommandsMixin:
@@ -279,7 +379,7 @@ class CompositeCommandsMixin:
         """Fill Image > Composite."""
         for kind in MADE:
             self._action(
-                menu, TITLES[kind],
+                menu, f"{TITLES[kind]}…" if kind in ASK else TITLES[kind],
                 lambda _on=False, kind=kind: self.tab_widget.currentWidget().make_composite(kind),
                 COMMANDS[kind], needs=ITSELF_NEEDED)
         menu.addSeparator()
