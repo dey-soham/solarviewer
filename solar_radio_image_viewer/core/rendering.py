@@ -15,8 +15,8 @@ from matplotlib.colors import LogNorm, Normalize
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
-from ..processing.image_meta import casa_info, casa_obs_time, fits_header
-from ..processing.image_meta import header_time, plane_frequency
+from ..processing.image_meta import beam_in_pixels, casa_info, casa_obs_time, fits_header
+from ..processing.image_meta import header_time, pixel_steps, plane_frequency
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from .canvas import READOUT_HINT
@@ -1585,19 +1585,15 @@ class RenderingMixin:
                     minor_deg = float(self.psf["minor"]["value"]) / 3600.0
 
                 if isinstance(self.psf["positionangle"]["value"], list):
-                    pa_deg = float(self.psf["positionangle"]["value"][0]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"][0])
                 else:
-                    pa_deg = float(self.psf["positionangle"]["value"]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"])
 
-                if self.current_wcs:
-                    from ..shape_annotations import pixel_scales_deg
-
-                    dx_deg = pixel_scales_deg(self.current_wcs)[0]
-                else:
-                    dx_deg = 1.0 / 3600
-
-                major_pix = major_deg / dx_deg
-                minor_pix = minor_deg / dx_deg
+                # (without coordinates a pixel counts as an arcsecond)
+                steps = pixel_steps(self.current_wcs) if self.current_wcs else np.diag([-1, 1]) / 3600
+                major_pix, minor_pix, pa_deg = beam_in_pixels(
+                    major_deg, minor_deg, pa_deg, steps, wcs_kind(getattr(ax, "wcs", None)) == "solar"
+                )
 
                 xlim = ax.get_xlim()
                 ylim = ax.get_ylim()

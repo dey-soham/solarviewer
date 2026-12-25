@@ -10,6 +10,7 @@ get their own copy, so changing what they get back cannot leak into the cache.
 
 import copy
 import logging
+import math
 import os
 import threading
 from collections import OrderedDict
@@ -215,6 +216,23 @@ def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
     return [float(v) for v in np.hypot(*pixel_steps(csys))]
+
+
+def beam_in_pixels(major, minor, angle, steps, solar=False):
+    """How a beam lies on the pixels of an image: its major and minor axis in
+    pixels, and the angle in degrees from the x axis towards the y axis at
+    which the major one is. ``angle`` is its position angle, from the north of
+    the image's frame through the east: where RA grows, but where Solar X
+    falls (``solar``). ``steps`` are the image's pixel_steps, in the unit of
+    ``major`` and ``minor``."""
+    turn, east = math.radians(angle), -1 if solar else 1
+    axes = np.array(
+        [[east * math.sin(turn) * major, east * math.cos(turn) * minor],
+         [math.cos(turn) * major, -math.sin(turn) * minor]]
+    )
+    ways, sizes, _ = np.linalg.svd(np.linalg.solve(steps, axes))
+    at = math.degrees(math.atan2(ways[1, 0], ways[0, 0]))
+    return float(sizes[0]), float(sizes[1]), (at + 90) % 180 - 90
 
 
 def world_degrees(csys, x, y):

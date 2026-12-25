@@ -10,11 +10,11 @@ Video window can say why something is missing.
 import logging
 
 import numpy as np
-from astropy.wcs import WCS
 from matplotlib.patches import Circle, Ellipse
 
+from ..coordinates.sky_grid import sky_wcs
 from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, north_of, sun_radius
-from ..processing.image_meta import plane_frequency
+from ..processing.image_meta import beam_in_pixels, plane_frequency
 from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
 from .coordinates import coordinate_type
 
@@ -24,14 +24,15 @@ _DATE_KEYS = ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS", "DATE")  # (DATE is w
 
 
 def _header_wcs(header):
+    """The 2D WCS of ``header`` in degrees, or None without sky coordinates."""
     try:
-        return WCS(header, naxis=2)
+        return sky_wcs(header)
     except Exception:
         return None
 
 
 def _pixel_scale_deg(wcs):
-    """Size of a pixel along x in degrees (astropy WCS works in degrees)."""
+    """Size of a pixel along x in degrees."""
     from astropy.wcs.utils import proj_plane_pixel_scales
 
     return float(abs(proj_plane_pixel_scales(wcs)[0]))
@@ -123,8 +124,9 @@ def beam_pixels(header):
     wcs = _header_wcs(header)
     if wcs is None:
         raise ValueError("no coordinates to size the beam")
-    scale = _pixel_scale_deg(wcs)
-    return major / scale, minor / scale, position_angle - 90
+    return beam_in_pixels(
+        major, minor, position_angle, wcs.pixel_scale_matrix, coordinate_type(header) == "hpc"
+    )
 
 
 def draw_beam(ax, header, style, report=None):
