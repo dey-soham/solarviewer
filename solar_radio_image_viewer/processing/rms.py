@@ -9,7 +9,7 @@ import numpy as np
 from .dependencies import IA
 from .fits_io import readable_image_path
 from .image_data import default_rms_box
-from .image_meta import axis_degrees, casa_obs_time, pixel_steps, sky_axes
+from .image_meta import axis_degrees, casa_obs_time, header_frame, pixel_steps, sky_axes
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
 
 MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
@@ -77,20 +77,25 @@ def noise_box(data, rms_box):
     return None, "no measured pixels near the edges"
 
 
-def sun_pixel(csys, shape, solar=False):
+def sun_pixel(csys, shape, header=None):
     """Pixel (x, y) of the Sun's centre in an image with coordinate system
     ``csys`` and [x, y] ``shape``, or None if it is not inside the image (or
-    cannot be worked out). ``solar`` is for an image in Solar X/Y whose
-    ``csys`` does not say so: CASA names the axes of a FITS file in HPLN and
-    HPLT Right Ascension and Declination."""
+    cannot be worked out). The ``header`` of a FITS file says what CASA's
+    ``csys`` of it does not: that it is in Solar X/Y (the axes HPLN and HPLT
+    are Right Ascension and Declination there), and the time of an image that
+    writes it apart from the day (it is taken at 0:00 there)."""
     try:
         world = list(csys.referencevalue()["numeric"])
-        if solar or "SOLAR-X" in [str(name) for name in csys.names()]:
+        if header_frame(header or {}) == "solar" or "SOLAR-X" in [str(name) for name in csys.names()]:
             world[0] = world[1] = 0.0  # helioprojective: the Sun is the origin
         else:
             from astropy.coordinates import get_sun
 
+            from ..coordinates.observer import image_time
+
             obs_time = casa_obs_time(csys.epoch())
+            if header is not None and "T" not in str(header.get("DATE-OBS")):
+                obs_time = image_time(header)
             if obs_time is None:
                 return None
             sun = get_sun(obs_time)
@@ -103,15 +108,15 @@ def sun_pixel(csys, shape, solar=False):
     return None
 
 
-def remove_pixels_away_from_sun(pix, csys, radius_arcmin=55, solar=False):
+def remove_pixels_away_from_sun(pix, csys, radius_arcmin=55, header=None):
     """``pix`` ([x, y]) with every pixel further than ``radius_arcmin`` from
     the Sun's centre blank (NaN); from the image's centre when the Sun is not
     in the image. Blank, not 0: a 0 is a value (0 degrees is a polarization
     angle, and a 0 counts in a mean). An array of floats is changed in place
     and returned; one of whole numbers, which cannot hold a NaN, is returned
-    as a copy in floats. ``solar``: see sun_pixel."""
+    as a copy in floats. ``header``: see sun_pixel."""
     # Around the Sun; around the image centre when the Sun is not in the image
-    centre = sun_pixel(csys, pix.shape, solar)
+    centre = sun_pixel(csys, pix.shape, header)
     cx, cy = centre if centre is not None else (pix.shape[0] / 2, pix.shape[1] / 2)
     x, y = np.ogrid[: pix.shape[0], : pix.shape[1]]
     # On the sky the circle is round, whatever the shape and the turn of the pixels

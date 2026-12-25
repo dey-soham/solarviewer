@@ -59,6 +59,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     _seen_from,
     extract_telescope_position,
     get_Earthlocation,
+    image_time,
     itrf_to_geodetic,
     radec_of,
     solar_axes,
@@ -90,15 +91,11 @@ def _as_fits(image, name):
             os.remove(exported)
 
 
-def _image_time(header):
-    """When the image was taken."""
-    when = header.get("DATE-OBS") or header.get("DATE_OBS")
-    if not when:
-        raise ValueError("The image does not say when it was taken (it has no DATE-OBS)")
-    try:
-        return Time(when)
-    except ValueError:
-        raise ValueError(f"The time of the image cannot be read (its DATE-OBS is {when})") from None
+def _written_time(header, obstime):
+    """``obstime``, read from ``header``, for the DATE-OBS of a new one: as it
+    is there, unless the time is written apart from the day."""
+    written = header.get("DATE-OBS")
+    return written if "T" in str(written) else Time(obstime, precision=6).isot
 
 
 def _is_solar(wcs):
@@ -190,11 +187,12 @@ def convert_to_hpc_planes(
                 rms_box,
                 csys,
                 sun_radius_arcmin=sun_radius_arcmin,
+                header=header,
             ).T  # [y, x], the order of the FITS data
             for stokes in stokes_list
         ]
 
-    obstime = _image_time(header)
+    obstime = image_time(header)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
@@ -263,7 +261,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
             observatory=telescope,
         )
     )
-    solar_header["DATE-OBS"] = header.get("DATE-OBS", obstime.isot)
+    solar_header["DATE-OBS"] = _written_time(header, obstime)
     solar_header["TELESCOP"] = telescope
     solar_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
     solar_header["OBJECT"] = "Sun"
@@ -419,8 +417,8 @@ def convert_and_save_hpc_all_stokes(
 
 # What a helioprojective image's header says that holds for its RA/Dec copy
 _KEPT_KEYS = (
-    "BUNIT", "TELESCOP", "INSTRUME", "DATE-OBS", "FREQ", "FREQUNIT", "OBJECT",
-    "ORIGIN", "STOKES", "RESTFRQ", "WAVELNTH", "WAVEUNIT", *OBSERVER_KEYS,
+    "BUNIT", "TELESCOP", "INSTRUME", "FREQ", "FREQUNIT", "OBJECT", "ORIGIN",
+    "STOKES", "RESTFRQ", "WAVELNTH", "WAVEUNIT", *OBSERVER_KEYS,
 )  # fmt: skip
 
 
@@ -457,7 +455,7 @@ def convert_hpc_to_radec(
             "The image is not in Solar X/Y "
             f"(its axes are {header.get('CTYPE1')} and {header.get('CTYPE2')})"
         )
-    obstime = _image_time(header)
+    obstime = image_time(header)
     # The Sun as the image's observer saw it: 8 arcsec from where the Earth's
     # centre does, for a telescope on the ground with the Sun low
     axes = solar_axes(_observer_from_header(header, obstime), obstime)
@@ -472,6 +470,7 @@ def convert_hpc_to_radec(
     for key in _KEPT_KEYS:
         if key in header:
             radec_header[key] = header[key]
+    radec_header["DATE-OBS"] = _written_time(header, obstime)
     beam = _beam(header)
     if beam is not None:
         radec_header["BMAJ"], radec_header["BMIN"], angle = beam

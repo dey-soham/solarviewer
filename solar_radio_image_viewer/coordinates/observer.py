@@ -18,8 +18,10 @@ import astropy.units as u
 import numpy as np
 from astropy.coordinates import GCRS, CartesianDifferential, EarthLocation, SkyCoord
 from astropy.io import fits
+from astropy.time import Time
 
 from ..processing.fits_io import readable_image_path
+from ..processing.image_meta import header_time
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +89,36 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
         except Exception as e:
             logger.error(f"{str(e)}")
     return POS
+
+
+def day_alone(header):
+    """Whether the FITS ``header`` gives the day its image was taken, but not
+    the time."""
+    from ..processing.series_frames import utc_time
+
+    text = header_time(header)
+    return utc_time(text) is None and utc_time(f"{text}T00:00:00") is not None
+
+
+def image_time(header):
+    """When the image with the FITS ``header`` was taken (a Time), its day and
+    its time together or written apart. Raises ValueError, which says why, for
+    one that does not say, or gives the day alone: the Sun moves by a degree
+    in one."""
+    from ..processing.series_frames import utc_time
+
+    text = header_time(header)
+    if text is None:
+        raise ValueError("The image does not say when it was taken (it has no DATE-OBS)")
+    if day_alone(header):
+        raise ValueError(
+            f"The image gives the day it was taken, {text}, but not the time: "
+            "the Sun moves by a degree in a day"
+        )
+    when = utc_time(text)
+    if when is None:
+        raise ValueError(f"The time of the image cannot be read (its DATE-OBS is {text})")
+    return Time(when)
 
 
 def _at_rest(position, obstime):
