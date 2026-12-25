@@ -849,7 +849,7 @@ _ENGINE_ERRORS = (
     ("every autocorrelation is flagged", "Every autocorrelation in the data is flagged, so there is nothing to show."),
     ("everything flagged or outside the uv range",
      "No visibility was left: all are flagged, or no baseline lies in the UV range (Visibilities tab)."),
-    ("no data in the chosen frequency range / polarisation",
+    ("no data in the chosen frequency range / polari[sz]ation",  # (z since 1.4)
      "The data holds nothing for the product (Visibilities tab) and the frequency range (Spectrum tab) chosen."),
     ("no data in the requested time range", "The data holds nothing in the time range chosen (Spectrum tab)."),
     (r"the dynamic spectrum would be (\d+) x (\d+)",

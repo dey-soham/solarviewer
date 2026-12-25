@@ -444,7 +444,7 @@ def calibrate(data, header, directory=None, photons=False):
         normal = filter_factor(header)
         if normal != 1.0:
             image = image / normal
-            steps.append(f"Normalised to the open filter position (filter {str(header.get('FILTER', '')).strip()} transmits {normal:g})")
+            steps.append(f"Normalized to the open filter position (filter {str(header.get('FILTER', '')).strip()} transmits {normal:g})")
         image = image * cal  # the EUVI flat multiplies, as euvi_correction.pro does
         steps.append(f"Multiplied by the flat field {cal_name}")
         if photons:

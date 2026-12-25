@@ -202,7 +202,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
                     coord.set_ticklabel(color=text_color)
         except Exception as e:
             if on_error:
-                on_error(f"Error setting WCSAxes tick colors: {e}")
+                on_error(f"Error setting WCSAxes tick colours: {e}")
 
     if cb is not None:
         # Apply colorbar settings with separate tick color
