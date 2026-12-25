@@ -211,8 +211,9 @@ def format_angle(degrees):
 
 
 def value_at(pane, x, y):
-    """The image's value at pixel (x, y), or None off the image."""
-    data = pane.current_image_data
+    """The image's value at pixel (x, y), or None off the image (and while
+    another one is on the screen, core/playback.py)."""
+    data = pane.current_image_data if pane.passing is None else None
     pixel = pixel_at(x, y, data.shape) if data is not None else None
     if pixel is None:
         return None
@@ -448,6 +449,27 @@ class PaneSync:
                 break
 
     # --------------------------------------------------------- frames
+    def stepping_with(self, leader, can=lambda pane: pane._file_list):
+        """The panes that step to another file with ``leader``, or that
+        ``can`` step otherwise."""
+        if not self.on["frames"] or not leader.linked:
+            return []
+        return [
+            pane
+            for pane in self.page.panes
+            if pane is not leader and pane.linked and can(pane)
+        ]
+
+    @contextmanager
+    def at_once(self, panes):
+        """``panes`` go over to other images together: of several, none leads
+        the others meanwhile."""
+        outer, self._busy = self._busy, self._busy or len(panes) > 1
+        try:
+            yield
+        finally:
+            self._busy = outer
+
     @contextmanager
     def stepping(self, leader):
         """``leader`` steps to another file. With the panes about to step
@@ -465,21 +487,21 @@ class PaneSync:
     def frame_stepped(self, leader, kind):
         """``leader`` stepped to another file: the linked panes step the
         same way through their own folders."""
-        self._step_too(leader, lambda pane: pane._file_list, lambda pane: getattr(pane, f"_on_{kind}_file")())
+        self._step_too(leader, lambda pane: getattr(pane, f"_on_{kind}_file")())
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
         that show a cube go as far in theirs."""
-        self._step_too(leader, lambda pane: pane.plane_count > 1, lambda pane: pane.step_plane(by))
+        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: pane.plane_count > 1)
 
-    def _step_too(self, leader, can, step):
-        """The linked panes that ``can`` do ``step`` after ``leader``, until
-        one is cancelled (a step returning None): Cancel stops the group, not
-        one pane of it. With the range shared, they open in the leader's
-        range."""
+    def _step_too(self, leader, step, *can):
+        """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
+        until one is cancelled (a step returning None): Cancel stops the
+        group, not one pane of it. With the range shared, they open in the
+        leader's range."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
-        panes = [pane for pane in self.page.panes if pane is not leader and pane.linked and can(pane)]
+        panes = self.stepping_with(leader, *can)
         shown = leader._shown_display() if self.on["range"] else None
         self._busy = True
         task = begin_activity(None, self.page, blocking=False)

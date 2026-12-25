@@ -91,7 +91,9 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   GhostButton     a plain text button, no border or fill until hovered ("Run in background")
 #   IconOnlyButton  a square icon button with a border
 #   IconOnlyNBGButton  a square icon button with no background
-#   NavButton       a flat text/glyph button in a toolbar row
+#   NavButton       a flat text/glyph button in a toolbar row (opens="true": a menu,
+#                   with an arrow after its text; opens="bare": without one, "…")
+#   PlayButton      the round button that plays a series, filled with the accent
 #   Switch          a QCheckBox drawn as an on/off switch
 #   Kicker          a QLabel heading a block: small capitals in the accent
 #   SectionTitle    a QLabel heading a section
@@ -119,6 +121,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   TabRow          the row holding the image tabs on macOS (a line below)
 #   TopBar          the main window's control bar (a line below)
 #   CanvasBar       the toolbar under the image (a line above)
+#   Timeline        the strip over it with the images of the folder (a line above)
 #   CanvasTools     a QFrame of icon buttons lying over the image (the Annotate
 #                   tool's strip): on the surface colour, outlined
 #   Inspector       the main window's right column (a line on its left)
@@ -178,6 +181,7 @@ ROLES = (
     "IconOnlyButton",
     "IconOnlyNBGButton",
     "NavButton",
+    "PlayButton",
     "Switch",
     "Kicker",
     "SectionTitle",
@@ -205,6 +209,7 @@ ROLES = (
     "TabRow",
     "TopBar",
     "CanvasBar",
+    "Timeline",
     "CanvasTools",
     "Inspector",
     "InspectorHeader",
@@ -658,7 +663,7 @@ def get_stylesheet(palette, is_dark=True):
         border: none;
         border-bottom: 1px solid {p['divider']};
     }}
-    QFrame#CanvasBar {{
+    QFrame#CanvasBar, QFrame#Timeline {{
         background-color: {p['window']};
         border: none;
         border-top: 1px solid {p['divider']};
@@ -1326,6 +1331,34 @@ def get_stylesheet(palette, is_dark=True):
     QPushButton#NavButton:disabled {{
         background-color: transparent;
         color: {p['disabled']};
+    }}
+    QPushButton#NavButton[opens="true"] {{
+        padding-right: 20px;
+    }}
+    QPushButton#NavButton[opens="true"]::menu-indicator {{
+        right: {SPACE_S - 2}px;
+    }}
+    QPushButton#NavButton[opens="bare"]::menu-indicator {{
+        image: none;
+        width: 0px;
+    }}
+    QPushButton#PlayButton {{
+        background-color: {p['highlight']};
+        border: 1px solid {p['highlight']};
+        border-radius: 15px;
+        padding: 0px;
+        min-width: 28px;
+        max-width: 28px;
+        min-height: 28px;
+        max-height: 28px;
+    }}
+    QPushButton#PlayButton:hover {{
+        background-color: {p['highlight_hover']};
+        border-color: {p['highlight_hover']};
+    }}
+    QPushButton#PlayButton:disabled {{
+        background-color: transparent;
+        border-color: {p['divider']};
     }}
     QPushButton#StatusButton {{
         background-color: transparent;

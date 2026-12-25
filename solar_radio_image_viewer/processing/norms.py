@@ -1,6 +1,10 @@
+from functools import partial
+
 import numpy as np
 from matplotlib.colors import LogNorm, Normalize
 import warnings
+
+from .ranges import about_no_change
 
 # How far below its top a logarithmic scale reaches when the range starts at
 # zero or below: as deep as a good radio image's noise lies under its peak
@@ -404,3 +408,38 @@ class HistEqNorm(Normalize):
             if not ticks or rounded > ticks[-1]:
                 ticks.append(rounded)
         return ticks
+
+
+def stretch_norm(stretch, vmin, vmax, gamma=1.0, data=None):
+    """The normalization of the stretch called ``stretch``, as the main
+    window draws it. ZScale and histeq are fitted to ``data``, the image to
+    be drawn, when it is given."""
+    if stretch == "log":
+        return log_norm(vmin, vmax)
+    if stretch == "sqrt":
+        return SqrtNorm(vmin=vmin, vmax=vmax)
+    if stretch == "arcsinh":
+        return AsinhNorm(vmin=vmin, vmax=vmax)
+    if stretch == "power":
+        return PowerNorm(vmin=vmin, vmax=vmax, gamma=gamma)
+    if stretch == "zscale":
+        norm = ZScaleNorm(vmin=vmin, vmax=vmax, contrast=0.25, num_samples=600)
+    elif stretch == "histeq":
+        norm = HistEqNorm(vmin=vmin, vmax=vmax, n_bins=256)
+    else:
+        return Normalize(vmin=vmin, vmax=vmax)
+    if data is not None:
+        norm.fit(data)
+    return norm
+
+
+def difference_norm(stretch, vmin, vmax, gamma=1.0, data=None, ratio=False):
+    """:func:`stretch_norm` for the difference ``data`` of two images, or
+    their ``ratio``: the same to both sides of no change."""
+    if stretch in ("linear", "zscale") or (stretch == "log" and ratio):
+        norm = stretch_norm(stretch, vmin, vmax, gamma, data)
+        if stretch == "zscale":  # (it finds its own range)
+            norm.vmin, norm.vmax = about_no_change(norm.vmin, norm.vmax, ratio)
+        return norm
+    make = partial(stretch_norm, stretch, gamma=gamma)
+    return MirroredNorm(vmin, vmax, make, 1.0 if ratio else 0.0).fit(data)

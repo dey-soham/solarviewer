@@ -5,7 +5,8 @@ Solar disk overlay: where the Sun is on the image shown, and its drawing.
 import logging
 import math
 
-import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle
 
 from ..coordinates.sun_globe import sun_radius
 from ..dialogs.form import settings_applied
@@ -16,8 +17,6 @@ from ..shape_annotations import pixel_scales_deg
 from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
-
-DATE_KEYS = ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS", "DATE")  # (DATE is when the file was written)
 
 
 class SolarDiskMixin:
@@ -93,15 +92,10 @@ class SolarDiskMixin:
     def _observed_at(self, header):
         """When the image was observed (a Time; the start of the day if it
         gives the day alone), or None if it does not say."""
-        from astropy.time import Time
+        from ..coordinates.observer import observed_at
 
-        from ..processing.image_meta import header_time
-        from ..processing.series_frames import utc_time
-
-        date = header_time(header) or next((header[key] for key in DATE_KEYS if header.get(key)), None)
-        if date is not None:
-            return Time(utc_time(date) or str(date).replace("/", "-"))
-        return casa_obs_time(self.current_wcs) if self.current_wcs else None
+        when = observed_at(header)
+        return casa_obs_time(self.current_wcs) if when is None and self.current_wcs else when
 
     def image_frequency(self):
         """The radio frequency (MHz) of the image shown, or None if it is not
@@ -110,15 +104,6 @@ class SolarDiskMixin:
         header = self._cached_fits_header if self._cached_fits_flag else None
         frequency = plane_frequency(header, self._cached_csys_record)
         return None if frequency is None else frequency / 1e6
-
-    def image_date(self):
-        """When the image shown was observed (a Time), or None if it does not
-        say, or not in words that can be read."""
-        self._refresh_metadata_cache()
-        try:
-            return self._observed_at(self._cached_fits_header or {})
-        except ValueError:
-            return None
 
     def _compute_solar_disk_center(self, shape):
         """Place the solar disk where the Sun is on the image (of ``shape``),
@@ -186,26 +171,40 @@ class SolarDiskMixin:
             self.show_status_message("No solar disk drawn: the Sun is not on this image's sky")
             return
         try:
-            style = self.solar_disk_style
-            if self.current_wcs:
-                radius = self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
-            else:
-                radius = min(self.current_image_data.shape) / 8
-            circle = plt.Circle(
-                (x, y), radius, fill=False, edgecolor=style["color"], linestyle=style["linestyle"],
-                linewidth=style["linewidth"], alpha=style["alpha"],
-            )
-            ax.add_patch(circle)
-            drawn = [circle]
-            if style.get("show_center", True):
-                arm = radius / 20
-                for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
-                    drawn += ax.plot(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"])
-            if style["plasma_levels"] and (frequency := self.image_frequency()):
-                PlasmaLevels((x, y), radius, frequency, style).on(ax)
-            for artist in drawn:
-                artist._solar_disk = True
+            for artist in self.disk_artists(x, y, self.disk_radius()):
+                ax.add_artist(artist)
+            levels = self.plasma_levels(x, y, self.disk_radius(), self.image_frequency())
+            if levels is not None:
+                levels.on(ax)
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
             self.show_status_message(f"Error drawing solar disk: {e}")
+
+    def disk_radius(self):
+        """The radius of the disk placed on the image, in its pixels."""
+        if self.current_wcs:
+            return self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
+        return min(self.current_image_data.shape) / 8
+
+    def disk_artists(self, x, y, radius):
+        """The disk of this centre and radius (pixels), for some axes to add."""
+        style = self.solar_disk_style
+        drawn = [Circle(
+            (x, y), radius, fill=False, edgecolor=style["color"], linestyle=style["linestyle"],
+            linewidth=style["linewidth"], alpha=style["alpha"],
+        )]
+        if style.get("show_center", True):
+            arm = radius / 20
+            for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
+                drawn.append(Line2D(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"]))
+        for artist in drawn:
+            artist._solar_disk = True
+        return drawn
+
+    def plasma_levels(self, x, y, radius, frequency):
+        """The plasma levels of an image at ``frequency`` (MHz, or None) round
+        the disk of this centre and radius (pixels); None if there are none."""
+        if not frequency or not self.solar_disk_style["plasma_levels"]:
+            return None
+        return PlasmaLevels((x, y), radius, frequency, self.solar_disk_style)

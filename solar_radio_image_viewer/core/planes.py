@@ -302,8 +302,10 @@ class PlanesMixin:
         return done
 
     def go_to_plane(self, index):
-        """The user goes to a plane: the panes that step with this one move
-        as far through theirs."""
+        """The user goes to a plane of the image on screen: the panes that
+        step with this one move as far through theirs."""
+        if self.page is not None:
+            self.page.player.hold()
         by = index - self.plane
         shown = self.show_plane(index)
         if shown is not None and by and self.page is not None:

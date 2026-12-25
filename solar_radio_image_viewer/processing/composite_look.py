@@ -157,6 +157,8 @@ def _draw_beams(axes, drawing, size):
     for ring, colour in rings:
         made += axes.plot(x + ring[:, 0], y + ring[:, 1], color="black", linewidth=2.4, alpha=0.45, **still)
         made += axes.plot(x + ring[:, 0], y + ring[:, 1], color=colour, linewidth=1.0, linestyle=(0, (3, 2)), **still)
+    for line in made:
+        line._keep_clear = True  # (for the scale bar and the names on the Sun: see sun_artists)
     style = dict(color="#d5d7e2", fontsize=size - 0.5, ha="center", va="baseline", zorder=5)
     made.append(axes.text(x, y0 + 9 * up, word, **style))
     made[-1].set_path_effects([Stroke(linewidth=2, foreground="black", alpha=0.5), Normal()])

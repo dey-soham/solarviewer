@@ -94,6 +94,18 @@ def day_alone(header):
     return utc_time(text) is None and utc_time(f"{text}T00:00:00") is not None
 
 
+def observed_at(header):
+    """When the image with the FITS ``header`` was observed (a Time; the start
+    of the day if it gives the day alone, see day_alone), or None if it does
+    not say: for the solar disk and what is drawn with it. Raises ValueError
+    for a date that cannot be read."""
+    from ..processing.series_frames import utc_time
+
+    # (DATE is when the file was written: better than nothing)
+    date = header_time(header) or header.get("T_OBS") or header.get("DATE")
+    return Time(utc_time(date) or str(date).replace("/", "-")) if date else None
+
+
 def image_time(header):
     """When the image with the FITS ``header`` was taken (a Time), its day and
     its time together or written apart. Raises ValueError, which says why, for

@@ -89,7 +89,9 @@ def _resolve(path, stat, gunzip=True):
 
     tmp = None
     try:
-        with fits.open(path, memmap=True) as hdul:
+        # (it is mapped into memory in any case; asked for memmap=True, astropy
+        # refuses the pixels of whole numbers that BSCALE and BZERO scale)
+        with fits.open(path) as hdul:
             index = _image_hdu_index(hdul)
             if index is None and not (
                 gunzip and hdul[0].header.get("NAXIS", 0) >= 2 and _is_gzipped(path)

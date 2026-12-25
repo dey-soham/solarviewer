@@ -24,6 +24,7 @@ from ..tools import (
 )
 from ..tools.annotation_ui import tool_icon
 from .planes import PlaneStepper
+from .playback import APART
 
 logger = logging.getLogger(__name__)
 
@@ -166,13 +167,11 @@ class FigureToolbarMixin:
 
     Host attributes/methods used:
 
-    ``_on_first_file``, ``_on_last_file``,
-    ``_on_next_file``, ``_on_prev_file``, ``plane_stepper``,
-    ``_show_filter_dialog``,
-    ``_show_playlist_dialog``, ``step_plane``,
-    ``_toggle_annotate_mode``, ``_toggle_profile_mode``,
-    ``_toggle_ruler_mode``, ``reset_view``, ``set_region_mode``,
-    ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
+    ``_on_first_file``, ``_on_last_file``, ``plane_stepper``,
+    ``_show_filter_dialog``, ``_show_playlist_dialog``, ``step_by_button``,
+    ``step_plane``, ``_toggle_annotate_mode``,
+    ``_toggle_profile_mode``, ``_toggle_ruler_mode``, ``reset_view``,
+    ``set_region_mode``, ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
     """
 
     def _tool_action(self, icon, tip, slot=None, checkable=False):
@@ -282,7 +281,7 @@ class FigureToolbarMixin:
             "First file in the folder", self._on_first_file, NAV_MARKS["first"]
         )
         self._prev_file_btn = self._nav_button(
-            "Previous file in the folder", self._on_prev_file, NAV_MARKS["prev"]
+            "Previous file in the folder", lambda: self.step_by_button("prev"), NAV_MARKS["prev"]
         )
         self._file_pos_label = QLabel("—/—")
         self._file_pos_label.setObjectName("Meta")
@@ -293,7 +292,7 @@ class FigureToolbarMixin:
             self._file_pos_label.fontMetrics().horizontalAdvance("00/000") + 8
         )
         self._next_file_btn = self._nav_button(
-            "Next file in the folder", self._on_next_file, NAV_MARKS["next"]
+            "Next file in the folder", lambda: self.step_by_button("next"), NAV_MARKS["next"]
         )
         self._last_file_btn = self._nav_button(
             "Last file in the folder", self._on_last_file, NAV_MARKS["last"]
@@ -365,6 +364,9 @@ class FigureToolbarMixin:
             self._tool_button(self.zoom_60arcmin_action),
         ]
         layout.addWidget(segmented(zoom_buttons))
+        # A movie goes on while the view is changed; a step sees to it itself
+        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn):
+            button.setProperty(APART, True)
         # What goes first in a narrow window: the keys { } and 1 do the same
         bar.optional = [
             [self._first_file_btn, self._last_file_btn],

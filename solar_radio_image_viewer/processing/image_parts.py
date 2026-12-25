@@ -184,7 +184,7 @@ def cut_region(imagename, outfile, box, region=None):
     regions.region_pixels), the others of the box that holds it blank."""
     from astropy.io import fits
 
-    with fits.open(fits_image_path(imagename), memmap=True) as hdul:
+    with fits.open(fits_image_path(imagename)) as hdul:
         header, data = hdul[0].header.copy(), hdul[0].data
         if region is not None:
             held = region_pixels(*region, size=(data.shape[-1], data.shape[-2]))

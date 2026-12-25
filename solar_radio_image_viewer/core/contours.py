@@ -286,6 +286,7 @@ class ContoursMixin:
                 framealpha=0.6,
             )
             legend.set_zorder(10)
+            legend._own_contour = all(layer["source"] == "same" for layer in layers)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
 
@@ -447,8 +448,10 @@ class ContoursMixin:
                 cs = ax.contour(*args, **kwargs, **style)
 
             # Add contour labels if enabled
-            if layer.get("show_labels", False):
-                ax.clabel(cs, inline=True, fontsize=8, fmt="%.2g")
+            labels = ax.clabel(cs, inline=True, fontsize=8, fmt="%.2g") if layer.get("show_labels", False) else []
+            if layer["source"] == "same":
+                for artist in (*contour_artists(cs), *labels):
+                    artist._own_contour = True  # (of this image: core/curtain.py)
             return cs
 
         except Exception as e:

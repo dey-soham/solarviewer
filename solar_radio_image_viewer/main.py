@@ -11,13 +11,13 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
-import argparse
 from PyQt5.QtCore import QSettings, QTimer, QUrl
 
 # Import theme manager FIRST, before viewer
-from .ui.styles import theme_manager, ThemeManager
+from .ui.styles import theme_manager
 from .ui.app import create_app, apply_theme
 from .ui.errors import show_error
+from .utils.command_line import command
 from . import __version__
 
 import warnings
@@ -117,22 +117,18 @@ class LoaderThread(QThread):
             self.error.emit(error_details)
 
 
-def main():
-    # Parse command-line arguments
-    parser = argparse.ArgumentParser(
-        description="SolarViewer: view and analyze solar radio images, dynamic spectra and other solar data.",
-        epilog="""
-Examples:
-  solarviewer                      # Launch standard viewer
+def _arguments():
+    """What was typed after ``solarviewer``."""
+    parser = command(
+        "SolarViewer: view and analyze solar radio images, dynamic spectra and other solar data.",
+        """  solarviewer                      # Launch standard viewer
   solarviewer image.fits           # Open image.fits in standard viewer
   solarviewer a.fits b.fits        # Open each in a tab of its own
   solarviewer folder/              # Open the first image of a folder
   solarviewer burst.svsession      # Open a saved session: its tabs and images
   sv image.fits                    # Same as above using short command
 """,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-
     parser.add_argument(
         "paths",
         nargs="*",
@@ -145,34 +141,16 @@ Examples:
         action="store_true",
         help="Start with Fast load on: large images open at a lower resolution, sooner",
     )
+    parser.add_argument("--light", action="store_const", const="light", dest="theme", help="The same as --theme light")
     parser.add_argument(
-        "--light",
-        action="store_true",
-        help="Start in the light theme (otherwise the theme last used)",
+        "--install", action="store_true", help="Install desktop integration (menu shortcut and icon)"
     )
+    parser.add_argument("--uninstall", action="store_true", help="Uninstall desktop integration")
+    return parser.parse_args()
 
-    # Add version information
-    parser.add_argument(
-        "-v",
-        "--version",
-        action="version",
-        version=f"SolarViewer {__version__}",
-        help="Show the application version and exit",
-    )
 
-    # Desktop Integration
-    parser.add_argument(
-        "--install",
-        action="store_true",
-        help="Install desktop integration (menu shortcut and icon)",
-    )
-    parser.add_argument(
-        "--uninstall",
-        action="store_true",
-        help="Uninstall desktop integration",
-    )
-
-    args = parser.parse_args()
+def main():
+    args = _arguments()
 
     # Handle Desktop Integration
     if args.install:
@@ -202,10 +180,10 @@ Examples:
     # this session's stacks written down should it crash so
     native_crash_reports = watch_for_native_crashes()
 
-    # The application: scaled for the display, themed (the saved theme, or
-    # light with --light) and fonted, before the viewer is imported so
+    # The application: scaled for the display, themed (as --theme says, or
+    # as it was last) and fonted, before the viewer is imported so
     # Matplotlib's colours are right from the start
-    app = create_app(ThemeManager.LIGHT if args.light else None)
+    app = create_app(args.theme)
     settings = QSettings("SolarViewer", "SolarViewer")
 
     # === STANDARD VIEWER LAUNCH SEQUENCE ===

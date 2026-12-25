@@ -37,6 +37,22 @@ def compute_range(data, mode):
     raise ValueError(f"Unknown range mode: {mode!r}")
 
 
+def about_no_change(vmin, vmax, ratio=False, stretch="linear"):
+    """The range ``vmin`` to ``vmax`` of a difference, made to reach as far to
+    both sides of no change: about 0, and of a ``ratio`` about 1 (by as large
+    a factor on a logarithmic ``stretch``)."""
+    if not np.isfinite([vmin, vmax]).all():
+        return vmin, vmax
+    if not ratio:
+        most = max(abs(vmin), abs(vmax))
+        return -most, most
+    if stretch == "log":
+        most = max(vmax, 1 / vmin if vmin > 0 else 1.0, 1.0)
+        return 1 / most, most
+    most = max(abs(vmin - 1), abs(vmax - 1))
+    return 1 - most, 1 + most
+
+
 def display_range(vmin, vmax):
     """Make ``(vmin, vmax)`` usable as a colour range: finite, with vmax > vmin.
 

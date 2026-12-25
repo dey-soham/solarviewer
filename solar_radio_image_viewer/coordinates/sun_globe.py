@@ -119,6 +119,19 @@ def meridian_zero(globe, when):
     return (float(seen.lon.deg) - globe.lon) % 360
 
 
+def no_frame(frame, header):
+    """Why a grid of ``frame`` cannot be on the image with the FITS
+    ``header``, or ""."""
+    from .observer import day_alone
+
+    if frame == "carrington" and day_alone(header):
+        return (
+            "the image gives the day of its observation, but not the time, "
+            "and Carrington longitudes change by 13° in a day"
+        )
+    return ""
+
+
 def from_observer(globe, lon, lat, height=1.0):
     """The points at Stonyhurst ``lon`` and ``lat`` (degrees, arrays) and
     ``height`` (in solar radii from the centre) as the observer has them: an

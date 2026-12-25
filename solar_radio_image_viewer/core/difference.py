@@ -13,17 +13,15 @@ those of the differences until the next one.
 import os
 import tempfile
 from contextlib import contextmanager
-from functools import partial
 from typing import NamedTuple, Optional
 
-import numpy as np
 from PyQt5.QtCore import QSettings, QTimer
 from PyQt5.QtWidgets import QAction, QActionGroup
 
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
-from ..processing.norms import MirroredNorm
+from ..processing.ranges import about_no_change
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED, say_image_needed
@@ -63,7 +61,7 @@ class DifferenceMixin:
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
     ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
-    ``_loaded_threshold``, ``_looks``, ``_make_norm``, ``_new_norm``,
+    ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
     ``_opened_display``, ``_opened_product``, ``_place_of``, ``plane``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
@@ -419,29 +417,10 @@ class DifferenceMixin:
 
     def about_the_middle(self, low, high):
         """The range ``low`` to ``high``, of a difference made to reach as
-        far to both sides of no change: about 0, and of a ratio about 1 (by as
-        large a factor on a logarithmic scale)."""
-        if self.compared is None or not np.isfinite([low, high]).all():
+        far to both sides of no change."""
+        if self.compared is None:
             return low, high
-        if not self.is_ratio():
-            most = max(abs(low), abs(high))
-            return -most, most
-        if self.stretch_combo.currentText() == "log":
-            most = max(high, 1 / low if low > 0 else 1.0, 1.0)
-            return 1 / most, most
-        most = max(abs(low - 1), abs(high - 1))
-        return 1 - most, 1 + most
-
-    def difference_norm(self, stretch, vmin, vmax, gamma, data):
-        """The norm of ``stretch`` for the difference ``data``: the same to
-        both sides of no change."""
-        if stretch in ("linear", "zscale") or (stretch == "log" and self.is_ratio()):
-            norm = self._make_norm(stretch, vmin, vmax, gamma, data)
-            if stretch == "zscale":  # (it finds its own range)
-                norm.vmin, norm.vmax = self.about_the_middle(norm.vmin, norm.vmax)
-            return norm
-        make = partial(self._new_norm, stretch, gamma=gamma)
-        return MirroredNorm(vmin, vmax, make, 1.0 if self.is_ratio() else 0.0).fit(data)
+        return about_no_change(low, high, self.is_ratio(), self.stretch_combo.currentText())
 
 
 class DifferenceMenuMixin:
@@ -480,13 +459,20 @@ class DifferenceMenuMixin:
         ):
             action = QAction(text, self)
             action.setStatusTip(tip)
-            action.triggered.connect(lambda _=False, c=choose: getattr(self.tab_widget.currentWidget(), c)())
+            action.triggered.connect(lambda _=False, c=choose: getattr(self._pane_to_compare(), c)())
             menu.addAction(action)
         self._base_tips = {kind: self.difference_actions[kind].statusTip() for kind in ("base", "ratio")}
         menu.aboutToShow.connect(self._check_difference_action)
 
-    def _show_difference(self, kind):
+    def _pane_to_compare(self):
+        """The active pane, gone over to the image on its screen (a movie
+        goes on once the user is done)."""
         pane = self.tab_widget.currentWidget()
+        pane.page.player.hold()
+        return pane
+
+    def _show_difference(self, kind):
+        pane = self._pane_to_compare()
         if kind == OVER:
             pane.ask_running_over()
         else:

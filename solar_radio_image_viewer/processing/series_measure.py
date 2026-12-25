@@ -214,9 +214,13 @@ def _heads(items, suns):
         seen = known is not None and known[0] == signature
         heads.append(_Head(path, signature, frame, known[1] if seen else None))
         if suns and not seen and frame.time is not None:
-            header = _header(path)
-            if not _is_solar(header.get("CTYPE1")):  # (there it is at 0, 0)
+            try:
+                header = _header(path)
                 record = None if header else casa_info(path).csys_record
+            except Exception as e:  # (it went since: its own row says so)
+                logger.info("The header of %s could not be read again: %s", path, e)
+                continue
+            if not _is_solar(header.get("CTYPE1")):  # (there it is at 0, 0)
                 unseen.append((at, (path, header, record, frame.time)))
     if unseen:
         from ..coordinates.sun_seen import suns_seen

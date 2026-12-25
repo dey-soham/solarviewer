@@ -206,9 +206,9 @@ def arrange(arrays):
     antennas, column = np.unique(antenna, return_inverse=True)
     solution = solution_of_rows(time, antenna, window_id)
     count = solution.max() + 1
-    by_time = np.argsort(time, kind="stable")  # (the solutions' numbers rise with it)
-    first = np.unique(solution[by_time], return_index=True)[1]
-    times = time[by_time][np.column_stack([first, np.r_[first[1:], len(time)] - 1])]
+    in_turn = np.lexsort((time, solution))
+    first = np.unique(solution[in_turn], return_index=True)[1]
+    times = time[in_turn][np.column_stack([first, np.r_[first[1:], len(time)] - 1])]
 
     windows = []
     for number in np.unique(window_id):
@@ -271,16 +271,25 @@ def solution_of_rows(time, antenna, window):
 
     The rows of one time are one solution. So are those of times that follow
     one another as long as no antenna comes a second time in a window: spectral
-    windows observed in turn are solved for at different times."""
-    by_time = np.argsort(time, kind="stable")
-    pair = window[by_time].astype(np.int64) * (int(antenna.max()) + 1) + antenna[by_time]
+    windows observed in turn are solved for at different times. One that comes
+    a second time at the same time (solutions appended to a table) is another
+    solution too."""
+    pair = window.astype(np.int64) * (int(antenna.max()) + 1) + antenna
+    # How many rows before have the same antenna, window and time
+    order = np.lexsort((pair, time))
+    new = np.flatnonzero(np.r_[True, (np.diff(time[order]) != 0) | (np.diff(pair[order]) != 0)])
+    repeat = np.empty(len(pair), int)
+    repeat[order] = np.arange(len(pair)) - np.repeat(new, np.diff(np.r_[new, len(pair)]))
+
+    by_time = np.lexsort((repeat, time))
+    pair = pair[by_time]
     # The place of the row before with the same antenna and window; -1: none
     order = np.argsort(pair, kind="stable")
     before = np.full(len(pair), -1)
     again = np.flatnonzero(pair[order][1:] == pair[order][:-1])
     before[order[again + 1]] = order[again]
 
-    starts = np.flatnonzero(np.r_[True, np.diff(time[by_time]) != 0])
+    starts = np.flatnonzero(np.r_[True, (np.diff(time[by_time]) != 0) | (np.diff(repeat[by_time]) != 0)])
     latest = np.maximum.reduceat(before, starts)
     numbers, number, first_row = [], 0, 0
     for row, last in zip(starts.tolist(), latest.tolist()):
@@ -311,15 +320,17 @@ def unwrapped_phase(gain):
 
 def median_difference(gain, what):
     """How far each antenna (first axis) is from the median of them all, in
-    each channel. The median phase is the direction of the median cosine and
-    sine, as a plain median is wrong where phases wrap at 180 degrees."""
+    each channel. The median phase is that about a first guess, the direction
+    of the median cosine and sine, as phases wrap at 180 degrees."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # (a channel all flagged)
         if what != "Phase":
             return np.abs(gain) - np.nanmedian(np.abs(gain), axis=0)
         unit = gain / np.abs(gain)
-        middle = np.nanmedian(unit.real, axis=0) + 1j * np.nanmedian(unit.imag, axis=0)
-        return np.angle(gain * np.conj(middle), deg=True)
+        guess = np.nanmedian(unit.real, axis=0) + 1j * np.nanmedian(unit.imag, axis=0)
+        about = np.angle(unit * np.conj(guess), deg=True)
+        difference = about - np.nanmedian(about, axis=0)
+        return 180 - (180 - difference) % 360  # (above -180, up to 180)
 
 
 def xy_phase(gain):

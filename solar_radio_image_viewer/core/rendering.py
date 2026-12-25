@@ -11,18 +11,18 @@ import matplotlib
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.colors import LogNorm, Normalize
+from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
-from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
+from ..processing.norms import difference_norm, stretch_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
 from ..processing.image_meta import header_time, plane_frequency
 from ..processing.planes import header_of, info_of
 from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
+from ..processing.display_resolution import draw_at_screen_resolution
 from .canvas import READOUT_HINT
-from .display_resolution import draw_at_screen_resolution
 from .presets import display_range
 from ..processing.sky_view import (
     PASSING,
@@ -181,7 +181,7 @@ class RenderingMixin:
 
     ``arrow_annotations``, ``beam_style``, ``canvas``,
     ``compared``, ``contour_layers``, ``current_image_data``,
-    ``current_wcs``, ``difference_norm``, ``difference_title``,
+    ``current_wcs``, ``difference_title``,
     ``draw_contours``, ``_draw_solar_disk``, ``_draw_sun_overlays``,
     ``figure``, ``grid_style``, ``_image_filters``, ``imagename``,
     ``is_ratio``,
@@ -755,33 +755,13 @@ class RenderingMixin:
 
     def _norm_for(self, *args):
         """The norm what is shown is drawn with (_make_norm's arguments)."""
-        return self._make_norm(*args) if self.compared is None else self.difference_norm(*args)
+        return self._make_norm(*args) if self.compared is None else difference_norm(*args, self.is_ratio())
 
     @staticmethod
     def _make_norm(stretch, vmin, vmax, gamma, data=None):
         """Matplotlib normalization for a stretch name. ZScale and histeq
         are fitted to ``data``, the image to be drawn, when it is given."""
-        norm = RenderingMixin._new_norm(stretch, vmin, vmax, gamma)
-        if data is not None and hasattr(norm, "fit"):
-            norm.fit(data)
-        return norm
-
-    @staticmethod
-    def _new_norm(stretch, vmin, vmax, gamma):
-        if stretch == "log":
-            return log_norm(vmin, vmax)
-        elif stretch == "sqrt":
-            return SqrtNorm(vmin=vmin, vmax=vmax)
-        elif stretch == "arcsinh":
-            return AsinhNorm(vmin=vmin, vmax=vmax)
-        elif stretch == "power":
-            return PowerNorm(vmin=vmin, vmax=vmax, gamma=gamma)
-        elif stretch == "zscale":
-            return ZScaleNorm(vmin=vmin, vmax=vmax, contrast=0.25, num_samples=600)
-        elif stretch == "histeq":
-            return HistEqNorm(vmin=vmin, vmax=vmax, n_bins=256)
-        else:
-            return Normalize(vmin=vmin, vmax=vmax)
+        return stretch_norm(stretch, vmin, vmax, gamma, data)
 
     def _refresh_metadata_cache(self):
         """Reload FITS header / CASA coordsys for self.imagename if it changed."""
@@ -855,20 +835,7 @@ class RenderingMixin:
                     norm_params = (fp_vmin, fp_vmax, stretch, gamma)
 
                     if hasattr(self, "colorbar") and self.colorbar:
-                        # update_normal gives the colorbar its ticks afresh,
-                        # so a compare pane's strip is styled again
-                        self.colorbar.update_normal(self.image_plot)
-                        if self.compact_plot and self.pane_colorbar:
-                            self._style_compact_colorbar(
-                                self.colorbar, *_drawn_range(norm, stretch, fp_vmin, fp_vmax)
-                            )
-                        elif stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
-                            try:
-                                from ..processing.plot_style import drop_outside_ticks
-
-                                drop_outside_ticks(self.colorbar, fp_vmin, fp_vmax)
-                            except Exception:
-                                pass
+                        self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
 
                     """if last_norm_params != norm_params:
                         if hasattr(self, "colorbar") and self.colorbar:
@@ -897,6 +864,22 @@ class RenderingMixin:
                 # Debugging Mismatch (Optional log, keeping it minimal)
                 pass
         return False
+
+    def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
+        """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
+        ``stretch`` from ``vmin`` to ``vmax``."""
+        # update_normal gives the colorbar its ticks afresh, so a compare
+        # pane's strip is styled again
+        bar.update_normal(mappable)
+        if self.compact_plot and self.pane_colorbar:
+            self._style_compact_colorbar(bar, *_drawn_range(mappable.norm, stretch, vmin, vmax))
+        elif stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
+            try:
+                from ..processing.plot_style import drop_outside_ticks
+
+                drop_outside_ticks(bar, vmin, vmax)
+            except Exception:
+                pass
 
     def _view_shown(self, turned=False):
         """The view of the image shown, for the one that replaces it to
@@ -1261,15 +1244,31 @@ class RenderingMixin:
         text = str(time).strip().rstrip("Z").replace("T", " ", 1)
         return f"{text} UT" if re.match(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}", text) else text
 
-    def _title_product(self):
-        """What the title says of the Stokes product shown: nothing for I."""
-        product = self.stokes_combo.currentText()
+    @staticmethod
+    def _full_title(title, product):
+        """``title`` with the Stokes product shown, unless that is I (a
+        figure of Stokes V, saved, must say so)."""
         if product in ("", "I"):
-            return ""
-        return f"Stokes {product}" if product in ("Q", "U", "V") else product
+            return title
+        return f"{title} · Stokes {product}" if product in ("Q", "U", "V") else f"{title} · {product}"
 
     def _set_plot_title(self, ax, fits_flag, header, csys_record):
         """Title with observation time, frequency / instrument."""
+        if self.current_image_data is None:
+            return
+        title, image_time = self._title_and_time(
+            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
+        )
+        self.plot_title = title
+        title = self._full_title(title, self.stokes_combo.currentText())
+        ax.set_title("" if self.compact_plot else self._fit_title(title))
+        self.show_observation_time(image_time)
+
+    def _title_and_time(self, fits_flag, header, csys_record, name, planes, plane, compared):
+        """What the plot's title says of the image called ``name``, whose
+        FITS header and CASA record these are, and its observation time
+        (None if it has none). It is the ``plane`` of its ``planes``, and of
+        a difference ``compared`` says of what."""
         # Display the image time in UTC and freq in MHz as a title
         if self.current_image_data is not None:
             # Get the image time and frequency
@@ -1299,7 +1298,7 @@ class RenderingMixin:
 
                 frequency = plane_frequency(header if fits_flag else None, csys_record)
                 if frequency is not None:
-                    image_freq = self.planes().frequency_text(self.plane) or f"{frequency * 1e-6:.2f} MHz"
+                    image_freq = planes.frequency_text(plane) or f"{frequency * 1e-6:.2f} MHz"
 
                 if not temp_flag:
                     t = casa_obs_time(csys_record)
@@ -1310,7 +1309,7 @@ class RenderingMixin:
                         image_time = None
 
                 when = self._title_time(image_time) if image_time else None
-                words = in_words(self.compared) if self.compared is not None else Words()
+                words = in_words(compared) if compared is not None else Words()
                 when, image_freq = words.times or when, words.frequencies or image_freq
                 if fits_flag:
                     if (
@@ -1381,7 +1380,7 @@ class RenderingMixin:
                     elif image_time is None and image_freq is not None:
                         title = image_freq
                     else:
-                        title = self.shown_name() or "No Image"
+                        title = name or "No Image"
 
                 elif image_time is not None and image_freq is None:
                     title = when
@@ -1390,25 +1389,17 @@ class RenderingMixin:
                 elif image_time is not None and image_freq is not None:
                     title = f"{when} · {image_freq}"
                 else:
-                    title = self.shown_name() or "No Image"
-                plane = words.planes or self.planes().title(self.plane)
+                    title = name or "No Image"
+                plane_name = words.planes or planes.title(plane)
                 if words.files:
-                    title = words.files if title == self.shown_name() else f"{title} · {words.files}"
-                if plane:
-                    title = f"{title} · {plane}"
-                self.plot_title = title
-                product = self._title_product()
-                if product:  # (a figure of Stokes V, saved, must say so)
-                    title = f"{title} · {product}"
-                ax.set_title("" if self.compact_plot else self._fit_title(title))
-                if hasattr(self, "show_observation_time"):
-                    self.show_observation_time(image_time)
+                    title = words.files if title == name else f"{title} · {words.files}"
+                if plane_name:
+                    title = f"{title} · {plane_name}"
+                return title, image_time
             except Exception as e:
                 logger.error(f"Error getting title: {e}")
                 self.show_status_message(f"Error getting title: {e}")
-                title = self.shown_name() or "No Image"
-                self.plot_title = title
-                ax.set_title("" if self.compact_plot else self._fit_title(title))
+        return name or "No Image", None
 
     def _add_colorbar(self, ax, im, stretch, vmin_val, vmax_val):
         """Add the colorbar (dropping out-of-range ticks for non-linear
@@ -1609,27 +1600,7 @@ class RenderingMixin:
                 major_pix = major_deg / dx_deg
                 minor_pix = minor_deg / dx_deg
 
-                xlim = ax.get_xlim()
-                ylim = ax.get_ylim()
-                view_width = xlim[1] - xlim[0]
-                view_height = ylim[1] - ylim[0]
-                margin_x = view_width * 0.05
-                margin_y = view_height * 0.05
-                beam_x = xlim[0] + margin_x + major_pix / 2
-                beam_y = ylim[0] + margin_y + minor_pix / 2
-
-                ellipse = Ellipse(
-                    (beam_x, beam_y),
-                    width=major_pix,
-                    height=minor_pix,
-                    angle=pa_deg,
-                    fill=True,
-                    edgecolor=self.beam_style.get("edgecolor", "black"),
-                    linewidth=self.beam_style.get("linewidth", 1.5),
-                    facecolor=self.beam_style.get("facecolor", "white"),
-                    alpha=self.beam_style.get("alpha", 0.4),
-                )
-                ax.add_patch(ellipse)
+                ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
                 self.beam_properties = {
                     "major_pix": major_pix,
                     "minor_pix": minor_pix,
@@ -1657,24 +1628,20 @@ class RenderingMixin:
             ):
                 patch.remove()
 
-        xlim = ax.get_xlim()
-        ylim = ax.get_ylim()
-
         major_pix = self.beam_properties["major_pix"]
         minor_pix = self.beam_properties["minor_pix"]
         pa_deg = self.beam_properties["pa_deg"]
+        ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
 
-        view_width = xlim[1] - xlim[0]
-        view_height = ylim[1] - ylim[0]
-
-        margin_x = view_width * 0.05
-        margin_y = view_height * 0.05
-
-        beam_x = xlim[0] + margin_x + major_pix / 2
-        beam_y = ylim[0] + margin_y + minor_pix / 2
-
-        ellipse = Ellipse(
-            (beam_x, beam_y),
+    def beam_ellipse(self, ax, major_pix, minor_pix, pa_deg):
+        """A beam of this size (pixels) and angle, in the lower left corner
+        of the view."""
+        xlim, ylim = ax.get_xlim(), ax.get_ylim()
+        return Ellipse(
+            (
+                xlim[0] + (xlim[1] - xlim[0]) * 0.05 + major_pix / 2,
+                ylim[0] + (ylim[1] - ylim[0]) * 0.05 + minor_pix / 2,
+            ),
             width=major_pix,
             height=minor_pix,
             angle=pa_deg,
@@ -1684,7 +1651,6 @@ class RenderingMixin:
             linewidth=self.beam_style.get("linewidth", 1.5),
             alpha=self.beam_style.get("alpha", 0.4),
         )
-        ax.add_patch(ellipse)
 
     # ---- A quick picture of a display range while it is dragged: the
     # image at a few hundred pixels a side (the norm is applied to every

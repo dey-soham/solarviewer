@@ -80,6 +80,8 @@ from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
+from .core.playback import PlaybackMixin
+from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
@@ -169,6 +171,7 @@ class SolarRadioImageTab(
     SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
+    PlaybackMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
@@ -368,6 +371,7 @@ class SolarRadioImageTab(
         layout.addWidget(self._canvas_stack, 1)
 
         on_stage("Building the toolbar…", 90)
+        self.timeline = PaneTimeline(self)
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
@@ -379,6 +383,7 @@ class SolarRadioImageTab(
         return (
             self,
             self.top_bar,
+            self.timeline.strip,
             self.canvas_bar,
             self.inspector_header,
             self.display_page,
@@ -444,11 +449,12 @@ class SolarRadioImageTab(
         return key, float(params[0]), float(params[1])
 
     def _display_to_keep(self):
-        """The display the image about to be loaded keeps: with the lock on,
-        the one a file step started from (the views a converted image passes
-        through on the way are not the user's); that of the image shown, if
-        it is only converted (show_view) or the lock is on; else none."""
-        if self.range_locked and getattr(self, "_step_display", None) is not None:
+        """The display the image about to be loaded keeps: the one a movie was
+        in or, with the lock on, a file step started from (the views a
+        converted image passes through on the way are not the user's); that
+        of the image shown, if it is only converted (show_view) or the lock
+        is on; else none."""
+        if getattr(self, "_step_display", None) is not None:
             return self._step_display
         if self._converting is not None:
             return self._converting.display
@@ -731,8 +737,10 @@ class SolarRadioImageTab(
                 else:
                     self._show_new_image(stretch, cmap, gamma)
                 # What Reset goes back to, and what a file step converts again
+                # (a movie's range is not what it would open in by itself)
                 if held is None or self._converting is None:
-                    self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
+                    keeps = held is not None and self.range_locked
+                    self.note_opened_display((vmin_val, vmax_val) if keeps else None)
                 if self.native_view is None and self.current_image_data is not None:
                     self.native_view = self._view_kind()
             elif another_look:
@@ -1138,6 +1146,7 @@ class SolarRadioImageTab(
         ):
             if timer is not None:
                 timer.stop()
+        self.timeline.close()
         self._drop_copies()
         self.figure.clear()
         self.image_plot = None
@@ -1522,20 +1531,21 @@ class SolarRadioImageViewerApp(
         apply_theme(QApplication.instance())
 
     def keyPressEvent(self, event):
-        if (
-            event.key() == Qt.Key_Space
-            or event.key() == Qt.Key_Return
-            or event.key() == Qt.Key_Enter
-        ):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
             if isinstance(self.focusWidget(), QLineEdit):
                 return  # (the field has taken its Enter, and said what came of it)
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.schedule_plot(done="Plot updated")
+            page = self.tab_widget.currentPage()
+            if page is None:
+                return
+            if event.key() == Qt.Key_Space:
+                page.player.toggle()
+            elif page.active_pane is not None:
+                page.active_pane.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
+                current_tab.page.player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
         elif (

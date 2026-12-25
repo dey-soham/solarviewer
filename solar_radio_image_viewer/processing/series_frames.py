@@ -108,17 +108,30 @@ def read_frame(path):
             frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
             planes = get_available_stokes(path)
         else:
-            header = image_header(path)
-            kinds = [str(header.get(f"CTYPE{axis}", "")).strip().upper() for axis in (1, 2)]
-            if header.get("NAXIS", 0) < 2:
-                raise ValueError("There is no image in it")
-            if any("TIME" in kind for kind in kinds) and any("FREQ" in kind for kind in kinds):
-                raise ValueError("It is a dynamic spectrum, not an image")
-            shape = int(header["NAXIS1"]), int(header["NAXIS2"])
-            when = utc_time(header_time(header))
-            frequency, unit = plane_frequency(header), header.get("BUNIT")
-            planes = offered_planes(fits_stokes_labels(header)) or ["I"]
+            return header_frame(path, image_header(path))
         return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes))
+    except Exception as e:
+        return Frame(path, error=why(e))
+
+
+def header_frame(path, header):
+    """The :class:`Frame` of the FITS image ``path`` that has this ``header``
+    (one of a server is read without its file). ``error`` says what is wrong
+    with it."""
+    try:
+        kinds = [str(header.get(f"CTYPE{axis}", "")).strip().upper() for axis in (1, 2)]
+        if header.get("NAXIS", 0) < 2:
+            raise ValueError("There is no image in it")
+        if any("TIME" in kind for kind in kinds) and any("FREQ" in kind for kind in kinds):
+            raise ValueError("It is a dynamic spectrum, not an image")
+        return Frame(
+            path,
+            utc_time(header_time(header)),
+            plane_frequency(header),
+            (int(header["NAXIS1"]), int(header["NAXIS2"])),
+            unit_name(header.get("BUNIT")),
+            tuple(offered_planes(fits_stokes_labels(header)) or ["I"]),
+        )
     except Exception as e:
         return Frame(path, error=why(e))
 

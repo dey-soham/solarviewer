@@ -76,6 +76,8 @@ from .compare_sync import (
     frame_kind,
     sync_button,
 )
+from .playback import Player
+from .timeline import timeline_shown
 
 logger = logging.getLogger(__name__)
 
@@ -295,8 +297,9 @@ def overlay_style(pane, name):
 
 
 def pane_name(pane):
-    """The name of the file the user opened in ``pane``, or ""."""
-    return os.path.basename((pane.source_path() or "").rstrip("/"))
+    """The name of the file on the screen of ``pane``, as the user opened
+    it, or ""."""
+    return os.path.basename((pane.image_on_screen()[0] or "").rstrip("/"))
 
 
 def pane_caption(pane):
@@ -304,8 +307,7 @@ def pane_caption(pane):
     other than the time (the instrument, the frequency), then the time
     of day (of a difference both: "13:25:05 − 13:25:00"). "" while there is
     no image."""
-    title = getattr(pane, "plot_title", "") or ""
-    time = str(getattr(pane, "observation_time", "") or "")
+    _path, title, time = (str(what or "") for what in pane.image_on_screen())
     name = pane_name(pane)
     words = []
     for part in (part.strip() for part in title.split(" · ")):
@@ -834,6 +836,7 @@ class ImagePage(QWidget):
         self._opening_drop = False  # dropped files are being opened
         self._refused = None  # then, of several: takes why one does not open
         self.sync = PaneSync(self)
+        self.player = Player(self)
         self.sharing_tool = False  # (a pane is giving the others its tool)
 
         layout = QVBoxLayout(self)
@@ -858,6 +861,9 @@ class ImagePage(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(0)
         column_layout.addWidget(self._grid_host, 1)
+        self._timelines = QStackedWidget()
+        self._timelines.hide()
+        column_layout.addWidget(self._timelines)
         self._canvas_bars = QStackedWidget()
         column_layout.addWidget(self._canvas_bars)
         column.setMinimumWidth(400)
@@ -983,6 +989,7 @@ class ImagePage(QWidget):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
             (self._top_bars, pane.top_bar),
+            (self._timelines, pane.timeline.strip),
             (self._canvas_bars, pane.canvas_bar),
             (self._headers, pane.inspector_header),
             (self._display_pages, pane.display_page),
@@ -1002,6 +1009,7 @@ class ImagePage(QWidget):
         pane.inspector_tabs = self.inspector_tabs
         for stack, widget in self._chrome(pane):
             stack.addWidget(widget)
+        pane.timeline.join(self.player)
         self.frames[pane] = PaneFrame(pane, self)
         set_hand_cursor(self.frames[pane])
         if slot is None:
@@ -1047,6 +1055,7 @@ class ImagePage(QWidget):
         index = self.slots.index(pane)
         self.slots[index] = None
         frame = self.frames.pop(pane)
+        self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
             widget.setParent(None)
@@ -1062,6 +1071,16 @@ class ImagePage(QWidget):
         frame.setParent(None)
         frame.deleteLater()
         self._place_panes()
+        self.refresh_timelines()
+
+    def refresh_timelines(self):
+        """The timeline under the images is in sight while there are images to
+        go through in any pane (so that it does not come and go with the
+        active one), and View > Timeline is on."""
+        wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
+        if wanted != self._timelines.isVisibleTo(self):
+            self._timelines.setVisible(wanted)
+            self.layout().activate()  # (an image is drawn next in the room there is then)
 
     def open_in_new_pane(self, path, slot=None, position=None):
         """Show the image at ``path`` in a new pane, in ``slot`` or the
@@ -1154,6 +1173,7 @@ class ImagePage(QWidget):
         self._compare_panel.refresh()
         self.refresh_sync()
         self.update_title()
+        self.player.pane_chosen(pane)
 
     def pane_changed(self, pane):
         """``pane``'s image changed: its header and the title follow."""
@@ -1593,6 +1613,13 @@ class ImagePage(QWidget):
         self._pane_names[pane] = name
         self.update_title()
 
+    def pane_passes(self, pane):
+        """Another image is on the screen of ``pane``, before its own: its
+        header and the tab name that one."""
+        if self.layout_size > 1:
+            self.frames[pane].refresh()
+        self.pane_renamed(pane, pane_name(pane))
+
     def title(self):
         """What the tab says: the image, or for several, "Compare:" and
         the date they share (else the first image's name)."""
@@ -1631,8 +1658,14 @@ class ImagePage(QWidget):
             self._layout_actions[size].setIcon(launcher_icon(icon))
         self.refresh_sync()
 
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # (another tab; not a window minimized)
+            self.player.leave()
+
     def cleanup(self):
         """Release what the panes hold once the tab is closed."""
+        self.player.close()
         self._redraw_over()
         for pane in self.panes:
             pane.cleanup()
