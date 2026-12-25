@@ -282,6 +282,7 @@ class FileNavigationMixin:
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:
+            self.timeline.look_beside(None)
             self._name_unopened(path)
         return loaded
 
@@ -626,8 +627,6 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
-        if near and not self._known_beside(self.source_path()):
-            near = []
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"

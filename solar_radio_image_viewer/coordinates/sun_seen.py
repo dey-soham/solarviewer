@@ -14,10 +14,10 @@ from typing import NamedTuple
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import GCRS, EarthLocation, SkyCoord
+from astropy.coordinates import GCRS, SkyCoord
 from astropy.time import Time
 
-from .observer import _quietly, _seen_from, names_its_observer, site_in_header, telescope_site
+from .observer import _quietly, _seen_from, in_space, names_its_observer, site_in_header, telescope_site
 
 logger = logging.getLogger(__name__)
 
@@ -142,12 +142,11 @@ def _group_seen(images):
         return suns_from(observer.reshape(1), times)
     site = site_of(path, header, record)
     if site is not None:
-        return suns_from(SkyCoord(site.get_gcrs(times)), times)
+        return suns_from(in_space(site, times), times)
 
     from astropy.coordinates import get_sun
 
-    centre = EarthLocation.from_geocentric(0, 0, 0, unit=u.m)
-    seen = suns_from(SkyCoord(centre.get_gcrs(times)), times)
+    seen = suns_from(in_space(None, times), times)
     sun = get_sun(times)  # (the centre as sun_radec has it then)
     return [
         SunSeen(float(ra), float(dec), one.north)

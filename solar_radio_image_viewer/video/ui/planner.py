@@ -27,7 +27,7 @@ from typing import NamedTuple
 from PyQt5.QtCore import QObject, pyqtSignal
 
 from ...processing.fits_io import is_casa_image
-from ...processing.image_meta import fits_header
+from ...processing.image_meta import fits_header, observation_time
 from ...processing.instruments import detect_instrument
 from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
@@ -37,7 +37,6 @@ from ..creator import (
     file_times,
     frame_plan,
     name_sort_key,
-    observation_time,
     time_sort_key,
 )
 from ..frame_data import (

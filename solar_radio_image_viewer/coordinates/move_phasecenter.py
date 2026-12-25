@@ -60,7 +60,7 @@ def centred(data, header):
     moved[..., to_y, to_x] = data[..., from_y, from_x]
     header["CRPIX2"] += offsets[0]
     header["CRPIX1"] += offsets[1]
-    header.add_history("Visually centered with SolarViewer")
+    header.add_history("Visually centred with SolarViewer")
     return moved
 
 
@@ -114,7 +114,7 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
             x, y = WCS(header).celestial.all_world2pix(ra, dec, 0)
         header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
         header["CRVAL1"], header["CRVAL2"] = ra, dec
-        header.add_history("Phase center shifted with SolarViewer (ephemeris-based)")
+        header.add_history("Phase centre shifted with SolarViewer (ephemeris-based)")
         header.add_history(f"True solar RA={ra:.6f} deg, DEC={dec:.6f} deg")
         header.add_history(f"Apparent pixel position (0-based): ({x:.2f}, {y:.2f})")
         if centre:
@@ -512,7 +512,7 @@ class SolarPhaseCenter:
             else:
                 result["assumed"] = "it has no observation date"
             if result["assumed"]:
-                print(f"Warning: the image's phase center is taken for the Sun's position: {result['assumed']}")
+                print(f"Warning: the image's phase centre is taken for the Sun's position: {result['assumed']}")
                 result["true_ra"] = radeg
                 result["true_dec"] = decdeg
 
@@ -537,14 +537,14 @@ class SolarPhaseCenter:
                     fit = sun_centre.gaussian_centre(data_2d)
                     apparent_pix_x, apparent_pix_y = float(fit.x), float(fit.y)
                     print(
-                        f"Gaussian fit center: pixel ({apparent_pix_x:.2f}, {apparent_pix_y:.2f})"
+                        f"Gaussian fit centre: pixel ({apparent_pix_x:.2f}, {apparent_pix_y:.2f})"
                     )
                     result["warning"] = sun_centre.burst_sign(fit, self.cellsize)
                     if result["warning"]:
                         print(f"Warning: {result['warning']} {sun_centre.BURST_ADVICE}")
 
                 except Exception as e:
-                    print(f"Gaussian fitting failed: {e}, using center-of-mass")
+                    print(f"Gaussian fitting failed: {e}, using the centre of mass")
                     result["gaussian_failed"] = True
 
             # Method 2: Center of mass (fallback or default): the middle of the
@@ -664,7 +664,7 @@ class SolarPhaseCenter:
             print(f"Error in shift_phasecenter: {reason(e)}")
             return 2
         print(
-            f"Phase center shifted: CRVAL = ({self.deg2hms(shift['true_ra'])}, "
+            f"Phase centre shifted: CRVAL = ({self.deg2hms(shift['true_ra'])}, "
             f"{self.deg2dms(shift['true_dec'])})"
         )
         return 0
@@ -720,10 +720,10 @@ class SolarPhaseCenter:
             orig_dec_dms = self.deg2dms(orig_dec_deg)
 
             print(
-                f"Original phase center: RA = {orig_ra_hms} ({orig_ra_deg} deg), DEC = {orig_dec_dms} ({orig_dec_deg} deg)"
+                f"Original phase centre: RA = {orig_ra_hms} ({orig_ra_deg} deg), DEC = {orig_dec_dms} ({orig_dec_deg} deg)"
             )
             print(
-                f"New phase center: RA = {ra_hms} ({ra} deg), DEC = {dec_dms} ({dec} deg)"
+                f"New phase centre: RA = {ra_hms} ({ra} deg), DEC = {dec_dms} ({dec} deg)"
             )
 
             # Update the phase center
@@ -743,10 +743,10 @@ class SolarPhaseCenter:
                 datacolumn="all",
             )
 
-            print("Phase center of MS successfully updated")
+            print("Phase centre of MS successfully updated")
             return 0
         except Exception as e:
-            print(f"Error shifting phase center in MS: {e}")
+            print(f"Error shifting phase centre in MS: {e}")
             return 1
 
     def apply_shift_to_multiple_fits(
@@ -828,7 +828,7 @@ def _write_centred(imagename):
     with as_fits(imagename, f"{output}.whole.fits") as path, fits.open(path) as hdul:
         header, data = hdul[0].header, hdul[0].data
         fits.writeto(output, centred(data, header), header, overwrite=True)
-    print(f"Created a visually centered image: {output}")
+    print(f"Created a visually centred image: {output}")
 
 
 def main():
@@ -869,13 +869,13 @@ def main():
         "--fit_gaussian",
         action="store_true",
         default=False,
-        help="Use Gaussian fitting for solar center (warns when the fit is of a burst, not the disk)",
+        help="Use Gaussian fitting for the solar centre (warns when the fit is of a burst, not the disk)",
     )
     parser.add_argument(
         "--sigma",
         type=float,
         default=10,
-        help="Threshold for the center-of-mass calculation, in units of the noise away from the Sun (default: 10)",
+        help="Threshold for the centre-of-mass calculation, in units of the noise away from the Sun (default: 10)",
     )
     parser.add_argument(
         "--apply_shift",
@@ -893,7 +893,7 @@ def main():
         "--visual_center",
         action="store_true",
         default=False,
-        help="Create a visually centered image (moves pixel data)",
+        help="Create a visually centred image (moves pixel data)",
     )
 
     # New arguments for batch processing
@@ -959,7 +959,7 @@ def main():
             return
         ra, dec = phase_result["true_ra"], phase_result["true_dec"]
         needs_shift = phase_result["needs_shift"]
-        print(f"Calculated solar center: RA = {ra} deg, DEC = {dec} deg")
+        print(f"Calculated solar centre: RA = {ra} deg, DEC = {dec} deg")
         print(f"Phase shift needed: {needs_shift}")
     else:
         print(

@@ -31,6 +31,7 @@ height) in pixels of the picture. No Qt here.
 
 import math
 from functools import cached_property
+from multiprocessing import parent_process
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -49,7 +50,7 @@ from .colour_mixing import (
     palette,
     side_by_side,
 )
-from .composite_images import bright_part, contour, read_images, worked_out
+from .composite_images import bright_part, contour, keep_only_used, read_images, worked_out
 from .composite_rules import Range, facts_of
 from .image_meta import image_header
 from .instruments import MAGNETOGRAPHS, detect_instrument, is_browse_image, is_coronagraph
@@ -65,7 +66,8 @@ FADE = 3, 8  # an image of one of several times fades out from the second to the
 FIELD, MARGIN = 0.25, 0.08  # the view at first: every source down to this part of its peak, so much round it
 CASING, CASING_ALPHA = 2.07, 0.6  # a contour's dark edge: how many times as wide as it is, and how dark
 DASHES = 4.5, 3  # of a contour below 0, times its width
-AT_ONCE = 6_000_000  # pixels: a larger picture, for print, is made in parts and not kept
+AT_ONCE = 6_000_000  # pixels: a larger picture is made in parts, and what it was made of is not kept
+ON_A_SCREEN = 20_000_000  # pixels: a larger picture is for print, and not kept itself
 
 
 # ------------------------------------------------------------------ the model
@@ -79,7 +81,7 @@ class Layer(NamedTuple):
     # Which plane of a cube, by its number from 0: counted along the first of
     # its axes that are neither the sky's nor Stokes, then along the next
     plane: int = 0
-    frequency: Optional[float] = None  # Hz; None: what the file says of its first plane
+    frequency: Optional[float] = None  # Hz; None: what the file says of it
     offset: float = 0  # how long after the composite's time an image is wanted, in seconds (of "times")
     colour: str = ""  # "#rrggbb", given by new_composite
     shown: bool = True
@@ -167,7 +169,7 @@ def pictures_of(paths):
     for path in paths:
         header = image_header(path)
         instrument, variant = detect_instrument(header, path) or ("", "")
-        place = place_of(header, path=path)
+        place = place_of(header)  # (as from the Earth's centre: near enough, and CASA is not asked)
         if is_coronagraph(header, path):
             filter = "" if is_browse_image(header) else "nrgf"
             picture = Picture(path, CORONAGRAPHS.get(variant, (None, None)), gamma=1.0, top=0.75, filter=filter)
@@ -287,7 +289,7 @@ class Drawing:
                 return picture
         make = self._mixed if self.facts.coloured else self._own_colours
         picture = make(view, size, threads)
-        if size[0] * size[1] <= AT_ONCE:
+        if size[0] * size[1] <= ON_A_SCREEN:
             self._made = ((view, size), picture), *self._made[:1]
         return picture
 
@@ -573,8 +575,9 @@ def frame_picture(composite, files, place, view, size, time=None, points=None):
     be drawn into it; None: without them. Where neither a colour nor a picture
     is drawn it is transparent: contours alone lie over the image shown. It is
     made for a worker process: on one thread, and what goes in and comes out is
-    plain. Images read last are kept there, so that one that stays the same is
-    read once. Why a file could not be read is in the Facts."""
+    plain. What a picture was made of is kept there until the next one, so that
+    an image that stays the same is read once. Why a file could not be read is
+    in the Facts."""
     composite = composite.with_files(files)
     drawing = Drawing(composite, read_images(composite, here=True), place, time)
     if drawing.paints:
@@ -582,6 +585,8 @@ def frame_picture(composite, files, place, view, size, time=None, points=None):
     else:
         picture = np.zeros((size[1], size[0], 4), np.uint8)
     lines = drawing.lines() if points else []
+    if parent_process() is not None:
+        keep_only_used()
     return _with_lines(picture, lines, view, points) if lines else picture, drawing.facts
 
 

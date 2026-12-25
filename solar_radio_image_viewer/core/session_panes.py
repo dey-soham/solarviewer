@@ -48,6 +48,7 @@ def open_as_kept(pane, state, path, files, image=None):
     finally:
         pane._converting = pane._step_view = pane._marks_carried = pane._plane_asked = None
     if not loaded:
+        pane.timeline.look_beside(None)
         pane._show_no_image()
         return loaded
     pane.session_unknown = pane.source_path(), unknown_entries(state)
@@ -132,6 +133,24 @@ pane_entry("image", _save_image, _restore_image)
 
 
 # ---------------------------------------------- the difference to another image
+def _name_image(pane, path, files):
+    """The image ``path`` as the session has it: the copy of a server's by
+    where that is."""
+    cache = pane.window().remote_cache
+    source = cache.remote_source(path) if cache is not None else None
+    return {"server": source[0], "path": source[1]} if source else files.name(path)
+
+
+def _find_image(pane, named, files):
+    """Where that image, or the copy of it, is now; its old path if it is
+    nowhere."""
+    if "server" not in named:
+        return files.find(named)
+    cache = pane.window().remote_cache
+    copy = cache.copy_of(named["server"], named["path"]) if cache is not None else None
+    return copy or named["path"]
+
+
 def _save_difference(pane, files):
     asked = pane.difference
     if asked is None:
@@ -140,34 +159,34 @@ def _save_difference(pane, files):
         "kind": asked.kind,
         "steps": asked.steps,
         "seconds": asked.seconds,
-        "base": files.name(asked.base) if asked.base else None,  # (null: the first of the images)
+        "base": _name_image(pane, asked.base, files) if asked.base else None,  # (null: the first of the images)
         "base_plane": asked.plane,
         "shown": pane._look_kind is not None,  # (not of an image that has none before it, say)
         # How the image itself was shown, or differences where it is shown now
         "looks": {
-            kind or "image": _look_to_save(look, files)
+            kind or "image": _look_to_save(pane, look, files)
             for kind, look in pane._looks.items() if kind != pane._look_kind
         },
     }
 
 
-def _look_to_save(look, files):
+def _look_to_save(pane, look, files):
     preset, product = look.opened
     return {
         **look._asdict(),
-        "image": look.image and [files.name(look.image[0]), look.image[1]],
+        "image": look.image and [_name_image(pane, look.image[0], files), look.image[1]],
         "opened": preset and [asdict(preset), product],
     }
 
 
-def _kept_look(saved, files):
+def _kept_look(pane, saved, files):
     image, display, opened = saved["image"], saved["display"], saved["opened"]
     if display:
         of, low, high = display
         display = tuple(of), float(low), float(high)
     stretch, colormap, gamma = saved["controls"]
     return Look(
-        image and (files.find(image[0]), int(image[1])),
+        image and (_find_image(pane, image[0], files), int(image[1])),
         (stretch, colormap, float(gamma)),
         tuple(saved["filters"]),
         saved["rule"],
@@ -184,13 +203,15 @@ def _preset(saved):
 
 
 def _restore_difference(pane, saved, files):
-    kind, base = saved["kind"], files.find(saved["base"]) if saved["base"] else ""
+    kind, base = saved["kind"], _find_image(pane, saved["base"], files) if saved["base"] else ""
     if kind not in WORDS:
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
         files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
         kind = None
-    pane._looks = {None if of == "image" else of: _kept_look(look, files) for of, look in saved["looks"].items()}
+    pane._looks = {
+        None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
+    }
     if kind is not None:
         pane.difference = Difference(
             kind, int(saved["steps"]), float(saved["seconds"]), base, int(saved["base_plane"])
@@ -411,6 +432,9 @@ def _restore_file_filter(pane, saved, _files):
 
 
 pane_entry("file_filter", lambda pane, _files: pane._file_filter_pattern, _restore_file_filter)
+pane_entry(
+    "timeline", lambda pane, _files: pane.timeline.state(), lambda pane, saved, _files: pane.timeline.restore(saved)
+)
 # Whether it follows the other panes of its page: from when all are there
 # (core/session_window.py), so that they do not follow each other as they open
 pane_entry("linked", lambda pane, _files: pane.linked)

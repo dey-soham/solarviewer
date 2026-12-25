@@ -10,6 +10,7 @@ get their own copy, so changing what they get back cannot leak into the cache.
 
 import copy
 import logging
+import math
 import os
 import re
 import threading
@@ -20,6 +21,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .fits_io import _image_hdu_index, is_fits, readable_image_path
+from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
 
@@ -213,16 +215,39 @@ def pixel_steps(csys):
     turned against the sky are not the sizes of its pixels unless they are
     square: the turn holds the rest."""
     increments = csys.increment()["numeric"][0:2]
+    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ pixel_turn(csys)
+
+
+def pixel_turn(csys):
+    """How the pixel grid of the CASA coordinate system ``csys`` is turned
+    against its axes: a 2x2 matrix that goes with its increments, whose sizes
+    and signs CASA chooses (not those of the CDELT of a FITS header)."""
     on_sky = "Direction" in [str(kind) for kind in csys.coordinatetype()]
     # (CASA gives the matrix by its columns; a linear one is of all its axes)
-    turn = np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
-    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ turn
+    return np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
 
 
 def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
     return [float(v) for v in np.hypot(*pixel_steps(csys))]
+
+
+def beam_in_pixels(major, minor, angle, steps, solar=False):
+    """How a beam lies on the pixels of an image: its major and minor axis in
+    pixels, and the angle in degrees from the x axis towards the y axis at
+    which the major one is. ``angle`` is its position angle, from the north of
+    the image's frame through the east: where RA grows, but where Solar X
+    falls (``solar``). ``steps`` are the image's pixel_steps, in the unit of
+    ``major`` and ``minor``."""
+    turn, east = math.radians(angle), -1 if solar else 1
+    axes = np.array(
+        [[east * math.sin(turn) * major, east * math.cos(turn) * minor],
+         [math.cos(turn) * major, -math.sin(turn) * minor]]
+    )
+    ways, sizes, _ = np.linalg.svd(np.linalg.solve(steps, axes))
+    at = math.degrees(math.atan2(ways[1, 0], ways[0, 0]))
+    return float(sizes[0]), float(sizes[1]), (at + 90) % 180 - 90
 
 
 def world_degrees(csys, x, y):
@@ -249,6 +274,26 @@ def beam_shown(ia_tool, channel=0):
     return ia_tool.restoringbeam(channel=channel, polarization=0) if "beams" in beam else beam
 
 
+def _coordsys(ia_tool):
+    """The coordinate system of the image open in ``ia_tool``. CASA leaves out
+    the CROTA of axes in plain numbers, the roll of a LASCO or Hinode image in
+    SOLAR-X: it is put in here, so that all who ask where a pixel is agree."""
+    csys, path = ia_tool.coordsys(), ia_tool.name(strippath=False)
+    if not (str(csys.names()[0]).upper().startswith("SOLAR") and is_fits(path)):
+        return csys
+    from ..coordinates.sky_grid import sky_wcs
+
+    try:
+        own = sky_wcs(fits_header(path)).wcs
+        if own.has_crota() and not own.has_cd():
+            turn = np.array(csys.lineartransform("linear"))  # (of all its axes)
+            turn[:2, :2] = own.get_pc().T
+            csys.setlineartransform("linear", turn)
+    except Exception as e:
+        logger.info("How the pixels of an image are turned cannot be read: %s", e)
+    return csys
+
+
 class CasaInfo:
     """What ``ia.open`` of an image reports: summary, coordsys, beam, units."""
 
@@ -263,7 +308,7 @@ class CasaInfo:
         """Collect the info from an open ``casatools.image``."""
         return cls(
             _summary(ia_tool),
-            ia_tool.coordsys().torecord(),
+            _coordsys(ia_tool).torecord(),
             beam_shown(ia_tool),
             ia_tool.brightnessunit(),
         )
@@ -343,10 +388,11 @@ def image_header(imagename):
         with fits.open(imagename, memmap=True) as hdul:
             index = _image_hdu_index(hdul)
             header = hdul[index or 0].header.copy()
-            if index is None:
-                _cache_put(_fits_headers, signature, header)
-            else:
+            if index is not None:
                 header.extend(hdul[0].header, unique=True)
+        use_standard_axes(header)
+        if index is None:
+            _cache_put(_fits_headers, signature, header)
     return header.copy()
 
 
@@ -381,7 +427,7 @@ def header_time(header):
         found = (str(header.get(key) or "").strip() for key in keys)
         return [text for text in found if text and not text.startswith(_CASA_DAY_0)]
 
-    scale = str(header.get("TIMESYS") or "").strip().upper()
+    scale = _scale_of(header)
     starts, clocks = texts(_START_KEYS), texts(_CLOCK_KEYS)
     joined = [f"{day}T{clock}" for day in starts for clock in clocks[:1]]
     for text in starts + joined + texts(_OTHER_KEYS):
@@ -396,6 +442,45 @@ def header_time(header):
     if days:
         return days[0].date().isoformat()
     return next(iter(starts + texts(_OTHER_KEYS)), None)
+
+
+def observation_time(header, path="", plain_date=False):
+    """When an image was taken as a naive UTC datetime, or None: by its FITS
+    ``header`` (header_time), else by a date in the name of the file
+    ``path``. A day alone is its 00:00, with ``plain_date`` a date."""
+    text = header_time(header or {})
+    when, day = utc_time(text), utc_time(f"{text}T00:00")
+    if day is not None:  # (the header gives the day alone)
+        return day.date() if plain_date else day
+    return when or _time_in_name(os.path.basename((path or "").rstrip("/")), plain_date)
+
+
+# Dates in file names, those with a time of day first
+_NAMED_TIMES = [re.compile(pattern) for pattern in (
+    r"\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2}", r"\d{8}[-_T]\d{6}", r"\d{4}[-_]\d{2}[-_]\d{2}", r"\d{8}",
+)]
+
+
+def _time_in_name(name, plain_date):
+    for pattern in _NAMED_TIMES:
+        found = pattern.search(name)
+        if found is None:
+            continue
+        digits = re.sub(r"\D", "", found[0])
+        timed = len(digits) == 14
+        try:
+            when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
+        except ValueError:
+            continue
+        return when.date() if plain_date and not timed else when
+    return None
+
+
+def _scale_of(header):
+    """The scale of time a FITS ``header`` names, "" for none. That GONG's
+    magnetograms have GPS time stands only in the comments of theirs."""
+    said = [str(header.get(key) or "").strip().upper() for key in ("TIMESYS", "TELESCOP", "IMTYPE", "DTYPE")]
+    return said[0] or ("GPS" if said[1].endswith("GONG") and said[2:] == ["MAGNETIC", "OBSERVE"] else "")
 
 
 def _in_utc(text, scale):

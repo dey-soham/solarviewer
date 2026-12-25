@@ -55,7 +55,7 @@ DIFF_MODES = ("None", "Running", "Base")
 MOST_ID_FAILURES = 2  # consecutive failed id look-ups before the rest are left blank
 IMAGE_NOTE = "Helioviewer display values (8-bit, log-scaled), not DN"
 COORDINATES_NOTE = (
-    "x0, y0: centre of the field in Helioviewer's normalised arcsec (the Sun 959.63 arcsec in radius), "
+    "x0, y0: centre of the field in Helioviewer's normalized arcsec (the Sun 959.63 arcsec in radius), "
     "Solar Y positive north; the request URL's y0 is Helioviewer's, positive south"
 )
 NOT_HELIOVIEWER = "Not from Helioviewer: the OVRO-LWA movie has no archive images behind it"

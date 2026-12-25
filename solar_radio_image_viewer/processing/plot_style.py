@@ -202,7 +202,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
                     coord.set_ticklabel(color=text_color)
         except Exception as e:
             if on_error:
-                on_error(f"Error setting WCSAxes tick colors: {e}")
+                on_error(f"Error setting WCSAxes tick colours: {e}")
 
     if cb is not None:
         # Apply colorbar settings with separate tick color
@@ -313,6 +313,21 @@ def scaled_unit(cb, unit):
     formatter.set_useOffset(False)  # (nor is anything taken off the ticks of a narrow range)
     axis.get_offset_text().set_visible(False)
     return f"$10^{{{power}}}$ {unit}"
+
+
+def plain_numbers(cb):
+    """The numbers beside the logarithmic colorbar ``cb`` as those of a ratio
+    are said: "0.6" and "2", not "6 × 10⁻¹" and "2 × 10⁰"."""
+    from matplotlib.ticker import LogFormatter
+
+    if not isinstance(cb.formatter, LogFormatter):
+        return
+
+    class Plain(LogFormatter):  # (which of the ticks have a number is its own to say)
+        def _num_to_string(self, value, _low, _high):
+            return f"{value:g}"
+
+    cb.formatter, cb.minorformatter = Plain(), Plain()
 
 
 def strip_beside(ax, gap_pt, width_pt):

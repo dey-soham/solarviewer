@@ -19,6 +19,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 from matplotlib.ticker import FixedFormatter, FixedLocator
+from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
@@ -66,6 +67,26 @@ class Curtain:
         self._draw_title(title)
         self._draw_bar(picture)
         canvas.update()
+
+    def prepare(self):
+        """Make a part of what is needed for whichever picture comes first
+        after a drawing. Whether there was one left to make."""
+        if self.place is None or self.picture is not None:
+            return False
+        if self._over is None:
+            self._over, self._above = self._drawn_over()
+        elif self._numbers is None and self._pane.colorbar is not None:
+            pane, image = self._pane, self._pane.image_plot
+            vmin, vmax, stretch, _gamma = pane._last_norm_params
+            scale = ScalarMappable(image.norm, image.get_cmap())
+            self._numbers = numbers, line, *_ = self._bar_without_numbers(scale)
+            # (all of it once, as _draw_bar does: Matplotlib makes the ticks the first time, which takes long)
+            pane.scale_colorbar(numbers, scale, stretch, vmin, vmax)
+            _copy_ticks(_axis_along(numbers), line)
+            line.get_tightbbox(pane.canvas.get_renderer())
+        else:
+            return False
+        return True
 
     def open(self):
         """No picture any more: the next drawing of the canvas has the pane's
@@ -125,12 +146,17 @@ class Curtain:
 
     def fits(self, picture):
         """Whether ``picture`` can stand in the pane's drawing: it is of the
-        product and unit the colorbar is of, and its sky lies under the grid
-        and the ticks as the pane's image does, to a pixel of the screen (the
+        product and unit the colorbar is of, a difference if the pane shows
+        one, the same plane of as many, and its sky lies under the grid and
+        the ticks as the pane's image does, to a pixel of the screen (the
         images of a long series in RA/Dec follow the Sun). Others have to be
         drawn whole."""
         pane = self._pane
         if picture.whole or (picture.stokes, picture.unit) != (pane._range_stokes, pane.value_unit()):
+            return False
+        if (picture.plane, len(picture.planes)) != (pane.plane, pane.plane_count):
+            return False
+        if (picture.compared and picture.compared.kind) != (pane.compared and pane.compared.kind):
             return False
         wcs = getattr(pane._nav_axes(), "wcs", None)
         if wcs is None:
@@ -307,7 +333,8 @@ class Curtain:
         pane.scale_colorbar(numbers, scale, stretch, *picture.range)
         _copy_ticks(_axis_along(numbers), line)
         line.draw(pane.canvas.get_renderer())
-        self._numbers = numbers, line, bare, self._pixels_of(line)
+        # (with the bar itself: the ticks between the two are in neither's box)
+        self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
         self._bar = picture
 
     def _bar_without_numbers(self, scale):
@@ -336,13 +363,15 @@ class Curtain:
         return numbers, line, bare, pixels
 
     # ---------------------------------------------------------- the canvas
-    def _pixels_of(self, artist):
-        """The rows and columns of the canvas ``artist`` is drawn in."""
+    def _pixels_of(self, artist, *more):
+        """The rows and columns of the canvas ``artist`` is drawn in, and
+        those of the boxes ``more``."""
         canvas = self._pane.canvas
         box = artist.get_tightbbox(canvas.get_renderer())
         height, width = np.asarray(canvas.buffer_rgba()).shape[:2]
         if box is None or not np.all(np.isfinite(box.extents)):
             return slice(0, 0), slice(0, 0)
+        box = Bbox.union([box, *more])
         x0, y0, x1, y1 = box.extents
         return (
             slice(int(np.clip(height - y1 - 1, 0, height)), int(np.clip(height - y0 + 2, 0, height))),

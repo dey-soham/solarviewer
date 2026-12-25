@@ -23,6 +23,7 @@ from ..ui.widgets import button_bar, dialog_layout
 from ..processing.fits_io import readable_image_path
 from ..processing.stokes import CORRELATIONS, STANDARD_STOKES
 from ..ui.busy import begin_busy, end_busy
+from ..utils.own_process import own_environment
 
 logger = logging.getLogger(__name__)
 
@@ -264,12 +265,6 @@ class FittingMixin:
                 result_file = f.name
 
             # Run imfit in a subprocess to avoid casatasks/PyQt5 conflicts
-            env = os.environ.copy()
-            # Clear Qt plugin paths to avoid conflicts
-            for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
-                if key in env:
-                    del env[key]
-
             stop = threading.Event()
             try:
                 with current_tab.shown_as_file() as imagename:
@@ -287,7 +282,7 @@ class FittingMixin:
                             str(dooff),
                             stokes,
                         ],
-                        env,
+                        own_environment(),
                         (
                             os.getcwd()
                             if os.access(os.getcwd(), os.W_OK)
