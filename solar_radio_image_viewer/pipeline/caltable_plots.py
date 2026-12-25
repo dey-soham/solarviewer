@@ -13,6 +13,7 @@ import math
 from dataclasses import dataclass, replace
 
 import numpy as np
+from matplotlib import colormaps
 from matplotlib.colors import to_rgb
 from matplotlib.dates import date2num
 from matplotlib.lines import Line2D
@@ -279,14 +280,12 @@ class _Channels:
         """The frequencies along ``ax``, at up to ``most`` places, and a line
         ``gap_line`` at each gap, unless there are more than ``most_gaps`` or
         most channels stand alone."""
-        ax.xaxis.set_major_locator(MaxNLocator(nbins=most, integer=not self.even, min_n_ticks=1))
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=most, integer=not self.even))
         if self.even:
             ax.xaxis.get_major_formatter().set_useOffset(False)
         else:
-            count = len(self.freq)
-            ax.xaxis.set_major_formatter(
-                FuncFormatter(lambda x, _: f"{self.freq[int(x)]:.6g}" if 0 <= x < count else "")
-            )
+            names = {place: f"{freq:.6g}" for place, freq in enumerate(self.freq)}
+            ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: names.get(x, "")))
         if len(self.gaps) <= most_gaps and len(self.gaps) < len(self.freq) / 2:
             for gap in self.gaps:
                 ax.axvline(gap - 0.5, **gap_line)
@@ -346,7 +345,7 @@ def unwrapped(figure, table, choice, palette):
         figure, table, choice, palette, "Unwrapped phase (°)", "Phase",
         lambda gain: np.column_stack([unwrapped_phase(column) for column in gain.T]), joined=True,
     )
-    _titled(figure, table, choice, "Unwrapped phase vs frequency", palette)
+    _titled(figure, table, choice, "Unwrapped phase vs frequency", palette, marker=".")
 
 
 # --------------------------------------------------- maps of antenna and channel
@@ -387,11 +386,14 @@ def _gains(choice):
     return _solutions(choice, np.concatenate([w.gain[choice.solution] for w in choice.windows], axis=1))
 
 
+def _dark(palette):
+    return np.mean(to_rgb(palette["plot_bg"])) < 0.5
+
+
 def _phase_colours(palette):
     """Colours that meet at 180 and -180 degrees, with 0 far from the colour
     of the background, which is that of flagged channels."""
-    dark = np.mean(to_rgb(palette["plot_bg"])) < 0.5
-    return {"cmap": "twilight_shifted" if dark else "twilight", "vmin": -180, "vmax": 180}
+    return {"cmap": "twilight_shifted" if _dark(palette) else "twilight", "vmin": -180, "vmax": 180}
 
 
 def waterfall(figure, table, choice, palette):
@@ -407,10 +409,14 @@ def waterfall(figure, table, choice, palette):
 def median_deviation(figure, table, choice, palette):
     values = median_difference(_gains(choice), choice.what)
     most = 3 * np.nanstd(values) or 1
+    colours = colormaps["RdBu_r"]
+    if not _dark(palette):
+        # (their middle is white too: a flagged channel would look like one at the median)
+        colours = colours.with_extremes(bad=palette["outline"])
     _maps(
         figure, table, choice, palette, np.moveaxis(values, 2, 0), table.polarizations,
         f"Δ {_axis_name(choice.what)} from median", _unit(choice.what),
-        cmap="RdBu_r", vmin=-most, vmax=most,
+        cmap=colours, vmin=-most, vmax=most,
     )
     _titled(
         figure, table, choice, f"Deviation from the median antenna: {choice.what.lower()}",
@@ -465,6 +471,8 @@ def rms_per_antenna(figure, table, choice, palette):
     ax.set_ylabel("RMS of the amplitude about its mean")
 
     limit = np.nanmedian(rms) + 2 * np.nanstd(rms)
+    top = 1.15 * max(limit, np.nanmax(rms))  # (above the limit there is room for its name)
+    ax.set_ylim(0, top or 1)
     ax.axhline(limit, color=palette["text_secondary"], linestyle="--", linewidth=1)
     ax.annotate(
         f"Median + 2σ ({limit:.2g})", (1, limit), xycoords=("axes fraction", "data"),

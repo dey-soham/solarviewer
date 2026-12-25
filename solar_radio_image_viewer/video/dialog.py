@@ -31,7 +31,9 @@ from PyQt5.QtWidgets import (
 from ..processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
+    DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
     default_style,
 )
 from ..ui.background import Cancelled
@@ -162,11 +164,13 @@ class VideoCreationDialog(
         self._play_timer = QTimer(self)
         self._play_timer.timeout.connect(self._play_step)
 
-        # Solar disk, beam and grid styles, and plot appearance (None: the
-        # video's own look), as in the main window
+        # The overlays' styles, and the plot appearance (None: the video's
+        # own look), as in the main window
         self.solar_disk_style = default_style(DEFAULT_SOLAR_DISK_STYLE)
         self.beam_style = default_style(DEFAULT_BEAM_STYLE)
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
+        self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
+        self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
         self.plot_settings = None
 
         # Images converted to the video's coordinates, while the window is open
@@ -299,6 +303,10 @@ class VideoCreationDialog(
             "beam_style": dict(self.beam_style),
             "show_grid": self.show_grid_check.isChecked(),
             "grid_style": dict(self.grid_style),
+            "show_sun_grid": self.show_sun_grid_check.isChecked(),
+            "sun_grid_style": dict(self.sun_grid_style),
+            "show_scale_bar": self.show_scale_bar_check.isChecked(),
+            "scale_bar_style": dict(self.scale_bar_style),
             "plot_settings": dict(self.plot_settings) if self.plot_settings else None,
             "annotations": (
                 self.annotations if self.show_annotations_check.isChecked() else None

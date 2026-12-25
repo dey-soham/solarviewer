@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import FONT_SMALL, MONO_FAMILY, theme_manager, themed
+from ..ui.styles import FONT_SMALL, mono_font, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout
 
 
@@ -59,8 +59,7 @@ class _HeaderTable(QTableWidget):
         self._share()
 
     def _fill(self, header):
-        mono = QFont(MONO_FAMILY, FONT_SMALL)
-        mono.setStyleHint(QFont.TypeWriter)
+        mono = mono_font(FONT_SMALL)
         bold = QFont(mono)
         bold.setBold(True)
         cards = header.cards

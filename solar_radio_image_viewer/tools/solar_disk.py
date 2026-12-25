@@ -8,15 +8,15 @@ import math
 from matplotlib.lines import Line2D
 from matplotlib.patches import Circle
 
+from ..coordinates.sun_globe import sun_radius
 from ..dialogs.form import settings_applied
-from ..processing.image_meta import casa_obs_time
+from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.plot_style import USUAL_DIAMETER
+from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..shape_annotations import pixel_scales_deg
 from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
-
-DATE_KEYS = ("DATE-OBS", "DATE_OBS", "DATE", "STARTOBS", "T_OBS")
 
 
 class SolarDiskMixin:
@@ -26,12 +26,14 @@ class SolarDiskMixin:
 
     Host attributes/methods used:
 
-    ``_cached_csys``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``canvas``, ``current_image_data``, ``current_wcs``,
-    ``_get_wcs_object``, ``imagename``, ``_is_already_hpc``, ``_nav_axes``,
-    ``radial_filter``, ``_refresh_metadata_cache``, ``schedule_plot``,
-    ``settings_window``, ``settings_windows``,
-    ``show_solar_disk_checkbox``, ``show_status_message``,
+    ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
+    ``_cached_fits_header``, ``_cached_summary``, ``canvas``,
+    ``current_image_data``, ``current_wcs``,
+    ``_draw_sun_overlays``, ``_get_wcs_object``, ``imagename``,
+    ``_is_already_hpc``, ``_nav_axes``, ``radial_filter``,
+    ``_refresh_metadata_cache``, ``schedule_plot``, ``settings_window``,
+    ``settings_windows``, ``show_solar_disk_checkbox``,
+    ``show_status_message``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
     ``solar_disk_diameter_arcmin``, ``solar_disk_style``
     """
@@ -54,12 +56,14 @@ class SolarDiskMixin:
         header = self._cached_fits_header or {}
         wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
         diameter, size = None, "No observation date: the diameter is the usual one"
+        no_date = "the image has no observation date"
         try:
             when = self._observed_at(header)
+        except ValueError:
+            when, no_date = None, "the image's observation date cannot be read"
+        try:
             if when is not None:
-                from sunpy.coordinates.sun import angular_radius
-
-                diameter = 2 * float(angular_radius(when).to_value("arcmin"))
+                diameter = 2 * 60 * sun_radius(header, when)
                 size = f"Apparent diameter {diameter:.2f}′ on {when.iso[:19]}"
             if self.current_wcs is not None and self._is_already_hpc():
                 # (the other axes, frequency and Stokes, at their references)
@@ -70,9 +74,11 @@ class SolarDiskMixin:
             if wcs is None:
                 return None, diameter, "the image has no sky coordinates"
             if when is None:
-                return None, None, "the image has no observation date"
-            from ..coordinates.observer import sun_radec
+                return None, None, no_date
+            from ..coordinates.observer import day_alone, sun_radec
 
+            if day_alone(header):
+                return None, diameter, "the image gives the day of its observation, but not the time"
             # (as the telescope saw it, so that the disk is where the Solar
             # XY view of this image has its (0, 0))
             ra, dec, seen_from = sun_radec(self.imagename, header, when)
@@ -84,13 +90,20 @@ class SolarDiskMixin:
             return None, diameter, f"finding the Sun failed: {e}"
 
     def _observed_at(self, header):
-        """When the image was observed (a Time), or None if it does not say."""
-        from astropy.time import Time
+        """When the image was observed (a Time; the start of the day if it
+        gives the day alone), or None if it does not say."""
+        from ..coordinates.observer import observed_at
 
-        date = next((header[key] for key in DATE_KEYS if header.get(key)), None)
-        if date is not None:
-            return Time(str(date))
-        return casa_obs_time(self.current_wcs) if self.current_wcs else None
+        when = observed_at(header)
+        return casa_obs_time(self.current_wcs) if when is None and self.current_wcs else when
+
+    def image_frequency(self):
+        """The radio frequency (MHz) of the image shown, or None if it is not
+        at one or does not say."""
+        self._refresh_metadata_cache()
+        header = self._cached_fits_header if self._cached_fits_flag else None
+        frequency = plane_frequency(header, self._cached_csys_record)
+        return None if frequency is None else frequency / 1e6
 
     def _compute_solar_disk_center(self, shape):
         """Place the solar disk where the Sun is on the image (of ``shape``),
@@ -129,6 +142,7 @@ class SolarDiskMixin:
         ax = self._nav_axes()
         if ax is not None:
             self._draw_solar_disk(ax)
+            self._draw_sun_overlays(ax)  # (the Sun grid lies on the disk)
             self.canvas.draw_idle()
             if self.radial_filter != "off":
                 self.schedule_plot()  # (its rings are around the disk's centre)
@@ -149,6 +163,7 @@ class SolarDiskMixin:
             window.show_image()
         for artist in [a for a in (*ax.patches, *ax.lines) if getattr(a, "_solar_disk", False)]:
             artist.remove()
+        remove_from(ax, PlasmaLevels)
         x, y = self.solar_disk_center
         if not self.show_solar_disk_checkbox.isChecked():
             return
@@ -158,6 +173,9 @@ class SolarDiskMixin:
         try:
             for artist in self.disk_artists(x, y, self.disk_radius()):
                 ax.add_artist(artist)
+            levels = self.plasma_levels(x, y, self.disk_radius(), self.image_frequency())
+            if levels is not None:
+                levels.on(ax)
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
@@ -183,3 +201,10 @@ class SolarDiskMixin:
         for artist in drawn:
             artist._solar_disk = True
         return drawn
+
+    def plasma_levels(self, x, y, radius, frequency):
+        """The plasma levels of an image at ``frequency`` (MHz, or None) round
+        the disk of this centre and radius (pixels); None if there are none."""
+        if not frequency or not self.solar_disk_style["plasma_levels"]:
+            return None
+        return PlasmaLevels((x, y), radius, frequency, self.solar_disk_style)

@@ -18,8 +18,10 @@ import astropy.units as u
 import numpy as np
 from astropy.coordinates import GCRS, CartesianDifferential, EarthLocation, SkyCoord
 from astropy.io import fits
+from astropy.time import Time
 
 from ..processing.fits_io import readable_image_path
+from ..processing.image_meta import header_time
 
 logger = logging.getLogger(__name__)
 
@@ -37,8 +39,8 @@ OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 
 
 def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observatory=None):
-    if os.path.isdir(fits_file):
-        header = {}  # a CASA image: it has no OBSGEO keywords to read
+    if not fits_file or os.path.isdir(fits_file):
+        header = {}  # no file, or a CASA image: it has no OBSGEO keywords to read
     else:
         fits_file = readable_image_path(fits_file)
         header = fits.getheader(fits_file)
@@ -74,19 +76,55 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
                 POS = EarthLocation.from_geocentric(x, y, z, unit=u.m)
             else:
                 logger.warning("Invalid telescope position in the header: looking the observatory up")
-                ia_tool = IA()
-                ia_tool.open(fits_file)
-                metadata_dict = ia_tool.summary(list=False, verbose=True)
-                lat, long, height, observatory = extract_telescope_position(
-                    metadata_dict
-                )
-                ia_tool.close()
+                lat, long, height, observatory = _casa_telescope(fits_file)
                 POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
         except KeyError:
             pass  # no OBSGEO keywords: not an error, _seen_from has a backup
         except Exception as e:
             logger.error(f"{str(e)}")
     return POS
+
+
+def day_alone(header):
+    """Whether the FITS ``header`` gives the day its image was taken, but not
+    the time."""
+    from ..processing.series_frames import utc_time
+
+    text = header_time(header)
+    return utc_time(text) is None and utc_time(f"{text}T00:00:00") is not None
+
+
+def observed_at(header):
+    """When the image with the FITS ``header`` was observed (a Time; the start
+    of the day if it gives the day alone, see day_alone), or None if it does
+    not say: for the solar disk and what is drawn with it. Raises ValueError
+    for a date that cannot be read."""
+    from ..processing.series_frames import utc_time
+
+    # (DATE is when the file was written: better than nothing)
+    date = header_time(header) or header.get("T_OBS") or header.get("DATE")
+    return Time(utc_time(date) or str(date).replace("/", "-")) if date else None
+
+
+def image_time(header):
+    """When the image with the FITS ``header`` was taken (a Time), its day and
+    its time together or written apart. Raises ValueError, which says why, for
+    one that does not say, or gives the day alone: the Sun moves by a degree
+    in one."""
+    from ..processing.series_frames import utc_time
+
+    text = header_time(header)
+    if text is None:
+        raise ValueError("The image does not say when it was taken (it has no DATE-OBS)")
+    if day_alone(header):
+        raise ValueError(
+            f"The image gives the day it was taken, {text}, but not the time: "
+            "the Sun moves by a degree in a day"
+        )
+    when = utc_time(text)
+    if when is None:
+        raise ValueError(f"The time of the image cannot be read (its DATE-OBS is {text})")
+    return Time(when)
 
 
 def _at_rest(position, obstime):
@@ -146,15 +184,32 @@ def _seen_from(fits_file, header, obstime):
     return SkyCoord(site.get_gcrs(obstime)), name
 
 
+def _casa_telescope(image):
+    """What CASA has of the telescope of ``image``: extract_telescope_position
+    of its summary. CASA fails at the summary of an image with a beam for each
+    plane but no rest frequency (see image_meta._summary): what it says of the
+    telescope is then written from the coordinate system, where it has it from."""
+    ia_tool = IA()
+    ia_tool.open(image)
+    try:
+        said = ia_tool.summary(list=False, verbose=True)
+    except RuntimeError:
+        record = ia_tool.coordsys().torecord()
+        said = {"messages": [f"Telescope: {record.get('telescope')}"]}
+        if "telescopeposition" in record:
+            lon, lat, radius = (record["telescopeposition"][part]["value"] for part in ("m0", "m1", "m2"))
+            place = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)]) * radius
+            said["messages"].append(f"Telescope position: [{'m, '.join(map(str, place))}m] (ITRF)")
+    finally:
+        ia_tool.close()
+    return extract_telescope_position(said)
+
+
 def telescope_site(fits_file, header):
     """Where the telescope of the image was, an EarthLocation, and its name
     (None for an image that names none). Raises RuntimeError for an image
     that does not say."""
-    ia_tool = IA()
-    ia_tool.open(readable_image_path(fits_file))
-    metadata_dict = ia_tool.summary(list=False, verbose=True)
-    lat, long, height, named = extract_telescope_position(metadata_dict)
-    ia_tool.close()
+    lat, long, height, named = _casa_telescope(readable_image_path(fits_file))
     # (the places kept here are of these observatories only; any other is
     # still named in what is returned, so the Solar X/Y file keeps its name)
     observatory = named if str(named).upper() in KNOWN_OBSERVATORIES else None
@@ -168,6 +223,21 @@ def telescope_site(fits_file, header):
     if POS is None:
         raise RuntimeError("The image does not say where the telescope was")
     return POS, observatory or _telescope_name(header, named)
+
+
+def site_in_header(header):
+    """Where the telescope was, if the FITS ``header`` says so well enough for
+    telescope_site to go by it: that place, without CASA; else None."""
+    name = str(header.get("TELESCOP") or "").strip()
+    if name.upper() in KNOWN_OBSERVATORIES:
+        return get_Earthlocation(observatory=name)
+    try:
+        x, y, z = (float(header[f"OBSGEO-{axis}"]) for axis in "XYZ")
+    except (KeyError, TypeError, ValueError):
+        return None
+    if min(abs(x), abs(y), abs(z)) <= 1e6:
+        return None  # (a station's place in its array, as LOFAR has it)
+    return EarthLocation.from_geocentric(x, y, z, unit=u.m)
 
 
 def solar_axes(observer, obstime):
@@ -216,7 +286,7 @@ def solar_north_angle(axes):
     return float(np.rad2deg(np.arctan2(north @ east, north @ up)))
 
 
-_sun_seen = {}  # (image, its time of change, obstime) -> sun_radec's answer
+_sun_seen = {}  # (image, its time of change, obstime) -> _sun_for's answer
 
 
 def _quietly(call, *args):
@@ -242,6 +312,19 @@ def sun_radec(image, header, obstime):
     Solar X = Y = 0. For an image that does not say where the telescope was
     (the conversion refuses it), or without a path, it is the Sun seen from
     the Earth's centre, and the name is None."""
+    return _sun_for(image, header, obstime)[0]
+
+
+def sun_axes(image, header, obstime):
+    """The Sun's axes in RA/Dec (see solar_axes) for the image that
+    ``sun_radec`` gives the Sun's centre for, whose arguments these are."""
+    axes = _sun_for(image, header, obstime)[1]
+    return solar_axes(None, obstime) if axes is None else axes
+
+
+def _sun_for(image, header, obstime):
+    """(sun_radec's answer, the axes it is from: None for the Sun seen from
+    the Earth's centre)."""
     from astropy.coordinates import get_sun
 
     try:
@@ -260,9 +343,10 @@ def sun_radec(image, header, obstime):
             observer = name = None
     if observer is None:
         sun = get_sun(obstime)
-        answer = (float(sun.ra.deg), float(sun.dec.deg), None)
+        answer = (float(sun.ra.deg), float(sun.dec.deg), None), None
     else:
-        answer = (*radec_of(solar_axes(observer, obstime)[0]), name)
+        axes = solar_axes(observer, obstime)
+        answer = (*radec_of(axes[0]), name), axes
     if key is not None:
         if len(_sun_seen) >= 64:
             _sun_seen.pop(next(iter(_sun_seen)))

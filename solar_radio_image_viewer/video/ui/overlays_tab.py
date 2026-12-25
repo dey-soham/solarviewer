@@ -1,5 +1,5 @@
 """
-Overlays tab: text, solar disk, beam, grid, annotations, plot appearance and the line plot.
+Overlays tab: text, solar disk, beam, grids, scale bar, annotations, plot appearance and the line plot.
 """
 
 from PyQt5.QtCore import QSize, Qt
@@ -38,7 +38,7 @@ from .helpers import (
 
 
 class OverlaysTabMixin:
-    """Overlays tab: text, solar disk, beam, grid, annotations, plot appearance and the line plot. Mixed into VideoCreationDialog."""
+    """Overlays tab: text, solar disk, beam, grids, scale bar, annotations, plot appearance and the line plot. Mixed into VideoCreationDialog."""
 
     def _create_overlay_tab(self):
         """Overlays tab: what is drawn over the image, and under it. Returns the tab's scroll area."""
@@ -74,8 +74,8 @@ class OverlaysTabMixin:
         return group
 
     def _create_plot_elements_group(self):
-        """Solar disk, beam and grid, each with its main-window style dialog."""
-        group = QGroupBox("Solar disk, beam, grid and annotations")
+        """The main window's overlays, each with its style dialog there."""
+        group = QGroupBox("Solar disk, beam, grids, scale bar and annotations")
         grid = QGridLayout(group)
         grid.setContentsMargins(12, 4, 12, 8)
         grid.setSpacing(8)
@@ -99,6 +99,19 @@ class OverlaysTabMixin:
                 self._edit_grid_style,
                 "Lines of equal coordinates over the image",
             ),
+            (
+                "show_sun_grid_check",
+                "Sun grid",
+                self._edit_sun_grid_style,
+                "Lines of heliographic longitude and latitude on the Sun's disk,\n"
+                "for each frame's time and observer",
+            ),
+            (
+                "show_scale_bar_check",
+                "Scale bar",
+                self._edit_scale_bar_style,
+                "A bar of a round length, and which way north and east are",
+            ),
         )
         for row, (name, text, edit, tip) in enumerate(rows):
             check = QCheckBox(text)
@@ -110,10 +123,12 @@ class OverlaysTabMixin:
             button.clicked.connect(edit)
             grid.addWidget(button, row, 1, Qt.AlignRight)
 
-            def follow(on, button=button, what=text):
+            what = text if text.startswith("Sun") else text.lower()
+
+            def follow(on, button=button, what=what):
                 enable_with_reason(
-                    button, on, f"Colour and line style of the {what.lower()}, as in the main window",
-                    f"The {what.lower()} is not drawn: tick it first",
+                    button, on, f"How the {what} is drawn, as in the main window",
+                    f"The {what} is not drawn: tick it first",
                 )
 
             check.toggled.connect(follow)
@@ -172,8 +187,8 @@ class OverlaysTabMixin:
         enable_with_reason(
             copy_btn,
             self._main_window is not None,
-            "Take the solar disk, beam and grid (on/off and style), the annotations\n"
-            "and the plot appearance of the main window's current tab",
+            "Take the solar disk, beam, grids and scale bar (on/off and style), the\n"
+            "annotations and the plot appearance of the main window's current tab",
             "There is no main window to copy from",
         )
         copy_btn.clicked.connect(
@@ -183,7 +198,7 @@ class OverlaysTabMixin:
 
         note = QLabel(
             "Opened from the main window, this window starts with the main window's "
-            "solar disk, beam, grid and plot appearance. Change them here, or set "
+            "overlays and plot appearance. Change them here, or set "
             "them up in the main window and press Copy from main window. "
             "“auto” colours are those of the light theme."
         )
@@ -467,6 +482,16 @@ class OverlaysTabMixin:
 
         GridSettingsDialog(self, self.grid_style).exec_()
 
+    def _edit_sun_grid_style(self):
+        from ...dialogs import SunGridSettingsDialog
+
+        SunGridSettingsDialog(self, self.sun_grid_style).exec_()
+
+    def _edit_scale_bar_style(self):
+        from ...dialogs import ScaleBarSettingsDialog
+
+        ScaleBarSettingsDialog(self, self.scale_bar_style).exec_()
+
     def _edit_plot_settings(self):
         from ...dialogs.plot_customization import PlotCustomizationDialog
 
@@ -487,7 +512,7 @@ class OverlaysTabMixin:
         self.schedule_preview()
 
     def _copy_viewer_look(self, main_window, notify=False):
-        """Solar disk, beam, grid and plot appearance of the main window's
+        """The overlays and the plot appearance of the main window's
         current tab."""
         tab = viewer_tab(main_window)
         if tab is None or not hasattr(tab, "plot_settings"):
@@ -499,7 +524,11 @@ class OverlaysTabMixin:
         self.solar_disk_style = dict(tab.solar_disk_style)
         self.beam_style = dict(tab.beam_style)
         self.grid_style = dict(tab.grid_style)
+        self.sun_grid_style = dict(tab.sun_grid_style)
+        self.scale_bar_style = dict(tab.scale_bar_style)
         self.show_solar_disk_check.setChecked(tab.show_solar_disk_checkbox.isChecked())
+        self.show_sun_grid_check.setChecked(tab.show_sun_grid_checkbox.isChecked())
+        self.show_scale_bar_check.setChecked(tab.show_scale_bar_checkbox.isChecked())
         # The main window draws the beam only for images that have one
         self.show_beam_check.setChecked(
             tab.show_beam_checkbox.isChecked() and bool(getattr(tab, "psf", None))
@@ -516,5 +545,5 @@ class OverlaysTabMixin:
         self._set_annotations(annotations_from_viewer(tab))
         if notify:
             self.show_status_message(
-                "Copied the solar disk, beam, grid and plot appearance from the main window"
+                "Copied the overlays and the plot appearance from the main window"
             )

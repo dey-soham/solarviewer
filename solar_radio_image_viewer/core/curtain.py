@@ -6,9 +6,10 @@ come and go faster (a series played, a key held, the timeline dragged along),
 the pane keeps the one it has, whole, and pictures of the others, made in
 worker processes (processing/pictures.py), pass in front of it: on the pixels
 of its canvas, and nowhere else. A picture brings what is of its image alone:
-the image, its beam, its Sun, its title, its scale on the colorbar. The rest
-of the drawing (the axes, the grid, annotations) stays; the pane's own
-contours, which are not of that image, are left out while it is there.
+the image, its beam, its Sun with what is drawn on and round that, its title,
+its scale on the colorbar. The rest of the drawing (the axes, the coordinate
+grid, the scale bar, annotations) stays; the pane's own contours, which are
+not of that image, are left out while it is there.
 """
 
 import numpy as np
@@ -19,9 +20,11 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 from matplotlib.ticker import FixedFormatter, FixedLocator
 
-from ..processing.image_meta import coordsys_from_record
+from ..coordinates.sun_globe import pixels_of
+from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.pictures import Place, pixel_box
 from ..processing.plot_style import scaled_unit
+from ..processing.sun_artists import NamedLines
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -158,16 +161,21 @@ class Curtain:
     def _draw_own(self, picture):
         """The picture's beam and Sun, where the pane shows its own."""
         pane, ax = self._pane, self._pane.image_plot.axes
-        artists = []
+        artists, named = [], []
         if picture.beam is not None and pane.show_beam_checkbox.isChecked():
             artists.append(pane.beam_ellipse(ax, *picture.beam))
-        if pane.show_solar_disk_checkbox.isChecked():
-            if not pane.solar_disk_auto_compute:
-                artists += pane.disk_artists(*pane.solar_disk_center, pane.disk_radius())
-            elif picture.sun is not None:
-                x, y, radius = picture.sun
-                dx, dy = picture.shift
-                artists += pane.disk_artists(x - dx, y - dy, radius)
+        sun = picture.sun and np.subtract(picture.sun, (*picture.shift, 0))
+        disk = sun if pane.solar_disk_auto_compute else (*pane.solar_disk_center, pane.disk_radius())
+        if disk is not None and pane.show_solar_disk_checkbox.isChecked():
+            artists += pane.disk_artists(*disk)
+            frequency = plane_frequency(picture.header or None, picture.csys_record)
+            named.append(pane.plasma_levels(*disk, frequency and frequency / 1e6))
+        if picture.globe is not None and pane.show_sun_grid_checkbox.isChecked():
+            globe, axes, zero = picture.globe
+            # (their skies are the same to a pixel of the screen: see fits)
+            wcs = pane._cached_wcs_obj
+            off = sun[:2] - pixels_of(wcs, (globe.distance, 0.0, 0.0), axes)
+            named.append(pane.sun_grid(globe, lambda points: pixels_of(wcs, points, axes) + off, zero))
         renderer = pane.canvas.get_renderer()
         for artist in artists:
             artist.axes = ax
@@ -175,6 +183,24 @@ class Curtain:
             artist.set_transform(ax.transData)
             artist.set_clip_path(ax.patch)
             artist.draw(renderer)
+        self._draw_named([lines for lines in named if lines is not None], renderer)
+
+    def _draw_named(self, named, renderer):
+        """Draw NamedLines of a picture: their names find room on the axes as
+        those of the pane's own image do, which are not there meanwhile."""
+        ax = self._pane.image_plot.axes
+        own = [artist for artist in ax.artists if isinstance(artist, NamedLines)]
+        for lines in own:
+            lines.set_visible(False)
+        named = [lines.on(ax) for lines in named]
+        try:
+            for lines in named:
+                lines.draw_named(renderer)
+        finally:
+            for lines in named:
+                lines.remove()
+            for lines in own:
+                lines.set_visible(True)
 
     def _drawn_over(self):
         """What the drawing has over the image and is not of the image: the

@@ -24,7 +24,7 @@ from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
 from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, TICK_ROOM, DayAxis, flare_size
-from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_S, SPACE_XS, theme_manager, themed
+from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
 from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
 
@@ -480,9 +480,9 @@ class FrameBand(QWidget):
     # Painting
 
     def _font(self, size, mono=False):
-        font = QFont(self.font())
         if mono:
-            font.setFamily(MONO_FAMILY)
+            return mono_font(size)
+        font = QFont(self.font())
         font.setPointSizeF(size)
         return font
 

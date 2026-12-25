@@ -237,13 +237,10 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
         len(pane.contour_layers), source="external", external_image=str(path), label=describe(frame, name), enabled=True
     )
     switch = getattr(pane, "show_contours_checkbox", None)
-    shown = switch is not None and switch.isChecked()
     pane.contour_layers.append(layer)
     pane.load_contour_data(layer)
     if layer.get("contour_data") is None:
         pane.contour_layers.remove(layer)
-        if shown and not switch.isChecked():
-            switch.setChecked(True)  # (a Cancel switches every contour off: those shown before stay)
         if say:
             why = layer.get("why_not")
             say(f"Could not read contours from {path.name}: {why}" if why else "Cancelled")

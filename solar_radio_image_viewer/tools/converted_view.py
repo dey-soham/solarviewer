@@ -16,7 +16,7 @@ import traceback
 from dataclasses import replace
 from typing import NamedTuple, Optional
 
-from ..processing.image_meta import brightness_unit, sky_frame
+from ..processing.image_meta import brightness_unit, own_view, sky_frame
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
@@ -80,11 +80,11 @@ class ConvertedViewMixin:
     (what its values were multiplied by for the copies in the other unit),
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
-    ``contour_layers``, ``copy_is_here``, ``current_image_data``,
-    ``current_rms_box``, ``imagename``, ``invalidate_contours``,
-    ``_is_remote_mode``,
+    ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
+    ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
+    ``imagename``, ``invalidate_contours``, ``_is_remote_mode``,
     ``on_visualization_changed``, ``_opened_display``,
-    ``show_status_message``, ``_shown_display``, ``_temp_file_id``,
+    ``shown_name``, ``show_status_message``, ``_shown_display``, ``_temp_file_id``,
     ``value_unit``, ``_view_kind``
     """
 
@@ -170,6 +170,31 @@ class ConvertedViewMixin:
         elif error is not None:
             self._conversion_failed(FAILED[to], error, quiet)
         return False
+
+    def open_converted(self, path, frame, unit, server_image=None):
+        """Open the file ``path`` (the copy of ``server_image``, if it is one
+        of a server's) in the sky frame ``frame`` and in ``unit``, each None
+        for its own: it is converted first, and only that is drawn (a
+        session's image). Returns what on_visualization_changed does."""
+        to = frame or unit
+        with busy(CONVERTING[to], self) as task:
+            try:
+                native = run_in_background(self, CONVERTING[to], own_view, path)
+                self._arriving = server_image
+                self._go_over_to(path)
+                self.native_view = native
+                view = (frame or native[0], unit or native[1])
+                if view != native:
+                    self.imagename = self._copy_in(view, path)
+            except Cancelled:
+                return None
+            except Exception as e:
+                self._conversion_failed(f"{self.shown_name(path)}: {FAILED[to]}", e, quiet=False)
+                return False
+            finally:
+                self._arriving = None
+            task.update(label=LOADING[to])
+            return self.on_visualization_changed(dir_load=True)
 
     def reload_image(self):
         """Read the file again, which may have changed on disk or on its
@@ -286,6 +311,9 @@ class ConvertedViewMixin:
             return
         self.show_status_message("Conversion failed")
         detail = "".join(traceback.format_exception(error))
+        if self.batch_refused is not None:  # (one of several: said with the others)
+            self.batch_refused.append((f"{text} {reason(error)}", detail))
+            return
         show_error(self, "Conversion failed", f"{text}\n\n{reason(error)}", detail)
 
     def _reset_hpc_state(self):

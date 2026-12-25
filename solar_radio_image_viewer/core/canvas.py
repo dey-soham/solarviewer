@@ -230,7 +230,6 @@ class CanvasMixin:
         # Matplotlib sets a white palette, so take the theme's instead (an
         # empty palette inherits it, and follows theme changes).
         self.canvas.setPalette(QPalette())
-        self.canvas.setMinimumSize(16, 16)  # (nothing can be drawn on none, in a small compare page)
         parent_layout.addWidget(self.canvas, 1)
 
         self.current_image_data = None
@@ -286,6 +285,14 @@ class CanvasMixin:
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None:
             stack.setCurrentIndex(1 if shown else 0)
+
+    def prepare_unseen(self):
+        """An image is to be drawn in this pane before it is on screen (in a
+        tab behind the others): the canvas is there, and as fine as the
+        screen. Matplotlib asks for that only as the canvas is first shown,
+        and would then draw the image a second time."""
+        self._show_canvas_page()
+        self.canvas._update_pixel_ratio()
 
     def show_empty_hint(self):
         """Show the empty state (while no image is shown), and say on the
@@ -450,9 +457,14 @@ class CanvasMixin:
         self._set_view(self._nav_axes(), *limits)
         self._settle_view()
 
+    def _plot_put_off(self):
+        """Whether the last plot asked for waits: for what it needs, or for
+        the canvas to have any room."""
+        return getattr(self, "_plot_after_preparing", False) or getattr(self, "_plot_after_room", False)
+
     def _plot_pending(self):
         """Whether a plot is scheduled (``schedule_plot``) and not yet drawn."""
-        if getattr(self, "_plot_after_preparing", False):
+        if self._plot_put_off():
             return True
         timer = getattr(self, "_plot_timer", None)
         return timer is not None and timer.isActive()

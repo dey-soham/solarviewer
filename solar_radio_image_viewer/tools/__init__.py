@@ -6,7 +6,7 @@ combined into the main classes in ``viewer.py``:
 
 - ``SolarRadioImageTab``: RoiStatsMixin, MeasuringMixin, RulerMixin,
   ProfileMixin, AnnotationsMixin, ConvertedViewMixin, SolarDiskMixin,
-  ImageStatsMixin, SolarEventsMixin
+  SunOverlaysMixin, ImageStatsMixin, SolarEventsMixin
 - ``SolarRadioImageViewerApp``: AnnotationCommandsMixin, FittingMixin
 
 Mixins have no ``__init__``; the state they use (e.g. ``self._ruler_mode``,
@@ -23,6 +23,7 @@ from .roi_stats import RegionMode, RoiStatsMixin
 from .ruler import RulerMixin
 from .solar_disk import SolarDiskMixin
 from .solar_events import SolarEventsMixin
+from .sun_overlays import SunOverlaysMixin
 
 __all__ = [
     "RegionMode",
@@ -35,6 +36,7 @@ __all__ = [
     "FittingMixin",
     "ConvertedViewMixin",
     "SolarDiskMixin",
+    "SunOverlaysMixin",
     "ImageStatsMixin",
     "SolarEventsMixin",
 ]

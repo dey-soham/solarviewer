@@ -162,22 +162,43 @@ def why_not(error):
 # ----------------------------------------------------------- reading the file
 
 
+def renamed_logs(log_file):
+    """The files that ``log_file`` may have been renamed to, the newest first:
+    a program that keeps its logs short makes it run.log.1, which becomes
+    run.log.2 the next time, and so on. Those not numbered come last."""
+
+    def place(path):
+        ending = path.rpartition(".")[2]
+        return (0, int(ending)) if ending.isdecimal() else (1, ending)
+
+    return sorted(glob.glob(f"{glob.escape(log_file)}.*"), key=place)
+
+
+def lines_from(path, start=0):
+    """The lines, as bytes, that the file ``path`` has from byte ``start`` on."""
+    with open(path, "rb") as f:
+        f.seek(start)
+        return f.readlines()
+
+
 class LogFileLoader(QThread):
     """Reads a whole log file and hands over its entries at the end, so what
     the window shows stays as it is until the new file is there, and Cancel
     (``stop``) leaves it alone. ``task`` is the Activity to report to."""
 
-    loaded = pyqtSignal(object, object)  # entries, how many bytes were read
+    loaded = pyqtSignal(object, object)  # entries, how many bytes the whole lines have
     failed = pyqtSignal(object)
 
-    def __init__(self, path, task, whole=False):
+    def __init__(self, path, task):
         super().__init__()
         self.path = path
         self.task = task
-        self.whole = whole  # True: nothing follows the file, so take all of it
         self.stop = False
-        self.lines = LogLines()  # (the monitor goes on with it)
-        self.tail = b""  # the end of what was read
+        # What the monitor goes on with
+        self.lines = LogLines()
+        self.tail = b""  # the end of the whole lines
+        self.begun = b""  # a last line without its end: maybe it is still written
+        self.unfinished = 0  # how many of the entries are of that one
         _ALIVE.add(self)
         self.finished.connect(lambda: _ALIVE.discard(self))
 
@@ -196,8 +217,12 @@ class LogFileLoader(QThread):
                 if b"\0" in f.peek().lstrip(b"\0") or position and not f.peek():
                     raise ValueError("It is not a text file.")
                 for raw in f:
-                    if not raw.endswith(b"\n") and not self.whole:
-                        break  # still being written: the monitor takes it from here
+                    if not raw.endswith(b"\n"):
+                        self.begun = raw
+                        begun = [log_entry(record) for record in self.lines.begun(raw)]
+                        self.unfinished = len(begun)
+                        entries.extend(begun)
+                        break
                     position += len(raw)
                     self.tail = (self.tail + raw)[-TAIL_BYTES:]
                     entries.extend(map(log_entry, self.lines.records(raw)))
@@ -216,8 +241,10 @@ class LogMonitorThread(QThread):
     """Thread for monitoring log queue and emitting signals when new logs arrive."""
 
     log_received = pyqtSignal(object)  # Signal emitted when new log is received
-    # New lines of the file, together: a line at a time would flood the window
-    logs_received = pyqtSignal(object, object)  # generation, list of LogRecord
+    # New lines of the file, together: a line at a time would flood the window.
+    # Generation, list of LogRecord, how many of the last are of a line without
+    # its end: they give way to the next ones, which have it as far as it got
+    logs_received = pyqtSignal(object, object, object)
     restarted = pyqtSignal(object)  # generation: the lines to come are a new file's
 
     def __init__(self, log_queue, parent=None, log_file=None):
@@ -225,12 +252,12 @@ class LogMonitorThread(QThread):
         self.log_queue = log_queue
         self.log_file = log_file
         self.running = True
-        self.last_file_position = 0
+        self.last_file_position = 0  # the end of its whole lines
         self._tail = b""  # what the file has just before that position
+        self._begun = b""  # and after it: a line without its end
         self._changed = None  # when the file was changed, at the last look
         self._lines = LogLines()
         self.last_file_check = 0
-        self._unfinished = None  # the file's size when its last line had no end yet
         self.file_check_interval = 0.5  # Check file every 0.5 seconds
         self.following = True  # False: the file is left alone (Auto-refresh off)
         self.generation = 0  # bumped when another file or position is set
@@ -271,12 +298,13 @@ class LogMonitorThread(QThread):
                 log_file = self.log_file
                 position = self.last_file_position
                 tail = self._tail
+                seen = self._begun
                 lines = self._lines
 
             state = os.stat(log_file)
-            size = state.st_size
-            restarted = size < position  # cut back or started afresh
-            if size == position and state.st_mtime_ns == self._changed:
+            size = position + len(seen)
+            restarted = state.st_size < size  # cut back or started afresh
+            if state.st_size == size and state.st_mtime_ns == self._changed:
                 return
 
             records = []
@@ -284,24 +312,20 @@ class LogMonitorThread(QThread):
                 if not restarted:
                     f.seek(position - len(tail))
                     # (or another file is in its place, as long already)
-                    restarted = f.read(len(tail)) != tail
+                    restarted = f.read(len(tail + seen)) != tail + seen
                 if restarted:
                     # All of it is new, after what the one before still got
-                    for raw in self._left_behind(log_file, position, tail):
-                        records.extend(lines.records(raw))
-                    f.seek(0)
+                    for raw in self._left_behind(log_file, position, tail, seen) or [seen]:
+                        records.extend(lines.records(raw) if raw else ())
                     position, tail, lines = 0, b"", LogLines()
 
                 # Read new lines
+                f.seek(position)
                 new_lines = f.readlines()
 
-            # A last line without its end is being written: left for the
-            # next look, unless it has stopped growing (a file that just
-            # doesn't end in a line feed)
-            if new_lines and not new_lines[-1].endswith(b"\n"):
-                if size != self._unfinished:
-                    self._unfinished = size
-                    new_lines.pop()
+            # A last line without its end may be one that is being written: it
+            # is shown as far as it goes, and read again as it goes on
+            begun = b"" if not new_lines or new_lines[-1].endswith(b"\n") else new_lines.pop()
             added = b"".join(new_lines)
 
             with self._lock:
@@ -309,6 +333,7 @@ class LogMonitorThread(QThread):
                     return  # another file now: these lines belong to no one
                 self.last_file_position = position + len(added)
                 self._tail = (tail + added)[-TAIL_BYTES:]
+                self._begun = begun
                 self._changed = state.st_mtime_ns
                 self._lines = lines
 
@@ -316,33 +341,45 @@ class LogMonitorThread(QThread):
                 self.restarted.emit(generation)
             for raw in new_lines:
                 records.extend(lines.records(raw))
-            if records:
-                self.logs_received.emit(generation, records)
+            if records or begun != seen:
+                unfinished = lines.begun(begun) if begun else []
+                self.logs_received.emit(generation, records + unfinished, len(unfinished))
         except Exception as e:
             logger.warning(f"Error checking log file: {e}")
 
     @staticmethod
-    def _left_behind(log_file, position, tail):
-        """The lines that ``log_file`` got after the last look, at
-        ``position``, if it was renamed since (to run.log.1, as a program does
-        that keeps its logs short) and a new file is in its place."""
-        for path in glob.glob(f"{glob.escape(log_file)}.*") if tail else ():
+    def _left_behind(log_file, position, tail, seen):
+        """The lines that ``log_file`` got from ``position`` on, if it was
+        renamed since the last look and a new file is in its place. It is known
+        by ``tail`` and ``seen``: what it had before that position, and there."""
+        paths = renamed_logs(log_file) if tail or seen else []
+        for place, path in enumerate(paths):
             try:
                 with open(path, "rb") as f:
                     f.seek(position - len(tail))
-                    if f.read(len(tail)) == tail:
-                        return f.readlines()
-            except OSError:
-                continue
+                    if f.read(len(tail + seen)) != tail + seen:
+                        continue
+                lines = lines_from(path, position)
+                if path.rpartition(".")[2].isdecimal():
+                    # Renamed more than once: those with lower numbers follow on it
+                    changed = os.path.getmtime(path)
+                    for later in reversed(paths[:place]):
+                        if os.path.getmtime(later) >= changed:
+                            lines += lines_from(later)
+                return lines
+            except OSError as e:
+                logger.warning(f"Could not read {path}: {e}")
         return []
 
-    def follow(self, log_file, position, tail=b"", lines=None):
+    def follow(self, log_file, position, tail=b"", lines=None, begun=b""):
         """Monitor ``log_file`` from byte ``position`` on, where ``tail`` is
-        what it has before that, and ``lines`` the LogLines that read it."""
+        what it has before that, ``lines`` the LogLines that read it, and
+        ``begun`` a line without its end that it has there."""
         with self._lock:
             self.log_file = log_file
             self.last_file_position = position
             self._tail = tail
+            self._begun = begun
             self._changed = None
             self._lines = lines or LogLines()
             self.generation += 1
@@ -360,35 +397,43 @@ class LogMonitorThread(QThread):
 class LogTableWidget(QTableView):
     """The table of the lines. Each column has room for its longest text, and
     the message column the spare width as well; when they do not fit, the
-    table scrolls sideways, but not because of the line selected."""
+    table scrolls sideways, but not because of the line selected. A long
+    source, as one of CASA's that names a file, is cut before that: the
+    messages have at least half of the table."""
 
-    MESSAGE = 3
+    SOURCE, MESSAGE = 2, 3
     typed = pyqtSignal(str)  # text typed in the table: a search
 
     def __init__(self):
         super().__init__()
+        self._needed = [0] * (self.MESSAGE + 1)  # the width of each column's texts
         self._fitted = {}  # column: the width it was given
-        self._message_width = 0
         self.horizontalHeader().sectionResized.connect(self._on_resized)
 
     def fit_columns(self, widths):
         """To call with the width each column's texts need. (Qt would measure
         those of the first thousand rows, and cut a longer one further down.)"""
-        header = self.horizontalHeader()
-        for column, width in enumerate(widths[: self.MESSAGE]):
+        self._needed = [min(width, self.horizontalHeader().maximumSectionSize()) for width in widths]
+        self._fit()
+
+    def _fit(self):
+        header, room = self.horizontalHeader(), self.viewport().width()
+        for column, width in enumerate(self._needed[: self.MESSAGE]):
+            if column == self.SOURCE and sum(self._needed) > room:
+                before = sum(header.sectionSize(column) for column in range(self.SOURCE))
+                width = min(width, room // 2 - before)
             width = max(width, header.sectionSizeHint(column))
             had = header.sectionSize(column)
             drawn = self._fitted.get(column, had) != had  # by the user, who is right
             self._fitted[column] = width
             if not drawn:
                 self.setColumnWidth(column, width)
-        self._message_width = min(widths[self.MESSAGE], header.maximumSectionSize())
         self._fit_message_column()
 
     def _fit_message_column(self):
         header = self.horizontalHeader()
         others = sum(header.sectionSize(column) for column in range(self.MESSAGE))
-        self.setColumnWidth(self.MESSAGE, max(self._message_width, self.viewport().width() - others))
+        self.setColumnWidth(self.MESSAGE, max(self._needed[self.MESSAGE], self.viewport().width() - others))
 
     def _on_resized(self, column, _old, _new):
         if column != self.MESSAGE:
@@ -396,7 +441,7 @@ class LogTableWidget(QTableView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit_message_column()
+        self._fit()
 
     def rowCount(self):
         return self.model().rowCount()
@@ -422,6 +467,11 @@ class LogTableWidget(QTableView):
 
 
 TEXT_LEFT = SPACE_S + 3  # of a cell's text, under its column's title
+
+
+def cell_width(texts, font):
+    """The width of a cell with room for the longest of ``texts``."""
+    return max(map(QFontMetrics(font).horizontalAdvance, texts), default=0) + 2 * TEXT_LEFT + 4
 
 
 def paint_empty_cell(option, index, painter, delegate):
@@ -693,6 +743,10 @@ class LogRows(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         if role in (Qt.DisplayRole, Qt.EditRole):
             return self.log_model.filtered_logs[index.row()][self.KEYS[index.column()]]
+        if role == Qt.ToolTipRole and index.column() == LogTableWidget.SOURCE:
+            source = index.data()
+            cut = cell_width([source], index.data(Qt.FontRole)) > self.log_model.table.columnWidth(index.column())
+            return source if cut else None
         if role == Qt.FontRole:
             return self.fonts[index.column()]
         if role == RANK_ROLE:
@@ -729,9 +783,13 @@ class LogTableModel:
         self.use_regex = False  # Regex search mode
         self._regex_pattern = None  # Compiled regex pattern
         self._looked_at = 0  # how many of the lines went through the filters
-        # The last of those with a time or level, as (number, entry), and
+        # The number of the last of those with a time or level, that entry and
         # whether it is shown: further lines may follow
-        self._entry = None, False
+        self._entry = 0, None, False
+        # A last line without its end, which gives way to the next lines added:
+        # both as they were before it, and how many rows it has
+        self._before_unfinished = self._looked_at, self._entry
+        self._unfinished_rows = 0
         self._setup_table()
 
     def _setup_table(self):
@@ -758,49 +816,68 @@ class LogTableModel:
 
     # ---------------------------------------------------------------- lines
 
-    def add_log(self, log_record):
-        """Add a new log record to the model."""
-        self.add_logs([log_record])
-
-    def add_logs(self, log_records):
-        """Add new log records to the model, in one update of the table."""
+    def add_logs(self, log_records, unfinished=0):
+        """Add new log records to the model, in one update of the table. The
+        last ``unfinished`` of them are of a line without its end: the next
+        ones added take their place, as those here do of the ones before."""
         entries = [log_entry(log_record) for log_record in log_records]
-        self.logs.extend(entries)
-        passing = self._passing(entries)
-        if not passing:
-            return
-        first = len(self.filtered_logs)
-        self.rows.beginInsertRows(_ROOT, first, first + len(passing) - 1)
-        self._show(passing)
-        self.rows.endInsertRows()
+        self._looked_at, self._entry = self._before_unfinished
+        self.logs[self._looked_at :] = entries
+        first = max(0, len(self.numbers) - self._unfinished_rows)
+        self._put_in(first, *self._through_filters(entries, unfinished))
         excess = len(self.filtered_logs) - self.tail if self.tail else 0
         if excess > 0:
             self.rows.beginRemoveRows(_ROOT, 0, excess - 1)
             del self.filtered_logs[:excess], self.numbers[:excess]
             del self.errors[: bisect_left(self.errors, self.numbers[0])]
             self.rows.endRemoveRows()
-        self._fit_columns([entry for _, entry in passing])
 
-    def set_logs(self, entries):
-        """Replace all logs with ``entries``."""
+    def set_logs(self, entries, unfinished=0):
+        """Replace all logs with ``entries``, the last ``unfinished`` of them
+        of a line without its end."""
         self.logs = entries
-        self._show_passing()
+        self._show_passing(unfinished)
 
-    def _show_passing(self):
+    def _show_passing(self, unfinished=None):
         """Put all the lines through the filters and into the table."""
-        self._looked_at, self._entry = 0, (None, False)
-        passing = self._passing(self.logs)
+        if unfinished is None:  # (the lines are those it had)
+            unfinished = len(self.logs) - self._before_unfinished[0]
+        self._looked_at, self._entry = 0, (0, None, False)
+        numbers, passing = self._through_filters(self.logs, unfinished)
         self.rows.beginResetModel()
         self.filtered_logs, self.numbers, self.errors = [], [], []
-        self._show(passing[-self.tail :] if self.tail else passing)
+        self._show(numbers[-self.tail :], passing[-self.tail :])  # (from 0 on: all)
         self.rows.endResetModel()
         self._widths = [0] * len(self.COLUMNS)
         self._fit_columns(self.filtered_logs)
 
-    def _show(self, passing):
-        self.filtered_logs.extend(entry for _, entry in passing)
-        self.numbers.extend(number for number, _ in passing)
-        self.errors.extend(number for number, entry in passing if entry["level"] and entry["rank"] >= ERROR)
+    def _put_in(self, first, numbers, entries):
+        """``entries``, with those ``numbers``, as the rows from ``first`` on,
+        in the place of those there (which stay selected)."""
+        had, has = len(self.numbers), first + len(numbers)
+        if has < had:
+            self.rows.beginRemoveRows(_ROOT, has, had - 1)
+        elif has > had:
+            self.rows.beginInsertRows(_ROOT, had, has - 1)
+        del self.filtered_logs[first:], self.numbers[first:]
+        del self.errors[bisect_right(self.errors, self.numbers[-1] if self.numbers else 0) :]
+        self._show(numbers, entries)
+        if has < had:
+            self.rows.endRemoveRows()
+        elif has > had:
+            self.rows.endInsertRows()
+        last = min(had, has) - 1
+        if last >= first:
+            self.rows.dataChanged.emit(self.rows.index(first, 0), self.rows.index(last, len(self.COLUMNS) - 1))
+            self.rows.headerDataChanged.emit(Qt.Vertical, first, last)
+        self._fit_columns(entries)
+
+    def _show(self, numbers, entries):
+        self.filtered_logs.extend(entries)
+        self.numbers.extend(numbers)
+        self.errors.extend(
+            number for number, entry in zip(numbers, entries) if entry["rank"] >= ERROR and entry["level"]
+        )
 
     def _fit_columns(self, entries):
         """Room in the columns for the texts of ``entries`` too."""
@@ -811,8 +888,7 @@ class LogTableModel:
                 texts = (max((entry[key].expandtabs() for entry in entries), key=len),)
             bold = QFont(font)
             bold.setBold(key == "level")
-            room = max(map(QFontMetrics(bold).horizontalAdvance, texts), default=0) + 2 * TEXT_LEFT + 4
-            widths.append(max(widest, room))
+            widths.append(max(widest, cell_width(texts, bold)))
         if widths != self._widths:
             self._widths = widths
             self.table.fit_columns(widths)
@@ -869,30 +945,42 @@ class LogTableModel:
             found(entry["message"]) or found(entry["source"]) or found(entry["level"]) or a_time and found(when)
         )
 
+    def _through_filters(self, entries, unfinished):
+        """``_passing`` for ``entries``, the last ``unfinished`` of which are
+        of a line without its end."""
+        whole = len(entries) - unfinished
+        numbers, passing = self._passing(entries[:whole])
+        self._before_unfinished = self._looked_at, self._entry
+        more_numbers, more = self._passing(entries[whole:])
+        self._unfinished_rows = len(more)
+        return numbers + more_numbers, passing + more
+
     def _passing(self, entries):
-        """[(number, entry)] of those of ``entries`` that the filters let
-        through; they follow on the lines looked at before. A further line
-        with the text searched for brings the line it belongs to, which says
-        when it was."""
+        """The numbers of those of ``entries`` that the filters let through,
+        and themselves: two lists, as millions of pairs take several times as
+        long. They follow on the lines looked at before. A further line with
+        the text searched for brings the line it belongs to, which says when
+        it was."""
         least, found = LEVELS.index(self.filter_level), self._finder()
-        own, own_shown = self._entry
-        passing = []
+        own_number, own, own_shown = self._entry
+        numbers, passing = [], []
         for number, entry in enumerate(entries, self._looked_at + 1):
             further = not (entry["timestamp"] or entry["level"])
             if not further:
-                own, own_shown = (number, entry), False
-            when = own[1]["timestamp"] if own else ""
-            if entry["rank"] < least or not (found is None or found(entry, when)):
+                own_number, own, own_shown = number, entry, False
+            if entry["rank"] < least or not (found is None or found(entry, own["timestamp"] if own else "")):
                 continue
             if not further:
                 own_shown = True
             elif own is not None and not own_shown:
+                numbers.append(own_number)
                 passing.append(own)
                 own_shown = True
-            passing.append((number, entry))
+            numbers.append(number)
+            passing.append(entry)
         self._looked_at += len(entries)
-        self._entry = own, own_shown
-        return passing
+        self._entry = own_number, own, own_shown
+        return numbers, passing
 
     def row_of(self, number):
         """The row of the line ``number`` of the log or, if the filters hide
@@ -1408,14 +1496,14 @@ class PipelineLoggerGUI(QMainWindow):
         """Handler for when a new log record is received."""
         self._add([log_record])
 
-    def on_logs_received(self, generation, log_records):
+    def on_logs_received(self, generation, log_records, unfinished=0):
         """Handler for new lines of the log file."""
         if generation == self.log_monitor.generation:  # (or sent just before another file was opened)
-            self._add(log_records)
+            self._add(log_records, unfinished)
 
-    def _add(self, log_records):
+    def _add(self, log_records, unfinished=0):
         follows = self._follows
-        self.log_model.add_logs(log_records)
+        self.log_model.add_logs(log_records, unfinished)
         if follows and self.auto_scroll_check.isChecked():
             self.log_table.scrollToBottom()
         self._follows = follows
@@ -1496,7 +1584,7 @@ class PipelineLoggerGUI(QMainWindow):
         self._load_task = begin_activity(
             f"Reading {os.path.basename(path)} (MB)…", self, blocking=False
         )
-        loader = LogFileLoader(path, self._load_task, whole=not self.log_monitor.following)
+        loader = LogFileLoader(path, self._load_task)
         loader.loaded.connect(
             lambda entries, position: loader is self._loader
             and self._loaded(loader, entries, position, done_text, again)
@@ -1512,15 +1600,15 @@ class PipelineLoggerGUI(QMainWindow):
         self._path = loader.path
         with self._filtering(len(entries)):
             if again:
-                self._change(self.log_model.set_logs, entries)
+                self._change(self.log_model.set_logs, entries, loader.unfinished)
             else:
-                self.log_model.set_logs(entries)
+                self.log_model.set_logs(entries, loader.unfinished)
                 self.log_table.scrollToTop()  # (from where the log before stood)
                 self.log_table.horizontalScrollBar().setValue(0)
                 self._follows, self._place = True, 0
                 if self.log_model.tail:
                     self._go_to_end()
-        self.log_monitor.follow(loader.path, position, loader.tail, loader.lines)
+        self.log_monitor.follow(loader.path, position, loader.tail, loader.lines, loader.begun)
         QSettings("SolarViewer", "SolarViewer").setValue(LAST_FOLDER, os.path.dirname(loader.path))
         self._name_file()
         if self.path_edit.hasFocus():

@@ -18,11 +18,13 @@ import math
 import os
 import tempfile
 from contextlib import contextmanager
-from functools import lru_cache
 from typing import NamedTuple, Optional, Union
 
 import numpy as np
+from astropy.time import Time
 
+from ..coordinates.observer import image_time
+from ..coordinates.sun_globe import globe_seen, meridian_zero, sun_radius
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
 from .image_data import read_background, read_new_image
@@ -31,15 +33,12 @@ from .maps import beam_arcsec, convert_unit
 from .norms import stretch_norm
 from .plot_style import USUAL_DIAMETER
 from .ranges import compute_range, display_range
-from .series_frames import utc_time, why
+from .series_frames import why
 from .sky_view import nearby_size
 from .stokes import SUN_RADIUS_ARCMIN, product_unit, uses_rms
 from .temp_files import copies_for_now, session_id
 
 logger = logging.getLogger(__name__)
-
-# What a header gives the time of an image under, for the Sun's place on it
-DATE_KEYS = ("DATE-OBS", "DATE_OBS", "DATE", "STARTOBS", "T_OBS")
 
 
 class Reading(NamedTuple):
@@ -56,6 +55,7 @@ class Reading(NamedTuple):
     # what stays as the file has it
     view: tuple = (None, None)
     sun: bool = False  # whether to find the Sun on it, which takes as long as reading it
+    grid: str = ""  # ...and its globe, for a Sun grid in this frame: "stonyhurst" or "carrington"
 
 
 class Look(NamedTuple):
@@ -106,6 +106,10 @@ class Picture(NamedTuple):
     unit: str = ""  # of its values
     beam: Optional[tuple] = None  # width, height (pixels) and angle of its ellipse
     sun: Optional[tuple] = None  # x, y and radius in pixels, where asked for and known
+    # What its Sun grid is of, where asked for and known: the globe
+    # (sun_globe.Globe), the Sun's axes on an RA/Dec image's sky (None on one
+    # in Solar X/Y), and the longitude the grid has for Stonyhurst's 0
+    globe: Optional[tuple] = None
     shift: tuple = (0, 0)  # how far its pixels lie from those of the place's limits
     # There is no picture: the window has to draw the image itself (it is not
     # one for this Place)
@@ -134,7 +138,7 @@ def image_picture(path, reading, look, place):
 
 def _picture(path, shown, factor, reading, look, place):
     read = _read(shown, reading)
-    facts, frame = _facts(path, shown, read, reading.sun or look.radial != "off")
+    facts, frame = _facts(path, shown, read, reading.sun or look.radial != "off", reading.grid)
     shift = _shift(read.pix.shape, place)
     if shift is None or (place.frame is not None and frame != place.frame):
         return facts._replace(whole=True)
@@ -201,7 +205,7 @@ def _converted(path, view):
 # ---------------------------------------------------------------------------
 
 
-def _facts(path, shown, read, with_sun):
+def _facts(path, shown, read, with_sun, grid):
     """The Picture of the image ``read`` from ``shown``, without its pixels,
     and the image's sky frame, as a Place has it."""
     from .series_measure import _Sky
@@ -216,9 +220,8 @@ def _facts(path, shown, read, with_sun):
         return facts._replace(beam=_beam(read.psf, 1 / 3600)), ""
     sky = _Sky(read.csys_record, header)
     scale = pixel_scales_deg(sky.csys)[0]
-    facts = facts._replace(
-        beam=_beam(read.psf, scale), sun=_sun(shown, header, sky, scale) if with_sun else None
-    )
+    sun, globe = _sun(shown, header, sky, scale, grid) if with_sun or grid else (None, None)
+    facts = facts._replace(beam=_beam(read.psf, scale), sun=sun, globe=globe)
     return facts, header_frame(header) if header else "solar" if sky.solar else "radec"
 
 
@@ -232,50 +235,40 @@ def _beam(psf, scale):
     return float(major) / 3600 / scale, float(minor) / 3600 / scale, angle
 
 
-def _sun(path, header, sky, scale):
-    """The Sun on the image: x, y and radius in pixels, or None where that is
-    not known (as tools/solar_disk.py has it for the image shown)."""
+def _sun(path, header, sky, scale, grid):
+    """(the Sun on the image, its globe), as a Picture has them; None for what
+    is not known (as tools/solar_disk.py has it for the image shown)."""
     try:
         record = sky.csys.torecord()
         when = _observed(header, record)
         if sky.solar:
-            lon = lat = 0.0
+            lon, lat, axes = 0.0, 0.0, None
         else:
-            from ..coordinates.sun_seen import sun_seen
+            from ..coordinates.sun_seen import axes_of, sun_seen
 
             seen = sun_seen(path, header, record, when) if when is not None else None
             if seen is None:
-                return None
-            lon, lat = seen.ra, seen.dec
+                return None, None
+            lon, lat, axes = seen.ra, seen.dec, axes_of(seen)
         x, y = sky.pixel(lon, lat)
-        diameter = _diameter(when.replace(minute=0, second=0, microsecond=0)) if when else USUAL_DIAMETER
+        if not (math.isfinite(x) and math.isfinite(y)):
+            return None, None
+        if when is None:
+            return (x, y, USUAL_DIAMETER / 120 / scale), None
+        globe, when = None, Time(when)
+        if grid:
+            globe = globe_seen(header, when)
+            globe = globe, axes, meridian_zero(globe, when) if grid == "carrington" else 0.0
+        return (x, y, sun_radius(header, when) / scale), globe
     except Exception as e:
         logger.info(f"The Sun on {path}: {e}")
-        return None
-    return (x, y, diameter / 120 / scale) if math.isfinite(x) and math.isfinite(y) else None
-
-
-@lru_cache(maxsize=64)
-def _diameter(when):
-    """The Sun's apparent diameter (arcmin) in the hour of ``when``, in which
-    it changes by a hundredth of an arcsec."""
-    from sunpy.coordinates.sun import angular_radius
-
-    return 2 * float(angular_radius(when).to_value("arcmin"))
+        return None, None
 
 
 def _observed(header, record):
     """When the image was observed, a datetime (UTC), or None."""
-    date = next((header[key] for key in DATE_KEYS if header.get(key)), None)
-    if date is None:
-        when = casa_obs_time(record)
-        return when.to_datetime() if when is not None else None
-    when = utc_time(date)
-    if when is None:
-        from astropy.time import Time
-
-        when = Time(str(date)).to_datetime()
-    return when
+    when = image_time(header) if header else casa_obs_time(record)
+    return when.to_datetime() if when is not None else None
 
 
 # ---------------------------------------------------------------------------

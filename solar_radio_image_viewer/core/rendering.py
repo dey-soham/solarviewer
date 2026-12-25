@@ -178,7 +178,8 @@ class RenderingMixin:
 
     ``arrow_annotations``, ``beam_style``, ``canvas``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``draw_contours``,
-    ``_draw_solar_disk``, ``figure``, ``grid_style``, ``imagename``,
+    ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
+    ``grid_style``, ``imagename``,
     ``init_region_editor``, ``_labels_were_of``, ``measured_points``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
@@ -204,6 +205,8 @@ class RenderingMixin:
             "show_beam": self.show_beam_checkbox.isChecked(),
             "show_grid": self.show_grid_checkbox.isChecked(),
             "show_solar_disk": self.show_solar_disk_checkbox.isChecked(),
+            "show_sun_grid": self.show_sun_grid_checkbox.isChecked(),
+            "show_scale_bar": self.show_scale_bar_checkbox.isChecked(),
             "show_contours": self.show_contours_checkbox.isChecked(),
             "compact": self.compact_plot,
             "pane_axes": self.pane_axes,
@@ -224,6 +227,7 @@ class RenderingMixin:
         state["grid_settings"] = str(self.grid_style)
         state["beam_settings"] = str(self.beam_style)
         state["solar_disk_settings"] = str(self.solar_disk_style)
+        state["sun_overlay_settings"] = str((self.sun_grid_style, self.scale_bar_style))
         state["plot_settings"] = str(self.plot_style())
         state["shape_annotations"] = str(self.shape_annotations)
         state["text_annotations"] = str(self.text_annotations)
@@ -527,7 +531,7 @@ class RenderingMixin:
     def is_coronagraph(self):
         """Whether the image shown is a coronagraph's (LASCO, COR), the
         images the radial filter is made for."""
-        from .presets import is_coronagraph
+        from ..processing.instruments import is_coronagraph
 
         return self.current_image_data is not None and is_coronagraph(
             getattr(self, "current_header", {}) or {}, self.source_path() or ""
@@ -558,6 +562,11 @@ class RenderingMixin:
         if getattr(self, "_preparing_display", False):
             # A timer, in the wait for what this needs: when that has ended
             self._plot_after_preparing = True
+            return
+        if not (self.canvas.width() and self.canvas.height()):
+            # A pane of a page that is being laid out, which has no room yet:
+            # when it has some (relayout_for_size)
+            self._plot_after_room = True
             return
         with busy(self._draw_label(), self):
             dropped = self.keep_display_filters()
@@ -699,6 +708,7 @@ class RenderingMixin:
         self._draw_beam(ax)
 
         self._draw_solar_disk(ax)
+        self._draw_sun_overlays(ax)
 
         # Draw shape, text, and arrow annotations
         from ..shape_annotations import draw_annotations
@@ -1406,8 +1416,6 @@ class RenderingMixin:
         range's ends."""
         ax.set_title("")
         if not self.pane_axes:
-            ax.set_xlabel("")
-            ax.set_ylabel("")
             coords = getattr(ax, "coords", None)
             if coords is not None:
                 for coord in coords:
@@ -1415,6 +1423,8 @@ class RenderingMixin:
                     coord.set_ticklabel_visible(False)
                     coord.set_ticks_visible(False)
             else:
+                ax.set_xlabel("")
+                ax.set_ylabel("")
                 ax.set_xticks([])
                 ax.set_yticks([])
         if cb is not None:
@@ -1518,6 +1528,21 @@ class RenderingMixin:
             bunit=self.display_unit() or None,
             on_error=on_error,
         )
+
+    def recolour(self):
+        """The theme has changed: the plot in its colours, by the rules it is
+        drawn by (those chosen in the plot style stay)."""
+        if self.image_plot is not None and self.image_plot.axes is not None:
+            ax, cb = self.image_plot.axes, self.colorbar
+            self._apply_plot_customization(ax, cb)
+            if self.compact_plot:
+                vmin, vmax, stretch, _gamma = self._last_norm_params
+                self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
+        else:
+            self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
+            for text in self.figure.texts:
+                text.set_color(matplotlib.rcParams["text.color"])
+        self.canvas.draw_idle()
 
     def _draw_beam(self, ax):
         """Draw the restoring beam ellipse if enabled."""
@@ -1637,6 +1662,7 @@ class RenderingMixin:
             and a.get_zorder() > im.get_zorder()
             and type(a).__name__ != "_WCSAxesArtist"
         ]
+        above.sort(key=lambda a: a.get_zorder())  # (as a whole draw has them)
         try:
             # Drawn into the buffer only (not the Qt canvas's draw, which
             # would put the figure without its image on screen)
@@ -1791,5 +1817,8 @@ class RenderingMixin:
 
     def relayout_for_size(self):
         """Margins again for a canvas of a new size (the resize hook)."""
+        if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
+            self._plot_after_room = False
+            self.schedule_plot(getattr(self, "_plot_done", None))
         if self.current_image_data is not None and self.figure.axes:
             self._apply_layout_settings()

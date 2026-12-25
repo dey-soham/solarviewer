@@ -16,20 +16,31 @@ Pieces every window is built from, so they all read the same way.
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
+- ``NumberEdit``: a line edit for a number of any size, kept in full
+- ``inline_unit``: a unit in the right end of a line edit
 - ``StatusDotButton``: a status bar button led by a green or red dot
+- ``ScrollPage``: a page of controls that scrolls where there is no room for
+  all of it
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt
+import math
+
+from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
 from PyQt5.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
     QDialogButtonBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
+    QSlider,
     QStyle,
     QStyleOptionFrame,
     QToolButton,
@@ -177,9 +188,7 @@ def toggle_row(switch, settings_button=None, parent=None):
     that a click on the name switches it too) and, at the right, its
     settings button. The name and the gear are brighter while it is on
     (never the switch's hue alone)."""
-    from PyQt5.QtGui import QIcon
-
-    from .icons import themed_icon
+    from .icons import launcher_icon
 
     row = QWidget(parent)
     layout = QHBoxLayout(row)
@@ -193,7 +202,7 @@ def toggle_row(switch, settings_button=None, parent=None):
 
     def follow(on):
         if settings_button is not None:
-            settings_button.setIcon(QIcon(themed_icon("gear_on.svg" if on else "gear_off.svg")))
+            settings_button.setIcon(launcher_icon("gear_on.svg" if on else "gear_off.svg"))
 
     switch.toggled.connect(follow)
     row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
@@ -290,6 +299,11 @@ class ElidedLabel(QLabel):
         self.updateGeometry()
         self._elide()
 
+    def setMode(self, mode):
+        """Where the text is shortened from now on."""
+        self._mode = mode
+        self._elide()
+
     def setToolTip(self, text):
         """A tooltip of its own, in place of the whole text; an empty one
         gives the whole text's back."""
@@ -311,12 +325,16 @@ class ElidedLabel(QLabel):
         self._elide()
         super().resizeEvent(event)
 
+    def elided(self, mode, width):
+        """The text as it is shown in ``width`` pixels, shortened as ``mode``
+        says."""
+        room = max(0, width - 2)
+        if mode == "path":
+            return elided_path(self.fontMetrics(), self._full, room)
+        return self.fontMetrics().elidedText(self._full, mode, room)
+
     def _elide(self):
-        room = max(0, self.width() - 2)
-        if self._mode == "path":
-            shown = elided_path(self.fontMetrics(), self._full, room)
-        else:
-            shown = self.fontMetrics().elidedText(self._full, self._mode, room)
+        shown = self.elided(self._mode, self.width())
         self.setText(shown)
         if self._own_tip:  # (the whole text, only while some of it is hidden)
             super().setToolTip(self._full if shown != self._full else "")
@@ -400,6 +418,62 @@ class PathEdit(QLineEdit):
         return super().event(event)
 
 
+class NumberEdit(QLineEdit):
+    """A field for a number of any size: shown with six ``figures``, as the
+    main window shows its range, and kept in full. A number counts as it is
+    typed; text that is none goes back to the number on leaving the field.
+    It is empty for NaN."""
+
+    valueChanged = pyqtSignal(float)
+
+    def __init__(self, value=0.0, parent=None, figures=6):
+        super().__init__(parent)
+        self._figures = figures
+        self._value = math.nan
+        self.textEdited.connect(self._typed)
+        self.editingFinished.connect(self._show)
+        self.setValue(value)
+
+    @staticmethod
+    def _number(text):
+        """The number ``text`` says, or None."""
+        try:
+            value = float(text.strip())
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
+
+    def value(self):
+        return self._value
+
+    def setValue(self, value):
+        value = float(value)
+        changed = value != self._value
+        self._value = value
+        self._show()
+        if changed:
+            self.valueChanged.emit(value)
+
+    def _typed(self, text):
+        value = self._number(text)
+        if value is not None and value != self._value:
+            self._value = value
+            self.valueChanged.emit(value)
+
+    def _written(self):
+        if math.isnan(self._value):
+            return ""
+        text = f"{self._value:.{self._figures}g}"
+        # (41302 rather than 4.13e+04, however few its figures)
+        return f"{self._value:.0f}" if "e+" in text and abs(self._value) < 1e6 else text
+
+    def _show(self):
+        if self._number(self.text()) != self._value:  # (else as it was typed)
+            self.setText(self._written())
+        # A long number would otherwise show its end, hiding sign and digits
+        self.setCursorPosition(0)
+
+
 class _UnitPlacer(QObject):
     """Keeps an inline unit at the right end of its entry as it resizes."""
 
@@ -464,6 +538,57 @@ class StatusDotButton(QPushButton):
         centre = QPointF(1 + SPACE_S + radius, self.height() / 2)
         painter.drawEllipse(centre, radius, radius)
         painter.end()
+
+
+class ScrollPage(QScrollArea):
+    """``body``, scrolling up and down where there is no room for all of it.
+    While there is something to scroll the wheel scrolls, whatever it is
+    over: the values of the controls that come under the pointer keep."""
+
+    TURNED = (QComboBox, QAbstractSpinBox, QSlider)  # what the wheel gives another value
+
+    def __init__(self, body):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
+        self.setWidget(body)
+        self._guard()
+
+    def _guard(self):
+        for control in self.widget().findChildren(QWidget):
+            if isinstance(control, self.TURNED):
+                control.installEventFilter(self)  # (once, however often)
+                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
+                    control.setFocusPolicy(Qt.StrongFocus)
+
+    def scrolls(self):
+        """Whether there is something to scroll."""
+        bar = self.verticalScrollBar()
+        return bar.maximum() > bar.minimum()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.LayoutRequest and watched is self.widget():
+            self._guard()  # (what the page holds has changed)
+        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self.scrolls():
+            QApplication.sendEvent(self.verticalScrollBar(), event)
+            return True
+        return super().eventFilter(watched, event)
+
+
+class Ground(QWidget):
+    """The window behind its controls: a click on it gives the keys to
+    ``heir``. (As a focus proxy, that would take the Tab that comes round to
+    the window's first control too.)"""
+
+    def __init__(self):
+        super().__init__()
+        self.heir = None
+        self.setFocusPolicy(Qt.ClickFocus)
+
+    def focusInEvent(self, event):
+        self.heir.setFocus(event.reason())
 
 
 def key_parts(key):

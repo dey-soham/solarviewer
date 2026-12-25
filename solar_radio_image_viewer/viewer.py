@@ -38,7 +38,7 @@ from .ui.styles import (
 )
 from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
-from .ui.icons import get_resource_path, launcher_icon, themed_icon
+from .ui.icons import launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
@@ -55,6 +55,7 @@ from .tools import (
     ConvertedViewMixin,
     FittingMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
 )
@@ -71,7 +72,6 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.canvas import EMPTY_HINT_GID
 from .core.compare import ImagePage
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
@@ -81,6 +81,9 @@ from .core.panels import PanelsMixin
 from .core.playback import PlaybackMixin
 from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
+from .core.session import KeptSessions
+from .core.session_window import SessionsMixin, sessions_folder
+from .core.window_commands import CommandPaletteMixin
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
@@ -92,13 +95,16 @@ from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
+from .processing.image_meta import flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
     DEFAULT_PLOT_SETTINGS,
+    DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
     default_style,
 )
 
@@ -158,6 +164,7 @@ class SolarRadioImageTab(
     AnnotationsMixin,
     ConvertedViewMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
     PlaybackMixin,
@@ -192,6 +199,10 @@ class SolarRadioImageTab(
 
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
+
+        # The Sun grid's and the scale bar's
+        self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
+        self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
         # Initialize RMS box values
         self.current_rms_box = [0, 200, 0, 130]
@@ -234,8 +245,11 @@ class SolarRadioImageTab(
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
 
-        # Coordinate-transformed copies of contour images, by source path
-        self._contour_conversions = {}
+        # Of the session its image came with (core/session.py): the entries
+        # nothing here knows, with that image; and, while the image waits for
+        # a connection to its server, all there is of it
+        self.session_unknown = None, {}
+        self.session_waiting = None
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
@@ -542,14 +556,11 @@ class SolarRadioImageTab(
                 self.cmap_combo.currentText(),
                 self._current_gamma(),
             )
-        if getattr(self, "_plot_after_preparing", False):
+        if self._plot_put_off():
             return  # not drawn yet: ``done`` waits for that
         done, self._plot_done = getattr(self, "_plot_done", None), None
         if done:
             self.show_status_message(" · ".join(filter(None, (done, self.contour_note()))))
-
-    def plot_data(self):
-        self.on_visualization_changed()
 
     def update_display(self, colormap_name=None):
         """
@@ -849,9 +860,7 @@ class SolarRadioImageTab(
         "radec"/"solar"/None and "jy"/"k"/None."""
         from .core.compare_sync import frame_kind
 
-        unit = (getattr(self, "_current_bunit", "") or "").strip().lower()
-        scale = "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
-        return frame_kind(self), scale
+        return frame_kind(self), flux_scale(getattr(self, "_current_bunit", ""))
 
     def set_range(self, vmin_val, vmax_val):
         if self.current_image_data is None:
@@ -994,14 +1003,15 @@ class SolarRadioImageTab(
         zscale finds its own range in the image, whatever Min and Max say,
         and without an image there is no range to set."""
         stretch = self.stretch_combo.currentText()
+        loaded = self.current_image_data is not None
         is_power = stretch == "power"
         for widget in (self.gamma_slider, self.gamma_entry):
-            widget.setEnabled(is_power)
+            widget.setEnabled(loaded and is_power)
             widget.setToolTip(
-                "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
+                "Open an image first" if not loaded
+                else "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
                 if is_power else "Only the Power stretch has a gamma"
             )
-        loaded = self.current_image_data is not None
         uses_range = loaded and stretch != "zscale"
         note = (
             f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
@@ -1014,19 +1024,13 @@ class SolarRadioImageTab(
 
     def _on_theme_change(self, theme):
         """Handle theme change - update icons"""
-        from .ui.styles import get_icon_path
-
         # Update ruler icon
         if hasattr(self, "ruler_action"):
-            self.ruler_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('ruler.png')}"))
-            )
+            self.ruler_action.setIcon(launcher_icon("ruler.png"))
 
         # Update profile icon
         if hasattr(self, "profile_action"):
-            self.profile_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('profile.png')}"))
-            )
+            self.profile_action.setIcon(launcher_icon("profile.png"))
 
         # The overlay rows' gears, in the theme's tones
         for row in getattr(self, "_overlay_rows", ()):
@@ -1116,8 +1120,7 @@ class SolarRadioImageTab(
 
     def cleanup(self):
         """Release what the tab holds once it is closed: its timers, its
-        temporary files (HPC, RA/Dec, TB and converted contour images) and
-        its image."""
+        temporary files (HPC, RA/Dec and TB images) and its image."""
         for timer in (
             self._zoom_timer,
             getattr(self, "_settle_timer", None),
@@ -1129,7 +1132,6 @@ class SolarRadioImageTab(
                 timer.stop()
         self.timeline.close()
         self._drop_copies()
-        self.remove_contour_conversions()
         self.figure.clear()
         self.image_plot = None
         self.current_image_data = None
@@ -1167,11 +1169,11 @@ class SolarRadioImageTab(
         if hasattr(self, "reset_view_action"):
             self.reset_view_action.setIcon(launcher_icon("reset.png"))
         if hasattr(self, "pan_action"):
-            self.pan_action.setIcon(QIcon(themed_icon("pan.png")))
+            self.pan_action.setIcon(launcher_icon("pan.png"))
         if hasattr(self, "rect_action"):
-            self.rect_action.setIcon(QIcon(themed_icon("rectangle_selection.png")))
+            self.rect_action.setIcon(launcher_icon("rectangle_selection.png"))
         if hasattr(self, "ellipse_action"):
-            self.ellipse_action.setIcon(QIcon(themed_icon("ellipse_selection.png")))
+            self.ellipse_action.setIcon(launcher_icon("ellipse_selection.png"))
         if hasattr(self, "info_action"):
             self.info_action.setIcon(QIcon(themed_icon("icons8-info-90.png")))
         if hasattr(self, "noaa_events_btn"):
@@ -1182,13 +1184,13 @@ class SolarRadioImageTab(
         if hasattr(self, "colormap_selector") and hasattr(
             self.colormap_selector, "search_button"
         ):
-            self.colormap_selector.search_button.setIcon(
-                QIcon(themed_icon("search.png"))
-            )
+            self.colormap_selector.search_button.setIcon(launcher_icon("search.png"))
 
 
 class SolarRadioImageViewerApp(
     MenusMixin,
+    SessionsMixin,
+    CommandPaletteMixin,
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
@@ -1232,6 +1234,10 @@ class SolarRadioImageViewerApp(
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
+
+        # What was open last, and what is open now
+        self.kept_sessions = KeptSessions(sessions_folder())
+        self.kept_sessions.take_over()
 
         # Remote mode state
         self.remote_connection = None  # SSHConnection when connected
@@ -1292,7 +1298,8 @@ class SolarRadioImageViewerApp(
         it is doing in the status bar, the pill and its Cancel dialog, which
         need the window on screen (and the splash, always on top, gone)."""
         paths, self._start_paths = self._start_paths, []
-        if paths:
+        self.start_keeping_session()
+        if not self.reopen_at_start(paths) and paths:
             self.open_paths(paths)
 
     def _place_tab_strip(self):
@@ -1390,15 +1397,20 @@ class SolarRadioImageViewerApp(
             number += 1
         self.add_new_tab(f"Tab {number}")
 
-    def add_new_tab(self, name, on_stage=None):
+    def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it
-        goes in ``tabs``)."""
+        goes in ``tabs``). It comes last and is shown, or, given its
+        ``place`` among the tabs, goes there behind the one shown."""
         page = ImagePage(name)
         pane = SolarRadioImageTab(page, name, on_stage)
         page.add_pane(pane)
-        self.tabs.append(page)
-        self.tab_widget.addTab(page, name)
-        self.tab_widget.setCurrentWidget(page)
+        if place is None:
+            self.tabs.append(page)
+            self.tab_widget.addTab(page, name)
+            self.tab_widget.setCurrentWidget(page)
+        else:
+            self.tabs.insert(place, page)
+            self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
 
         # Refresh icons to match current theme
@@ -1424,7 +1436,7 @@ class SolarRadioImageViewerApp(
 
     def update_window_title(self, *args):
         """Window title: the current tab's image, then the app name. The
-        menus follow the image too."""
+        menus follow the image too, and the tools are told of it."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             name = self.tab_widget.tabText(self.tab_widget.currentIndex())
@@ -1432,6 +1444,9 @@ class SolarRadioImageViewerApp(
         else:
             self.setWindowTitle("SolarViewer")
         self.refresh_commands()
+        link = getattr(self, "_tool_link", None)
+        if link is not None:
+            link.images_changed()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""
@@ -1476,8 +1491,8 @@ class SolarRadioImageViewerApp(
         if hasattr(self, "tab_widget"):
             self.tab_widget.refresh_theme()
 
-        # Refresh all matplotlib plots
-        self.refresh_all_plots()
+        for pane in self.all_panes():
+            pane.recolour()
 
         # Re-apply hand cursors to any recreated or theme-affected widgets
         self._set_hand_cursor_recursive(self)
@@ -1497,64 +1512,6 @@ class SolarRadioImageViewerApp(
     def _update_application_palette(self):
         """Restyle the application (palette and stylesheet) for the theme."""
         apply_theme(QApplication.instance())
-
-    def refresh_all_plots(self):
-        """Refresh all matplotlib plots to apply new theme colors."""
-        palette = theme_manager.palette
-        is_dark = theme_manager.is_dark
-
-        # Use plot-specific colors for light mode, otherwise use standard palette
-        if is_dark:
-            fig_bg = palette["window"]
-            axes_bg = palette["base"]
-            text_color = palette["text"]
-        else:
-            fig_bg = axes_bg = palette["plot_bg"]
-            text_color = palette["plot_text"]
-
-        for tab in self.all_panes():
-            if hasattr(tab, "figure") and tab.figure:
-                # Update figure background
-                tab.figure.set_facecolor(fig_bg)
-                for text in tab.figure.texts:
-                    if text.get_gid() == EMPTY_HINT_GID:
-                        text.set_color(text_color)
-
-                # Update axes if present
-                for ax in tab.figure.get_axes():
-                    ax.set_facecolor(axes_bg)
-                    ax.tick_params(colors=text_color)
-                    ax.xaxis.label.set_color(text_color)
-                    ax.yaxis.label.set_color(text_color)
-                    ax.title.set_color(text_color)
-                    for spine in ax.spines.values():
-                        spine.set_color(text_color)
-
-                    # Handle WCSAxes
-                    # WCSAxes use ax.coords for coordinate handling instead of standard xaxis/yaxis
-                    if hasattr(ax, "coords"):
-                        try:
-                            # Update axis labels and tick labels for each coordinate
-                            for coord in ax.coords:
-                                # Get current label text and set with new color
-                                current_label = coord.get_axislabel()
-                                if current_label:
-                                    coord.set_axislabel(current_label, color=text_color)
-                                coord.set_ticklabel(color=text_color)
-                                coord.set_ticks(color=text_color)
-
-                            # Update frame (border) color for WCSAxes
-                            if hasattr(ax.coords, "frame"):
-                                ax.coords.frame.set_color(text_color)
-                        except Exception as e:
-                            logger.error(f"Error updating WCSAxes colors: {e}")
-                            self.statusBar().showMessage(
-                                f"Error updating WCSAxes colors: {e}"
-                            )
-
-                # Redraw canvas
-                if hasattr(tab, "canvas") and tab.canvas:
-                    tab.canvas.draw_idle()
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
@@ -1631,8 +1588,9 @@ class SolarRadioImageViewerApp(
             self.close()
 
     def restart(self):
-        """Close, and start SolarViewer again as it was started: for a new UI
-        scale, or an update. Not if the closing is called off."""
+        """Close, and start SolarViewer again as it was started, with what is
+        open now: for a new UI scale, or an update. Not if the closing is
+        called off."""
         self._restarting = True
         if not self.close() and not self._closing_after:
             self._restarting = False
@@ -1643,6 +1601,7 @@ class SolarRadioImageViewerApp(
             return
         # Gone at once: the cleaning up below takes a moment
         self.hide()
+        self.close_session()
         image_prefetcher.shutdown()
         series_pool.shutdown()
         background.shutdown()

@@ -73,8 +73,8 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from .ui.widgets import empty_note, kicker, link_button, segmented, vrule
+from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
+from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .video.ui.progress import WorkDialog
 
 logger = logging.getLogger(__name__)
@@ -551,20 +551,6 @@ class SourceTree(QTreeWidget):
             super().mouseDoubleClickEvent(event)
 
 
-class Ground(QWidget):
-    """The window behind its controls: a click on it gives the keys to
-    ``heir``. (As a focus proxy, that would take the Tab that comes round to
-    the window's first control too.)"""
-
-    def __init__(self):
-        super().__init__()
-        self.heir = None
-        self.setFocusPolicy(Qt.ClickFocus)
-
-    def focusInEvent(self, event):
-        self.heir.setFocus(event.reason())
-
-
 class SourceDelegate(QStyledItemDelegate):
     """Group rows in the strong text, the second and third columns muted, an
     instrument without images of the day dimmed: by role, so a theme change
@@ -795,12 +781,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setAccessibleName(f"{name} time, UTC")
         field.setToolTip(tip)
         field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
-        font = QFont(field.font())
-        font.setFamily(MONO_FAMILY)
-        field.setFont(font)
         # Room for a whole time and the calendar button, and little more:
-        # there are two of them (polished first: the theme sets the font's size)
-        field.ensurePolished()
+        # there are two of them
+        set_mono(field, small=True)
         room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
@@ -2984,8 +2967,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return dialog if dialog is not None and dialog.isVisible() else None
 
     def work_to_stop(self):
-        """What closing the window stops, for SolarViewer to ask about as it closes."""
-        return "The Helioviewer browser is still exporting" if self._export_dialog() is not None else ""
+        """What closing the window stops, for SolarViewer to ask about as it
+        closes (not a fetch for the viewer: nothing is lost with that)."""
+        dialog = self._export_dialog()
+        return "The Helioviewer browser is still exporting" if dialog is not None and dialog.writes else ""
 
     def closeEvent(self, event):
         if self._closing:  # closed once already: there is nothing left to stop
@@ -3021,13 +3006,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
 
 def main():
+    """The command heliobrowser."""
     import sys
 
     from .ui.app import create_app
+    from .utils.command_line import command, utc
 
-    app = create_app()
-    window = HelioviewerBrowser()
-    window.show()
+    parser = command(
+        "Helioviewer browser: images of SDO, SOHO, STEREO and others around a time",
+        "  heliobrowser                     # Open it on the range last used\n"
+        "  heliobrowser 2023-03-10          # Images of that day\n"
+        "  heliobrowser 2023-03-10T13:25    # Images around that time",
+    )
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), whose images are loaded at once")
+    args = parser.parse_args()
+    app = create_app(args.theme)
+    asked = {"at": args.time}
+    if args.time is not None and not isinstance(args.time, datetime):
+        midnight = datetime.combine(args.time, time())
+        asked = {"start": midnight, "end": midnight + timedelta(days=1)}
+    window = open_helioviewer(**asked)  # noqa: F841 (kept, or it would go again)
     sys.exit(app.exec_())
 
 

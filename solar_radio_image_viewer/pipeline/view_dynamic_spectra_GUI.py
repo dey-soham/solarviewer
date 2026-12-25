@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QSpinBox,
     QToolButton,
-    QScrollArea,
     QShortcut,
     QFrame,
     QLineEdit,
@@ -54,6 +53,7 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
 from PyQt5.QtGui import QCursor, QKeySequence
 
+from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
 from ..ui.busy import busy
 from ..ui.styles import (
@@ -66,16 +66,16 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.cursor_readout import CursorReadout
-from ..ui.empty_canvas import EmptyCanvas
+from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
+from ..ui.widgets import ElidedLabel, ScrollPage, kicker, kicker_row, link_button, segmented, vrule
+from .image_position import ImagePositionMixin
 from .spectra_common import (
     PERCENTILES,
     _channel_medians,
     clock,
     digits_apart,
-    drift_rate,
     folder_apart,
     listed,
     rebin,
@@ -94,22 +94,15 @@ from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import fit_to_screen
 
 
-class _ControlScroll(QScrollArea):
-    """``blocks`` of controls, one under the other, scrolling up and down
-    only: as wide as they need, ``least`` px at the least. The scroll bar
-    stands in their right margin, so nothing moves when it comes. While
-    there is something to scroll, the wheel scrolls, whatever it is over."""
+class _ControlScroll(ScrollPage):
+    """``blocks`` of controls, one under the other: as wide as they need,
+    ``least`` px at the least. The scroll bar stands in their right margin,
+    so nothing moves when it comes."""
 
     SIDE = 14  # px left and right of the blocks
-    TURNED = (QComboBox, QSpinBox, QDoubleSpinBox, QSlider)  # what the wheel gives another value
 
     def __init__(self, blocks, least):
-        super().__init__()
         self._least = least
-        self.setWidgetResizable(True)
-        self.setFrameShape(QFrame.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
         body = QWidget()
         body.setObjectName("PanelBody")
         layout = QVBoxLayout(body)
@@ -118,17 +111,11 @@ class _ControlScroll(QScrollArea):
         for block in blocks:
             layout.addWidget(block)
         layout.addStretch()
-        self.setWidget(body)
+        super().__init__(body)
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
-        for control in body.findChildren(QWidget):
-            if isinstance(control, self.TURNED):
-                control.installEventFilter(self)
-                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
-                    control.setFocusPolicy(Qt.StrongFocus)
 
     def _bar_width(self):
-        bar = self.verticalScrollBar()
-        return bar.sizeHint().width() if bar.maximum() > bar.minimum() else 0
+        return self.verticalScrollBar().sizeHint().width() if self.scrolls() else 0
 
     def _make_room(self):
         self.widget().layout().setContentsMargins(self.SIDE, 16, self.SIDE - self._bar_width(), 16)
@@ -137,10 +124,6 @@ class _ControlScroll(QScrollArea):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
             # (the blocks may need another width)
             self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
-        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self._bar_width():
-            # (what comes under the cursor would take another value)
-            QtWidgets.QApplication.sendEvent(self.verticalScrollBar(), event)
-            return True
         return super().eventFilter(watched, event)
 
 
@@ -292,6 +275,7 @@ class Cleaning(NamedTuple):
 
 
 class MainWindow(
+    ImagePositionMixin,
     SpectraFilesMixin,
     SpectraMasksMixin,
     SpectraNavigationMixin,
@@ -313,8 +297,8 @@ class MainWindow(
 
         # To the SolarViewer window that launched this, if one did: it
         # shows images at the times clicked here, and sends spectra to open
+        # and where its images are (listened to once this window is made)
         self.link = ViewerLink("dynamic_spectrum_viewer", self)
-        self.link.message.connect(self._on_link_message)
 
         # Data placeholders
         self.hdul = None  # Store FITS handle to keep memmap alive
@@ -339,6 +323,7 @@ class MainWindow(
         # Navigation / Paging state
         self._nav_mode = "Full"  # "Full", "Windowed" or "Range"
         self._range = None  # (start, stop) rows of the file shown in Range mode
+        self._range_agreed = 0  # rows: the longest range the user has not refused
         self._current_page = 0
         self._total_pages = 1
         self._window_duration_min = 15.0
@@ -418,6 +403,8 @@ class MainWindow(
         themed(self, self._restyle)
         self.setAcceptDrops(True)
         self._updateNavigationStats()  # Ensure initial navigation state is correct
+        self.link.lost.connect(self._link_lost)
+        self.link.listen(self._on_link_message)
 
         # Gamma debouncer
         self._gamma_timer = QTimer()
@@ -576,6 +563,7 @@ class MainWindow(
             self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
             self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
             self._build_overview_contrast_menu, self.overviewAct, None,
+            self._build_image_position, None,
             self.viewMetaAct,
         )
 
@@ -722,17 +710,16 @@ class MainWindow(
 
         # No spectrum: how to open one, with those opened lately; else the
         # plot, the time bar and the overview
+        starts = [
+            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file on this computer",
+                  lambda: self.openFile(), "Ctrl+O"),
+            Start("start_server.svg", "Open from server…", "A FITS file, of which only the part shown is fetched",
+                  self.openRemote, "Ctrl+Shift+O"),
+        ]
         self.emptyCanvas = EmptyCanvas(
-            kicker_text="No spectrum",
-            headline="Drop a dynamic spectrum anywhere on this window.",
-            note="Its times, cleaning and the cursor readout come alive once a spectrum is open.",
-            open_tip="Open a dynamic spectrum (Ctrl+O)",
-            recent=recent_spectra,
-            extra_buttons=[
-                ("Open from server…", self.openRemote, "Open a FITS file on an SSH server (Ctrl+Shift+O)"),
-            ],
+            lambda: starts, "Or drop a file anywhere",
+            recent=recent_spectra, icon_of=lambda path: "start_spectrum.svg",
         )
-        self.emptyCanvas.openRequested.connect(lambda: self.openFile())
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(
             lambda: self.recentMenu.exec_(QCursor.pos())
@@ -798,6 +785,7 @@ class MainWindow(
         self.canvas.regionClicked.connect(self._select_region_at)
         self.canvas.why_blank = self._why_blank
         self.canvas.timesInView.connect(self._on_view_moved)
+        self._build_image_marks()
 
     def _time_bar(self, inset):
         """All | Pages | Range, the page length and the pager (or, in Range,
@@ -1126,7 +1114,7 @@ class MainWindow(
         self.cmapCombo.setIconSize(QSize(36, 8))
         for name in (
             "inferno", "viridis", "plasma", "magma", "cividis", "turbo", "jet",
-            "gray", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
+            "gray", "gray_r", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
         ):
             self.cmapCombo.addItem(colormap_swatch(name), name)
         self.cmapCombo.setCurrentText("inferno")
@@ -2443,14 +2431,16 @@ class MainWindow(
         )
 
     def _on_link_message(self, message):
-        """Do as SolarViewer says: open a spectrum, come to the front, take
-        its theme, or close with it."""
+        """Do as SolarViewer says: open a spectrum, come to the front, mark
+        its images, take its theme, or close with it."""
         if self._working and ("open" in message or message.get("close")):
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._on_link_message(message))
             return
         if "open" in message:
             self.openFile(message["open"])
+        if "images" in message:
+            self._on_images(message["images"])
         if message.get("raise"):
             if self.isMinimized():
                 self.showNormal()
@@ -2470,12 +2460,6 @@ class MainWindow(
         if t2 < t1:  # (clicked the other way round)
             t1, f1, t2, f2 = t2, f2, t1, f1
         d = drift_rate(t1, f1, t2, f2)
-
-        def speed(v):
-            if v is None:
-                return "outside the model"
-            return f"{v:,.0f} km/s ({v / 299792.458:.2g} c)"
-
         # (in kHz where MHz would read as zero: the low-frequency receivers)
         df, rate = d["df"], d["rate"]
         span = f"{df * 1000:.3g} kHz" if abs(df) < 0.1 else f"{df:.2f} MHz"
@@ -2485,7 +2469,7 @@ class MainWindow(
             "Start": f"{clock(t1, digits)}  {frequency_text(f1, places)}",
             "End": f"{clock(t2, digits)}  {frequency_text(f2, places)}",
             "Δt": f"{d['dt']:.{digits}f} s", "Δf": span, "Drift": drift,
-            "Fundamental": speed(d["v_f"]), "Harmonic": speed(d["v_h"]),
+            "Fundamental": speed_text(d["v_f"]), "Harmonic": speed_text(d["v_h"]),
         }
         for name, text in shown.items():
             self.driftValues[name].setText(text)
@@ -2494,8 +2478,8 @@ class MainWindow(
             f"Start\t{utc(t1, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
             f"End\t{utc(t2, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f2)}",
             f"Drift\t{drift}",
-            f"Speed, fundamental (Newkirk)\t{speed(d['v_f'])}",
-            f"Speed, harmonic (Newkirk)\t{speed(d['v_h'])}",
+            f"Speed, fundamental (Newkirk)\t{speed_text(d['v_f'])}",
+            f"Speed, harmonic (Newkirk)\t{speed_text(d['v_h'])}",
         ))
         self._update_tool_hint()
         self.statusBar().showMessage(f"Drift: {drift}", 10000)
@@ -2524,14 +2508,12 @@ class MainWindow(
 
 
 def main():
-    """Entry point for viewds command."""
-    import argparse
-
+    """The command viewds."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
-    parser = argparse.ArgumentParser(description="Dynamic spectrum viewer")
-    parser.add_argument("file", nargs="?", default=None, help="spectrum to open")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Dynamic spectrum viewer: flag, clean, measure and save dynamic spectra")
+    parser.add_argument("file", nargs="?", help="A dynamic spectrum to open")
     args = parser.parse_args()
 
     app = create_app(args.theme)

@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from ..ui.icons import get_resource_path, launcher_icon, themed_icon
+from ..ui.icons import get_resource_path, launcher_icon
 from ..ui.styles import SPACE_S, themed
 from ..ui.widgets import segmented
 from ..tools import (
@@ -234,13 +234,13 @@ class FigureToolbarMixin:
             checkable=True,
         )
         self.ruler_action = self._tool_action(
-            themed_icon("ruler.png"),
+            launcher_icon("ruler.png"),
             "Ruler (L): click two points to measure the angle between them",
             checkable=True,
         )
         self.ruler_action.toggled.connect(self._toggle_ruler_mode)
         self.profile_action = self._tool_action(
-            themed_icon("profile.png"),
+            launcher_icon("profile.png"),
             "Profile (P): plot the values along a line, or through a point",
             checkable=True,
         )
@@ -262,6 +262,7 @@ class FigureToolbarMixin:
         ]
         for action in tools:
             action_group.addAction(action)
+        self._tool_tips = {action: action.toolTip() for action in tools}
         layout.addWidget(segmented([self._tool_button(action) for action in tools]))
         # Room for the page's controls that go with the tools (see
         # core.compare.ImagePage, which moves them into the active pane's bar)
@@ -341,7 +342,7 @@ class FigureToolbarMixin:
                 self.zoom_60arcmin_action,
             )
         }
-        self.offer_zoom(False)
+        self.offer_tools(False)
         self.zoom_label = QLabel("—")
         self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
@@ -369,8 +370,9 @@ class FigureToolbarMixin:
         layout.addLayout(self.page_controls_slot)
         return bar
 
-    def offer_zoom(self, offered):
-        """The zoom buttons, greyed while there is no image to zoom."""
-        for action, tip in self._zoom_tips.items():
+    def offer_tools(self, offered):
+        """The tools and the zoom buttons, greyed while there is no image to
+        use them on."""
+        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items()):
             action.setEnabled(offered)
             action.setToolTip(tip if offered else f"{tip}\nOpen an image first")

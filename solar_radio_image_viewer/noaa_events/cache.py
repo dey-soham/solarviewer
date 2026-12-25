@@ -787,18 +787,6 @@ class NOAAEventsCache:
             status.get('spectra_context'),
             status.get('spectra_learmonth'),
         ])
-    
-    def is_fully_cached(self, event_date: date) -> bool:
-        """Check if all main data is cached (events, active_regions, conditions, cmes, images)."""
-        status = self.get_cached_status(event_date)
-        # Core data (not including spectra which is fetched separately)
-        return all([
-            status['events'],
-            status['active_regions'],
-            status['conditions'],
-            status['cmes'],
-            status['images'],
-        ])
 
 
 # Global cache instance

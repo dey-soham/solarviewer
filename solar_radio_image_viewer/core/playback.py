@@ -993,8 +993,9 @@ class PlaybackMixin:
     ``image_plot``, ``_last_norm_params``, ``_load_target_size``, ``observation_time``,
     ``page``, ``plot_title``, ``_presets_automatic``, ``radial_filter``,
     ``_refresh_cursor``, ``show_image_stats``, ``show_solar_disk_checkbox``,
-    ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
-    ``stokes_combo``, ``sun_limit``, ``threshold``, ``_was_preset_image``
+    ``show_sun_grid_checkbox``, ``solar_disk_auto_compute``,
+    ``solar_disk_center``, ``source_path``, ``stokes_combo``,
+    ``sun_grid_style``, ``sun_limit``, ``threshold``, ``_was_preset_image``
     """
 
     passing = None  # the Passing on screen before the pane's own image
@@ -1012,6 +1013,7 @@ class PlaybackMixin:
             self.stokes_combo.currentText(), self.threshold(), tuple(self.current_rms_box),
             self._load_target_size() or 0, self.sun_limit(), self.converted_to(),
             self.show_solar_disk_checkbox.isChecked() and self.solar_disk_auto_compute,
+            self.sun_grid_style["frame"] if self.show_sun_grid_checkbox.isChecked() else "",
         )
 
     def look(self, held=None):

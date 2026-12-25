@@ -11,11 +11,10 @@ An image that no preset is for opens with the look chosen in Preferences
 
 To add an instrument, add an ``Instrument`` to ``INSTRUMENTS`` (it shows up in
 the Display presets menu automatically) and, if it should be applied automatically on
-load, a rule in ``detect_instrument``.
+load, a rule in ``detect_instrument`` (processing/instruments.py).
 """
 
 import logging
-import os
 from dataclasses import dataclass, field, replace
 from typing import Dict, Optional, Tuple, Union
 
@@ -24,7 +23,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
-from ..processing.image_meta import magnetograph_shows
+from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
@@ -94,7 +93,7 @@ def _aia(wavelength, stretch="sqrt", gamma=None):
         f"AIA {wavelength} Å",
         "zero_max",
         stretch,
-        f"sdoaia{wavelength}",
+        colormap_of("AIA", wavelength),
         None,
         gamma,
     )
@@ -148,8 +147,8 @@ INSTRUMENTS = {
     "EIT": Instrument(
         "SOHO/EIT",
         {
-            w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", f"sohoeit{w}", "inferno")
-            for w in (171, 195, 284, 304)
+            w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", colormap_of("EIT", w), "inferno")
+            for w in WAVELENGTHS["EIT"]
         },
         default_variant=171,
     ),
@@ -158,7 +157,7 @@ INSTRUMENTS = {
         {
             # The corona falls off 15-fold across the field: what its fall
             # hides is for the radial filter, which the user turns on
-            d: Preset(f"SOHO LASCO {d}", "p1_99", "sqrt", f"soholasco{d[1]}", "afmhot")
+            d: Preset(f"SOHO LASCO {d}", "p1_99", "sqrt", colormap_of("LASCO", d), "afmhot")
             for d in ("C2", "C3")
         },
         default_variant="C2",
@@ -167,8 +166,8 @@ INSTRUMENTS = {
     "IRIS": Instrument(
         "IRIS SJI",
         {
-            w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", f"irissji{w}", "viridis")
-            for w in (1330, 1400, 2796, 2832)
+            w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", colormap_of("IRIS", w), "viridis")
+            for w in WAVELENGTHS["IRIS"]
         },
         default_variant=1330,
     ),
@@ -176,18 +175,18 @@ INSTRUMENTS = {
         "GOES SUVI",
         {
             w: Preset(
-                f"GOES SUVI {w}", "zero_p99.5", "sqrt", f"goes-rsuvi{w}", "inferno"
+                f"GOES SUVI {w}", "zero_p99.5", "sqrt", colormap_of("SUVI", w), "inferno"
             )
-            for w in (94, 131, 171, 195, 284, 304)
+            for w in WAVELENGTHS["SUVI"]
         },
         unknown_variant=Preset("GOES SUVI", "zero_p99.5", "sqrt", "inferno", "inferno"),
     ),
     "STEREO": Instrument(
         "STEREO",
         {
-            "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", "sdoaia171", "inferno"),
-            "COR1": Preset("STEREO COR1", "p1_99", "sqrt", "soholasco2", "afmhot"),
-            "COR2": Preset("STEREO COR2", "p1_99", "sqrt", "soholasco2", "afmhot"),
+            "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", colormap_of("STEREO", "EUVI"), "inferno"),
+            "COR1": Preset("STEREO COR1", "p1_99", "sqrt", colormap_of("STEREO", "COR1"), "afmhot"),
+            "COR2": Preset("STEREO COR2", "p1_99", "sqrt", colormap_of("STEREO", "COR2"), "afmhot"),
         },
         unknown_variant=Preset("STEREO", "minmax", "linear", "viridis", "viridis"),
         variant_label="{}",
@@ -219,94 +218,6 @@ def resolve_cmap(preset, current_cmap):
     if preset.cmap in matplotlib.colormaps:
         return preset.cmap
     return preset.fallback_cmap or current_cmap
-
-
-def _variant_from_filename(fname, candidates, default, patterns=("{}",)):
-    for w in candidates:
-        if any(p.format(w) in fname for p in patterns):
-            return w
-    return default
-
-
-def is_coronagraph(header, filename):
-    """Whether an image is a coronagraph's, the images the radial filter is
-    made for."""
-    return of_coronagraph(detect_instrument(header, filename))
-
-
-def of_coronagraph(match):
-    """Whether what ``detect_instrument`` found is a coronagraph (LASCO, COR)."""
-    instrument, variant = match or ("", "")
-    return instrument == "LASCO" or (
-        instrument == "STEREO" and str(variant).upper().startswith("COR")
-    )
-
-
-def detect_instrument(header, filename):
-    """Guess ``(instrument, variant)`` from a FITS header and file name.
-
-    Returns ``None`` when no instrument preset applies.
-    """
-    fname = os.path.basename(filename).lower()
-    telescop = str(header.get("TELESCOP", "")).upper().strip()
-    instrume = str(header.get("INSTRUME", "")).upper().strip()
-    detector = str(header.get("DETECTOR", "")).upper().strip()
-    wavelnth = str(header.get("WAVELNTH", ""))
-    if not wavelnth:
-        wavelnth = str(header.get("TWAVE1", ""))  # IRIS fallback
-    try:
-        wavelnth_int = int(float(wavelnth)) if wavelnth else 0
-    except Exception:
-        wavelnth_int = 0
-
-    if telescop == "SDO/HMI" or "HMI" in instrume or "hmi" in fname:
-        return "HMI", magnetograph_shows(header, fname).upper()
-    if telescop == "SDO/AIA" or "aia" in fname:
-        wv = wavelnth_int
-        if wv == 0 and "aia" in fname:
-            wv = _variant_from_filename(fname, INSTRUMENTS["AIA"].presets, 171)
-        return "AIA", wv
-    if (telescop == "SOHO" and instrume == "EIT") or "eit" in fname or "efz" in fname:
-        wv = wavelnth_int
-        if wv == 0 and ("eit" in fname or "efz" in fname):
-            wv = _variant_from_filename(fname, INSTRUMENTS["EIT"].presets, 171)
-        return "EIT", wv
-    if (telescop == "SOHO" and "LASCO" in instrume) or "lasco" in fname:
-        det = detector
-        if not det and "lasco" in fname:
-            if "cal_2" in fname:
-                det = "C2"
-            elif "cal_3" in fname:
-                det = "C3"
-        return "LASCO", "C3" if "C3" in det else "C2"
-    if (telescop == "SOHO" and "MDI" in instrume) or fname.startswith(("mdi", "fd_m_", "fd_ic_")):
-        return "MDI", magnetograph_shows(header, fname).upper()
-    if telescop == "IRIS" or "SJI" in instrume or "iris" in fname or "sji" in fname:
-        wv = wavelnth_int
-        if wv == 0 and ("iris" in fname or "sji" in fname):
-            wv = _variant_from_filename(fname, INSTRUMENTS["IRIS"].presets, 1330)
-        return "IRIS", wv
-    if "SUVI" in instrume or "suvi" in fname:
-        wv = wavelnth_int
-        if wv == 0 and "suvi" in fname:
-            wv = _variant_from_filename(
-                fname, INSTRUMENTS["SUVI"].presets, 171, ("{}", "ci0{}")
-            )
-        return "SUVI", wv
-    if "GONG" in telescop or "GONG" in instrume or "gong" in fname:
-        return "GONG", magnetograph_shows(header, fname).upper()
-    stereo_names = {
-        "EUVI": ("euvi", "eua", "eub"),
-        "COR1": ("cor1", "c1a", "c1b"),
-        "COR2": ("cor2", "c2a", "c2b"),
-    }
-    if (telescop == "STEREO" and instrume == "SECCHI") or any(
-        n in fname for names in stereo_names.values() for n in names
-    ):
-        for det, names in stereo_names.items():
-            if detector == det or any(n in fname for n in names):
-                return "STEREO", det
-    return None
 
 
 def _format_gamma(gamma):

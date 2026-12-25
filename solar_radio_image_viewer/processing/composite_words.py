@@ -1,0 +1,357 @@
+"""
+What is said of a composite (processing/composite.py): its title, the text of
+its tab, the words of its key and of the list of its layers.
+
+They are written from the numbers it is drawn with (``Drawing.facts``), so that
+they say what is seen. composite_look.py draws the key. No Qt here.
+"""
+
+import math
+from typing import NamedTuple
+
+from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
+
+NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
+SOON = 0.5  # seconds: what is no further from the title's time is not said to be
+FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
+
+
+class Row(NamedTuple):
+    """What is said of an image: in the key, in the list of the layers."""
+
+    name: str  # "110.7 MHz", "AIA 171 Å", "13:26:01.2", "Stokes V"
+    offset: str = ""  # its time against the title's: "+2.4 s"
+    value: str = ""  # its peak; of a picture the part of the sky it is seen in: "2.3–6.3 R☉"
+    far: bool = False  # its time is so far from the title's that this is a warning
+    drawn: bool = True
+
+
+class Words(NamedTuple):
+    """The key of a composite."""
+
+    pictures: tuple  # (the picture's number, Row) of those shown
+    heading: tuple  # over the names and over the values of the layers
+    layers: tuple  # (the layer's number, Row) of those shown, the highest frequency first
+    foot: tuple  # the lines under them: how the images are scaled
+    short: str  # that, where there is little room
+
+
+def title(facts, over="", tenths=None):
+    """The title of a composite: "2023-03-10 13:29:49.7 UT · 6 frequencies,
+    27.9–110.7 MHz over AIA 171 Å". ``over`` names the image shown where contours
+    alone lie over it. ``tenths`` of a second: None as the time has them, True
+    or False for the frames of a video, whose titles should keep their length."""
+    what, shown, when = _what(facts), facts.shown, facts.time
+    if facts.composite.kind == "times":
+        days = sorted({str(facts.layers[i].time.date()) for i in shown if facts.layers[i].time})
+        return " · ".join([" to ".join(dict.fromkeys(days[:1] + days[-1:])), what] if days else [what])
+    under = [facts.pictures[i].name or "an image" for i in facts.under] or ([over] if over else [])
+    if shown and under:
+        what += f" over {_listed(under)}"
+    return f"{when:%Y-%m-%d} {_clock(when, tenths)} UT · {what}" if when else what
+
+
+def tab_text(facts):
+    """The same for a tab: "13:29:49 · 6 frequencies"."""
+    what = _what(facts, short=True)
+    if len(facts.shown) == 1 and facts.under:
+        what += f" over {_listed([facts.pictures[i].name or 'an image' for i in facts.under])}"
+    return f"{facts.time:%H:%M:%S} · {what}" if facts.time else what
+
+
+def words(facts, kelvin=False):
+    """The :class:`Words` of a composite's key. ``kelvin``: peaks in K where
+    that is known (the viewer's switch to brightness temperature)."""
+    composite = facts.composite
+    kind, layers = composite.kind, [i for i, layer in enumerate(composite.layers) if layer.shown]
+    if kind == "frequencies":
+        layers.reverse()  # (as in a spectrum the highest is on top)
+    pictures = tuple((i, picture_row(facts, i)) for i, picture in enumerate(composite.pictures) if picture.shown)
+    heading, foot, short = ("", ""), (), ""
+    if layers:
+        heading = {"times": "UT"}.get(kind, ""), _heading(facts, kelvin)
+        foot, short = _FEET[kind](facts, kelvin)
+    elif len(pictures) > 1:
+        foot, short = ("Each on its own range",), "Each on its own range"
+    return Words(pictures, heading, tuple((i, layer_row(facts, i, kelvin)) for i in layers), tuple(foot), short)
+
+
+def layer_row(facts, number, kelvin=False):
+    """The :class:`Row` of a layer, shown or not."""
+    composite, drawn = facts.composite, facts.layers[number]
+    layer = composite.layers[number]
+    if composite.kind == "times" and drawn.time:
+        days = {other.time.date() for other in facts.layers if other.time}
+        tenths = any(other.time.microsecond for other in facts.layers if other.time)
+        name = (f"{drawn.time:%m-%d} " if len(days) > 1 else "") + _clock(drawn.time, tenths)
+    elif composite.kind == "times":
+        name = _offset(layer.offset) or "the title's time"
+    elif composite.kind == "polarisation":
+        name = f"Stokes {layer.stokes}"
+    elif drawn.frequency:
+        others = [other.frequency for other in facts.layers if other.frequency]
+        name = frequency_text(drawn.frequency, _decimals(others))
+    else:
+        name = drawn.name or f"Image {number + 1}"
+    if drawn.error:
+        return Row(name, "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
+    offset = "" if composite.kind == "times" else _offset_of(drawn, facts.time)
+    return Row(name, offset, _value(facts, number, kelvin))
+
+
+def picture_row(facts, number):
+    """The :class:`Row` of a picture under the colours, shown or not."""
+    drawn = facts.pictures[number]
+    if drawn.error:
+        return Row(drawn.name or "Image", "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
+    value, (inner, outer) = "", drawn.ring
+    if len(facts.under) > 1 and outer:
+        value = f"{short_number(inner)}–{short_number(outer)} R☉" if inner else f"to {short_number(outer)} R☉"
+    limit = FAR if facts.composite.pictures[number].ring[0] is None else FAR_CORONA
+    far = bool(facts.time and drawn.time and abs((drawn.time - facts.time).total_seconds()) >= limit)
+    return Row(drawn.name or "Image", _offset_of(drawn, facts.time), value, far)
+
+
+def figure_text(value):
+    """A ``value`` to three figures, its thousands apart: "141 000",
+    "0.0123", from a million on "5.95 × 10⁶"."""
+    if not math.isfinite(value):
+        return "–"
+    mantissa, _, exponent = f"{abs(value):.2e}".partition("e")
+    power, sign = int(exponent), "−" if value < 0 else ""
+    if value and not -3 <= power < 6:
+        return f"{sign}{mantissa} × 10{str(power).translate(_RAISED)}"
+    # (rounded first: 999.6 is 1 000)
+    return sign + f"{float(f'{mantissa}e{power}'):,.{max(0, 2 - power) if value else 0}f}".replace(",", " ")
+
+
+_RAISED = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
+
+
+def short_number(value):
+    """A number without zeros at its end: "6.3", "30"."""
+    return f"{value:.4g}"
+
+
+def names_beside(facts):
+    """{the number of a layer: its frequency} for the names beside the contours:
+    in whole MHz where that tells them apart. Empty if one does not say it."""
+    frequencies = {i: facts.layers[i].frequency for i in facts.shown}
+    known = sorted(frequencies.values(), key=lambda f: f or 0)
+    if facts.composite.kind != "frequencies" or not known or not known[0]:
+        return {}
+    whole = known[-1] < 1e9 and all(high - low >= 1.5e6 for low, high in zip(known, known[1:]))
+    decimals = _decimals(known, least=0 if whole else 1)
+    return {i: frequency_text(frequency, decimals) for i, frequency in frequencies.items()}
+
+
+def _what(facts, short=False):
+    """What is shown, without the time and what it lies over."""
+    kind, shown = facts.composite.kind, facts.shown
+    drawn = [facts.layers[i] for i in shown]
+    if not drawn:
+        return _listed([facts.pictures[i].name or "an image" for i in facts.under]) or "No image"
+    names = [layer.name or "an image" for layer in drawn]
+    frequencies = sorted({layer.frequency for layer in drawn if layer.frequency})
+    one = frequency_text(frequencies[0]) if frequencies else names[0]
+    if kind == "polarisation":
+        said = [f"Stokes {_listed([facts.composite.layers[i].stokes for i in shown])}"]
+        return " · ".join(said if short or not frequencies else [one, *said])
+    if kind == "times":
+        times = f"{_number(len(drawn))} time{'s' if len(drawn) > 1 else ''}"
+        return times if short else f"{one} at {times}"
+    if kind == "channels":
+        words_ = [name.rpartition(" Å")[0].rpartition(" ") for name in names]
+        if len({before for before, _, _ in words_}) == 1 and all(wave for _, _, wave in words_):
+            return f"{words_[0][0]} {_listed([wave for _, _, wave in words_])} Å"
+        return _listed(names)
+    if len(drawn) == 1:
+        return one
+    if len(frequencies) < len(drawn):  # (some do not say, or two are of one frequency)
+        return f"{len(drawn)} images"
+    count = f"{len(drawn)} frequencies"
+    if short:
+        return count
+    low, high = (frequency_text(f, _decimals(frequencies)) for f in (frequencies[0], frequencies[-1]))
+    unit = " " + high.rpartition(" ")[2]
+    return f"{count}, {low.removesuffix(unit)}–{high}"
+
+
+def _heading(facts, kelvin):
+    """What the values of the layers are."""
+    kind, shown = facts.composite.kind, facts.shown
+    units = {_unit(facts.layers[i], kelvin) for i in shown if not facts.layers[i].browse}
+    if not units or kind == "polarisation":
+        return ""
+    unit = units.pop() if len(units) == 1 else ""
+    if kind == "channels":
+        return unit
+    return f"{'Peak' if _to_their_peaks(facts) or facts.one_scale else 'Full at'}{', ' if unit else ''}{unit}"
+
+
+def _value(facts, number, kelvin):
+    """What the key says of a layer beside its name: its peak, or where it is
+    full if that is not its peak. Nothing of a picture of 8 bits, whose values
+    were not measured."""
+    drawn, kind, shown = facts.layers[number], facts.composite.kind, facts.shown
+    if drawn.browse:
+        return ""
+    several = len({_unit(facts.layers[i], kelvin) for i in shown}) > 1
+    unit = f" {_unit(drawn, kelvin)}" if several or kind == "polarisation" else ""
+    if kind == "channels":
+        return f"to {_figure(drawn, drawn.range.high, kelvin)}{unit}"
+    own = kind == "polarisation" or facts.one_scale or _to_their_peaks(facts)
+    return _figure(drawn, drawn.peak if own else drawn.range.high, kelvin) + unit
+
+
+def _to_their_peaks(facts):
+    """Whether each layer is full at its own peak."""
+    return all(math.isclose(facts.layers[i].range.high, facts.layers[i].peak, rel_tol=1e-6) for i in facts.shown)
+
+
+def _figure(drawn, value, kelvin):
+    return figure_text(value * drawn.kelvin if kelvin and drawn.kelvin else value)
+
+
+def _unit(drawn, kelvin):
+    return "K" if kelvin and drawn.kelvin else drawn.unit
+
+
+# --- the lines under the key
+
+
+def _foot_of_frequencies(facts, kelvin):
+    composite, shown = facts.composite, [facts.layers[i] for i in facts.shown]
+    if not shown:
+        return (), ""
+    # (one scale over frequencies is one of brightness temperature)
+    in_kelvin = all(drawn.kelvin for drawn in shown) and (kelvin or facts.one_scale)
+    highs = [_figure(drawn, drawn.range.high, in_kelvin) for drawn in shown]
+    scale = ""
+    if len(shown) > 1:
+        scale = "Each to its own peak" if _to_their_peaks(facts) else "Each on its own range"
+        if facts.one_scale and len(set(highs)) == 1:
+            scale = f"One scale, to {highs[0]} {_unit(shown[0], in_kelvin)}".rstrip()
+    colour = lines = ""
+    if composite.colour:
+        colour = f"Colour from {_starts(shown)}"
+        if len(shown) == 1 and colour.endswith(" %") and _to_their_peaks(facts):
+            colour += " of the peak"
+    if composite.contours:
+        parts = [sorted(round(100 * level / drawn.range.high, 1) for level in drawn.levels) for drawn in shown]
+        every = sorted(set().union(*parts))
+        if every:
+            lines = f"line{'s' if len(every) > 1 else ''} at {_listed([short_number(part) for part in every])} %"
+            if len(shown) > 1 and any(part != every for part in parts):
+                lines += " where clear of the noise"
+        else:
+            lines = "no lines, too close to the noise"
+    said = f"{colour}, {lines}"
+    if not (colour and lines) or len(shown) == 1 or len(said) > 36:
+        said = [colour, lines[:1].upper() + lines[1:]]
+    else:
+        said = [said]
+    return [line for line in (scale, *said) if line], scale.partition(",")[0]
+
+
+def _starts(layers):
+    """From where the ``layers`` have a colour, as the numbers have it: "10 %",
+    "5 σ", "10 % or 5 σ", and "5 to 20 %" where that was typed."""
+    parts, noise = set(), False
+    for drawn in layers:
+        if drawn.sigma and math.isclose(drawn.range.low, ABOVE_NOISE * drawn.sigma, rel_tol=1e-6):
+            noise = True
+        else:
+            parts.add(round(100 * drawn.range.low / drawn.range.high, 1) if drawn.range.high else 0.0)
+    said = [" to ".join(short_number(part) for part in dict.fromkeys((min(parts), max(parts)))) + " %"] if parts else []
+    return " or ".join(said + ([f"{ABOVE_NOISE} σ"] if noise else []))
+
+
+def _foot_of_times(facts, kelvin):
+    shown = [facts.layers[i] for i in facts.shown]
+    if not shown:
+        return (), ""
+    if len({drawn.range for drawn in shown}) > 1:
+        scale = "Each on its own range"
+    else:
+        scale = "One scale"
+        if not any(drawn.browse for drawn in shown):
+            low, high = (_figure(shown[0], value, kelvin) for value in shown[0].range[:2])
+            scale += f", {low} to {high} {_unit(shown[0], kelvin)}".rstrip()
+        scale += ", square root"
+    return [scale] + (["Grey where nothing changed"] if len(shown) > 1 else []), scale.partition(",")[0]
+
+
+def _foot_of_channels(facts, kelvin):
+    count = len(facts.shown)
+    if count < 2:
+        return (), ""
+    every = "both" if count == 2 else f"all {_number(count)}"
+    return (f"Each on its own range, {every}", "balanced to grey on the disk"), "Each on its own range"
+
+
+def _foot_of_stokes(facts, kelvin):
+    shown = facts.shown
+    if 0 not in shown:
+        return (), ""
+    i = facts.layers[0]
+    foot = [f"Brightness is Stokes I, to {_figure(i, i.range.high, kelvin)} {_unit(i, kelvin)}".rstrip()]
+    if 1 in shown and facts.layers[1].levels:
+        v = facts.layers[1]
+        at = _listed([short_number(level / v.sigma) for level in sorted(v.levels) if level > 0])
+        foot.append(f"Lines where V reaches {at} σ, dashed where negative")
+    return foot, "Brightness is Stokes I"
+
+
+_FEET = {
+    "frequencies": _foot_of_frequencies,
+    "times": _foot_of_times,
+    "channels": _foot_of_channels,
+    "polarisation": _foot_of_stokes,
+}
+
+
+# --- small words
+
+
+def _clock(time, tenths=None):
+    tenths = time.microsecond if tenths is None else tenths
+    return f"{time:%H:%M:%S}" + (f".{time.microsecond // 100_000}" if tenths else "")
+
+
+def _offset_of(drawn, time):
+    if time is None:
+        return ""
+    return "no time" if drawn.time is None else _offset((drawn.time - time).total_seconds())
+
+
+def _offset(seconds):
+    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h"; "" for next to nothing."""
+    if abs(seconds) < SOON:
+        return ""
+    sign, tenths = "+" if seconds > 0 else "−", round(10 * abs(seconds))
+    if tenths < 600:
+        return f"{sign}{tenths / 10:.1f} s"
+    minutes, rest = divmod(round(abs(seconds)), 60)
+    if minutes < 60:
+        return f"{sign}{minutes} min {rest:02d} s"
+    hours, rest = divmod(round(abs(seconds) / 60), 60)
+    if hours < 24:
+        return f"{sign}{hours} h {rest:02d} min"
+    days, rest = divmod(round(abs(seconds) / 3600), 24)
+    return f"{sign}{days} d {rest:02d} h"
+
+
+def _listed(names):
+    """"a, b and c"."""
+    return " and ".join(part for part in (", ".join(names[:-1]), *names[-1:]) if part)
+
+
+def _number(count):
+    return NUMBERS[count] if count < len(NUMBERS) else str(count)
+
+
+def _decimals(frequencies, least=1):
+    """How many decimals tell the ``frequencies`` (Hz) apart in MHz or GHz."""
+    different = len(set(frequencies))
+    return next((n for n in range(least, 4) if len({frequency_text(f, n) for f in frequencies}) == different), 4)

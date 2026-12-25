@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QStackedWidget,
@@ -59,7 +58,7 @@ from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .errors import show_error
 from .styles import SPACE_L, SPACE_M
-from .widgets import PathEdit
+from .widgets import PathEdit, ScrollPage
 
 
 def _run_task(job):
@@ -361,16 +360,11 @@ class BatchWindow(QDialog):
 
     # ------------------------------------------------------------ the form
     def _build_form(self):
-        scroll = QScrollArea()
-        scroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes from field to field)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.NoFrame)
         self.form = QWidget()
         self.form_layout = QVBoxLayout(self.form)
         self.form_layout.setContentsMargins(22, 18, 22, 18)
         self.form_layout.setSpacing(20)
-        scroll.setWidget(self.form)
-        return scroll
+        return ScrollPage(self.form)
 
     def finish_form(self):
         """Close the form (a subclass calls this once it is filled) and
@@ -827,12 +821,8 @@ class BatchWindow(QDialog):
         from .widgets import kicker, rule
 
         # (scrolls where very long names leave no room for the rest)
-        scroll = QScrollArea()
-        scroll.setFocusPolicy(Qt.NoFocus)
-        scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         page = QWidget()
-        scroll.setWidget(page)
+        scroll = ScrollPage(page)
         layout = QVBoxLayout(page)
         layout.setContentsMargins(20, 18, 20, 18)
         layout.setSpacing(14)
@@ -867,9 +857,9 @@ class BatchWindow(QDialog):
         layout.addWidget(self.files_rule)
         self.files_head = self._label("", "Meta")
         layout.addWidget(self.files_head)
-        from .download_parts import _monospace
+        from .styles import set_mono
 
-        self.files_list = _monospace(self._label("", "Meta"))
+        self.files_list = set_mono(self._label("", "Meta"))
         self.files_list.setWordWrap(True)
         self.files_list.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.files_list.setTextInteractionFlags(Qt.TextSelectableByMouse)

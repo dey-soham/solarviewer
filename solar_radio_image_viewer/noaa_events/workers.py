@@ -1189,11 +1189,10 @@ class DHSpectraWorker(StoppableThread):
             raise ConnectionError("The archive sent part of its file")
 
     @staticmethod
-    def _read(url, timeout=15, context=None):
+    def _read(url, timeout=15):
         import urllib.request
 
-        extra = {"context": context} if context is not None else {}
-        return urllib.request.urlopen(url, timeout=timeout, **extra).read()
+        return urllib.request.urlopen(url, timeout=timeout).read()
 
     def _get(self, url, timeout=30, byte_range=None):
         """``url``'s bytes as the archives like to be asked: by name."""
@@ -1485,10 +1484,8 @@ class DHSpectraWorker(StoppableThread):
         ))
 
     def _fetch_nancay(self, url, name):
-        import ssl
-
         self.progress.emit(f"Searching for {name} data…")
-        return self._read(self.event_datetime.strftime(url), context=ssl._create_unverified_context())
+        return self._read(self.event_datetime.strftime(url))
 
     def _fetch_orfees(self):
         return self._fetch_nancay("https://rsdb.obs-nancay.fr/QL/Orfees/orfees%Y%m%d.png", "ORFEES")

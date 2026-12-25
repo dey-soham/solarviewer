@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..utils.network import plain_reason
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import _check, _say
 
@@ -543,11 +544,13 @@ def spacecraft_spectra(
     for url in urls:
         _check(should_stop)
         raw = os.path.join(output_dir, os.path.basename(url))
-        if not os.path.exists(raw):
+        there = os.path.exists(raw)
+        if not rdd.is_here(raw):
             _say(progress, f"Downloading {os.path.basename(url)}")
             rdd.fetch(url, raw, should_stop)
-            raw_paths.append(raw)  # (a file that was already there stays)
             _say(progress, f"Downloaded {os.path.basename(url)}")
+        if not there:
+            raw_paths.append(raw)  # (a file that was already there stays)
         fetched += 1
         if counts:
             counts(fetched, 0, total)
@@ -565,7 +568,7 @@ def spacecraft_spectra(
             except MissingPackage:
                 raise
             except Exception as e:
-                _say(progress, f"Could not read {item['name']}: {e}")
+                _say(progress, f"Could not read {item['name']}: {plain_reason(e)}")
                 spectrum = None
             read.add(item["url"])
             if counts:

@@ -14,6 +14,8 @@ import os
 import threading
 from collections import OrderedDict
 
+import numpy as np
+
 from .fits_io import _image_hdu_index, is_fits, readable_image_path
 
 logger = logging.getLogger(__name__)
@@ -63,32 +65,9 @@ def casa_obs_time(csys):
 
 def header_frequency(header):
     """The frequency (Hz) of a FITS image's first channel, or None if its
-    header names none: on its frequency axis, or in the keywords that keep
-    the frequency of an image without one."""
-    from astropy import units as u
-
-    for axis in range(1, 10):
-        if not str(header.get(f"CTYPE{axis}", "")).strip().upper().startswith("FREQ"):
-            continue
-        try:
-            first = float(header[f"CRVAL{axis}"]) + (
-                1 - float(header.get(f"CRPIX{axis}", 1.0))
-            ) * float(header.get(f"CDELT{axis}", 0.0))
-            frequency = float(u.Unit(header.get(f"CUNIT{axis}") or "Hz").to(u.Hz, first))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if frequency > 0:
-            return frequency
-    # (CRVAL3 and CRVAL4: left of an axis that was dropped. A code of the
-    # Stokes axis there is no frequency)
-    for key in ("FREQ", "RESTFRQ", "RESTFREQ", "CRVAL3", "CRVAL4"):
-        try:
-            frequency = float(header.get(key) or 0)
-        except (TypeError, ValueError):
-            continue
-        if frequency > 1e6:
-            return frequency
-    return None
+    header names none: what plane_frequency says of it, and with it the title
+    of the image and a series."""
+    return plane_frequency(header)
 
 
 def header_frame(header):
@@ -142,6 +121,18 @@ def brightness_unit(path):
     """The unit of the values of the image ``path`` as it names it, or ""."""
     unit = fits_header(path).get("BUNIT") if is_fits(path) else casa_info(path).brightness_unit
     return str(unit or "").strip()
+
+
+def flux_scale(unit):
+    """Which of the units the viewer converts between the brightness ``unit``
+    is: "jy" (Jy/beam), "k", or None for any other."""
+    unit = (unit or "").strip().lower()
+    return "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
+
+
+def own_view(path):
+    """(sky frame, flux_scale) that the image ``path`` is in itself."""
+    return sky_frame(path), flux_scale(brightness_unit(path))
 
 
 def file_signature(path):
@@ -207,11 +198,23 @@ def axis_degrees(csys):
     return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in csys.units()[0:2]]
 
 
+def pixel_steps(csys):
+    """How far one pixel along x and one along y go on the sky, in degrees
+    along its two axes, by the CASA coordinate system ``csys``: a 2x2 matrix
+    of which each is a column. The increments of an image whose pixel grid is
+    turned against the sky are not the sizes of its pixels unless they are
+    square: the turn holds the rest."""
+    increments = csys.increment()["numeric"][0:2]
+    on_sky = "Direction" in [str(kind) for kind in csys.coordinatetype()]
+    # (CASA gives the matrix by its columns; a linear one is of all its axes)
+    turn = np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
+    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ turn
+
+
 def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
-    increments = csys.increment()["numeric"][0:2]
-    return [abs(float(v) * unit) for v, unit in zip(increments, axis_degrees(csys))]
+    return [float(v) for v in np.hypot(*pixel_steps(csys))]
 
 
 def world_degrees(csys, x, y):
@@ -430,4 +433,37 @@ def plane_frequency(header=None, csys_record=None):
             continue
         if frequency is not None:
             return frequency
+    return None
+
+
+def channel_width(header=None, csys_record=None):
+    """How wide in Hz one channel of an image is, or None: the step of the
+    frequency axis of its coordinate system (``csys_record``) or of its FITS
+    ``header``. An image made of a whole band is one channel as wide as that."""
+    from astropy import units as u
+
+    try:
+        for name, part in (csys_record or {}).items():
+            if name.startswith("spectral") and "wcs" in part:
+                step, unit = part["wcs"]["cdelt"] * part["wcs"].get("pc", 1.0), part["unit"]
+                return abs(float(step) * u.Unit(unit or "Hz").to(u.Hz)) or None
+        for axis in range(1, 10):
+            if str((header or {}).get(f"CTYPE{axis}", "")).strip().upper().startswith("FREQ"):
+                step = header.get(f"CDELT{axis}", header.get(f"CD{axis}_{axis}", 0.0))
+                return abs(float(step) * u.Unit(str(header.get(f"CUNIT{axis}") or "Hz")).to(u.Hz)) or None
+    except (TypeError, ValueError, KeyError) as e:
+        logger.debug("No width of the channels in a header: %s", e)
+    return None
+
+
+def exposure_time(header):
+    """How long the exposure of an image was, in seconds, or None when its
+    FITS ``header`` does not say."""
+    for key in ("EXPTIME", "XPOSURE", "EXPOSURE"):
+        try:
+            seconds = float((header or {}).get(key))
+        except (TypeError, ValueError):  # (without it, or words)
+            continue
+        if 0 < seconds < float("inf"):
+            return seconds
     return None

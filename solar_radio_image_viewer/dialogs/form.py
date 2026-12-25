@@ -59,14 +59,15 @@ def swatch_icon(color, outline, size=14):
 
 
 def follow_swatches(combo):
-    """Keep the swatches of ``combo``'s items (their data is the colour) in
-    the theme's outline."""
+    """Keep the swatches of ``combo``'s items (their data is the colour; "auto"
+    has an empty one) in the theme's outline."""
 
     def outline(palette):
         for index in range(combo.count()):
             color = combo.itemData(index)
             if color:
-                combo.setItemIcon(index, swatch_icon(color, palette["text_faint"]))
+                fill = palette["surface"] if color == "auto" else color
+                combo.setItemIcon(index, swatch_icon(fill, palette["text_faint"]))
 
     themed(combo, outline)
 

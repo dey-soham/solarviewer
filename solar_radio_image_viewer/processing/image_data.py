@@ -212,7 +212,8 @@ def get_pixel_values_from_image(
     finally:
         ia_tool.close()
 
-    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius)
+    header = fits_header(imagename) if uses_rms(stokes) and is_fits(imagename) else None
+    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, header)
     return pix, csys, info.beam
 
 
@@ -224,7 +225,7 @@ def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130)):
     """
     from astropy.io import fits
 
-    with fits.open(readable_image_path(imagename), memmap=True) as hdul:
+    with fits.open(readable_image_path(imagename)) as hdul:
         header = hdul[0].header
         data = hdul[0].data
         labels = fits_stokes_labels(header)
@@ -251,7 +252,7 @@ def read_background(imagename, downsample=1):
     pixel like the image; None when the file has none."""
     from astropy.io import fits
 
-    with fits.open(readable_image_path(imagename), memmap=True) as hdul:
+    with fits.open(readable_image_path(imagename)) as hdul:
         name = str(hdul[0].header.get("BKGEXT", "")).strip()
         if not name or name not in hdul or hdul[name].data is None:
             return None

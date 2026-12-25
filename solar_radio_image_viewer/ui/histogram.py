@@ -16,6 +16,7 @@ range: no markers, every bar in the neutral tone.
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
+from matplotlib.collections import PolyCollection
 from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QCursor, QPalette
@@ -55,8 +56,6 @@ class LevelsHistogram(QWidget):
         self._values = None  # the sample of the image's values
         self._nothing = "No image"  # what is said in place of the bars
         self._bulk = (0.0, 1.0)  # the values' 0.1-99.9 percentiles
-        self._bars = None  # the drawn bars, recoloured as the range moves
-        self._markers = ()  # the two range lines, moved as it does
 
         self.figure = Figure(figsize=(3, 0.7), dpi=96)
         self.canvas = FigureCanvasQTAgg(self.figure)
@@ -72,6 +71,14 @@ class LevelsHistogram(QWidget):
         self.canvas.setPalette(QPalette())
         self.ax = self.figure.add_axes([0.0, 0.0, 1.0, 1.0])
         self.ax.set_axis_off()
+        # What is drawn: the same few things for every image, given its values
+        self._bars = PolyCollection([], linewidths=0)  # recoloured as the range moves
+        self.ax.add_collection(self._bars, autolim=False)
+        self._ground = self.ax.axhline(0, linewidth=1)
+        self._markers = tuple(self.ax.axvline(0, linewidth=2, zorder=3) for _ in range(2))
+        self._note = self.ax.text(
+            0.5, 0.55, "", ha="center", va="center", fontsize=8, transform=self.ax.transAxes
+        )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.canvas)
@@ -161,57 +168,55 @@ class LevelsHistogram(QWidget):
             else:
                 self._place_markers()
 
+    def note(self):
+        """What is said in place of the bars: "" while there are any."""
+        return self._note.get_text()
+
     # ------------------------------------------------------------ the picture
     def _draw(self):
         palette = theme_manager.palette
         ax = self.ax
-        ax.clear()
-        ax.set_axis_off()
-        self._bars = None
-        self._markers = ()
         self.figure.set_facecolor(palette["window"])
         ax.set_facecolor(palette["window"])
-        if self._counts is None:
-            ax.axhline(0.02, color=palette["outline"], linewidth=1)
-            ax.text(
-                0.5, 0.55, self._nothing, ha="center", va="center",
-                color=palette["text_secondary"], fontsize=8, transform=ax.transAxes,
-            )
+        self._ground.set_color(palette["outline"])
+        self._note.set_color(palette["text_secondary"])
+        empty = self._counts is None
+        self._note.set_text(self._nothing if empty else "")
+        self._ground.set_ydata([0.02, 0.02] if empty else [0, 0])
+        if empty:
+            self._bars.set_verts([])
+            for marker in self._markers:
+                marker.set_visible(False)
             ax.set_xlim(0, 1)
             ax.set_ylim(0, 1)
             self.canvas.draw_idle()
             return
         edges, counts = self._edges, self._counts
-        centres = (edges[:-1] + edges[1:]) / 2
         heights = np.log10(counts + 1)
-        top = heights.max() or 1.0
         # The whole range in view: the data's bulk and the markers
         left = min(edges[0], self._vmin)
         right = max(edges[-1], self._vmax)
         span = right - left or 1.0
-        left, right = left - 0.02 * span, right + 0.02 * span
-        ax.set_xlim(left, right)
-        ax.set_ylim(0, top * 1.02)
+        ax.set_xlim(left - 0.02 * span, right + 0.02 * span)
+        ax.set_ylim(0, (heights.max() or 1.0) * 1.02)
 
         # Bars a pixel apart: the gap is a fixed share of a bin's width
-        width = (edges[1] - edges[0]) * 0.86
-        self._bars = ax.bar(centres, heights, width=width, linewidth=0)
-        self._centres = centres
-        ax.axhline(0, color=palette["outline"], linewidth=1)
-        self._markers = tuple(
-            ax.axvline(value, color=palette["slider_handle"], linewidth=2, zorder=3)
-            for value in (self._vmin, self._vmax)
-        )
+        self._centres = (edges[:-1] + edges[1:]) / 2
+        half = (edges[1] - edges[0]) * 0.43
+        ends = np.stack([self._centres - half, self._centres + half], axis=1)
+        corners = np.zeros((len(heights), 4, 2))
+        corners[:, :, 0] = ends[:, [0, 0, 1, 1]]
+        corners[:, 1:3, 1] = heights[:, None]
+        self._bars.set_verts(corners)
+        for marker in self._markers:
+            marker.set_color(palette["slider_handle"])
         self._place_markers()
 
     def _place_markers(self):
         """Move the range markers and recolour the bars (those inside the
         range in the accent), without drawing the rest again: a drag
         moves them on every mouse event."""
-        if self._counts is None or not self._markers:
-            if self._counts is None:
-                return
-            self._draw()
+        if self._counts is None:
             return
         palette = theme_manager.palette
         x0, x1 = self.ax.get_xlim()
@@ -220,12 +225,10 @@ class LevelsHistogram(QWidget):
             return
         for marker, value in zip(self._markers, (self._vmin, self._vmax)):
             marker.set_xdata([value, value])
+            marker.set_visible(self.isEnabled())
         inside = (self._centres >= self._vmin) & (self._centres <= self._vmax)
         inside &= self.isEnabled()
-        for marker in self._markers:
-            marker.set_visible(self.isEnabled())
-        for bar, within in zip(self._bars, inside):
-            bar.set_color(palette["highlight_soft"] if within else palette["hist_out"])
+        self._bars.set_facecolor([palette["highlight_soft" if within else "hist_out"] for within in inside])
         self.canvas.draw_idle()
 
     def changeEvent(self, event):

@@ -27,7 +27,7 @@ from ..ui.activity import track_thread
 from ..ui.errors import show_error
 from ..ui.styles import SPACE_M, SPACE_XS
 from ..ui.widgets import button_bar, dialog_layout
-from .rfi_flagging import FILL_METHODS, why_no_edges
+from .rfi_flagging import FILL_METHODS, channels_alone, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
 logger = logging.getLogger(__name__)
 
@@ -306,6 +306,7 @@ class SpectraMasksMixin:
             convrfi=o["convrfi"], edges=self._with_edges(), sumthreshold=o["sumthreshold"],
             noise=o["noise"], fill_gaps=o["fill_gaps"],
             channel_limit=o["channel_limit"], time_limit=o["time_limit"],
+            alone=channels_alone(self._full_freq_axis),
         )
 
     def _noise_image(self):
@@ -383,7 +384,7 @@ class SpectraMasksMixin:
 
     def _note_rfi(self):
         """The RFI step's note: the share flagged of what is shown, or why
-        nothing is, and why sharp edges are not looked for."""
+        nothing is, and what is not looked for, and why."""
         part, said = {"file": "the file"}.get(self._part(), f"this {self._part()}"), []
         o = self._rfi_options
         if self._rfi_enabled and self._shown_raw is not None:
@@ -398,8 +399,10 @@ class SpectraMasksMixin:
                 if self._rfi_share > self.MOST_FLAGGED:
                     said[-1] += ", most of it. A gentler sensitivity or other Settings flag less"
         looked = self._rfi_enabled and o["convrfi"] and not self._rfi_refused
-        why = self._why_no_edges() if looked else ""
-        if why:
+        why, alone = self._why_no_edges() if looked else "", channels_alone(self._full_freq_axis)
+        if why and alone and len(alone) == self._channel_count():
+            said.append("Narrow lines and sharp edges are not looked for: the channels are too far apart to compare")
+        elif why:
             said.append(f"Sharp edges are not looked for: with {why}, bursts have them too")
         self.rfiNote.setText("\n".join(said))
         self.rfiNote.setVisible(bool(said))
@@ -417,7 +420,8 @@ class SpectraMasksMixin:
         flags = self._rfi_page_flags
         if flags is None or o["tint"] or o["fill"] == "blank" or not flags.any():
             return data
-        key = (id(raw), self._rfi_settings(), o["fill"], o["reach"], self._mask_version)
+        settings = self._rfi_settings()
+        key = (id(raw), settings, o["fill"], o["reach"], self._mask_version)
         if self._fill_cache is not None and self._fill_cache[0] == key and self._fill_cache[1] is raw:
             return self._fill_cache[2]
         if self._fill_job is not None and self._fill_job.key == key:
@@ -428,7 +432,7 @@ class SpectraMasksMixin:
 
         fill = flags & ~self._masked(data.shape, time_axis)
         method, reach = o["fill"], o["reach"]
-        job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach), self)
+        job = _RemoteRead(lambda: fill_flagged(data, fill, method, reach, alone=settings.alone), self)
         job.key = key
         job.task = track_thread(job, "Filling the flagged pixels…", self)
         self._fill_job = job

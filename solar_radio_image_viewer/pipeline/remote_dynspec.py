@@ -340,6 +340,7 @@ class Runtime:
     python: str = "python3"
     binds: List[str] = field(default_factory=list)
     tool: str = ""  # "apptainer" or "singularity" (container only)
+    asked: bool = False  # whether it is one the user gave
 
     def command(self, extra_binds=()):
         """argv prefix; append "-" (script on stdin) and the engine arguments."""
@@ -466,6 +467,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             add("container", h)
         else:
             add("python", h)
+    given = len(candidates)
     if env_sif:
         add("container", expand(env_sif))
     dirs = [expand(d) for d in env_dirs.split(":") if d.strip()]
@@ -524,6 +526,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             continue
         text = _text(out)
         if rc == 0 and "SVCHECK OK" in text:
+            rt.asked = number <= given
             return rt
         d, f = _classify_failure(path, text, kind == "container")
         details.append(d)
@@ -1079,7 +1082,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     handle = JobHandle(job_id, mode, jobdir, log_path, out_fits, out_png, handle_id,
                        conn.host, submitted, node)
     err = _write_files(conn, {posixpath.join(jobdir, "job.json"): handle.to_json()})
-    if err is not None:  # the job runs; only list_jobs() after a restart misses it
+    if err is not None:  # (the job runs; the file is for who looks into its folder)
         logger.warning("could not write job.json in %s: %s", jobdir, err)
     return handle
 
@@ -1437,12 +1440,13 @@ def poll(conn, handle, offset=0):
         st.result_path = result or handle.out_fits
         if st.total:
             st.done = st.total
+    more = len(log) >= _LOG_CHUNK  # (as much as one call reads: there may be more)
     # complete lines only, unless nothing more will come
     if log:
         cut = log.rfind(b"\n") + 1
-        if len(log) >= _LOG_CHUNK and cut == 0:
+        if more and cut == 0:
             cut = len(log)
-        if finished:
+        if finished and not more:
             cut = len(log)
         chunk = log[:cut]
         st.offset = offset + len(chunk)
@@ -1457,6 +1461,11 @@ def poll(conn, handle, offset=0):
         st.elapsed_s = max(0.0, ended - handle.submitted_at)
     elif handle.submitted_at and now:
         st.elapsed_s = max(0.0, now - handle.submitted_at)
+    if finished and more:  # its last lines say what became of it
+        rest = poll(conn, handle, st.offset)
+        if not rest.no_answer:
+            rest.new_lines, rest.warnings = st.new_lines + rest.new_lines, st.warnings + rest.warnings
+            return rest
     return st
 
 
@@ -1532,12 +1541,12 @@ def _cancel(conn, handle):
         sid = handle.pid_or_slurm_id
         if not sid.isdigit():
             return False
-        user = shlex.quote(conn.username)
         name = shlex.quote(JOB_NAME)
         # squeue's own status and message are kept: an empty answer only means
-        # "gone" when squeue itself succeeded
+        # "gone" when squeue itself succeeded. (Whose job it is goes by id: the
+        # name signed in with may be another one of the same account.)
         script = (
-            "out=$(squeue -h -j %(sid)s -o '%%j|%%u' 2>&1); rc=$?\n"
+            "me=$(id -un); out=$(squeue -h -j %(sid)s -o '%%j|%%u' 2>&1); rc=$?\n"
             "if [ $rc -ne 0 ]; then\n"
             "  case \"$out\" in *nvalid\\ job\\ id*) printf 'GONE\\n';;\n"
             "    *) printf 'UNKNOWN %%s\\n' \"$out\";; esac\n"
@@ -1545,13 +1554,13 @@ def _cancel(conn, handle):
             "else\n"
             "  info=$(printf '%%s\\n' \"$out\" | head -n 1)\n"
             "  case \"$info\" in\n"
-            "    %(name)s'|'%(user)s|%(name)s-*'|'%(user)s)\n"
+            "    %(name)s'|'\"$me\"|%(name)s-*'|'\"$me\")\n"
             "      if sc=$(scancel %(sid)s 2>&1); then touch %(cancelled)s; printf 'SENT\\n'; "
             "else printf 'FAILED %%s\\n' \"$sc\"; fi;;\n"
             "    *) printf 'MISMATCH %%s\\n' \"$info\";;\n"
             "  esac\n"
             "fi\n"
-        ) % {"sid": sid, "name": name, "user": user, "cancelled": _q(posixpath.join(jd, "cancelled"))}
+        ) % {"sid": sid, "name": name, "cancelled": _q(posixpath.join(jd, "cancelled"))}
         rc, out = _run(conn, script, timeout=60)
         word, detail = _marker(_text(out), "SENT", "GONE", "UNKNOWN", "FAILED", "MISMATCH")
         if word in ("SENT", "GONE"):
@@ -1568,7 +1577,6 @@ def _cancel(conn, handle):
     if start == "0":
         raise RemoteError("the identity of the job's process is not known (adopted without start "
                           "ticks): it cannot be verified, so it is not signalled")
-    user = conn.username
     script = r'''
 P=%(pid)s
 EXPECT=%(node)s
@@ -1580,7 +1588,7 @@ ok() {
   case "$s" in *")"*) ;; *) return 1;; esac
   set -- ${s##*)}
   [ "${20}" = %(start)s ] || return 1
-  [ "$(stat -c %%U /proc/$P 2>/dev/null)" = %(user)s ] || return 1
+  [ "$(stat -c %%u /proc/$P 2>/dev/null)" = "$(id -u)" ] || return 1
   tr '\0' ' ' < /proc/$P/cmdline 2>/dev/null | grep -qF -- %(runsh)s || return 1
   GRP=$3; SID=$4
   return 0
@@ -1601,7 +1609,7 @@ if ok; then
 fi
 if ok; then echo ALIVE; else echo STOPPED; fi
 ''' % {
-        "pid": pid, "start": start, "user": shlex.quote(user),
+        "pid": pid, "start": start,
         "node": shlex.quote(handle.node or ""), "hostname": _HOSTNAME,
         "nodefile": _q(posixpath.join(jd, "node")),
         "exitcode": _q(posixpath.join(jd, "exitcode")),
@@ -1678,7 +1686,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
         for r in remote:
             try:
                 sizes[r] = sftp.stat(r).st_size
-            except (IOError, OSError):
+            except FileNotFoundError:
                 if r == handle.out_fits:
                     raise FileNotFoundError("result not found on the server: %s" % r)
         remote = [r for r in remote if r in sizes]
@@ -1708,6 +1716,12 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
                 raise
             base += sizes[r]
             paths.append(target)
+    except socket.timeout as e:
+        raise RemoteError("the server did not answer within %d s" % _CHECK_TIMEOUT) from e
+    except Exception as e:  # (a connection that ends under a transfer has no words for it)
+        if getattr(e, "errno", None) is None and _is_connection_error(e) and not isinstance(e, FileNotFoundError):
+            raise RemoteError("the connection was lost") from e
+        raise
     finally:
         try:
             sftp.close()
@@ -1716,41 +1730,11 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
     return paths
 
 
-# ---------------------------------------------------------------- list
+# ---------------------------------------------------------------- earlier jobs
 
 
-_JOB_STAMP = re.compile(r"-(\d{8}T\d{6})-")
-_JOB_JSON_MAX = 65536
-LIST_JOBS_MAX = 50
-
-
-def list_jobs(conn, limit=LIST_JOBS_MAX):
-    """The newest ``limit`` jobs found in ~/.solarviewer/dynspec_jobs (read
-    only), newest first. Job directory names carry their start time, so only
-    those of the newest jobs are opened (one SFTP read each, of at most 64 KB)."""
-    sftp = conn.open_sftp()
-    jobs = []
-    try:
-        root = posixpath.join(sftp.normalize("."), JOBS_SUBDIR)
-        try:
-            names = sftp.listdir(root)
-        except (IOError, OSError):
-            return []
-
-        def stamp(name):
-            m = _JOB_STAMP.search(name)
-            return (m.group(1) if m else "", name)
-
-        for name in sorted(names, key=stamp, reverse=True)[:max(1, int(limit))]:
-            try:
-                f = sftp.open(posixpath.join(root, name, "job.json"), "rb")
-                try:
-                    jobs.append(JobHandle.from_json(f.read(_JOB_JSON_MAX).decode("utf-8")))
-                finally:
-                    f.close()
-            except Exception:
-                continue
-    finally:
-        sftp.close()
-    jobs.sort(key=lambda j: j.submitted_at, reverse=True)
-    return jobs
+def still_there(conn, handles):
+    """Those of the jobs ``handles`` whose folder is still on the server."""
+    script = "".join("[ -d %s ] && echo %d\n" % (_q(h.remote_dir), n) for n, h in enumerate(handles))
+    there = _text(_run(conn, script + "exit 0")[1]).split()
+    return [h for n, h in enumerate(handles) if str(n) in there]

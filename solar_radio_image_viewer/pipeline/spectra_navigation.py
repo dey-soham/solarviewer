@@ -37,8 +37,9 @@ class SpectraNavigationMixin:
     ``_end_page_wait``, ``_full_freq_axis``, ``_full_lowres_data``,
     ``_full_time_axis``, ``_image``, ``_is_large_file``, ``_lowres_skip``,
     ``_modeButtons``, ``_previewing``, ``_read_page``, ``_remote``,
-    ``_remote_reads``, ``_server_work``, ``_set_page_label``, ``_shown_raw``,
-    ``_stop_remote_reads``, ``_time_dim``, ``_update_status_summary``,
+    ``_remote_reads``, ``_server_work``, ``_set_page_label``,
+    ``_show_image_positions``, ``_shown_raw``, ``_stop_remote_reads``,
+    ``_time_dim``, ``_update_status_summary``,
     ``_wait_for_page``, ``canvas``, ``firstBtn``, ``gotoEdit``, ``hdul``,
     ``lastBtn``, ``logger``, ``minimap``, ``navDurationSpin``,
     ``navModeCombo``, ``nextBtn``, ``pagesWidget``, ``prevBtn``,
@@ -81,6 +82,7 @@ class SpectraNavigationMixin:
 
     def _updateNavigationStats(self):
         """Calculate total pages and update UI labels."""
+        self._show_image_positions()
         if self._full_time_axis is None:
             self._total_pages, self._current_page = 1, 0
             self._set_page_label(1, 1)
@@ -481,10 +483,13 @@ class SpectraNavigationMixin:
 
     def _show_range(self, start, stop):
         """Show rows ``start``..``stop`` of the file (Time Range mode); False
-        if the user would rather not (what is shown stays)."""
-        if not self._may_show(stop - start, "This range"):
-            self._updateNavigationStats()  # (the overview's outline, if dragged)
-            return False
+        if the user would rather not (what is shown stays). A range no longer
+        than one agreed to is not asked about again."""
+        if stop - start > self._range_agreed:
+            if not self._may_show(stop - start, "This range"):
+                self._updateNavigationStats()  # (the overview's outline, if dragged)
+                return False
+            self._range_agreed = stop - start
         self._range = (start, stop)
         self._set_range_edits(start, stop)
         self._stop_remote_reads()
@@ -621,13 +626,22 @@ class SpectraNavigationMixin:
         if not times[0] <= target <= times[-1]:
             self.statusBar().showMessage(f"That time is outside the file, which {self._file_span()}", 8000)
             return
+        self._go_to(target)
+
+    def _go_to(self, target, mark=True):
+        """Bring ``target``, a time in the file, into view: its page, or the
+        range moved to it, centred on it and marked. Without ``mark`` only
+        what is needed to see it: another page is shown whole, and the keys
+        stay where they are."""
+        times = self._full_time_axis
         index = int(np.searchsorted(times, target))
+        self._goto_time = None
         if self._nav_mode == "Range" and self._range is not None:
             if not self._range[0] <= index < self._range[1]:
                 # The range moves there, as long as it is
                 length = self._range[1] - self._range[0]
                 start = max(0, min(len(times) - length, index - length // 2))
-                self._goto_time = target
+                self._goto_time = target if mark else None
                 self._show_range(start, start + length)
                 return
         page = (
@@ -637,13 +651,14 @@ class SpectraNavigationMixin:
         )
         page = min(page, self._total_pages - 1)
         if page != self._current_page:
-            self._goto_time = target  # centered once shown (_display_data)
+            self._goto_time = target if mark else None  # centered once shown (_draw_data)
             self._current_page = page
             self.loadSlice()
         else:
-            self._center_on_time(target)
+            self._center_on_time(target, mark)
 
-    def _center_on_time(self, target):
+    def _center_on_time(self, target, mark=True):
         self.canvas.center_on(target)
-        self.canvas.mark_time(target)
-        self.canvas.graphics_widget.setFocus()  # (for the keys: the time is typed)
+        if mark:
+            self.canvas.mark_time(target)
+            self.canvas.graphics_widget.setFocus()  # (for the keys: the time is typed)

@@ -43,15 +43,14 @@ import argparse
 import os
 import re
 import sys
-import tempfile
 import time
-import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
 from astropy.io import fits
 
-from .lasco_calibration import CalibrationError, _north_up, _prefer_ipv4, _prepared_meta, whole_file
+from ..utils.whole_files import is_whole, whole_file
+from .lasco_calibration import CalibrationError, _download, _north_up, _prepared_meta, _store
 
 CALIB_URL = "https://soho.nascom.nasa.gov/solarsoft/stereo/secchi/calibration/"
 BACKGROUND_URL = "https://stereo-ssc.nascom.nasa.gov/data/ins_data/secchi/backgrounds/"
@@ -123,32 +122,6 @@ def cache_dir(path=None):
     return path or os.environ.get(CACHE_ENV) or DEFAULT_CACHE_DIR
 
 
-def _download(url, required=True):
-    """The bytes at ``url`` (three attempts), None for a 404 when not
-    ``required``."""
-    _prefer_ipv4()
-    last = None
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                return response.read()
-        except urllib.error.HTTPError as e:
-            if e.code == 404 and not required:
-                return None
-            last = e
-        except (urllib.error.URLError, OSError) as e:
-            last = e
-    raise CalibrationError(f"could not fetch {url}: {last}")
-
-
-def _store(local, data):
-    os.makedirs(os.path.dirname(local), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(local))
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.replace(tmp, local)
-
-
 def fetch(name, directory=None, quiet=False):
     """The local path of the calibration file or monthly background
     ``name``, downloading it into the cache the first time. A background
@@ -163,12 +136,12 @@ def fetch(name, directory=None, quiet=False):
     else:
         url = CALIB_URL + name
         local = os.path.join(directory, name)
-    if os.path.isfile(local) and os.path.getsize(local) > 0:
+    if is_whole(local):
         return local
     data = _download(url)
     if not quiet and len(data) > 200000:
         print(f"  Fetched {name} ({len(data) / 1e6:.1f} MB) into {directory}", flush=True)
-    _store(local, data)
+    _store(local, data, url)
     return local
 
 
@@ -208,6 +181,11 @@ def _craft(header):
 
 def _ipsum(header):
     return max(int(round(float(header.get("IPSUM", 1) or 1))), 1)
+
+
+def _summed_on_board(header):
+    """How many pixels the image processor added up into each of the image's."""
+    return 4.0 ** (_ipsum(header) - 1)
 
 
 def _summed(header):
@@ -390,11 +368,7 @@ def bias(header):
         return 0.0
     if float(header.get("OFFSETCR", 0) or 0) > 0:
         return 0.0
-    value = float(header.get("BIASMEAN", 0) or 0)
-    ipsum = _ipsum(header)
-    if ipsum > 1:
-        value *= (2.0 ** (ipsum - 1)) ** 2
-    return value
+    return float(header.get("BIASMEAN", 0) or 0) * _summed_on_board(header)
 
 
 def calibration_factor(header):
@@ -411,9 +385,7 @@ def calibration_factor(header):
     else:
         wavelength = float(header.get("WAVELNTH", 0) or 0)
         factor = EUVI_GAIN * (3.65 * wavelength) / (13.6 * 911)
-    ipsum = _ipsum(header)
-    if ipsum > 1:
-        factor /= (2.0 ** (ipsum - 1)) ** 2
+    factor /= _summed_on_board(header)
     if _polar(header) > 1000 and str(header.get("SEB_PROG", "")).strip().upper() != "DOUBLE":
         factor *= 2  # a total-brightness file made from polarizer images
     return factor
@@ -481,6 +453,10 @@ def calibrate(data, header, directory=None, photons=False):
             steps.append(f"Counts to detected photons: x {factor:.4f} photons per DN")
             cards["BUNIT"] = ("photon/s", "Detected photons per second")
         else:
+            summed = _summed_on_board(header)  # (the factor of the photons holds it)
+            if summed > 1:
+                image = image / summed
+                steps.append(f"Divided by the {summed:g} pixels summed on board")
             cards["BUNIT"] = ("DN/s", "Counts per second, open-filter equivalent")
     else:
         factor = calibration_factor(header)
@@ -622,18 +598,31 @@ def background_index(header, directory=None, months=None):
         months = [(first - timedelta(days=1)).strftime("%Y%m"), first.strftime("%Y%m"), (first + timedelta(days=32)).strftime("%Y%m")]
     names = []
     for month in months:
+        url = f"{BACKGROUND_URL}{craft}/monthly_min/{month}/"
         local = os.path.join(directory, "backgrounds", f"index_{craft}_{month}.txt")
+        listed = _read_index(local)
         recent = datetime.strptime(month, "%Y%m") > datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=70)
-        stale = not os.path.isfile(local) or (recent and time.time() - os.path.getmtime(local) > 86400)
-        if stale:
-            page = _download(f"{BACKGROUND_URL}{craft}/monthly_min/{month}/", required=False)
+        if listed is None or ((recent or not listed) and time.time() - os.path.getmtime(local) > 86400):
+            try:
+                page = _download(url, required=False)
+            except CalibrationError:
+                if not listed:
+                    raise
+                page = b""  # (the copy will do)
             found = sorted(set(re.findall(BACKGROUND_PATTERN.replace("(", "(?:"), page.decode("latin-1")))) if page else []
-            if page is not None or not os.path.isfile(local):
-                _store(local, ("\n".join(found) + "\n").encode())
-        if os.path.isfile(local):
-            with open(local, encoding="utf-8") as f:
-                names += [line.strip() for line in f if line.strip()]
+            if found or (page is None and not listed):  # (a page without any is no listing)
+                _store(local, ("\n".join(found) + "\n").encode(), url)
+            listed = found or listed
+        names += listed or []
     return sorted(set(names))
+
+
+def _read_index(local):
+    """The names in the cached listing ``local``, None if there is none."""
+    if not os.path.isfile(local):
+        return None
+    with open(local, encoding="utf-8") as f:
+        return f.read().split()
 
 
 def background_files(header, directory=None, names=None):
