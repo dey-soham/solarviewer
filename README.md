@@ -219,7 +219,7 @@ EnableTelemetry: False
 | Package | Version | Purpose |
 |---------|---------|---------|
 | PyQt5 | ≥5.15.0 | GUI framework |
-| matplotlib | ≥3.5.0 | Plotting and visualization |
+| matplotlib | ≥3.10.0 | Plotting and visualization |
 | numpy | ≥1.20.0 | Numerical operations |
 | astropy | ≥5.0.0 | FITS handling, coordinates |
 | scipy | ≥1.7.0 | Scientific computing |
