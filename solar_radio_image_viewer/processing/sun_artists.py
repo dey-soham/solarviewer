@@ -15,6 +15,7 @@ No Qt here: the frames of videos are drawn with them in worker processes.
 """
 
 import math
+from itertools import permutations
 
 import numpy as np
 from matplotlib.artist import Artist
@@ -555,6 +556,7 @@ class PlasmaLevels(NamedLines):
     at a frequency, each with its name beside it."""
 
     turn = 1
+    NO_PLACE = 10000  # what a name costs that is left out, as _places counts
 
     def __init__(self, centre, radius, frequency, style):
         """``centre`` and ``radius`` are those of the solar disk, in pixels of
@@ -581,51 +583,73 @@ class PlasmaLevels(NamedLines):
         return super().on(ax)
 
     def _find(self, renderer, taken):
-        names, boxes = [], []
         places = [
             # (one above the other, however near the circles are)
-            (name, self._places(renderer, circle, name, 20 + 30 * number, taken))
+            self._places(renderer, circle, name, 20 + 30 * number, taken)
             for number, (circle, name) in enumerate(self._levels)
         ]
-        # The one with the fewest to choose from chooses first
-        for name, places in sorted(places, key=lambda item: len(item[1])):
-            box = next((box for box in places if _is_clear(box, boxes)), None)
-            if box is not None:
-                x0, y0, x1, y1 = box
-                boxes.append(box)
-                names.append(self._text(name, (x0 + x1) / 2, (y0 + y1) / 2, **self._words))
-        return [circle for circle, _name in self._levels], names, boxes
+
+        def in_turn(order):
+            """What it costs, and the box of each, if they choose in this ``order``."""
+            total, boxes = 0, {}
+            for number in order:
+                cost, box = next(
+                    (place for place in places[number] if _is_clear(place[1], boxes.values())), (self.NO_PLACE, None)
+                )
+                total += cost
+                if box is not None:
+                    boxes[number] = box
+            return total, boxes
+
+        _cost, boxes = min(map(in_turn, permutations(range(len(places)))), key=lambda found: found[0])
+        names = [
+            self._text(self._levels[number][1], (x0 + x1) / 2, (y0 + y1) / 2, **self._words)
+            for number, (x0, y0, x1, y1) in boxes.items()
+        ]
+        return [circle for circle, _name in self._levels], names, list(boxes.values())
 
     def _places(self, renderer, circle, name, first, taken):
         """The boxes for the ``name`` at its ``circle`` that are in view and
-        clear of those ``taken``, the best first: on as few circles as can be
-        and not on the disk, outside of its own circle rather than inside, and
-        as near as can be to ``first`` degrees up from the right."""
+        clear of those ``taken``, as [(its cost, the box), ...], the best
+        first: on as few circles as can be and not on the disk, outside of its
+        own circle rather than inside, and as near as can be to ``first``
+        degrees up from the right. None that lies across the disk."""
         view, gap = self.axes.bbox, renderer.points_to_pixels(3.0)
-        half = (np.array(self._size_of(renderer, name, fontsize=LABEL_PT)) + gap) / 2
+        width, height = (np.array(self._size_of(renderer, name, fontsize=LABEL_PT)) + gap) / 2
         to_screen = self.axes.transData.transform
         centre = to_screen(circle.center)
         scale = abs(to_screen(np.add(circle.center, (1.0, 0.0)))[0] - centre[0])
-        turns, outward = (grid.ravel() for grid in np.meshgrid(np.arange(-180, 180, 2), (1, -1)))
-        right, up = np.cos(np.radians(first + turns)), np.sin(np.radians(first + turns))
-        # (beside the circle, or centred over or under it)
-        upright = np.abs(right) < 0.1
-        beside = np.column_stack([
-            np.where(upright, 0, np.copysign(half[0] + gap / 2, right)),
-            np.where(upright, np.copysign(half[1] + gap / 2, up), up * half[1]),
-        ])
-        middles = centre + circle.radius * scale * np.column_stack([right, up]) + outward[:, None] * beside
-        boxes = np.hstack([middles - half, middles + half])
-        x0, y0, x1, y1 = boxes.T
-        free = (boxes[:, :2] >= view.min + gap).all(axis=1) & (boxes[:, 2:] <= view.max - gap).all(axis=1)
+
+        # Where round the circle, and how far from there the name's middle is:
+        # beside it, or over or under it, there not only in the middle
+        at = [
+            (angle, math.copysign(width + gap / 2, right), up * height, 0)
+            for angle in range(0, 360, 2)
+            for right, up in [(math.cos(math.radians(angle)), math.sin(math.radians(angle)))]
+            if abs(right) > 0.1
+        ] + [
+            (angle, aside * width, up * (height + gap / 2), 40 * abs(aside))
+            for angle, up in ((90, 1), (270, -1))
+            for aside in np.linspace(-0.9, 0.9, 13)
+        ]
+        angles, across, along, aside = np.array(at * 2).T
+        outward = np.repeat([1, -1], len(at))
+        round_it = circle.radius * scale * np.column_stack([np.cos(np.radians(angles)), np.sin(np.radians(angles))])
+        away = round_it + outward[:, None] * np.column_stack([across, along])  # (from the Sun's centre)
+        x0, y0 = (centre + away - (width, height)).T
+        x1, y1 = (centre + away + (width, height)).T
+        free = (x0 >= view.x0 + gap) & (y0 >= view.y0 + gap) & (x1 <= view.x1 - gap) & (y1 <= view.y1 - gap)
         for a, b, c, d in taken:
             free &= (x1 <= a) | (x0 >= c) | (y1 <= b) | (y0 >= d)
-        away = np.abs(middles - centre)
-        nearest, farthest = np.hypot(*np.maximum(away - half, 0).T), np.hypot(*(away + half).T)
-        disk, *levels = (each.radius * scale for each in (self._disk, *(level for level, _name in self._levels)))
-        on = sum(((nearest < radius) & (radius < farthest)).astype(int) for radius in (disk, *levels)) + (nearest < disk)
-        best = np.lexsort((np.abs(turns), -outward, on))
-        return [tuple(boxes[i]) for i in best if free[i]]
+
+        nearest = np.hypot(*np.maximum(np.abs(away) - (width, height), 0).T)
+        farthest = np.hypot(*(np.abs(away) + (width, height)).T)
+        radii = np.array([[each.radius * scale] for each in (self._disk, *(level for level, _name in self._levels))])
+        on = ((nearest < radii) & (radii < farthest)).sum(axis=0) + (nearest < radii[0])
+        turned = np.abs((angles - first + 180) % 360 - 180)
+        cost = 1000 * on + 400 * (outward < 0) + turned + aside
+        free &= on < 3
+        return [(cost[i], (x0[i], y0[i], x1[i], y1[i])) for i in np.argsort(cost, kind="stable") if free[i]]
 
 
 def remove_from(ax, *kinds):
