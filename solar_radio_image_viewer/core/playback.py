@@ -504,11 +504,8 @@ class Player(QObject):
         the movie holds) changes their look."""
         if any(pane.view_moves() for pane in self._held):
             return False
-        return not self._holding or not (
-            QApplication.mouseButtons()
-            or QApplication.activePopupWidget()
-            or QApplication.activeModalWidget()
-            or any(pane._plot_pending() for pane in self._held)
+        return not self._holding or (
+            hands_off() and not any(pane._plot_pending() for pane in self._held)
         )
 
     def _frame(self, place):
@@ -949,6 +946,14 @@ class Player(QObject):
             return None  # (the menus, whose commands see to it themselves, the tabs)
         in_bar = any(pane.canvas_bar.isAncestorOf(widget) for pane in page.panes)
         return self.stop if in_bar or isinstance(widget, TYPED) else self.hold
+
+
+def hands_off():
+    """Whether the user is in the middle of nothing: no button held down, no
+    menu open, no question to answer."""
+    return not (
+        QApplication.mouseButtons() or QApplication.activePopupWidget() or QApplication.activeModalWidget()
+    )
 
 
 _watching = set()  # the players that see what the user does

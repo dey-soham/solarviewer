@@ -522,6 +522,7 @@ class PresetMenuMixin:
     def _apply_to_current_tab(self, method_name, *args):
         current_tab = self.tab_widget.currentWidget()
         if current_tab:
+            self.settle_player(ends=False)
             getattr(current_tab, method_name)(*args)
 
     def _add_preset_actions(self, preset_menu):

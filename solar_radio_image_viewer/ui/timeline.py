@@ -198,6 +198,7 @@ class Track(QWidget):
         self._scale = self._heights = None
         self._still = None  # what stays as it is while images play: (what it was drawn for, its pixmap)
         self._press = None  # where the mouse was pressed
+        self._dragging = False  # and it was moved from there
         self._drag = -1  # the image the mark is dragged to
         self._marking = None  # the image a part is marked from
         self._under = -1  # the image under the mouse
@@ -464,7 +465,8 @@ class Track(QWidget):
         if not self.count:
             return
         index = self.index_at(event.x())
-        if self._press is not None and (self._drag >= 0 or abs(event.x() - self._press) >= DRAG_PX):
+        if self._press is not None and (self._dragging or abs(event.x() - self._press) >= DRAG_PX):
+            self._dragging = True
             self._look_at(-1)  # (the image itself is on screen)
             if index != self._drag:
                 self._drag = index
@@ -485,15 +487,16 @@ class Track(QWidget):
             super().mouseReleaseEvent(event)
             return
         press, self._press = self._press, None
-        drag, self._drag = self._drag, -1
+        dragging, self._dragging = self._dragging, False
         marking, self._marking = self._marking, None
+        self._drag = -1
         self.update()
         if marking is not None:
             part = tuple(sorted((marking, self.index_at(event.x()))))
             if part[0] < part[1]:
                 self.part_marked.emit(part)
-        elif drag >= 0:
-            self.let_go.emit(drag)
+        elif dragging:
+            self.let_go.emit(self.index_at(event.x()))
         elif press is not None:
             self.went_to.emit(self.index_at(press))
 
@@ -662,6 +665,7 @@ class TimelineStrip(QFrame):
         self.more_button.setProperty("opens", "bare")  # (its dots say that there is more)
         layout.addWidget(self.more_button)
 
+        self.following = False
         # Over the image, so a child of the window: made when first needed
         self._bubble = None
 
@@ -736,9 +740,17 @@ class TimelineStrip(QFrame):
 
     def _place_text(self, index):
         if self.track.times is None:
-            return "no times in the images"
-        number = self.number_text(index)
-        return number if self.width() < NARROW else f"{moment(self.track.times[index]):%Y-%m-%d} · {number}"
+            said = ["no times in the images"]
+        else:
+            said = [self.number_text(index)]
+            if self.width() >= NARROW:
+                said.insert(0, f"{moment(self.track.times[index]):%Y-%m-%d}")
+        return " · ".join([*said, *["following"] * self.following])
+
+    def set_following(self, on):
+        """Whether the folder is followed, which is said after the number."""
+        self.following = on
+        self.set_place_width()
 
     def set_frequencies(self, names, current):
         """The frequencies there are to choose from, and which is on screen;

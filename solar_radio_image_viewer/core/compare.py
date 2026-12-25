@@ -1061,6 +1061,14 @@ class ImagePage(QWidget):
         self._place_panes()
         self.refresh_timelines()
 
+    def series_changed(self):
+        """The images a pane goes through are others: its timeline may come
+        or go, and the window's commands on them."""
+        self.refresh_timelines()
+        window = self.window()
+        if hasattr(window, "refresh_commands"):
+            window.refresh_commands()
+
     def refresh_timelines(self):
         """The timeline under the images is in sight while there are images to
         go through in any pane (so that it does not come and go with the
