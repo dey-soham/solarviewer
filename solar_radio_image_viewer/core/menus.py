@@ -22,6 +22,7 @@ from ..ui.errors import (
     IN_KELVIN,
     IN_SOLAR_XY,
     ITSELF_NEEDED,
+    NOT_ON_SERVER,
     ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     SERIES_NEEDED,
@@ -63,6 +64,7 @@ NEEDS = {
     # (what makes a new image of the file: of a difference that is another one)
     IN_SOLAR_XY: lambda pane: pane.compared is None,
     IN_KELVIN: lambda pane: pane.compared is None,
+    NOT_ON_SERVER: lambda pane: not pane._is_remote_mode,
 }
 
 # Opened at once, more files than this are asked about first. Of those that
@@ -321,7 +323,8 @@ class MenusMixin:
         self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
-        """View: theme, fullscreen, scroll zoom, command palette, log console."""
+        """View: theme, fullscreen, timeline, overview, scroll zoom, command
+        palette, log console."""
         menu = menubar.addMenu("&View")
         self.theme_action = self._action(
             menu, "Switch to light mode", self.toggle_theme,
@@ -333,6 +336,10 @@ class MenusMixin:
             menu, "Timeline", TIMELINE,
             "The images of a folder in time under the image, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
+        overview = self._action(
+            menu, "Overview", lambda: self.tab_widget.currentWidget().toggle_overview(),
+            "All the images of the folder at a glance, as small pictures in the place of the image", "O")
+        self.needs(overview, NOT_ON_SERVER)  # (it ends no movie)
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")

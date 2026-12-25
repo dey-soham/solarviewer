@@ -115,6 +115,8 @@ class PaneTimeline(QObject):
     the pane shows a cube of times, or any cube with no image beside it, they
     are the numbers of its planes."""
 
+    changed = pyqtSignal()  # another image is on screen, or there are others along it
+    measured = pyqtSignal()  # more of the curve is known
     # (a file list, the Series of it, which of them are still being written), from a thread
     _read = pyqtSignal(object, object, object)
 
@@ -140,6 +142,7 @@ class PaneTimeline(QObject):
         self._quantity = name if name in CURVES else CURVE[1]
         self._by_region = settings.value(*OF_REGION, type=bool)
         self._of = None  # what the curve is of
+        self._peaks_asked = False  # they are wanted while the strip is hidden, too
         self._kelvin = False  # and whether it is in K, as the pane has its images turned to that
         self._unit = ""
         self._curve = LightCurve(self)
@@ -201,6 +204,20 @@ class PaneTimeline(QObject):
         """The image nearest in time to ``when`` (seconds), None without times."""
         return None if self._line is None else self._line.nearest(when)
 
+    @property
+    def frequency(self):
+        """What the images along it were taken at, in Hz, or None."""
+        return self._frequency
+
+    @property
+    def left_out(self):
+        """What to say of each file of the list that has no place here."""
+        frames = () if self._series is None or self.along_planes else self._series.frames
+        return [
+            f"{os.path.basename(frame.path.rstrip('/'))}: {frame.error}"
+            for frame in frames if frame.error and frame.path not in self._growing
+        ]
+
     # ---------------------------------------------------- the images there are
     def join(self, player):
         """The pane is in a page now, whose player plays its images."""
@@ -254,6 +271,7 @@ class PaneTimeline(QObject):
         if self._line is not None and step is not None and step not in self._line.places:
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
+        self.changed.emit()
 
     def take_planes(self):
         """The pane has read another image, or plane, and draws it next."""
@@ -351,6 +369,7 @@ class PaneTimeline(QObject):
         """Have the images at the frequency of the one on screen on the
         track, or the planes of the cube."""
         series, step = self._series, self._on_screen()
+        before = self._frequency
         self._frequency, frequencies = None, ()
         if self.along_planes:
             self._line = Line(*self._pane.planes().series_of(step))
@@ -358,6 +377,8 @@ class PaneTimeline(QObject):
             self._line = None
         else:
             index = None if step is None else series.index_of(step)
+            if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
+                index = next(iter(series.times(before) or series.times()), None)
             self._frequency, frequencies = None if index is None else series.frequency_of(index), series.frequencies
             self._line = self._line_at(self._frequency)
         self._show_track()
@@ -372,7 +393,7 @@ class PaneTimeline(QObject):
 
     def _show_track(self):
         """The track is of other images."""
-        line, frames = self._line, () if self._series is None or self.along_planes else self._series.frames
+        line = self._line
         if self.along_planes:
             timeless = f"{self._pane.planes().kind.lower()}s of the cube"
         elif line is not None:
@@ -382,16 +403,14 @@ class PaneTimeline(QObject):
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
         self.strip.set_series(len(self.steps), line and line.times, line.gaps if line else (), timeless)
-        self.strip.set_left_out([
-            f"{os.path.basename(frame.path.rstrip('/'))}: {frame.error}"
-            for frame in frames if frame.error and frame.path not in self._growing
-        ])
+        self.strip.set_left_out(self.left_out)
         self.strip.set_current(self.place_on_screen())
         if self._player is not None:
             self._player.steps_changed(self._pane)
             self._pane.page.series_changed()
         self._show_player()
         self.renew_curve()
+        self.changed.emit()
 
     @property
     def _others(self):
@@ -504,11 +523,30 @@ class PaneTimeline(QObject):
 
     def _images_move(self, _pane):
         """While images go by, the processes make pictures of them."""
+        self.give_way()
+
+    def give_way(self):
+        """The processes have something more urgent to do than the curve."""
         self._curve.rest()
         self._measure_soon.start()
 
+    def peaks(self):
+        """(the highest value of each of the ``steps``, of the region the curve
+        is of if it is of one; whether it is known by now), None while there
+        is nothing to measure."""
+        if self._of is None:
+            return None
+        curve = self._curve.of(self._of, self.steps)
+        return curve.values["tb"] if self._in_kelvin() else curve.in_one_unit("max"), curve.done
+
+    def ask_peaks(self, asked):
+        """Have them measured, whether the strip shows a curve or not."""
+        self._peaks_asked = asked
+        if asked:
+            self._measure_soon.start()
+
     def _measure(self):
-        if self._of is None or not self.strip.isVisible():
+        if self._of is None or not (self.strip.isVisible() or self._peaks_asked):
             return
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
@@ -525,6 +563,7 @@ class PaneTimeline(QObject):
         self._show_caption()
         if self._hovered >= 0:
             self._show_bubble()
+        self.measured.emit()
 
     def _show_caption(self):
         """What the curve is of, in short lines beside it."""
@@ -548,12 +587,15 @@ class PaneTimeline(QObject):
     def _values_of(self, curve):
         """What the curve shows: in K where the images are turned to that (a
         ratio stays one)."""
-        if self._kelvin and self._quantity in ("max", "mean", "rms") and not uses_rms(self._of.settings.stokes):
+        if self._quantity in ("max", "mean", "rms") and self._in_kelvin():
             self._unit = "K"
             with np.errstate(divide="ignore", invalid="ignore"):  # (by the beam of each)
                 return curve.values[self._quantity] * (curve.values["tb"] / curve.values["max"])
         self._unit = curve.unit_of(self._quantity)
         return curve.in_one_unit(self._quantity)
+
+    def _in_kelvin(self):
+        return self._kelvin and not uses_rms(self._of.settings.stokes)
 
     def _region_name(self):
         """What of the images is measured, in two words."""

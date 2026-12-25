@@ -101,7 +101,7 @@ class CompositeMixin:
 
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``compact_plot``, ``compared``, ``current_image_data``,
+    ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``current_image_data``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
     ``_nav_axes``, ``offer_composites``, ``page``, ``plane``, ``planes``,
@@ -195,6 +195,7 @@ class CompositeMixin:
         self._end_turning()
         self._take_composite(made)
         self.composite_on = True
+        self.close_overview()
         if begins:
             self._begin_view()
         self.plot_from_controls()
@@ -334,6 +335,7 @@ class CompositeMixin:
         it was."""
         if self.composite is None or on == (self.shown_composite() is not None):
             return
+        self.close_overview()
         self.page.player.stop()  # (what is then on screen is what it is made of)
         self.composite_on = on
         if on:

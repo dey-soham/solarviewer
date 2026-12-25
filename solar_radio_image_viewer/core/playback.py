@@ -96,6 +96,7 @@ class PictureStore(QObject):
     with the same arguments, the picture is there at once."""
 
     made = pyqtSignal(object)  # the job whose picture is there now
+    cleared = pyqtSignal()  # they were forgotten, and all that was found from them is out of date
     _ended = pyqtSignal(object, object)  # a job and its future, from a thread
 
     def __init__(self):
@@ -137,6 +138,7 @@ class PictureStore(QObject):
         """Forget them all (a file was written again under its name)."""
         self._pictures.clear()
         self._bytes = 0
+        self.cleared.emit()
 
     def _send(self):
         """Have the most urgent ones made that are not there, those of each

@@ -6,8 +6,9 @@ import os
 
 from PyQt5.QtWidgets import QMessageBox
 
-from ...core.file_navigation import _own_pattern
+from ...core.file_navigation import _own_pattern, images_beside
 from ...processing.image_data import default_rms_box
+from ...ui.background import Cancelled, run_in_thread
 from ..creator import pixels_in_view
 from .display_tab import PER_FRAME
 from .helpers import is_image, viewer_image, viewer_tab
@@ -67,6 +68,29 @@ class MainWindowMixin:
         self.input_directory_edit.setText(folder)
         self.input_pattern_edit.setText(_own_pattern(path))
         self._suggest_output(folder)
+
+    def take_only(self, paths):
+        """Make the video of the images ``paths``, all of one folder, in the
+        order they were taken: the others there are unticked in the Frames
+        tab, where they can be ticked again."""
+        paths = {os.path.abspath(path) for path in paths}
+        first, patterns = min(paths), {_own_pattern(path) for path in paths}
+        pattern = patterns.pop() if len(patterns) == 1 else "*"
+        try:
+            beside = run_in_thread(self, "Listing the folder…", images_beside, first, pattern)
+        except Cancelled:
+            return
+        if self.remote is not None:
+            self._use_server(None)
+        self.image_series_radio.setChecked(True)
+        self._take_files(first)
+        self.input_pattern_edit.setText(pattern)
+        self.sort_combo.setCurrentText("Date/Time")
+        self.frame_start_edit.clear()
+        self.frame_end_edit.clear()
+        self.frame_every_spinbox.setValue(1)
+        self._excluded_frames = set(beside) - paths
+        self.preview_input_files()
 
     def _use_current_view(self):
         """Take the files, the display settings, the range, the visible area,

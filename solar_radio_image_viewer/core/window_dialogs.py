@@ -108,19 +108,22 @@ class WindowDialogsMixin:
         plane = pane.plane_shown() if pane else None
         self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode, plane=plane))
 
-    def show_create_video_dialog(self):
+    def show_create_video_dialog(self, only=None):
         """Show the dialog for creating videos from FITS files: the one that is
-        open, which keeps its settings, or a new one."""
+        open, which keeps its settings, or a new one. ``only``: the images of
+        a folder (their paths) that the video is to be made of."""
         try:
             if getattr(self, "_video_dialog", None) is not None and self._video_dialog.isVisible():
                 self._video_dialog.come_back()
-                return
-            with busy("Opening Create video…", self):
-                from ..video.dialog import VideoCreationDialog
+            else:
+                with busy("Opening Create video…", self):
+                    from ..video.dialog import VideoCreationDialog
 
-                # Store reference to prevent garbage collection
-                self._video_dialog = VideoCreationDialog(self, self._current_file())
-                self._video_dialog.show()
+                    # Store reference to prevent garbage collection
+                    self._video_dialog = VideoCreationDialog(self, self._current_file())
+                    self._video_dialog.show()
+            if only:
+                self._video_dialog.take_only(only)
         except Exception:
             logger.exception("Could not open Create video")
             show_error(self, "Could not open Create video", OPEN_FAILED, traceback.format_exc())

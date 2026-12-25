@@ -184,7 +184,7 @@ class FigureToolbarMixin:
 
     ``compared``, ``_on_first_file``, ``_on_last_file``, ``plane_stepper``,
     ``setup_composite_button``, ``_show_filter_dialog``, ``_show_playlist_dialog``, ``step_by_button``,
-    ``step_plane``, ``_toggle_annotate_mode``,
+    ``step_plane``, ``_toggle_annotate_mode``, ``toggle_overview``,
     ``_toggle_profile_mode``, ``_toggle_ruler_mode``, ``reset_view``,
     ``set_region_mode``, ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
     """
@@ -314,7 +314,12 @@ class FigureToolbarMixin:
         )
         self._filter_btn = self._nav_button("File filter", self._show_filter_dialog)
         self._playlist_btn = self._nav_button("File list", self._show_playlist_dialog)
-        for button, icon in ((self._filter_btn, "filter.svg"), (self._playlist_btn, "fd_list.svg")):
+        self._overview_btn = self._nav_button("Overview", self.toggle_overview)
+        self._overview_btn.setCheckable(True)
+        self._overview_btn.setProperty(APART, True)
+        for button, icon in (
+            (self._filter_btn, "filter.svg"), (self._playlist_btn, "fd_list.svg"), (self._overview_btn, "overview.svg"),
+        ):
             themed(
                 button,
                 lambda _palette, button=button, icon=icon: button.setIcon(launcher_icon(icon, NAV_ICON)),
@@ -328,6 +333,7 @@ class FigureToolbarMixin:
             self._last_file_btn,
             self._filter_btn,
             self._playlist_btn,
+            self._overview_btn,
         ):
             nav.addWidget(widget)
         layout.addLayout(nav)
@@ -383,8 +389,9 @@ class FigureToolbarMixin:
         # A movie goes on while the view is changed; a step sees to it itself
         for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn, *plane_buttons):
             button.setProperty(APART, True)
-        # What goes first in a narrow window: the keys { }, 1 and C do the same
+        # What goes first in a narrow window: the keys O, { }, 1 and C do the same
         bar.optional = [
+            [self._overview_btn],
             [self._first_file_btn, self._last_file_btn],
             [zoom_buttons[-1], self.zoom_label],
             [composite],
