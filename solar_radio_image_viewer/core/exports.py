@@ -307,15 +307,17 @@ def _has_other_planes(tab):
 def _all_planes(tab, alone):
     """What to say of an export of ``tab``'s image with all its Stokes planes,
     and of a cube all planes (or ``alone`` the one shown), if that is more
-    than the user sees, or less than the file has."""
+    than the user sees, or less than the file has or than a composite shows."""
     if tab.compared is not None:
         what = f"Stokes {tab.stokes_combo.currentText()}, {tab.difference_title()}"
         return f"It is the {tab.difference_name()} shown: {what}."
     more = ["all the Stokes planes"] if _has_other_planes(tab) else []
     if tab.plane_count > 1 and not alone:
         more.insert(0, f"all {tab.plane_count:,} planes of the cube")
+    composite = tab.shown_composite() is not None
     return " ".join(
-        ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
+        ([f"It is the image of the tab, {tab.own_name()}, without the others of its composite."] if composite else [])
+        + ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
         + ([f"It holds {' and '.join(more)}, not only what is shown."] if more else [])
     )
 
@@ -434,14 +436,15 @@ class ExportsMixin:
         tab = self._tab_to_export()
         if tab is None:
             return
-        name = _export_name(tab, *tab.converted_to(), alone=True) + _product_suffix(tab)
+        name = _export_name(tab, *tab.converted_to(), alone=True)
+        name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
         others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
         path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
         if path is None:
             return
         with self._saving(tab, "the figure"):
             # The figure is the window's: it cannot be drawn on another thread
-            with busy(f"Saving {_name(path)}…", self):
+            with busy(f"Saving {_name(path)}…", self), tab.figure_to_save():
                 tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
             self._saved("Figure", path)
 

@@ -348,6 +348,16 @@ def strip_beside(ax, gap_pt, width_pt):
     return locate
 
 
+def clear_figure(figure):
+    """``figure.clear()`` in a fraction of its time: Matplotlib first makes
+    each of the axes anew, with all their ticks, and then throws them away."""
+    for ax in list(figure.axes):
+        for image in list(ax.images):
+            image.remove()  # (the axes are in memory, with what is on them, till Python looks for cycles)
+        figure.delaxes(ax)
+    figure.clear()
+
+
 def drop_outside_ticks(cbar, vmin, vmax):
     """Keep only the colorbar ticks within [vmin, vmax]. A non-linear norm
     clips values outside its range to the ends, so Matplotlib would draw
