@@ -35,11 +35,11 @@ from .icons import transport_icon
 from .styles import (
     FONT_META,
     FONT_SMALL,
-    MONO_FAMILY,
     RADIUS,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
+    mono_font,
     theme_manager,
     themed,
 )
@@ -193,7 +193,7 @@ class Track(QWidget):
         self.values = None  # of the curve, NaN where not known
         self.current = -1  # the image on screen
         self.part = None
-        self.caption = ""
+        self.note = ""  # said in place of a curve that cannot be
         self._gaps = ()
         self._scale = self._heights = None
         self._still = None  # what stays as it is while images play: (what it was drawn for, its pixmap)
@@ -223,10 +223,10 @@ class Track(QWidget):
         self.values = values
         self._renew(scale=False)
 
-    def set_caption(self, text):
-        """What the curve is of, said in the corner."""
-        if text != self.caption:
-            self.caption = text
+    def set_note(self, text):
+        """Why there is no curve, said where it would be; "" with one."""
+        if text != self.note:
+            self.note = text
             self._renew(scale=False)
 
     def set_current(self, index):
@@ -265,13 +265,6 @@ class Track(QWidget):
         self._renew()
 
     # ------------------------------------------------------------ painting
-    def _font(self, mono=False):
-        font = QFont(self.font())
-        font.setPointSize(FONT_META)
-        if mono:
-            font.setFamily(MONO_FAMILY)
-        return font
-
     def _base(self):
         return self.height() - self.RULER - 0.5
 
@@ -293,8 +286,8 @@ class Track(QWidget):
         painter.end()
 
     def _standing(self, palette):
-        """The base line, the curve, the dots and the caption, as they stay
-        from image to image."""
+        """The base line, the curve and the dots, as they stay from image to
+        image."""
         what = self.devicePixelRatioF(), theme_manager.current_theme
         if self._still is None or self._still[0] != what:
             still = QPixmap(self.size() * self.devicePixelRatioF())
@@ -304,7 +297,7 @@ class Track(QWidget):
             painter.setRenderHint(QPainter.Antialiasing)
             self._paint_base(painter, palette)
             self._paint_curve(painter, palette)
-            self._paint_caption(painter, palette)
+            self._paint_note(painter, palette)
             painter.end()
             self._still = what, still
         return self._still[1]
@@ -382,26 +375,18 @@ class Track(QWidget):
         """Whether there is room for a dot at each image."""
         return self.count * DENSE_PX <= self.width()
 
-    def _paint_caption(self, painter, palette):
-        if not self.caption:
-            return
-        painter.setFont(self._font())
-        width = painter.fontMetrics().horizontalAdvance(self.caption) + SPACE_S
-        if width > self.width() - 2 * SPACE_XS:
-            return
-        box = QRectF(SPACE_XS, 0, width, 13)
-        ground = QColor(palette["window"])  # (it can lie on the curve)
-        ground.setAlpha(190)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(ground)
-        painter.drawRoundedRect(box, 3, 3)
-        painter.setPen(QColor(palette["text_secondary"]))
-        painter.drawText(box, Qt.AlignCenter, self.caption)
+    def _paint_note(self, painter, palette):
+        if self.note:
+            font = QFont(self.font())
+            font.setPointSize(FONT_META)
+            painter.setFont(font)
+            painter.setPen(QColor(palette["text_dim"]))
+            painter.drawText(QRectF(0, 0, self.width(), self._base() - MARK), Qt.AlignCenter, self.note)
 
     def _paint_labels(self, painter, palette, tag):
         """The ruler's labels, those left out that the mark's (at ``tag``)
         or the last one stands in the way of."""
-        painter.setFont(self._font(mono=True))
+        painter.setFont(mono_font(FONT_META))
         painter.setPen(QColor(palette["text_dim"]))
         end = -math.inf
         for x, text in self.scale.ticks():
@@ -424,7 +409,7 @@ class Track(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["slider_handle"]))
         painter.drawEllipse(QPointF(line, base if np.isnan(y) else y), HANDLE, HANDLE)
-        painter.setFont(self._font(mono=True))
+        painter.setFont(mono_font(FONT_META))
         text = self.text_of(index)
         width = painter.fontMetrics().horizontalAdvance(text) + SPACE_S
         box = QRectF(min(max(0.0, x - width / 2), self.width() - width), base + self.LABEL - 7, width, 14)
@@ -571,10 +556,10 @@ class Bubble(QWidget):
 
     def _font(self, line):
         """The first line is a time, the others are smaller."""
-        font = QFont(self.font())
-        font.setPointSize(FONT_META if line else FONT_SMALL)
         if not line:
-            font.setFamily(MONO_FAMILY)
+            return mono_font(FONT_SMALL)
+        font = QFont(self.font())
+        font.setPointSize(FONT_META)
         return font
 
     def paintEvent(self, _event):
@@ -636,6 +621,13 @@ class TimelineStrip(QFrame):
             speed_menu.addAction(action)
         self.speed_button.setMenu(speed_menu)
         layout.addWidget(self.speed_button)
+
+        # What the curve is of, beside it: on the track, the curve and the mark
+        # would run through the words
+        self.curve_label = QLabel()
+        self.curve_label.setObjectName("Meta")
+        self.curve_label.setTextInteractionFlags(Qt.NoTextInteraction)
+        layout.addWidget(self.curve_label)
 
         self.track = Track()
         layout.addWidget(self.track, 1)
@@ -718,6 +710,17 @@ class TimelineStrip(QFrame):
         ):
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance(text) + SPACE_XS)
         self._say_place()
+
+    def set_caption(self, lines, tip="", widest=()):
+        """What the curve is of, in short ``lines`` beside it; ``tip`` says it
+        in full. ``widest`` are the longest that may come in their place, for
+        the track to stay as wide when they do."""
+        label = self.curve_label
+        label.setText("\n".join(lines))
+        label.setToolTip(tip)
+        label.setVisible(bool(lines))
+        metrics = label.fontMetrics()
+        label.setMinimumWidth(max((metrics.horizontalAdvance(line) for line in (*lines, *widest)), default=0))
 
     def set_current(self, index):
         """The image on screen."""

@@ -63,6 +63,7 @@ SECONDS_AHEAD = 2  # of a movie, read before they are shown
 STEPS_AHEAD = 12  # and of the images a held key comes to
 READY = 3  # the images ahead that are made ready while the pane rests
 REST_MS = 250  # after the last quick step the pane goes over to the image
+BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own image are put away
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
 
 # What the user works, among the widgets: the rest can be pressed without effect
@@ -282,7 +283,7 @@ class FolderPictures:
         place = pane.place_in_list(step)
         if place < 0:
             return False
-        if not os.path.exists(step):
+        if not pane._is_remote_mode and not os.path.exists(step):
             pane.show_status_message(f"{os.path.basename(step.rstrip('/'))} is not there any more")
             return False
         seen = pane.passing is not None and pane.passing.step == step
@@ -430,7 +431,8 @@ class Player(QObject):
         self._held = {pane: pane._shown_display() for pane in panes}
         self._start = {}
         for pane in panes:
-            steps, here = self.source(pane).steps(), self.source(pane).here()
+            source = self.source(pane)
+            steps, here = source.steps(), pane.passing.step if pane.passing is not None else source.here()
             self._start[pane] = steps.index(here) if here in steps else 0
         self._take_steps()
         self._at = self._start[panes[0]]
@@ -539,11 +541,16 @@ class Player(QObject):
         in front of its image, or as its image where it has to be."""
         source = self.source(pane)
         if source.stands(step, picture, held):
-            pane.show_passing(source.passing(step, picture, held))
+            pane.show_passing(source.passing(step, picture, held), brief=self._rest_comes())
             self._watch(True)
         else:
             self._go_over({pane: (step, held)})
         self.moved.emit(pane)
+
+    def _rest_comes(self):
+        """Whether a pane goes over to the image it is shown now in a moment,
+        unless more come: a step, and no movie or drag."""
+        return not self.playing and self._scrub_to is None
 
     def _pass_over(self, step, picture):
         """The image of ``step`` cannot be shown: the movie goes on without
@@ -710,7 +717,6 @@ class Player(QObject):
         """``pane`` goes to the image of ``step``, those that step with it to
         the images beside it: by pictures, if they are there."""
         self._cease()
-        self.settle()
         self._begin((pane, *self._followers(pane)))
         self.changed.emit()
         frame = {}
@@ -723,17 +729,17 @@ class Player(QObject):
         else:
             self._go_over({one: (where, held) for one, (where, _picture, held) in frame.items()})
             self.moved.emit(pane)
+            self._rest.start()  # (for a pane that showed another, and did not come along)
 
     def scrub(self, pane, step):
         """The timeline's mark is dragged to ``step``: the image nearest to it
         that is there is on screen, the display staying as it was."""
+        if not self._can_pass(pane):
+            return  # (it goes there once the mark is let go)
         if self._scrub_to is None:
-            onto = pane.passing.step if pane.passing is not None else None
             if self._cease():
                 self.changed.emit()
-            if not self._held or next(iter(self._held)) is not pane or onto is None:
-                self._begin((pane, *self._followers(pane)))
-            self._at = self._places.get(onto, self._at)
+            self._begin((pane, *self._followers(pane)))
         if step not in self._places:
             return
         to = self._scrub_to = self._places[step]
@@ -761,9 +767,10 @@ class Player(QObject):
                     self._show(frame)
                     return
 
-    def let_go(self, step):
-        """The mark is let go at ``step``."""
+    def let_go(self, pane, step):
+        """The timeline's mark is let go at ``step``."""
         if self._scrub_to is None:
+            self.go_to(pane, step)
             return
         self._scrub_to = None
         if step not in self._places:
@@ -888,6 +895,24 @@ class Player(QObject):
         for who in (self, (self, "expected")):
             pictures.want(who, [])
 
+    # -------------------------------------------------------- in a session
+    def state(self, files):
+        """How it plays, as a session keeps it (core/session.py)."""
+        named = [files.name(step) if isinstance(step, str) else step for step in self.part or ()]
+        return {"images_a_second": self.fps, "at_the_end": self.goes, "part": named or None}
+
+    def restore(self, state, files):
+        """Play as ``state`` says, from ``state``. What is not in it, or not
+        to be read, stays as it is."""
+        fps, goes, part = (state.get(name) for name in ("images_a_second", "at_the_end", "part"))
+        if fps in SPEEDS:
+            self.fps = fps
+        if goes in GOES:
+            self.goes = goes
+        if isinstance(part, list) and len(part) == 2:
+            self.part = tuple(files.find(step) if isinstance(step, dict) else step for step in part)
+        self.changed.emit()
+
     # ---------------------------------------------- what the user does then
     def _watch(self, on):
         """See what the user does (eventFilter) while images pass, and only
@@ -970,8 +995,8 @@ def _is_apart(widget):
 
 
 def _at_exit():
-    """No filter of ours is on the application when it is taken down, and no
-    picture comes any more (see ui/qt_exit.py)."""
+    """No filter of ours is on the application when it is taken down (see
+    ui/qt_exit.py)."""
     for player in list(_watching):
         player._watch(False)
 
@@ -987,18 +1012,23 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``_auto_apply_instrument_preset``, ``background_subtracted``, ``canvas``,
-    ``converted_to``, ``current_header``, ``current_rms_box``, ``curtain``,
-    ``dir_entry``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``,
-    ``image_plot``, ``_last_norm_params``, ``_load_target_size``, ``observation_time``,
-    ``page``, ``plot_title``, ``_presets_automatic``, ``radial_filter``,
-    ``_refresh_cursor``, ``show_image_stats``, ``show_solar_disk_checkbox``,
-    ``show_sun_grid_checkbox``, ``solar_disk_auto_compute``,
-    ``solar_disk_center``, ``source_path``, ``stokes_combo``,
-    ``sun_grid_style``, ``sun_limit``, ``threshold``, ``_was_preset_image``
+    ``background_subtracted``, ``canvas``, ``converted_to``,
+    ``current_header``, ``current_image_data``, ``current_rms_box``,
+    ``curtain``, ``dir_entry``, ``figure``, ``_file_list``,
+    ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
+    ``image_plot``, ``image_stats_table``, ``image_summary_values``,
+    ``_last_norm_params``, ``levels``, ``_levels_data_ref``,
+    ``_load_target_size``, ``observation_time``, ``page``, ``plot_title``,
+    ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
+    ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
+    ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
+    ``_sync_levels``, ``threshold``, ``timeline``, ``_was_preset_image``
     """
 
     passing = None  # the Passing on screen before the pane's own image
+    _passing_since = 0.0
+    _put_away = ()  # (a cell of the inspector, what it said of the pane's own image)
     _places = (None, {})  # a file list, and where each path is in it
 
     def picture_source(self):
@@ -1051,24 +1081,51 @@ class PlaybackMixin:
         return detect_instrument(header or {}, path)
 
     # -------------------------------------------- the image that is on screen
-    def show_passing(self, passing):
-        """The image ``passing`` is on screen, before the pane's own."""
+    def show_passing(self, passing, brief=False):
+        """The image ``passing`` is on screen, before the pane's own;
+        ``brief``: only for a moment, as far as one can tell."""
         first, self.passing = self.passing is None, passing
         self.curtain.show(passing.picture, passing.full_title)
         self._name_on_screen()
         if first:
             self._refresh_cursor()
+            self._passing_since = time.monotonic()
+        if not self._put_away and not (brief and time.monotonic() - self._passing_since < BRIEF_S):
+            self._put_numbers_away()
+
+    def _put_numbers_away(self):
+        """The statistics and the histogram are of the pane's own image: the
+        inspector does not say them of others."""
+        tables = self.image_stats_table, self.stats_table
+        cells = [table.item(row, 1) for table in tables for row in range(table.rowCount())]
+        cells += (self.image_info_label, *self.image_summary_values.values())
+        self._put_away = [(cell, cell.text()) for cell in cells]
+        for cell in cells:
+            cell.setText("—")
+        self.image_info_label.setText("Measured once the images stop")
+        self.levels.set_data(None, nothing="")
+        self._levels_data_ref = None
+        self.page.regions_changed()  # (the tables of the Compare tab)
 
     def end_passing(self):
-        """The pane shows its own image from its next drawing on."""
+        """The pane shows its own image from its next drawing on: the one it
+        goes over to, whose numbers come with it."""
         self.passing = None
+        self._put_away = ()
         self.curtain.open()
 
     def show_own(self):
-        """The pane's own image is on screen again, and gives the names."""
+        """The pane's own image is on screen again, and gives the names and
+        the numbers."""
+        put_away = self._put_away
         self.end_passing()
         self.canvas.draw_idle()
         self._name_on_screen()
+        if put_away:
+            for cell, text in put_away:
+                cell.setText(text)
+            self._sync_levels(self.current_image_data, *self._last_norm_params[:2])
+            self.page.regions_changed()
 
     def image_on_screen(self):
         """(path, title, observation time) of the image that is on screen:

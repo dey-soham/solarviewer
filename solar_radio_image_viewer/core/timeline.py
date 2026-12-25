@@ -9,6 +9,7 @@ in turn for the order of the images and when they were taken.
 
 import logging
 import threading
+from textwrap import wrap
 
 import numpy as np
 from PyQt5 import sip
@@ -35,6 +36,7 @@ TIMELINE = "view/timeline"  # the setting of View > Timeline
 CURVE, OF_REGION = ("timeline/curve", "max"), ("timeline/curve_of_region", True)
 MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: with so many, it says how far it is
+WHOLE, CAPTION_WIDTH = "whole image", 16  # what is said of the curve, in lines of so many letters
 GROWING_MS = 1000  # a file still being written is looked at again after this long
 
 # (where a movie goes at its end, as playback.GOES; in the menu; its tip)
@@ -138,7 +140,7 @@ class PaneTimeline(QObject):
         track = strip.track
         track.went_to.connect(lambda place: self._player.go_to(pane, self.steps[place]))
         track.dragged.connect(lambda place: self._player.scrub(pane, self.steps[place]))
-        track.let_go.connect(lambda place: self._player.let_go(self.steps[place]))
+        track.let_go.connect(lambda place: self._player.let_go(pane, self.steps[place]))
         track.wheeled.connect(lambda way: self._player.step_along(pane, way))
         track.part_marked.connect(self._mark_part)
         track.hovered.connect(self._look_at)
@@ -387,29 +389,43 @@ class PaneTimeline(QObject):
             self._curve.measure(self._of, self.steps)
 
     def _show_curve(self, grown=None):
-        """The curve, as far as it is known."""
-        track = self.strip.track
-        if self._of is None:
-            track.set_values(None)
-            track.set_caption("")
-            return
-        curve = self._curve.of(self._of, self.steps)
+        """The curve, as far as it is known, and what it is of."""
+        curve = None if self._of is None else self._curve.of(self._of, self.steps)
         if grown is not None and grown is not curve:
             return  # (it was asked for before this one)
-        values = curve.values[self._quantity]
-        track.set_values(values)
-        region, regions = self._pane.selected_region, self._pane.regions
-        said = [QUANTITIES[self._quantity].label, "whole image"]
-        if self._of.region is not None:
-            said[1] = f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
-        if not curve.done.all():
-            if len(values) >= MANY:
-                said.append(f"{curve.done.mean():.0%}")
-        elif not np.isfinite(values).any():
-            said.append("cannot be told from these images")
-        track.set_caption(" · ".join(said))
+        strip, name, done = self.strip, QUANTITIES[self._quantity].label, curve is None or curve.done.all()
+        values = None if curve is None else curve.values[self._quantity]
+        strip.track.set_values(values)
+        strip.track.set_note(
+            f"{name} cannot be told from these images" if curve and done and not np.isfinite(values).any() else ""
+        )
+        if self._pane._is_remote_mode:
+            strip.set_caption(())  # (there is none: these images are not here)
+        else:
+            of, many = self._region_name(), len(self.steps) >= MANY
+            strip.set_caption(
+                [*wrap(name, CAPTION_WIDTH), of if done or not many else f"{of} · {curve.done.mean():.0%}"],
+                CURVES[self._quantity], widest=[f"{WHOLE} · 100%" if many else WHOLE],
+            )
         if self._hovered >= 0:
             self._show_bubble()
+
+    def _region_name(self):
+        """What of the images is measured, in two words."""
+        region, regions = self._pane.selected_region, self._pane.regions
+        if self._of is None or self._of.region is None:
+            return WHOLE
+        return f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
+
+    def state(self):
+        """What its curve shows, as a session keeps it."""
+        return {"curve": self._quantity, "of_region": self._by_region} if self.wanted else None
+
+    def restore(self, state):
+        """Show it, once there are images."""
+        if state["curve"] in CURVES:
+            self._quantity = state["curve"]
+        self._by_region = bool(state["of_region"])
 
     def _choose_curve(self, name):
         self._quantity = name
@@ -517,20 +533,19 @@ class PaneTimeline(QObject):
         menu = QMenu(self.strip)
         menu.setToolTipsVisible(True)
         curves = QActionGroup(menu)
+        self._curves = {}
         for name, tip in CURVES.items():
-            action = curves.addAction(QUANTITIES[name].label)
+            action = self._curves[name] = curves.addAction(QUANTITIES[name].label)
             action.setCheckable(True)
-            action.setChecked(name == self._quantity)
             action.setToolTip(tip)
             action.triggered.connect(lambda _on, name=name: self._choose_curve(name))
             menu.addAction(action)
-        of_region = self._command(
+        self._of_region = self._command(
             menu, "Of the selected region", None,
             "The curve is of the region selected on the image, and of the whole image while there is none",
         )
-        of_region.setCheckable(True)
-        of_region.setChecked(self._by_region)
-        of_region.toggled.connect(self._choose_region)
+        self._of_region.setCheckable(True)
+        self._of_region.triggered.connect(self._choose_region)
         menu.addSeparator()
         going = QActionGroup(menu)
         self._goes = {}
@@ -545,10 +560,14 @@ class PaneTimeline(QObject):
             "Take the marking off the timeline. Shift+drag there marks the part to play",
         )
         menu.addSeparator()
-        follow = self._follow = self._command(menu, "Follow the folder", None, "")
-        follow.setCheckable(True)
-        follow.triggered.connect(self.follow)
+        self._follow = self._command(menu, "Follow the folder", None, "")
+        self._follow.setCheckable(True)
+        self._follow.triggered.connect(self.follow)
         menu.addSeparator()
+        self._time_series = self._command(
+            menu, "Time series…", lambda: self._pane.window().show_time_series(),
+            "Light curves of several regions, spectra and more of these images, in a window of its own",
+        )
         self._command(
             menu, "Create video from these images…", lambda: self._pane.window().show_create_video_dialog(),
             "Make a video file of the images of this folder",
@@ -562,6 +581,10 @@ class PaneTimeline(QObject):
         return menu
 
     def _refresh_menu(self):
+        """The menu is opened: it says how things are."""
+        self._curves[self._quantity].setChecked(True)
+        self._of_region.setChecked(self._by_region)
+        self._time_series.setVisible(hasattr(self._pane.window(), "show_time_series"))
         can = self._pane._can_look_again()
         self._follow.setEnabled(can)
         self._follow.setChecked(self.following)

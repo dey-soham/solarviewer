@@ -318,6 +318,9 @@ def _restore_file_filter(pane, saved, _files):
 
 
 pane_entry("file_filter", lambda pane, _files: pane._file_filter_pattern, _restore_file_filter)
+pane_entry(
+    "timeline", lambda pane, _files: pane.timeline.state(), lambda pane, saved, _files: pane.timeline.restore(saved)
+)
 # Whether it follows the other panes of its page: from when all are there
 # (core/session_window.py), so that they do not follow each other as they open
 pane_entry("linked", lambda pane, _files: pane.linked)
