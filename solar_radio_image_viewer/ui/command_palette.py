@@ -147,6 +147,8 @@ def _points(words, entry):
     if not counted:
         return 0, False
     points = total / counted
+    if len(words) > 1 and _starts_a_word(" ".join(words), entry.low):
+        points += 3  # ("stokes v" is Stokes V before it is Stokes I and V)
     # The one with less in its name that was not asked for comes first. What a
     # place alone was asked for has stays in the order it has there
     return max(points - (0 if of_its_place else min(len(entry.text), 80) / 10), 0.1), typed

@@ -460,6 +460,7 @@ class CompositeMixin:
         composite, and in the view too unless the user has moved that since."""
         if self.composite is None:
             return
+        self.page.player.hold()  # (what passes is a composite)
         before = self._composite_view[0] if self._untouched() else None
         turned = self._composite_turned and self._view_kind()[0] == "solar"
         self.forget_composite()
