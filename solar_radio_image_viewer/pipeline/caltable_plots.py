@@ -20,6 +20,7 @@ from matplotlib.lines import Line2D
 from matplotlib.ticker import FuncFormatter, Locator, MaxNLocator
 
 from .caltables import (
+    SAME_TIME,
     NotShown,
     amplitude_or_phase,
     amplitude_rms,
@@ -142,7 +143,7 @@ def _titled(figure, table, choice, title, palette, marker="+"):
     several, and at its right the colours of the polarizations, as ``marker``
     (None: they are not told apart by colour)."""
     if choice.solution is not None and len(table.times) > 1:
-        title += f" · {table.time_label(choice.solution)} UTC"
+        title += f" · {table.time_label(choice.solution)} UTC{table.which(choice.solution)}"
     names = table.polarizations
     if len(names) == 1:
         title += " · one gain for X and Y"
@@ -526,7 +527,8 @@ def gain_vs_time(figure, table, choice, palette):
     if len(solutions) < 2:
         this = "spectral window" if len(table.windows) > 1 else "table"
         raise NotShown(f"This {this} has one solution: there is nothing to follow over time")
-    places, names = date2num(utc(window.time[solutions])), table.polarizations
+    times, names = window.time[solutions], table.polarizations
+    places = date2num(utc(times))
 
     def plot(ax, antenna):
         values = amplitude_or_phase(window.gain[solutions, antenna], choice.what)
@@ -537,10 +539,11 @@ def gain_vs_time(figure, table, choice, palette):
 
         def reading(x, _y):
             nearest = np.abs(places - x).argmin()
-            blank = _blank(replace(choice, solution=solutions[nearest]), antenna)
+            there = np.abs(times - times[nearest]) <= SAME_TIME  # (several, if some were appended)
+            blank = _blank(replace(choice, solution=solutions[there]), antenna)
             return (
                 f"{table.antenna_label(antenna)} · {table.time_label(solutions[nearest])} UTC · "
-                f"{_said(names, values[nearest], blank, _unit(choice.what))}"
+                f"{_said(names, values[there], blank, _unit(choice.what))}"
             )
 
         ax.format_coord = reading

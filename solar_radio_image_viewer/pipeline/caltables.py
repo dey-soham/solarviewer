@@ -18,6 +18,7 @@ import subprocess
 import sys
 import warnings
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import numpy as np
@@ -67,6 +68,7 @@ CROSSPHASE_SHOWN = (
     "between X and Y in degrees, and flags (not 0: flagged)."
 )
 MJD_EPOCH = np.datetime64("1858-11-17T00:00:00.000")  # (TIME counts its seconds)
+SAME_TIME = 1e-3  # seconds: CASA's times of one solution can be a few microseconds apart
 
 
 class NotShown(ValueError):
@@ -111,18 +113,28 @@ class CalTable:
         number = self.antennas[index]
         return f"{self.names[index]} ({number})" if self.names else f"Antenna {number}"
 
+    @cached_property
+    def _shown_of_a_time(self):
+        """The part of a time as text: with the date if the table's differ,
+        and with decimals if its times are closer than a second."""
+        steps = np.diff(self.times[:, 0])
+        finer = np.any((steps > SAME_TIME) & (steps < 1))
+        dated = str(utc(self.times[0, 0]))[:10] != str(utc(self.times[-1, 1]))[:10]
+        return slice(0 if dated else 11, 23 if finer else 19)
+
     def time_label(self, solution):
-        """When ``solution`` is from, UTC: with the date if the table's
-        differ, and with decimals if its times are closer than a second."""
-        first, last = self.times[solution]
-        starts = self.times[:, 0]
-        finer = len(starts) > 1 and np.min(np.diff(starts)) < 1
-        dated = str(utc(starts[0]))[:10] != str(utc(self.times[-1, 1]))[:10]
+        """When ``solution`` is from, UTC."""
         begin, end = (
-            str(utc(t))[0 if dated else 11 : 23 if finer else 19].replace("T", " ")
-            for t in (first, last)
+            str(utc(t))[self._shown_of_a_time].replace("T", " ") for t in self.times[solution]
         )
         return begin if begin == end else f"{begin}–{end}"
+
+    def which(self, solution):
+        """What tells ``solution`` from others of its time, " (1 of 2)": there
+        are several where some were appended to the table."""
+        starts = self.times[:, 0]
+        first, end = np.searchsorted(starts, starts[solution] + np.array([-SAME_TIME, SAME_TIME]))
+        return f" ({solution - first + 1} of {end - first})" if end - first > 1 else ""
 
     def facts(self):
         """What the table holds, on one line."""
@@ -202,8 +214,9 @@ def arrange(arrays):
     if kind.endswith("Mueller"):  # (blcal's: ANTENNA1 is only one of the two)
         raise NotShown(f"Its gains ({kind}) are per baseline, not per antenna.")
     antenna, window_id, time = arrays["ANTENNA1"], arrays["SPECTRAL_WINDOW_ID"], arrays["TIME"]
+    reference = arrays.get("ANTENNA2", np.full(len(time), -1))
     antennas, column = np.unique(antenna, return_inverse=True)
-    solution = solution_of_rows(time, antenna, window_id)
+    solution = solution_of_rows(time, antenna, window_id, reference)
     count = solution.max() + 1
     in_turn = np.lexsort((time, solution))
     first = np.unique(solution[in_turn], return_index=True)[1]
@@ -246,7 +259,7 @@ def arrange(arrays):
     names = [known[a] for a in antennas] if antennas[-1] < len(known) else None
     references = [
         known[r] if r < len(known) else f"antenna {r}"
-        for r in np.unique(arrays.get("ANTENNA2", [])) if r >= 0  # (-1: none)
+        for r in np.unique(reference) if r >= 0  # (-1: none)
     ]
     return CalTable(kind, antennas, names, references, windows, times)
 
@@ -265,22 +278,27 @@ def _why_not(columns, kind):
     return "It is a CASA table, but not a calibration table."
 
 
-def solution_of_rows(time, antenna, window):
+def solution_of_rows(time, antenna, window, reference):
     """The number (0, 1, …) of the solution each row belongs to.
 
     The rows of one time are one solution. So are those of times that follow
     one another as long as no antenna comes a second time in a window: spectral
     windows observed in turn are solved for at different times. One that comes
     a second time at the same time (solutions appended to a table) is another
-    solution too."""
+    solution too. CASA sorts the rows of such a table: which of them belong
+    together, only their reference antennas can tell."""
+    in_turn = np.argsort(time, kind="stable")
+    moment = np.empty(len(time), int)
+    moment[in_turn] = np.cumsum(np.r_[0, np.diff(time[in_turn]) > SAME_TIME])
+
     pair = window.astype(np.int64) * (int(antenna.max()) + 1) + antenna
     # How many rows before have the same antenna, window and time
-    order = np.lexsort((pair, time))
-    new = np.flatnonzero(np.r_[True, (np.diff(time[order]) != 0) | (np.diff(pair[order]) != 0)])
+    order = np.lexsort((reference, pair, moment))
+    new = np.flatnonzero(np.r_[True, (np.diff(moment[order]) != 0) | (np.diff(pair[order]) != 0)])
     repeat = np.empty(len(pair), int)
     repeat[order] = np.arange(len(pair)) - np.repeat(new, np.diff(np.r_[new, len(pair)]))
 
-    by_time = np.lexsort((repeat, time))
+    by_time = np.lexsort((repeat, moment))
     pair = pair[by_time]
     # The place of the row before with the same antenna and window; -1: none
     order = np.argsort(pair, kind="stable")
@@ -288,7 +306,7 @@ def solution_of_rows(time, antenna, window):
     again = np.flatnonzero(pair[order][1:] == pair[order][:-1])
     before[order[again + 1]] = order[again]
 
-    starts = np.flatnonzero(np.r_[True, (np.diff(time[by_time]) != 0) | (np.diff(repeat[by_time]) != 0)])
+    starts = np.flatnonzero(np.r_[True, (np.diff(moment[by_time]) != 0) | (np.diff(repeat[by_time]) != 0)])
     latest = np.maximum.reduceat(before, starts)
     numbers, number, first_row = [], 0, 0
     for row, last in zip(starts.tolist(), latest.tolist()):

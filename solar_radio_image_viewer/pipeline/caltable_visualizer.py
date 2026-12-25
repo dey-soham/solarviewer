@@ -383,7 +383,8 @@ class SolutionsTab(PlotTab):
         return [(w.label(), [w]) for w in self.table.windows]
 
     def _time_choices(self):
-        return [(self.table.time_label(s), s) for s in range(len(self.table.times))]
+        table = self.table
+        return [(table.time_label(s) + table.which(s), s) for s in range(len(table.times))]
 
     # ------------------------------------------------------------- drawing
 
