@@ -45,6 +45,7 @@ def open_as_kept(pane, state, path, files, image=None):
     finally:
         pane._converting = pane._step_view = pane._marks_carried = None
     if not loaded:
+        pane.timeline.look_beside(None)
         pane._show_no_image()
         return loaded
     pane.session_unknown = pane.source_path(), unknown_entries(state)

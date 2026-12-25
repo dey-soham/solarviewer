@@ -274,6 +274,7 @@ class FileNavigationMixin:
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:
+            self.timeline.look_beside(None)
             self._name_unopened(path)
         return loaded
 

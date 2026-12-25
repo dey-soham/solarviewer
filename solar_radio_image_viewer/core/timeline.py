@@ -8,6 +8,7 @@ in turn for the order of the images and when they were taken.
 """
 
 import logging
+import os
 import threading
 from textwrap import wrap
 
@@ -21,6 +22,7 @@ from ..dialogs.form import readable_number
 from ..processing.fits_io import still_being_written
 from ..processing.series import QUANTITIES, RegionSpec, Settings
 from ..processing.series_frames import Series, read_frames
+from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
 from .file_navigation import more_beside
@@ -120,6 +122,8 @@ class PaneTimeline(QObject):
         self._quantity = name if name in CURVES else CURVE[1]
         self._by_region = settings.value(*OF_REGION, type=bool)
         self._of = None  # what the curve is of
+        self._kelvin = False  # and whether it is in K, as the pane has its images turned to that
+        self._unit = ""
         self._curve = LightCurve(self)
         self._curve.grown.connect(self._show_curve)
         self._measure_soon = QTimer(self, singleShot=True, interval=MEASURE_MS)
@@ -189,8 +193,10 @@ class PaneTimeline(QObject):
 
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
-        it is found out meanwhile, on a thread."""
+        it is found out meanwhile, on a thread. None: it did not open."""
         self._beside = beside = []
+        if path is None:
+            return
 
         def look():
             try:
@@ -293,8 +299,15 @@ class PaneTimeline(QObject):
 
     def _show_track(self):
         """The track is of other images."""
-        line = self._line
-        self.strip.set_series(len(self.steps), line and line.times, line.gaps if line else ())
+        line, frames = self._line, () if self._series is None else self._series.frames
+        self.strip.set_series(
+            len(self.steps), line and line.times, line.gaps if line else (),
+            "no times in the images" if line else "on a server" if self._pane._is_remote_mode else " ",
+        )
+        self.strip.set_left_out([
+            f"{os.path.basename(frame.path.rstrip('/'))}: {frame.error}"
+            for frame in frames if frame.error and frame.path not in self._growing
+        ])
         self.strip.set_current(self.place_on_screen())
         if self._player is not None:
             self._player.steps_changed(self._pane)
@@ -348,24 +361,36 @@ class PaneTimeline(QObject):
     def renew_curve(self):
         """The curve may be of something else now: of other images, or of
         these shown another way (another Stokes), or of another region."""
-        what = self._what_it_is_of()
-        if what != self._of or self.strip.track.values is None:
-            self._of = what
+        what, kelvin = self._what_it_is_of(), self._pane.converted_to()[1] == "k"
+        if what != self._of or kelvin != self._kelvin or self.strip.track.values is None:
+            self._of, self._kelvin = what, kelvin
             self._curve.rest()
             self._show_curve()
             self._measure_soon.start()
+        elif not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
+            self._measure_soon.start()  # (some were left)
 
     def _what_it_is_of(self):
         pane = self._pane
         if self._line is None or pane.current_image_data is None:
             return None
-        reading = pane.reading()
-        region = pane.selected_region if self._by_region else None
-        return Of(
-            Settings(reading.stokes, reading.threshold, reading.rms_box, reading.sun_radius, reading.target_size),
-            region and RegionSpec(region.shape, tuple(region.corners), region.angle),
-            self._frequency,
+        reading, usual = pane.reading(), Settings()
+        settings = Settings(
+            reading.stokes, reading.threshold, reading.rms_box if uses_rms(reading.stokes) else usual.rms_box,
+            reading.sun_radius, reading.target_size,
         )
+        region, turned = pane.selected_region if self._by_region else None, False
+        if region is not None:
+            turned = pane.converted_to()[0] is not None
+            (x, y), (x1, y1, x2, y2) = self._middle() if turned else (0, 0), region.corners
+            region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
+        return Of(settings, region, self._frequency, turned)
+
+    def _middle(self):
+        """The middle of the pane's image: each image turned to other
+        coordinates has a size of its own, and its marks are moved with it."""
+        nx, ny = self._pane.current_image_data.shape
+        return nx / 2, ny / 2
 
     def files_written_anew(self):
         """The files may hold others than they did: what was made of them is
@@ -386,7 +411,8 @@ class PaneTimeline(QObject):
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
         else:
-            self._curve.measure(self._of, self.steps)
+            turned = (self._pane.imagename, self._middle()) if self._of.turned else None
+            self._curve.measure(self._of, self.steps, turned)
 
     def _show_curve(self, grown=None):
         """The curve, as far as it is known, and what it is of."""
@@ -394,21 +420,29 @@ class PaneTimeline(QObject):
         if grown is not None and grown is not curve:
             return  # (it was asked for before this one)
         strip, name, done = self.strip, QUANTITIES[self._quantity].label, curve is None or curve.done.all()
-        values = None if curve is None else curve.values[self._quantity]
+        values = None if curve is None else self._values_of(curve)
         strip.track.set_values(values)
-        strip.track.set_note(
-            f"{name} cannot be told from these images" if curve and done and not np.isfinite(values).any() else ""
-        )
         if self._pane._is_remote_mode:
             strip.set_caption(())  # (there is none: these images are not here)
         else:
-            of, many = self._region_name(), len(self.steps) >= MANY
-            strip.set_caption(
-                [*wrap(name, CAPTION_WIDTH), of if done or not many else f"{of} · {curve.done.mean():.0%}"],
-                CURVES[self._quantity], widest=[f"{WHOLE} · 100%" if many else WHOLE],
-            )
+            of, tip, many = self._region_name(), CURVES[self._quantity], len(self.steps) >= MANY
+            if many and not done:
+                of = f"{of} · {curve.done.mean():.0%}"
+            elif curve and done and not np.isfinite(values).any():
+                of, tip = "cannot be told", f"{tip}: these images do not give it"
+            strip.set_caption([*wrap(name, CAPTION_WIDTH), of], tip, widest=[f"{WHOLE} · 100%" if many else WHOLE])
         if self._hovered >= 0:
             self._show_bubble()
+
+    def _values_of(self, curve):
+        """What the curve shows: in K where the images are turned to that (a
+        ratio stays one)."""
+        values, self._unit = curve.values[self._quantity], curve.unit_of(self._quantity)
+        if self._kelvin and self._quantity in ("max", "mean", "rms") and not uses_rms(self._of.settings.stokes):
+            self._unit = "K"
+            with np.errstate(divide="ignore", invalid="ignore"):  # (by the beam of each)
+                values = values * (curve.values["tb"] / curve.values["max"])
+        return values
 
     def _region_name(self):
         """What of the images is measured, in two words."""
@@ -454,13 +488,14 @@ class PaneTimeline(QObject):
         picture = self._player.expect(self._pane, [self.steps[place]])[0]
         self._seen = picture is not None
         lines = [self.strip.number_text(place)]
+        if track.times is None:
+            lines.append(os.path.basename(self.steps[place].rstrip("/")))
         if track.values is not None and np.isfinite(track.values[place]):
-            unit = self._curve.of(self._of, self.steps).unit_of(self._quantity)
-            lines.insert(0, f"{readable_number(track.values[place])} {unit}".strip())
+            lines.insert(0, f"{readable_number(track.values[place])} {self._unit}".strip())
         if track.times is not None:
             lines.insert(0, time_text(track.times[place], track.decimals))
         side = round(Bubble.PICTURE * track.devicePixelRatioF())
-        self.strip.show_bubble(place, lines, picture and _small(picture, side))
+        self.strip.show_bubble(place, lines, picture and _small(picture, side), not self._pane._is_remote_mode)
 
     def _picture_made(self, _job):
         if self._hovered >= 0 and not self._seen:
