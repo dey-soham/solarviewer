@@ -303,7 +303,7 @@ SOURCES = [
         "iris_sji",
         name="IRIS SJI",
         first=date(2013, 7, 20),
-        about="Slit-jaw images of the small field IRIS pointed at, 0.33″ per pixel",
+        about="Slit-jaw images of the small field IRIS pointed at, 0.17″ per pixel",
         channels=[("1330 Å", "1330", "C II"), ("1400 Å", "1400", "Si IV"), ("2796 Å", "2796", "Mg II k"), ("2832 Å", "2832", "Mg II wing"), ("All channels", None, "")],
         size_mb=None,
         prepared="one file per exposure",
