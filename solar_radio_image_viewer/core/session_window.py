@@ -533,11 +533,11 @@ class SessionsMixin:
     def reopen_at_start(self, paths):
         """What was open last, if SolarViewer was started again by itself; or
         if the user wants to start with it, unless this one is started with
-        ``paths``. Not one that was cut short: something in it may be why (the
-        welcome page offers it). Whether it was reopened."""
+        ``paths``. Not if one was cut short since: something in it may be why
+        (the welcome page offers it). Whether it was reopened."""
         again = os.environ.pop(STARTED_AGAIN, None) is not None
         wanted = not paths and QSettings("SolarViewer", "SolarViewer").value(REOPEN_AT_START, False, type=bool)
-        last = self.kept_sessions.last
-        if not last.exists() or not (again or (wanted and not self.kept_sessions.cut_short)):
-            return False
-        return bool(self.reopen_session(last))
+        last, offered = self.kept_sessions.last, self.kept_sessions.to_reopen()
+        if (again and last in offered) or (wanted and offered[:1] == [last]):
+            return bool(self.reopen_session(last))
+        return False

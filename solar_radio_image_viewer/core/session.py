@@ -312,9 +312,10 @@ class KeptSessions:
                 self._let_go(path.stem, remove=True)
 
     def to_reopen(self):
-        """The paths of what was open last: the sessions that were cut short,
-        the newest first, and those of the last closing."""
-        return [*self.cut_short, *(path for path in (self.last, self.last_too) if path.exists())]
+        """The paths of what was open last, the newest first: the sessions
+        that were cut short, and those of the last closing."""
+        closed = [path for path in (self.last, self.last_too) if path.exists()]
+        return sorted([*self.cut_short, *closed], key=_written_at, reverse=True)
 
     def taken(self, path):
         """The session in the file ``path`` is open again: it was not lost."""
