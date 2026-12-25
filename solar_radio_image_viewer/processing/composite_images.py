@@ -8,22 +8,26 @@ Arrays are [row, column], rows from the bottom up; positions are pixels
 
 import logging
 import math
+import os
 import threading
 import weakref
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
+from tempfile import TemporaryDirectory
 from typing import Optional
 
 import numpy as np
 
 from .fits_io import fits_image_path, is_casa_image
 from .image_meta import file_signature, header_time, image_header, plane_frequency, utc_time
+from .image_parts import write_plane
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
 from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
-from .planes import header_of, header_planes
+from .planes import header_of, header_planes, image_planes
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, why
@@ -36,6 +40,7 @@ from .stokes import (
     stokes_product,
     uses_rms,
 )
+from .temp_files import session_id
 
 logger = logging.getLogger(__name__)
 
@@ -256,16 +261,17 @@ def _read_file(path, stokes, plane, filter):
     export, which CASA makes. Raises what reading raises."""
     from astropy.io import fits
 
-    source = fits_image_path(path)
-    with fits.open(source) as hdul:
-        header, data = hdul[0].header, hdul[0].data
-        if data is None or data.ndim < 2:
-            raise ValueError("There is no image in the file")
-        rows, planes = _plane(header, data, stokes, plane), header_planes(header)
-        beam = _beam(hdul, planes.channel(plane))
-    # (in a cube of times the Sun moves on, against the stars)
-    header = header_of(header, planes, plane)
-    place = place_of(header, path=source)
+    with _fits_of(path, plane) as (source, number):
+        with fits.open(source) as hdul:
+            header = hdul[0].header
+            if len(hdul[0].shape) < 2:
+                raise ValueError("There is no image in the file")
+            # (.data of a cube of scaled whole numbers is all of it, unpacked)
+            rows, planes = _plane(header, hdul[0].section, stokes, number), header_planes(header)
+            beam = _beam(hdul, planes.channel(number))
+        # (in a cube of times the Sun moves on, against the stars)
+        header = header_of(header, planes, number)
+        place = place_of(header, path=source)
     if filter:
         from .radial_filter import apply
 
@@ -277,7 +283,7 @@ def _read_file(path, stokes, plane, filter):
         pyramid=Pyramid(rows),
         place=place,
         time=utc_time(header_time(header)),
-        frequency=planes[plane].frequency or plane_frequency(header),
+        frequency=planes[number].frequency or plane_frequency(header),
         unit=product_unit(stokes, header.get("BUNIT")),
         beam=beam,
         name=short_name(header, path),
@@ -287,15 +293,29 @@ def _read_file(path, stokes, plane, filter):
     )
 
 
+@contextmanager
+def _fits_of(path, plane):
+    """(the FITS file to read for an image, the number of the ``plane`` in it):
+    of a cube of CASA's a copy of that plane alone, as it may have thousands."""
+    if not is_casa_image(path) or len(image_planes(path)) < 2:
+        yield fits_image_path(path), plane
+        return
+    # (named as the window's copies are, for what a killed process leaves behind)
+    with TemporaryDirectory(prefix=f"solarviewer_unpacked_temp_{session_id()}_") as folder:
+        copy = os.path.join(folder, "plane.fits")
+        write_plane(path, copy, plane)
+        yield copy, 0
+
+
 def _plane(header, data, stokes, plane):
     """The ``stokes`` product of one plane of a FITS image, [row, column]."""
     if uses_rms(stokes):
         raise ValueError(f"{stokes} is a ratio or an angle, which a composite cannot show")
     labels, stokes_axis = fits_stokes_labels(header), fits_stokes_axis(header)
-    at, rest = {}, plane
-    for axis in range(3, data.ndim + 1):
+    count, at, rest = len(data.shape), {}, plane
+    for axis in range(3, count + 1):
         if axis != stokes_axis:
-            rest, at[axis] = divmod(rest, data.shape[data.ndim - axis])
+            rest, at[axis] = divmod(rest, data.shape[count - axis])
     if rest:
         raise ValueError(f"The image has no plane {plane + 1}")
 
@@ -303,7 +323,7 @@ def _plane(header, data, stokes, plane):
         place = {**at, stokes_axis: index}
         with np.errstate(over="ignore"):
             # (numpy has the axes of the file the other way round)
-            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+            rows = np.array(data[tuple(place[axis] for axis in range(count, 2, -1))], dtype=np.float32)
         rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
         return rows
 

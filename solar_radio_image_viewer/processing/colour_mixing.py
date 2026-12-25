@@ -172,8 +172,9 @@ class Table:
 
     def index(self, values):
         """The row of each of the ``values``."""
-        at = values * self._scale
-        at += self._offset
+        with np.errstate(over="ignore", invalid="ignore"):  # (of a range without a width)
+            at = values * self._scale
+            at += self._offset
         np.clip(at, 1, _STEPS - 1, out=at)
         np.fmax(at, 0, out=at)  # (a NaN is none)
         return at.astype(np.intp)
