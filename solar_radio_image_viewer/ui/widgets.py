@@ -466,6 +466,20 @@ class StatusDotButton(QPushButton):
         painter.end()
 
 
+class Ground(QWidget):
+    """The window behind its controls: a click on it gives the keys to
+    ``heir``. (As a focus proxy, that would take the Tab that comes round to
+    the window's first control too.)"""
+
+    def __init__(self):
+        super().__init__()
+        self.heir = None
+        self.setFocusPolicy(Qt.ClickFocus)
+
+    def focusInEvent(self, event):
+        self.heir.setFocus(event.reason())
+
+
 def key_parts(key):
     """The keys pressed together for ``key``: "Ctrl+Shift+Z" -> Ctrl, Shift,
     Z; "+" and "Ctrl++" end with the + key itself."""

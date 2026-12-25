@@ -76,7 +76,7 @@ from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import themed_icon
-from ..ui.widgets import link_button, segmented
+from ..ui.widgets import Ground, link_button, segmented
 
 logger = logging.getLogger(__name__)
 
@@ -549,7 +549,7 @@ class NOAAEventsViewer(
 
     def init_ui(self):
         """Initialize the user interface."""
-        central = QWidget()
+        central = Ground()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
         layout.setSpacing(0)
@@ -577,9 +577,9 @@ class NOAAEventsViewer(
         top_layout.addWidget(self.day_band)
         layout.addWidget(top)
         # A click on anything that does not take the keys itself gives them to
-        # the band, so that Left and Right stay on the cursor
-        central.setFocusPolicy(Qt.ClickFocus)
-        central.setFocusProxy(self.day_band)
+        # the band, as opening the window does: Left and Right move the cursor
+        central.heir = self.day_band
+        self.day_band.setFocus()
 
         self.tabs = QTabWidget()
         self._create_events_tab()

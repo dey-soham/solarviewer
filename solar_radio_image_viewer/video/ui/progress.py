@@ -28,6 +28,7 @@ class WorkDialog(QDialog):
         self.setWindowTitle(title)
         self.setWindowModality(Qt.WindowModal)
         self.cancelling = False
+        self.writes = True  # whether stopping the job loses a file it was writing
         self._cancelling_text = cancelling_text
         self._finished = False
         layout = dialog_layout(self)
@@ -146,6 +147,7 @@ def run_with_dialog(parent, title, text, work, cancelling_text="Cancelling…", 
     job.finished.connect(dialog.finish)
     dialog.cancel_requested.connect(lambda: state.update(cancelled=True))
     if not wait:
+        dialog.writes = False
         dialog.cancel_requested.connect(dialog.finish)
     QTimer.singleShot(0, job.start)  # (finish must come after exec_)
     dialog.exec_()

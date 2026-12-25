@@ -74,7 +74,7 @@ from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
 from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
-from .ui.widgets import empty_note, kicker, link_button, segmented, vrule
+from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .video.ui.progress import WorkDialog
 
 logger = logging.getLogger(__name__)
@@ -549,20 +549,6 @@ class SourceTree(QTreeWidget):
     def mouseDoubleClickEvent(self, event):
         if not event.modifiers() & Qt.ControlModifier:  # (that is the second layer's click, twice)
             super().mouseDoubleClickEvent(event)
-
-
-class Ground(QWidget):
-    """The window behind its controls: a click on it gives the keys to
-    ``heir``. (As a focus proxy, that would take the Tab that comes round to
-    the window's first control too.)"""
-
-    def __init__(self):
-        super().__init__()
-        self.heir = None
-        self.setFocusPolicy(Qt.ClickFocus)
-
-    def focusInEvent(self, event):
-        self.heir.setFocus(event.reason())
 
 
 class SourceDelegate(QStyledItemDelegate):
@@ -2984,8 +2970,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         return dialog if dialog is not None and dialog.isVisible() else None
 
     def work_to_stop(self):
-        """What closing the window stops, for SolarViewer to ask about as it closes."""
-        return "The Helioviewer browser is still exporting" if self._export_dialog() is not None else ""
+        """What closing the window stops, for SolarViewer to ask about as it
+        closes (not a fetch for the viewer: nothing is lost with that)."""
+        dialog = self._export_dialog()
+        return "The Helioviewer browser is still exporting" if dialog is not None and dialog.writes else ""
 
     def closeEvent(self, event):
         if self._closing:  # closed once already: there is nothing left to stop
