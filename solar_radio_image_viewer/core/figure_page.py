@@ -15,8 +15,7 @@ import re
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from matplotlib.figure import Figure
-from matplotlib.gridspec import SubplotParams
+from matplotlib.figure import Figure, SubplotParams
 
 from ..processing.figure_files import pixels, size_in_pixels, write_figure
 from ..processing.plot_style import strip_beside

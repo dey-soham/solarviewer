@@ -483,9 +483,6 @@ class TileGrid(QWidget):
         self.groups = []  # (heading or None, tiles)
         area.installEventFilter(self)  # the fit reads its size, which can change while this one's does not
 
-    def set_tiles(self, tiles):
-        self.set_groups([(None, tiles)])
-
     def set_groups(self, groups):
         for heading, tiles in self.groups:
             for widget in tiles + ([heading] if heading else []):

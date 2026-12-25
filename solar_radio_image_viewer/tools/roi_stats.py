@@ -867,7 +867,8 @@ class RoiStatsMixin:
         if press is None or event.x is None:
             return
         if not press["dragging"]:
-            if max(abs(event.x - press["x"]), abs(event.y - press["y"])) <= CLICK_PX:
+            away = max(abs(event.x - press["x"]), abs(event.y - press["y"]))
+            if away <= CLICK_PX * self.canvas.device_pixel_ratio:
                 return
             press["dragging"] = True
         x, y = self._data_in_axes(event)
@@ -908,7 +909,7 @@ class RoiStatsMixin:
         """Whether a box is more than a click across on screen."""
         ax = self._nav_axes()
         (px1, py1), (px2, py2) = ax.transData.transform([corners[:2], corners[2:]])
-        return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX
+        return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX * self.canvas.device_pixel_ratio
 
     def _region_release(self, event):
         press, self._region_press_at = self._region_press_at, None

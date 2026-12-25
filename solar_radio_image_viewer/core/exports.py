@@ -44,7 +44,13 @@ class FileKind(NamedTuple):
 
 FITS = FileKind("FITS files", (".fits", ".fit", ".fts", ".fits.gz"))
 CASA_IMAGE = FileKind("CASA images", (".image", ".im"))
-FIGURES = {kind: FileKind(f"{kind} files", extensions) for kind, extensions in figure_files.KINDS.items()}
+
+
+def figure_kinds(first):
+    """The kinds of files a figure is saved as, ``first`` ("PNG"...) at first."""
+    kinds = sorted(figure_files.KINDS, key=lambda kind: kind != first)
+    return [FileKind(f"{kind} files", figure_files.KINDS[kind]) for kind in kinds]
+
 
 # What the sky frame or unit an image is converted to adds to its name
 CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
@@ -424,14 +430,12 @@ class ExportsMixin:
         name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
         if len(panes) > 1:
             name += f"_{len(panes)}_images"
-        chosen = FIGURES[choices.kind]
-        others = [kind for kind in FIGURES.values() if kind is not chosen]
+        kinds = figure_kinds(choices.kind)
         path = self._ask_where(
             tab,
             "Export figure",
-            name + chosen.extensions[0],
-            chosen,
-            *others,
+            name + kinds[0].extensions[0],
+            *kinds,
             also=tuple(end for ends in figure_files.ALSO.values() for end in ends),
             parent=dialog,
         )

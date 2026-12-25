@@ -62,7 +62,7 @@ def ground_at(ax, points):
     in its own coordinates: its images, and the plot's ground where they are
     not or have no value."""
     ground = np.ones((len(points), 3))
-    for behind in (ax.get_figure(root=False).get_facecolor(), ax.get_facecolor()):
+    for behind in (ax.figure.get_facecolor(), ax.get_facecolor()):
         ground = _over(np.array(to_rgba(behind)), ground)
     for image in ax.images:
         # (a composite is on the screen in its image's place: composite_look.draw_as)
@@ -206,7 +206,7 @@ class OnScreen(Artist):
             path, facecolor=color, alpha=alpha, linewidth=0, joinstyle="round", path_effects=halo,
             transform=IdentityTransform(),
         )
-        written.set_figure(self.get_figure(root=False))
+        written.set_figure(self.figure)
         written.set_clip_box(self.axes.bbox)
         return written
 
@@ -221,7 +221,7 @@ class OnScreen(Artist):
 
     def _draw_line(self, renderer, xs, ys, **style):
         line = Line2D(xs, ys, transform=IdentityTransform(), **style)
-        line.set_figure(self.get_figure(root=False))
+        line.set_figure(self.figure)
         line.draw(renderer)
 
 
@@ -344,7 +344,7 @@ class SunGrid(NamedLines):
                 alpha=self._style["alpha"],
                 transform=self.axes.transData,
             )
-            drawn.set_figure(self.get_figure(root=False))
+            drawn.set_figure(self.figure)
             self._grids[spacing] = grid, drawn, self._place(grid.lon_places), self._place(grid.lat_places)
         return self._grids[spacing]
 
@@ -683,7 +683,7 @@ class PlasmaLevels(NamedLines):
 
     def on(self, ax):
         for circle, *_names in self._levels:
-            circle.set_figure(ax.get_figure(root=False))
+            circle.set_figure(ax.figure)
             circle.set_transform(ax.transData)
         return super().on(ax)
 
@@ -729,7 +729,7 @@ class PlasmaLevels(NamedLines):
                     (box[0], x0) if box[0] < x0 else (x1, box[2]), [(y0 + y1) / 2] * 2, transform=IdentityTransform(),
                     color=circle.get_edgecolor(), linewidth=circle.get_linewidth(), linestyle=circle.get_linestyle(),
                 )
-                line.set_figure(self.get_figure(root=False))
+                line.set_figure(self.figure)
                 lines.append(line)
         return lines, names, boxes
 

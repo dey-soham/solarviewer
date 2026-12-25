@@ -255,8 +255,8 @@ def plain(axes):
 
 def with_source(path, title, source):
     """What a figure file's own properties say: its title and the file it
-    was made from (a JPEG has none)."""
-    if path.lower().endswith((".jpg", ".jpeg")):
+    was made from (one of another kind than these has none)."""
+    if not path.lower().endswith((".png", ".pdf", ".svg", ".eps")):
         return None
     return {"Title": f"{title} · {source}" if source else title}
 
