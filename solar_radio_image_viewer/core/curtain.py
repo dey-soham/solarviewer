@@ -43,6 +43,7 @@ class Curtain:
         self.title = ""  # its title
         self.place = None
         self._over = None  # what the drawing has over the image: see _drawn_over
+        self._sun = None  # (a frequency, places, what a picture has there over its image): see _sun_over
         self._above = None  # the canvas above the image, without the title
         self._titled = None  # (the title, the rows and columns it is in) on the canvas
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
@@ -56,11 +57,13 @@ class Curtain:
         left, right, top, bottom = pixel_box(self.place)
         part = np.asarray(canvas.buffer_rgba())[top:bottom, left:right]
         part[...] = picture.pixels if picture.place == self.place else self._moved(picture, part.shape)
-        self._draw_own(picture)
+        beam = self._draw_beam(picture)
         if self._over is None:
             self._over, self._above = self._drawn_over()
-        rows, columns, ink, through = self._over
-        part[rows, columns, :3] = (part[rows, columns, :3] * through + ink) // 255
+        for over in (self._sun_over(picture, beam), self._over):
+            if over is not None:
+                rows, columns, ink, through = over
+                part[rows, columns, :3] = (part[rows, columns, :3] * through + ink) // 255
         self._draw_title(title)
         self._draw_bar(picture)
         canvas.update()
@@ -92,7 +95,7 @@ class Curtain:
 
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
-        self._over = self._above = self._titled = self._bar = self._numbers = None
+        self._over = self._sun = self._above = self._titled = self._bar = self._numbers = None
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -182,36 +185,70 @@ class Curtain:
             or (isinstance(artist, Ellipse) and not getattr(artist, "_shape_annotation", False))
         )
 
-    def _draw_own(self, picture):
-        """The picture's beam and Sun, where the pane shows its own."""
-        pane, ax = self._pane, self._pane.image_plot.axes
-        artists, named, beam = [], [], None
-        if picture.beam is not None and pane.show_beam_checkbox.isChecked():
-            beam = pane.beam_ellipse(ax, *picture.beam)
-            artists.append(beam)
+    def _draw_beam(self, picture):
+        """Draw the picture's beam, where the pane shows its own. Returns its
+        ellipse, or None."""
+        pane = self._pane
+        if picture.beam is None or not pane.show_beam_checkbox.isChecked():
+            return None
+        beam = pane.beam_ellipse(pane.image_plot.axes, *picture.beam)
+        self._draw_on_axes([beam], pane.canvas.get_renderer())
+        return beam
+
+    def _sun_over(self, picture, beam):
+        """The picture's Sun as _over_image has it, where the pane shows its
+        own: the disk with the plasma levels, and the Sun grid, their names
+        beside the picture's ``beam``. None if nothing of it is shown.
+
+        In a series the Sun is mostly where it was in the image before. It is
+        drawn anew (the names take several times as long as the rest of a
+        picture) when it is off by more than a quarter of a pixel of the
+        screen, or the beam's box by more than the two pixels that the names
+        keep clear of it."""
+        pane = self._pane
         sun = picture.sun and np.subtract(picture.sun, (*picture.shift, 0))
-        disk = sun
-        # (where the user has put it, or the pane for want of better)
-        if not pane.solar_disk_auto_compute or (sun is None and pane._solar_disk_guess):
-            disk = (*pane.solar_disk_center, pane.disk_radius())
-        if disk is not None and pane.show_solar_disk_checkbox.isChecked():
-            artists += pane.disk_artists(*disk)
+        disk = frequency = grid = None
+        if pane.show_solar_disk_checkbox.isChecked():
+            # (where the user has put it, or the pane for want of better)
+            put = not pane.solar_disk_auto_compute or (sun is None and pane._solar_disk_guess)
+            disk = (*pane.solar_disk_center, pane.disk_radius()) if put else sun
             frequency = plane_frequency(picture.header or None, picture.csys_record)
-            named.append(pane.plasma_levels(*disk, frequency and frequency / 1e6))
         if picture.globe is not None and pane.show_sun_grid_checkbox.isChecked():
             globe, axes, zero = picture.globe
             # (their skies are the same to a pixel of the screen: see fits)
             wcs = pane._cached_wcs_obj
             off = sun[:2] - pixels_of(wcs, (globe.distance, 0.0, 0.0), axes)
-            named.append(pane.sun_grid(globe, lambda points: pixels_of(wcs, points, axes) + off, zero))
-        renderer = pane.canvas.get_renderer()
+            grid = pane.sun_grid(globe, lambda points: pixels_of(wcs, points, axes) + off, zero)
+        if disk is None and grid is None:
+            return None
+        left, right, _top, _bottom = pixel_box(self.place)
+        scale = (right - left) / abs(self.place.xlim[1] - self.place.xlim[0])
+        places = np.concatenate([
+            np.full(3, np.nan) if disk is None else scale * np.array(disk),
+            np.full(6, np.nan) if grid is None else scale * grid.marks().ravel(),
+            np.full(4, np.nan) if beam is None else beam.get_window_extent().extents / 8,
+        ])
+        kept = self._sun
+        if kept is None or kept[0] != frequency or not np.allclose(kept[1], places, rtol=0, atol=0.25, equal_nan=True):
+            renderer = self._renderer_apart()
+            named = [grid]
+            if disk is not None:
+                self._draw_on_axes(pane.disk_artists(*disk), renderer)
+                named.insert(0, pane.plasma_levels(*disk, frequency and frequency / 1e6))
+            self._draw_named([lines for lines in named if lines is not None], beam, renderer)
+            self._sun = frequency, places, self._over_image(np.asarray(renderer.buffer_rgba()))
+        return self._sun[2]
+
+    def _draw_on_axes(self, artists, renderer):
+        """Draw ``artists`` where they are on the pane's axes, without adding
+        them to these."""
+        pane, ax = self._pane, self._pane.image_plot.axes
         for artist in artists:
             artist.axes = ax
             artist.set_figure(pane.figure)
             artist.set_transform(ax.transData)
             artist.set_clip_path(ax.patch)
             artist.draw(renderer)
-        self._draw_named([lines for lines in named if lines is not None], beam, renderer)
 
     def _draw_named(self, named, beam, renderer):
         """Draw NamedLines of a picture: their names find room on the axes as
@@ -234,10 +271,9 @@ class Curtain:
                 artist.set_visible(True)
 
     def _drawn_over(self):
-        """What the drawing has over the image and is not of the image: the
-        rows and columns of its pixels in the picture, their colour times
-        their opacity, and what they let through (of 255). And the canvas
-        above the image without the title, where the ticks reach into it."""
+        """What the drawing has over the image and is not of the image, as
+        _over_image has it; and the canvas above the image without the title,
+        where the ticks reach into it."""
         pane, ax = self._pane, self._pane.image_plot.axes
         image = pane.image_plot
         artists = [
@@ -249,13 +285,18 @@ class Curtain:
             and not self._own(artist)
         ]
         drawn = self._drawn_apart(sorted(artists, key=lambda artist: artist.get_zorder()))
+        _left, _right, top, _bottom = pixel_box(self.place)
+        return self._over_image(drawn), self._on_paper(drawn[:top])
+
+    def _over_image(self, drawn):
+        """What the pixels ``drawn`` apart have over the image: the rows and
+        columns of it in the picture, the colour times the opacity there, and
+        what is let through (of 255)."""
         left, right, top, bottom = pixel_box(self.place)
-        above = self._on_paper(drawn[:top])
         drawn = drawn[top:bottom, left:right]
         rows, columns = np.nonzero(drawn[..., 3])
         opacity = drawn[rows, columns, 3].astype(np.uint16)[:, None]
-        over = rows, columns, drawn[rows, columns, :3] * opacity + 127, 255 - opacity
-        return over, above
+        return rows, columns, drawn[rows, columns, :3] * opacity + 127, 255 - opacity
 
     def _draw_title(self, text):
         pane, title = self._pane, self._pane.image_plot.axes.title
@@ -337,10 +378,14 @@ class Curtain:
             slice(int(np.clip(x0 - 1, 0, width)), int(np.clip(x1 + 2, 0, width))),
         )
 
+    def _renderer_apart(self):
+        """To draw on a canvas like the pane's with nothing on it."""
+        figure = self._pane.figure
+        return RendererAgg(*figure.bbox.size, figure.dpi)
+
     def _drawn_apart(self, artists):
         """The pixels of a canvas like the pane's with ``artists`` alone."""
-        figure = self._pane.figure
-        renderer = RendererAgg(*figure.bbox.size, figure.dpi)
+        renderer = self._renderer_apart()
         for artist in artists:
             artist.draw(renderer)
         return np.asarray(renderer.buffer_rgba())

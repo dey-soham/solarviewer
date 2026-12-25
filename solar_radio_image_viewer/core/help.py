@@ -7,6 +7,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
 
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
+from ..dialogs.whats_new import WhatsNewDialog
 
 
 class HelpMixin:
@@ -17,7 +18,7 @@ class HelpMixin:
     Host attributes/methods used:
 
     ``_commands``, ``_open_dialogs``, ``connect_remote_act``, ``menuBar``,
-    ``theme_action``, ``update_btn``
+    ``refresh_welcome``, ``theme_action``, ``update_btn``
     """
 
     def _show_one(self, kind, make=None):
@@ -58,6 +59,11 @@ class HelpMixin:
     def show_about_dialog(self):
         self._show_one(AboutDialog)
 
+    def show_whats_new(self):
+        """What is new in this version, beside this window."""
+        self._show_one(WhatsNewDialog)
+        self.refresh_welcome()  # (which points to it till it has been opened)
+
     def show_keyboard_shortcuts(self):
         """The keys of the image and of the menus, with what they do."""
         self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(self._shortcut_columns(), self))
@@ -87,6 +93,7 @@ class HelpMixin:
     VIEW_KEYS = [
         ("R", "Reset the view"),
         ("1", "Zoom to 1° × 1°"),
+        ("C", "Composite of several images; with one, the image alone or the composite again"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from ..ui.errors import ITSELF_NEEDED
 from ..ui.icons import get_resource_path, launcher_icon
 from ..ui.styles import SPACE_S, themed
 from ..ui.widgets import segmented
@@ -23,6 +24,7 @@ from ..tools import (
     RegionMode,
 )
 from ..tools.annotation_ui import tool_icon
+from .composite_controls import BUTTON_TIP
 from .planes import PlaneStepper
 from .playback import APART
 
@@ -167,8 +169,8 @@ class FigureToolbarMixin:
 
     Host attributes/methods used:
 
-    ``_on_first_file``, ``_on_last_file``, ``plane_stepper``,
-    ``_show_filter_dialog``, ``_show_playlist_dialog``, ``step_by_button``,
+    ``compared``, ``_on_first_file``, ``_on_last_file``, ``plane_stepper``,
+    ``setup_composite_button``, ``_show_filter_dialog``, ``_show_playlist_dialog``, ``step_by_button``,
     ``step_plane``, ``_toggle_annotate_mode``,
     ``_toggle_profile_mode``, ``_toggle_ruler_mode``, ``reset_view``,
     ``set_region_mode``, ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
@@ -351,6 +353,7 @@ class FigureToolbarMixin:
                 self.zoom_60arcmin_action,
             )
         }
+        composite = self.setup_composite_button()
         self.offer_tools(False)
         self.zoom_label = QLabel("—")
         self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
@@ -367,21 +370,26 @@ class FigureToolbarMixin:
         # A movie goes on while the view is changed; a step sees to it itself
         for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn, *plane_buttons):
             button.setProperty(APART, True)
-        # What goes first in a narrow window: the keys { } and 1 do the same
+        # What goes first in a narrow window: the keys { }, 1 and C do the same
         bar.optional = [
             [self._first_file_btn, self._last_file_btn],
             [zoom_buttons[-1], self.zoom_label],
+            [composite],
         ]
         # Room at the right end for the page's layout controls
         self.page_controls_slot = QHBoxLayout()
         self.page_controls_slot.setContentsMargins(0, 0, 0, 0)
         self.page_controls_slot.setSpacing(SPACE_S)
         layout.addLayout(self.page_controls_slot)
+        layout.addWidget(composite)
         return bar
 
     def offer_tools(self, offered):
-        """The tools and the zoom buttons, greyed while there is no image to
-        use them on."""
+        """The tools, the zoom buttons and that for a composite, greyed while
+        there is no image to use them on."""
         for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items()):
             action.setEnabled(offered)
             action.setToolTip(tip if offered else f"{tip}\nOpen an image first")
+        self.composite_action.setEnabled(offered and self.compared is None)
+        why = "" if self.composite_action.isEnabled() else ITSELF_NEEDED if offered else "Open an image first"
+        self.composite_action.setToolTip("\n".join(filter(None, (BUTTON_TIP, why))))

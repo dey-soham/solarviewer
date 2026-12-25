@@ -26,7 +26,7 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
-from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED
+from ..ui.errors import ITSELF_NEEDED, ONE_IMAGE_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -447,7 +447,7 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
-            self.needs(action, IMAGE_NEEDED)
+            self.needs(action, ONE_IMAGE_NEEDED)
 
         for mode, auto in AUTO_RANGES.items():
             add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)
@@ -514,9 +514,9 @@ class PresetMenuMixin:
         if action is not None:
             action.setChecked(True)
         has = bool(tab is not None and hasattr(tab, "has_background") and tab.has_background())
-        itself = getattr(tab, "compared", None) is None
+        why = ITSELF_NEEDED if getattr(tab, "compared", None) is not None else tab.why_no_colours() if tab else ""
         for action in (*self.radial_filter_actions.values(), self.background_action):
-            action.setEnabled(itself)
-            action.setToolTip("" if itself else ITSELF_NEEDED)
-        self.background_action.setEnabled(has and itself)
+            action.setEnabled(not why)
+            action.setToolTip(why)
+        self.background_action.setEnabled(has and not why)
         self.background_action.setChecked(has and tab.background_subtracted)
