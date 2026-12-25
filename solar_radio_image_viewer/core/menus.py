@@ -121,7 +121,8 @@ class MenusMixin:
     ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_copy_commands``,
+    ``create_session_commands``,
     ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
@@ -136,7 +137,8 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``,
+    ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``,
+    ``tab_widget``,
     ``tabs``, ``toggle_theme``
     """
 
@@ -283,13 +285,14 @@ class MenusMixin:
         self.disconnect_remote_act.setVisible(False)  # until connected
         self.clear_cache_act = self._action(
             menu, "Manage cache…", self.show_cache_manager,
-            "View and manage cached data (remote files, solar activity, etc.)")
+            "See what is cached (remote files, solar activity, etc.), and clear it")
         menu.aboutToShow.connect(self._update_cache_menu_item)
 
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the plot, as it looks, as a picture (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
+                     "Save the plot for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)",
+                     ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
         export = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
@@ -304,6 +307,13 @@ class MenusMixin:
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
                      needs=IN_KELVIN)
+        export = menu.addMenu("Export region as")
+        self.needs(export.menuAction(), REGION_NEEDED)
+        self._action(export, "Sub-image…", self.save_sub_image,
+                     "Save the image's part in the selected region as FITS or a CASA image",
+                     "Ctrl+Shift+S", REGION_NEEDED)
+        self._action(export, "CASA region file…", self.export_casa_region,
+                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
@@ -324,7 +334,7 @@ class MenusMixin:
             "Give this window the whole screen, or take it back", "F11")
         self._switch(
             menu, "Timeline", TIMELINE,
-            "The images of a folder in time under the image, to play and to go through",
+            "The images of a folder in time under the image, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
         overview = self._action(
             menu, "Overview", lambda: self.tab_widget.currentWidget().toggle_overview(),
@@ -350,8 +360,8 @@ class MenusMixin:
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
-        display presets and filter, annotations, fits and the selected
-        region."""
+        display presets and filter, annotations, fits, copies of what it
+        shows."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
@@ -359,8 +369,8 @@ class MenusMixin:
 
         menu.addSeparator()
         # (as the timeline under the image has them)
-        play = QAction("Play the images of its folder", self)
-        play.setStatusTip("Show them one after another, or stop (Space)")
+        play = QAction("Play the timeline", self)
+        play.setStatusTip("Show the images of its folder, or the planes of the cube, one after another, or stop (Space)")
         play.triggered.connect(lambda: self.tab_widget.currentWidget().page.player.toggle())
         menu.addAction(play)
         self.needs(play, SERIES_NEEDED)
@@ -381,26 +391,21 @@ class MenusMixin:
         self._add_preset_actions(presets)
         self._add_radial_filter_menu(menu)
         self._add_difference_menu(menu)
+        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
+        self.needs(composite.menuAction(), IMAGE_NEEDED)
+        self.setup_composite_menu(composite)
 
         # The Annotate tool's commands (tools/annotations.py)
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
-        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
-        self.needs(composite.menuAction(), IMAGE_NEEDED)
-        self.setup_composite_menu(composite)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
                      "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
 
         menu.addSeparator()
-        self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the image's part in the selected region as FITS or a CASA image",
-                     "Ctrl+Shift+S", REGION_NEEDED)
-        self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the outline of the selected region as a CASA region file", "Ctrl+R",
-                     REGION_NEEDED)
+        self.create_copy_commands(menu)
 
     def _create_plane_menu(self, image_menu):
         """Image > Plane of the cube: the control under the image, for the
@@ -431,10 +436,12 @@ class MenusMixin:
         self._action(menu, "Convert image format…", self.show_format_conversion_dialog,
                      "Convert images between CASA image and FITS")
         menu.addSeparator()
+        self._action(menu, "Time series…", self.show_time_series,
+                     "Light curves and spectra of the images of the folder", "Ctrl+Shift+T")
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")
         self._action(menu, "Solar radio calculator…", self.show_radio_calculator,
-                     "Plasma levels, drifting bursts, beams and temperatures, the Sun on a date")
+                     "Plasma frequency and height, drifting bursts, beams and temperatures, the Sun on a date")
         return menu
 
     def _create_download_menu(self, menubar):
@@ -620,12 +627,14 @@ class MenusMixin:
             refused.append((found, None))
         return False
 
-    def say_unopened(self, refused, total=1):
+    def say_unopened(self, refused, total=1, title=None):
         """Why some of the ``total`` paths did not open: ``refused`` has the
-        reason of each, and its details or None."""
-        title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+        reason of each, and its details or None. With a ``title`` that stands
+        over them, and the status bar keeps what it says."""
         reasons = [reason for reason, _ in refused]
-        self.statusBar().showMessage(reasons[0] if total == 1 else title)
+        if title is None:
+            title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+            self.statusBar().showMessage(reasons[0] if total == 1 else title)
         message = "\n\n".join(reasons[:SAID_AT_ONCE])
         if len(reasons) > SAID_AT_ONCE:
             message += f"\n\nThe details list all {len(reasons)}."

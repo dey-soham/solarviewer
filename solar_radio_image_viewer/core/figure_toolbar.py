@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QToolButton,
+    QWidget,
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
@@ -129,7 +130,7 @@ class _CanvasBar(QFrame):
     def fit(self):
         if self._fitting or self.layout() is None:
             return
-        self._fitting = True
+        self._fitting, before = True, self._step
         try:
             need = self._need()
             if self._needs.get(self._step) != need:
@@ -146,6 +147,18 @@ class _CanvasBar(QFrame):
                     break
         finally:
             self._fitting = False
+        if self._step != before:
+            self._lay_out()
+
+    def _lay_out(self):
+        """Give the buttons the room their new look takes at once, the inner
+        layouts first (an outer one asks them only once they are done). Qt
+        comes to it after the image is drawn for its new size: till then they
+        would stand squeezed, or apart, in the room they had."""
+        for widget in reversed(self.findChildren(QWidget)):
+            if widget.layout() is not None:
+                widget.layout().activate()
+        self.layout().activate()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -325,11 +338,11 @@ class FigureToolbarMixin:
             nav.addWidget(widget)
         layout.addLayout(nav)
         # Of a cube, its planes too
-        self.plane_stepper = PlaneStepper(
-            self._nav_button("Previous plane", lambda: self.step_plane(-1), NAV_MARKS["prev"]),
-            self._nav_button("Next plane", lambda: self.step_plane(1), NAV_MARKS["next"]),
-            self,
-        )
+        plane_buttons = [
+            self._nav_button("Previous plane", lambda: self.step_by_button("prev", "plane"), NAV_MARKS["prev"]),
+            self._nav_button("Next plane", lambda: self.step_by_button("next", "plane"), NAV_MARKS["next"]),
+        ]
+        self.plane_stepper = PlaneStepper(*plane_buttons, self)
         layout.addWidget(self.plane_stepper)
         layout.addStretch()
 
@@ -374,7 +387,7 @@ class FigureToolbarMixin:
         ]
         layout.addWidget(segmented(zoom_buttons))
         # A movie goes on while the view is changed; a step sees to it itself
-        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn):
+        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn, *plane_buttons):
             button.setProperty(APART, True)
         # What goes first in a narrow window: the keys O, { }, 1 and C do the same
         bar.optional = [

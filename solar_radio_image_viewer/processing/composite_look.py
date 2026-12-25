@@ -15,11 +15,10 @@ the ``drawing`` was made for::
 The marks, names and beams, stand where the view puts them: when that has
 changed they are removed and drawn again, and ``key.settle()`` finds the key
 its place on the image. What the window has is what a file gets; there the key
-is whole (:meth:`Key.whole`). No Qt here.
+has the room it needs (:meth:`Key.stand`). No Qt here.
 """
 
 import math
-from contextlib import contextmanager
 from functools import lru_cache
 
 import numpy as np
@@ -39,6 +38,7 @@ _ENOUGH = 0.98  # of the image's size is left where the key stands beside it
 MOST_NAMES = 5  # contours have their names beside them up to so many
 _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
+_CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 
 
 # ------------------------------------------------------------------ the picture
@@ -60,7 +60,15 @@ def draw_as(image, get_drawing):
         left, bottom, _, _ = _whole_pixels(image.axes, magnification)
         return drawing.pixels(*view_of(image.axes, magnification)), left, bottom, Affine2D()
 
+    def seen_instead():
+        drawing = get_drawing()
+        if drawing is None or not drawing.paints:
+            return None
+        view, size = view_of(image.axes)
+        return drawing.pixels(view, size), view
+
     image.make_image = make_image
+    image.seen_instead = seen_instead  # (for sun_artists.ground_at: the colours on the screen, and their extent)
     image.set_interpolation("nearest")  # (with "none" a PDF would not say how fine it wants it)
 
 
@@ -328,6 +336,8 @@ class Key:
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
         self.words = words(drawing.facts, kelvin)
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
+        self.below = False  # those are not beside the image, but under its axes
+        self.corners = _CORNERS  # of the image, where the names may stand
         self._artist = None
 
     def fit(self, left, right, bottom, top):
@@ -340,7 +350,7 @@ class Key:
         self.columns = 0
         if not self.inside:
             for columns in (3, 2, 1):
-                need = _GAP + self._widths(columns)[1] + _EDGE
+                need = self.width(columns) + _EDGE
                 room = min((right - left) * width, tall)
                 if min((1 - left) * width - need, tall) >= _ENOUGH * room:
                     self.columns, right = columns, 1 - need / width
@@ -353,7 +363,7 @@ class Key:
         view as it is now."""
         self.remove()
         if self.columns:
-            self._artist = self._beside(self.columns)
+            self._artist = self._under_the_axes() if self.below else self._beside(self.columns)
             return
         share = self._on_image(1)
         frequencies = self.drawing.facts.composite.kind == "frequencies" and len(self.words.layers) > 1
@@ -363,7 +373,7 @@ class Key:
             if share[0] > 1:  # (nor is there room for that)
                 self.remove()
                 return
-        self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share)]
+        self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share, self.corners)]
 
     @property
     def beside(self):
@@ -375,17 +385,16 @@ class Key:
             self._artist.remove()
             self._artist = None
 
-    @contextmanager
-    def whole(self, below=False):
-        """While a file is saved: all of it, beside the image, or ``below`` the
-        axes where a column is too narrow. It may stand out of the figure:
-        save with ``bbox_inches="tight"``."""
-        self.remove()
-        self._artist = self._under_the_axes() if below else self._beside(3)
-        try:
-            yield
-        finally:
-            self.settle()
+    def stand(self, columns, below=False):
+        """Stand beside the image with so many ``columns``, whatever room there
+        is, or whole ``below`` the axes; with 0 on the image. (For a page, which
+        is laid out round it: core/figure_page.py.)"""
+        self.columns, self.below = columns, below
+        self.settle()
+
+    def width(self, columns):
+        """How far beside the image it reaches with so many ``columns``, in points."""
+        return _GAP + self._widths(columns)[1]
 
     def _beside(self, columns):
         from matplotlib.offsetbox import AnnotationBbox
@@ -668,15 +677,15 @@ def _polarized_patch(full, ink, soft, size, small):
     return area
 
 
-def _quiet_corner(busy, share):
-    """The corner of the view where a key that takes the ``share`` (across, up)
-    of it hides the least of what is ``busy``. (The lower left has the beams, to
-    which a wide one at the lower right would reach.)"""
+def _quiet_corner(busy, share, corners):
+    """The one of the ``corners`` of the view where a key that takes the
+    ``share`` (across, up) of it hides the least of what is ``busy``. (To the
+    beams at the lower left a wide one at the lower right would reach.)"""
     size = len(busy)
     across, up = (min(size, max(1, round(size * part))) for part in share)
-    corners = {
+    hides = {
         "upper right": busy[-up:, -across:].mean(),
         "upper left": busy[-up:, :across].mean() * 1.02 + 1e-3,
         "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3 if share[0] < 0.55 else math.inf,
     }
-    return min(corners, key=corners.get)
+    return min(corners, key=hides.get)

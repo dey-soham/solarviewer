@@ -536,7 +536,7 @@ class _Sun(_Page):
     def _moment(self):
         """The date typed, or None if it is not one."""
         text = self.date.text().strip().replace("T", " ")
-        for form in (TIME_FORMAT, "%Y-%m-%d %H:%M", DAY_FORMAT):
+        for form in (TIME_FORMAT, f"{TIME_FORMAT}.%f", "%Y-%m-%d %H:%M", DAY_FORMAT):
             try:
                 return datetime.strptime(text, form)
             except ValueError:

@@ -27,6 +27,7 @@ lists every folder. In short:
 | `viewer.py` | The main window and the image tab, which combines the mixins below |
 | `core/` | The tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
 | `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar X/Y and K views, solar disk |
+| `analysis/` | The Time series window: a page is a module of its own; the numbers come from `processing/series.py` |
 | `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, measuring a series of images, CASA tasks |
 | `dialogs/`, `ui/` | Dialogs, one module each; shared widgets, themes and helpers |
 | `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Create video; SSH/SFTP access |
@@ -84,11 +85,24 @@ images in one picture are a composite, whose engine has no Qt:
 `composite_images.py` (reading them), `composite_rules.py` (from which value to
 which each is drawn), `composite_words.py` (what is written about it, always
 from the numbers it was drawn with) and `composite_look.py` (all that as
-Matplotlib artists).
+Matplotlib artists). In the window (`core/composite.py`) `pane.composite` is None or
+a composite, which never changes: `pane.set_composite()` puts another in its
+place. The pane keeps one image of its own, and the cursor, statistics,
+regions, fits and data exports are of that one. What needs the colours of the
+one image asks `pane.why_no_colours()`, or needs `ONE_IMAGE_NEEDED` in the
+menus.
 
 **What a pane is set to** comes back with a session. A feature that keeps
 something new about a pane registers it with `core/session.pane_entry()`: how
 it is saved, how it is put back.
+
+**What follows a pane**, such as a window beside the main one, listens to
+`pane.content_changed` and `window.pane_changed` and looks again, instead of
+being called from each place that changes something. Events are processed while
+an image opens: a timer or a queued signal that has a pane go to another image
+waits while `ui/busy.is_busy()` or `player.going_over`. And a window can be
+closed while it waits for work: ask `sip.isdeleted(self)` before you touch it
+again.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed

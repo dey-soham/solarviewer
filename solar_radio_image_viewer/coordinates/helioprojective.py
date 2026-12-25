@@ -40,8 +40,9 @@ except ImportError:
     sunpy_imported = False
 
 from ..processing.fits_io import is_fits, readable_image_path
-from ..processing.image_meta import casa_info, header_frequency, header_time
-from ..processing.image_parts import take_stokes, write_plane
+from ..processing.image_meta import casa_info, header_time, plane_frequency
+from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
+from ..processing.layer_geometry import to_j2000
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -62,6 +63,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     image_time,
     in_space,
     itrf_to_geodetic,
+    observer_angles,
     radec_of,
     solar_axes,
     solar_north_angle,
@@ -191,10 +193,13 @@ def convert_to_hpc_planes(
         ]
 
     obstime = image_time(header)
+    equinox = to_j2000(source, obstime)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
     axes = solar_axes(observer, obstime)
+    if equinox is not None:
+        axes = axes @ equinox  # (in the RA/Dec of the image: those of 1950, of an old one)
     # The new image's reference is the image's own, where it is on the Sun's sky
     reference = turned(*source.wcs.crval[[source.wcs.lng, source.wcs.lat]], axes)
     grid, shape = north_up(source, products[0].shape, axes, ("HPLN-TAN", "HPLT-TAN"), reference)
@@ -245,7 +250,7 @@ def _beam(header, psf=None):
 def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_angle):
     """The FITS header of an image with the ``header`` of an RA/Dec one, on
     the pixels ``grid`` (a WCS, with the image's ``shape``) in Solar X/Y."""
-    frequency = header_frequency(header)
+    frequency = plane_frequency(header)
     lon, lat = grid.wcs.crval
     solar_header = fits.Header(
         sunpy.map.make_fitswcs_header(
@@ -267,9 +272,13 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
     if frequency is not None:
         solar_header["FREQ"] = frequency
         solar_header["FREQUNIT"] = "Hz"
-    for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's, not a frequency)
-        if key in header:
-            solar_header[key] = header[key]
+        # (sunpy reads this one in small letters from a file, and draws no map whose unit it
+        # does not know: "mhz" is none, and this is MHz to it)
+        solar_header["WAVEUNIT"] = "megahertz"
+    else:
+        for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's)
+            if key in header:
+                solar_header[key] = header[key]
     solar_header["WCSNAME"] = "Helioprojective"
     beam = _beam(header, psf)
     if beam is not None:
@@ -372,7 +381,8 @@ def convert_and_save_hpc(
             rms_box=rms_box,
             sun_radius_arcmin=sun_radius_arcmin,
         )
-    fits.writeto(output_fits_file, solar.data, solar.fits_header, overwrite=overwrite)
+    header, data = with_stokes_axis(solar.fits_header, solar.data, Stokes)
+    fits.writeto(output_fits_file, data, header, overwrite=overwrite)
     return True
 
 
@@ -390,8 +400,8 @@ def convert_and_save_hpc_all_stokes(
 ):
     """
     Convert an image to helioprojective coordinates with all its Stokes
-    planes, and save it as a FITS file with its Stokes axis (one Stokes plane:
-    as :func:`convert_and_save_hpc` does, whose parameters these are).
+    planes, and save it as a FITS file with its Stokes axis (one of Stokes I
+    alone has none). The parameters are :func:`convert_and_save_hpc`'s.
     """
     with _as_fits(input_fits_file, f"temp_hpc_all{temp_suffix}", plane) as image:
         header = fits.getheader(image)
@@ -414,6 +424,8 @@ def convert_and_save_hpc_all_stokes(
         axis = fits_stokes_axis(header)
         for key in ("CRVAL", "CDELT", "CRPIX"):
             solar_header[f"{key}3"] = header.get(f"{key}{axis}", 1.0)
+    else:
+        solar_header, data = with_stokes_axis(solar_header, data, labels[0])
     fits.writeto(output_fits_file, data, solar_header, overwrite=overwrite)
     return True
 
@@ -477,12 +489,15 @@ def convert_hpc_to_radec(
     for key in _KEPT_KEYS:
         if key in header:
             radec_header[key] = header[key]
+    angles = observer_angles(header, obstime)
+    if angles is not None:  # (of SDO and SOHO too, which give their place in other ways)
+        radec_header.update(zip(OBSERVER_KEYS, angles))
     radec_header["DATE-OBS"] = header_time(header)
     beam = _beam(header)
     if beam is not None:
         radec_header["BMAJ"], radec_header["BMIN"], angle = beam
         radec_header["BPA"] = angle + north_angle  # (from the north of the image's frame)
-    if "RESTFRQ" not in header and (frequency := header_frequency(header)) is not None:
+    if "RESTFRQ" not in header and (frequency := plane_frequency(header)) is not None:
         radec_header["RESTFRQ"] = frequency
     for axis in range(3, data.ndim + 1):
         for key in ("CTYPE", "CRVAL", "CDELT", "CRPIX", "CUNIT"):

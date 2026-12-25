@@ -155,7 +155,7 @@ _IMAGE_KEYS = (
     ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
     ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
             "deselect; give up a half-drawn ruler or profile line"),
-    ("Space", "Play the images of the folder, or stop"),
+    ("Space", "Play the images of the folder, or the cube, or stop"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -169,6 +169,8 @@ _MENU_KEYS = (
     (("Ctrl+S", "Ctrl+E"), "{File → Export figure…}"),
     ("Ctrl+Shift+F", "{File → Export image as → FITS…}"),
     ("Ctrl+H", "{File → Export image as → Helioprojective FITS…}"),
+    ("Ctrl+Shift+S", "{File → Export region as → Sub-image…}"),
+    ("Ctrl+R", "{File → Export region as → CASA region file…}"),
     ("Ctrl+Shift+R", "{File → Remote server → Connect…}"),
     ("Ctrl+,", "{File → Preferences…}"),
     ("Ctrl+Q", "{File → Exit}"),
@@ -189,8 +191,8 @@ _MENU_KEYS = (
     ("Ctrl+Z", "{Image → Annotate → Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Image → Annotate → Redo}"),
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
-    ("Ctrl+Shift+S", "{Image → Export region as sub-image…}"),
-    ("Ctrl+R", "{Image → Export region as CASA region…}"),
+    ("Ctrl+C", "{Image → Copy picture}"),
+    ("Ctrl+Shift+T", "{Tools → Time series…}"),
     ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
@@ -268,8 +270,9 @@ SECTIONS = (
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view, and `Space` plays them all. More in [[opening]] and "
             "[[timeline]].",
-            Item("Save a figure: {File → Export figure…|Ctrl+S} saves the image as it is shown, as PNG "
-                 "or PDF. More in [[exporting]].", "File → Export figure…"),
+            Item("Save a figure: {File → Export figure…|Ctrl+S} shows it as it will be, for a paper or a "
+                 "slide, and saves it. {Image → Copy picture|Ctrl+C} copies the image as you see it. More "
+                 "in [[exporting]].", "File → Export figure…"),
         )),
         Tip("While you type in a field, the keys go to the field: press `Esc` to give them back to "
             "the image."),
@@ -280,10 +283,10 @@ SECTIONS = (
         Figure("main-window", _MAIN_WINDOW_LEGEND),
         Heading("Find a command by its name"),
         Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
-             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
-             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
-             "recent files, and the images of the open folder by a part of their names. What cannot be "
-             "used now is greyed, and says why."),
+             "you look for and press `Enter`. It finds the commands of the menus, the tools and the "
+             "timeline under the image, the inspector's switches and numbers, the Stokes products, "
+             "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
+             "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
         Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
@@ -369,7 +372,7 @@ SECTIONS = (
     Section("timeline", "Images", "The timeline", (
         Para("With several images in its folder, the image has a timeline under it: every image at the "
              "time it was taken, with a light curve of them, and the image on screen marked. Images "
-             "without a time are counted instead."),
+             "without a time are counted instead. A cube can have one of its own planes ([[planes]])."),
         Heading("Go to an image"),
         Bullets((
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
@@ -398,7 +401,8 @@ SECTIONS = (
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
             "**Statistics** tab gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
-            "say what it shows.",
+            "say what it shows. For the curves of several regions, and their numbers, see "
+            "[[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
         )),
@@ -416,8 +420,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
-             "they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
+             "themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -426,7 +430,7 @@ SECTIONS = (
                  "File → Open session…"),
             "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
             "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
-            "keeps what has opened so far.",
+            "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
             "Saved in the folder of its images, a session can be moved or given to others together "
@@ -604,6 +608,9 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
+            "the light curve is theirs. So has a cube of channels that is alone in its folder; its "
+            "curve is a spectrum.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
         Heading("Difference images"),
@@ -618,8 +625,9 @@ SECTIONS = (
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
-            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
-            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "The range is as wide below zero as above it, and leaves the few pixels that changed most "
+            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
             "In **K** and **Solar XY** both images are converted first, and then compared.",
@@ -730,14 +738,16 @@ SECTIONS = (
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. A region that falls "
-             "off the new image is removed."),
+             "off the new image is removed. The [[time-series|Time series window]] measures all the "
+             "images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
              "dynamic range (**Pos. DR**, **Neg. DR**), which are over the **Box RMS**. **RMS box…**, "
              "in the **Display** tab, sets the box ([[display]])."),
-        Tip("Regions are not drawn in exported figures: for a box in a figure, use the **Annotate** "
-            "tool ([[annotations]])."),
+        Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
+            "in {File → Export figure…}. For a box of another colour or with a label, use the "
+            "**Annotate** tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
         Heading("Fit a 2D Gaussian"),
@@ -779,6 +789,57 @@ SECTIONS = (
         Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
             "until you choose another tool (`H` for **Pan** clears them)."),
     )),
+    Section("time-series", "Measure and annotate", "Light curves and spectra", (
+        Para("The **Time series** window measures all the images of the folder: a curve for each region "
+             "and one for the whole image. It stays open beside the main window, and the two follow "
+             "each other."),
+        Steps((
+            "Open an image of the folder, and draw a region round each source ([[regions]]).",
+            Item("{Tools → Time series…|Ctrl+Shift+T} opens the window. It measures while you go on "
+                 "working, and again by itself when you draw, move or delete a region, choose another "
+                 "Stokes product, or go to another folder, pane or tab.",
+                 "Tools → Time series…"),
+            "Choose under **Quantity** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
+            "brightness temperature**, **RMS**, where the peak is, and more. The regions on the image "
+            "have the colours and the names of their curves meanwhile.",
+        )),
+        Heading("Light curves"),
+        Bullets((
+            "The mark is at the image on screen. Drag it along, or click a point, and the main window "
+            "goes to that image. The left and right arrow keys step from image to image, `Home` and "
+            "`End` go to the first and the last, and `Space` plays them.",
+            "Rest the pointer on the plot for the values of all the curves there. The tick before a "
+            "curve's name hides it, or shows it again.",
+            "Drag over the plot, turn the wheel, or type a time at the top, and only the images of that "
+            "time are measured and shown. **Whole range**, or a double-click on the plot, takes them "
+            "all again.",
+            "**÷ median** divides each curve by its median over the time shown, to compare how much "
+            "they change.",
+            "**Regions follow the Sun**: the Sun moves through images in RA/Dec, and each region with "
+            "it. Off, the regions stay at the same pixels.",
+        )),
+        Heading("Several frequencies"),
+        Bullets((
+            "Images at several frequencies have a curve for each, of the region chosen under "
+            "**Region**. The menu at the top chooses one of the frequencies.",
+            "Where each frequency has a folder of its own beside the others, named for it "
+            "(FREQ_110.74MHz), that menu measures them all together.",
+            "**Spectrum** shows the quantity against frequency, in the images of the time on screen or "
+            "as the **Mean** over the time range, with a **Power law** through the points and its index "
+            "under each curve's name. Drag over the plot, or type two frequencies, for the band it "
+            "goes through.",
+            "A cube has a spectrum of its channels; click one to show it ([[planes]]).",
+        )),
+        Heading("Save the numbers, or a figure"),
+        Bullets((
+            "**Save data…** writes the numbers shown, or those of every quantity, as a table (CSV) "
+            "whose first lines say what was measured, in which files and how.",
+            "**Export figure…** draws the plot for a paper, as PNG, PDF or SVG.",
+            "**Copy** (`Ctrl+C`) puts the numbers shown on the clipboard, for a spreadsheet.",
+        )),
+        Tip("The images are measured as the main window reads them: with **Fast load** on, at its "
+            "reduced resolution. Of a difference, the images themselves are measured."),
+    ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
             "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
@@ -845,8 +906,9 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {File → Export figure…} saves that pane alone, "
-             "and {Image → Fit 2D Gaussian} fits in it."),
+        Para("The menus work on the active pane too: {Image → Fit 2D Gaussian} fits in it, and "
+             "{Image → Copy picture} copies it. {File → Export figure…} saves that pane, or all of "
+             "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
         Bullets((
             "The link button in the bar under the image names the panes that follow each other. "
@@ -875,16 +937,41 @@ SECTIONS = (
     # ------------------------------------------------------------ Save and convert
     Section("exporting", "Save and convert", "Exporting", (
         Heading("A figure"),
+        Para("{File → Export figure…|Ctrl+S|Ctrl+E} shows the figure as it will be in the file, and "
+             "beside it what there is to choose. The image on the screen stays as it is, and the "
+             "choices are there again the next time."),
         Bullets((
-            Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG; a "
-                 "composite with all of its key.",
-                 "File → Export figure…"),
-            "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
-            "is chosen ([[measuring]]).",
-            "With several images in the tab, it saves the active pane alone ([[comparing]]).",
-            "The figure keeps the theme's background: for a light one, switch to the light theme "
-            "first with {View → Switch to light mode|Ctrl+D}.",
+            Item("**Size**: **As on screen**, **Paper, one column** (88 mm), **Paper, two columns** "
+                 "(180 mm), **Slide, 16:9**, or a **Width** and a **Height** of your own. The text has "
+                 "the size that suits it, 8 pt in one column and 18 pt on a slide; change it in "
+                 "**Text**.", "File → Export figure…"),
+            "**Look**: **Paper** is black on white and **Screen** light on dark, whatever the theme "
+            "of the window. **Transparent background** is for a slide of another colour.",
+            "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
+            "which are off at first. **Overlays** are the grids, the solar disk, the contours, the "
+            "annotations, and the ruler's and the profile's lines while their tool is chosen "
+            "([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
+            "narrow column what leaves room for the picture.",
+            "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
+            "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
+            ".jpg or .webp gives such a file.",
+            "**What**, with several images in the tab ([[comparing]]): **This pane**, or all of them as "
+            "one figure, with **Letters** in the corners if you like. What the images share is there "
+            "once: the names of the axes, the numbers of the same field, and the colorbar where their "
+            "ranges agree.",
+        )),
+        Heading("To the clipboard"),
+        Bullets((
+            Item("{Image → Copy picture|Ctrl+C} copies the image of the active pane as you see it, with "
+                 "its regions and twice as sharp as on the screen, to paste into a mail or a slide. "
+                 "**Copy** in the window of {File → Export figure…} copies the figure as chosen there.",
+                 "Image → Copy picture"),
+            "{Image → Copy as Python} copies a short script that draws the same figure from the file, "
+            "with astropy and Matplotlib: the Stokes product, the range, stretch and colormap, the "
+            "part in view, the beam, the contours and the annotations. It is there to be changed. "
+            "Of a CASA image it needs casatools too. Where a script cannot draw what is shown, such "
+            "as a difference, a composite, a converted view or the Sun grid, the command is greyed and "
+            "says so.",
         )),
         Heading("The image's data"),
         Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
@@ -905,12 +992,12 @@ SECTIONS = (
         )),
         Heading("A region"),
         Bullets((
-            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
+            "{File → Export region as → Sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
             "region, in every Stokes plane, as FITS or as a CASA image. Round an ellipse or a turned "
             "box the pixels are blank.",
-            "{Image → Export region as CASA region…|Ctrl+R}: the region as a CASA region file (.crtf), "
-            "for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is saved in "
-            "RA/Dec, to use on the image itself.",
+            "{File → Export region as → CASA region file…|Ctrl+R}: the region as a CASA region file "
+            "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
+            "saved in RA/Dec, to use on the image itself.",
             "Both are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
         )),

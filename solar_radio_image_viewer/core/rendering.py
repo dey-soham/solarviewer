@@ -26,8 +26,8 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import clear_figure
+from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
-from .presets import display_range
 from ..processing.sky_view import (
     PASSING,
     KeptView,
@@ -42,6 +42,7 @@ from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import ITSELF_NEEDED
+from ..ui.styles import theme_manager
 
 logger = logging.getLogger(__name__)
 
@@ -157,7 +158,7 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
     ``composite_field``, ``composite_title``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``difference_title``,
     ``draw_composite_over``, ``draw_contours``,
@@ -170,8 +171,13 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``, ``_view_target``
+    ``sun_on_image``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
+
+    # What stands round the image of a plot that is not compact (a figure that
+    # is saved may do without: core/pane_figure.py)
+    plot_axes = True
+    plot_colorbar = True
 
     def _get_render_state(self):
         """
@@ -424,8 +430,6 @@ class RenderingMixin:
         or as it is. Nothing happens to a file without one. The range is
         chosen afresh for what is now drawn. ``redraw`` False only records
         the choice (a preset draws itself)."""
-        from .presets import compute_range
-
         on = bool(on) and self.has_background()
         changed = on != self.background_subtracted
         if redraw and changed:
@@ -456,6 +460,7 @@ class RenderingMixin:
                 vmin, vmax = compute_range(data, "p1_99")
             else:
                 vmin, vmax = compute_range(data, {"ratio": "p1_99"}.get(self.radial_filter, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
@@ -474,7 +479,6 @@ class RenderingMixin:
         The range is chosen afresh for what is now drawn, since the old
         one was in another unit. ``redraw`` False only records the choice
         (a preset draws itself)."""
-        from .presets import compute_range
         from .radial_filter import MODES
 
         if mode not in MODES:
@@ -506,8 +510,9 @@ class RenderingMixin:
             data = self.display_data()
             # the sigma modes have a natural range; the ratio takes the data's;
             # a coronagraph image shown as it is needs its tails cut
-            plain = "p1_99" if self.is_coronagraph() else "minmax"
+            plain = "p1_99" if self.is_coronagraph() else self.usual_range()
             vmin, vmax = compute_range(data, {"off": plain, "ratio": "p1_99"}.get(mode, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
@@ -626,7 +631,6 @@ class RenderingMixin:
         data = self.display_data()
 
         self._update_transposed_cache(data)
-        transposed_data = self._cached_transposed
 
         stored_xlim = None
         stored_ylim = None
@@ -675,36 +679,62 @@ class RenderingMixin:
         # ...and what is marked on it, where that lies on this one
         self._carry_marks(kept_view, data.shape[:2], wcs_obj, header)
 
+        limits = None if stored_xlim is None or stored_ylim is None else (stored_xlim, stored_ylim)
+        ax = self.draw_plot(norm, cmap, stretch, vmin_val, vmax_val, limits, interpolation)
+
+        self.init_region_editor(ax)
+        self._init_box_zoom(ax)
+
+        # Draw now rather than when idle, so it happens under the wait cursor
+        self.canvas.draw()
+
+        if self.cursor_readout.state_label.text() == "no image":
+            self.cursor_readout.set_state(READOUT_HINT)
+
+        # Save state for next update
+        self._last_rendered_state = state
+
+        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)
+        # What that range is of, as drawn (a view being converted names
+        # its new unit before the new image is loaded)
+        self._shown_key = self.range_key()
+
+    def draw_plot(self, norm, cmap, stretch, vmin, vmax, limits=None, interpolation="nearest"):
+        """Draw what the pane shows on its figure, which is empty: the image,
+        what is written round it, and all that lies over it. ``limits`` ((x0,
+        x1), (y0, y1)) is the view, None the whole image. Returns the axes.
+
+        All that a pane draws is drawn here, and only that: what is about the
+        screen (the canvas, the tools) comes after it. A figure that is saved
+        is drawn by it too (core/pane_figure.py)."""
+        fits_flag = self._cached_fits_flag
+        header, csys_record = self._cached_fits_header or {}, self._cached_csys_record or {}
+        wcs_obj = self._get_wcs_object(fits_flag, header, self._cached_csys, self._cached_summary)
         ax, im = self._draw_image_axes(
-            wcs_obj,
-            transposed_data,
-            cmap,
-            norm,
-            interpolation,
-            fits_flag,
-            header,
-            csys_record,
+            wcs_obj, self._cached_transposed, cmap, norm, interpolation, fits_flag, header, csys_record
         )
         draw_at_screen_resolution(im)
         self.paint_composite(im)
-        if stored_xlim is None:
-            stored_xlim, stored_ylim = self.composite_field() or (None, None)
+        if limits is None:
+            limits = self.composite_field()
 
-        if stored_xlim is not None and stored_ylim is not None:
-            ax.set_xlim(stored_xlim)
-            ax.set_ylim(stored_ylim)
+        if limits is not None:
+            ax.set_xlim(limits[0])
+            ax.set_ylim(limits[1])
         # (a line drawn over the edge of the image does not widen the view)
         ax.set_autoscale_on(False)
 
         self._set_plot_title(ax, fits_flag, header, csys_record)
 
         # The colorbar's range: ZScale finds its own, from the image
-        bar_min, bar_max = _drawn_range(norm, stretch, vmin_val, vmax_val)
+        bar_min, bar_max = _drawn_range(norm, stretch, vmin, vmax)
         cb = self._add_colorbar(ax, im, stretch, bar_min, bar_max)
 
         self._apply_plot_customization(ax, cb)
         if self.compact_plot:
             self._make_compact(ax, cb, bar_min, bar_max)
+        elif not self.plot_axes:
+            self._hide_axes(ax)
 
         self.draw_composite_over(ax)
         self._draw_beam(ax)
@@ -724,25 +754,9 @@ class RenderingMixin:
         ):
             self.draw_contours(ax)
 
-        self.init_region_editor(ax)
         self.redraw_measurements()
-        self._init_box_zoom(ax)
-
         self._apply_layout_settings()
-
-        # Draw now rather than when idle, so it happens under the wait cursor
-        self.canvas.draw()
-
-        if self.cursor_readout.state_label.text() == "no image":
-            self.cursor_readout.set_state(READOUT_HINT)
-
-        # Save state for next update
-        self._last_rendered_state = state
-
-        self._last_norm_params = (vmin_val, vmax_val, stretch, gamma)
-        # What that range is of, as drawn (a view being converted names
-        # its new unit before the new image is loaded)
-        self._shown_key = self.range_key()
+        return ax
 
     def _norm_for(self, *args):
         """The norm what is shown is drawn with (_make_norm's arguments)."""
@@ -920,11 +934,14 @@ class RenderingMixin:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
             self._marks_carried = view
 
+    marks_moved = 0  # how often: a region is the same one, in other pixels
+
     def _move_marks(self, move):
         """The regions, annotations, measured lines and the solar disk where
         ``move`` (a marks_map) puts them, turned and sized as the pixels
         under them are.
         One that cannot be placed stays as it is."""
+        self.marks_moved += 1
         self.forget_annotation_history()
         regions = list(getattr(self, "regions", []))
         boxes = [
@@ -1267,13 +1284,11 @@ class RenderingMixin:
         """Add the colorbar (dropping out-of-range ticks for non-linear
         stretches); a slim one, close to the image, for a compact plot. The
         picture of a composite has a key instead (make_room_for_key)."""
-        if self.painted_composite() is not None:
+        wanted = self.pane_colorbar if self.compact_plot else self.plot_colorbar
+        if not wanted or self.painted_composite() is not None:
             self.colorbar = None
             return None
         if self.compact_plot:
-            if not self.pane_colorbar:
-                self.colorbar = None
-                return None
             # A strip over the image, as wide as the image: placed by a
             # locator from the box the image settles into (its aspect is
             # fixed) each time it is drawn
@@ -1309,19 +1324,24 @@ class RenderingMixin:
         range's ends."""
         ax.set_title("")
         if not self.pane_axes:
-            coords = getattr(ax, "coords", None)
-            if coords is not None:
-                for coord in coords:
-                    coord.set_axislabel("")
-                    coord.set_ticklabel_visible(False)
-                    coord.set_ticks_visible(False)
-            else:
-                ax.set_xlabel("")
-                ax.set_ylabel("")
-                ax.set_xticks([])
-                ax.set_yticks([])
+            self._hide_axes(ax)
         if cb is not None:
             self._style_compact_colorbar(cb, vmin_val, vmax_val)
+
+    @staticmethod
+    def _hide_axes(ax):
+        """No ticks, numbers and names round the image."""
+        coords = getattr(ax, "coords", None)
+        if coords is not None:
+            for coord in coords:
+                coord.set_axislabel("")
+                coord.set_ticklabel_visible(False)
+                coord.set_ticks_visible(False)
+        else:
+            ax.set_xlabel("")
+            ax.set_ylabel("")
+            ax.set_xticks([])
+            ax.set_yticks([])
 
     def _style_compact_colorbar(self, cb, vmin_val, vmax_val):
         """The strip's values over it: a few round ones within the range,
@@ -1404,10 +1424,14 @@ class RenderingMixin:
                 self._labels_were_of[label] = now
         self.schedule_plot("Plot style applied")
 
+    @property
+    def plot_is_dark(self):
+        """Whether the plot has the colours of the dark theme."""
+        return theme_manager.is_dark
+
     def _apply_plot_customization(self, ax, cb):
         """Apply the plot style: labels, fonts, colors, ticks, borders."""
         from ..processing.plot_style import apply_plot_settings
-        from ..ui.styles import theme_manager
 
         def on_error(message):
             logger.error(f"{message}")
@@ -1418,7 +1442,7 @@ class RenderingMixin:
             cb,
             self.plot_style(),
             self.figure,
-            dark=theme_manager.is_dark,
+            dark=self.plot_is_dark,
             bunit=self.display_unit() or None,
             on_error=on_error,
         )
@@ -1436,8 +1460,6 @@ class RenderingMixin:
                 self._apply_layout_settings()  # (its key is of the theme)
         else:
             self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
-            for text in self.figure.texts:
-                text.set_color(matplotlib.rcParams["text.color"])
         self.canvas.draw_idle()
 
     def _draw_beam(self, ax):

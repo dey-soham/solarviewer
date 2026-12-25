@@ -162,6 +162,17 @@ class WindowDialogsMixin:
 
         self._show_one(RadioCalculatorDialog)
 
+    def show_time_series(self):
+        """Light curves and more of the images of the folder, beside them:
+        the one window of it."""
+        try:
+            with busy("Opening the time series…", self):
+                from ..analysis.window import TimeSeriesWindow
+            self._show_one(TimeSeriesWindow)
+        except Exception:
+            logger.exception("Could not open Time series")
+            show_error(self, "Could not open Time series", OPEN_FAILED, traceback.format_exc())
+
     def show_format_conversion_dialog(self):
         """Show the dialog for batch format conversion (CASA \u2194 FITS)"""
         try:

@@ -43,7 +43,7 @@ NEW = (
     ("Through a folder", (
         Thing("Play", "The images one after another in one range of values. The strip under the image has them all "
               "in time, with their light curve: click in it, or drag along.",
-              "Image → Play the images of its folder", "Space"),
+              "Image → Play the timeline", "Space"),
         Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
               "frequency, with spectra and fits.", "Tools → Time series…"),
         Thing("Planes of a cube", "The channels or times of a cube, with a control under the image.",

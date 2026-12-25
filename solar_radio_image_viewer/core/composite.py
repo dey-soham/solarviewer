@@ -18,7 +18,6 @@ import os
 import threading
 import traceback
 import weakref
-from contextlib import contextmanager, nullcontext
 from typing import NamedTuple
 
 import numpy as np
@@ -27,7 +26,6 @@ from PyQt5.QtGui import QImage
 
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
-from ..ui.styles import theme_manager
 from .session import pane_entry
 
 logger = logging.getLogger(__name__)
@@ -105,11 +103,12 @@ class CompositeMixin:
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``current_image_data``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
-    ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``_nav_axes``,
-    ``offer_composites``, ``page``, ``plane``, ``planes``, ``plot_from_controls``,
+    ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
+    ``_nav_axes``, ``offer_composites``, ``page``, ``plane``, ``planes``,
+    ``plot_colorbar``, ``plot_from_controls``, ``plot_is_dark``,
     ``_plot_pending``, ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
     ``_refresh_metadata_cache``, ``_server_connection``,
-    ``_server_image``, ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
+    ``_server_image``, ``show_beam_checkbox``,
     ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
     ``_title_and_time``, ``_title_time``, ``_update_beam_position``,
     ``_view_kind``
@@ -525,13 +524,14 @@ class CompositeMixin:
         return " · ".join(filter(None, (when, what, where)))
 
     def draw_composite_over(self, axes):
-        """The contours of the composite, and the Sun's limb, over the image."""
+        """The contours of the composite, and the Sun's limb if no overlay
+        has it, over the image."""
         drawing = self.shown_composite()
         if drawing is None:
             return
         from ..processing.composite_look import draw_over
 
-        self._composite_over = draw_over(axes, drawing, limb=not self.show_solar_disk_checkbox.isChecked())
+        self._composite_over = draw_over(axes, drawing, limb=not self.limb_is_drawn())
 
     def make_room_for_key(self, margins):
         """The key of the composite, beside the image where the colorbar of one
@@ -546,9 +546,11 @@ class CompositeMixin:
             axes.set_facecolor("black")  # (the ground of a pan, and where no image reaches)
         inside = self.compact_plot or not drawing.paints
         key = self._composite_key = Key(
-            axes, drawing, dark=theme_manager.is_dark, kelvin=self._view_kind()[1] == "k",
+            axes, drawing, dark=self.plot_is_dark, kelvin=self._view_kind()[1] == "k",
             size=SIZE * self.plot_settings["colorbar_tick_fontsize"] / 10, inside=inside,
         )
+        if not self.plot_colorbar:
+            return margins  # (a figure that is saved may do without)
         if inside:
             key.fit(**margins)
             return margins
@@ -556,14 +558,6 @@ class CompositeMixin:
         if not self.plot_settings["use_tight_layout"]:
             edge = min(edge, margins["right"])
         return {**margins, "right": key.fit(**{**margins, "right": edge})}
-
-    @contextmanager
-    def figure_to_save(self):
-        """While the figure is saved: the key of its composite with all that it
-        says, whatever there is room for on screen."""
-        key = self._composite_key
-        with key.whole(below=self.painted_composite() is None) if key is not None else nullcontext():
-            yield
 
     def mark_composite(self):
         """The names on the image and the beams, where the view as it is now
@@ -576,7 +570,7 @@ class CompositeMixin:
         for artist in self._composite_marks:
             artist.remove()
         self._composite_seen = view_of(axes)
-        if not self._composite_key.columns:
+        if self.plot_colorbar and not self._composite_key.columns:
             self._composite_key.settle()
         self._composite_marks = draw_marks(axes, drawing, beams=self.show_beam_checkbox.isChecked())
 
@@ -617,7 +611,7 @@ def _restore_composite(pane, saved, files):
         named = image["path"]
         image["path"] = files.find(named) if isinstance(named, dict) else None
         if image["path"] and not files.is_there(image["path"]):
-            files.missing.append(f"A composite goes without {image['path']}: it does not exist.")
+            files.notes.append(f"A composite goes without {image['path']}: it does not exist.")
     pane.composite, pane.composite_on = from_saved(saved), bool(on)
     pane._composite_at = own if remote else files.find(own)
     pane.composite_folder = folder if remote or folder is None else files.find(folder)

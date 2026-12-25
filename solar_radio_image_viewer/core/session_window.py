@@ -14,16 +14,17 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import QSettings, QTimer
+from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
-from ..ui.busy import busy
+from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..version import __version__
+from .compare import MAX_PANES
 from .session import (
     FORMAT,
     SUFFIX,
@@ -31,6 +32,7 @@ from .session import (
     Files,
     SessionError,
     images_in,
+    name_anew,
     pane_state,
     read_session,
     summary,
@@ -44,8 +46,9 @@ SESSION_FILTER = f"SolarViewer sessions (*{SUFFIX});;All files (*)"
 # In the environment of a SolarViewer that was started again, by itself, with
 # images open: they come back
 STARTED_AGAIN = "SOLARVIEWER_STARTED_AGAIN"
-# How often what is open is kept, if it changed
-KEEP_EVERY_MS = 60_000
+# How often what is open is kept, if it changed; and how soon it is tried again
+# where that came in the middle of something
+KEEP_EVERY_MS, KEEP_SOON_MS = 60_000, 2_000
 NAMED = 8  # how many of a session's files are named in a tooltip
 
 LAST_SESSION = "the last session"
@@ -79,6 +82,12 @@ def _told(path):
     return summary(session), names, written
 
 
+class _Keeping(QObject):
+    """Brings what came of keeping what is open from its thread to the window."""
+
+    ended = pyqtSignal(str)  # why it could not be kept, "" when it was
+
+
 class SessionsMixin:
     """Saves what is open in the window, and opens it again.
 
@@ -92,9 +101,12 @@ class SessionsMixin:
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
     _keep_timer = None  # running from when the window is up
+    _keeping = None  # tells what came of it (_Keeping)
     _kept = None  # what was kept last
+    _not_kept = ""  # why it could not be, as the user was told
     _restoring = False  # a session is being opened: not all of it is there
     _before = None  # what was open before that
+    _fetching = False  # the images of a session that waited for a server are
     _session_path = None  # the session saved or opened last
 
     # ------------------------------------------------------------- the commands
@@ -109,8 +121,9 @@ class SessionsMixin:
         path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
         if not path:
             return
+        files = Files(os.path.dirname(os.path.abspath(path)))
         try:
-            state = self.session_state(Files(os.path.dirname(os.path.abspath(path))))
+            state = self.session_state(files)
             write_session(path, state)
         except SessionError as e:
             show_error(self, "Could not save the session", str(e))
@@ -118,6 +131,8 @@ class SessionsMixin:
         self._session_path = path
         remember_session(path)
         self.statusBar().showMessage(f"Session saved: {os.path.basename(path)} · {summary(state)}")
+        if files.notes:
+            self.say_unopened([(note, None) for note in files.notes], title="Not everything is in the session")
 
     def _session_folder(self):
         """Where a session is saved, unless the user says otherwise: beside
@@ -188,11 +203,13 @@ class SessionsMixin:
             if told.get(path) is None:
                 continue
             has, names, written = told[path]
+            # (there are two where two SolarViewers ran: by the first image one tells which)
+            line = " · ".join([has, *names[:1]])
             if path in kept.cut_short:
-                text, line = "Restore what was open", f"After a crash · {has}"
+                text, line = "Restore what was open", f"After a crash · {line}"
                 tip = "SolarViewer did not get to closing. What was open then, or a minute before:"
             else:
-                text, line, tip = "Last session", has, "What was open when SolarViewer was last closed:"
+                text, tip = "Last session", "What was open when SolarViewer was last closed:"
             listed = [*names[:NAMED], f"and {len(names) - NAMED} more"] if len(names) > NAMED + 1 else names
             offered.append(LastSession(
                 str(path), text, line, f"{when(written)} {time.strftime('%H:%M', time.localtime(written))}",
@@ -266,14 +283,14 @@ class SessionsMixin:
     @staticmethod
     def _pane_state(pane, files):
         if pane.session_waiting is not None:
-            return pane.session_waiting
+            return name_anew(pane.session_waiting, pane.session_files, files)
         if pane.current_image_data is None:
             return None
         image = pane._server_image
         if image is not None:
             named = {"server": image.account, "path": image.path}
         else:
-            named = files.name(pane.image_on_screen()[0])  # (while a series plays, that of the moment)
+            named = files.name(pane.image_on_screen()[0])  # (one that is played is not the pane's own)
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening
@@ -311,7 +328,7 @@ class SessionsMixin:
         except Cancelled:
             return None
         here = True
-        if any(pane.imagename or pane.session_waiting for pane in self.all_panes()):
+        if self._anything_open():
             here = self._ask_open_here(name, session)
             if here is None:
                 return None
@@ -320,6 +337,10 @@ class SessionsMixin:
             return self._restore(session, files, here, name)
         finally:
             self._restoring, self._before = False, None
+
+    def _anything_open(self):
+        """Whether a pane has an image, or waits for one of a server."""
+        return any(pane.imagename or pane.session_waiting for pane in self.all_panes())
 
     def _ask_open_here(self, name, session):
         """Whether the ``session`` replaces what is open (True), or its tabs
@@ -338,22 +359,27 @@ class SessionsMixin:
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())
         box.exec_()
+        box.deleteLater()  # (it would stay with the window, unseen)
         return {here: True, add: False}.get(box.clickedButton())
 
     def _restore(self, session, files, here, name):
         """Open the tabs of ``session``: the one in front first, each image
         drawn once, behind what is shown until its tab is whole. What was open
         is closed once the first is there, if ``here``. Returns whether
-        anything opened, None if the user cancelled before that."""
+        anything opened, None if the user cancelled before that: then what
+        was open is as it was."""
         refused = []  # why each image that did not open did not, and its details
         tabs = {}  # the tab's place in the session -> (its state, its panes that can open, by slot)
         for place, tab in enumerate(session["tabs"]):
             panes = {}
-            for slot, state in enumerate(tab.get("panes") or []):
-                named = state.get("file") if isinstance(state, dict) else None
-                if not isinstance(named, dict):
+            for slot, state in enumerate(tab["panes"]):
+                named = state and state.get("file")
+                if not named or not named.get("path"):
                     continue
-                if "server" in named or files.is_there(files.find(named)):
+                if slot >= MAX_PANES:  # (written into the file by hand)
+                    name_of_it = os.path.basename(named["path"])
+                    refused.append((f"{name_of_it} is not opened: a tab holds {MAX_PANES} images at most.", None))
+                elif "server" in named or files.is_there(files.find(named)):
                     panes[slot] = state
                 else:
                     refused.append((f"{files.find(named)} does not exist.", None))
@@ -362,7 +388,7 @@ class SessionsMixin:
         front = session.get("active_tab", 0)
         order = sorted(tabs, key=lambda place: (place != front, place))
         total = sum("server" not in state["file"] for _tab, panes in tabs.values() for state in panes.values())
-        before = list(self.tabs) if here or not any(p.imagename for p in self.all_panes()) else []
+        before = list(self.tabs) if here or not self._anything_open() else []
         pages, done, cancelled = {}, 0, False  # place -> page
 
         with busy(f"Opening {name}…", self), one_wait(self) as work:
@@ -376,20 +402,29 @@ class SessionsMixin:
                     cancelled = not self._open_pane(
                         page, panes[slot], states[slot], files, refused, work, (done, total)
                     )
-                if not self._finish_page(page, tab, panes, files):
-                    if cancelled:
-                        break
-                    continue
-                if not pages:
-                    self.tab_widget.setCurrentWidget(page)
-                    for old in before:
-                        self.close_tab(self.tabs.index(old))
-                pages[place] = page
+                if cancelled and not pages:  # (nothing that was open is closed yet)
+                    self.close_tab(self.tabs.index(page))
+                    break
+                if self._finish_page(page, tab, panes, files):
+                    if not pages:
+                        self.tab_widget.setCurrentWidget(page)
+                        for old in before:
+                            self.close_tab(self.tabs.index(old))
+                    pages[place] = page
                 if cancelled:
                     break
+        if pages:
+            self._give_image_the_keyboard()
         self._say_restored(name, session, refused, files, pages, cancelled)
         self.open_waiting_images()
         return True if pages else None if cancelled else False
+
+    def _give_image_the_keyboard(self):
+        """As after an image is opened: Space, the arrows and the letters are
+        for the one shown."""
+        pane = self.tab_widget.currentWidget()
+        if pane.current_image_data is not None:
+            pane.canvas.setFocus()
 
     def _place_for(self, place, pages):
         """Where among the tabs the session's tab ``place`` goes: beside those
@@ -402,7 +437,7 @@ class SessionsMixin:
     def _page_for(self, tab, states, place):
         """A new page for ``tab``, behind the one shown, and its panes for
         ``states``, by their slots, still empty."""
-        page = self.add_new_tab(str(tab.get("name") or "Tab"), place=place).page
+        page = self.add_new_tab("Tab", place=place).page
         panes = page.arrange(tab.get("layout"), list(states), tab.get("axes"), tab.get("colorbar"))
         for slot, pane in panes.items():
             pane.linked = False  # (until all are there: no pane follows one that opens)
@@ -418,7 +453,7 @@ class SessionsMixin:
         that does not open leaves its pane empty."""
         named = state["file"]
         if "server" in named:
-            wait_for_server(pane, state)
+            wait_for_server(pane, state, files)
             return True
         path = files.find(named)
         pane.batch_position = position if position[1] > 1 else None
@@ -456,7 +491,8 @@ class SessionsMixin:
                 page.remove_pane(pane)
         active = there.get(tab.get("active_pane")) or next(iter(there.values()))
         page.set_active_pane(active)
-        self.tab_widget.tabBar().rename(self.tabs.index(page), str(tab.get("name") or ""))
+        name = tab.get("name")
+        self.tab_widget.tabBar().rename(self.tabs.index(page), name if isinstance(name, str) else "")
         for index in range(page.inspector_tabs.count()):
             if page.inspector_tabs.tabText(index) == tab.get("inspector") and page.inspector_tabs.isTabVisible(index):
                 page.inspector_tabs.setCurrentIndex(index)
@@ -465,7 +501,11 @@ class SessionsMixin:
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
         for slot, pane in there.items():
             pane.linked = tab["panes"][slot].get("linked", True) is not False
-        page.player.restore(tab.get("playing") or {}, files)
+        try:
+            page.player.restore(tab.get("playing") or {}, files)
+        except Exception:  # (written by hand, perhaps)
+            logger.warning("How the images of a tab are played could not be read", exc_info=True)
+            files.notes.append(f"How the images of {active.shown_name()} are played could not be read.")
         self._renew_region_keys(page)
         page.refresh_sync()
         page.update_title()
@@ -489,57 +529,111 @@ class SessionsMixin:
         opened = [pane for page in pages.values() for pane in page.panes]
         shown = sum(pane.current_image_data is not None for pane in opened)
         waiting = [pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting]
+        if cancelled and not pages:
+            self.statusBar().showMessage("Cancelled: what was open stays as it was")
+            return
         if cancelled:
             said = f"Cancelled: {shown} of {total} images opened"
+        elif not total:
+            said = f"There are no images in {name}"
         else:
             what = "Last session" if name == LAST_SESSION else name
-            said = f"{what}: {shown} image{'' if shown == 1 else 's'} opened"
+            some, of = (f"{shown} of {total}", total) if refused else (shown, shown)
+            said = f"{what}: {some} image{'' if of == 1 else 's'} opened"
         if waiting:
             wait = "1 waits" if len(waiting) == 1 else f"{len(waiting)} wait"
             said += f" · {wait} for a connection to {', '.join(sorted(set(waiting)))}"
         self.statusBar().showMessage(said)
-        notes = [(note, None) for note in files.missing]
+        self._say_what_is_not_as_it_was(refused, files, total)
+
+    def _say_what_is_not_as_it_was(self, refused, files, total):
+        """In one window why each of ``refused`` did not open, of ``total``
+        images, and what of the others is not as it was."""
+        # (once: the images that wait for a server are of the same files)
+        notes, files.notes = files.notes, []
         if refused or notes:
-            self.say_unopened(refused + notes, total)
+            title = None  # (as for files that do not open)
+            if not refused:
+                title = "Not everything is as it was saved"
+            elif total > 1:
+                title = f"Could not open {len(refused)} of {total} images"
+            self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
     def open_waiting_images(self):
         """Open the images of a session that wait for the server connected to
-        now."""
+        now, once nothing else is being opened."""
         connection = self.remote_connection
-        if connection is None or not connection.is_connected():
+        if connection is None or not connection.is_connected() or self._fetching:
+            return  # (it is told of the connection more than once)
+        if is_busy():
+            QTimer.singleShot(100, self.open_waiting_images)
             return
-        for pane in self.all_panes():
-            state = pane.session_waiting
-            if state is not None and state["file"]["server"] == connection.connection_info:
-                if open_waiting(pane, connection, Files()) is None:
-                    return  # (cancelled: the others wait on)
+        waiting = [
+            pane for pane in self.all_panes()
+            if pane.session_waiting is not None
+            and pane.session_waiting["file"]["server"] == connection.connection_info
+        ]
+        if not waiting:
+            return
+        self._fetching = True
+        try:
+            # (busy: what is dropped, or sent by a tool, while they are fetched opens after them)
+            with busy(f"Opening the images on {connection.connection_info}…", self):
+                for pane in waiting:
+                    files = pane.session_files
+                    if open_waiting(pane, connection) is None:
+                        return  # (cancelled: the others wait on)
+                    if pane is self.tab_widget.currentWidget():
+                        self._give_image_the_keyboard()
+                    self._say_what_is_not_as_it_was([], files, 1)
+        finally:
+            self._fetching = False
 
     # ------------------------------------------------- the one kept by itself
     def start_keeping_session(self):
         """From now on (the window is up) what is open is kept: every minute,
         if it changed, and when SolarViewer is closed."""
-        self._keep_timer = QTimer(self)
+        self._keeping = _Keeping()
+        self._keeping.ended.connect(self._session_kept)
+        self._keep_timer = QTimer(self, singleShot=True)
         self._keep_timer.timeout.connect(self._keep_session)
         self._keep_timer.start(KEEP_EVERY_MS)
 
     def _keep_session(self):
         """Keep what is open, on a thread, if it is not as it was kept last."""
-        if self._restoring:
+        # While an image loads, or a session opens, what is there is neither
+        # what was open nor what will be
+        between = self._restoring or is_busy()
+        self._keep_timer.start(KEEP_SOON_MS if between else KEEP_EVERY_MS)
+        if between:
             return
         state = self.session_state(Files())
         now = state and (state["active_tab"], state["tabs"])
         if state is None or now == self._kept:
             return
         self._kept = now
+        keep, keeping = self.kept_sessions.keep, self._keeping  # (there till the thread is done, the window may not be)
 
         def write():
             try:
-                self.kept_sessions.keep(state)
-            except (OSError, SessionError) as e:
+                keep(state)
+            except SessionError as e:
                 logger.warning(f"What is open could not be kept: {e}")
+                keeping.ended.emit(str(e))
+            else:
+                keeping.ended.emit("")
 
         threading.Thread(target=write, name="keep-session", daemon=True).start()
+
+    def _session_kept(self, why_not):
+        """What is open was kept, or could not be: then it is tried again at
+        the next minute, and said once."""
+        if why_not:
+            self._kept = None
+            if why_not != self._not_kept:
+                self.statusBar().showMessage(f"What is open is not being kept for the next start: {why_not}")
+        self._not_kept = why_not
 
     def close_session(self):
         """SolarViewer closes: what is open is the last session; or, closed

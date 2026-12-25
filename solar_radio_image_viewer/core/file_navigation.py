@@ -204,7 +204,8 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``close_overview``, ``composite_waits``, ``contour_layers``, ``converted_to``,
+    ``_against``, ``canvas``, ``close_overview``, ``compared``, ``composite_waits``,
+    ``content_changed``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``place_in_list``, ``plane``,
@@ -274,8 +275,10 @@ class FileNavigationMixin:
             loaded = self._open_from(path)
             if loaded:
                 self.close_overview()  # (what was picked is to be seen)
+                self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
-                keep_picture(path, drawer(self.image_plot))
+                # (what differs from another image is no picture of the file)
+                keep_picture(path, drawer(self.image_plot) if self.compared is None else None)
                 self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
                 ))
@@ -398,6 +401,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(local_path, image)
             if loaded:
+                self.canvas.setFocus()
                 self.show_status_message(self.with_range_note(
                     f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
                 ))
@@ -629,6 +633,8 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
+        if not self._known_beside(self.source_path()):
+            near = []  # (a difference is only just asked for)
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
@@ -711,6 +717,7 @@ class FileNavigationMixin:
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
         self._refresh_overview_button()
         self.timeline.show_place()
+        self.content_changed.emit()
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")
@@ -1210,7 +1217,7 @@ class FileNavigationMixin:
         let go."""
         if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
             return False
-        if through == "file" and self._step_at_once(kind):
+        if self._step_at_once(kind, through):
             return True
         try:
             return getattr(self, f"_on_{kind}_{through}")()
@@ -1219,16 +1226,16 @@ class FileNavigationMixin:
             self._step_settling = True
             QTimer.singleShot(0, self._step_settled)
 
-    def step_by_button(self, kind):
-        """One of the buttons beside the position in the list: "prev" or
-        "next"."""
-        return self._step_at_once(kind) or getattr(self, f"_on_{kind}_file")()
+    def step_by_button(self, kind, through="file"):
+        """One of the buttons beside the position in the list, or beside the
+        plane's name (``through`` "plane"): "prev" or "next"."""
+        return self._step_at_once(kind, through) or getattr(self, f"_on_{kind}_{through}")()
 
-    def _step_at_once(self, kind):
+    def _step_at_once(self, kind, through):
         """Take a step by a picture of the image it comes to, if that is
         there already: it is on screen at once, and the image follows when
         the steps rest (core/playback.py). Whether it was."""
-        return self.page is not None and self.page.player.step(self, kind)
+        return self.page is not None and self.page.player.step(self, kind, through)
 
     def _step_settled(self):
         self._step_settling = False
@@ -1316,6 +1323,21 @@ class FileNavigationMixin:
         window = self._file_list_window
         if window is not None and not sip.isdeleted(window):
             window.refresh()
+
+    def open_in_folder(self, folder, images, index):
+        """Go over to ``images[index]``, and step through its ``folder`` from
+        then on: the display is kept as from one image to the next."""
+        self._file_list, self._file_list_index = list(images), -1  # (till one of them shows)
+        if self._is_remote_mode:
+            self._load_file_index(index)
+            # The pane's own listing (for its filter and playlist) of the folder
+            # of the image it shows now: the one before, if this did not come
+            self._remote_base_dir = posixpath.dirname(self._server_image.path)
+            self._populate_remote_file_list()
+        else:
+            self._file_base_dir = folder
+            self._load_file_index(index)
+            self._scan_directory_files(rescan_only=True)
 
     def open_listed(self, path):
         """Open ``path``, one of the file list, picked by the user. Returns

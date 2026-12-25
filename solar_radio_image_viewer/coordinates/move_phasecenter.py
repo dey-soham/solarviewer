@@ -11,14 +11,16 @@ import argparse
 import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
-from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path
+from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path, write_with_beams
 from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
-from ..processing.image_parts import STORAGE_KEYS, take_stokes
+from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
+from ..processing.layer_geometry import to_j2000
 from ..processing.outputs import complete, output_name
+from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
 from . import sun_centre
 from .observer import day_alone
-from .sky_grid import sky_wcs
+from .sky_grid import sky_wcs, turned
 
 
 def _remove(*paths):
@@ -74,6 +76,38 @@ def _pixel_grid(header):
     return tuple(int(header[f"NAXIS{axis}"]) for axis in (1, 2)) + tuple(float(size) for size in sizes)
 
 
+def _with_the_sun(header, data):
+    """The plane of a FITS image to find the Sun in: Stokes I, wherever it is
+    among those the image has, or their first where there is none; of a cube
+    the first channel."""
+    axis = fits_stokes_axis(header)
+
+    def plane(index):
+        at = [0] * (data.ndim - 2)
+        if axis is not None:
+            at[data.ndim - axis] = index
+        return data[tuple(at)]
+
+    try:
+        return read_planes(fits_stokes_labels(header), "I", plane)["I"]
+    except StokesUnavailable:
+        return plane(0)
+
+
+def _in_2000(header, ra, dec, back=False):
+    """The position (ra, dec), in degrees, of the image with the FITS
+    ``header`` in RA/Dec of the year 2000, in which the Sun's is known: the
+    same but in an old image, whose RA/Dec are those of 1950. ``back``: the
+    position in 2000 in those of the image."""
+    if header_frame(header) != "radec":
+        return ra, dec
+    turn = to_j2000(sky_wcs(header), utc_time(header_time(header)))
+    if turn is None:
+        return ra, dec
+    ra, dec = turned(ra, dec, turn.T if back else turn)
+    return float(ra % 360), float(dec)
+
+
 FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
 NO_SKY = "The image has no sky coordinates"  # (neither of these)
 
@@ -106,14 +140,16 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
         header, data = hdul[0].header, hdul[0].data
         if shift.get("grid") is not None:
             _check_like(header, shift)
+        place = None if stokes is None else stokes_place(header, stokes)
         if stokes is not None:
             header, data = take_stokes(header, data, stokes)
         ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
+        own = _in_2000(header, ra, dec, back=True)
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
         if x is None or y is None:
-            x, y = WCS(header).celestial.all_world2pix(ra, dec, 0)
+            x, y = WCS(header).celestial.all_world2pix(*own, 0)
         header["CRPIX1"], header["CRPIX2"] = float(x) + 1, float(y) + 1  # (FITS counts from 1)
-        header["CRVAL1"], header["CRVAL2"] = ra, dec
+        header["CRVAL1"], header["CRVAL2"] = own
         header.add_history("Phase centre shifted with SolarViewer (ephemeris-based)")
         header.add_history(f"True solar RA={ra:.6f} deg, DEC={dec:.6f} deg")
         header.add_history(f"Apparent pixel position (0-based): ({x:.2f}, {y:.2f})")
@@ -121,7 +157,7 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
             data = centred(data, header)
         for key in STORAGE_KEYS:
             header.remove(key, ignore_missing=True)
-        fits.writeto(outfile, data, header, overwrite=True)
+        write_with_beams(hdul, outfile, data, header, place)
 
 
 def _shift_file(task):
@@ -480,8 +516,7 @@ class SolarPhaseCenter:
         if self.msname:
             radec_str, radeg, decdeg = self.get_phasecenter()
         else:
-            radeg = header.get("CRVAL1", 0)
-            decdeg = header.get("CRVAL2", 0)
+            radeg, decdeg = _in_2000(header, header.get("CRVAL1", 0), header.get("CRVAL2", 0))
 
         # The cell size (arcsec) and the size of the image, if they were not given
         nx, _ny, cell, _cell_y = result["grid"]
@@ -523,13 +558,7 @@ class SolarPhaseCenter:
         apparent_pix_y = None
 
         try:
-            # Get 2D data
-            if data.ndim == 4:
-                data_2d = data[0, 0, :, :]
-            elif data.ndim == 3:
-                data_2d = data[0, :, :]
-            else:
-                data_2d = data
+            data_2d = _with_the_sun(header, data)
 
             # Method 1: a Gaussian fitted to the Sun, if requested
             if fit_gaussian:
@@ -579,8 +608,7 @@ class SolarPhaseCenter:
             try:
                 # Use wcs_pix2world with 0-based pixel coordinates
                 world = w.wcs_pix2world([[apparent_pix_x, apparent_pix_y]], 0)[0]
-                apparent_ra = float(world[0])
-                apparent_dec = float(world[1])
+                apparent_ra, apparent_dec = _in_2000(header, float(world[0]), float(world[1]))
             except Exception as e:
                 print(f"Error converting pixel to world coordinates: {e}")
 
@@ -673,9 +701,11 @@ class SolarPhaseCenter:
         """:meth:`shift_phasecenter` of a CASA image."""
         ra, dec = shift["true_ra"], shift["true_dec"]
         x, y = shift.get("apparent_pix_x"), shift.get("apparent_pix_y")
+        with as_fits(imagename, f"{imagename}.wcs.fits") as path:
+            header = fits.getheader(path)
+        ra, dec = _in_2000(header, ra, dec, back=True)
         if x is None or y is None:
-            with as_fits(imagename, f"{imagename}.wcs.fits") as path:
-                x, y = WCS(fits.getheader(path)).celestial.all_world2pix(ra, dec, 0)
+            x, y = WCS(header).celestial.all_world2pix(ra, dec, 0)
         # CASA counts pixels from 0, and its CRVAL is in radians
         for key, value in (
             ("CRPIX1", x), ("CRPIX2", y), ("CRVAL1", np.deg2rad(ra)), ("CRVAL2", np.deg2rad(dec)),
@@ -827,7 +857,7 @@ def _write_centred(imagename):
     output = os.path.join(os.path.dirname(imagename), f"{image_stem(imagename)}_centered.fits")
     with as_fits(imagename, f"{output}.whole.fits") as path, fits.open(path) as hdul:
         header, data = hdul[0].header, hdul[0].data
-        fits.writeto(output, centred(data, header), header, overwrite=True)
+        write_with_beams(hdul, output, centred(data, header), header)
     print(f"Created a visually centred image: {output}")
 
 
