@@ -1437,12 +1437,13 @@ def poll(conn, handle, offset=0):
         st.result_path = result or handle.out_fits
         if st.total:
             st.done = st.total
+    more = len(log) >= _LOG_CHUNK  # (as much as one call reads: there may be more)
     # complete lines only, unless nothing more will come
     if log:
         cut = log.rfind(b"\n") + 1
-        if len(log) >= _LOG_CHUNK and cut == 0:
+        if more and cut == 0:
             cut = len(log)
-        if finished:
+        if finished and not more:
             cut = len(log)
         chunk = log[:cut]
         st.offset = offset + len(chunk)
@@ -1457,6 +1458,11 @@ def poll(conn, handle, offset=0):
         st.elapsed_s = max(0.0, ended - handle.submitted_at)
     elif handle.submitted_at and now:
         st.elapsed_s = max(0.0, now - handle.submitted_at)
+    if finished and more:  # its last lines say what became of it
+        rest = poll(conn, handle, st.offset)
+        if not rest.no_answer:
+            rest.new_lines, rest.warnings = st.new_lines + rest.new_lines, st.warnings + rest.warnings
+            return rest
     return st
 
 
