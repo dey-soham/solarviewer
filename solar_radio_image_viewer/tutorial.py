@@ -369,7 +369,7 @@ SECTIONS = (
     Section("timeline", "Images", "The timeline", (
         Para("With several images in its folder, the image has a timeline under it: every image at the "
              "time it was taken, with a light curve of them, and the image on screen marked. Images "
-             "without a time are counted instead."),
+             "without a time are counted instead. A cube of times has one of those ([[planes]])."),
         Heading("Go to an image"),
         Bullets((
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
@@ -604,6 +604,8 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
+            "the light curve is theirs.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
         Heading("Difference images"),
@@ -618,8 +620,9 @@ SECTIONS = (
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
-            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
-            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "The range is as wide below zero as above it, and leaves the few pixels that changed most "
+            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
             "In **K** and **Solar XY** both images are converted first, and then compared.",

@@ -7,6 +7,7 @@ import logging
 import threading
 import time
 from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -40,10 +41,12 @@ class Of(NamedTuple):
     # The region is drawn on an image turned to other coordinates: it stays at
     # its place on the Sun, and its corners are from the middle of that image
     turned: bool = False
+    cube: str = ""  # the file they are planes of, if they are
 
 
 class Curve:
-    """What is known of the images ``steps`` (paths), in their order."""
+    """What is known of the images ``steps`` (paths, or the numbers of a
+    cube's planes), in their order."""
 
     def __init__(self, steps, before=None):
         self.steps = steps
@@ -155,13 +158,25 @@ class LightCurve(QObject):
             if self._run is run and not sip.isdeleted(self):
                 self.grown.emit(curve)
 
+        def measure(paths, settings, took, workers):
+            if self._run is run:
+                measure_series(
+                    paths, settings, [region], tuple(CURVES),
+                    reference=drawn_on, follow_sun=drawn_on is not None,
+                    workers=workers, on_result=took, cancelled=lambda: self._run is not run,
+                )
+
+        def measure_plane(index):
+            settings = what.settings._replace(plane=curve.steps[order[index]])
+            measure([what.cube], settings, lambda _at, row: took(index, row), 1)
+
+        at_once = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
         try:
-            # (a process stays free, for the pictures of the images)
-            measure_series(
-                [curve.steps[place] for place in order], what.settings, [region], tuple(CURVES),
-                reference=drawn_on, follow_sun=drawn_on is not None,
-                workers=max(1, WORKERS - 1), on_result=took, cancelled=lambda: self._run is not run,
-            )
+            if what.cube:
+                with ThreadPoolExecutor(at_once, "light-curve") as planes:
+                    list(planes.map(measure_plane, range(len(order))))
+            else:
+                measure([curve.steps[place] for place in order], what.settings, took, at_once)
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
         if lost and file_signature(drawn_on) != drawn:

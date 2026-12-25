@@ -628,6 +628,8 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
+        if not self._known_beside(self.source_path()):
+            near = []  # (a difference is only just asked for)
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
@@ -1208,7 +1210,7 @@ class FileNavigationMixin:
         let go."""
         if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
             return False
-        if through == "file" and self._step_at_once(kind):
+        if self._step_at_once(kind, through):
             return True
         try:
             return getattr(self, f"_on_{kind}_{through}")()
@@ -1217,16 +1219,16 @@ class FileNavigationMixin:
             self._step_settling = True
             QTimer.singleShot(0, self._step_settled)
 
-    def step_by_button(self, kind):
-        """One of the buttons beside the position in the list: "prev" or
-        "next"."""
-        return self._step_at_once(kind) or getattr(self, f"_on_{kind}_file")()
+    def step_by_button(self, kind, through="file"):
+        """One of the buttons beside the position in the list, or beside the
+        plane's name (``through`` "plane"): "prev" or "next"."""
+        return self._step_at_once(kind, through) or getattr(self, f"_on_{kind}_{through}")()
 
-    def _step_at_once(self, kind):
+    def _step_at_once(self, kind, through):
         """Take a step by a picture of the image it comes to, if that is
         there already: it is on screen at once, and the image follows when
         the steps rest (core/playback.py). Whether it was."""
-        return self.page is not None and self.page.player.step(self, kind)
+        return self.page is not None and self.page.player.step(self, kind, through)
 
     def _step_settled(self):
         self._step_settling = False

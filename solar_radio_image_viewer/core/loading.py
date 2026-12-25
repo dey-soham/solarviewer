@@ -57,7 +57,8 @@ class LoadingMixin:
     ``schedule_plot``, ``set_range``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
-    ``_take_comparison``, ``_take_plane``, ``tb_btn``, ``threshold``
+    ``_take_comparison``, ``_take_plane``, ``tb_btn``, ``threshold``,
+    ``usual_range``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
@@ -496,11 +497,12 @@ class LoadingMixin:
         if data is not None:
             self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()
-            dmin, dmax = self.about_the_middle(*compute_range(data, "minmax"))
+            rule = self.usual_range()
+            dmin, dmax = self.about_the_middle(*compute_range(data, rule))
             self.set_range(dmin, dmax)
-            # (min to max of what is drawn, unless a filter changes that)
+            # (the range of what is drawn, unless a filter changes that)
             plain = self.radial_filter == "off" and not self.background_subtracted
-            self.show_range_preset("minmax" if plain else None)
+            self.show_range_preset(rule if plain else None)
             self.plot_from_controls()
 
             self.show_status_message(
