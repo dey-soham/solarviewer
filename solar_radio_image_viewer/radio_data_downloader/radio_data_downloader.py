@@ -736,7 +736,7 @@ def download_rstn_data(site: str, date: str, output_dir: str = ".", progress_cal
         return None
     os.makedirs(output_dir, exist_ok=True)
     path = os.path.join(output_dir, re.sub(r"\.gz$", "", hit[1], flags=re.IGNORECASE))
-    if not os.path.exists(path):
+    if not is_here(path):
         fetch(hit[0], path)
     _say(progress_callback, f"Downloaded: {os.path.basename(path)}")
     return path
