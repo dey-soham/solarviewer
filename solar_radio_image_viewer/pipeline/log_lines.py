@@ -21,6 +21,7 @@ no time, level or name of its own, and the rank of that entry.
 """
 
 import re
+from copy import copy
 from datetime import datetime
 
 LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
@@ -157,6 +158,11 @@ class LogLines:
         if state is not None:
             found.append(self._placed(None, state))
         return found
+
+    def begun(self, raw):
+        """The LogRecords of ``raw``, a line without its end: it may still be
+        written, so what follows is to be read as if it had not come yet."""
+        return copy(self).records(raw)
 
     def _placed(self, record, text):
         """``record`` (None for a further line, ``text``) with its rank."""

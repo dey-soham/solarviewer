@@ -110,7 +110,8 @@ HELP = (
     ),
 )
 HELP_NOTE = (
-    "Flagged solutions are left blank. X and Y are the first and the second polarization "
+    "Flagged solutions are left blank, or grey in a map with white in it. "
+    "X and Y are the first and the second polarization "
     "of a table (R and L with circular feeds, which the table does not say). Values under "
     "the cursor show at the bottom of the window. A table or file can also be dropped on it."
 )
@@ -158,8 +159,8 @@ class PlotTab(QWidget):
         self.path_label.setProperty("muted", "true")
         # Beside the path of what is shown; until there is something, in the
         # middle of the empty page
-        self.open_button, self.first_button = QPushButton("Open…"), QPushButton("Open…")
-        for button in (self.open_button, self.first_button):
+        self.open_button, self.empty_button = QPushButton("Open…"), QPushButton("Open…")
+        for button in (self.open_button, self.empty_button):
             button.setToolTip(f"{open_tip} (Ctrl+O)")
             button.clicked.connect(self.choose)
         self.open_button.hide()
@@ -182,7 +183,7 @@ class PlotTab(QWidget):
         self.note = empty_note(note)
         self.stack = QStackedWidget()  # the note, until there is something to plot
         self.stack.setMinimumHeight(PLOT_MIN_HEIGHT)
-        self.stack.addWidget(empty_page(self.note, self.first_button))
+        self.stack.addWidget(empty_page(self.note, self.empty_button))
         self.stack.addWidget(self.canvas)
         layout.addWidget(self.stack, 1)
 
@@ -210,7 +211,7 @@ class PlotTab(QWidget):
         """``path`` as the one shown, with ``facts`` about it."""
         self.path = str(path)
         self.open_button.show()
-        self.first_button.hide()
+        self.empty_button.hide()
         QSettings("SolarViewer", "SolarViewer").setValue(
             LAST_FOLDER, os.path.dirname(os.path.abspath(self.path))
         )
