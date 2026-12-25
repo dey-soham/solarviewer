@@ -22,12 +22,15 @@ from functools import lru_cache
 from typing import NamedTuple, Optional
 
 from .fits_io import named_as_fits
-from .image_meta import file_signature, image_header, observation_time
+from .image_meta import file_signature, image_header, observation_time, plane_frequency
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
 
 _FREQUENCY = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
+# How far in time (seconds) an image of another series than that of the image on
+# screen may be from it, or half the time between two of them if that is longer
+NEAR = 600
 
 
 # ------------------------------------------------------- folders and their files
@@ -257,7 +260,7 @@ class Around:
         self.index = series.index_of(path)
         self._listing = listing
         self._part = part  # which files were read of a large folder: (about which, how many); None: all
-        self._channels, self._plane = [], 0
+        self._channels, self._plane, self._wavelengths = [], 0, None
 
     def at(self, path, cancelled=None):
         """The same around ``path``, the image that was stepped to. The folders
@@ -351,15 +354,79 @@ class Around:
         own = series.cadence(series.frequency_of(self.index))
         return (own or min((cadence for cadence in cadences if cadence), default=1.0)) / 2
 
+    # --- the other channels of its instrument
+
+    def wavelengths(self, cancelled=None):
+        """{the wavelength (Å): its image, a :class:`Found`} of the other
+        channels of the instrument that took it (AIA at 171 Å), each the nearest
+        in time and NEAR to it: of its folder, and of those beside it that are
+        named alike (aia_171, aia_193)."""
+        if self._wavelengths is None:
+            own = self.own.frequency is None and self.own.time and self.files is HERE and _instrument(self.path)
+            self._wavelengths = self._read_wavelengths(*own[0], cancelled) if own and own[0] else {}
+        return self._wavelengths
+
+    def _read_wavelengths(self, instrument, wavelength, cancelled):
+        beside, found = os.path.dirname(self.path), {}
+        parent, name = os.path.split(beside)
+        folders = [beside]
+        if str(wavelength) in name:
+            alike = re.compile(re.escape(name).replace(str(wavelength), r"\d+"))
+            folders += [path for other, path, is_dir in list_folder(parent) if is_dir and alike.fullmatch(other) and path != beside]
+        place = images_in(beside)
+        part = place.index(self.path) / len(place) if self.path in place else 0
+        for folder in folders:
+            images = images_in(folder)
+            group = _Group(None, images, images)
+            near = _about(group, group, round(part * len(images)), HERE.most // 2)
+            nearest = {}  # (what tells the instruments apart, in few headers of the many)
+            for frame in HERE.frames(near, cancelled):
+                if frame.time is not None and not frame.error and frame.frequency is None:
+                    seconds = (frame.time - self.own.time).total_seconds()
+                    if abs(seconds) <= NEAR and abs(seconds) < abs(nearest.get(frame.origin, (math.inf,))[0]):
+                        nearest[frame.origin] = seconds, frame.path
+            for seconds, path in nearest.values():
+                kind = _instrument(path)
+                if kind and kind[0] and kind[0][0] == instrument and kind[0][1] != wavelength:
+                    there = found.get(kind[0][1])
+                    if there is None or abs(seconds) < abs(there.seconds):
+                        found[kind[0][1]] = Found(path, None, seconds)
+        return found
+
     # --- before and after it
 
     def times(self, step):
-        """The images ``step`` before it, itself and ``step`` after it at its
-        frequency, as :class:`Found`; None without either."""
-        before, after = (self.series.step_time(self.index, n) for n in (-step, step))
-        if before is None or after is None:
+        """Three images at its frequency that are ``step`` apart, as
+        :class:`Found` in time order: the one before it, itself and the one
+        after it, or near the end of the series itself and two to one side; None
+        where there are no such."""
+        there = self._timed()
+        if self.index not in there:
             return None
-        return [self._found(index) for index in (before, self.index, after)]
+        at = there.index(self.index)
+        for first in (at - step, at, at - 2 * step):
+            if first >= 0 and first + 2 * step < len(there):
+                return [self._found(there[first + n * step]) for n in range(3)]
+        return None
+
+    def why_no_times(self):
+        """Why there are no :meth:`times` of it, "" if there are."""
+        if self.own.time is None:
+            return "No time in its header"
+        others, at = len(self._timed()) - 1, "wavelength" if self.own.frequency is None else "frequency"
+        return "" if others > 1 else f"The folder has {'only one' if others else 'no'} other time at its {at}"
+
+    def _timed(self):
+        return [index for index in self._alike(self.own.frequency) if self.series.frames[index].time]
+
+    def _alike(self, frequency):
+        """The images at ``frequency`` in time order; for None those of the
+        instrument that took the image itself."""
+        series = self.series
+        if frequency is not None:
+            return series.times(frequency)
+        own = self.own.origin
+        return [i for i in series.times() if series.frequency_of(i) is None and series.frames[i].origin == own]
 
     def _found(self, index):
         frame, own = self.series.frames[index], self.own.time
@@ -378,37 +445,97 @@ class Around:
         return [None if index is None else self.series.frames[index].path for index in found]
 
     def _nearest(self, frequency, offset):
-        series, frames = self.series, self.series.frames
-        if frequency is None:  # (as the image itself, then, whose frequency nothing says)
-            there = [i for i in series.times() if series.frequency_of(i) is None]
-        else:
-            there = series.times(frequency)
+        series, there = self.series, self._alike(frequency)
         if not offset:
             return next((index for index in series.spectrum(self.index) if index in there), None)
         if self.own.time is None:
             return None
-        when = self.own.time + timedelta(seconds=offset)
+        seconds, index = self._next_to(self.own.time + timedelta(seconds=offset), there)
+        return index if seconds < (self._cadence(there) or 1.0) / 2 else None
+
+    def _next_to(self, when, there):
+        """(how many seconds from ``when``, which) of the images ``there`` is
+        the nearest to it: (inf, None) without any."""
+        frames = self.series.frames
         away = [(abs((frames[i].time - when).total_seconds()), i) for i in there if frames[i].time]
-        seconds, index = min(away, default=(math.inf, None))
-        cadence = None if frequency is None else series.cadence(frequency)
-        return index if seconds < (cadence or 1.0) / 2 else None
+        return min(away, default=(math.inf, None))
+
+    def _cadence(self, there):
+        """The usual time between two of the images ``there``, in seconds."""
+        times = [self.series.frames[i].time for i in there if self.series.frames[i].time]
+        steps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]) if b > a)
+        return steps[len(steps) // 2] if steps else None
+
+    def near(self, when, frequency):
+        """The image at ``frequency`` for the composite of an image of another
+        series, taken at ``when``: the nearest, NEAR to it at most, or half the
+        time between two; None without one."""
+        there = self._alike(frequency)
+        seconds, index = self._next_to(when, there)
+        return self.series.frames[index].path if seconds <= max(NEAR, (self._cadence(there) or 0) / 2) else None
 
 
 def files_of(composite, around, progress=None, cancelled=None):
     """The files that ``composite`` shows at the time of the image ``around``
     which it is, as Composite.with_files takes them, those of a server fetched:
-    of each layer the image within half the cadence, of each picture the nearest
-    of its kind, however far."""
-    when = around.own.time
-    nearest = lambda images: [nearest_like(image.path, when, cancelled) for image in images]
-    if composite.kind == "channels":  # (which are pictures of instruments too)
-        layers = nearest(composite.layers)
-    else:
-        layers = around.files_for(composite.layers)
-        there = [path for path in layers if path]
-        copies = dict(zip(there, around.files.copies(there, progress, cancelled)))
-        layers = [copies.get(path) for path in layers]
-    return layers + nearest(composite.pictures)
+    of each layer the image within half the cadence, or of another series the
+    one that is near to it, and of each picture the nearest of its kind, however
+    far."""
+    count, when, others = len(composite.layers), around.own.time, []
+    files, fetched = [*around.files_for(composite.layers), *[None] * len(composite.pictures)], []
+    for number, image in enumerate((*composite.layers, *composite.pictures)):
+        if number >= count or composite.kind == "channels":  # (which are pictures of instruments too)
+            files[number] = nearest_like(image.path, when, cancelled, around.path if around.files is HERE else "")
+        elif image.like:
+            files[number] = _near(image, when, others, cancelled) if when else image.path
+        elif files[number]:
+            fetched.append(number)
+    there = around.files.copies([files[number] for number in fetched], progress, cancelled)
+    for number, copy_ in zip(fetched, there):
+        files[number] = copy_
+    return files
+
+
+def with_own(composite, last, before, path):
+    """The ``composite``, that of the image ``path`` that was gone to, with that
+    in it, where the image ``before`` was one of the pictures of the ``last``: in
+    its place, of whatever wavelength it is."""
+    own = next((n for n, picture in enumerate(last.pictures) if picture.path == before), None)
+    if own is None or path in (picture.path for picture in composite.pictures):
+        return composite
+    from .composite import pictures_of
+
+    pictures = list(composite.pictures)
+    pictures[own] = pictures_of([path])[0]._replace(shown=pictures[own].shown)
+    return composite._replace(pictures=tuple(pictures))
+
+
+def _near(layer, when, others, cancelled):
+    """The image of a ``layer`` of another series than that of the image taken
+    at ``when``. ``others``: the Arounds of such series that are known, to which
+    one is added."""
+    around = next((one for one in others if one.holds(layer.like)), None)
+    if around is None:
+        around = look(layer.like, cancelled=cancelled)
+        if around is None:
+            return None  # (nobody waits for it)
+        others.append(around)
+    return around.near(when, layer.frequency)
+
+
+def beside(composite, around, files, before):
+    """The ``composite`` as that of the image ``around`` which it is from now on,
+    another one of its own than ``before``: it has the same images, and those of
+    another series than that are followed by what they are like. ``files``: those
+    of its layers, where the image is."""
+    if composite.kind == "channels":
+        return composite
+    now = next((layer.offset for layer, path in zip(composite.layers, files) if path == around.path), 0)
+    layers = []
+    for layer, path in zip(composite.layers, files):
+        known = path or layer.like or before
+        layers.append(layer._replace(like="" if around.holds(known) else known, offset=layer.offset - now))
+    return composite._replace(layers=tuple(layers))
 
 
 # --------------------------------------------------------------- planes of a cube
@@ -429,16 +556,19 @@ def channels_of(path, planes, plane):
 
 def of_channels(layers):
     """Whether these ``layers`` are channels of a cube, not each an image."""
-    return len({layer.plane for layer in layers}) > 1
+    return len({layer.plane for layer in layers if not layer.like}) > 1
 
 
 def on_plane(composite, planes, plane):
     """The ``composite`` at the ``plane`` that is shown of a cube of these
     ``planes``: its layers are the same plane of every image, or the channels at
-    the time of that plane."""
+    the time of that plane. Those of another series stay as they are."""
     channels = channels_of("", planes, plane) if of_channels(composite.layers) else []
     layers = []
     for layer in composite.layers:
+        if layer.like:
+            layers.append(layer)
+            continue
         near = min(channels, key=lambda one: abs(one.frequency - layer.frequency)) if channels else None
         layers.append(layer._replace(plane=near.plane if near else plane))
     return composite._replace(layers=tuple(layers))
@@ -467,28 +597,38 @@ def spread(found, own, most):
     return [found[i] for i in sorted(picked)]
 
 
-def nearest_like(path, when, cancelled=None):
+def nearest_like(path, when, cancelled=None, own=""):
     """The image nearest in time to ``when`` (UTC, naive) of those in the folder
     of ``path``, a picture of an instrument (AIA 171 Å), that are of the same
-    instrument and wavelength, however far; ``path`` itself if none is nearer."""
-    path = os.path.abspath(path)
+    instrument and wavelength, however far; ``path`` itself if none is nearer,
+    and "" while there is none. ``own``, the image on screen, if that is one."""
+    if not path:
+        return ""
+    path, kind = os.path.abspath(path), _instrument(path)
+    if own and kind and _instrument(own) == kind:
+        return own
     images = images_in(os.path.dirname(path))
     if path not in images or when is None:
         return path
     group = _Group(None, images, images)
     frames = HERE.frames(_about(group, group, images.index(path), HERE.most), cancelled)
     timed = [frame for frame in frames if frame.time is not None and not frame.error]
-    kind = _instrument(path, file_signature(path))
-    for frame in sorted(timed, key=lambda frame: abs(frame.time - when)):
-        if frame.path == path or _instrument(frame.path, file_signature(frame.path)) == kind:
+    for frame in sorted(timed, key=lambda frame: (abs(frame.time - when), frame.path != path)):
+        if frame.path == path or _instrument(frame.path) == kind:
             return frame.path
     return path
 
 
-@lru_cache(maxsize=4096)
-def _instrument(path, _signature):
-    """What instrument an image is of, and at which wavelength."""
+def _instrument(path):
+    """What an image is of: which instrument took it at which wavelength, and
+    the frequency of a radio image; None if that cannot be read."""
     try:
-        return detect_instrument(image_header(path), path)
+        return _read_instrument(path, file_signature(path))
     except Exception:
         return None
+
+
+@lru_cache(maxsize=4096)
+def _read_instrument(path, _signature):
+    header = image_header(path)
+    return detect_instrument(header, path), plane_frequency(header)

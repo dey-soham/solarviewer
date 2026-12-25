@@ -97,12 +97,16 @@ def choose_image(parent, caption="Open image or dynamic spectrum", directory="")
     A FITS file is chosen as in any file dialog; a CASA image by opening its
     folder (double-click it, or select it and press Open).
     """
+    return next(iter(choose_images(parent, caption, directory, several=False)), "")
+
+
+def choose_images(parent, caption, directory="", several=True):
+    """The FITS files chosen by the user, or a CASA image; [] if cancelled."""
     # Building it lists the folder, which a dead network mount can hold up
     with busy("Opening the file chooser…", parent):
         dialog = _ImageDialog(parent, caption, directory)
+    if several:
+        dialog.setFileMode(QFileDialog.ExistingFiles)
     if dialog.exec_() != QDialog.Accepted:
-        return ""
-    if dialog.casa_image:
-        return dialog.casa_image
-    files = dialog.selectedFiles()
-    return files[0] if files else ""
+        return []
+    return [dialog.casa_image] if dialog.casa_image else dialog.selectedFiles()

@@ -49,7 +49,7 @@ class Drawn(NamedTuple):
     time: Optional[datetime] = None  # UTC, naive
     frequency: Optional[float] = None  # Hz
     unit: str = ""  # of its values, of the peak, the noise and the levels
-    peak: float = math.nan  # (of Stokes V the largest, with either sign)
+    peak: float = math.nan  # (of Stokes V that furthest from 0)
     sigma: float = 0.0  # its noise, 0 if it is not known
     range: Optional[Range] = None  # from where its colour starts to where it is full; of Stokes V in parts of I
     levels: tuple = ()  # of the contours it has
@@ -74,8 +74,11 @@ class Facts(NamedTuple):
 
     @property
     def shown(self):
-        """The numbers of the layers to be seen."""
-        return [i for i, drawn in enumerate(self.layers) if self.composite.layers[i].shown and not drawn.error]
+        """The numbers of the layers to be seen. (Stokes I beside V is light
+        alone, without contours.)"""
+        shown = [i for i, drawn in enumerate(self.layers) if self.composite.layers[i].shown and not drawn.error]
+        light = self.composite.colour or self.composite.kind != "polarization"
+        return shown if light else [i for i in shown if i != 0]
 
     @property
     def coloured(self):
@@ -131,9 +134,9 @@ def facts_of(composite, images, place, time=None):
                 image,
                 range=shown,
                 frequency=frequencies[i],
-                peak=float(np.nanmax(np.abs(image.pyramid.rows))) if of_v else image.peak,
+                peak=_furthest_from_0(image.pyramid.rows) if of_v else image.peak,
                 kelvin=image.kelvin(frequencies[i])[0],
-                levels=_levels(composite, image, shown.high, of_v),
+                levels=_levels(composite, image, image.peak if composite.kind == "times" else shown.high, of_v),
             )
         )
     if time is None:
@@ -193,6 +196,11 @@ def _drawn(image, **more):
     return Drawn(**{**{name: getattr(image, name) for name in said}, **more})
 
 
+def _furthest_from_0(rows):
+    low, high = float(np.nanmin(rows)), float(np.nanmax(rows))
+    return high if high >= -low else low
+
+
 def _typed(layer, rule):
     """The Range of a layer or a picture: what it says itself, else the ``rule``."""
     low = rule.low if layer.low is None else layer.low
@@ -208,7 +216,7 @@ def _ranges(composite, images, frequencies, over):
         return [image and _balanced(layer, image) for layer, image in zip(composite.layers, images)], False
     shown = [i for i, layer in enumerate(composite.layers) if layer.shown and images[i]]
     if kind == "times":
-        range_ = _of_times(composite, [images[i] for i in shown] or [image for image in images if image])
+        range_ = _of_times(composite, [images[i] for i in shown] or [image for image in images if image], over)
         return [range_] * len(images), True
     tops, one_scale = [image and image.peak for image in images], False
     if kind == "frequencies" and composite.scale == "one" and len(shown) > 1:
@@ -235,10 +243,12 @@ def _to_the_top(composite, image, top, over):
     return Range(max(least * top, ABOVE_NOISE * image.sigma), top, gamma)
 
 
-def _of_times(composite, images):
-    """The one Range of the same at several times: from 0 to the highest peak
-    of all; of pictures that fill their frame, what holds the range of each."""
-    low, high = 0.0, max((image.peak for image in images), default=1.0)
+def _of_times(composite, images, over):
+    """The one Range of the same at several times: from 0, or over a picture
+    from where it leaves that to be seen, to the highest peak of all; of
+    pictures that fill their frame, what holds the range of each."""
+    high = max((image.peak for image in images), default=1.0)
+    low = COLOUR_FROM_OVER * high if over else 0.0
     spans = [] if any(image.radio for image in images) else [span(image) for image in images]
     if spans and all(spans):
         low, high = min(low for low, _, _ in spans), max(high for _, high, _ in spans)
@@ -263,7 +273,9 @@ def _of_v(i, v):
 
 
 def _levels(composite, image, high, of_v):
-    """The levels of the contours of a layer that is full at ``high``, in its unit."""
+    """The levels of the contours of a layer, parts of ``high``, in its unit:
+    of where it is full, or at one of several times, which are all full at the
+    same, of its peak."""
     parts = composite.levels
     if not composite.contours or (parts is None and composite.kind in ("times", "channels")):
         return ()

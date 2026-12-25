@@ -38,16 +38,36 @@ class Line(NamedTuple):
     name: str
     offset: str = ""  # its time against the others'
     value: str = ""  # its peak, or why it is not drawn
-    colour: str = ""  # "#rrggbb"; "" for a picture, which is grey
+    colour: str = ""  # "#rrggbb", for which another can be chosen
+    colours: tuple = ()  # or those it has from its faintest to its brightest, which are given
+    given: str = ""  # and what they say
     shown: bool = True
     drawn: bool = True
     far: bool = False  # the offset is large enough to be a warning
     own: bool = False  # it is the image of the pane
+    busy: bool = False  # it is on its way
     tip: str = ""
+    value_tip: str = ""  # what its value is, of one that is drawn
 
 
 class LayersBlock(QWidget):
     """The block. ``show_layers``, ``show_values`` and ``show_drawing`` fill it."""
+
+    # What its switches and fields say, by the kind of the composite
+    _TIPS = {
+        "colour": "Each image in its colour",
+        "floor": "From what part of its peak on an image has a colour (wheel, arrow keys). "
+                 "Until it is changed, only what is 5 σ above the noise has one",
+        "contours": "The contours of each image",
+        "levels": "At what part of its peak an image has its contour (wheel, arrow keys). Several with commas: 30, 50, 70",
+    }  # fmt: skip
+    _TIPS_OF_V = {
+        "colour": "The light of Stokes I, in the colour of how much of it is V",
+        "floor": "From what part of its peak on Stokes I is seen (wheel, arrow keys). "
+                 "Until it is changed, only what is 5 σ above the noise is",
+        "contours": "The contours of Stokes V, dashed where it is below 0",
+        "levels": "At how many times its noise Stokes V has its contours (wheel, arrow keys). Several with commas: 5, 10, 20",
+    }  # fmt: skip
 
     composite_wanted = pyqtSignal(bool)  # the composite on screen, or the one image
     image_wanted = pyqtSignal(int)  # that of a row, as the image of the pane
@@ -55,6 +75,7 @@ class LayersBlock(QWidget):
     colour_wanted = pyqtSignal(int, QPoint)  # another colour, to be chosen at this place of the screen
     menu_wanted = pyqtSignal(int, QPoint)
     remove_wanted = pyqtSignal(int)
+    stop_wanted = pyqtSignal(int)  # it is not to be waited for
     add_wanted = pyqtSignal()
     reset_wanted = pyqtSignal()
     changed = pyqtSignal(str, object)  # how they are drawn: a field of the Composite, what it is to be
@@ -63,6 +84,7 @@ class LayersBlock(QWidget):
         super().__init__(parent)
         self.rows = []
         self._on, self._folds, self._unfolded = False, False, False
+        self._caption, self._whole = "", 100  # (a field has its numbers in per cent, or in the noise of an image)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_S)
@@ -98,18 +120,24 @@ class LayersBlock(QWidget):
         self.add_button.setToolTip("Put more images in it, or take some out")
         self.reset_button = link_button("Reset", self.reset_wanted.emit)
         self.reset_button.setAccessibleName("Reset the composite")
+        self.caption = QLabel()  # (what the numbers over it are)
+        self.caption.setObjectName("Meta")
+        self.caption.setContentsMargins(0, 0, 6, 0)
         line.addWidget(self.add_button)
-        line.addStretch()
         line.addWidget(self.reset_button)
+        line.addStretch()
+        line.addWidget(self.caption)
         body.addLayout(line)
-        body.addLayout(self._drawing_line())
+        self._drawing = self._drawing_line()
+        body.addWidget(self._drawing)
 
         self.own_button = QPushButton("Each to its own peak")
         self.own_button.clicked.connect(lambda: self.changed.emit("scale", "own"))
         self.own_button.setToolTip("Every image is in full colour at its own peak: how strong they are, the key says")
         self.one_button = QPushButton("One scale")
         self.one_button.clicked.connect(lambda: self.changed.emit("scale", "one"))
-        body.addWidget(self._choice(self.own_button, self.one_button, stretch=True))
+        self._scales = self._choice(self.own_button, self.one_button, stretch=True)
+        body.addWidget(self._scales)
         self.fold_button.hide()
         themed(self.fold_button, lambda _palette: self._show_fold())
 
@@ -124,36 +152,29 @@ class LayersBlock(QWidget):
     def _drawing_line(self):
         """From what strength on the images are coloured, and where their
         contours are."""
-        line = QHBoxLayout()
+        widget = QWidget()
+        line = QHBoxLayout(widget)
         line.setContentsMargins(0, 0, 0, 0)
         line.setSpacing(SPACE_XS)
         self.colour_switch = QCheckBox("Colour from")
         self.colour_entry = PercentEdit(0, 95)
-        self.colour_entry.setToolTip(
-            "From what part of its peak on an image has a colour (wheel, arrow keys). "
-            "Until it is changed, only what is 5 σ above the noise has one"
-        )
         self.contours_switch = QCheckBox("Contours at")
         self.contours_entry = PercentEdit(1, 99, 5, several=True)
-        self.contours_entry.setToolTip(
-            "At what part of its peak an image has its contour (wheel, arrow keys). Several with commas: 30, 50, 70"
-        )
         for switch, entry, field in (
             (self.colour_switch, self.colour_entry, "colour"),
             (self.contours_switch, self.contours_entry, "contours"),
         ):
             switch.setObjectName("Switch")
             switch.clicked.connect(lambda on, field=field: self.changed.emit(field, on))
-            entry.setAccessibleName(f"{switch.text()}, in per cent of the peak")
             line.addWidget(switch)
             line.addWidget(entry)
             if entry is self.colour_entry:
                 line.addStretch()
         self.colour_entry.changed.connect(lambda values: self.changed.emit("floor", values[0] / 100))
         self.contours_entry.changed.connect(
-            lambda values: self.changed.emit("levels", tuple(value / 100 for value in values))
+            lambda values: self.changed.emit("levels", tuple(value / self._whole for value in values))
         )
-        return line
+        return widget
 
     # ------------------------------------------------------- what it shows
     def show_which(self, composite):
@@ -163,10 +184,10 @@ class LayersBlock(QWidget):
         self._on = composite
         self._show_fold()
 
-    def show_layers(self, lines, folded=""):
-        """The rows for ``lines``, from the top down. ``folded``: the words that
-        stand for them, and for how they are drawn, until they are clicked on;
-        "" has all of that there."""
+    def show_layers(self, lines, caption="", folded=""):
+        """The rows for ``lines``, from the top down, and what the numbers in
+        them are. ``folded``: the words that stand for all of it, and for how the
+        images are drawn, until they are clicked on; "" has all of that there."""
         while len(self.rows) > len(lines):
             row = self.rows.pop()
             row.hide()
@@ -179,25 +200,34 @@ class LayersBlock(QWidget):
         for row, line in zip(self.rows, lines):
             row.show_line(line)
         self._keep_one_tab_stop()
+        self._caption = caption
+        self.caption.setText(caption)
         self.fold_button.setText(folded)
         self._folds = bool(folded)
         self._show_fold()
 
-    def show_values(self, values=None):
+    def show_values(self, values=None, caption=""):
         """At the right of the rows the ``values`` of the images, by their
-        numbers; without any what they said before."""
+        numbers, and what they are; without any what stood there before."""
         for row in self.rows:
             row.show_value(values and values[row.line.number])
+        self.caption.setText(caption if values else self._caption)
 
     def show_drawing(self, composite, floor, levels, why_no_colour="", why_one="", as_made=False):
-        """How the ``composite`` is drawn, from the parts ``floor`` and at the
-        parts ``levels`` of the peaks. ``why_no_colour``: why its images cannot
-        have colours; ``why_one``: why not one scale; ``as_made``: there is
-        nothing to set back."""
+        """How the ``composite`` is drawn, from the part ``floor`` and at the
+        parts ``levels`` of the peaks (of Stokes V, times its noise): as far as
+        there is something to choose, nothing without a ``floor``.
+        ``why_no_colour``: why its images cannot have colours; ``why_one``: why
+        not one scale; ``as_made``: there is nothing to set back."""
+        kind = composite.kind
+        self._drawing.setVisible(floor is not None)
+        self._scales.setVisible(kind == "frequencies" and len(composite.layers) > 1)
+        of_v = kind == "polarization"
+        tips, self._whole = self._TIPS_OF_V if of_v else self._TIPS, 1 if of_v else 100
         last = "Colour or contours: one of them has to stay"
         for switch, on, other, tip, why in (
-            (self.colour_switch, composite.colour, composite.contours, "Each image in its colour", why_no_colour),
-            (self.contours_switch, composite.contours, composite.colour, "The contours of each image", ""),
+            (self.colour_switch, composite.colour, composite.contours, tips["colour"], why_no_colour),
+            (self.contours_switch, composite.contours, composite.colour, tips["contours"], ""),
         ):
             why = why or (last if on and not other else "")
             switch.setChecked(on)
@@ -205,8 +235,13 @@ class LayersBlock(QWidget):
             switch.setToolTip(why or tip)
         self.colour_entry.setEnabled(composite.colour)
         self.contours_entry.setEnabled(composite.contours)
-        self.colour_entry.set_values([round(100 * floor, 2)])
-        self.contours_entry.set_values([round(100 * level, 2) for level in levels])
+        self.colour_entry.set_values([round(100 * (floor or 0), 2)])
+        self.colour_entry.setToolTip(tips["floor"])
+        self.colour_entry.setAccessibleName("Colour from, in per cent of the peak")
+        self.contours_entry.set_steps(*((1, 999, 1, "σ") if of_v else (1, 99, 5, "%")))
+        self.contours_entry.set_values([round(self._whole * level, 2) for level in levels])
+        self.contours_entry.setToolTip(tips["levels"])
+        self.contours_entry.setAccessibleName(f"Contours at, in {'times the noise' if of_v else 'per cent of the peak'}")
         (self.one_button if composite.scale == "one" else self.own_button).setChecked(True)
         self.one_button.setEnabled(not why_one)
         self.one_button.setToolTip(
@@ -274,11 +309,19 @@ class LayerRow(QFrame):
             layout.addWidget(button)
         self.name, self.offset, self.value = QLabel(), QLabel(), QLabel()
         self.offset.setObjectName("Meta")
-        self.value.setObjectName("Mono")
         self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         layout.addWidget(self.name)
         layout.addWidget(self.offset)
         layout.addWidget(self.value, 1)  # (with room for a longer one: it changes with the pointer)
+        self.stop_button = QToolButton()
+        self.stop_button.setObjectName("RowButton")
+        self.stop_button.setFixedSize(18, 18)
+        self.stop_button.setIconSize(QSize(10, 10))
+        self.stop_button.setFocusPolicy(Qt.NoFocus)  # (so does its menu)
+        self.stop_button.setAccessibleName("Stop fetching")
+        self.stop_button.setToolTip("Do not wait for it")
+        self.stop_button.clicked.connect(lambda: self._block.stop_wanted.emit(self.line.number))
+        layout.addWidget(self.stop_button)
         themed(self, lambda _palette: self._draw())
 
     def show_line(self, line):
@@ -286,14 +329,19 @@ class LayerRow(QFrame):
         before, self.line = self.line, line
         # (every drawing lights all labels of the page: panels' show_image_context)
         for label in (self.name, self.offset, self.value):
-            label.setEnabled(line.shown and line.drawn)
+            label.setEnabled(line.shown and line.drawn or label is self.value and not line.drawn)
         self.value.setText(line.value)
         if line == before:
             return
         self.name.setText(line.name)
         self.offset.setText(line.offset)
         set_tone(self.offset, "warning" if line.far else None)
+        # (numbers stand in columns, words do not)
+        self.value.setObjectName("Mono" if line.drawn else "Meta")
+        set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
+        self.stop_button.setVisible(line.busy)
         self.setToolTip(line.tip)
+        self.value.setToolTip(line.value_tip)
         self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
         self.setProperty("own", line.own)
         self.style().unpolish(self)
@@ -310,11 +358,12 @@ class LayerRow(QFrame):
         if self.line is None:
             return
         shown = self.line.shown
+        self.stop_button.setIcon(launcher_icon("pane_close.svg", 10))
         self.eye.setIcon(launcher_icon("eye.svg" if shown else "eye_off.svg", SWATCH + 1))
         self.eye.setToolTip(f"{'Hide' if shown else 'Show'} it (Alt+click: it alone, or all again)")
-        self.swatch.setIcon(_swatch(self.line.colour, self.line.shown and self.line.drawn, self.devicePixelRatioF()))
+        self.swatch.setIcon(_swatch(self.line, self.devicePixelRatioF()))
         self.swatch.setEnabled(bool(self.line.colour))
-        self.swatch.setToolTip("Another colour…" if self.line.colour else "Grey under the colours of the others")
+        self.swatch.setToolTip("Another colour…" if self.line.colour else self.line.given)
 
     # ------------------------------------------------- what is done to it
     def _turn_eye(self, alone=False):
@@ -344,28 +393,28 @@ class LayerRow(QFrame):
             super().keyPressEvent(event)
 
 
-def _swatch(colour, live, ratio):
-    """The colour of an image as a small tile, or the greys of a picture; an
-    outline alone where it is not seen."""
+def _swatch(line, ratio):
+    """The colour of an image as a small tile, or those it has from left to
+    right; an outline alone where it is not seen."""
     side = round(SWATCH * ratio)
     pixmap = QPixmap(side, side)
     pixmap.setDevicePixelRatio(ratio)
     pixmap.fill(Qt.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.Antialiasing)
-    fill = QColor(colour)
-    if not colour:
+    fill = QColor(line.colour)
+    if line.colours:
         fill = QLinearGradient(0, 0, SWATCH, 0)
-        fill.setColorAt(0, QColor("#000000"))
-        fill.setColorAt(1, QColor("#dddddd"))
-    if live:
+        for place, colour in enumerate(line.colours):
+            fill.setColorAt(place / (len(line.colours) - 1), QColor(colour))
+    if line.shown and line.drawn:
         painter.setPen(Qt.NoPen)
         painter.setBrush(fill)
         painter.drawRoundedRect(QRectF(0, 0, SWATCH, SWATCH), 4, 4)
     else:
-        painter.setPen(QPen(QColor(colour or theme_manager.palette["text_dim"]), 1.2))
+        painter.setPen(QPen(QColor(line.colour or theme_manager.palette["text_dim"]), 1.2))
         painter.drawRoundedRect(QRectF(1, 1, SWATCH - 2, SWATCH - 2), 3.5, 3.5)
     painter.end()
     icon = QIcon(pixmap)
-    icon.addPixmap(pixmap, QIcon.Disabled)  # (a picture's cannot be chosen, and is no fainter for it)
+    icon.addPixmap(pixmap, QIcon.Disabled)  # (one that cannot be chosen is no fainter for it)
     return icon

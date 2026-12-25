@@ -76,6 +76,7 @@ from .core.compare import ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
+from .core.composite_pictures import CompositePicturesMixin
 from .core.copying import CopyingMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
@@ -180,6 +181,7 @@ class SolarRadioImageTab(
     CompositeMixin,
     CompositeControlsMixin,
     CompositeLayersMixin,
+    CompositePicturesMixin,
     OverviewMixin,
     QWidget,
 ):
