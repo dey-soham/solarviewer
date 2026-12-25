@@ -28,6 +28,7 @@ Arrays are [row, column], rows from the bottom up. No Qt here.
 
 import os
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from typing import NamedTuple
@@ -59,7 +60,9 @@ FAINTEST = 1 / 400  # what is fainter leaves the picture under it as it is
 _STEPS = 65_536  # of the table of an image
 _ROWS = 64  # worked out at a time
 _THREADS = min(8, os.cpu_count() or 1)
+_REST = 180  # seconds with nothing to do after which they end
 _pool = None
+_used = 0.0  # when they were last given something
 _lock = threading.Lock()
 
 
@@ -303,13 +306,35 @@ def mix(values, colours, under=None, threads=True):
 def side_by_side(function, items, threads=True):
     """[function(item) for each of the ``items``], on several threads. Not to
     be called from one of them."""
-    global _pool
+    global _pool, _used
     if not threads or len(items) < 2:
         return [function(item) for item in items]
     with _lock:
         if _pool is None:
             _pool = ThreadPoolExecutor(_THREADS, thread_name_prefix="composite")
-    return list(_pool.map(function, items))
+            _look_later(_REST)
+        _used = time.monotonic()
+        results = _pool.map(function, items)  # (all of them are handed in now)
+    return list(results)
+
+
+def _look_later(seconds):
+    clock = threading.Timer(seconds, _end_if_resting)
+    clock.daemon = True
+    clock.start()
+
+
+def _end_if_resting():
+    """End the threads if they had nothing to do for long enough: the next
+    picture starts new ones."""
+    global _pool
+    with _lock:
+        left = _used + _REST - time.monotonic()
+        if left > 0:
+            _look_later(left)
+            return
+        pool, _pool = _pool, None
+    pool.shutdown(wait=False)  # (what they were given they still do)
 
 
 def _on_black(picture, light, strength):
