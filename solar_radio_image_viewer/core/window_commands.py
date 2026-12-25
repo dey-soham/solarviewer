@@ -68,6 +68,7 @@ ALSO = {
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
     "Convert image format…": "fits casa",
+    "Time series…": "light curves spectra spectrum flux plot",
     "Solar radio calculator…": "ephemeris",
     "Solar activity viewer": "goes x-ray",
     "Rectangle": "box region",
