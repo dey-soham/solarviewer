@@ -26,13 +26,14 @@ lists every folder. In short:
 | --- | --- |
 | `viewer.py` | The main window and the image tab, which combines the mixins below |
 | `core/` | The tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
-| `tools/` | Interactive tools: ROI statistics, ruler, profiles, fitting, TB and HPC views, solar disk |
-| `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, CASA tasks |
+| `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar X/Y and K views, solar disk |
+| `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, measuring a series of images, CASA tasks |
 | `dialogs/`, `ui/` | Dialogs, one module each; shared widgets, themes and helpers |
-| `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Create Video; SSH/SFTP access |
+| `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Create video; SSH/SFTP access |
+| `noaa_events/`, `solar_context/` | The Solar activity window; the archives behind it: regions, CMEs, indices, images |
+| `pipeline/` | The tools that run as programs of their own: dynamic spectra, calibration tables, logs |
 
-The image tab is `SolarRadioImageTab` plus fourteen mixins (one per
-feature). Each mixin's docstring lists, under *Host attributes used*, what
+The image tab is `SolarRadioImageTab` plus one mixin per feature. Each mixin's docstring lists, under *Host attributes used*, what
 it expects the tab to provide; keep that list up to date when a mixin starts
 using something new.
 
@@ -41,7 +42,10 @@ using something new.
 **Axes.** Image planes are indexed `[x, y]` (CASA's order) and drawn
 transposed (`imshow(data.T)`). A region of interest and the RMS box are
 `(x1, x2, y1, y2)` in those pixels. FITS data read with astropy is `[y, x]`:
-transpose it when it joins the viewer's planes.
+transpose it when it joins the viewer's planes. Pixel *i* reaches from
+*i* - 0.5 to *i* + 0.5, and a region holds the pixels whose middles it holds:
+`processing/regions.region_pixels` is the one place that says which, and
+`statistics` there the one list of numbers about them.
 
 **Stokes planes** are found by their labels (`processing/stokes.py`), never
 by position: an image may hold only I and V. Derived products (L, Lfrac,
@@ -49,6 +53,16 @@ Vfrac, ...) are computed once, in `stokes_product`.
 
 **FITS or CASA** is decided by `is_fits()` and `is_casa_image()` in
 `processing/fits_io.py`; don't test file extensions by hand.
+
+**The file and its views.** Solar X/Y and K are views of the file the user
+opened (`tools/converted_view.py`). Name, save beside, or hand on
+`pane.source_path()`, never `pane.imagename`: that may be a converted copy in
+the temporary folder, or one fetched from a server
+(`core/file_navigation.ServerImage`).
+
+**A series of images** is read and measured by `processing/series.py`, in
+worker processes: don't open the images of a folder one after the other in a
+feature of your own.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
@@ -76,8 +90,25 @@ responsive and Abort works at once.
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
 Tell the user about failures with `ui/errors.show_error()`: what went wrong
 and what to try in the message, the exception and traceback as details.
-When a fallback changes a result (a guessed position, a skipped step), say
-so in the status bar instead of failing silently.
+A question whose buttons say what they do is `ui/errors.ask()`. When a
+fallback changes a result (a guessed position, a skipped step), say so in the
+status bar instead of failing silently.
+
+**Commands.** A menu command that needs an image, a region or an annotation
+says so in `core/menus.py` (`needs`), and is then greyed without one, with the
+reason in its tooltip and in the status bar when its key is pressed. The
+window of keyboard shortcuts is read from the menus.
+
+**Other windows** open once and come back when they are asked for again
+(`core/window_dialogs.py`); a tab's settings windows through
+`settings_window(name, make)`, which go with their tab. One with work under
+way has `work_to_stop()`, which says what closing it stops, and
+`stop_work()`: closing SolarViewer asks one question for all of them.
+
+**Archives.** A list fetched from an archive (`solar_context/archives.py`) is
+`""` or empty when the archive has nothing for that day, and `None` when it
+could not be had. The two are told apart as far as the screen: "no flares" and
+"the list could not be fetched" are different news.
 
 **Exit.** At exit PyQt destroys the windows Python still owns, and Python
 code that runs during that teardown can crash it (`ui/qt_exit.py` says why).
@@ -90,7 +121,13 @@ own or a literal colour. What cannot be a role (a painter, a plot, rich text)
 reads the palette through `themed(widget, style)`, so it follows a theme
 change; plots in a window use `ui/plot_theme.py`. Windows of their own
 process start with `create_app(theme)` like the main one. Dialogs end in
-`ui/widgets.button_bar`, the main action last.
+`ui/widgets.button_bar`, the main action last. A place that has nothing to
+show yet says how to fill it (`ui/widgets.empty_page`).
+
+**Words.** Oxford English: colour, centre, metre and catalogue, but normalize
+and polarization; Matplotlib's own *colormap* and *colorbar*. Commands and
+labels in sentence case, tools by common nouns ("the dynamic spectrum
+viewer"), "folder" rather than "directory". One name for one thing.
 
 **Settings and files.** Recently opened images live in `QSettings`
 (`ui/recent_files.py`); temporary files go in the system temporary folder
