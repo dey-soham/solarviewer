@@ -555,7 +555,7 @@ class SolarRadioImageTab(
         """plot_image with the current parameters."""
         vmin_val, vmax_val = self._range_in_boxes()
         if vmin_val is None:
-            self.apply_auto_range("minmax")  # in the boxes too
+            self.apply_auto_range(self.usual_range())  # in the boxes too
         else:
             self.plot_image(
                 vmin_val,
@@ -746,7 +746,7 @@ class SolarRadioImageTab(
             elif another_look:
                 self.show_in_its_look(kept)
             elif vmin_val is None or vmax_val is None:
-                self.apply_auto_range("minmax")
+                self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
                 # Other pixels may be there now (another threshold, RMS box
                 # or resolution): a range found from them is found again
@@ -829,9 +829,9 @@ class SolarRadioImageTab(
 
     def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
-        instrument's preset or from its minimum to its maximum; in the
-        range a linked pane handed it for its step, if any. A difference has
-        a look of its own, which no preset is for."""
+        instrument's preset or in its usual_range; in the range a linked pane
+        handed it for its step, if any. A difference has a look of its own,
+        which no preset is for."""
         mw = self.window()
         difference = self.compared is not None
         auto_presets = (
@@ -853,9 +853,10 @@ class SolarRadioImageTab(
                 stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
-                vmin_val, vmax_val, _note = self.range_by("minmax")
+                rule = self.usual_range()
+                vmin_val, vmax_val, _note = self.range_by(rule)
                 self.set_range(vmin_val, vmax_val)
-                self.show_range_preset("minmax")
+                self.show_range_preset(rule)
             else:
                 vmin_val, vmax_val = given
                 self.show_range(vmin_val, vmax_val)

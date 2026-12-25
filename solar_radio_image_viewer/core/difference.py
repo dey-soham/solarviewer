@@ -25,7 +25,13 @@ from ..processing.ranges import about_no_change
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED, say_image_needed
-from ..ui.looks import DIFFERENCE_CMAP, DIFFERENCE_COLORMAPS, RADIO_COLORMAPS, difference_look
+from ..ui.looks import (
+    DIFFERENCE_CMAP,
+    DIFFERENCE_COLORMAPS,
+    DIFFERENCE_RANGE,
+    RADIO_COLORMAPS,
+    difference_look,
+)
 from ..ui.open_image import choose_image
 from .file_navigation import images_beside
 
@@ -357,6 +363,11 @@ class DifferenceMixin:
             return None
         look = self._looks.get(kind)
         return look.controls if look is not None else difference_look(kind == RATIO)
+
+    def usual_range(self):
+        """The rule for the range of an image that opens with nothing kept
+        and no preset."""
+        return "minmax" if self.compared is None else DIFFERENCE_RANGE
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no

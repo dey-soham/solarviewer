@@ -24,8 +24,8 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
+from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
-from .presets import display_range
 from ..processing.sky_view import (
     PASSING,
     KeptView,
@@ -181,7 +181,7 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``,
+    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``,
     ``compared``, ``contour_layers``, ``current_image_data``,
     ``current_wcs``, ``difference_title``,
     ``draw_contours``, ``_draw_solar_disk``, ``_draw_sun_overlays``,
@@ -192,7 +192,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``
+    ``sun_on_image``, ``text_annotations``, ``usual_range``
     """
 
     def _get_render_state(self):
@@ -438,8 +438,6 @@ class RenderingMixin:
         or as it is. Nothing happens to a file without one. The range is
         chosen afresh for what is now drawn. ``redraw`` False only records
         the choice (a preset draws itself)."""
-        from .presets import compute_range
-
         on = bool(on) and self.has_background()
         changed = on != self.background_subtracted
         if redraw and changed:
@@ -470,6 +468,7 @@ class RenderingMixin:
                 vmin, vmax = compute_range(data, "p1_99")
             else:
                 vmin, vmax = compute_range(data, {"ratio": "p1_99"}.get(self.radial_filter, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
@@ -488,7 +487,6 @@ class RenderingMixin:
         The range is chosen afresh for what is now drawn, since the old
         one was in another unit. ``redraw`` False only records the choice
         (a preset draws itself)."""
-        from .presets import compute_range
         from .radial_filter import MODES
 
         if mode not in MODES:
@@ -520,8 +518,9 @@ class RenderingMixin:
             data = self.display_data()
             # the sigma modes have a natural range; the ratio takes the data's;
             # a coronagraph image shown as it is needs its tails cut
-            plain = "p1_99" if self.is_coronagraph() else "minmax"
+            plain = "p1_99" if self.is_coronagraph() else self.usual_range()
             vmin, vmax = compute_range(data, {"off": plain, "ratio": "p1_99"}.get(mode, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)

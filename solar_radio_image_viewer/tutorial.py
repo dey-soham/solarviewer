@@ -563,8 +563,9 @@ SECTIONS = (
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
-            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
-            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "The range is as wide below zero as above it, and leaves the few pixels that changed most "
+            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
             "In **K** and **Solar XY** both images are converted first, and then compared.",

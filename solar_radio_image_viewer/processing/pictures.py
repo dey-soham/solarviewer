@@ -34,7 +34,7 @@ from .maps import beam_arcsec, convert_unit
 from .norms import difference_norm, stretch_norm
 from .planes import Planes, header_of, plane_to_show
 from .plot_style import USUAL_DIAMETER
-from .ranges import about_no_change, compute_range, display_range
+from .ranges import about_no_change, display_range, range_found
 from .series_frames import why
 from .sky_view import nearby_size
 from .stokes import SUN_RADIUS_ARCMIN, product_unit, uses_rms
@@ -71,7 +71,8 @@ class Look(NamedTuple):
     cmap: str = "viridis"
     stretch: str = "linear"
     gamma: float = 1.0
-    range: Union[str, tuple] = "minmax"  # (vmin, vmax), or a way to find them: compute_range's
+    range: Union[str, tuple] = "minmax"  # (vmin, vmax), or a way to find them: compute_range's,
+    in_view: bool = False  # in the image as it is shown converted, not in the file as it is
     radial: str = "off"  # the radial filter (processing/radial_filter.py)
     centre: Optional[tuple] = None  # what its rings are round, in pixels; None: the Sun (Reading.sun)
     subtract: bool = False  # less the background plane the file carries
@@ -163,13 +164,15 @@ def _picture(path, shown, factor, reading, look, place):
     if shift is None or (place.frame is not None and frame != place.frame):
         return facts._replace(whole=True)
     facts = facts._replace(shift=shift)
-    if isinstance(look.range, str) and shown != path:
+    if isinstance(look.range, str) and shown != path and not look.in_view:
         # The window finds the range in the file as it is, then converts it
-        low, high = _range(_read(path, reading, path).pix, look, read.compared)
+        low, high = _range(_read(path, reading, path).pix, look, reading.rms_box, read.compared)
         if not (uses_rms(read.stokes) or _is_ratio(read.compared)):
             low, high = low * factor, high * factor
         look = look._replace(range=(low, high))
-    pixels, shown_range, norm = _draw(_drawn(shown, read, look, facts), look, place, shift, read.compared)
+    data = _drawn(shown, read, look, facts)
+    shown_range = _range(data, look, reading.rms_box, read.compared)
+    pixels, norm = _draw(data, look, shown_range, place, shift, read.compared)
     return facts._replace(pixels=pixels, place=place, range=shown_range, norm=norm)
 
 
@@ -349,23 +352,24 @@ def _is_ratio(compared):
     return compared is not None and compared.kind == "ratio"
 
 
-def _range(data, look, compared):
-    """The range ``data`` is drawn in: the one ``look`` has, or finds. That of
-    a difference (``compared``) reaches as far to both sides of no change."""
-    low, high = compute_range(data, look.range)
+def _range(data, look, rms_box, compared):
+    """The range ``data`` is drawn in: the one ``look`` has, or finds (as
+    PresetsMixin.range_by does). That of a difference (``compared``) reaches
+    as far to both sides of no change."""
+    low, high = look.range if isinstance(look.range, tuple) else range_found(data, look.range, rms_box)[:2]
     if compared is not None and isinstance(look.range, str):
         low, high = about_no_change(low, high, _is_ratio(compared), look.stretch)
     return display_range(low, high)
 
 
-def _draw(data, look, place, shift, compared):
-    """The pixels of the axes with the image in them, the range shown and the
-    norm it is drawn with."""
+def _draw(data, look, shown_range, place, shift, compared):
+    """The pixels of the axes with the image in them, in the range (vmin,
+    vmax) ``shown_range``, and the norm it is drawn with."""
     from matplotlib.backends.backend_agg import RendererAgg
     from matplotlib.figure import Figure
     from matplotlib.transforms import Bbox
 
-    vmin, vmax = _range(data, look, compared)
+    vmin, vmax = shown_range
     figure = Figure(figsize=place.size, dpi=place.dpi, facecolor=look.paper[0])
     ax = figure.add_axes(Bbox.from_extents(place.box))
     ax.patch.set(facecolor=look.paper[1], edgecolor=look.paper[2], linewidth=look.paper[3])
@@ -385,7 +389,7 @@ def _draw(data, look, place, shift, compared):
     for artist in (figure.patch, ax.patch, image):
         artist.draw(renderer)
     left, right, top, bottom = pixel_box(place)
-    return np.asarray(renderer.buffer_rgba())[top:bottom, left:right].copy(), (vmin, vmax), norm
+    return np.asarray(renderer.buffer_rgba())[top:bottom, left:right].copy(), norm
 
 
 def _know(cmap):

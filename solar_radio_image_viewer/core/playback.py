@@ -43,7 +43,7 @@ from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_b
 from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
 from ..ui.busy import is_busy
-from ..ui.looks import usual_look
+from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
 from .presets import detect_instrument, get_preset, resolve_cmap
 
@@ -1032,18 +1032,21 @@ class PlaybackMixin:
             self.plane, self.plane_count,
         )
 
-    def look(self, held=None):
+    def look(self, held=None, plane=False):
         """How the next image is drawn: as the one shown, in the display
         ``held`` (a _shown_display), or, with nothing kept, as it opens (see
-        _show_new_image)."""
+        _show_new_image). The next ``plane`` of the cube shown is drawn as
+        this one, a range that was found from its pixels found anew."""
         _vmin, _vmax, stretch, gamma = self._last_norm_params
         cmap = self.image_plot.get_cmap().name
         another = self.look_to_come()
         if another is not None:
             (stretch, cmap, gamma), held = another, None
         radial, subtract, shown = self.radial_filter, self.background_subtracted, held and held[1:]
-        if held is None:
-            radial, subtract, shown = "off", False, "minmax"
+        if held is None and plane and another is None:
+            shown = self.range_rule or self._shown_display()[1:]
+        elif held is None:
+            radial, subtract, shown = "off", False, "minmax" if self.difference is None else DIFFERENCE_RANGE
             match = self.preset_for()
             if match is not None:
                 preset = get_preset(*match)
@@ -1055,7 +1058,7 @@ class PlaybackMixin:
         patch = self.image_plot.axes.patch
         paper = (self.figure.get_facecolor(), patch.get_facecolor(), patch.get_edgecolor())
         return Look(
-            cmap, stretch, float(gamma), shown, radial,
+            cmap, stretch, float(gamma), shown, plane, radial,
             None if self.solar_disk_auto_compute else self.solar_disk_center, subtract,
             (*(tuple(float(part) for part in colour) for colour in paper), float(patch.get_linewidth())),
         )
