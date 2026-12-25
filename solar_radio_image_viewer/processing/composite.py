@@ -252,6 +252,7 @@ class Drawing:
         self.facts = facts_of(composite, images, place, time)
         drawn = self.facts.layers + self.facts.pictures
         self._images = [None if facts.error else image for image, facts in zip(images, drawn)]
+        self._last = None, None  # the view and size that pixels() was asked for last, and that picture
 
     @property
     def paints(self):
@@ -277,11 +278,19 @@ class Drawing:
 
     def pixels(self, view, size, threads=True):
         """The picture of the ``view`` in ``size`` pixels: uint8 [row, column,
-        RGBA], opaque, black where there is nothing. ``threads``: whether to use
-        several."""
+        RGBA], opaque, black where there is nothing. The last one is kept, as it
+        is drawn again for every mark on it: leave it as it is. ``threads``:
+        whether to use several."""
         view, size = tuple(float(edge) for edge in view), (max(1, int(size[0])), max(1, int(size[1])))
-        if not self.facts.coloured:
-            return self._own_colours(view, size, threads)
+        asked, picture = self._last
+        if asked != (view, size):
+            picture = self._mixed(view, size, threads) if self.facts.coloured else self._own_colours(view, size, threads)
+            if size[0] * size[1] <= AT_ONCE:
+                self._last = (view, size), picture
+        return picture
+
+    def _mixed(self, view, size, threads):
+        """The picture with the colours of the layers."""
         images, light = self._light
         under = self._under(view, size, threads) if self.facts.under else None
         width, height = size
