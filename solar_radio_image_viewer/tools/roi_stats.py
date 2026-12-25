@@ -304,6 +304,13 @@ class CanvasOverlay(QWidget):
         x0, y0, w, h = self._tab._nav_axes().bbox.bounds
         return QRectF(self.from_display(x0, y0 + h), self.from_display(x0 + w, y0))
 
+    def _write(self, painter, text, x, y, line, halo):
+        """``text`` from (x, y) on this layer, legible on any image."""
+        name = QPainterPath()
+        name.addText(x, y, self.font(), text)
+        painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.fillPath(name, line)
+
     def shown_handles(self, corners, angle=0.0):
         """The handles shown on a box ``corners`` turned by ``angle``, as
         (index, point in this layer); the side handles only when the box is
@@ -459,12 +466,6 @@ class RegionLayer(CanvasOverlay):
             painter.setPen(pen)
             painter.drawRect(box)
         self._write(painter, "RMS box", box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), line, halo)
-
-    def _write(self, painter, text, x, y, line, halo):
-        name = QPainterPath()
-        name.addText(x, y, self.font(), text)
-        painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.fillPath(name, line)
 
     def _draw_name(self, painter, mark, points, halo, clear, words):
         """The name of a region beside its outline ``points``, off the points

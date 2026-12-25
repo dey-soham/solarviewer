@@ -1,6 +1,7 @@
 """
 What the Time series window measures: the images of the pane the user works
-in, read as that pane reads them, and the regions drawn there.
+in, read as that pane reads them, the regions drawn there, and the line of its
+time-distance map.
 """
 
 from typing import NamedTuple, Optional
@@ -11,15 +12,16 @@ from ..processing.image_meta import file_signature
 from ..processing.planes import Plane
 from ..processing.series import RegionSpec, Settings
 from ..processing.stokes import uses_rms
-
+from ..tools.distance_line import DistanceLine
 
 CHANNELS = 256  # of a cube, that a spectrum is made of at most
 
 
 class Drawn(NamedTuple):
-    """A region as it was drawn: its outline, in the pixels of an image."""
+    """A region as it was drawn: its outline, in the pixels of an image. Or
+    the line of a time-distance map: its points."""
 
-    spec: RegionSpec
+    spec: object  # a RegionSpec, or ((x, y), ...)
     image: str  # the image it was drawn on
     # The copy of that image in other coordinates (Solar X/Y) whose pixels they
     # are, and its signature: another image's takes its place. None: the image's
@@ -35,6 +37,13 @@ class Region(NamedTuple):
     drawn: Drawn
 
 
+class Traced(NamedTuple):
+    """The line of a time-distance map, as the window has it."""
+
+    drawn: Drawn
+    width: int  # pixels across it that are taken together
+
+
 class Subject(NamedTuple):
     """What there is to measure in a pane."""
 
@@ -42,6 +51,7 @@ class Subject(NamedTuple):
     settings: Optional[Settings] = None
     regions: tuple = ()  # of Region
     selected: object = None  # the key of the one selected on the image
+    line: Optional[Traced] = None
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
     plane: Optional[Plane] = None  # the one shown (processing/planes.py)
     channels: tuple = ()  # (which plane it is, Hz) of each channel of a cube, by frequency
@@ -72,6 +82,8 @@ class Subjects:
 
     def __init__(self):
         self._seen = WeakKeyDictionary()  # pane -> {key of a region: _Seen}
+        self._cuts = WeakKeyDictionary()  # pane -> the Profile tool's cut it had
+        self.takes_cuts = False  # a new cut of the Profile tool is the line of the map
 
     def of(self, pane):
         if pane is None or pane.current_image_data is None or not pane.source_path():
@@ -85,8 +97,8 @@ class Subjects:
         unit = pane.converted_to()[1]
         selected = pane.selected_region.key if pane.selected_region is not None else None
         return Subject(
-            files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.plane_shown(), _channels_of(pane),
-            pane.difference is not None, pane.timeline.written,
+            files, _settings_of(pane), self._regions_of(pane), selected, self._line_of(pane), unit, pane.plane_shown(),
+            _channels_of(pane), pane.difference is not None, pane.timeline.written,
         )
 
     def forget(self, pane, key):
@@ -111,6 +123,34 @@ class Subjects:
             regions.append(Region(region.key, region.name, colour, drawn))
         self._seen[pane] = seen
         return tuple(regions)
+
+    def _line_of(self, pane):
+        """The pane's line (a Traced), or None."""
+        cut, line = pane._profile_cut, pane.distance_line
+        if self.takes_cuts and cut is not None and cut["plotted"] and cut is not self._cuts.get(pane):
+            if line is None or pane in self._cuts:  # (else it is older than the line, for all that is known)
+                pane.remember_change("Line", line)
+                line = DistanceLine([(cut["x1"], cut["y1"]), (cut["x2"], cut["y2"])], line.width if line is not None else 1)
+                pane.distance_line = line
+        if self.takes_cuts:
+            self._cuts[pane] = cut
+        if line is None:
+            return None
+        # Where it was drawn it still is after a step, or in another view: only
+        # Fast load, which gives the image other pixels, has it begin anew
+        seen, size = line.points, pane.reading().target_size
+        if line.drawn is None or line.seen[1] != size or line.seen[0] != seen and line.seen[2] == pane.marks_moved:
+            line.drawn = Drawn(seen, pane.source_path(), _copy_of(pane))
+        line.seen = seen, size, pane.marks_moved
+        return Traced(line.drawn, line.width)
+
+    @staticmethod
+    def put_line(pane, points):
+        """The pane's line is at ``points`` of the image shown now: that is
+        where it is measured there, and no change to it."""
+        line = pane.distance_line
+        line.points = points
+        line.seen = line.points, *line.seen[1:]
 
 
 def _copy_of(pane):

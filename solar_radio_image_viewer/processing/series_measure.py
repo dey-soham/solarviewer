@@ -31,7 +31,7 @@ from .regions import region_pixels, statistics
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
-from .source_fit import NoFit, ellipse_spread, fit_gaussian, patch
+from .source_fit import LEAST_PEAK, NoFit, centroid, deconvolved, ellipse_spread, fit_gaussian, stands_out
 from .stokes import product_unit
 from .temp_files import copies_for_now
 
@@ -125,7 +125,7 @@ def _sun_place(sky, sun, frame, who):
     elif sun is None:
         raise _NoPlace(f"it is not known where the Sun was when {who} was taken")
     else:
-        lon, lat, north = sun
+        lon, lat, north = sun[:3]
         lon1, lat1 = (math.radians(v) for v in sky.degrees(*sky.csys.referencepixel()["numeric"][:2]))
         lon2, lat2 = math.radians(lon), math.radians(lat)
         near = math.sin(lat1) * math.sin(lat2) + math.cos(lat1) * math.cos(lat2) * math.cos(lon1 - lon2)
@@ -228,6 +228,24 @@ def _heads(items, suns):
     return heads
 
 
+def _sun_radius(head, sky):
+    """How large the Sun looked to whoever took the image of ``head``, which
+    has the coordinates ``sky``: its radius in arcsec, or None."""
+    if head.sun is not None:
+        return 3600 * head.sun.radius
+    if sky is None or not sky.solar:
+        return None
+    from astropy.time import Time
+
+    from ..coordinates.sun_globe import sun_radius
+
+    try:
+        return 3600 * sun_radius(_header(head.path), Time(head.frame.time) if head.frame.time else None)
+    except Exception as e:
+        logger.info("How large the Sun was in %s is not known: %s", head.path, e)
+        return None
+
+
 def _of_plane(head, planes, plane):
     """The _Head of the plane of this number of a cube with these ``planes``:
     ``head``, which is of its file, with the plane's own frequency and time,
@@ -313,6 +331,15 @@ class _Image:
         return kelvin_in_beam(self.first_frequency, beam[0], beam[1])
 
     @cached_property
+    def kelvin(self):
+        """The brightness temperature (K) of 1 of its unit, None where it is
+        not known."""
+        kind, scale = unit_kind(self.unit)
+        if kind == "beam":
+            return self.kelvin_per_jansky and scale * self.kelvin_per_jansky
+        return scale if kind == "K" else None
+
+    @cached_property
     def noise(self):
         """The RMS in the RMS box, or where the viewer measures it when that
         is blank; NaN when it cannot be measured."""
@@ -328,6 +355,11 @@ class _Image:
             return None
         to_pixels = np.linalg.inv(self.sky.at_reference[::-1])  # (from north and east)
         return to_pixels @ ellipse_spread(*self.beam) @ to_pixels.T
+
+    @cached_property
+    def sun_radius(self):
+        """The Sun's apparent radius in arcsec, None where it is not known."""
+        return _sun_radius(self.head, self.sky)
 
     def solar_xy(self, x, y):
         """Solar X and Y in arcsec of the pixel (x, y), and the matrix that
@@ -411,11 +443,7 @@ class Measured:
     @cached_property
     def brightness(self):
         """The brightness temperature in K of the maximum."""
-        kind, scale = unit_kind(self.image.unit)
-        peak = float(self.maximum) * scale
-        if kind == "beam" and self.image.kelvin_per_jansky:
-            return peak * self.image.kelvin_per_jansky
-        return peak if kind == "K" else None
+        return self.image.kelvin and float(self.maximum) * self.image.kelvin
 
     @property
     def noise(self):
@@ -454,14 +482,14 @@ def find_suns(parts):
     return [[(head.signature, head.sun) for head in _heads([(path, None) for path in part], True)] for part in parts]
 
 
-def look_at(items, settings, follow):
+def look_at(items, settings):
     """For the image the regions were drawn on, no pixel of which is read:
-    where the Sun is in it (with ``follow``; a SunPlace, or why it is not
-    known), and its arcsec per pixel along x and along y (None without
-    coordinates)."""
+    where the Sun is in it (a SunPlace, or why it is not known), its arcsec
+    per pixel along x and along y (None without coordinates), and the Sun's
+    radius in arcsec (None where it is not known)."""
     who = "the image it was drawn on"
     found = []
-    for head in _heads(items, follow):
+    for head in _heads(items, True):
         place = scales = sky = None
         if head.frame.error:
             place = f"{who} could not be read"
@@ -484,7 +512,7 @@ def look_at(items, settings, follow):
                 place = place._replace(x=place.x / factor, y=place.y / factor, sky=place.sky * factor)
             except _NoPlace as e:
                 place = str(e)
-        found.append((place, scales))
+        found.append((place, scales, _sun_radius(head, sky)))
     return found
 
 
@@ -526,7 +554,7 @@ def _row(head, settings, start, suns, measure, arguments):
                 sun = image.sun[:2]
             except _NoPlace:
                 pass
-        return Row(image.frame, values, image.unit, placed, sun, " · ".join(image.notes))
+        return Row(image.frame, values, image.unit, placed, sun, image.kelvin, " · ".join(image.notes))
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)
         return Row(head.frame, None, error=CUT_SHORT if cut_short(head.path) else why(e))
@@ -580,43 +608,58 @@ def _source(image, move, region):
     if image.stokes not in POSITIVE and held.values.size and -held.statistics["Min"] > held.statistics["Max"]:
         sign, held = -1, Measured(image, -held.block, held.corner, held.held)
 
-    def place(name, x, y):
-        """Note where something is; the matrix to Solar X/Y, if there is one."""
-        found[f"{name}_x"], found[f"{name}_y"] = x, y
+    def take(names, values, errors=None):
+        for of, value, error in zip(names, values, errors or [None] * len(names)):
+            found[of] = value
+            if error is not None:
+                found[f"{of}_error"] = error
+
+    def place(name, x, y, errors_along=lambda matrix: None):
+        """Note where something is, and with ``errors_along`` (place_errors
+        of a Centroid or a Gaussian) how well that is known."""
+        take((f"{name}_x", f"{name}_y"), (x, y), errors_along(np.identity(2)))
         try:
             solar, steps = image.solar_xy(x, y)
         except _NoPlace:
-            return None
-        found[f"{name}_solar_x"], found[f"{name}_solar_y"] = solar
-        return steps
+            return
+        take((f"{name}_solar_x", f"{name}_solar_y"), solar, errors_along(steps))
+        far = math.hypot(*solar)
+        if name == "peak" or not far > 0:
+            return
+        # Away from the Sun's centre, and round it
+        (along, up), errors = solar, errors_along(np.array([solar, (-solar[1], solar[0])]) / far @ steps)
+        if errors is not None:
+            errors = errors[0], min(math.degrees(errors[1] / far), 180.0)
+        take((f"{name}_distance", f"{name}_position_angle"), (far, math.degrees(math.atan2(-along, up)) % 360), errors)
 
     (left, low), (x, y) = held.corner, held.peak_at
     if x is None or not held.maximum > 0:
         image.notes.append("There is no source in the region")
     else:
         peak = float(held.maximum)
-        found["peak"] = sign * peak
+        found["peak"], found["sun_radius"] = sign * peak, image.sun_radius
         place("peak", x, y)
-        strong = patch(held.known & (held.block >= peak / 2), (x - left, y - low))
-        weights = held.block[strong].astype(np.float64)
-        place("centroid", *(corner + np.average(axis, weights=weights) for corner, axis in zip((left, low), np.nonzero(strong))))
-        try:
-            fit = fit_gaussian(held.block, held.known, (x - left, y - low), image.beam_spread, image.noise)
-        except NoFit as e:
-            image.notes.append(f"No Gaussian was fitted: {e}")
+        pixels = held.block, held.known, (x - left, y - low), image.beam_spread, image.noise
+        if not stands_out(held.values, image.noise):
+            image.notes.append(f"There is no source in the region: its peak is less than {LEAST_PEAK:g} times the noise")
         else:
-            fit = fit._replace(x=fit.x + left, y=fit.y + low)
-            found["fit_peak"], found["fit_ground"] = sign * fit.peak, sign * fit.ground
-            found["fit_peak_error"] = math.sqrt(fit.covariance[0, 0])
-            steps = place("fit", fit.x, fit.y)
-            found["fit_x_error"], found["fit_y_error"] = fit.place_errors(np.identity(2))
-            if steps is not None:
-                found["fit_solar_x_error"], found["fit_solar_y_error"] = fit.place_errors(steps)
-            found["major_px"], found["minor_px"], found["angle_px"] = fit.axes(np.identity(2))[0]
-            if image.pixel_area is not None:
-                on_sky, errors = fit.axes(image.sky.matrix(fit.x, fit.y)[::-1])  # from north to east
-                for name, value, error in zip(("major", "minor", "angle"), on_sky, errors):
-                    found[name], found[f"{name}_error"] = value, error
+            middle = centroid(*pixels)
+            place("centroid", middle.x + left, middle.y + low, middle.place_errors)
+            try:
+                fit = fit_gaussian(*pixels)
+            except NoFit as e:
+                image.notes.append(f"No Gaussian was fitted: {e}")
+            else:
+                fit = fit._replace(x=fit.x + left, y=fit.y + low)
+                found["fit_peak"], found["fit_ground"] = sign * fit.peak, sign * fit.ground
+                found["fit_peak_error"] = math.sqrt(fit.covariance[0, 0])
+                place("fit", fit.x, fit.y, fit.place_errors)
+                take(("major_px", "minor_px", "angle_px"), fit.axes(np.identity(2))[0])
+                if image.pixel_area is not None:
+                    size = fit.axes(image.sky.matrix(fit.x, fit.y)[::-1])  # from north to east
+                    take(("major", "minor", "angle"), *size)
+                    if image.beam is not None:
+                        take(("own_major", "own_minor", "own_angle"), *deconvolved(*size, image.beam))
     return ({name: _number(value) for name, value in found.items()},), (region,)
 
 

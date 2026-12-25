@@ -747,6 +747,8 @@ class RenderingMixin:
         from ..shape_annotations import draw_annotations
 
         draw_annotations(self, ax)
+        for layer in self.series_layers:
+            layer.draw_in(self, ax)
 
         # Draw contours if enabled
         if (
@@ -999,13 +1001,10 @@ class RenderingMixin:
         if self.solar_disk_center is not None and not self.solar_disk_auto_compute:
             disk = dict(zip("xy", self.solar_disk_center))  # (placed by the user)
             texts.append(disk)
-        lines = list(getattr(self, "arrow_annotations", []))
-        lines += [line for line, _names in self.measured_points()]
-        points = (
-            [(text, "x", "y") for text in texts]
-            + [(line, "x1", "y1") for line in lines]
-            + [(line, "x2", "y2") for line in lines]
-        )
+        lines = [(line, ("x1", "y1", "x2", "y2")) for line in getattr(self, "arrow_annotations", [])]
+        lines += self.measured_points()
+        points = [(text, "x", "y") for text in texts]
+        points += [(line, *pair) for line, names in lines for pair in zip(names[::2], names[1::2])]
         if points:
             xs, ys = move([mark[kx] for mark, kx, _ky in points], [mark[ky] for mark, _kx, ky in points])
             for (mark, kx, ky), x, y in zip(points, xs, ys):

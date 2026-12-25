@@ -48,12 +48,15 @@ class MeasuringMixin:
     ``_nav_axes``, ``_clear_ruler``, ``_draw_ruler``, ``_ruler_ends``,
     ``_ruler_mode``, ``_ruler_start``, ``_clear_profile``,
     ``_draw_profile_cut``, ``_profile_cut``, ``_profile_dialog``,
-    ``_profile_mode``, ``_profile_start``, ``show_status_message``
+    ``_profile_mode``, ``_profile_start``, ``show_status_message``,
+    ``content_changed``
 
     A tool keeps its points, in pixels of the image, and draws its marks
     from them: a figure drawn afresh has them again, and they go with the
     sky under them as the regions do (RenderingMixin._move_marks).
     """
+
+    distance_line = None  # that of a time-distance map (tools/distance_line.py)
 
     def _in_measurement_mode(self):
         """Whether the Ruler or the Profile is the tool in use."""
@@ -135,14 +138,25 @@ class MeasuringMixin:
         return mark
 
     def measured_points(self):
-        """What the tools have on the image, as (points, their names): the
-        ruler's ends, the profile's cut."""
+        """What the tools have on the image, as (points, their names, x and
+        y in turn): the ruler's ends, the profile's cut, the line of a
+        time-distance map."""
         found = []
         if self._ruler_ends is not None:
             found.append((self._ruler_ends, ("x1", "y1", "x2", "y2")))
         if self._profile_cut is not None:
             found.append((self._profile_cut, ("x1", "y1", "x2", "y2")))
+        if self.distance_line is not None:
+            found.append(self.distance_line.marks)
         return found
+
+    def restore_line(self, line):
+        """The line of the time-distance map is ``line`` again (None: there
+        is none). Returns what it was till now."""
+        till_now, self.distance_line = self.distance_line, line
+        self._refresh_overlays()
+        self.content_changed.emit()
+        return till_now
 
     def redraw_measurements(self):
         """The tools' marks on the image as it is drawn now, in the colours

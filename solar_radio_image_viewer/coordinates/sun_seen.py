@@ -29,6 +29,7 @@ from .observer import (
     solar_axes,
     telescope_site,
 )
+from .sun_globe import R_SUN_M
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +50,7 @@ class SunSeen(NamedTuple):
     ra: float  # of its centre, as observer.sun_radec gives it
     dec: float
     north: float  # the position angle of its north pole, from north through east
+    radius: float  # its apparent one
 
 
 def suns_seen(images):
@@ -96,8 +98,8 @@ def sun_seen(path, header, record, when):
     if first is None or last is None:
         return None
     part = into.total_seconds() / _STRIDE_S
-    ra, dec, north = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first, last))
-    return SunSeen(ra % 360, dec, north)
+    ra, dec, north, radius = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first, last))
+    return SunSeen(ra % 360, dec, north, radius)
 
 
 def site_known(header):
@@ -158,7 +160,7 @@ def _group_seen(images):
     seen = suns_from(in_space(None, times), times)
     sun = get_sun(times)  # (the centre as sun_radec has it then)
     return [
-        SunSeen(float(ra), float(dec), one.north)
+        SunSeen(float(ra), float(dec), one.north, one.radius)
         for ra, dec, one in zip(sun.ra.deg, sun.dec.deg, seen)
     ]
 
@@ -185,10 +187,12 @@ def suns_from(observer, times):
     east, north = _offsets(
         points.ra.rad[:count], points.dec.rad[:count], points.ra.rad[count:], points.dec.rad[count:]
     )[:2]
+    # (what is seen in the middle of the disk is a radius nearer than the Sun's centre)
+    radii = np.degrees(np.arcsin(R_SUN_M / (points.distance.to_value(u.m)[:count] + R_SUN_M)))
     return [
-        SunSeen(float(ra), float(dec), float(angle))
-        for ra, dec, angle in zip(
-            points.ra.deg[:count], points.dec.deg[:count], np.degrees(np.arctan2(east, north))
+        SunSeen(float(ra), float(dec), float(angle), float(radius))
+        for ra, dec, angle, radius in zip(
+            points.ra.deg[:count], points.dec.deg[:count], np.degrees(np.arctan2(east, north)), radii
         )
     ]
 
@@ -196,7 +200,7 @@ def suns_from(observer, times):
 def axes_of(sun):
     """The Sun's axes in RA/Dec (observer.solar_axes) with the Sun as ``sun``
     (a SunSeen)."""
-    ra, dec, angle = np.radians(sun)
+    ra, dec, angle = np.radians(sun[:3])
     centre = np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
     east = np.array([-np.sin(ra), np.cos(ra), 0.0])
     north = np.cos(angle) * np.cross(centre, east) + np.sin(angle) * east

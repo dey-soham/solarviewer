@@ -16,7 +16,16 @@ import numpy as np
 from PyQt5.QtCore import QObject, pyqtSignal
 
 from ..processing.image_meta import file_signature
-from ..processing.series import RegionSpec, Series, Settings, measure_series, read_frames
+from ..processing.series import (
+    SOURCE_QUANTITIES,
+    RegionSpec,
+    Series,
+    Settings,
+    cut_series,
+    measure_series,
+    read_frames,
+    track_series,
+)
 from ..processing.series_pool import WORKERS
 
 logger = logging.getLogger(__name__)
@@ -24,9 +33,10 @@ logger = logging.getLogger(__name__)
 # What is measured of every image, all of it at once: reading the file takes
 # the time, not the sums
 MEASURED = ("max", "mean", "flux", "tb", "rms", "min", "noise", "snr", "x_peak", "y_peak")
+NUMBERS, SOURCE, LINE = "numbers", "source", "line"  # what a job finds
 TELL_S = 0.2  # how often it is said that more is known
 PARTS = (64, 512, 4096)  # images asked of the engine at a time: few at first, to have a curve soon
-ROWS_KEPT = 1_000_000  # of tables looked at before, in all
+BYTES_KEPT = 128_000_000  # of tables looked at before, in all
 
 
 class Job(NamedTuple):
@@ -35,6 +45,10 @@ class Job(NamedTuple):
     settings: Settings  # how it is read
     region: Optional[RegionSpec] = None  # None: the whole image
     reference: Optional[str] = None  # the image the region was drawn on, if it follows the Sun from there
+    finds: str = NUMBERS  # of the region, or where the SOURCE in it is; or the values along a LINE:
+    line: tuple = ()  # its points in ``reference``
+    width: int = 1  # and how many pixels across it are taken together
+    follows: bool = False  # the line keeps its place on the Sun
 
 
 class Table:
@@ -42,28 +56,31 @@ class Table:
     where a value is not known, or cannot be. ``later``: it is of a later
     plane of cubes, which has a time or a frequency of its own."""
 
-    def __init__(self, paths, later=False):
+    arrays = ("done", "units", "kelvin", "sun", "placed")
+
+    def __init__(self, paths, later=False, names=MEASURED):
         count, self.later = len(paths), later
-        self.values = {name: np.full(count, np.nan) for name in MEASURED}
+        self.values = {name: np.full(count, np.nan) for name in names}
         self.done = np.zeros(count, bool)  # (an image that cannot be measured is done, too)
         self.units = np.full(count, "", object)  # of the images' values
+        self.kelvin = np.full(count, np.nan)  # the brightness temperature of 1 in that unit
         self.common = Counter()  # how many images have which unit
+        self.sun = np.full((count, 2), np.nan)  # the pixel of the Sun's centre, where that was looked for
         self.placed = np.full((count, 5), np.nan)  # where the region was: its corners and its angle
         self.notes = {}  # place in paths -> what is to be said of the region in this image, a list
         self.said = Counter()  # in how many images each of them is
         self.errors = {}  # place -> why the image cannot be measured
         self.frames = {}  # place -> the Frame of a later plane, which is not that of the file
 
-    def take(self, place, row, which):
+    def take(self, place, row, which=0):
         """Region ``which`` of ``row``, a Row of the engine's, is of this job."""
         if row.values is not None:
-            for name, value in row.values[which].items():
-                self.values[name][place] = np.nan if value is None else value
+            self._take_values(place, row, which)
             self.units[place] = row.unit
             self.common[row.unit] += 1
-            region = row.placed[which] if row.placed else None
-            if region is not None:
-                self.placed[place] = *region.corners, region.angle
+            self.kelvin[place] = np.nan if row.kelvin is None else row.kelvin
+            if row.sun is not None:
+                self.sun[place] = row.sun
         notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         if notes:
             self.notes[place] = notes
@@ -74,19 +91,37 @@ class Table:
             self.frames[place] = row.frame
         self.done[place] = True
 
+    def _take_values(self, place, row, which):
+        for name, value in row.values[which].items():
+            self.values[name][place] = np.nan if value is None else value
+        region = row.placed[which] if row.placed else None
+        if region is not None:
+            self.placed[place] = *region.corners, region.angle
+
     @property
     def unit(self):
         """The unit of most of the images."""
         return self.common.most_common(1)[0][0] if self.common else ""
 
+    @property
+    def size(self):
+        """Bytes, more or less."""
+        arrays = (*self.values.values(), *(getattr(self, name) for name in self.arrays))
+        return sum(array.nbytes for array in arrays if array is not None)
+
+    def empty(self, paths):
+        """A table of the same kind for the images ``paths``."""
+        return Table(paths, self.later, tuple(self.values))
+
     def moved(self, paths, now, before):
         """The same for the images ``paths``: those at the places ``now`` were
         at the places ``before``."""
-        table = Table(paths, self.later)
+        table = self.empty(paths)
         for name, values in table.values.items():
             values[now] = self.values[name][before]
-        for name in ("done", "units", "placed"):
-            getattr(table, name)[now] = getattr(self, name)[before]
+        for name in self.arrays:
+            if getattr(self, name) is not None:
+                getattr(table, name)[now] = getattr(self, name)[before]
         table.common.update(table.units[table.done & (table.units != "")].tolist())
         new = dict(zip(before.tolist(), now.tolist()))
         for name in ("notes", "errors", "frames"):
@@ -94,6 +129,34 @@ class Table:
             getattr(table, name).update(kept)
         for notes in table.notes.values():
             table.said.update(notes)
+        return table
+
+
+class Cut(Table):
+    """What is known of the values along a line through ``points`` points."""
+
+    arrays = (*Table.arrays, "along")
+
+    def __init__(self, paths, later=False, points=2):
+        super().__init__(paths, later, ())
+        self.placed = np.full((len(paths), points, 2), np.nan)  # the points in each image
+        self.along = None  # the values [image, how far along the line], once it is known how many those are
+        self.scale = None  # (how far along each is, in which unit, the Sun's radius in arcsec or None)
+
+    def take_scale(self, *scale):
+        """The engine knows how long the line is."""
+        if self.along is None:
+            self.along = np.full((len(self.done), len(scale[0])), np.nan, np.float32)
+        self.scale = scale
+
+    def _take_values(self, place, row, _which):
+        self.along[place] = row.values
+        self.placed[place] = row.placed
+
+    def empty(self, paths):
+        table = Cut(paths, self.later, self.placed.shape[1])
+        if self.scale is not None:
+            table.take_scale(*self.scale)
         return table
 
 
@@ -106,19 +169,34 @@ def _own(note, which):
     return rest.capitalize() if whose in ("The region", str(which)) else ""
 
 
-def _groups(jobs):
-    """What of ``jobs``, (a Job, its Table) each, the engine measures at once:
-    {(settings, reference): [(region, table)]}. Regions drawn on different
-    images are measured one after the other, the whole image along with the
-    first of them."""
-    groups = OrderedDict()
+def _runs(jobs):
+    """How the engine measures ``jobs``, (a Job, its Table) each: a list of (a
+    function that does, the tables it fills). The numbers of several regions
+    are found in one run. Regions drawn on different images are measured one
+    after the other, the whole image along with the first of them."""
+    groups, runs = OrderedDict(), []
     for job, table in jobs:
-        groups.setdefault((job.settings, job.reference), []).append((job.region, table))
+        how = dict(settings=job.settings, reference=job.reference)
+        if job.finds == LINE:
+            how.update(line=job.line, width=job.width, follow_sun=job.follows, on_scale=table.take_scale)
+            runs.append((partial(cut_series, **how), [table]))
+        elif job.finds == SOURCE:
+            how.update(region=job.region, follow_sun=job.reference is not None)
+            runs.append((partial(track_series, **how), [table]))
+        else:
+            groups.setdefault((job.settings, job.reference), []).append((job.region, table))
     for key in [key for key in groups if key[1] is None and len(groups) > 1]:
         other = next((key_ for key_ in groups if key_[0] == key[0] and key_ != key), None)
         if other is not None and all(region is None for region, _table in groups[key]):
             groups[other] = groups.pop(key) + groups[other]
-    return groups
+    for (settings, reference), wanted in groups.items():
+        regions, tables = zip(*wanted)
+        regions = [region and region._replace(name=str(which)) for which, region in enumerate(regions)]
+        runs.append((partial(
+            measure_series, settings=settings, regions=regions, quantities=MEASURED, reference=reference,
+            follow_sun=reference is not None,
+        ), tables))
+    return runs
 
 
 class Measurer(QObject):
@@ -215,7 +293,11 @@ class Measurer(QObject):
         """The Table of ``job``, as far as it is known."""
         table = self._tables.pop(job, None)
         if table is None:
-            table = Table(self.paths, job.settings.plane > 0)
+            later = job.settings.plane > 0
+            if job.finds == LINE:
+                table = Cut(self.paths, later, len(job.line))
+            else:
+                table = Table(self.paths, later, tuple(SOURCE_QUANTITIES) if job.finds == SOURCE else MEASURED)
         self._tables[job] = table
         return table
 
@@ -227,15 +309,15 @@ class Measurer(QObject):
         self.rest()
         self.failed = False
         parts = [([(job, self.table(job)) for job in jobs], places) for jobs, places in parts]
-        asked = sum(len(jobs) for jobs, _places in parts)
-        while len(self._tables) > max(asked, ROWS_KEPT // max(1, len(self.paths))):
-            self._tables.popitem(last=False)
+        asked, kept = sum(len(jobs) for jobs, _places in parts), sum(table.size for table in self._tables.values())
+        while len(self._tables) > asked and kept > BYTES_KEPT:
+            kept -= self._tables.popitem(last=False)[1].size
         self._asked = [([table for _job, table in jobs], places) for jobs, places in parts]
         self._count()
         if self.done == self.total or not begin:
             return
         run = self._run = object()
-        parts = [(_groups(jobs), places) for jobs, places in parts]
+        parts = [(_runs(jobs), places) for jobs, places in parts]
         threading.Thread(target=self._measure, args=(run, parts), name="time-series", daemon=True).start()
 
     def rest(self):
@@ -254,7 +336,7 @@ class Measurer(QObject):
             self.done += int(np.logical_and.reduce([table.done[places] for table in tables]).sum())
 
     def _measure(self, run, parts):
-        """On a thread: measure ``parts``, (what _groups gives, the places of
+        """On a thread: measure ``parts``, (what _runs gives, the places of
         the images) of each. Several at once: the channels of a cube are a run
         of the engine each, and of few images most of that is waiting."""
         told = time.monotonic()
@@ -269,27 +351,24 @@ class Measurer(QObject):
                 told = time.monotonic()
                 self._tell("grown")
 
-        def find(groups, places):
-            for (settings, reference), wanted in groups.items():
-                regions, tables = zip(*wanted)
-                regions = [region and region._replace(name=str(which)) for which, region in enumerate(regions)]
+        def find(runs, places):
+            for measure, tables in runs:
                 known = np.logical_and.reduce([table.done[places] for table in tables])
                 missing = places[~known].tolist()
                 if not missing or self._run is not run:
                     continue
-                measure_series(
-                    [self.paths[place] for place in missing], settings, regions, MEASURED,
-                    reference=reference, follow_sun=reference is not None, workers=workers // at_once,
+                measure(
+                    [self.paths[place] for place in missing], workers=workers // at_once,
                     on_result=lambda index, row: took(row, missing[index], tables),
                     cancelled=lambda: self._run is not run,
                 )
 
         def go_through(part):
-            groups, places = part
+            runs, places = part
             start, sizes = 0, iter(PARTS)
             size = next(sizes)
             while start < len(places) and self._run is run:
-                find(groups, places[start : start + size])
+                find(runs, places[start : start + size])
                 start, size = start + size, next(sizes, size)
 
         try:

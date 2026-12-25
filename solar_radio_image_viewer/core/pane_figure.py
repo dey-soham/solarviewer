@@ -31,7 +31,7 @@ class Shown(NamedTuple):
     axes: bool = True
     colorbar: bool = True
     beam: bool = True
-    overlays: bool = True  # (with the annotations and the measured lines)
+    overlays: bool = True  # (with the annotations, the measured lines and what the Time series window has there)
     regions: bool = False
 
 
@@ -50,6 +50,7 @@ def there_is(pane):
     """What of Shown ``pane`` has to show: a beam there is and is switched on,
     any overlay that is on, a region."""
     marks = pane.shape_annotations, pane.text_annotations, pane.arrow_annotations, pane._ruler_ends, pane._profile_cut
+    marks += tuple(layer.shows() for layer in pane.series_layers)
     return Shown(
         title=pane.plot_settings["title"] != " ",
         beam=bool(pane.psf) and pane.show_beam_checkbox.isChecked(),
@@ -172,6 +173,7 @@ class _StandIn(Stead):
         if not shown.overlays:
             self._ruler_start = self._ruler_ends = self._profile_start = self._profile_cut = None
             self.shape_annotations, self.text_annotations, self.arrow_annotations = [], [], []
+            self.series_layers = ()
         self.settings_windows = {}  # (they show what the pane's own drawing found)
 
     def _fit_title(self, title):

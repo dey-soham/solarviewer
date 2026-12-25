@@ -1,5 +1,6 @@
 """
-A Gaussian fitted to a source on the Sun, with the errors its noise gives.
+Where a source on the Sun is: its centroid, and a Gaussian fitted to it, with
+the errors its noise gives.
 
 A source mostly sits on the disk, brighter on one side of it than on the
 other. On a flat ground a fit then takes in the disk and ends beside the
@@ -19,7 +20,7 @@ Arrays are indexed [x, y], and everything is in pixels.
 
 import itertools
 import math
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 
@@ -32,8 +33,8 @@ REACH = 0.75
 # Those pixels are thinned to at most this many along each axis: a wide
 # source has no details to miss
 MOST_PIXELS = 96
-# A source stands out when its peak is this many times its error: noise alone
-# hardly ever is
+# A source stands out when its peak is this many times its error, or the noise:
+# noise alone hardly ever is
 LEAST_PEAK = 5.0
 # What stands out can be this many times the area of the Gaussian that was
 # fitted: that one may be a bump the noise makes on a wide source, then. Few
@@ -42,6 +43,10 @@ MUCH_WIDER = 2.0
 HIGHEST_BUMP = 4.0
 # The part fitted follows the size found, up to this many times
 _ROUNDS = 8
+# A centroid is of the pixels round the peak of at least this part of it
+HALF = 0.5
+# Those of a source larger than this many pixels are taken together, for its error
+MOST_CELLS = 256
 
 
 class NoFit(Exception):
@@ -70,8 +75,7 @@ class Gaussian(NamedTuple):
     def place_errors(self, matrix):
         """The errors of the centre along the axes that ``matrix`` (2x2)
         takes x and y to."""
-        covariance = matrix @ self.covariance[1:3, 1:3] @ matrix.T
-        return tuple(math.sqrt(max(v, 0.0)) for v in np.diag(covariance))
+        return _errors(self.covariance[1:3, 1:3], matrix)
 
     def axes(self, matrix):
         """(major, minor, angle) and their errors, along the axes that
@@ -98,6 +102,22 @@ class Gaussian(NamedTuple):
                 min(math.degrees(turned / apart), 90.0) if apart > 0 else 90.0,
             ),
         )
+
+
+class Centroid(NamedTuple):
+    """The middle of the pixels of a source, weighted by their values."""
+
+    x: float
+    y: float
+    covariance: Optional[np.ndarray]  # of the two; None where the noise is not known
+
+    def place_errors(self, matrix):
+        """As those of a Gaussian; None where the noise is not known."""
+        return None if self.covariance is None else _errors(self.covariance, matrix)
+
+
+def _errors(covariance, matrix):
+    return tuple(math.sqrt(max(v, 0.0)) for v in np.diag(matrix @ covariance @ matrix.T))
 
 
 def ellipse_spread(major, minor, angle):
@@ -160,6 +180,62 @@ def fit_gaussian(block, known, at, beam=None, noise=0.0):
         if found is not None:
             return found
     raise why
+
+
+def stands_out(values, noise):
+    """Whether the brightest of the pixels ``values`` is of a source, not of
+    noise, whose RMS is ``noise`` (NaN: not known, it is then). A ``noise``
+    measured on the Sun is too much: noise it is only if it is that by the
+    scatter of the ``values`` as well."""
+    peak = float(values.max())
+    if not peak < LEAST_PEAK * noise:
+        return True
+    scatter = 1.4826 * float(np.median(np.abs(values - np.median(values))))  # (the standard deviation, of noise)
+    return peak >= LEAST_PEAK * scatter
+
+
+def centroid(block, known, at, beam=None, noise=math.nan):
+    """The :class:`Centroid` of the source in ``block`` whose brightest pixel
+    is ``at``, above zero: that of the pixels round it of at least half its
+    value, of those that are ``known`` (a mask). ``beam`` and ``noise`` (RMS)
+    are those of fit_gaussian.
+
+    Its error is only partly from the noise of those pixels: more of it comes
+    from which of them are above half the peak, by the noise at the edge, and
+    from the edge being made of whole pixels."""
+    level = HALF * float(block[at])
+    held = patch(known & (block >= level), at)
+    # (only the part it is in is looked at, and one more pixel round it)
+    corner, end = (
+        [max(0, int(ends.min()) - 1) for ends in np.nonzero(held)], [int(ends.max()) + 2 for ends in np.nonzero(held)]
+    )
+    part = tuple(slice(*ends) for ends in zip(corner, end))
+    block, known, held = block[part].astype(np.float64), known[part], held[part]
+    total = block[held].sum()
+    middle = [float((axis * block[held]).sum() / total) for axis in np.nonzero(held)]
+    place = [first + along for first, along in zip(corner, middle)]
+    if not math.isfinite(noise) or min(block.shape) < 2:
+        return Centroid(*place, None)
+
+    from scipy.ndimage import binary_dilation
+
+    # A pixel at the edge counts by how much of it is above the level: its
+    # value may take all of it in, or leave it out
+    steep = sum(np.abs(slope) for slope in np.gradient(np.where(known, block, np.nan)))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        edge = binary_dilation(held) & (np.abs(block - level) < steep / 2)
+        weight = held + np.where(edge, level / steep, 0.0)
+    x, y = np.meshgrid(*map(np.arange, block.shape), indexing="ij")
+    off = np.stack([x - middle[0], y - middle[1]]) / total
+    slopes = off * weight
+    over_edge = (off * level)[:, edge]
+    # (where the peak goes the level goes, and the edge with it)
+    slopes[:, at[0] - corner[0], at[1] - corner[1]] -= HALF * (over_edge / steep[edge]).sum(axis=1)
+    cell = math.ceil(max(block.shape) / MOST_CELLS)
+    for axis, size in enumerate(block.shape, 1):
+        slopes = np.add.reduceat(slopes, np.arange(0, size, cell), axis=axis)
+    covariance = noise**2 * _alike(slopes, beam, cell) + over_edge @ over_edge.T / 12
+    return Centroid(*place, covariance)
 
 
 def patch(mask, at):
@@ -322,22 +398,29 @@ def _covariance(slopes, used, step, beam, left, noise):
         inverse = np.linalg.inv(slopes @ slopes.T)
     except np.linalg.LinAlgError:
         return None
-    alike = slopes @ slopes.T
-    if beam is not None:
-        from scipy.fft import fft2, next_fast_len
-
-        # The sum over all pairs of pixels of slope · likeness · slope, by
-        # Fourier transform (with room for the likeness to end)
-        size = [next_fast_len(2 * n) for n in used.shape]
-        dx, dy = np.meshgrid(*(np.fft.fftfreq(n, 1 / n) * step for n in size), indexing="ij")
-        (xx, xy), (_yx, yy) = np.linalg.inv(beam)
-        likeness = fft2(np.exp(-(xx * dx * dx + 2 * xy * dx * dy + yy * dy * dy) / 4)).real
-        images = np.zeros((len(slopes), *used.shape))
-        images[:, used] = slopes
-        waves = fft2(images, s=size).reshape(len(slopes), -1)
-        alike = ((waves.conj() * likeness.ravel()) @ waves.T).real / likeness.size
+    images = np.zeros((len(slopes), *used.shape))
+    images[:, used] = slopes
+    alike = _alike(images, beam, step)
     # What the fit takes up of the noise is not left over
     free = max(slopes.shape[1] - float(np.trace(inverse @ alike)), slopes.shape[1] / 2)
     variance = max(left / free, noise**2 if math.isfinite(noise) else 0.0)
     covariance = variance * (inverse @ alike @ inverse)
     return covariance if np.isfinite(covariance).all() else None
+
+
+def _alike(images, beam, step=1):
+    """The sum over all pairs of pixels of image · likeness · image, for each
+    two of ``images`` [which, x, y], of every ``step``th pixel: how alike the
+    noise of the two is over the ``beam`` (None: each has its own)."""
+    flat = images.reshape(len(images), -1)
+    if beam is None:
+        return flat @ flat.T
+    from scipy.fft import fft2, next_fast_len
+
+    # (by Fourier transform, with room for the likeness to end)
+    size = [next_fast_len(2 * n) for n in images.shape[1:]]
+    dx, dy = np.meshgrid(*(np.fft.fftfreq(n, 1 / n) * step for n in size), indexing="ij")
+    (xx, xy), (_yx, yy) = np.linalg.inv(beam)
+    likeness = fft2(np.exp(-(xx * dx * dx + 2 * xy * dx * dy + yy * dy * dy) / 4)).real
+    waves = fft2(images, s=size).reshape(len(images), -1)
+    return ((waves.conj() * likeness.ravel()) @ waves.T).real / likeness.size

@@ -7,8 +7,9 @@ figure for a paper.
 import csv
 from typing import NamedTuple
 
-import matplotlib.dates as mdates
+import matplotlib.patheffects as effects
 import numpy as np
+from matplotlib.collections import LineCollection
 from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
@@ -23,6 +24,11 @@ DPI = 300
 SIZE = 7.2, 4.4  # inches: the width of a page's text
 COLUMNS = 2400  # points in a curve that can be told apart in it, more or less
 FEW = 80  # images whose points are drawn, too
+ROWS = 1200  # places along the line of a map that can be told apart in it, more or less
+AT_ONCE = 500  # rows of a table that are made texts of at a time
+# Seconds from one time that is written at an axis to the next
+STEPS = (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
+TIMES = 7  # of them at most
 ABOVE = 5, 84  # curves that are named above it, side by side, at most, and letters in all their names; others beside it
 
 
@@ -42,13 +48,15 @@ class Sheet(NamedTuple):
 
     @property
     def rows(self):
-        return zip(*(_texts(column.values) for column in self.columns))
+        for start in range(0, len(self.columns[0].values), AT_ONCE):
+            yield from zip(*(_texts(column.values[start : start + AT_ONCE]) for column in self.columns))
 
 
 def _texts(values):
     if not isinstance(values, np.ndarray):
         return values
-    return ["" if value != value else f"{value:.9g}" for value in values.tolist()]
+    digits = 7 if values.dtype == np.float32 else 9
+    return ["" if value != value else f"{value:.{digits}g}" for value in values.tolist()]
 
 
 def write_csv(path, sheet):
@@ -80,6 +88,20 @@ class Drawing(NamedTuple):
     of: str = ""  # what all the curves are of, if they are named otherwise
 
 
+class MapDrawing(NamedTuple):
+    """A time-distance map, for a figure on white."""
+
+    map: object  # a time_map.TimeMap
+    view: tuple  # (from, to) in time
+    axis: str  # the name of the times
+    distance: str  # that of the distances, with their unit
+    values: str  # and of the values
+    levels: tuple  # (low, high), what the ends of the colormap stand for
+    colormap: str
+    streaks: tuple = ()  # of map_plot.Streak
+    timed: bool = False
+
+
 class _Evenly(Formatter):
     """The values as they are written on screen."""
 
@@ -91,14 +113,80 @@ class _Evenly(Formatter):
 
 
 def write_figure(path, drawing, title):
+    """``drawing``, a Drawing or a MapDrawing, as a figure called ``title``."""
     font_params()  # (Matplotlib knows the application's font from here on)
-    d = drawing
-
-    def place(x):
-        return DAY0 + np.asarray(x) / 86400 if d.timed else np.asarray(x)
-
     figure = light_figure(*SIZE, dpi=DPI)
-    ax = figure.add_subplot()
+    (_draw_map if isinstance(drawing, MapDrawing) else _draw_curves)(figure.add_subplot(), drawing)
+    for text in figure.findobj(Text):
+        text.set(family=FONT_FAMILY, color="white" if text.get_path_effects() else "black")
+    figure.savefig(path, metadata=with_source(path, title, ""))
+
+
+def _place(d, x):
+    """Where on Matplotlib's axis the places ``x`` of the drawing ``d`` are."""
+    return DAY0 + np.asarray(x) / 86400 if d.timed else np.asarray(x)
+
+
+def _name_axis(ax, d):
+    if d.timed:
+        name_times(ax)
+        low, high = (86400 * (x - DAY0) for x in ax.get_xlim())
+        step = next((step for step in STEPS if high - low <= TIMES * step), None)
+        if step is not None and high - low >= 2:  # (else it is for Matplotlib to find some)
+            ax.xaxis.set_major_locator(FixedLocator(_place(d, np.arange(np.ceil(low / step), high / step + 1e-6) * step)))
+    ax.set_xlabel(d.axis)
+
+
+def _draw_map(ax, d):
+    (left, right), (low, high) = _place(d, d.view), d.map.reach
+    cells = d.map.picture(d.view, (low, high), (COLUMNS, ROWS))
+    image = ax.imshow(
+        cells.T, origin="lower", aspect="auto", interpolation="nearest", extent=(left, right, low, high),
+        cmap=d.colormap, vmin=d.levels[0], vmax=d.levels[1],
+    )
+    ends = ax.figure.colorbar(image, ax=ax, pad=0.02, extend="neither")
+    ends.set_label(d.values)
+    ends.ax.yaxis.set_major_formatter(_Evenly())
+    ax.yaxis.set_major_formatter(_Evenly())
+    _name_axis(ax, d)
+    ax.set_ylabel(d.distance)
+    plain([ax, ends.ax])
+    for streak in d.streaks:
+        (x1, y1), (x2, y2) = streak.ends
+        ax.plot(
+            _place(d, [x1, x2]), [y1, y2], color="white", linewidth=1.3, solid_capstyle="round", scalex=False, scaley=False,
+            path_effects=[effects.Stroke(linewidth=2.8, foreground="black", alpha=0.6), effects.Normal()],
+        )
+    _name_streaks(ax, d)
+
+
+def _name_streaks(ax, d):
+    """The speed of each line on a map beside its middle, on the side that it
+    leans away from; nearer to an end where another's is."""
+    ax.figure.canvas.draw()  # (the room there is for the axes, and with it where they are)
+    taken = []
+    for streak in d.streaks:
+        (x1, y1), (x2, y2) = streak.ends
+        name = ax.annotate(
+            streak.text, (0, 0), (0, 0), textcoords="offset points", fontsize=TEXT - 1, family=FONT_FAMILY,
+            path_effects=[effects.withStroke(linewidth=2.2, foreground="black")],
+        )
+        name.set_in_layout(False)
+        for part, side in ((part, side) for side in ("left", "right") for part in (0.5, 0.75, 0.25, 0.95, 0.05)):
+            under = (y2 > y1) == (side == "left")
+            name.set(ha=side, va="top" if under else "bottom")
+            name.xyann = 5 if side == "left" else -5, -3 if under else 3
+            name.xy = _place(d, x1 + part * (x2 - x1)), y1 + part * (y2 - y1)
+            box, inside = name.get_window_extent(), ax.bbox
+            if inside.x0 < box.x0 and box.x1 < inside.x1 and not any(box.overlaps(other) for other in taken):
+                break
+        taken.append(box)
+
+
+def _draw_curves(ax, d):
+    def place(x):
+        return _place(d, x)
+
     low, high = d.view
     for depth, curve in enumerate(reversed(d.curves)):
         x, y = line_in_view(curve, d.view, COLUMNS) if curve.joined else (curve.positions, curve.values)
@@ -110,6 +198,12 @@ def write_figure(path, drawing, title):
             zorder=2 if curve.behind else 3 + depth / 1000,
         )
         line.set_label(curve.name)
+        if curve.errors is not None:
+            x, y = curve.error_bars(low, high)
+            ax.add_collection(LineCollection(
+                np.stack([place(x), y / 10.0**d.power], axis=-1).reshape(-1, 2, 2), colors=curve.colour, linewidths=0.7,
+                alpha=0.7 if dots else 0.4, zorder=line.get_zorder() - 0.0005,
+            ), autolim=False)
     if d.logarithmic:
         ax.set_yscale("log", nonpositive="mask")
         ax.yaxis.set_major_locator(FixedLocator(log_ticks(*np.log10(ax.get_ylim()), size=400, apart=30)))
@@ -119,12 +213,9 @@ def write_figure(path, drawing, title):
         ax.yaxis.set_major_formatter(_Evenly())
     room = 0.01 * (high - low) or 0.5
     ax.set_xlim(*place([low - room, high + room]))
-    if d.timed:
-        name_times(ax)
-        ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=8))
-    elif d.frequencies:
+    if d.frequencies:
         name_frequencies(ax.xaxis, logarithmic=True)
-    ax.set_xlabel(d.axis)
+    _name_axis(ax, d)
     ax.set_ylabel(d.values)
     ax.grid(True, color="#d9d9de", linewidth=0.6)
     ax.set_axisbelow(True)
@@ -141,6 +232,3 @@ def write_figure(path, drawing, title):
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
             ncols=1 + len(named) // 25 if beside else min(across, len(named)), borderaxespad=0.3,
         )
-    for text in figure.findobj(Text):
-        text.set(family=FONT_FAMILY, color="black")
-    figure.savefig(path, metadata=with_source(path, title, ""))
