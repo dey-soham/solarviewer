@@ -14,7 +14,8 @@ floats.
 - IRIS slit-jaw images: one file per exposure with that exposure's time,
   pointing and exposure time, DN/s, north up
 - SOHO/EIT: the level 1 product where SDAC has it (dark, flat, degridding,
-  degradation and exposure corrected), else level 0 made DN/s; north up
+  degradation and exposure corrected), else level 0 made DN/s, with the
+  corrected start time of its header; north up
 - SOHO/LASCO C2 and C3: level 0.5 calibrated to mean solar brightness as
   NRL's level 1 pipeline does (bias, exposure, calibration factor,
   vignetting, C3 stray-light ramp and mask, distortion), north up; see
@@ -508,9 +509,8 @@ def _standard_header(smap, steps, extra=None):
         meta.pop(key, None)
     if str(meta.get("ctype1", "")).upper().startswith("SOLAR"):
         meta["ctype1"], meta["ctype2"] = "HPLN-TAN", "HPLT-TAN"
-    for key in ("cunit1", "cunit2"):
-        if str(meta.get(key, "")).upper() == "ARCSEC":
-            meta[key] = "arcsec"
+    for key, unit in zip(("cunit1", "cunit2"), smap.spatial_units):
+        meta[key] = unit.to_string("fits")  # (EIT writes none, which would mean degrees)
     if extra:
         meta.update(extra)
     history = meta.get("history")
@@ -585,11 +585,30 @@ def _read_map(path):
 
 
 # per-instrument preparation ------------------------------------------------
+def _eit_level_0(smap, steps):
+    """An EIT level 0 map with what its header says in its own way and level 1
+    has as a matter of course: that SOHO was upside down (for about half of
+    each year since 2003), and the start time corrected for the clock on
+    board, minutes from the DATE_OBS."""
+    from sunpy.map import Map
+
+    meta = dict(smap.meta, bunit="DN")
+    meta["crota2"] = -float(meta.get("sc_roll") or 0)
+    corrected = re.search(r"CORRECTED DATE_OBS\s*=\s*'([^']+)'", str(meta.get("comment", "")))
+    if corrected:
+        steps.append(f"Start time by the header's CORRECTED DATE_OBS (DATE_OBS is {meta.get('date_obs')})")
+        meta["date_obs"] = corrected.group(1)
+    steps.append("Level 0: not corrected for the dark current, grid, flat field and degradation")
+    return Map(smap.data, meta)
+
+
 def _prepare_generic(path, output_dir, options, per_second):
     """North up, reference coordinate centred, per second when asked,
     standard header."""
     steps = []
     smap = _read_map(path)
+    if smap.meta.get("instrume") == "EIT" and not smap.meta.get("level"):
+        smap = _eit_level_0(smap, steps)
     if per_second:
         smap = _per_second(smap, steps)
     smap = _north_up(smap, steps)
@@ -1483,6 +1502,8 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
             if l1:
                 print(f"  Taking the {len(l1)} EIT level 1 files (calibrated) of {len(table)} listed", flush=True)
                 result = result[0, l1]
+            elif len(table):
+                print("  Warning: SDAC has only level 0 of these EIT images: counts, without dark, flat-field and degradation correction", flush=True)
             if sample:
                 result = _table(result)[_thin_rows(result, sample)]
         results = [result]
