@@ -11,8 +11,11 @@ get their own copy, so changing what they get back cannot leak into the cache.
 import copy
 import logging
 import os
+import re
 import threading
+import warnings
 from collections import OrderedDict
+from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -44,14 +47,18 @@ def sky_axes(axis_names):
     )
 
 
+_CASA_DAY_0 = "1858-11-17"  # (MJD 0: the date CASA gives an image without one)
+
+
 def casa_obs_time(csys):
-    """Observation time of a CASA image as an astropy Time, from its
+    """Observation time of a CASA image as an astropy Time (UTC), from its
     coordinate system (a coordsys tool, its record, or its epoch), or None if
     the image has no date: CASA then gives MJD 0, a day in 1858."""
     record = csys.torecord() if hasattr(csys, "torecord") else csys
     if not isinstance(record, dict):
         return None
-    m0 = (record.get("obsdate") or record).get("m0") or {}
+    epoch = record.get("obsdate") or record
+    m0 = epoch.get("m0") or {}
     try:
         mjd = float(m0["value"])
     except (KeyError, TypeError, ValueError):
@@ -60,7 +67,8 @@ def casa_obs_time(csys):
         return None
     from astropy.time import Time
 
-    return Time(mjd, format="mjd")
+    scale, ahead = _SCALES.get(str(epoch.get("refer")).upper(), ("utc", 0))
+    return Time(mjd, ahead / 86400, format="mjd", scale=scale).utc
 
 
 def header_frequency(header):
@@ -234,11 +242,11 @@ def _summary(ia_tool):
         return {"axisnames": ia_tool.coordsys().names(), "shape": ia_tool.shape()}
 
 
-def _beam_shown(ia_tool):
+def beam_shown(ia_tool, channel=0):
     """``ia.restoringbeam()``; of an image with a beam for each plane, as the
-    cubes of tclean have, that of the first channel: the one shown."""
+    cubes of tclean have, that of ``channel`` (from 0)."""
     beam = ia_tool.restoringbeam()
-    return ia_tool.restoringbeam(channel=0, polarization=0) if "beams" in beam else beam
+    return ia_tool.restoringbeam(channel=channel, polarization=0) if "beams" in beam else beam
 
 
 class CasaInfo:
@@ -256,7 +264,7 @@ class CasaInfo:
         return cls(
             _summary(ia_tool),
             ia_tool.coordsys().torecord(),
-            _beam_shown(ia_tool),
+            beam_shown(ia_tool),
             ia_tool.brightnessunit(),
         )
 
@@ -342,63 +350,216 @@ def image_header(imagename):
     return header.copy()
 
 
+# Where headers say when an image was taken: the first that gives a whole time
+# counts (images of the Nancay Radioheliograph have the day in DATE-OBS and
+# the time in DATE_OBS). DATE-BEG is the standard's word for the start,
+# STARTOBS that of IRIS; T_OBS, of SDO and MDI, is the middle of the exposure.
+# DATE is none of them: the file was written then.
+_START_KEYS = "DATE-OBS", "DATE_OBS", "DATE-BEG", "DATE_BEG", "STARTOBS"
+_CLOCK_KEYS = "TIME-OBS", "TIME_OBS"  # (beside a day alone: SOHO, GONG)
+_OTHER_KEYS = "T_OBS", "DATE-AVG"
+_DAY_NUMBER_KEYS = "MJD-OBS", "MJD_OBS", "MJD-BEG"
+
+# The scales of time that are not UTC, as TIMESYS or the end of a text names
+# them: what astropy calls each, and the seconds to add for that
+_SCALES = {
+    "TAI": ("tai", 0), "IAT": ("tai", 0), "GPS": ("tai", 19),
+    "TT": ("tt", 0), "TDT": ("tt", 0), "ET": ("tt", 0), "TDB": ("tdb", 0),
+}
+
+
 def header_time(header):
-    """The observation time a FITS ``header`` gives, as it is written there,
-    or None: its DATE-OBS, or what some instruments write instead (DATE_OBS:
-    IRIS; STARTOBS), with the TIME-OBS beside a date alone (SOHO level 0).
-    The title of an image and the frames of a series take it from here."""
-    when = header.get("DATE-OBS") or header.get("DATE_OBS") or header.get("STARTOBS")
-    clock = header.get("TIME-OBS")
-    if when and clock and not any(mark in str(when) for mark in "T:"):
-        when = f"{when}T{clock}"
-    return when or None
+    """When the image with the FITS ``header`` was taken, in UTC: "2023-03-10T
+    13:25:00.3"; or the day alone, "2023-03-10", where it gives no more; or
+    what it says, where that cannot be read; None where it says nothing.
+
+    Whatever wants the time of an image asks here (utc_time makes a datetime
+    of it), so that its title, the Sun's place, a series, a video and the
+    lists of its events agree."""
+
+    def texts(keys):
+        found = (str(header.get(key) or "").strip() for key in keys)
+        return [text for text in found if text and not text.startswith(_CASA_DAY_0)]
+
+    scale = str(header.get("TIMESYS") or "").strip().upper()
+    starts, clocks = texts(_START_KEYS), texts(_CLOCK_KEYS)
+    joined = [f"{day}T{clock}" for day in starts for clock in clocks[:1]]
+    for text in starts + joined + texts(_OTHER_KEYS):
+        when = _in_utc(text, scale)
+        if when is not None:
+            return _written(when, text)
+    days = [when for when in (utc_time(f"{text}T00:00") for text in starts) if when is not None]
+    for text in texts(_DAY_NUMBER_KEYS):
+        when = _of_day_number(text, scale)
+        if when is not None and not (days and when == days[0]):  # (the day again)
+            return _written(when)
+    if days:
+        return days[0].date().isoformat()
+    return next(iter(starts + texts(_OTHER_KEYS)), None)
 
 
-def _in_hertz(value, unit):
-    """A frequency in Hz, or None for what cannot be one. Without a unit it
-    is Hz, as FITS has it: a number too small for that is not guessed at."""
+def _in_utc(text, scale):
+    """The naive UTC datetime of the time ``text`` of the ``scale`` a header
+    names (its TIMESYS), or of the one ``text`` names itself, as SDO's do
+    ("2023.03.10_13:25:37.30_TAI"); None for what is no time."""
+    named = re.fullmatch(r"(.*\d)[\s_]*(TAI|UTC?|TT|TDB|GPS)", text, re.IGNORECASE)
+    if named:
+        text, scale = named[1], named[2].upper()
+    when = utc_time(text)
+    if when is None or scale not in _SCALES or text.upper().endswith("Z"):
+        return when
+    from astropy.time import Time
+
+    name, ahead = _SCALES[scale]
+    return to_ten_microseconds(Time(when + timedelta(seconds=ahead), scale=name).utc.to_datetime())
+
+
+def _of_day_number(text, scale):
+    """The same of a modified Julian day, to the millisecond (headers seldom
+    write enough digits for more)."""
+    from astropy.time import Time
+
+    try:
+        day = float(text)
+        if not day > 0:
+            return None
+        name, ahead = _SCALES.get(scale, ("utc", 0))
+        when = Time(day, ahead / 86400, format="mjd", scale=name).utc.to_datetime()
+    except (ValueError, OverflowError):
+        return None
+    return when + timedelta(microseconds=round(when.microsecond, -3) - when.microsecond)
+
+
+def _written(when, text=""):
+    """``when`` as headers write it, its seconds with the decimals they have
+    in ``text``: or the titles of a series would change their width."""
+    fraction = f"{when.microsecond:06d}"
+    found = re.search(r":\d\d\.(\d+)", text)
+    decimals = max(len(fraction.rstrip("0")), min(6, len(found[1])) if found else 0)
+    return when.isoformat(timespec="seconds") + (f".{fraction[:decimals]}" if decimals else "")
+
+
+def set_time(header, when):
+    """Have the FITS ``header`` (or a dict of one) say that its image was
+    taken at ``when``, a naive UTC datetime."""
+    header["DATE-OBS"] = when.isoformat(timespec="microseconds")
+    header["TIMESYS"] = "UTC"
+
+
+_TIME = re.compile(
+    r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[T _]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?"
+    r"\s*(?:Z|UTC?|([+-])(\d{2}):?(\d{2}))?",
+    re.IGNORECASE,
+)
+_NAMED_MONTH = re.compile(r"(\d{1,2})-([a-z]{3})-(\d{4}|\d\d)(?!\d)", re.IGNORECASE)  # "01-May-23"
+_MONTHS = "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"
+
+
+def _with_month_numbered(found):
+    day, month, year = found[1], found[2].lower(), found[3]
+    if month not in _MONTHS:
+        return found[0]
+    if len(year) == 2:
+        year = ("19" if int(year) >= 50 else "20") + year
+    return f"{year}-{_MONTHS.index(month) + 1}-{day}"
+
+
+def utc_time(text):
+    """The naive UTC datetime of a time as headers write it ("2023-03-10T
+    13:25:00.3", with a space, slashes or dots, a month by its name, a zone,
+    60 seconds), or None. A date alone is no time: the hour is not known."""
+    text = re.sub(r"^(\d\d)/(\d\d)/(\d\d)(?!\d)", r"19\3-\2-\1", str(text or "").strip())  # (FITS before 1998)
+    found = _TIME.fullmatch(_NAMED_MONTH.sub(_with_month_numbered, text, count=1))
+    if found is None:
+        return None
+    year, month, day, hour, minute = (int(v) for v in found.groups()[:5])
+    second = float(found[6] or 0)
+    if hour > 24 or minute > 59 or second >= 61:
+        return None
+    try:
+        when = datetime(year, month, day) + timedelta(hours=hour, minutes=minute, seconds=second)
+        if found[7]:
+            zone = timedelta(hours=int(found[8]), minutes=int(found[9]))
+            when += -zone if found[7] == "+" else zone
+    except (ValueError, OverflowError):  # (the 31st of February)
+        return None
+    return when
+
+
+def record_time(csys_record):
+    """The observation time of a CASA image as a naive UTC datetime, from its
+    coordsys record, or None."""
+    when = casa_obs_time(csys_record)
+    return None if when is None else to_ten_microseconds(when.to_datetime())
+
+
+def to_ten_microseconds(when):
+    """The datetime ``when`` made of a day number or of a large number of
+    seconds: in floating point these are good to some microseconds, and
+    05.299999 s would be shown as 05.2."""
+    return when + timedelta(microseconds=round(when.microsecond, -1) - when.microsecond)
+
+
+def _in_hertz(values, unit):
+    """Frequencies in Hz (an array, or one), or None for what cannot be
+    any. Without a unit they are Hz, as FITS has it: numbers too small for
+    that are not guessed at."""
     from astropy import units as u
 
     unit = str(unit or "").strip()
     try:
-        frequency = float(value) * u.Unit(unit or "Hz").to(u.Hz)
+        # (6 for MHz: a power of ten, as the Nancay Radioheliograph has it)
+        scale = 10.0 ** int(unit) if unit.isdigit() else u.Unit(unit or "Hz").to(u.Hz)
+        frequencies = np.asarray(values, dtype=float) * scale
     except (TypeError, ValueError):
         return None
-    return frequency if frequency > (0 if unit else 1e6) else None
+    return frequencies if np.all(frequencies > (0 if unit else 1e6)) else None  # (not so of NaN)
 
 
 # The other spectral axes FITS has: velocities and wavelengths (VELO-LSR and
 # FELO-HEL are AIPS's)
-_OTHER_SPECTRAL_AXES = ("VRAD", "VELO", "VOPT", "FELO", "WAVE", "AWAV", "ZOPT", "BETA")
+OTHER_SPECTRAL_AXES = ("VRAD", "VELO", "VOPT", "FELO", "WAVE", "AWAV", "ZOPT", "BETA")
 
 
-def _channel_of_record(csys_record):
-    """The first channel of the spectral axis of a coordsys record, as
-    (value, unit); (None, None) without such an axis."""
+def _channels_of_record(channels, csys_record):
+    """The ``channels`` (their numbers, from 0) of the spectral axis of a
+    coordsys record, as (values, unit); (None, None) without such an axis."""
     for name, part in (csys_record or {}).items():
         if name.startswith("spectral"):
             axis = part.get("wcs")
             if axis is None:  # (channels that are not evenly spaced)
-                return part["tabular"]["worldvalues"][0], part["unit"]
-            return axis["crval"] - axis["crpix"] * axis["cdelt"] * axis.get("pc", 1.0), part["unit"]
+                table = part["tabular"]
+                return np.interp(channels, table["pixelvalues"], table["worldvalues"]), part["unit"]
+            kind = str(axis.get("ctype") or "FREQ").upper()
+            if not kind.startswith("FREQ"):
+                # A velocity without a rest frequency to make one of: CASA
+                # says Hz of it all the same
+                return None, None
+            steps = (channels - axis["crpix"]) * axis["cdelt"] * axis.get("pc", 1.0)
+            if kind.endswith("-LOG"):
+                return axis["crval"] * np.exp(steps / axis["crval"]), part["unit"]
+            return axis["crval"] + steps, part["unit"]
     return None, None
 
 
-def _channel_of_header(header):
+def _channels_of_header(channels, header):
     """The same from the axes of a FITS ``header``: also from one the pixels
     have lost and the header has not, as CASA reads it."""
     for axis in range(1, 10):
-        kind = str(header.get(f"CTYPE{axis}", "")).strip().upper()[:4]
-        if kind == "FREQ":
+        kind = str(header.get(f"CTYPE{axis}", "")).strip().upper()
+        if kind[:4] == "FREQ" and not kind.endswith("-LOG"):
             step = header.get(f"CDELT{axis}", header.get(f"CD{axis}_{axis}", 0.0))
             first = header[f"CRVAL{axis}"] + (1 - header.get(f"CRPIX{axis}", 1.0)) * step
-            return first, header.get(f"CUNIT{axis}")
-        if kind in _OTHER_SPECTRAL_AXES:
+            return first + channels * step, header.get(f"CUNIT{axis}")
+        if kind[:4] == "FREQ" or kind[:4] in OTHER_SPECTRAL_AXES:
             from astropy.wcs import WCS, WCSSUB_SPECTRAL
 
-            spectral = WCS(header).sub([WCSSUB_SPECTRAL])
-            spectral.wcs.sptr("FREQ-???")
-            return spectral.wcs_pix2world([[0.0]], 0)[0][0], "Hz"
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")  # (what WCS puts right in the dates)
+                spectral = WCS(header).sub([WCSSUB_SPECTRAL])
+            if kind[:4] != "FREQ":
+                spectral.wcs.sptr("FREQ-???")
+            return spectral.wcs_pix2world(channels[:, None], 0)[:, 0], "Hz"
     return None, None
 
 
@@ -410,30 +571,40 @@ def _left_of_an_axis(header):
     return None, None
 
 
-def plane_frequency(header=None, csys_record=None):
-    """The frequency in Hz of the plane the viewer draws of an image, its
-    first channel (whatever its reference channel is), or None: from its
+def channel_frequencies(channels, header=None, csys_record=None):
+    """The frequencies in Hz of the ``channels`` of an image (their numbers,
+    from 0, whatever its reference channel is) as an array, or None: from its
     coordinate system (``csys_record``, a coordsys record), its FITS
-    ``header``'s axes, or else what an image without such an axis (one
-    converted to Solar X/Y, for instance) has left of it: FREQ, RESTFRQ,
-    OBSFREQ, or the value of an axis without a name."""
+    ``header``'s axes, or else, one for all of them, what an image without
+    such an axis (one converted to Solar X/Y, for instance) has left of it:
+    FREQ, RESTFRQ, OBSFREQ, or the value of an axis without a name."""
     header = header if header is not None else {}
-    for first_channel, source in (
-        (_channel_of_record, csys_record),
-        (_channel_of_header, header),
-        (lambda h: (h.get("FREQ"), h.get("FREQUNIT")), header),
-        (lambda h: (h.get("RESTFRQ", h.get("RESTFREQ")), "Hz"), header),
-        (lambda h: (h.get("OBSFREQ"), None), header),
-        (_left_of_an_axis, header),
+    channels = np.asarray(channels, dtype=float)
+    for of_channels in (
+        lambda: _channels_of_record(channels, csys_record),
+        lambda: _channels_of_header(channels, header),
+        lambda: (header.get("FREQ"), header.get("FREQUNIT")),
+        lambda: (header.get("RESTFRQ", header.get("RESTFREQ")), "Hz"),
+        lambda: (header.get("OBSFREQ"), None),
+        lambda: _left_of_an_axis(header),
     ):
         try:
-            frequency = _in_hertz(*first_channel(source))
+            frequencies = _in_hertz(*of_channels())
         except Exception as e:  # (text for a number, half an axis...)
             logger.debug("No frequency from this part of a header: %s", e)
             continue
-        if frequency is not None:
-            return frequency
+        if frequencies is not None:
+            return np.broadcast_to(frequencies, channels.shape)
     return None
+
+
+def plane_frequency(header=None, csys_record=None):
+    """The frequency in Hz of the plane the viewer draws of an image, or
+    None: that of its first channel (see channel_frequencies). Of a cube,
+    ``header`` and ``csys_record`` are those of the plane shown, which is
+    their first channel (planes.header_of, planes.record_of)."""
+    frequencies = channel_frequencies([0], header, csys_record)
+    return None if frequencies is None else float(frequencies[0])
 
 
 def channel_width(header=None, csys_record=None):

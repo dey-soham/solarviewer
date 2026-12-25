@@ -218,6 +218,12 @@ def unit_name(unit):
     return _UNIT_NAMES.get(unit.upper(), unit)
 
 
+def product_title(product):
+    """What a title says of a Stokes ``product``: "Stokes V", "Vfrac"; "" for
+    I, which goes without saying (a figure of Stokes V, saved, must say so)."""
+    return "" if product in (None, "", "I") else f"Stokes {product}" if product in ("Q", "U", "V") else product
+
+
 def product_unit(stokes, unit):
     """The unit of the ``stokes`` product of an image in ``unit``: none for
     the ratios, degrees for the polarization angle, the image's otherwise."""

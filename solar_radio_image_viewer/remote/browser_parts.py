@@ -46,6 +46,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import kicker, kicker_row, rule
@@ -395,15 +396,9 @@ def header_rows(text):
     if telescope is not None:
         rows.append(("Telescope", str(telescope).strip(), False))
 
-    date = value("DATE-OBS", "DATE_OBS", "DATE-BEG")
+    date = header_time(header)
     if date is not None:
-        date = str(date).strip()
-        day, _, time_of_day = date.replace("T", " ").partition(" ")
-        if re.match(r"\d{4}/\d\d/\d\d$", day):
-            day = day.replace("/", "-")
-        if not time_of_day:
-            time_of_day = str(value("TIME-OBS", "TIME_OBS") or "").strip()
-        rows.append(("Observed", f"{day} {time_of_day[:8]}".strip(), True))
+        rows.append(("Observed", f"{date:.19}".replace("T", " "), True))  # (to the second)
 
     frequency = None
     for n in range(1, int(header.get("NAXIS", 0) or 0) + 1):

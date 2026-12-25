@@ -128,6 +128,7 @@ class _ImageCanvas(FigureCanvas):
     """
 
     key_taken = False
+    plotting = False  # while the pane draws its image anew, which ends with a draw of this
 
     def __init__(self, figure, view_key_handler, plot_pending=None):
         super().__init__(figure)
@@ -143,6 +144,18 @@ class _ImageCanvas(FigureCanvas):
         if self._plot_pending():
             return
         super().draw_idle()
+
+    def _draw_idle(self):
+        # Asked for before the plot under way began (by a new size, say), and
+        # its turn comes in the middle of that, with half of the figure there
+        if self.plotting and self._draw_pending:
+            QTimer.singleShot(0, self._draw_idle)
+            return
+        super()._draw_idle()
+
+    def draw(self):
+        self._draw_pending = False  # (it is what was asked for till now, too)
+        super().draw()
 
     def keyPressEvent(self, event):
         if self._view_key_handler(event):

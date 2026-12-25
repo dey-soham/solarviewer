@@ -431,7 +431,7 @@ class RoiStatsMixin:
     ``info_label``, ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
     ``_profile_quantity``, ``region_mode``, ``_region_layer``,
     ``region_links_dot``, ``remember_change``, ``settings_windows``,
-    ``_region_uses``, ``regions``, ``selected_region``, ``shown_name``,
+    ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
     ``show_status_message``, ``stats_table``, ``stokes_combo``
     """
 
@@ -480,7 +480,7 @@ class RoiStatsMixin:
         region = self.selected_region
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
         title = (
-            f"{self.shown_name()}, Stokes {self.stokes_combo.currentText()}: "
+            f"{self.shown_title()}, Stokes {self.stokes_combo.currentText()}: "
             f"{shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
         )
         RegionHistogram(self, roi_flat, *self._profile_quantity(), title).show()

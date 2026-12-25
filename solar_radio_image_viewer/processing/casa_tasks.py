@@ -231,10 +231,11 @@ def write_sub_image(imagename, outfile, region):
         ia_tool.close()
 
 
-def read_contour_stokes(imagename, stokes, threshold, rms_box, target_size, sun_radius=None):
-    """Contour data for a Stokes product: (pixels, coordsys record), as a
-    worker can send them back. A ratio or the angle is given within
-    ``sun_radius`` arcminutes of the Sun (None: the usual 55; 0: anywhere)."""
+def read_contour_stokes(imagename, stokes, threshold, rms_box, target_size, sun_radius=None, plane=0):
+    """Contour data for a Stokes product, of a cube's ``plane``: (pixels,
+    coordsys record), as a worker can send them back. A ratio or the angle is
+    given within ``sun_radius`` arcminutes of the Sun (None: the usual 55;
+    0: anywhere)."""
     from .image_data import get_pixel_values_from_image
     from .stokes import SUN_RADIUS_ARCMIN
 
@@ -245,5 +246,6 @@ def read_contour_stokes(imagename, stokes, threshold, rms_box, target_size, sun_
         rms_box,
         target_size=target_size,
         sun_radius=SUN_RADIUS_ARCMIN if sun_radius is None else sun_radius,
+        plane=plane,
     )
     return pix, csys.torecord()

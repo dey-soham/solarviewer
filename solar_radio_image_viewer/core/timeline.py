@@ -290,7 +290,10 @@ class PaneTimeline(QObject):
         reading = pane.reading()
         region = pane.selected_region if self._by_region else None
         return Of(
-            Settings(reading.stokes, reading.threshold, reading.rms_box, reading.sun_radius, reading.target_size),
+            Settings(
+                reading.stokes, reading.threshold, reading.rms_box, reading.sun_radius, reading.target_size,
+                plane=pane.plane, of_planes=pane.plane_count,
+            ),
             region and RegionSpec(region.shape, tuple(region.corners), region.angle),
             self._frequency,
         )

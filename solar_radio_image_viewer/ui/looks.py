@@ -6,7 +6,7 @@ image that no preset (core/presets.py) is for, which is chosen in Preferences.
 import matplotlib
 from PyQt5.QtCore import QSettings
 
-from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
 from .stretch_combo import STRETCHES
 
 # The colormaps offered first; a search finds the others
@@ -22,6 +22,8 @@ RADIO_COLORMAPS = (
     "jet",
     "twilight",
 )
+# ... and for a difference, of which grey is the custom
+DIFFERENCE_COLORMAPS = (DIVERGING, "gray", "RdBu_r", "PuOr_r", "PiYG_r", "seismic")
 
 GAMMA_MIN, GAMMA_MAX = 0.05, 3.0  # (a power of 0 or less draws nothing)
 
@@ -30,16 +32,30 @@ GAMMA_MIN, GAMMA_MAX = 0.05, 3.0  # (a power of 0 or less draws nothing)
 USUAL_STRETCH = ("display/stretch", "power")
 USUAL_CMAP = ("display/colormap", "viridis")
 USUAL_GAMMA = ("display/gamma", 1.0)
+# The colormap of differences: the one last chosen for one
+DIFFERENCE_CMAP = ("display/difference_colormap", DIVERGING)
 
 
 def usual_look():
     """(stretch, colormap, gamma) of an image that no preset is for."""
     settings = QSettings("SolarViewer", "SolarViewer")
-    stretch, cmap = settings.value(*USUAL_STRETCH), settings.value(*USUAL_CMAP)
-    if cmap not in matplotlib.colormaps:  # (one of sunpy's, if anything)
-        ensure_solar_colormaps()
+    stretch = settings.value(*USUAL_STRETCH)
     return (
         stretch if stretch in STRETCHES else USUAL_STRETCH[1],
-        cmap if cmap in matplotlib.colormaps else USUAL_CMAP[1],
+        _colormap(USUAL_CMAP),
         min(max(settings.value(*USUAL_GAMMA, type=float), GAMMA_MIN), GAMMA_MAX),
     )
+
+
+def difference_look(ratio=False):
+    """(stretch, colormap, gamma) a difference opens with. A ratio's scale is
+    logarithmic: twice as much and half as much are as far from no change."""
+    return "log" if ratio else "linear", _colormap(DIFFERENCE_CMAP), 1.0
+
+
+def _colormap(setting):
+    """The colormap a setting has, or its value until one is chosen."""
+    cmap = QSettings("SolarViewer", "SolarViewer").value(*setting)
+    if cmap not in matplotlib.colormaps:  # (one of sunpy's, if anything)
+        ensure_solar_colormaps()
+    return cmap if cmap in matplotlib.colormaps else setting[1]

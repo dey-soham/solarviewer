@@ -12,7 +12,7 @@ import threading
 import warnings
 from bisect import bisect_left
 from collections import Counter, OrderedDict
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -20,12 +20,13 @@ import numpy as np
 from .fits_io import is_casa_image
 from .image_meta import (
     casa_info,
-    casa_obs_time,
     file_signature,
     header_time,
     image_header,
     plane_frequency,
+    record_time,
     sky_axes,
+    utc_time,
 )
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
@@ -48,12 +49,6 @@ _FRAMES_KEPT = 50_000
 _frames = OrderedDict()  # file_signature -> Frame
 _lock = threading.Lock()
 
-_TIME = re.compile(
-    r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?"
-    r"\s*(?:Z|UTC?|([+-])(\d{2}):?(\d{2}))?",
-    re.IGNORECASE,
-)
-
 
 class Frame(NamedTuple):
     """What the header of an image says."""
@@ -65,28 +60,6 @@ class Frame(NamedTuple):
     unit: str = ""  # of its values, as stokes.unit_name writes it
     planes: tuple = ()  # the Stokes planes it offers: ("I", "V", ...)
     error: str = ""  # why the header could not be read; the rest is empty then
-
-
-def utc_time(text):
-    """The naive UTC datetime of a time as headers write it ("2023-03-10T
-    13:25:00.3", with a space or slashes, a zone, 60 seconds), or None. A date
-    alone is no time: the hour is not known."""
-    text = re.sub(r"^(\d\d)/(\d\d)/(\d\d)(?!\d)", r"19\3-\2-\1", str(text or "").strip())  # (FITS before 1998)
-    found = _TIME.fullmatch(text)
-    if found is None:
-        return None
-    year, month, day, hour, minute = (int(v) for v in found.groups()[:5])
-    second = float(found[6] or 0)
-    if hour > 24 or minute > 59 or second >= 61:
-        return None
-    try:
-        when = datetime(year, month, day) + timedelta(hours=hour, minutes=minute, seconds=second)
-        if found[7]:
-            zone = timedelta(hours=int(found[8]), minutes=int(found[9]))
-            when += -zone if found[7] == "+" else zone
-    except (ValueError, OverflowError):  # (the 31st of February)
-        return None
-    return when
 
 
 def why(error):
@@ -131,11 +104,7 @@ def read_frame(path):
             info = casa_info(path)
             names = [str(name) for name in info.summary["axisnames"]]
             shape = tuple(int(info.summary["shape"][axis]) for axis in sky_axes(names))
-            when = casa_obs_time(info.csys_record)
-            if when is not None:
-                # (a day number in floating point is good to some microseconds)
-                when = when.to_datetime()
-                when += timedelta(microseconds=round(when.microsecond, -1) - when.microsecond)
+            when = record_time(info.csys_record)
             frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
             planes = get_available_stokes(path)
         else:
