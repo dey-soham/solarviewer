@@ -115,8 +115,8 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]]. With "
-        "several images in the folder, the [[timeline]] is above it.",
+        "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
+        "for [[composites]]. With several images in the folder, the [[timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -141,6 +141,7 @@ _MAIN_WINDOW_LEGEND = (
 _IMAGE_KEYS = (
     ("R", "Reset the view: the whole image"),
     ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
+    ("C", "Composite of several images; with one, the image alone or the composite again"),
     (("+", "="), "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
@@ -628,6 +629,56 @@ SECTIONS = (
         Tip("In RA/Dec the Sun itself moves, by about 2.5′ an hour: for a base from much earlier, "
             "switch to **Solar XY**, where the two are laid on each other by the Sun."),
     )),
+    Section("composites", "Images", "Composite images", (
+        Para("A composite shows several images in one picture, each in a colour of its own: where a "
+             "burst is at every frequency, seen at once."),
+        Steps((
+            "Open the image of one frequency and press `C`, or the button with the three circles at the "
+            "right end of the bar under the image. A card says what can be made of the image, and with "
+            "which others.",
+            "Press `Enter` for **All frequencies at this time**. The others come from the image's folder, "
+            "or from the FREQ_…MHz folders beside it: of each frequency the image nearest in time. "
+            "**Other folder…** looks elsewhere. The channels of a cube are found in it.",
+            "`C` shows the tab's own image alone, and the composite again. "
+            "{Image → Composite → Close composite} ends it.",
+        )),
+        Heading("What the picture says"),
+        Bullets((
+            "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
+            "peak on, the brighter the nearer to the peak, and a contour at 50 %.",
+            "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
+            "the key beside the picture has the peaks. **One scale** draws all of them up to one "
+            "brightness temperature instead, where every beam and frequency is known.",
+            "The dashed circle is the Sun's limb. The dashed ellipses at the lower left are the largest "
+            "and the smallest beam.",
+            "An image taken a little earlier or later than the title says has its offset beside its "
+            "name (+0.7 s). A frequency without an image near in time is not drawn, and says **no "
+            "image**.",
+        )),
+        Heading("The images one by one"),
+        Para("**Layers**, in the **Display** tab, lists the images with their peaks; with the pointer on "
+             "the image, with their values there."),
+        Bullets((
+            "The eye hides an image, and with `Alt` held down all the others. A click on its colour "
+            "offers more colours, a right-click everything there is to do with it.",
+            "A click on a row makes its image the tab's own, the one highlighted. The cursor, the "
+            "statistics, the regions and a fit are of that image, the same as without a composite.",
+            "**Colour from** and **Contours at** set from what part of its peak an image is seen, and "
+            "where its contours lie: type them (30, 50, 70 for three contours), or turn the mouse "
+            "wheel over them. Their switches leave out the colours or the contours.",
+            "**Add image…** goes back to the card, to tick other frequencies in the list at the right "
+            "of a row: up to eight in colour, twelve as contours. **Reset** undoes what was changed.",
+        )),
+        Heading("Contours over the image"),
+        Para("{Image → Composite → Contours of every frequency} leaves the image as it is, in its own "
+             "colormap and range, and draws a contour of every frequency over it."),
+        Bullets((
+            "`[` and `]` take every image of a composite to its next time, with the view, the colours "
+            "and what is hidden as they are.",
+            "Colormap, stretch and range are those of the one image: they are greyed while the colours "
+            "are on. Images without sky coordinates cannot be put together, nor can differences.",
+        )),
+    )),
     Section("navigation", "Images", "Moving around the image", (
         Heading("With the mouse"),
         Keys(_MOUSE[:4], "mouse"),
@@ -787,7 +838,7 @@ SECTIONS = (
              "images side by side in one tab."),
         Heading("Side by side"),
         Steps((
-            "Choose a layout at the right end of the bar under the image: **One image**, **Two images "
+            "Choose a layout near the right end of the bar under the image: **One image**, **Two images "
             "side by side**, **Up to four images in a grid** or **Up to six images in two rows of "
             "three**.",
             "An empty pane offers **Add image…**, or takes a file dropped on it.",
@@ -826,7 +877,8 @@ SECTIONS = (
         Heading("A figure"),
         Bullets((
             Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG.",
+                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG; a "
+                 "composite with all of its key.",
                  "File → Export figure…"),
             "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
             "is chosen ([[measuring]]).",
@@ -840,7 +892,8 @@ SECTIONS = (
         Bullets((
             "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
-            "on, the converted image is saved; of a difference, the difference shown.",
+            "on, the converted image is saved; of a difference, the difference shown; of a composite, "
+            "the tab's own image.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "

@@ -30,6 +30,7 @@ from .image_meta import (
 )
 from .series_pool import series_pool
 from .stokes import fits_stokes_labels, get_available_stokes, offered_planes, unit_name
+from .workers import DAMAGED, is_damaged
 
 MEASURE = f"{__package__}.series_measure"  # what the workers run
 # What is said of an image whose process ended before it was read, of one that
@@ -75,7 +76,7 @@ def why(error):
         return "You have no permission to read it"
     # (CASA ends with the place in its code)
     text = re.sub(r"^Exception: |\s*\.\.\. thrown by .*", "", " ".join(str(error).split()))
-    return text or type(error).__name__
+    return DAMAGED if is_damaged(text) else text or type(error).__name__
 
 
 def cut_short(path):
