@@ -10,15 +10,19 @@ import shutil
 
 import numpy as np
 
+from .dependencies import IA
 from .fits_io import (
     as_fits,
     export_casa_image,
     fits_image_path,
     is_casa_image,
     is_fits,
+    readable_image_path,
     repacking,
 )
-from .image_meta import header_frequency
+from .image_meta import beam_shown, casa_info, header_frequency
+from .maps import beam_arcsec
+from .planes import casa_planes, header_of, header_planes
 from .regions import region_pixels
 from .stokes import (
     FITS_STOKES_CODES,
@@ -67,6 +71,61 @@ def write_as_fits(imagename, outfile, stokes=None):
             shutil.copyfileobj(*files)
 
 
+def write_plane(imagename, outfile, plane):
+    """Write one plane of a cube, by its number (see planes.py), with all its
+    Stokes to the FITS file ``outfile``: an image like any other, with the
+    frequency, the time and the beam of that plane. Nothing else of the cube
+    is read."""
+    from astropy.io import fits
+
+    imagename = readable_image_path(imagename)
+    if is_casa_image(imagename):
+        info = casa_info(imagename)
+        planes = casa_planes(info)
+        box = [0] * len(info.summary["shape"]), [int(size) - 1 for size in info.summary["shape"]]
+        for axis, at in zip(planes.axes, planes.place(plane)):
+            box[0][axis.number - 1] = box[1][axis.number - 1] = at
+        export_casa_image(imagename, outfile, box=box)
+        with fits.open(outfile, memmap=False) as hdul:
+            header, data = hdul[0].header, hdul[0].data
+        if planes[plane].time is not None:
+            header["DATE-OBS"] = planes[plane].time.isoformat()
+        many_beams = "beams" in (info.beam or {}) or "BMAJ" not in header
+    else:
+        with fits.open(imagename, memmap=True) as hdul:
+            planes = header_planes(hdul[0].header)
+            header, data = header_of(hdul[0].header, planes, plane), hdul[0].data
+            index = [slice(None)] * data.ndim
+            for axis, at in zip(planes.axes, planes.place(plane)):
+                index[-axis.number] = slice(at, at + 1)
+            data = np.array(data[tuple(index)])
+        many_beams = bool(header.get("CASAMBM"))
+    if many_beams:
+        _give_beam(header, imagename, planes.channel(plane))
+    frequency = planes[plane].frequency
+    if frequency is not None and header_frequency(header) != frequency:
+        header["FREQ"], header["FREQUNIT"] = frequency, "Hz"  # (of an axis of velocities)
+    for key in STORAGE_KEYS:
+        header.remove(key, ignore_missing=True)
+    fits.writeto(outfile, data, header, overwrite=True)
+
+
+def _give_beam(header, imagename, channel):
+    """The FITS ``header`` of one channel of the image ``imagename``, a cube
+    with a beam for each, gets that channel's (tclean writes such cubes, and
+    exportfits puts the beams in a table)."""
+    ia_tool = IA()
+    ia_tool.open(imagename)
+    try:
+        beam = beam_shown(ia_tool, channel)
+    finally:
+        ia_tool.close()
+    header.remove("CASAMBM", ignore_missing=True)
+    if beam and "major" in beam:
+        header["BMAJ"], header["BMIN"] = (size / 3600 for size in beam_arcsec(beam))
+        header["BPA"] = beam["positionangle"]["value"]  # (CASA gives degrees)
+
+
 def _plane_header(header, stokes):
     """The FITS ``header`` for the ``stokes`` product of its image alone, a
     plane of two axes: the frequency is kept by its keyword."""
@@ -89,19 +148,20 @@ def _plane_header(header, stokes):
     return plane
 
 
-def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius):
+def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plane=0):
     """Write the ``stokes`` product of the image to the FITS file ``outfile``
-    as it is shown: of its first channel, a ratio or the angle where it
-    reaches ``threshold`` times the RMS in ``rms_box`` and within
-    ``sun_radius`` arcminutes of the Sun (0: anywhere)."""
+    as it is shown: of a cube its ``plane`` with that number, a ratio or the
+    angle where it reaches ``threshold`` times the RMS in ``rms_box`` and
+    within ``sun_radius`` arcminutes of the Sun (0: anywhere)."""
     from astropy.io import fits
 
     from .image_data import get_pixel_values_from_image
 
     values, _csys, _psf = get_pixel_values_from_image(
-        imagename, stokes, threshold, tuple(rms_box), sun_radius=sun_radius
+        imagename, stokes, threshold, tuple(rms_box), sun_radius=sun_radius, plane=plane
     )
-    header = _plane_header(fits.getheader(fits_image_path(imagename)), stokes)
+    header = fits.getheader(fits_image_path(imagename))
+    header = _plane_header(header_of(header, header_planes(header), plane), stokes)
     header.add_history(f"Stokes product {stokes}, saved with SolarViewer")
     fits.writeto(outfile, values.T, header, overwrite=True)
 

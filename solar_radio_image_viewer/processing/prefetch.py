@@ -37,7 +37,7 @@ class ImagePrefetcher:
         self._lock = threading.Lock()
 
     @staticmethod
-    def _key(imagename, stokes, threshold, rms_box, target_size, sun_radius):
+    def _key(imagename, stokes, threshold, rms_box, target_size, sun_radius, plane, of_planes):
         return (
             os.path.abspath(imagename),
             stokes,
@@ -45,9 +45,11 @@ class ImagePrefetcher:
             tuple(rms_box),
             target_size,
             sun_limit(sun_radius),
+            plane,
+            of_planes,
         )
 
-    def _submit(self, imagename, stokes, threshold, rms_box, target_size, sun_radius):
+    def _submit(self, imagename, stokes, threshold, rms_box, target_size, sun_radius, plane, of_planes):
         if self._executor is None:
             self._executor = process_pool_executor(1)
         try:
@@ -60,27 +62,40 @@ class ImagePrefetcher:
                 target_size,
                 None,
                 sun_radius,
+                plane,
+                of_planes,
             )
         except (BrokenProcessPool, RuntimeError):
             self._executor = None
             return None
 
     def schedule(
-        self, paths, stokes, threshold, rms_box, target_size, sun_radius=SUN_RADIUS_ARCMIN
+        self,
+        paths,
+        stokes,
+        threshold,
+        rms_box,
+        target_size,
+        sun_radius=SUN_RADIUS_ARCMIN,
+        plane=0,
+        of_planes=None,
+        near=(),
     ):
-        """Read ``paths`` in the background, in order, dropping other reads."""
+        """Read ``paths`` in the background, in order, dropping other reads:
+        of cubes the plane ``plane`` (see read_image). Before them ``near``,
+        (path, plane) of others of the cube shown."""
         wanted = {
-            self._key(p, stokes, threshold, rms_box, target_size, sun_radius): p
-            for p in paths
+            self._key(p, stokes, threshold, rms_box, target_size, sun_radius, at, of_planes): (p, at)
+            for p, at in (*near, *((p, plane) for p in paths))
         }
         with self._lock:
             for key in list(self._jobs):
                 if key not in wanted:
                     self._jobs.pop(key).cancel()
-            for key, path in wanted.items():
+            for key, (path, at) in wanted.items():
                 if key not in self._jobs:
                     future = self._submit(
-                        path, stokes, threshold, rms_box, target_size, sun_radius
+                        path, stokes, threshold, rms_box, target_size, sun_radius, at, of_planes
                     )
                     if future is not None:
                         self._jobs[key] = future
@@ -110,11 +125,19 @@ class ImagePrefetcher:
                     self._executor = None
 
     def take(
-        self, imagename, stokes, threshold, rms_box, target_size, sun_radius=SUN_RADIUS_ARCMIN
+        self,
+        imagename,
+        stokes,
+        threshold,
+        rms_box,
+        target_size,
+        sun_radius=SUN_RADIUS_ARCMIN,
+        plane=0,
+        of_planes=None,
     ):
         """The :class:`ImageRead` read in the background for exactly these
         inputs, or None if there is none (or the file changed since)."""
-        key = self._key(imagename, stokes, threshold, rms_box, target_size, sun_radius)
+        key = self._key(imagename, stokes, threshold, rms_box, target_size, sun_radius, plane, of_planes)
         with self._lock:
             future = self._jobs.pop(key, None)
         if future is None or (not future.done() and future.cancel()):

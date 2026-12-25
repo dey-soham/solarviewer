@@ -8,8 +8,8 @@ import tempfile
 
 import numpy as np
 
-from .fits_io import as_fits
-from .image_meta import casa_info, header_frequency
+from .fits_io import as_fits, is_fits
+from .image_meta import casa_info, fits_header, header_frequency, plane_frequency
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
 KELVIN = 1.222e6
@@ -75,9 +75,10 @@ def kelvin_per_jansky(imagename, header):
     return kelvin_in_beam(frequency, major, minor)
 
 
-def convert_unit(imagename, outfile, unit):
+def convert_unit(imagename, outfile, unit, cube=None):
     """Write the image ``imagename`` (a FITS file or a CASA image) in
     ``unit``, "K" or "Jy/beam", to the FITS file ``outfile``, all its planes.
+    One that is a plane of the image ``cube`` gets the one factor of that.
     Returns what its values were multiplied by. Raises ValueError, saying why
     in words for the user, if it cannot be converted."""
     from astropy.io import fits
@@ -95,8 +96,14 @@ def convert_unit(imagename, outfile, unit):
         elif was and (flux is None if kelvin else not is_kelvin(was)):
             raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
         else:
-            factor = kelvin_per_jansky(path, header)
+            if cube is None:
+                factor = kelvin_per_jansky(path, header)
+            elif is_fits(cube):
+                factor = kelvin_per_jansky(cube, fits_header(cube))
+            else:
+                factor = kelvin_per_jansky(cube, {"FREQ": plane_frequency(None, casa_info(cube).csys_record)})
             factor = factor * (flux or 1) if kelvin else 1 / factor
+        beams = [hdul["BEAMS"].copy()] if "BEAMS" in hdul else []  # (of a cube with one for each plane)
 
     # (how the old values were stored, and their extremes)
     for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
@@ -105,7 +112,7 @@ def convert_unit(imagename, outfile, unit):
     if "RESTFRQ" not in header:  # (the conversions of coordinates drop the frequency axis)
         header["RESTFRQ"] = header_frequency(header)
     header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
-    fits.writeto(outfile, data * factor, header, overwrite=True)
+    fits.HDUList([fits.PrimaryHDU(data * factor, header), *beams]).writeto(outfile, overwrite=True)
     return factor
 
 

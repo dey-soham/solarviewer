@@ -36,7 +36,11 @@ _OTHER_AXES = {
     "VELO": ("Velocity", "channel"),
     "VRAD": ("Velocity", "channel"),
     "VOPT": ("Velocity", "channel"),
+    "FELO": ("Velocity", "channel"),
+    "BETA": ("Velocity", "channel"),
+    "ZOPT": ("Redshift", "channel"),
     "WAVE": ("Wavelength", "channel"),
+    "AWAV": ("Wavelength", "channel"),
     "STOKES": ("Stokes", "plane"),
     "TIME": ("Time", "time"),
 }
