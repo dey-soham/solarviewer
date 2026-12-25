@@ -76,13 +76,7 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
                 POS = EarthLocation.from_geocentric(x, y, z, unit=u.m)
             else:
                 logger.warning("Invalid telescope position in the header: looking the observatory up")
-                ia_tool = IA()
-                ia_tool.open(fits_file)
-                metadata_dict = ia_tool.summary(list=False, verbose=True)
-                lat, long, height, observatory = extract_telescope_position(
-                    metadata_dict
-                )
-                ia_tool.close()
+                lat, long, height, observatory = _casa_telescope(fits_file)
                 POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
         except KeyError:
             pass  # no OBSGEO keywords: not an error, _seen_from has a backup
@@ -178,15 +172,32 @@ def _seen_from(fits_file, header, obstime):
     return SkyCoord(site.get_gcrs(obstime)), name
 
 
+def _casa_telescope(image):
+    """What CASA has of the telescope of ``image``: extract_telescope_position
+    of its summary. CASA fails at the summary of an image with a beam for each
+    plane but no rest frequency (see image_meta._summary): what it says of the
+    telescope is then written from the coordinate system, where it has it from."""
+    ia_tool = IA()
+    ia_tool.open(image)
+    try:
+        said = ia_tool.summary(list=False, verbose=True)
+    except RuntimeError:
+        record = ia_tool.coordsys().torecord()
+        said = {"messages": [f"Telescope: {record.get('telescope')}"]}
+        if "telescopeposition" in record:
+            lon, lat, radius = (record["telescopeposition"][part]["value"] for part in ("m0", "m1", "m2"))
+            place = np.array([np.cos(lat) * np.cos(lon), np.cos(lat) * np.sin(lon), np.sin(lat)]) * radius
+            said["messages"].append(f"Telescope position: [{'m, '.join(map(str, place))}m] (ITRF)")
+    finally:
+        ia_tool.close()
+    return extract_telescope_position(said)
+
+
 def telescope_site(fits_file, header):
     """Where the telescope of the image was, an EarthLocation, and its name
     (None for an image that names none). Raises RuntimeError for an image
     that does not say."""
-    ia_tool = IA()
-    ia_tool.open(readable_image_path(fits_file))
-    metadata_dict = ia_tool.summary(list=False, verbose=True)
-    lat, long, height, named = extract_telescope_position(metadata_dict)
-    ia_tool.close()
+    lat, long, height, named = _casa_telescope(readable_image_path(fits_file))
     # (the places kept here are of these observatories only; any other is
     # still named in what is returned, so the Solar X/Y file keeps its name)
     observatory = named if str(named).upper() in KNOWN_OBSERVATORIES else None

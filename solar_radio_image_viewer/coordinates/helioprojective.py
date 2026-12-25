@@ -26,8 +26,8 @@ from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.io import fits
 from astropy.time import Time
 
-from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casatools)
-from casatools import image as IA
+from ..processing.casa_tasks import CasaMissing
+from ..processing.dependencies import CASA_AVAILABLE, CASA_ERROR
 
 # casatasks (immath, exportfits) are now run via subprocess to avoid memory issues
 
@@ -40,7 +40,7 @@ except ImportError:
     sunpy_imported = False
 
 from ..processing.fits_io import is_fits, readable_image_path
-from ..processing.image_meta import header_frequency
+from ..processing.image_meta import casa_info, header_frequency
 from ..processing.image_parts import take_stokes
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -158,12 +158,11 @@ def convert_to_hpc_planes(
     channel.
     """
     _need_sunpy()
+    if not CASA_AVAILABLE:
+        raise CasaMissing(CASA_ERROR)
     fits_file = readable_image_path(fits_file)
-    ia_tool = IA()
-    ia_tool.open(fits_file)
-    psf = ia_tool.restoringbeam()
-    csys = ia_tool.coordsys()
-    ia_tool.close()
+    info = casa_info(fits_file)
+    psf, csys = info.beam, info.coordsys()
 
     with fits.open(fits_file, memmap=True) as hdul:
         header, data = hdul[0].header, hdul[0].data
