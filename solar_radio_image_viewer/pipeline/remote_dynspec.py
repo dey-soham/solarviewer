@@ -1532,12 +1532,12 @@ def _cancel(conn, handle):
         sid = handle.pid_or_slurm_id
         if not sid.isdigit():
             return False
-        user = shlex.quote(conn.username)
         name = shlex.quote(JOB_NAME)
         # squeue's own status and message are kept: an empty answer only means
-        # "gone" when squeue itself succeeded
+        # "gone" when squeue itself succeeded. (Whose job it is goes by id: the
+        # name signed in with may be another one of the same account.)
         script = (
-            "out=$(squeue -h -j %(sid)s -o '%%j|%%u' 2>&1); rc=$?\n"
+            "me=$(id -un); out=$(squeue -h -j %(sid)s -o '%%j|%%u' 2>&1); rc=$?\n"
             "if [ $rc -ne 0 ]; then\n"
             "  case \"$out\" in *nvalid\\ job\\ id*) printf 'GONE\\n';;\n"
             "    *) printf 'UNKNOWN %%s\\n' \"$out\";; esac\n"
@@ -1545,13 +1545,13 @@ def _cancel(conn, handle):
             "else\n"
             "  info=$(printf '%%s\\n' \"$out\" | head -n 1)\n"
             "  case \"$info\" in\n"
-            "    %(name)s'|'%(user)s|%(name)s-*'|'%(user)s)\n"
+            "    %(name)s'|'\"$me\"|%(name)s-*'|'\"$me\")\n"
             "      if sc=$(scancel %(sid)s 2>&1); then touch %(cancelled)s; printf 'SENT\\n'; "
             "else printf 'FAILED %%s\\n' \"$sc\"; fi;;\n"
             "    *) printf 'MISMATCH %%s\\n' \"$info\";;\n"
             "  esac\n"
             "fi\n"
-        ) % {"sid": sid, "name": name, "user": user, "cancelled": _q(posixpath.join(jd, "cancelled"))}
+        ) % {"sid": sid, "name": name, "cancelled": _q(posixpath.join(jd, "cancelled"))}
         rc, out = _run(conn, script, timeout=60)
         word, detail = _marker(_text(out), "SENT", "GONE", "UNKNOWN", "FAILED", "MISMATCH")
         if word in ("SENT", "GONE"):
@@ -1568,7 +1568,6 @@ def _cancel(conn, handle):
     if start == "0":
         raise RemoteError("the identity of the job's process is not known (adopted without start "
                           "ticks): it cannot be verified, so it is not signalled")
-    user = conn.username
     script = r'''
 P=%(pid)s
 EXPECT=%(node)s
@@ -1580,7 +1579,7 @@ ok() {
   case "$s" in *")"*) ;; *) return 1;; esac
   set -- ${s##*)}
   [ "${20}" = %(start)s ] || return 1
-  [ "$(stat -c %%U /proc/$P 2>/dev/null)" = %(user)s ] || return 1
+  [ "$(stat -c %%u /proc/$P 2>/dev/null)" = "$(id -u)" ] || return 1
   tr '\0' ' ' < /proc/$P/cmdline 2>/dev/null | grep -qF -- %(runsh)s || return 1
   GRP=$3; SID=$4
   return 0
@@ -1601,7 +1600,7 @@ if ok; then
 fi
 if ok; then echo ALIVE; else echo STOPPED; fi
 ''' % {
-        "pid": pid, "start": start, "user": shlex.quote(user),
+        "pid": pid, "start": start,
         "node": shlex.quote(handle.node or ""), "hostname": _HOSTNAME,
         "nodefile": _q(posixpath.join(jd, "node")),
         "exitcode": _q(posixpath.join(jd, "exitcode")),
