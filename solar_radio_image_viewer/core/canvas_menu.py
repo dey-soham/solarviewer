@@ -48,8 +48,9 @@ class CanvasMenuMixin:
         self.canvas.mpl_connect("button_release_event", self._menu_released)
 
     def _menu_pressed(self, event):
+        # (event.inaxes goes by the view drawn last: there may be a new one)
         ax = self._nav_axes()
-        on_image = event.button == 3 and ax is not None and event.inaxes is ax
+        on_image = event.button == 3 and ax is not None and ax.bbox.contains(event.x, event.y)
         self._menu_press = (event.x, event.y) if on_image else None
 
     def _menu_released(self, event):
@@ -57,7 +58,8 @@ class CanvasMenuMixin:
         pressed, self._menu_press = self._menu_press, None
         if pressed is None or event.button != 3 or event.x is None:
             return
-        if max(abs(event.x - pressed[0]), abs(event.y - pressed[1])) > CLICK_PX:
+        away = max(abs(event.x - pressed[0]), abs(event.y - pressed[1]))
+        if away > CLICK_PX * self.canvas.device_pixel_ratio:
             return
         if not (self.annotating and self._annot_at(event)):
             # (once all that follows the mouse knows that the button is up)
