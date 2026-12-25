@@ -198,6 +198,14 @@ def fetch(url, path, should_stop=None, progress=None):
     return path
 
 
+def is_here(raw):
+    """Whether the archive's file ``raw`` is in the folder, whole (where a
+    connection was lost, version 1.3 kept the part that had come)."""
+    from ..utils.whole_files import is_whole
+
+    return is_whole(raw) and not (raw.lower().endswith(".srs") and os.path.getsize(raw) % RECORD_SIZE)
+
+
 # ============================================================================
 # RSTN stations
 # ============================================================================
@@ -657,9 +665,11 @@ def rstn_spectrum(
     for i, item in enumerate(files):
         _check(should_stop)
         raw = os.path.join(output_dir, re.sub(r"\.gz$", "", item["name"], flags=re.IGNORECASE))
-        if not os.path.exists(raw):
+        there = os.path.exists(raw)
+        if not is_here(raw):
             _say(progress, f"Downloading {item['name']}")
             fetch(item["url"], raw, should_stop)
+        if not there:
             raw_paths.append(raw)  # (a file that was already there stays)
         if counts:
             counts(i + 1, i, total)
@@ -726,7 +736,7 @@ def download_rstn_data(site: str, date: str, output_dir: str = ".", progress_cal
         return None
     os.makedirs(output_dir, exist_ok=True)
     path = os.path.join(output_dir, re.sub(r"\.gz$", "", hit[1], flags=re.IGNORECASE))
-    if not os.path.exists(path):
+    if not is_here(path):
         fetch(hit[0], path)
     _say(progress_callback, f"Downloaded: {os.path.basename(path)}")
     return path
@@ -914,9 +924,11 @@ def ecallisto_spectra(
     for item in files:
         _check(should_stop)
         raw = os.path.join(output_dir, item["name"])
+        there = os.path.exists(raw)
         try:
-            if not os.path.exists(raw):
+            if not is_here(raw):
                 fetch(item["url"], raw, should_stop)
+            if not there:
                 raw_paths.append(raw)  # (a file that was already there stays)
         except Cancelled:
             raise
@@ -989,7 +1001,7 @@ def download_ecallisto_data(start_time: str, end_time: str, observatory: Optiona
     paths = []
     for item in ecallisto_files(start, end, station):
         path = os.path.join(output_dir, item["name"])
-        if not os.path.exists(path):
+        if not is_here(path):
             fetch(item["url"], path)
         _say(progress_callback, f"Downloaded {item['name']}")
         paths.append(path)
