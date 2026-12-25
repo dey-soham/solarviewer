@@ -171,21 +171,22 @@ class Place:
         x, y = self.pixels(np.array([1.0, 0.0, 0.0]))
         return float(x), float(y)
 
-    def radius(self, x, y):
-        """How far the pixels (x, y) are from the Sun's centre, in its radii."""
-        return _radii(self.directions(x, y), self._sun_angle())
-
-    def limb(self, count=181):
-        """The Sun's limb: pixels (x, y) of ``count`` points round it, the
-        last the first again."""
-        angle, t = self._sun_angle(), np.linspace(0, 2 * np.pi, count)
-        side = math.sin(angle)
-        return self.pixels(np.stack([np.full(count, math.cos(angle)), side * np.cos(t), side * np.sin(t)], axis=-1))
-
-    def _sun_angle(self):
-        """The Sun's radius as the observer sees it."""
+    @property
+    def sun_angle(self):
+        """The Sun's radius as its observer sees it, in radians."""
         # (from the Earth if the image does not say: within 2 in 100)
         return math.asin(SUN_RADIUS / (149597870700.0 if self.observer is None else self.observer.distance))
+
+    def radius(self, x, y):
+        """How far the pixels (x, y) are from the Sun's centre, in its radii."""
+        return _radii(self.directions(x, y), self.sun_angle)
+
+    def limb(self, count=181, radius=1.0):
+        """The Sun's limb, or the circle of ``radius`` solar radii round its
+        centre: pixels (x, y) of ``count`` points, the last the first again."""
+        angle, t = radius * self.sun_angle, np.linspace(0, 2 * np.pi, count)
+        side = math.sin(angle)
+        return self.pixels(np.stack([np.full(count, math.cos(angle)), side * np.cos(t), side * np.sin(t)], axis=-1))
 
 
 # ---------------------------------------------------------------- of an image
@@ -439,10 +440,10 @@ def source_pixels(base, layer, x, y, limbs=False):
     surface = _to_surface(v, here.distance)
     r = np.where(np.isfinite(surface), surface, _to_screen(v, here, there))
     w, hidden = _as_seen(there, _points(here, v, r))
-    off_centre = _radii(w, layer._sun_angle()) if limbs else None
+    off_centre = _radii(w, layer.sun_angle) if limbs else None
     w[hidden] = np.nan
     found = layer.pixels(w)
-    return (*found, _radii(v, base._sun_angle()), off_centre) if limbs else found
+    return (*found, _radii(v, base.sun_angle), off_centre) if limbs else found
 
 
 def onto(layer, base, x, y):
@@ -468,7 +469,7 @@ def sees_alike(a, b):
     if a.observer is None or b.observer is None or a.observer == b.observer:
         return True
     apart = np.linalg.norm(a.observer.distance * a.observer.axes()[2] - b.observer.distance * b.observer.axes()[2])
-    return apart / a.observer.distance * a._sun_angle() < math.radians(ALIKE / 3600)
+    return apart / a.observer.distance * a.sun_angle < math.radians(ALIKE / 3600)
 
 
 def beam_on(base, layer, beam, count=73):

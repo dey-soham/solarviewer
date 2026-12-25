@@ -23,7 +23,7 @@ import numpy as np
 
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
-from ..processing.instruments import WAVELENGTHS, detect_instrument
+from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
@@ -93,7 +93,7 @@ def _aia(wavelength, stretch="sqrt", gamma=None):
         f"AIA {wavelength} Å",
         "zero_max",
         stretch,
-        f"sdoaia{wavelength}",
+        colormap_of("AIA", wavelength),
         None,
         gamma,
     )
@@ -147,7 +147,7 @@ INSTRUMENTS = {
     "EIT": Instrument(
         "SOHO/EIT",
         {
-            w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", f"sohoeit{w}", "inferno")
+            w: Preset(f"SOHO EIT {w}", "zero_max", "sqrt", colormap_of("EIT", w), "inferno")
             for w in WAVELENGTHS["EIT"]
         },
         default_variant=171,
@@ -157,7 +157,7 @@ INSTRUMENTS = {
         {
             # The corona falls off 15-fold across the field: what its fall
             # hides is for the radial filter, which the user turns on
-            d: Preset(f"SOHO LASCO {d}", "p1_99", "sqrt", f"soholasco{d[1]}", "afmhot")
+            d: Preset(f"SOHO LASCO {d}", "p1_99", "sqrt", colormap_of("LASCO", d), "afmhot")
             for d in ("C2", "C3")
         },
         default_variant="C2",
@@ -166,7 +166,7 @@ INSTRUMENTS = {
     "IRIS": Instrument(
         "IRIS SJI",
         {
-            w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", f"irissji{w}", "viridis")
+            w: Preset(f"IRIS SJI {w}", "zero_p99.5", "sqrt", colormap_of("IRIS", w), "viridis")
             for w in WAVELENGTHS["IRIS"]
         },
         default_variant=1330,
@@ -175,7 +175,7 @@ INSTRUMENTS = {
         "GOES SUVI",
         {
             w: Preset(
-                f"GOES SUVI {w}", "zero_p99.5", "sqrt", f"goes-rsuvi{w}", "inferno"
+                f"GOES SUVI {w}", "zero_p99.5", "sqrt", colormap_of("SUVI", w), "inferno"
             )
             for w in WAVELENGTHS["SUVI"]
         },
@@ -184,9 +184,9 @@ INSTRUMENTS = {
     "STEREO": Instrument(
         "STEREO",
         {
-            "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", "sdoaia171", "inferno"),
-            "COR1": Preset("STEREO COR1", "p1_99", "sqrt", "soholasco2", "afmhot"),
-            "COR2": Preset("STEREO COR2", "p1_99", "sqrt", "soholasco2", "afmhot"),
+            "EUVI": Preset("STEREO EUVI", "minmax", "sqrt", colormap_of("STEREO", "EUVI"), "inferno"),
+            "COR1": Preset("STEREO COR1", "p1_99", "sqrt", colormap_of("STEREO", "COR1"), "afmhot"),
+            "COR2": Preset("STEREO COR2", "p1_99", "sqrt", colormap_of("STEREO", "COR2"), "afmhot"),
         },
         unknown_variant=Preset("STEREO", "minmax", "linear", "viridis", "viridis"),
         variant_label="{}",

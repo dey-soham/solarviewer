@@ -1,7 +1,7 @@
 """
 Which instrument took an image, by its FITS header and its file name: for its
-display preset (core/presets.py), for its name in a title and for whether a
-radial filter is of use to it. No Qt here.
+display preset (core/presets.py), its colormap and its name in a title, and
+for whether a radial filter is of use to it. No Qt here.
 """
 
 import os
@@ -16,6 +16,18 @@ WAVELENGTHS = {
     "IRIS": (1330, 1400, 2796, 2832),
     "SUVI": (94, 131, 171, 195, 284, 304),
 }
+
+
+def colormap_of(instrument, variant):
+    """The name of sunpy's colormap for the images of an instrument, as
+    detect_instrument has the two (see processing/colormaps.py), "" if it has
+    none of its own."""
+    if instrument == "LASCO":
+        return f"soholasco{variant[1]}"
+    if instrument == "STEREO":
+        return "sdoaia171" if variant == "EUVI" else "soholasco2"
+    names = {"AIA": "sdoaia{}", "EIT": "sohoeit{}", "IRIS": "irissji{}", "SUVI": "goes-rsuvi{}"}
+    return names.get(instrument, "").format(variant)
 
 
 def _wavelength_in_name(fname, instrument, default, patterns=("{}",)):
