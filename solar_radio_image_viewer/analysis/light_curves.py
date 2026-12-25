@@ -235,7 +235,7 @@ class LightCurvesPage(Page):
             self._to_mark(x, self.model.scrub)
 
     def _let_go(self, x):
-        self._to_mark(x, self.model.let_go)
+        self._to_mark(x, self.model.go_to)
         self.move()  # (back, if that image does not come)
 
     def _tell(self, x):
@@ -274,7 +274,8 @@ class LightCurvesPage(Page):
             regions = [r for r in (*model.subject.regions, None) if (r.key if r else WHOLE) not in self.hidden]
         quantities = SHOWN if all_quantities else (self.quantity,)
 
-        frames = [series.frames[place] for place in places]
+        of_planes = model.table(None).frames
+        frames = [of_planes.get(place, series.frames[place]) for place in places]
         head, medians = self.said_first(quantities), []
         columns = [
             Column("file", "File", [os.path.relpath(frame.path, model.folder) for frame in frames]),

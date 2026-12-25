@@ -9,6 +9,7 @@ Arrays are [row, column], rows from the bottom up; positions are pixels
 import logging
 import math
 import threading
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
@@ -21,7 +22,8 @@ from .fits_io import fits_image_path, is_casa_image
 from .image_meta import file_signature, header_time, image_header, plane_frequency, utc_time
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
-from .maps import KELVIN, is_kelvin, jansky_per_beam
+from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
+from .planes import header_of, header_planes
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, why
@@ -86,9 +88,9 @@ class LayerImage:
         return value if math.isfinite(value) else None
 
     def kelvin(self, frequency):
-        """(what makes a brightness temperature in K of its values, "") or
-        (None, why that is not known, as the end of "The image ..."). A plane of
-        a cube is at the ``frequency`` given."""
+        """(what makes a brightness temperature in K of its values at this
+        ``frequency``, "") or (None, why that is not known, as the end of "The
+        image ...")."""
         if is_kelvin(self.unit):
             return 1.0, ""
         flux = jansky_per_beam(self.unit)
@@ -98,26 +100,31 @@ class LayerImage:
             return None, "does not say how large its beam is"
         if not frequency:
             return None, "does not say what frequency it is at"
-        return KELVIN * flux / (frequency / 1e9) ** 2 / (self.beam[0] * self.beam[1]), ""
+        return flux * kelvin_in_beam(frequency, *self.beam[:2]), ""
 
 
 # ------------------------------------------------------------ what is kept
 
 
 class _Kept:
-    """What was read or worked out last, up to ``most`` bytes of it."""
+    """What was read or worked out last, up to ``most`` bytes of it, and every
+    image that something else holds: a composite of many large ones would else
+    read them all again at each change, and have them twice."""
 
     def __init__(self, most):
         self._most, self._bytes = most, 0
         self._values = OrderedDict()  # key -> (value, its bytes)
+        self._held = weakref.WeakValueDictionary()  # key -> an image
+        self._used = set()  # the keys asked for since keep_only_used()
         self._lock = threading.Lock()
 
     def find(self, key):
         """The value of the ``key``, None if it is not here."""
         with self._lock:
             if key not in self._values:
-                return None
+                return self._held.get(key)
             self._values.move_to_end(key)
+            self._used.add(key)
             return self._values[key][0]
 
     def keep(self, key, value):
@@ -126,9 +133,23 @@ class _Kept:
         with self._lock:
             self._bytes += size - self._values.pop(key, (None, 0))[1]
             self._values[key] = value, size
+            self._used.add(key)
+            if isinstance(value, LayerImage):
+                self._held[key] = value
             while self._bytes > self._most and len(self._values) > 1:
-                self._bytes -= self._values.popitem(last=False)[1][1]
+                self._drop(next(iter(self._values)))
         return value
+
+    def keep_only_used(self):
+        """Let go of what was not asked for since this was last called."""
+        with self._lock:
+            for key in [key for key in self._values if key not in self._used]:
+                self._drop(key)
+            self._used.clear()
+
+    def _drop(self, key):
+        self._bytes -= self._values.pop(key)[1]
+        self._used.discard(key)
 
     def get(self, key, make):
         """The value of the ``key``, made by ``make()`` if it is not here."""
@@ -139,12 +160,14 @@ class _Kept:
     def clear(self):
         with self._lock:
             self._values.clear()
+            self._held.clear()
+            self._used.clear()
             self._bytes = 0
 
 
 def _bytes(value):
     if isinstance(value, LayerImage):
-        return 2 * value.pyramid.rows.nbytes  # (with the smaller copies of it)
+        return value.pyramid.rows.nbytes * 4 // 3  # (with the smaller copies of it)
     if isinstance(value, (tuple, list)):
         return 100 + sum(map(_bytes, value))
     return getattr(value, "nbytes", 100)
@@ -158,6 +181,14 @@ def forget():
     """Let go of everything kept: no composite is shown any more."""
     _images.clear()
     worked_out.clear()
+
+
+def keep_only_used():
+    """Let go of what was not used since the last call: for a worker process
+    after each of its pictures. It is one of many, and all would keep as much
+    as the window's process does."""
+    _images.keep_only_used()
+    worked_out.keep_only_used()
 
 
 # --------------------------------------------------------------------- reading
@@ -195,14 +226,15 @@ def read_images(composite, cancelled=None, here=False):
 
 
 def read_several(wanted):
-    """What :func:`read_images` has read in a worker process."""
-    return [_read(one) for one in wanted]
+    """What :func:`read_images` has read in a worker process. (It keeps them:
+    the worker does not.)"""
+    return [_read(one, keep=False) for one in wanted]
 
 
-def _read(one):
+def _read(one, keep=True):
     path = one[0]
     try:
-        return _images.get(_key(*one), lambda: _read_file(*one))
+        return _images.get(_key(*one), lambda: _read_file(*one)) if keep else _read_file(*one)
     except Exception as e:
         logger.info("%s has no place in a composite: %s", path, e)
         return CUT_SHORT if cut_short(path) else why(e)
@@ -229,7 +261,10 @@ def _read_file(path, stokes, plane, filter):
         header, data = hdul[0].header, hdul[0].data
         if data is None or data.ndim < 2:
             raise ValueError("There is no image in the file")
-        rows = _plane(header, data, stokes, plane)
+        rows, planes = _plane(header, data, stokes, plane), header_planes(header)
+        beam = _beam(hdul, planes.channel(plane))
+    # (in a cube of times the Sun moves on, against the stars)
+    header = header_of(header, planes, plane)
     place = place_of(header, path=source)
     if filter:
         from .radial_filter import apply
@@ -242,9 +277,9 @@ def _read_file(path, stokes, plane, filter):
         pyramid=Pyramid(rows),
         place=place,
         time=utc_time(header_time(header)),
-        frequency=plane_frequency(header) if plane == 0 else None,
+        frequency=planes[plane].frequency or plane_frequency(header),
         unit=product_unit(stokes, header.get("BUNIT")),
-        beam=_beam(header),
+        beam=beam,
         name=short_name(header, path),
         colormap=colormap_of(*instrument) if instrument else "",
         browse=is_browse_image(header),
@@ -266,20 +301,32 @@ def _plane(header, data, stokes, plane):
 
     def read_plane(index):
         place = {**at, stokes_axis: index}
-        # (numpy has the axes of the file the other way round)
-        return np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        with np.errstate(over="ignore"):
+            # (numpy has the axes of the file the other way round)
+            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
+        return rows
 
     return stokes_product(stokes, read_planes(labels, stokes, read_plane), 0, None)
 
 
-def _beam(header):
+def _beam(hdul, channel):
+    """The LayerImage.beam of a FITS image. One with a beam for each
+    ``channel``, as tclean makes them, has a table of them."""
+    from astropy import units as u
+
+    header, wanted = hdul[0].header, (("BMAJ", u.arcsec), ("BMIN", u.arcsec), ("BPA", u.deg))
     try:
-        major, minor, angle = (float(header.get(key, 0)) for key in ("BMAJ", "BMIN", "BPA"))
-    except (TypeError, ValueError):
+        if "BMAJ" not in header and "BEAMS" in hdul:
+            beams = hdul["BEAMS"]
+            row = beams.data[beams.data["CHAN"] == channel][0]
+            beam = [float(row[key]) * u.Unit(beams.columns[key].unit).to(unit) for key, unit in wanted]
+        else:
+            beam = [float(header.get(key, 0)) * u.deg.to(unit) for key, unit in wanted]
+    except (KeyError, IndexError, TypeError, ValueError):
         return None
-    if not (0 < major < math.inf and 0 < minor < math.inf and math.isfinite(angle)):
-        return None
-    return 3600 * major, 3600 * minor, angle
+    major, minor, angle = beam
+    return (major, minor, angle) if 0 < major < math.inf and 0 < minor < math.inf and math.isfinite(angle) else None
 
 
 # ------------------------------------------------------- measured in an image

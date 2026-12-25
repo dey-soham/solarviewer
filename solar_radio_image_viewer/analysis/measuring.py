@@ -39,10 +39,11 @@ class Job(NamedTuple):
 
 class Table:
     """What is known of a :class:`Job`, for each of the images ``paths``: NaN
-    where a value is not known, or cannot be."""
+    where a value is not known, or cannot be. ``later``: it is of a later
+    plane of cubes, which has a time or a frequency of its own."""
 
-    def __init__(self, paths):
-        count = len(paths)
+    def __init__(self, paths, later=False):
+        count, self.later = len(paths), later
         self.values = {name: np.full(count, np.nan) for name in MEASURED}
         self.done = np.zeros(count, bool)  # (an image that cannot be measured is done, too)
         self.units = np.full(count, "", object)  # of the images' values
@@ -51,6 +52,7 @@ class Table:
         self.notes = {}  # place in paths -> what is to be said of the region in this image, a list
         self.said = Counter()  # in how many images each of them is
         self.errors = {}  # place -> why the image cannot be measured
+        self.frames = {}  # place -> the Frame of a later plane, which is not that of the file
 
     def take(self, place, row, which):
         """Region ``which`` of ``row``, a Row of the engine's, is of this job."""
@@ -68,6 +70,8 @@ class Table:
             self.said.update(notes)
         if row.error:
             self.errors[place] = row.error
+        elif self.later:
+            self.frames[place] = row.frame
         self.done[place] = True
 
     @property
@@ -78,14 +82,14 @@ class Table:
     def moved(self, paths, now, before):
         """The same for the images ``paths``: those at the places ``now`` were
         at the places ``before``."""
-        table = Table(paths)
+        table = Table(paths, self.later)
         for name, values in table.values.items():
             values[now] = self.values[name][before]
         for name in ("done", "units", "placed"):
             getattr(table, name)[now] = getattr(self, name)[before]
         table.common.update(table.units[table.done & (table.units != "")].tolist())
         new = dict(zip(before.tolist(), now.tolist()))
-        for name in ("notes", "errors"):
+        for name in ("notes", "errors", "frames"):
             kept = {new[place]: text for place, text in getattr(self, name).items() if place in new}
             getattr(table, name).update(kept)
         for notes in table.notes.values():
@@ -207,7 +211,7 @@ class Measurer(QObject):
         """The Table of ``job``, as far as it is known."""
         table = self._tables.pop(job, None)
         if table is None:
-            table = Table(self.paths)
+            table = Table(self.paths, job.settings.plane > 0)
         self._tables[job] = table
         return table
 

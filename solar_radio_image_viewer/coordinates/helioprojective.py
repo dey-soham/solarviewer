@@ -60,6 +60,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     extract_telescope_position,
     get_Earthlocation,
     image_time,
+    in_space,
     itrf_to_geodetic,
     radec_of,
     solar_axes,
@@ -107,7 +108,7 @@ def _observer_of(fits_file, header, obstime, lat, long, height, observatory):
     if observatory is not None or None not in (lat, long, height):
         place = get_Earthlocation(fits_file, lat, long, height, observatory)
         if place is not None:
-            return SkyCoord(place.get_gcrs(obstime)), observatory or header.get("TELESCOP")
+            return in_space(place, obstime), observatory or header.get("TELESCOP")
     return _seen_from(fits_file, header, obstime)
 
 
@@ -597,16 +598,16 @@ def geodetic_to_itrf(lat, lon, height):
     lon : str or float
         Longitude in the format "DD:MM:SS.SS" or decimal degrees.
     height : float
-        Height in meters above the WGS84 ellipsoid.
+        Height in metres above the WGS84 ellipsoid.
 
     Returns
     -------
     x : float
-        X coordinate in meters.
+        X coordinate in metres.
     y : float
-        Y coordinate in meters.
+        Y coordinate in metres.
     z : float
-        Z coordinate in meters.
+        Z coordinate in metres.
 
     Examples
     --------
@@ -740,7 +741,7 @@ def main():
         "--lat", help="or its latitude (for example -26:42:11.95; with --long and --height)"
     )
     convert_parser.add_argument("--long", help="its longitude (for example 116:40:14.93)")
-    convert_parser.add_argument("--height", type=float, help="and its height in meters")
+    convert_parser.add_argument("--height", type=float, help="and its height in metres")
     convert_parser.add_argument(
         "--no-overwrite",
         action="store_true",
@@ -751,9 +752,9 @@ def main():
     itrf_parser = subparsers.add_parser(
         "itrf", help="Convert ITRF coordinates to geodetic coordinates"
     )
-    itrf_parser.add_argument("x", type=float, help="X coordinate in meters")
-    itrf_parser.add_argument("y", type=float, help="Y coordinate in meters")
-    itrf_parser.add_argument("z", type=float, help="Z coordinate in meters")
+    itrf_parser.add_argument("x", type=float, help="X coordinate in metres")
+    itrf_parser.add_argument("y", type=float, help="Y coordinate in metres")
+    itrf_parser.add_argument("z", type=float, help="Z coordinate in metres")
     itrf_parser.add_argument(
         "--scale",
         type=float,
@@ -772,7 +773,7 @@ def main():
         "lon", help="Longitude in the format DD:MM:SS.SS or decimal degrees"
     )
     geodetic_parser.add_argument(
-        "height", type=float, help="Height in meters above the WGS84 ellipsoid"
+        "height", type=float, help="Height in metres above the WGS84 ellipsoid"
     )
 
     args = parser.parse_args()

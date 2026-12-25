@@ -4,6 +4,7 @@ the bar under the image, which is there for cubes only.
 """
 
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 
@@ -21,6 +22,17 @@ from ..ui.widgets import vrule
 from .session import pane_entry
 
 
+def _ever_shorter(label):
+    """What may stand for the ``label`` of a plane where there is less and
+    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64"."""
+    facts = label.split(" · ")
+    for count in range(len(facts), 0, -1):
+        text = " · ".join(facts[:count])
+        yield text
+        if count > 1:
+            yield text.partition(" ")[2]  # (without the word before the number)
+
+
 class _PlaneText(QToolButton):
     """The plane shown, "Channel 3 / 64 · 102.30 MHz", or as much of that as
     the bar has room for (the image's title has the rest)."""
@@ -30,29 +42,32 @@ class _PlaneText(QToolButton):
         self.setAutoRaise(True)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._texts = [""]  # the whole, then ever less of it
-        self._widest = "", ""  # the least of it, the whole
+        self._ends = [("", "")]  # the least and the whole of it, of the first plane and the last ones
 
     def show_plane(self, planes, plane):
-        facts = planes[plane].label.split(" · ")
-        self._texts = [" · ".join(facts[:n]) for n in range(len(facts), 0, -1)]
-        # Room for the widest, or the button beside it would move as one steps
-        ends = [planes[0], planes[len(planes) // 2], planes[-1]]
-        self._widest = max((end.name for end in ends), key=len), max((end.label for end in ends), key=len)
+        self._texts = list(_ever_shorter(planes[plane].label))
+        self._ends = [(planes[at].name, planes[at].label) for at in (0, len(planes) // 2, -1)]
         self.updateGeometry()
         self._fit()
 
     def _width_of(self, text):
         return self.fontMetrics().horizontalAdvance(text) + 12
 
+    def _room_for(self, texts):
+        """The room for the longest of ``texts`` whatever its digits are: the
+        button beside it would move as one steps if it were less."""
+        widest = max("0123456789", key=self.fontMetrics().horizontalAdvance)
+        return max(self._width_of(re.sub(r"\d", widest, text)) for text in texts)
+
     def _fit(self):
         fitting = (text for text in self._texts if self._width_of(text) <= self.width())
         self.setText(next(fitting, self._texts[-1]))
 
     def sizeHint(self):
-        return QSize(self._width_of(self._widest[1]), super().sizeHint().height())
+        return QSize(self._room_for(whole for _least, whole in self._ends), super().sizeHint().height())
 
     def minimumSizeHint(self):
-        return QSize(self._width_of(self._widest[0]), super().sizeHint().height())
+        return QSize(self._room_for(least for least, _whole in self._ends), super().sizeHint().height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)

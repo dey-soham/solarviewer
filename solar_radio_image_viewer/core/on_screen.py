@@ -8,7 +8,15 @@ import logging
 from datetime import datetime
 
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, channel_width, exposure_time, fits_header, plane_frequency
+from ..processing.image_meta import (
+    casa_info,
+    channel_width,
+    exposure_time,
+    fits_header,
+    observation_time,
+    plane_frequency,
+    record_time,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -28,17 +36,21 @@ def images_on_screen(page):
 
 
 def _taken(pane):
-    path = pane.source_path()
-    when = pane._observation_datetime()
     header = record = None
-    try:
-        if is_fits(path):
-            header = fits_header(path)
-        else:
-            record = casa_info(path).csys_record
-    except Exception as e:  # (it shows, but its file has gone since)
-        logger.debug("No header of the image on screen: %s", e)
-    frequency = pane.plane_shown().frequency or plane_frequency(header, record)
+    if pane.passing is not None:  # (what its file says came with its picture)
+        path, picture = pane.passing.path, pane.passing.picture
+        header, record, plane = picture.header or None, picture.csys_record, picture.planes[picture.plane]
+        when = plane.time or record_time(record) or observation_time(header, path, plain_date=True)
+    else:
+        path, plane, when = pane.source_path(), pane.plane_shown(), pane._observation_datetime()
+        try:
+            if is_fits(path):
+                header = fits_header(path)
+            else:
+                record = casa_info(path).csys_record
+        except Exception as e:  # (it shows, but its file has gone since)
+            logger.debug("No header of the image on screen: %s", e)
+    frequency = plane.frequency or plane_frequency(header, record)
     width = channel_width(header, record) if frequency is not None else None
     image = {"time": when.isoformat() if isinstance(when, datetime) else None}  # (a date alone is no time)
     for name, value in (

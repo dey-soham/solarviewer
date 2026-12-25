@@ -73,7 +73,10 @@ class Subjects:
             return Subject(why="none")
         if pane._is_remote_mode:
             return Subject(why="server")
-        files = tuple(pane._file_list) or (pane.source_path(),)
+        files, growing = pane._file_list, pane.timeline.growing
+        if growing:
+            files = [path for path in files if path not in growing]
+        files = tuple(files) or (pane.source_path(),)
         unit = pane.converted_to()[1]
         selected = pane.selected_region.key if pane.selected_region is not None else None
         return Subject(

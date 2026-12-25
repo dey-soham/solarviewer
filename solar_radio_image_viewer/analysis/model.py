@@ -540,7 +540,7 @@ class Model(QObject):
         self._going = None
         path = self.series.frames[place].path
         if pane.place_in_list(path) >= 0 or not self.with_beside:
-            self._player.go_to(pane, path)
+            self._player.let_go(pane, path)  # (the mark, if it is dragged)
             return
         folder = os.path.dirname(path)
         images = [image for image in self.beside.files if os.path.dirname(image) == folder]
@@ -556,11 +556,6 @@ class Model(QObject):
         soon as there is a picture of it."""
         self._going = None
         self._player.scrub(self.pane, self.series.frames[place].path)
-
-    def let_go(self, place):
-        """The mark is let go at ``place``: the pane shows that image."""
-        self._player.let_go(self.series.frames[place].path)
-        self.go_to(place)
 
     def step(self, way):
         """The next image in time (1), or the one before (-1)."""

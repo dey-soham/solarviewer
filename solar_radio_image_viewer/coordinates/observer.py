@@ -16,7 +16,7 @@ import os
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import GCRS, CartesianDifferential, EarthLocation, SkyCoord
+from astropy.coordinates import GCRS, CartesianDifferential, CartesianRepresentation, EarthLocation, SkyCoord
 from astropy.io import fits
 from astropy.time import Time
 
@@ -36,6 +36,7 @@ def IA():
 KNOWN_OBSERVATORIES = ("LOFAR", "MWA", "MEERKAT", "GMRT", "UGMRT")
 RADEC_HISTORY = "Converted from Helioprojective to RA/Dec with SolarViewer"
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
+EARTH_TURNS = 7.292115e-5  # radians a second
 
 
 def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observatory=None):
@@ -120,6 +121,24 @@ def image_time(header):
     return Time(when)
 
 
+def in_space(site, times):
+    """Where the ``site`` on the Earth (an EarthLocation; None: the Earth's
+    centre) is at ``times`` (a Time, of one time or several): a SkyCoord in
+    GCRS, with its velocity. EarthLocation.get_gcrs reads the table of the
+    Earth's rotation first, up to a second in each process: this takes UTC for
+    UT1 instead, up to 400 m or 0.0006 arcsec of where the Sun is."""
+    import erfa
+
+    tt = times.tt.jd1, times.tt.jd2
+    sky = erfa.pnm06a(*tt)
+    earth = erfa.rz(erfa.gst06(times.utc.jd1, times.utc.jd2, *tt, sky), sky)
+    place = np.zeros(3) if site is None else np.array([axis.to_value(u.m) for axis in site.geocentric])
+    place = place @ earth  # (the inverse turn of each time)
+    speed = np.cross(EARTH_TURNS * earth[..., 2, :], place)
+    moving = CartesianDifferential(speed.T, unit=u.m / u.s)
+    return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m, differentials=moving), obstime=times))
+
+
 def _at_rest(position, obstime):
     """``position`` (of a GCRS frame) as an observer, without a velocity:
     only a telescope's site gives one."""
@@ -170,11 +189,10 @@ def _seen_from(fits_file, header, obstime):
     if names_its_observer(header):
         observer = _observer_from_header(header, obstime)
         if observer is None:
-            centre = EarthLocation.from_geocentric(0, 0, 0, unit=u.m)
-            observer = SkyCoord(centre.get_gcrs(obstime))
+            observer = in_space(None, obstime)
         return observer, header.get("TELESCOP")
     site, name = telescope_site(fits_file, header)
-    return SkyCoord(site.get_gcrs(obstime)), name
+    return in_space(site, obstime), name
 
 
 def _casa_telescope(image):
@@ -241,7 +259,7 @@ def solar_axes(observer, obstime):
     from sunpy.coordinates import Helioprojective
 
     if observer is None:
-        observer = SkyCoord(EarthLocation.from_geocentric(0, 0, 0, unit=u.m).get_gcrs(obstime))
+        observer = in_space(None, obstime)
     # The centre and a point north of it (at the Sun's distance: a position
     # needs one to be moved to the other frame)
     points = SkyCoord(
