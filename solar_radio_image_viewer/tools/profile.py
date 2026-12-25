@@ -91,7 +91,8 @@ class ProfileMixin:
     ``canvas``, ``current_image_data``, ``current_wcs``, ``imagename``,
     ``_measured_image``, ``profile_action``, ``region_mode``,
     ``region_tool_changed``, ``set_region_mode``, ``share_tool``,
-    ``show_status_message``, ``shown_name``, ``stokes_combo``,
+    ``show_status_message``, ``shown_name``, ``shown_suffix``,
+    ``shown_title``, ``stokes_combo``,
     ``value_unit``, MeasuringMixin and RulerMixin's ``_distance_text``
 
     ``_profile_start`` is the first click of a line, ``{"x", "y"}``, until
@@ -495,7 +496,7 @@ class ProfileMixin:
         ax.set_xlabel(f"Distance from {origin} ({dist_unit})")
         ax.set_ylabel(name)
         # (in two lines when the window is narrow, and never wider than it)
-        image = QFontMetrics(dialog.font()).elidedText(self.shown_name(), Qt.ElideMiddle, 450)
+        image = QFontMetrics(dialog.font()).elidedText(self.shown_title(), Qt.ElideMiddle, 450)
         ax.set_title(
             f"{image}, Stokes {self.stokes_combo.currentText()}: "
             f"pixel {point_text(x1, y1)} to {point_text(x2, y2)}",
@@ -562,7 +563,7 @@ class ProfileMixin:
         )
 
         def save_csv():
-            stem = os.path.splitext(self.shown_name())[0]
+            stem = os.path.splitext(self.shown_name())[0] + self.shown_suffix()
             filepath, _ = QFileDialog.getSaveFileName(
                 dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)"
             )

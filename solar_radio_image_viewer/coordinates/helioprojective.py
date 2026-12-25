@@ -41,7 +41,7 @@ except ImportError:
 
 from ..processing.fits_io import is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_frequency
-from ..processing.image_parts import take_stokes
+from ..processing.image_parts import take_stokes, write_plane
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -76,16 +76,21 @@ def _need_sunpy():
 
 
 @contextmanager
-def _as_fits(image, name):
+def _as_fits(image, name, plane=None):
     """The FITS file to read for ``image``: itself, or for a CASA image an
-    export of it (named ``name`` and the process's id), gone afterwards."""
+    export of it (named ``name`` and the process's id), gone afterwards. Or an
+    export of the one ``plane`` of a cube with that number (processing/planes)."""
     image = readable_image_path(image)
-    if is_fits(image):
+    if is_fits(image) and plane is None:
         yield image
         return
     exported = os.path.join(tempfile.gettempdir(), f"{name}_{os.getpid()}.fits")
     try:
-        yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
+        if plane is None:
+            yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
+        else:
+            write_plane(image, exported, plane)
+            yield exported
     finally:
         if os.path.exists(exported):
             os.remove(exported)
@@ -322,6 +327,7 @@ def convert_and_save_hpc(
     temp_suffix="",
     sun_radius_arcmin=60,
     rms_box=(0, 200, 0, 130),
+    plane=None,
 ):
     """
     Convert one Stokes product of an image to helioprojective coordinates and
@@ -356,8 +362,11 @@ def convert_and_save_hpc(
     rms_box : tuple, optional
         The box (x1, x2, y1, y2) of pixels its RMS, that the threshold counts
         in, is measured in.
+    plane : int, optional
+        Which plane of a cube, by its number from 0 (see
+        processing/planes.py). Default is the first.
     """
-    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}") as image:
+    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane) as image:
         solar, _, _ = convert_to_hpc(
             image,
             Stokes=Stokes,
@@ -383,13 +392,14 @@ def convert_and_save_hpc_all_stokes(
     observatory=None,
     overwrite=True,
     temp_suffix="",
+    plane=None,
 ):
     """
     Convert an image to helioprojective coordinates with all its Stokes
-    planes, and save it as a FITS file with its Stokes axis (one plane: as
-    :func:`convert_and_save_hpc` does, whose parameters these are).
+    planes, and save it as a FITS file with its Stokes axis (one Stokes plane:
+    as :func:`convert_and_save_hpc` does, whose parameters these are).
     """
-    with _as_fits(input_fits_file, f"temp_hpc_all{temp_suffix}") as image:
+    with _as_fits(input_fits_file, f"temp_hpc_all{temp_suffix}", plane) as image:
         header = fits.getheader(image)
         # The planes by their labels: an image may hold I and V, or LL alone
         labels = fits_stokes_labels(header) or ["I"]
@@ -426,6 +436,7 @@ def convert_hpc_to_radec(
     output_fits_file,
     overwrite=True,
     stokes=None,
+    plane=None,
 ):
     """
     Convert a helioprojective (Solar-X/Y) image back to RA/Dec coordinates,
@@ -442,9 +453,12 @@ def convert_hpc_to_radec(
         Whether to overwrite the output file if it exists. Default is True.
     stokes : str, optional
         The Stokes plane to convert alone. Default is all of them.
+    plane : int, optional
+        The plane of a cube to convert alone, by its number from 0 (see
+        processing/planes.py). Default is all of them.
     """
     _need_sunpy()
-    with _as_fits(input_fits_file, "temp_hpc_radec") as image, fits.open(image) as hdul:
+    with _as_fits(input_fits_file, "temp_hpc_radec", plane) as image, fits.open(image) as hdul:
         header, data = hdul[0].header.copy(), np.array(hdul[0].data)
     if stokes is not None:
         header, data = take_stokes(header, data, stokes)

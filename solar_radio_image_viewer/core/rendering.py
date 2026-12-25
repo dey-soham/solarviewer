@@ -14,9 +14,11 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
-from ..processing.norms import stretch_norm
+from ..processing.norms import difference_norm, stretch_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
 from ..processing.image_meta import header_time, plane_frequency
+from ..processing.planes import header_of, info_of
+from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
@@ -34,6 +36,7 @@ from ..processing.sky_view import (
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
+from ..ui.errors import ITSELF_NEEDED
 
 logger = logging.getLogger(__name__)
 
@@ -176,10 +179,12 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``, ``contour_layers``,
-    ``current_image_data``, ``current_wcs``, ``draw_contours``,
-    ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
-    ``grid_style``, ``imagename``,
+    ``arrow_annotations``, ``beam_style``, ``canvas``,
+    ``compared``, ``contour_layers``, ``current_image_data``,
+    ``current_wcs``, ``difference_title``,
+    ``draw_contours``, ``_draw_solar_disk``, ``_draw_sun_overlays``,
+    ``figure``, ``grid_style``, ``_image_filters``, ``imagename``,
+    ``is_ratio``,
     ``init_region_editor``, ``_labels_were_of``, ``measured_points``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
@@ -404,9 +409,12 @@ class RenderingMixin:
 
     def value_unit(self):
         """The unit of the image's values: the file's for a Stokes plane,
-        none for a ratio (Vfrac, Q/I...), degrees for PANG."""
+        none for a ratio (Vfrac, Q/I..., or one image over another), degrees
+        for PANG."""
         from ..processing.stokes import product_unit, unit_name
 
+        if self.is_ratio():
+            return ""
         unit = getattr(self, "_current_bunit", "") or ""
         combo = getattr(self, "stokes_combo", None)
         return product_unit(combo.currentText(), unit) if combo is not None else unit_name(unit)
@@ -548,6 +556,9 @@ class RenderingMixin:
         background_row = getattr(self, "background_row", None)
         if background_row is not None:
             background_row.setVisible(self.has_background())
+        for widget, tip in getattr(self, "_image_filters", {}).items():
+            widget.setEnabled(self.compared is None)
+            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
 
     def _draw_label(self):
         name = self.shown_name()
@@ -648,7 +659,7 @@ class RenderingMixin:
         self._show_canvas_page()
         self._sync_levels(data, vmin_val, vmax_val)
 
-        norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
+        norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
         if self._try_fast_redraw(
             norm, cmap, stretch, gamma, vmin_val, vmax_val, preserve_view
         ):
@@ -661,7 +672,7 @@ class RenderingMixin:
         state = self._get_render_state()
         self.figure.clear()
         # Fresh norm for the new image (the one above may be attached to the old one)
-        norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
+        norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
 
         # Monkey patch removal if present
         if hasattr(self.figure, "_monkey_patched"):
@@ -746,6 +757,10 @@ class RenderingMixin:
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
 
+    def _norm_for(self, *args):
+        """The norm what is shown is drawn with (_make_norm's arguments)."""
+        return self._make_norm(*args) if self.compared is None else difference_norm(*args, self.is_ratio())
+
     @staticmethod
     def _make_norm(stretch, vmin, vmax, gamma, data=None):
         """Matplotlib normalization for a stretch name. ZScale and histeq
@@ -768,7 +783,7 @@ class RenderingMixin:
 
                 try:
                     self._cached_fits_flag = True
-                    self._cached_fits_header = dict(fits_header(self.imagename))
+                    self._cached_fits_header = dict(header_of(fits_header(self.imagename), *self._plane_read))
                 except Exception:
                     try:
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
@@ -781,7 +796,7 @@ class RenderingMixin:
             # would take as long to say so again)
             if self._no_coordsys_for != self.imagename:
                 try:
-                    info = casa_info(self.imagename)
+                    info = info_of(casa_info(self.imagename), *self._plane_read)
                     self._cached_csys = info.coordsys()
                     self._cached_summary = info.summary
                     self._cached_csys_record = info.csys_record
@@ -1245,16 +1260,19 @@ class RenderingMixin:
         """Title with observation time, frequency / instrument."""
         if self.current_image_data is None:
             return
-        title, image_time = self._title_and_time(fits_flag, header, csys_record, self.shown_name())
+        title, image_time = self._title_and_time(
+            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
+        )
         self.plot_title = title
         title = self._full_title(title, self.stokes_combo.currentText())
         ax.set_title("" if self.compact_plot else self._fit_title(title))
         self.show_observation_time(image_time)
 
-    def _title_and_time(self, fits_flag, header, csys_record, name):
+    def _title_and_time(self, fits_flag, header, csys_record, name, planes, plane, compared):
         """What the plot's title says of the image called ``name``, whose
         FITS header and CASA record these are, and its observation time
-        (None if it has none)."""
+        (None if it has none). It is the ``plane`` of its ``planes``, and of
+        a difference ``compared`` says of what."""
         # Display the image time in UTC and freq in MHz as a title
         if self.current_image_data is not None:
             # Get the image time and frequency
@@ -1284,7 +1302,7 @@ class RenderingMixin:
 
                 frequency = plane_frequency(header if fits_flag else None, csys_record)
                 if frequency is not None:
-                    image_freq = f"{frequency * 1e-6:.2f} MHz"
+                    image_freq = planes.frequency_text(plane) or f"{frequency * 1e-6:.2f} MHz"
 
                 if not temp_flag:
                     t = casa_obs_time(csys_record)
@@ -1295,6 +1313,8 @@ class RenderingMixin:
                         image_time = None
 
                 when = self._title_time(image_time) if image_time else None
+                words = in_words(compared) if compared is not None else Words()
+                when, image_freq = words.times or when, words.frequencies or image_freq
                 if fits_flag:
                     if (
                         header.get("TELESCOP") == "SOHO"
@@ -1374,6 +1394,11 @@ class RenderingMixin:
                     title = f"{when} · {image_freq}"
                 else:
                     title = name or "No Image"
+                plane_name = words.planes or planes.title(plane)
+                if words.files:
+                    title = words.files if title == name else f"{title} · {words.files}"
+                if plane_name:
+                    title = f"{title} · {plane_name}"
                 return title, image_time
             except Exception as e:
                 logger.error(f"Error getting title: {e}")
@@ -1490,7 +1515,8 @@ class RenderingMixin:
         frame = wcs_kind(self._get_wcs_object(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
         ))
-        return {"title": self.source_path(), "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
+        title = " ".join(filter(None, [self.source_path(), self.difference_title()]))
+        return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
 
     def plot_style(self):
         """``plot_settings``, less the labels that would misname what is
@@ -1691,7 +1717,7 @@ class RenderingMixin:
         vmin, vmax = display_range(vmin, vmax)
         # (histeq equalizes on the whole image, as the full draw will)
         full = self._range_preview[0]
-        norm = self._make_norm(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
+        norm = self._norm_for(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
         self.image_plot.set_norm(norm)
         self._blit_preview()
 

@@ -61,8 +61,8 @@ class ContoursMixin:
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
     ``contour_options``, ``current_image_data``, ``current_rms_box``,
     ``imagename``, ``_load_target_size``,
-    ``on_checkbox_changed``, ``_overlay_rows``, ``settings_window``,
-    ``settings_windows``, ``show_contours_checkbox``,
+    ``on_checkbox_changed``, ``_overlay_rows``, ``_plane_read``,
+    ``settings_window``, ``settings_windows``, ``show_contours_checkbox``,
     ``show_status_message``, ``window``
     """
 
@@ -204,11 +204,18 @@ class ContoursMixin:
             if layer["source"] == "same" and self.current_wcs is None:
                 # (without sky coordinates: read as the image itself was)
                 box = self._layer_rms_box(layer, path)
-                read = self._contour_job(label, read_image, path, *plane, box, 0, None, self.sun_limit())
+                read = self._contour_job(
+                    label, read_image, path, *plane, box, 0, None, self.sun_limit(), self._plane_read[1]
+                )
                 layer.update(contour_data=read.pix, loaded_path=path)
                 return
             data, csys = self._load_contour_stokes(
-                label, path, *plane, self._layer_rms_box(layer, path), self._load_target_size()
+                label,
+                path,
+                *plane,
+                self._layer_rms_box(layer, path),
+                self._load_target_size(),
+                self._plane_read[1] if layer["source"] == "same" else 0,
             )
             layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
         except Cancelled:
@@ -232,10 +239,10 @@ class ContoursMixin:
         return tuple(default_rms_box([-(-n // factor) for n in size]))
 
     def _load_contour_stokes(
-        self, label, image_path, stokes, threshold, rms_box, target_size
+        self, label, image_path, stokes, threshold, rms_box, target_size, plane=0
     ):
-        """Contour data for a Stokes product (I/Q/U/V, X/I, L, Lfrac, PANG):
-        returns (data, the image's coordsys)."""
+        """Contour data for a Stokes product (I/Q/U/V, X/I, L, Lfrac, PANG),
+        of a cube's ``plane``: returns (data, the image's coordsys)."""
         pix, record = self._contour_job(
             label,
             read_contour_stokes,
@@ -245,6 +252,7 @@ class ContoursMixin:
             rms_box,
             target_size,
             self.sun_limit(),  # (the tab's: the layers have none of their own)
+            plane,
         )
         return pix, coordsys_from_record(record)
 

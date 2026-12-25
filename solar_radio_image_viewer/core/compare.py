@@ -56,6 +56,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
 from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
@@ -304,7 +305,8 @@ def pane_name(pane):
 def pane_caption(pane):
     """What the header says beside the file name: the plot title's parts
     other than the time (the instrument, the frequency), then the time
-    of day. "" while there is no image."""
+    of day (of a difference both: "13:25:05 − 13:25:00"). "" while there is
+    no image."""
     _path, title, time = (str(what or "") for what in pane.image_on_screen())
     name = pane_name(pane)
     words = []
@@ -318,6 +320,9 @@ def pane_caption(pane):
         clock = time.split("T", 1)[1][:8]
     elif " " in time:
         clock = time.split(" ", 1)[1][:8]
+    compared = getattr(pane, "compared", None)
+    if compared is not None:
+        clock = in_words(compared).clocks or clock
     if clock:
         words.append(clock)
     return " · ".join(words)
@@ -1643,10 +1648,13 @@ class ImagePage(QWidget):
 
     def tab_caption(self):
         """The time and frequency of a tab's one image ("13:25:00 ·
-        110.74 MHz"), which stand for a long file name."""
+        110.74 MHz"), which stand for a long file name. There is no room for
+        more than the two times of a difference."""
         if len(self.panes) != 1:
             return ""
-        return " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
+        compared = self.panes[0].compared
+        times = in_words(compared).clocks if compared is not None else ""
+        return times or " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
 
     # --------------------------------------------------------- lifetime
     def refresh_icons(self):
