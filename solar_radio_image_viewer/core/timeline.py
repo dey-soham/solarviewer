@@ -24,6 +24,7 @@ from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
 from .file_navigation import more_beside
 from .light_curve import CURVES, LightCurve, Of
 from .playback import APART, SPEEDS, pictures
+from .session import pane_entry
 
 logger = logging.getLogger(__name__)
 
@@ -517,3 +518,20 @@ def _frequency_names(frequencies):
         if len(set(names)) == len(names):
             break
     return names
+
+
+# ------------------------------------------------------------- in a session
+def _save_part(pane, files):
+    """The part of the timeline that is marked to be played."""
+    part = pane.page.player.part
+    if part is None or any(pane.timeline.place(step) < 0 for step in part):
+        return None
+    return {"from": files.name(part[0]), "to": files.name(part[1])}
+
+
+def _restore_part(pane, saved, files):
+    # (it shows once the images are listed)
+    pane.page.player.set_part((files.find(saved["from"]), files.find(saved["to"])))
+
+
+pane_entry("timeline", _save_part, _restore_part)
