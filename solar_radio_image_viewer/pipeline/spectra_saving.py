@@ -538,7 +538,7 @@ class SpectraSavingMixin:
             from .rfi_flagging import fill_flagged
 
             fill = flags & ~self._masked(data.shape, times)
-            data = fill_flagged(data, fill, fill_mode, self._rfi_options["reach"])
+            data = fill_flagged(data, fill, fill_mode, self._rfi_options["reach"], alone=settings.alone)
         data = self._binned(data)
         if self._is_bandpass_enabled:
             data, _ = self._without_background(data)

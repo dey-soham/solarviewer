@@ -39,6 +39,7 @@ def factors_for(sensitivity, edges=True):
 FEW_CHANNELS = 32
 COARSE_STEP = 0.01  # from a channel to the next, as a share of the frequency
 UNEVEN_SHARE = 0.05  # of the channels, next to a step half as wide again (or as narrow)
+APART = 0.2  # a step this large a share of the frequency has no neighbours at its ends
 
 
 def why_no_edges(freqs, count):
@@ -64,6 +65,20 @@ def why_no_edges(freqs, count):
     if (near[1] > 1.5 * near[0]).mean() > UNEVEN_SHARE:
         return "unevenly spaced channels"
     return ""
+
+
+def channels_alone(freqs):
+    """The numbers of the channels at ``freqs`` whose neighbour on one side or
+    the other is too far away to be compared with (a tuple).
+
+    Of made-up bursts without any RFI in channels up to 9% of the frequency
+    apart the line kernels flag 0.5% at most, 20% apart 2.5%, and at the eight
+    frequencies of a flux monitor (245 MHz to 15 GHz) 27%."""
+    if freqs is None or len(freqs) < 2:
+        return ()
+    freqs = np.asarray(freqs, np.float64)
+    far = np.abs(np.diff(freqs)) > APART * np.abs(freqs[1:] + freqs[:-1]) / 2
+    return tuple(np.flatnonzero(np.append(far, False) | np.append(False, far)).tolist())
 
 
 def _nearest(bad):
@@ -113,30 +128,32 @@ OVERLAP = 8
 BLOCK_VALUES = 4_000_000  # values flagged at a time (bounds memory)
 
 
-def flag_rfi(data, factors=DEFAULT_FACTORS, padding="nearest"):
+def flag_rfi(data, factors=DEFAULT_FACTORS, padding="nearest", alone=()):
     """Boolean RFI flags of ``data`` ((time, freq), positive linear power or
     log-scaled digits; gaps are first filled with what is next to them).
 
     ``padding``: "nearest" repeats the edge samples, so a page's first and
     last samples aren't flagged for lying next to nothing; "constant" pads
     with zeros as ConvRFI does (the same flags as the original).
+    ``alone``: the channels in which no narrow line is looked for
+    (:func:`channels_alone`).
 
     Large data is flagged in overlapping blocks of time (the same flags,
     memory for a block at a time)."""
     nt, nf = data.shape
     rows = max(4 * OVERLAP, BLOCK_VALUES // max(nf, 1))
     if nt <= rows + 2 * OVERLAP:
-        return _flag_block(data, factors, padding)
+        return _flag_block(data, factors, padding, alone)
     flags = np.zeros((nt, nf), dtype=bool)
     for start in range(0, nt, rows):
         stop = min(start + rows, nt)
         lo, hi = max(0, start - OVERLAP), min(nt, stop + OVERLAP)
-        block = _flag_block(data[lo:hi], factors, padding)
+        block = _flag_block(data[lo:hi], factors, padding, alone)
         flags[start:stop] = block[start - lo : stop - lo]
     return flags
 
 
-def _flag_block(data, factors, padding):
+def _flag_block(data, factors, padding, alone=()):
     x = _filled(data)
     mode = "constant" if padding == "constant" else padding
     a0, a1, a2, a3 = (float(f) for f in factors)
@@ -150,6 +167,7 @@ def _flag_block(data, factors, padding):
     # Lines: a broadband spike (one time sample) and a narrow band (one channel)
     transient = _pass(sum3_freq, [-1, a0, -1], 0, mode) > 0
     narrow = _pass(sum3_time, [-1, a1, -1], 1, mode) > 0
+    narrow[:, list(alone)] = False
     flags = _grow(transient, [1], [1, 1, 1]) | _grow(narrow, [1, 1, 1], [1])
 
     # Edges: a step at earlier/later times or lower/higher channels, where
@@ -322,6 +340,7 @@ class RfiSettings:
     channel_limit: float = 0.5  # flag a whole channel above this share (1: off)
     time_limit: float = 1.0  # flag a whole time above this share (1: off; a
     # burst can cover most channels at once, so off unless asked)
+    alone: tuple = ()  # channels without a neighbour to compare with (channels_alone)
 
 
 def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen: safe to share)
@@ -332,7 +351,7 @@ def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen:
     s = settings.sensitivity
     flags = np.zeros(data.shape, bool)
     if settings.convrfi:
-        flags |= flag_rfi(data, factors_for(s, settings.edges))
+        flags |= flag_rfi(data, factors_for(s, settings.edges), alone=settings.alone)
     if settings.sumthreshold:
         flags |= sum_threshold(data, s)
     if settings.noise and stddev is not None and stddev.shape == data.shape:
@@ -348,7 +367,7 @@ def flag_page(data, settings=RfiSettings(), stddev=None):  # noqa: B008 (frozen:
 FILL_METHODS = ("median", "gaussian")
 
 
-def fill_flagged(data, fill, method="median", reach=4, min_good=3, batch=250_000):
+def fill_flagged(data, fill, method="median", reach=4, min_good=3, batch=250_000, alone=()):
     """``data`` ((time, freq); NaN where flagged or masked) with the pixels
     ``fill`` replaced from the good (finite) pixels around them in both
     time and frequency:
@@ -362,12 +381,19 @@ def fill_flagged(data, fill, method="median", reach=4, min_good=3, batch=250_000
 
     Pixels farther than ``reach`` from any good pixel stay NaN (a wide
     flagged band isn't invented), as does NaN not in ``fill`` (masks): it is
-    never a source either; filled pixels aren't sources."""
+    never a source either; filled pixels aren't sources. The channels
+    ``alone`` (:func:`channels_alone`) are filled from other times only."""
     from scipy.ndimage import distance_transform_edt, gaussian_filter
 
     out = np.array(data, dtype=np.float32, copy=True)
     good = np.isfinite(out)
     fill = np.asarray(fill, bool) & ~good
+    if alone:
+        fill = fill.copy()
+        for one in (np.s_[:, i : i + 1] for i in alone):
+            if fill[one].any():
+                out[one] = fill_flagged(data[one], fill[one], method, reach, min_good, batch)
+                fill[one] = False
     if not fill.any() or not good.any():
         return out
     near = distance_transform_edt(~good) <= reach
