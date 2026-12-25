@@ -20,6 +20,7 @@ from ..processing.sky_view import KeptView
 from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
+from .compare import SHARED_OVERLAYS, overlay_box, overlay_style
 from .file_navigation import ServerImage
 from .panels import LARGEST
 from .presets import Preset
@@ -166,13 +167,10 @@ pane_entry("display", _save_display, _restore_display)
 
 
 # ------------------------------------------------------------------- the overlays
-OVERLAYS = ("beam", "grid", "solar_disk")
-
-
 def _save_overlays(pane, _files):
     saved = {
-        name: {"on": getattr(pane, f"show_{name}_checkbox").isChecked(), **getattr(pane, f"{name}_style")}
-        for name in OVERLAYS
+        name: {"on": overlay_box(pane, name).isChecked(), **overlay_style(pane, name)}
+        for name in SHARED_OVERLAYS
     }
     if not pane.solar_disk_auto_compute and pane.solar_disk_center is not None:
         saved["solar_disk"].update(centre=pane.solar_disk_center, diameter=pane.solar_disk_diameter_arcmin)
@@ -180,11 +178,11 @@ def _save_overlays(pane, _files):
 
 
 def _restore_overlays(pane, saved, _files):
-    for name in OVERLAYS:
-        kept, style = saved[name], getattr(pane, f"{name}_style")
-        _set_quietly(getattr(pane, f"show_{name}_checkbox"), kept["on"])
+    for name in SHARED_OVERLAYS:
+        kept, style = saved.get(name, {}), overlay_style(pane, name)
+        _set_quietly(overlay_box(pane, name), kept.get("on"))
         style.update({key: kept[key] for key in style if key in kept})
-    disk = saved["solar_disk"]
+    disk = saved.get("solar_disk", {})
     if disk.get("centre"):
         pane.solar_disk_auto_compute = False
         pane.solar_disk_center = tuple(disk["centre"])
