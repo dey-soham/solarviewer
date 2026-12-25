@@ -395,8 +395,10 @@ SECTIONS = (
             "It is measured while you work, and grows as it is. The **…** menu chooses what it shows: "
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
             "**Statistics** tab gives them for each image.",
-            "Select a region ([[regions]]) and the curve is that of the region; the words in its "
-            "corner say what it shows.",
+            "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
+            "say what it shows.",
+            "Files that cannot be read are left out: rest the pointer on the position at the right "
+            "(\"14 of 59\") to see which.",
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
