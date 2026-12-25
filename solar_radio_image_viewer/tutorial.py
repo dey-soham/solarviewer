@@ -167,6 +167,8 @@ _MENU_KEYS = (
     (("Ctrl+S", "Ctrl+E"), "{File → Export figure…}"),
     ("Ctrl+Shift+F", "{File → Export image as → FITS…}"),
     ("Ctrl+H", "{File → Export image as → Helioprojective FITS…}"),
+    ("Ctrl+Shift+S", "{File → Export region as → Sub-image…}"),
+    ("Ctrl+R", "{File → Export region as → CASA region file…}"),
     ("Ctrl+Shift+R", "{File → Remote server → Connect…}"),
     ("Ctrl+,", "{File → Preferences…}"),
     ("Ctrl+Q", "{File → Exit}"),
@@ -185,8 +187,6 @@ _MENU_KEYS = (
     ("Ctrl+Z", "{Image → Annotate → Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Image → Annotate → Redo}"),
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
-    ("Ctrl+Shift+S", "{Image → Export region as sub-image…}"),
-    ("Ctrl+R", "{Image → Export region as CASA region…}"),
     ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
@@ -262,8 +262,8 @@ SECTIONS = (
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view. More in [[opening]].",
-            Item("Save a figure: {File → Export figure…|Ctrl+S} saves the image as it is shown, as PNG "
-                 "or PDF. More in [[exporting]].", "File → Export figure…"),
+            Item("Save a figure: {File → Export figure…|Ctrl+S} shows it as it will be, for a paper or a "
+                 "slide, and saves it. More in [[exporting]].", "File → Export figure…"),
         )),
         Tip("While you type in a field, the keys go to the field: press `Esc` to give them back to "
             "the image."),
@@ -631,8 +631,9 @@ SECTIONS = (
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
              "dynamic range (**Pos. DR**, **Neg. DR**), which are over the **Box RMS**. **RMS box…**, "
              "in the **Display** tab, sets the box ([[display]])."),
-        Tip("Regions are not drawn in exported figures: for a box in a figure, use the **Annotate** "
-            "tool ([[annotations]])."),
+        Tip("An exported figure is without the regions, unless you turn on **Regions** under **Shown** "
+            "in {File → Export figure…}. For a box of another colour or with a label, use the "
+            "**Annotate** tool ([[annotations]])."),
     )),
     Section("measuring", "Measure and annotate", "Fitting, profiles and the ruler", (
         Heading("Fit a 2D Gaussian"),
@@ -740,8 +741,8 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {File → Export figure…} saves that pane alone, "
-             "and {Image → Fit 2D Gaussian} fits in it."),
+        Para("The menus work on the active pane too: {Image → Fit 2D Gaussian} fits in it. "
+             "{File → Export figure…} saves that pane, or all of them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
         Bullets((
             "The link button in the bar under the image names the panes that follow each other. "
@@ -770,15 +771,27 @@ SECTIONS = (
     # ------------------------------------------------------------ Save and convert
     Section("exporting", "Save and convert", "Exporting", (
         Heading("A figure"),
+        Para("{File → Export figure…|Ctrl+S|Ctrl+E} shows the figure as it will be in the file, and "
+             "beside it what there is to choose. The image on the screen stays as it is, and the "
+             "choices are there again the next time."),
         Bullets((
-            Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG.",
-                 "File → Export figure…"),
-            "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
-            "is chosen ([[measuring]]).",
-            "With several images in the tab, it saves the active pane alone ([[comparing]]).",
-            "The figure keeps the theme's background: for a light one, switch to the light theme "
-            "first with {View → Switch to light mode|Ctrl+D}.",
+            Item("**Size**: **As on screen**, **Paper, one column** (88 mm), **Paper, two columns** "
+                 "(180 mm), **Slide, 16:9**, or a **Width** and a **Height** of your own. The text has "
+                 "the size that suits it, 8 pt in one column and 18 pt on a slide; change it in "
+                 "**Text**.", "File → Export figure…"),
+            "**Look**: **Paper** is black on white and **Screen** light on dark, whatever the theme "
+            "of the window. **Transparent background** is for a slide of another colour.",
+            "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
+            "which are off at first. **Overlays** are the grids, the solar disk, the contours, the "
+            "annotations, and the ruler's and the profile's lines while their tool is chosen "
+            "([[measuring]]).",
+            "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
+            "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
+            ".jpg or .webp gives such a file.",
+            "**What**, with several images in the tab ([[comparing]]): **This pane**, or all of them as "
+            "one figure, with **Letters** in the corners if you like. What the images share is there "
+            "once: the names of the axes, the numbers of the same field, and the colorbar where their "
+            "ranges agree.",
         )),
         Heading("The image's data"),
         Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
@@ -797,12 +810,12 @@ SECTIONS = (
         )),
         Heading("A region"),
         Bullets((
-            "{Image → Export region as sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
+            "{File → Export region as → Sub-image…|Ctrl+Shift+S}: the image's pixels in the selected "
             "region, in every Stokes plane, as FITS or as a CASA image. Round an ellipse or a turned "
             "box the pixels are blank.",
-            "{Image → Export region as CASA region…|Ctrl+R}: the region as a CASA region file (.crtf), "
-            "for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is saved in "
-            "RA/Dec, to use on the image itself.",
+            "{File → Export region as → CASA region file…|Ctrl+R}: the region as a CASA region file "
+            "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
+            "saved in RA/Dec, to use on the image itself.",
             "Both are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
         )),

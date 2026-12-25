@@ -998,13 +998,13 @@ class PanelsMixin:
         return starts
 
     def _export_sub_image(self):
-        """Image > Export Region as Sub-Image."""
+        """File > Export region as > Sub-image…"""
         window = self.window()
         if hasattr(window, "save_sub_image"):
             window.save_sub_image()
 
     def _export_region(self):
-        """Image > Export Region as CASA Region."""
+        """File > Export region as > CASA region file…"""
         window = self.window()
         if hasattr(window, "export_casa_region"):
             window.export_casa_region()

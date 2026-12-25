@@ -15,7 +15,7 @@ from types import FunctionType, MethodType
 from typing import NamedTuple
 
 import matplotlib
-from matplotlib.lines import Line2D
+from matplotlib.patches import Ellipse, Rectangle
 
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
@@ -86,6 +86,7 @@ def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN, compact=False):
         )
         if shown.regions:
             _draw_regions(drawing)
+    _leave_out_of_view(drawing.image_plot.axes)
     return drawing
 
 
@@ -156,6 +157,21 @@ def _draw_regions(drawing):
     axes = drawing.image_plot.axes
     line, shadow = contrast_colors(drawing)
     for region in drawing.regions:
-        points = region.outline()
-        xs, ys = zip(*points, points[0])
-        axes.add_line(Line2D(xs, ys, color=line, linewidth=0.9, alpha=0.85, path_effects=halo(shadow, 0.9), zorder=11))
+        x1, y1, x2, y2 = region.corners
+        kind, at = (Rectangle, region.outline()[0]) if region.shape == "rect" else (Ellipse, ((x1 + x2) / 2, (y1 + y2) / 2))
+        outline = kind(
+            at, x2 - x1, y2 - y1, angle=region.angle, fill=False, edgecolor=line, linewidth=0.9, alpha=0.85,
+            path_effects=halo(shadow, 0.9), zorder=11,
+        )
+        outline._region = True
+        axes.add_patch(outline)
+
+
+def _leave_out_of_view(axes):
+    """Matplotlib writes a text beyond the view all the same: over what stands
+    beside the image on a page, or over the next image."""
+    (x0, x1), (y0, y1) = (sorted(ends) for ends in (axes.get_xlim(), axes.get_ylim()))
+    for text in axes.texts:
+        x, y = text.get_position()
+        if text.get_transform() == axes.transData and not (x0 <= x <= x1 and y0 <= y <= y1):
+            text.set_visible(False)

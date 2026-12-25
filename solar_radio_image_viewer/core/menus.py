@@ -267,7 +267,8 @@ class MenusMixin:
         menu.addSeparator()
         # Ctrl+S saves, as in most applications; Ctrl+E as before
         self._action(menu, "Export figure…", self.export_data,
-                     "Save the plot, as it looks, as a picture (PNG, PDF, SVG…)", ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
+                     "Save the plot for a paper, a slide or as it looks here (PDF, PNG, SVG, TIFF)",
+                     ["Ctrl+S", "Ctrl+E"], IMAGE_NEEDED)
         export = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
@@ -282,6 +283,13 @@ class MenusMixin:
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
                      needs=IN_KELVIN)
+        export = menu.addMenu("Export region as")
+        self.needs(export.menuAction(), REGION_NEEDED)
+        self._action(export, "Sub-image…", self.save_sub_image,
+                     "Save the image's part in the selected region as FITS or a CASA image",
+                     "Ctrl+Shift+S", REGION_NEEDED)
+        self._action(export, "CASA region file…", self.export_casa_region,
+                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
@@ -323,8 +331,7 @@ class MenusMixin:
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
-        display presets and filter, annotations, fits and the selected
-        region."""
+        display presets and filter, annotations, fits."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
@@ -349,14 +356,6 @@ class MenusMixin:
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
                      "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
-
-        menu.addSeparator()
-        self._action(menu, "Export region as sub-image…", self.save_sub_image,
-                     "Save the image's part in the selected region as FITS or a CASA image",
-                     "Ctrl+Shift+S", REGION_NEEDED)
-        self._action(menu, "Export region as CASA region…", self.export_casa_region,
-                     "Save the outline of the selected region as a CASA region file", "Ctrl+R",
-                     REGION_NEEDED)
 
     def _create_plane_menu(self, image_menu):
         """Image > Plane of the cube: the control under the image, for the

@@ -124,14 +124,6 @@ class _Panel:
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
         self._title = self.axes.get_title().strip()
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
-        # Matplotlib writes a text beyond the view all the same: over what
-        # stands beside the image here, or over the next one
-        for text in self.axes.texts:
-            x, y = text.get_position()
-            if text.get_transform() == self.axes.transData and not (
-                min(x0, x1) <= x <= max(x0, x1) and min(y0, y1) <= y <= max(y0, y1)
-            ):
-                text.set_visible(False)
 
     def write_letter(self, letter):
         line, shadow = contrast_colors(self.drawing)
@@ -295,7 +287,7 @@ class _Layout:
             image = self._place(out)
             if abs(image - before) <= before / 100 and not changed:
                 break
-        if image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
+        if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
 
     def _measure(self):

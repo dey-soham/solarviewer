@@ -325,17 +325,6 @@ def _export_failed(parent, tab, what, error):
     )
 
 
-def shown_panes(page):
-    """The panes of ``page`` that have an image, brought to the ones on their
-    screens and drawn as their controls are: pane -> (row, column)."""
-    page.player.hold()
-    panes = {pane: place for pane, place in page.places().items() if pane.current_image_data is not None}
-    for pane in panes:
-        if pane._plot_pending() and not pane._plot_put_off():
-            pane.plot_from_controls()
-    return {pane: place for pane, place in panes.items() if pane.image_plot is not None}
-
-
 class ExportsMixin:
     """Save what the current tab shows, in various formats.
 
@@ -353,6 +342,20 @@ class ExportsMixin:
             say_image_needed(self)
             return None
         return tab
+
+    def _drawn_panes(self, tab):
+        """The panes of ``tab``'s page that have an image, brought to the ones
+        on their screens and drawn as their controls are: pane -> (row,
+        column). None, having said so, while that of ``tab`` is yet to be drawn."""
+        tab.page.player.hold()
+        panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
+        for pane in panes:
+            if pane._plot_pending() and not pane._plot_put_off():
+                pane.plot_from_controls()
+        if tab.image_plot is None:
+            self.statusBar().showMessage("The image is being drawn: try again in a moment", 8000)
+            return None
+        return {pane: place for pane, place in panes.items() if pane.image_plot is not None}
 
     def _tab_with_region(self):
         """The current tab, or None if no region is drawn on it, having said so."""
@@ -420,10 +423,10 @@ class ExportsMixin:
         except Exception as e:
             _export_failed(over or self, tab, what, e)
 
-    def _saved(self, what, path, *notes):
+    def _saved(self, what, path, *notes, over=None):
         """Say that ``what`` is saved, and what the user may not expect of it."""
         QMessageBox.information(
-            self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
+            over or self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
         )
 
     # ------------------------------------------------------------ the figure
@@ -431,11 +434,12 @@ class ExportsMixin:
         """File > Export figure…: the plot as a picture, for a paper, a slide
         or as it is on the screen."""
         tab = self._tab_to_export()
-        if tab is None:
+        panes = self._drawn_panes(tab) if tab is not None else None
+        if panes is None:
             return
         from ..dialogs.export_figure import ExportFigureDialog
 
-        dialog = ExportFigureDialog(self, tab, shown_panes(tab.page), self._save_figure)
+        dialog = ExportFigureDialog(self, tab, panes, self._save_figure)
         dialog.exec_()
         dialog.deleteLater()
 
@@ -460,14 +464,12 @@ class ExportsMixin:
         )
         if path is None:
             return False
-        saved = False
         with self._saving(tab, "the figure", over=dialog):
-            with busy(f"Saving {_name(path)}…", dialog):
-                dialog.page.write(path, figure_files.kind_of(path), choices.dpi, choices.transparent)
-            saved = True
-        if saved:
-            self._saved("Figure", path)
-        return saved
+            with busy(f"Saving {_name(path)}…", dialog), _written(dialog, path) as partial:
+                dialog.page.write(partial, figure_files.kind_of(path), choices.dpi, choices.transparent)
+            self._saved("Figure", path, over=dialog)
+            return True
+        return False
 
     # ------------------------------------------------------------- the image
     def export_as_fits(self):
@@ -671,7 +673,7 @@ class ExportsMixin:
 
     # ------------------------------------------------------------ the region
     def save_sub_image(self):
-        """Image > Export region as sub-image: the image's pixels in the
+        """File > Export region as > Sub-image…: the image's pixels in the
         region, in all its planes."""
         tab = self._tab_with_region()
         if tab is None:
@@ -711,12 +713,12 @@ class ExportsMixin:
             )
 
     def export_casa_region(self):
-        """Image > Export region as CASA region."""
+        """File > Export region as > CASA region file…"""
         tab = self._tab_with_region()
         if tab is None:
             return
         name = f"{image_stem(tab.source_path())}_region.crtf"
-        path = self._ask_where(tab, "Export region as CASA region", name, CASA_REGION)
+        path = self._ask_where(tab, "Export region as CASA region file", name, CASA_REGION)
         if path is None:
             return
         on_the_sky = tab.converted_to()[0] is not None
