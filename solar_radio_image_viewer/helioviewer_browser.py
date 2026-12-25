@@ -73,7 +73,7 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .video.ui.progress import WorkDialog
 
@@ -781,12 +781,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setAccessibleName(f"{name} time, UTC")
         field.setToolTip(tip)
         field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
-        font = QFont(field.font())
-        font.setFamily(MONO_FAMILY)
-        field.setFont(font)
         # Room for a whole time and the calendar button, and little more:
-        # there are two of them (polished first: the theme sets the font's size)
-        field.ensurePolished()
+        # there are two of them
+        set_mono(field, small=True)
         room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)

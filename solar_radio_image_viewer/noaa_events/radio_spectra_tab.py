@@ -66,10 +66,10 @@ from ..ui.styles import (
     FONT_META,
     FONT_SMALL,
     LIGHT_PALETTE,
-    MONO_FAMILY,
     SPACE_M,
     SPACE_S,
     SPACE_XS,
+    mono_font,
     set_hand_cursor,
     theme_manager,
     themed,
@@ -587,12 +587,9 @@ def save_hidden_lanes(keys):
 
 
 def _font(size, bold=False, mono=False):
-    font = QFont(QApplication.font())
+    font = mono_font(size) if mono else QFont(QApplication.font())
     font.setPointSize(size)
     font.setBold(bold)
-    if mono:
-        font.setFamily(MONO_FAMILY)
-        font.setStyleHint(QFont.Monospace)
     return font
 
 

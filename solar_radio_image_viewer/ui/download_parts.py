@@ -10,7 +10,7 @@ import sys
 import threading
 
 from PyQt5.QtCore import QEvent, QObject, Qt, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QColor, QFont, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
+from PyQt5.QtGui import QColor, QPainter, QTextBlockFormat, QTextCharFormat, QTextCursor
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .background import Cancelled, run_in_thread
-from .styles import theme_manager
+from .styles import set_mono, theme_manager
 from .widgets import segmented
 
 LOG_LINES_SHOWN = 500  # the full log is in the log file
@@ -122,20 +122,12 @@ def load_downloader(parent, label, libraries, module):
     return importlib.import_module(module)
 
 
-def _monospace(widget):
-    font = QFont(widget.font())
-    font.setFamily("monospace")
-    font.setStyleHint(QFont.Monospace)
-    widget.setFont(font)
-    return widget
-
-
 def _label(text="", role=None, mono=False):
     label = QLabel(text)
     if role:
         label.setObjectName(role)
     if mono:
-        _monospace(label)
+        set_mono(label)
     return label
 
 

@@ -47,7 +47,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..ui.activity import ActivityLabel, Spinner
-from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, theme_manager
+from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
 from ..ui.widgets import kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
@@ -139,17 +139,6 @@ def qcolor(value):
     colour = QColor(int(red), int(green), int(blue))
     colour.setAlphaF(float(alpha))
     return colour
-
-
-def mono_font(points):
-    """The monospace font (the stylesheet's ``monospace``) at ``points``."""
-    font = QFont("monospace")
-    # (and as its only family: a painter resolves a font against its
-    # widget's, whose stylesheet family list would come first)
-    font.setFamilies(["monospace"])
-    font.setStyleHint(QFont.Monospace)
-    font.setPointSizeF(points)
-    return font
 
 
 def breakable(text, at="/_.-", longest=0):

@@ -543,6 +543,12 @@ def get_stylesheet(palette, is_dark=True):
         border-radius: {RADIUS}px;
         font-size: {FONT_SMALL}pt;
     }}
+    *[mono="true"], *[mono="small"] {{
+        font-family: {MONO_FAMILY};
+    }}
+    *[mono="small"] {{
+        font-size: {FONT_SMALL}pt;
+    }}
     QLabel#Mono {{
         font-family: {MONO_FAMILY};
         color: {p['text_strong']};
@@ -2037,6 +2043,29 @@ def themed(widget, style):
     plot, rich text)."""
     style(theme_manager.palette)
     theme_manager.register_callback(lambda _theme: style(theme_manager.palette), owner=widget)
+
+
+def mono_font(points):
+    """The monospace font at ``points``, to paint with or for the rows of a
+    table (a widget gets it by set_mono)."""
+    font = QFont(MONO_FAMILY)
+    # (as its only family too: a painter resolves a font against its
+    # widget's, whose style sheet's families would come first)
+    font.setFamilies([MONO_FAMILY])
+    font.setStyleHint(QFont.Monospace)
+    font.setPointSizeF(points)
+    return font
+
+
+def set_mono(widget, small=False):
+    """Show ``widget``'s text in the monospace font, in the size and colour
+    of its role, or a ``small`` one, about as wide as the text's font. (Of a
+    font set on a widget the style sheet's families are kept.) Returns
+    ``widget``, which knows its new font at once."""
+    widget.setProperty("mono", "small" if small else "true")
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+    return widget
 
 
 def set_tone(widget, tone):

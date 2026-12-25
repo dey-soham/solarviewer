@@ -11,7 +11,7 @@ from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, pyqtSigna
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPolygonF
 from PyQt5.QtWidgets import QApplication, QToolTip, QWidget
 
-from ..ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_S, SPACE_XS, theme_manager, themed
+from ..ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
 
 
 def flare_size(label):
@@ -286,9 +286,9 @@ class DayBand(QWidget):
     # Painting
 
     def _font(self, size, mono=False):
-        font = QFont(self.font())
         if mono:
-            font.setFamily(MONO_FAMILY)
+            return mono_font(size)
+        font = QFont(self.font())
         font.setPointSizeF(size)
         return font
 

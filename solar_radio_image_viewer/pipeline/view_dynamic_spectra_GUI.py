@@ -1114,7 +1114,7 @@ class MainWindow(
         self.cmapCombo.setIconSize(QSize(36, 8))
         for name in (
             "inferno", "viridis", "plasma", "magma", "cividis", "turbo", "jet",
-            "gray", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
+            "gray", "gray_r", "bone", "afmhot", "cubehelix", "Greens", "gist_heat",
         ):
             self.cmapCombo.addItem(colormap_swatch(name), name)
         self.cmapCombo.setCurrentText("inferno")

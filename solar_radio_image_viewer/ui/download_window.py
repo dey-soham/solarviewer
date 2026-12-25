@@ -44,7 +44,6 @@ from .download_parts import (
     _duration_text,
     _escape,
     _label,
-    _monospace,
     _muted,
     _short_home,
     _size_text,
@@ -56,7 +55,7 @@ from .download_parts import (
 )
 from .geometry import available_size
 from .icons import themed_icon
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .widgets import elided_path, kicker, kicker_row, link_button, rule
 
 logger = logging.getLogger(__name__)
@@ -184,7 +183,7 @@ class FolderField(QFrame):
         self._base = self._added = ""
         layout = QHBoxLayout(self)
         layout.setContentsMargins(SPACE_S, 0, SPACE_S, 0)
-        self.label = _monospace(QLabel())
+        self.label = set_mono(QLabel())
         self.label.setTextFormat(Qt.RichText)
         self.label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         layout.addWidget(self.label)
@@ -470,7 +469,7 @@ class DownloadWindow(QDialog):
                  ("End", self.end_edit, self._end_edited, "Sets how long the window is"))
         for col, (name, edit, edited, tip) in enumerate(about):
             grid.addWidget(_label(name, "Meta"), 0, col)
-            _monospace(edit)
+            set_mono(edit, small=True)
             edit.setPlaceholderText(TIME_HINT)
             edit.setToolTip(f"UTC, as {TIME_HINT} (Alt+Down: calendar)\n{tip}")
             edit.setAccessibleName(f"{name}, UTC")
@@ -707,7 +706,7 @@ class DownloadWindow(QDialog):
         layout.setSpacing(SPACE_M)
         head, self.elapsed_label = kicker_row("Downloading", "0:00 elapsed")
         self.progress_kicker = head.findChild(QLabel, "Kicker")
-        _monospace(self.elapsed_label)
+        set_mono(self.elapsed_label)
         layout.addWidget(head)
         block = QVBoxLayout()
         block.setSpacing(SPACE_XS)

@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, RADIUS_LG, theme_manager
+from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, RADIUS_LG, set_mono, theme_manager
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -340,10 +340,7 @@ class TimeEdit(QLineEdit):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setInputMask("99:99:99")
-        font = QFont(self.font())
-        font.setFamily("monospace")
-        font.setStyleHint(QFont.Monospace)
-        self.setFont(font)
+        set_mono(self, small=True)
         self.setAlignment(Qt.AlignCenter)
         self.setFixedWidth(self.fontMetrics().horizontalAdvance("00:00:00") + 28)
         self.setToolTip("Hours : minutes : seconds (UTC)\nThe arrow keys or the wheel step the part under the cursor")

@@ -21,7 +21,7 @@ from glob import escape, glob
 
 try:
     from PyQt5.QtCore import QRect, Qt, QThread, QSize, QUrl, pyqtSignal
-    from PyQt5.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPixmap
+    from PyQt5.QtGui import QColor, QDesktopServices, QFontMetrics, QIcon, QPainter, QPixmap
     from PyQt5.QtWidgets import (
         QCheckBox,
         QHBoxLayout,
@@ -42,7 +42,6 @@ from ..ui.download_parts import (
     _duration_text,
     _escape,
     _label,
-    _monospace,
     _muted,
     _segments,
     _short_home,
@@ -61,7 +60,7 @@ from ..ui.download_window import (
     show_downloader,
     window_text,
 )
-from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
+from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, mono_font, set_tone, theme_manager
 from ..ui.widgets import kicker, kicker_row
 
 try:
@@ -780,9 +779,7 @@ class TimesFound(QWidget):
         super().__init__(parent)
         self.times = []
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        font = QFont(_monospace(self).font())
-        font.setPointSizeF(FONT_META)
-        self.setFont(font)
+        self._font = mono_font(FONT_META)
 
     def show_times(self, times):
         self.times = list(times)
@@ -792,7 +789,7 @@ class TimesFound(QWidget):
         """[(text, rect)] that fit."""
         if not self.times:
             return []
-        metrics = self.fontMetrics()
+        metrics = QFontMetrics(self._font)
         form = "%H:%M:%S" if self.times[0].date() == self.times[-1].date() else "%m-%d %H:%M:%S"
         step, line = metrics.horizontalAdvance(self.times[0].strftime(form)) + SPACE_M, metrics.lineSpacing() + 2
         columns = max((self.width() + SPACE_M) // step, 1)
@@ -804,6 +801,7 @@ class TimesFound(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setFont(self._font)
         painter.setPen(QColor(theme_manager.palette["text_secondary"]))
         for text, rect in self.cells():
             painter.drawText(rect, Qt.AlignLeft | Qt.AlignVCenter, text)
