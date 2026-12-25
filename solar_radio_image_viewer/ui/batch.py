@@ -82,7 +82,7 @@ def _scan_folder(future, folder, pattern):
     if there is no such folder."""
     folder = os.path.expanduser(folder)
     try:
-        files = sorted(glob.glob(os.path.join(folder, pattern)))
+        files = sorted(glob.glob(os.path.join(glob.escape(folder), pattern)))  # (one named "run [2]" is no pattern)
         files = [path for path in files if is_fits(path) or is_casa_image(path)]
         if not files and not os.path.isdir(folder):
             files = None
