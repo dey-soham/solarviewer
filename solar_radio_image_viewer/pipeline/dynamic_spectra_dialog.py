@@ -794,7 +794,7 @@ def friendly_scan_error(text, remote=False):
             "No Measurement Sets found there. Pick a folder holding MS "
             "(names ending .ms or .MS, any case) or an MS itself."
         )
-    if "no such file" in low or "does not exist" in low or "not found" in low:
+    if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
         path = _path_in(text)
         return f"That path does not exist{' on the server' if remote else ''}" + (f": {path}" if path else ".")
     return _dedupe_error(text)
