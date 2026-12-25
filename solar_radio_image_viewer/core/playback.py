@@ -227,6 +227,7 @@ class FolderPictures:
         """The pane was drawn anew: its pictures are for this drawing, and in
         its look."""
         self._ways = {}  # held -> how the pictures are made
+        self._against = {}  # step -> what its image is compared with, for a difference
         self._stand = {}  # (step, held) -> whether its picture stands in the drawing
         self._words = {}  # step -> its title, the whole of it, and its time
 
@@ -250,10 +251,19 @@ class FolderPictures:
     def job(self, step, held=None):
         """What makes the picture of ``step`` (for PictureStore): as the pane
         would draw it, in the display ``held`` (a _shown_display) or, with
-        none, as the image opens by itself."""
+        none, as the image opens by itself. None while it is not known yet
+        what a difference is of (the headers of the images are being read)."""
+        pane = self._pane
         if held not in self._ways:
-            self._ways[held] = self._pane.reading(), self._pane.look(held), self._pane.curtain.place
-        return image_picture.__module__, image_picture.__name__, step, *self._ways[held]
+            self._ways[held] = pane.reading(), pane.look(held), pane.curtain.place
+        reading, look, place = self._ways[held]
+        if pane.difference is not None:
+            if step not in self._against:
+                if not pane._known_beside(step):
+                    return None
+                self._against[step] = pane._against(step, pane.plane, ahead=True)
+            reading = reading._replace(against=self._against[step])
+        return image_picture.__module__, image_picture.__name__, step, reading, look, place
 
     def stands(self, step, picture, held=None):
         """Whether ``picture`` can stand in the pane's drawing; if not, the
@@ -270,7 +280,8 @@ class FolderPictures:
         if step not in self._words:
             pane = self._pane
             title, when = pane._title_and_time(
-                bool(picture.header), picture.header, picture.csys_record, os.path.basename(step.rstrip("/"))
+                bool(picture.header), picture.header, picture.csys_record, os.path.basename(step.rstrip("/")),
+                picture.planes, picture.plane, picture.compared,
             )
             self._words[step] = title, pane._full_title(title, pane.stokes_combo.currentText()), when
         return Passing(step, step, picture, *self._words[step], held)
@@ -487,7 +498,7 @@ class Player(QObject):
         self._late = False
         self._at, self._onward = after
         leader = next(iter(frame))
-        if frame[leader][1].error:
+        if frame[leader][1].left_out:
             self._pass_over(*frame[leader])
         else:
             self._show(frame)
@@ -534,7 +545,7 @@ class Player(QObject):
 
     def _show(self, frame):
         for pane, (step, picture) in frame.items():
-            if not picture.error:
+            if not picture.left_out:
                 self._put(pane, step, picture, self._held.get(pane))
 
     def _put(self, pane, step, picture, held):
@@ -546,6 +557,9 @@ class Player(QObject):
             self._watch(True)
         else:
             self._go_over({pane: (step, held)})
+            shown = pane._shown_display()
+            if pane in self._held and held and shown and pane.look_of(shown) != pane.look_of(held):
+                self._held[pane] = shown  # (differences follow an image that was shown itself)
         self.moved.emit(pane)
 
     def _pass_over(self, step, picture):
@@ -554,10 +568,10 @@ class Player(QObject):
         known, name = step in self._passed_over, os.path.basename(str(step).rstrip("/"))
         self._passed_over.add(step)
         if len(self._passed_over) > self._high - self._low:
-            self.stop(f"None of the images can be shown: {name}: {picture.error}")
+            self.stop(f"None of the images can be shown: {name}: {picture.left_out}")
             return
         if not known:
-            next(iter(self._held)).show_status_message(f"Passed over {name}: {picture.error}", flush=False)
+            next(iter(self._held)).show_status_message(f"Passed over {name}: {picture.left_out}", flush=False)
         self._due = time.monotonic() - 1 / self.fps  # (the next one in its place)
 
     def _read_ahead(self):
@@ -759,7 +773,7 @@ class Player(QObject):
                 if not 0 <= place < len(self._steps):
                     continue
                 frame = self._frame(place)
-                if all(picture is not None and not picture.error for _step, picture in frame.values()):
+                if all(picture is not None and not picture.left_out for _step, picture in frame.values()):
                     self._at = place
                     self._show(frame)
                     return
@@ -842,13 +856,19 @@ class Player(QObject):
 
     def steps_changed(self, pane):
         """The images along the timeline of ``pane`` are others now, or in
-        another order."""
+        another order; what each is compared with, too."""
+        if pane in self._sources:
+            self._sources[pane].renew()
         if self._held and pane is next(iter(self._held)):
             on_screen = self._steps[self._at] if 0 <= self._at < len(self._steps) else None
             self._take_steps()
             self._at = self._places.get(on_screen, min(self._at, len(self._steps) - 1))
             if self.playing and len(self._steps) < 2:
                 self.stop()
+        if not self.playing:
+            self._ready.start()
+        elif pane in self._held:
+            self._read_ahead()
 
     def source(self, pane):
         """Where the pictures of ``pane`` come from."""
@@ -983,10 +1003,10 @@ class PlaybackMixin:
     Host attributes/methods used:
 
     ``_auto_apply_instrument_preset``, ``background_subtracted``, ``canvas``,
-    ``converted_to``, ``current_header``, ``current_rms_box``, ``curtain``,
-    ``dir_entry``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``,
-    ``image_plot``, ``_last_norm_params``, ``_load_target_size``, ``observation_time``,
-    ``page``, ``plot_title``, ``_presets_automatic``, ``radial_filter``,
+    ``compared``, ``converted_to``, ``current_header``, ``current_rms_box``, ``curtain``,
+    ``difference``, ``dir_entry``, ``_file_list``, ``_file_list_index``, ``_file_pos_label``,
+    ``image_plot``, ``_last_norm_params``, ``_load_target_size``, ``look_to_come``, ``observation_time``,
+    ``page``, ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``, ``_presets_automatic``, ``radial_filter``,
     ``_refresh_cursor``, ``show_image_stats``, ``show_solar_disk_checkbox``,
     ``show_sun_grid_checkbox``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``source_path``, ``stokes_combo``,
@@ -1009,6 +1029,7 @@ class PlaybackMixin:
             self._load_target_size() or 0, self.sun_limit(), self.converted_to(),
             self.show_solar_disk_checkbox.isChecked() and self.solar_disk_auto_compute,
             self.sun_grid_style["frame"] if self.show_sun_grid_checkbox.isChecked() else "",
+            self.plane, self.plane_count,
         )
 
     def look(self, held=None):
@@ -1017,6 +1038,9 @@ class PlaybackMixin:
         _show_new_image)."""
         _vmin, _vmax, stretch, gamma = self._last_norm_params
         cmap = self.image_plot.get_cmap().name
+        another = self.look_to_come()
+        if another is not None:
+            (stretch, cmap, gamma), held = another, None
         radial, subtract, shown = self.radial_filter, self.background_subtracted, held and held[1:]
         if held is None:
             radial, subtract, shown = "off", False, "minmax"
@@ -1026,7 +1050,7 @@ class PlaybackMixin:
                 stretch, cmap = preset.stretch, resolve_cmap(preset, cmap)
                 gamma = gamma if preset.gamma is None else preset.gamma
                 radial, subtract, shown = preset.radial, preset.background, preset.range
-            elif getattr(self, "_was_preset_image", False):
+            elif getattr(self, "_was_preset_image", False) and self.difference is None:
                 stretch, cmap, gamma = usual_look()
         patch = self.image_plot.axes.patch
         paper = (self.figure.get_facecolor(), patch.get_facecolor(), patch.get_edgecolor())
@@ -1038,8 +1062,9 @@ class PlaybackMixin:
 
     def preset_for(self, header=None, path=None):
         """The preset an image opens with (detect_instrument), or None: the
-        image shown, or that of ``header``, at ``path``."""
-        if not self._presets_automatic():
+        image shown, or that of ``header``, at ``path``. No difference opens
+        with one."""
+        if not self._presets_automatic() or self.difference is not None:
             return None
         if path is None:
             header, path = getattr(self, "current_header", None), self.source_path()
@@ -1073,10 +1098,18 @@ class PlaybackMixin:
             return self.passing.path, self.passing.title, self.passing.time
         return self.source_path(), self.plot_title, self.observation_time
 
+    def compared_on_screen(self):
+        """What the difference that is on screen is of (a
+        differences.Compared), None of an image itself."""
+        return self.compared if self.passing is None else self.passing.picture.compared
+
     def _name_on_screen(self):
-        """The path field, the position in the list, the tab and the pane's
-        header name the image on screen."""
+        """The path field, the position in the list, the plane of a cube, the
+        tab and the pane's header name the image on screen."""
         self.dir_entry.setText(self.image_on_screen()[0])
+        if self.plane_count > 1:
+            of = self.planes() if self.passing is None else self.passing.picture.planes
+            self.plane_stepper.show_planes(of, self.plane)
         self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
         self.timeline.show_place()
         self.page.pane_passes(self)

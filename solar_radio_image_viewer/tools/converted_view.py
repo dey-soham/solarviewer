@@ -18,6 +18,7 @@ from typing import NamedTuple, Optional
 
 from ..processing.image_meta import brightness_unit, own_view, sky_frame
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
+from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
 from ..processing.workers import call_function, reason
@@ -76,15 +77,19 @@ class ConvertedViewMixin:
     Host attributes/methods used:
 
     ``_converted`` (the temporary copies there are of the file opened, by
-    their sky frame and unit), ``_converted_from`` (that file), ``_factor``
+    their sky frame and unit, and of a cube's in another sky frame the plane
+    each holds), ``_converted_from`` (that file), ``_factor``
     (what its values were multiplied by for the copies in the other unit),
     ``native_view`` (its own frame and unit), ``_converting`` (a ``Kept``
     while a converted image is loaded), ``_cached_imagename``,
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
-    ``imagename``, ``invalidate_contours``, ``_is_remote_mode``,
-    ``on_visualization_changed``, ``_opened_display``,
-    ``shown_name``, ``show_status_message``, ``_shown_display``, ``_temp_file_id``,
+    ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
+    ``_note_planes``,
+    ``on_visualization_changed``, ``_opened_display``, ``plane``,
+    ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
+    ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
+    ``_temp_file_id``,
     ``value_unit``, ``_view_kind``
     """
 
@@ -158,7 +163,7 @@ class ConvertedViewMixin:
                 loaded = self._load_view(path, factor, keep)
                 if loaded:
                     self._drop_copies(view)
-                    self.show_status_message(SHOWING[to])
+                    self.show_status_message(SHOWING[to] + ("" if back else self._cube_note(to)))
                     return True
                 # Cancelled, or failed and said so, which leaves the canvas blank
                 keep, self.current_rms_box = looks
@@ -179,10 +184,11 @@ class ConvertedViewMixin:
         to = frame or unit
         with busy(CONVERTING[to], self) as task:
             try:
-                native = run_in_background(self, CONVERTING[to], own_view, path)
+                native, planes = run_in_background(self, CONVERTING[to], _as_it_is, path)
                 self._arriving = server_image
                 self._go_over_to(path)
                 self.native_view = native
+                self._note_planes(planes)
                 view = (frame or native[0], unit or native[1])
                 if view != native:
                     self.imagename = self._copy_in(view, path)
@@ -195,6 +201,15 @@ class ConvertedViewMixin:
                 self._arriving = None
             task.update(label=LOADING[to])
             return self.on_visualization_changed(dir_load=True)
+
+    def _cube_note(self, to):
+        """What the view of a cube converted ``to`` a frame or a unit is of."""
+        if self.plane_count < 2:
+            return ""
+        if to not in ("k", "jy"):
+            return f" of {self.plane_shown().name}"
+        first = self.planes().frequency_text(0)
+        return f", all channels by the factor of the first ({first})" if first else ""
 
     def reload_image(self):
         """Read the file again, which may have changed on disk or on its
@@ -233,7 +248,8 @@ class ConvertedViewMixin:
         self._converting = keep
         # The numbers that are in the unit of the image go with it
         opened = getattr(self, "_opened_display", None)
-        if factor != 1 and opened is not None and not isinstance(opened.range, str):
+        numbers = opened is not None and not isinstance(opened.range, str)
+        if factor != 1 and numbers and not self.is_ratio():
             self._opened_display = replace(opened, range=tuple(v * factor for v in opened.range))
         for layer in self.contour_layers:
             if layer["source"] == "same" and layer.get("level_type") == "absolute" and not uses_rms(layer["stokes"]):
@@ -251,44 +267,61 @@ class ConvertedViewMixin:
         the image ``path``: the same with its values ``factor`` times as
         large."""
         shown = self._shown_display()
-        if shown is None or factor == 1 or shown[0][1] != self.value_unit():
+        if shown is None or factor == 1 or shown[0][1] != self.range_unit(self.value_unit()):
             return shown  # (a filter's range is of no unit that changes)
         (product, _unit), low, high = shown
-        if uses_rms(product):
+        if uses_rms(product) or self.is_ratio():
             return shown
-        return (product, product_unit(product, brightness_unit(path))), low * factor, high * factor
+        unit = self.range_unit(product_unit(product, brightness_unit(path)))
+        return (product, unit), low * factor, high * factor
 
     def _copy_in(self, view, source, again=False):
         """A copy of the file ``source`` in ``view``, its sky frame and unit:
         turned first, from the file, and then given its unit. So a view has
-        the same pixels whichever were shown before it."""
+        the same pixels whichever were shown before it. Of a cube the plane
+        shown is turned, alone (each takes a while, and they may be many);
+        its unit is changed as a whole."""
         frame, unit = self.native_view
         self._converted_from = source
         path = source
+        plane = ()
         if view[0] != frame:
-            path = self._copy_of(path, (view[0], unit), view[0], again)
+            if self.plane_count > 1:
+                plane = (self._plane_to_read()[0],)
+            path = self._copy_of(path, (view[0], unit, *plane), view[0], again)
         if view[1] != unit:
-            path = self._copy_of(path, view, view[1], again)
+            path = self._copy_of(path, (*view, *plane), view[1], again)
         return path
 
     def _copy_of(self, path, view, to, again):
-        """The copy of the file opened in ``view``: the one there is (unless
-        it is to be made ``again``), or else ``path`` converted ``to`` its
-        frame or its unit."""
+        """The copy of the file opened in ``view`` (its frame, its unit and,
+        turned, the plane of a cube): the one there is (unless it is to be
+        made ``again``), or else ``path`` converted ``to`` its frame or its
+        unit."""
         if view in self._converted and not again:
             return self._converted[view]
+        plane = view[2] if len(view) > 2 else None
         names = [FILE_NAMES[part] for part, own in zip(view, self.native_view) if part != own]
+        if plane is not None:
+            names.append(f"plane{plane + 1}")
         name = "_".join([f"solarviewer_{names[0]}_temp_{self._temp_file_id}", *names[1:]])
         copy = os.path.join(tempfile.gettempdir(), f"{name}.fits")
         partial = copy + ".part"
         try:
             if to in ("k", "jy"):
                 self._factor = run_in_background(
-                    self, CONVERTING[to], convert_unit, path, partial, "K" if to == "k" else "Jy/beam"
+                    self,
+                    CONVERTING[to],
+                    convert_unit,
+                    path,
+                    partial,
+                    "K" if to == "k" else "Jy/beam",
+                    None if plane is None else self._converted_from,
                 )
             else:
                 turn = "convert_and_save_hpc_all_stokes" if to == "solar" else "convert_hpc_to_radec"
-                run_in_background(self, CONVERTING[to], call_function, HPC_MODULE, turn, path, partial)
+                of = {} if plane is None else {"plane": plane}
+                run_in_background(self, CONVERTING[to], call_function, HPC_MODULE, turn, path, partial, **of)
             os.replace(partial, copy)
         finally:
             for left in (partial, partial + TEMP_EXPORT_SUFFIX):
@@ -298,9 +331,10 @@ class ConvertedViewMixin:
 
     def _drop_copies(self, view=None):
         """Remove the temporary copies of the file opened, but for the one in
-        ``view``, and the one in its frame that was made from."""
+        ``view`` (of the plane shown), and the one in its frame that was made
+        from."""
         keep = (view, (view[0], self.native_view[1])) if view and self.native_view else ()
-        for key in [key for key in self._converted if key not in keep]:
+        for key in [key for key in self._converted if key[:2] not in keep or key[2:] not in ((), (self.plane,))]:
             _remove(self._converted.pop(key))
 
     def _conversion_failed(self, text, error, quiet):
@@ -332,6 +366,12 @@ class ConvertedViewMixin:
         """The sky frame of a FITS file or CASA image: "hpc" for
         helioprojective, "radec" for RA/Dec, else "unknown"."""
         return {"solar": "hpc", "radec": "radec"}.get(sky_frame(imagepath), "unknown")
+
+
+def _as_it_is(path):
+    """What is to be known of the file ``path`` before it is converted: the
+    frame and the unit it is in, and its planes."""
+    return own_view(path), image_planes(path)
 
 
 def _remove(path):

@@ -2,7 +2,8 @@
 Reading pixel data (one Stokes plane, optional thresholding) from FITS/CASA images.
 
 Planes are indexed [x, y] (CASA's axis order; the viewer draws them
-transposed), and an RMS box is (x1, x2, y1, y2) in the same pixels.
+transposed), and an RMS box is (x1, x2, y1, y2) in the same pixels. Of a cube
+one plane is read (processing/planes.py), never the whole of it.
 """
 
 import logging
@@ -15,13 +16,16 @@ from .dependencies import CASA_AVAILABLE, CASA_ERROR, IA
 from .fits_io import is_casa_image, is_fits, readable_image_path
 from .image_meta import (
     CasaInfo,
+    beam_shown,
     casa_info,
+    coordsys_from_record,
     file_signature,
     fits_header,
     remember_casa_info,
     remember_fits_header,
     sky_axes,
 )
+from .planes import Planes, PlaneUnavailable, header_of, image_planes, place_of, plane_to_show, record_of
 from .stokes import (
     SUN_RADIUS_ARCMIN,
     StokesUnavailable,
@@ -56,11 +60,19 @@ class ImageRead(NamedTuple):
     stokes: str  # the Stokes product read
     available: list  # the Stokes planes the image has (get_available_stokes)
     pix: np.ndarray  # the product's pixels, [x, y]
-    csys_record: Optional[dict]  # coordsys.torecord(); None from the FITS reader
-    psf: Optional[dict]  # restoring beam; None from the FITS reader
+    # coordsys.torecord(), the plane read its first (planes.record_of); None
+    # from the FITS reader
+    csys_record: Optional[dict]
+    psf: Optional[dict]  # restoring beam of the plane read; None from the FITS reader
     info: Optional[CasaInfo]  # what ia.open reports; None from the FITS reader
     header: Optional[object]  # primary header of a FITS file
     rms_box: Optional[tuple] = None  # the box chosen by read_new_image, if it did
+    planes: Planes = Planes()  # what a cube holds
+    plane: int = 0  # the one read, its number among them
+    # Of a difference: what the image was compared with, a differences.Compared,
+    # or why it was not and the pixels are its own
+    compared: Optional[tuple] = None
+    refused: str = ""
 
     def remember(self):
         """Cache the metadata read with the pixels in this process, so the
@@ -89,12 +101,13 @@ def get_pixel_values_from_image(
     downsample=1,
     target_size=0,
     sun_radius=SUN_RADIUS_ARCMIN,
+    plane=0,
 ):
     """
     Retrieve pixel values from a CASA image or FITS file.
 
-    Only the planes the product needs are read: their Stokes planes, the
-    first channel, and with ``downsample`` every Nth pixel.
+    Only the planes the product needs are read: their Stokes planes, of one
+    channel (or time), and with ``downsample`` every Nth pixel.
 
     Parameters:
       imagename : str
@@ -116,17 +129,20 @@ def get_pixel_values_from_image(
       sun_radius : float, optional
          How far from the Sun's centre, in arcminutes, the derived ratios and
          the angle are given (blank further out). 0: over the whole image.
+      plane : int, optional
+         Which plane of a cube, by its number from 0 (see planes.py).
 
     Returns:
       pix : numpy.ndarray
          The extracted pixel data.
       csys : object
-         Coordinate system object from CASA.
+         Coordinate system object from CASA, the plane read its first.
       psf : object
-         Beam information from CASA.
+         Beam information from CASA, of the plane read.
 
     Raises:
       StokesUnavailable: If the image has no plane the product needs.
+      PlaneUnavailable: If it is no cube, or one of fewer planes.
       ImageNotShown: If it is no image of the sky, or of real numbers.
       RuntimeError: For errors in reading the image.
     """
@@ -167,28 +183,36 @@ def get_pixel_values_from_image(
             dimension_names.index("Stokes") if "Stokes" in dimension_names else None
         )
         labels = casa_stokes_labels(csys) if stokes_idx is not None else None
+        # Where the plane lies along the axes that are neither sky nor Stokes
+        others = [axis for axis in range(len(shape)) if axis not in (x_idx, y_idx, stokes_idx)]
+        place = dict(zip(others, place_of(plane, [shape[axis] for axis in others])))
+        beam = info.beam
+        if any(shape[axis] > 1 for axis in others):
+            csys = coordsys_from_record(record_of(info.csys_record, image_planes(imagename), plane))
+            if "Frequency" in dimension_names:
+                beam = beam_shown(ia_tool, place[dimension_names.index("Frequency")])
         # getchunk returns float64 even for a float32 image: keep it float32
         # (half the memory)
         single = ia_tool.pixeltype() == "float"
 
         def read_plane(index):
-            """The Stokes plane at ``index``, first channel, as [x, y]."""
-            # The first channel of every axis but the sky axes ...
-            blc = [0] * len(shape)
-            trc = [n - 1 if axis in (x_idx, y_idx) else 0 for axis, n in enumerate(shape)]
+            """The Stokes plane at ``index``, of this channel, as [x, y]."""
+            # The one channel, or time, of every axis but the sky axes ...
+            blc = [place.get(axis, 0) for axis in range(len(shape))]
+            trc = [n - 1 if axis in (x_idx, y_idx) else place.get(axis, 0) for axis, n in enumerate(shape)]
             # ... this Stokes plane, and every ``downsample``th pixel on the sky
             if index is not None:
                 blc[stokes_idx] = trc[stokes_idx] = index
             inc = [1] * len(shape)
             inc[x_idx] = inc[y_idx] = downsample
             chunk = ia_tool.getchunk(blc=blc, trc=trc, inc=inc)
-            plane = chunk[
+            pixels = chunk[
                 tuple(
                     slice(None) if axis in (x_idx, y_idx) else 0
                     for axis in range(len(shape))
                 )
             ]
-            return plane.astype(np.float32) if single else plane
+            return pixels.astype(np.float32) if single else pixels
 
         planes = read_planes(labels, stokes, read_plane)
 
@@ -212,12 +236,14 @@ def get_pixel_values_from_image(
     finally:
         ia_tool.close()
 
-    header = fits_header(imagename) if uses_rms(stokes) and is_fits(imagename) else None
+    header = None
+    if uses_rms(stokes) and is_fits(imagename):  # (the Sun is where it was at the time of the plane)
+        header = header_of(fits_header(imagename), image_planes(imagename), plane)
     pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, header)
-    return pix, csys, info.beam
+    return pix, csys, beam
 
 
-def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130)):
+def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130), plane=0):
     """
     The ``stokes`` product of a FITS file read with astropy, for files CASA
     cannot read. Returns an [x, y] plane like get_pixel_values_from_image,
@@ -230,12 +256,14 @@ def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130)):
         data = hdul[0].data
         labels = fits_stokes_labels(header)
         stokes_axis = fits_stokes_axis(header)
+        # NumPy axes are the FITS axes reversed: the last two are y, x
+        others = [data.ndim - axis for axis in range(3, data.ndim + 1) if axis != stokes_axis]
+        place = dict(zip(others, place_of(plane, [data.shape[axis] for axis in others])))
 
         def read_plane(plane_idx):
-            """The Stokes plane at ``plane_idx``, first channel of every
-            other axis, as [x, y]."""
-            # NumPy axes are the FITS axes reversed: the last two are y, x
-            index = [0] * (data.ndim - 2) + [slice(None), slice(None)]
+            """The Stokes plane at ``plane_idx``, of this channel (or
+            time), as [x, y]."""
+            index = [place.get(axis, 0) for axis in range(data.ndim - 2)] + [slice(None), slice(None)]
             if stokes_axis is not None:
                 index[data.ndim - stokes_axis] = plane_idx
             return np.array(data[tuple(index)], dtype=float).T
@@ -278,12 +306,15 @@ def read_new_image(
     target_size,
     fallback_stokes=None,
     sun_radius=SUN_RADIUS_ARCMIN,
+    plane=0,
+    of_planes=None,
+    against=None,
 ):
     """:func:`read_image` for a newly opened image, whose ratios are measured
     against its own RMS box: its shape is known only once read, so such a
     product is read again, in this one job (one wait, one Cancel)."""
     read = read_image(
-        imagename, stokes, threshold, rms_box, target_size, fallback_stokes, sun_radius
+        imagename, stokes, threshold, rms_box, target_size, fallback_stokes, sun_radius, plane, of_planes, against
     )
     if read.pix is None or not uses_rms(read.stokes):
         return read
@@ -291,7 +322,7 @@ def read_new_image(
     if box == list(rms_box):
         return read
     return read_image(
-        imagename, read.stokes, threshold, tuple(box), target_size, None, sun_radius
+        imagename, read.stokes, threshold, tuple(box), target_size, None, sun_radius, read.plane, None, against
     )._replace(available=read.available, rms_box=tuple(box))
 
 
@@ -303,6 +334,9 @@ def read_image(
     target_size,
     fallback_stokes=None,
     sun_radius=SUN_RADIUS_ARCMIN,
+    plane=0,
+    of_planes=None,
+    against=None,
 ):
     """
     Read what the viewer shows of ``imagename``, as an :class:`ImageRead`:
@@ -311,6 +345,14 @@ def read_image(
     the angle is given within ``sun_radius`` arcminutes of the Sun's centre
     (0: over the whole image).
 
+    Of a cube the plane with the number ``plane`` is read (see planes.py):
+    as fast as the first, and nothing else of it. With ``of_planes`` that is
+    one of so many: of an image that has another number of them (the next of
+    a series) the first is read.
+
+    With ``against``, a :class:`differences.Against`, the pixels are those of
+    the image less another one, where the two can be compared.
+
     Every file access of a load happens here, so that it can run in a worker
     process (see ``ui/background`` and ``processing/prefetch``). If the image
     lacks a plane ``stokes`` needs and ``fallback_stokes`` is given, that
@@ -318,12 +360,13 @@ def read_image(
     that too (an image of LL alone shows LL). FITS files CASA cannot read
     are read with astropy, without coordinates or beam.
 
-    Raises StokesUnavailable, ImageUnreadable if neither reader can read it,
-    ImageNotShown if there is no image to show in it, or CasaMissing for a
-    CASA image where there is no CASA.
+    Raises StokesUnavailable, PlaneUnavailable, ImageUnreadable if neither
+    reader can read it, ImageNotShown if there is no image to show in it, or
+    CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
+    planes, plane = plane_to_show(imagename, plane, of_planes)
     if fallback_stokes is not None and missing_planes(stokes, available):
         stokes = fallback_product(fallback_stokes, available)
     try:
@@ -334,10 +377,11 @@ def read_image(
             rms_box=rms_box,
             target_size=target_size,
             sun_radius=sun_radius,
+            plane=plane,
         )
         csys_record = csys.torecord()
         info = casa_info(imagename)  # cached by the read above
-    except (StokesUnavailable, ImageNotShown):
+    except (StokesUnavailable, PlaneUnavailable, ImageNotShown):
         # The image lacks a plane this product needs: say so, rather than
         # showing another plane under this one's name
         raise
@@ -351,8 +395,8 @@ def read_image(
         # FITS files CASA cannot read
         csys_record = psf = info = None
         try:
-            pix = read_fits_stokes(imagename, stokes, threshold, rms_box)
-        except StokesUnavailable:
+            pix = read_fits_stokes(imagename, stokes, threshold, rms_box, plane)
+        except (StokesUnavailable, PlaneUnavailable):
             raise
         except Exception as fits_err:
             logger.error(f"Error loading FITS data: {fits_err}")
@@ -378,4 +422,11 @@ def read_image(
             header = fits_header(imagename)
         except Exception:
             pass
-    return ImageRead(signature, stokes, available, pix, csys_record, psf, info, header)
+    read = ImageRead(
+        signature, stokes, available, pix, csys_record, psf, info, header, planes=planes, plane=plane
+    )
+    if against is None:
+        return read
+    from .differences import compare
+
+    return compare(read, against, imagename, threshold, rms_box, target_size, sun_radius)

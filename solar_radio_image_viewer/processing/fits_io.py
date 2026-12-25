@@ -1,6 +1,7 @@
 """
-Make FITS files CASA cannot read readable everywhere: compressed ones, and
-those whose image is not in the primary HDU.
+Make FITS files CASA cannot read readable everywhere: compressed ones, those
+whose image is not in the primary HDU, and those of the Sun whose axes are
+not named as the standard has it (see solar_axes.py).
 
 Many EUV products (e.g. GOES SUVI L2, SDO/AIA and HMI from JSOC) store the
 image tile-compressed in extension 1 with an empty primary HDU, and any FITS
@@ -20,6 +21,8 @@ import shutil
 import tempfile
 import time
 from contextlib import contextmanager
+
+from .solar_axes import standard_axes, use_standard_axes
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +55,12 @@ def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
     For CASA images, non-FITS files and plain FITS files that already have
-    their image in the primary HDU this is ``path`` itself. Otherwise the
-    image is written (decompressed) to a cache file with the same base name,
-    which is reused while the source file is unchanged. With ``gunzip`` False
-    a gzipped file with its image in the primary HDU is returned as it is:
-    astropy reads it, CASA does not.
+    their image in the primary HDU, with axes everything can read, this is
+    ``path`` itself. Otherwise the image is written (decompressed, its axes in
+    the standard's words) to a cache file with the same base name, which is
+    reused while the source file is unchanged. With ``gunzip`` False a gzipped
+    file with its image in the primary HDU is returned as it is: astropy reads
+    it, CASA does not.
     """
     if not path or not os.path.isfile(path) or not path.lower().endswith(FITS_SUFFIXES):
         return path
@@ -93,9 +97,9 @@ def _resolve(path, stat, gunzip=True):
         # refuses the pixels of whole numbers that BSCALE and BZERO scale)
         with fits.open(path) as hdul:
             index = _image_hdu_index(hdul)
-            if index is None and not (
-                gunzip and hdul[0].header.get("NAXIS", 0) >= 2 and _is_gzipped(path)
-            ):
+            image = index is None and hdul[0].header.get("NAXIS", 0) >= 2
+            rename = image and bool(standard_axes(hdul[0].header))
+            if index is None and not rename and not (gunzip and image and _is_gzipped(path)):
                 return os.path.abspath(path)
 
             key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}"
@@ -116,7 +120,9 @@ def _resolve(path, stat, gunzip=True):
             os.makedirs(cache_dir, exist_ok=True)
             # Per process, so a background read of the same file cannot clash
             tmp = f"{cached}.{os.getpid()}.part"
-            if index is None:
+            if rename:
+                _write_renamed(path, tmp)
+            elif index is None:
                 # The file as it was before gzip, its other HDUs with it (the
                 # background plane of a LASCO image is one)
                 with gzip.open(path, "rb") as packed, open(tmp, "wb") as plain:
@@ -153,7 +159,18 @@ def _write_image_hdu(hdul, index, path):
             "",
         ):
             header.append(card)
+    use_standard_axes(header)
     fits.PrimaryHDU(data=hdu.data, header=header).writeto(path, overwrite=True)
+
+
+def _write_renamed(path, copy):
+    """The FITS file ``path`` as ``copy``, with the axes of its image in the
+    standard's words, and all else as it is."""
+    from astropy.io import fits
+
+    with fits.open(path, do_not_scale_image_data=True) as hdul:
+        use_standard_axes(hdul[0].header)
+        hdul.writeto(copy, overwrite=True, output_verify="ignore")
 
 
 def _touch(path):
@@ -415,21 +432,27 @@ def write_fits(image, fits_path, stokeslast=True):
             os.remove(plain)
 
 
-def export_casa_image(path, fits_path, stokeslast=True):
+def export_casa_image(path, fits_path, stokeslast=True, box=None):
     """Write CASA image ``path`` to FITS file ``fits_path``, leaving out
     extra keywords that clash with those written from the image itself
-    (``path`` is not changed). With CASA's tools, which are not thread-safe:
-    for a process of its own."""
+    (``path`` is not changed): all of it, or its pixels in ``box``, the first
+    and the last along each axis. With CASA's tools, which are not
+    thread-safe: for a process of its own."""
     from .dependencies import IA as image
 
     tool = image()
     tool.open(path)
     try:
         misc = tool.miscinfo()
-        if not any(_RESERVED_KEYWORD.match(key) for key in misc):
+        region = {}
+        if box is not None:
+            from casatools import regionmanager
+
+            region["region"] = regionmanager().box(*box)
+        elif not any(_RESERVED_KEYWORD.match(key) for key in misc):
             write_fits(tool, fits_path, stokeslast)
             return
-        copy = tool.subimage()  # in memory
+        copy = tool.subimage(**region)  # in memory
         try:
             copy.setmiscinfo({k: v for k, v in misc.items() if not _RESERVED_KEYWORD.match(k)})
             write_fits(copy, fits_path, stokeslast)
@@ -440,15 +463,21 @@ def export_casa_image(path, fits_path, stokeslast=True):
 
 
 @contextmanager
-def as_fits(path, copy):
+def as_fits(path, copy, plane=None):
     """The FITS file to read for the image ``path``: itself (see
     readable_image_path), or for a CASA image its export to ``copy``, which is
-    gone afterwards."""
-    if not is_casa_image(path):
+    gone afterwards. Of a cube the one ``plane`` with that number, if it is
+    given: always such a copy (see image_parts.write_plane)."""
+    if plane is None and not is_casa_image(path):
         yield readable_image_path(path)
         return
     try:
-        export_casa_image(path, copy)
+        if plane is None:
+            export_casa_image(path, copy)
+        else:
+            from .image_parts import write_plane
+
+            write_plane(path, copy, plane)
         yield copy
     finally:
         if os.path.exists(copy):

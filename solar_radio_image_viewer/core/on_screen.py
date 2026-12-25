@@ -38,7 +38,7 @@ def _taken(pane):
             record = casa_info(path).csys_record
     except Exception as e:  # (it shows, but its file has gone since)
         logger.debug("No header of the image on screen: %s", e)
-    frequency = plane_frequency(header, record)
+    frequency = pane.plane_shown().frequency or plane_frequency(header, record)
     width = channel_width(header, record) if frequency is not None else None
     image = {"time": when.isoformat() if isinstance(when, datetime) else None}  # (a date alone is no time)
     for name, value in (

@@ -23,7 +23,6 @@ from matplotlib.ticker import FixedFormatter, FixedLocator
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.pictures import Place, pixel_box
-from ..processing.plot_style import scaled_unit
 from ..processing.sun_artists import NamedLines
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
@@ -124,12 +123,17 @@ class Curtain:
 
     def fits(self, picture):
         """Whether ``picture`` can stand in the pane's drawing: it is of the
-        product and unit the colorbar is of, and its sky lies under the grid
-        and the ticks as the pane's image does, to a pixel of the screen (the
+        product and unit the colorbar is of, a difference if the pane shows
+        one, the same plane of as many, and its sky lies under the grid and
+        the ticks as the pane's image does, to a pixel of the screen (the
         images of a long series in RA/Dec follow the Sun). Others have to be
         drawn whole."""
         pane = self._pane
         if picture.whole or (picture.stokes, picture.unit) != (pane._range_stokes, pane.value_unit()):
+            return False
+        if (picture.plane, len(picture.planes)) != (pane.plane, pane.plane_count):
+            return False
+        if (picture.compared and picture.compared.kind) != (pane.compared and pane.compared.kind):
             return False
         wcs = getattr(pane._nav_axes(), "wcs", None)
         if wcs is None:
@@ -259,8 +263,6 @@ class Curtain:
         numbers, line, bare, pixels = self._numbers
         np.asarray(pane.canvas.buffer_rgba())[pixels] = bare[pixels]
         pane.scale_colorbar(numbers, scale, stretch, *picture.range)
-        if not pane.compact_plot and not pane.plot_style().get("colorbar_label"):
-            numbers.set_label(scaled_unit(numbers, pane.display_unit()))
         _copy_ticks(_axis_along(numbers), line)
         line.draw(pane.canvas.get_renderer())
         self._numbers = numbers, line, bare, self._pixels_of(line)

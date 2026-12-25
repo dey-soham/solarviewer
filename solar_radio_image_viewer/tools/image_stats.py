@@ -11,6 +11,7 @@ from ..processing.rms import noise_box
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
+from .roi_stats import pixels_left_out
 
 
 # What is listed of an image: of the whole of it, then of its RMS box and of
@@ -33,10 +34,11 @@ class ImageStatsMixin:
     Host attributes/methods used:
 
     ``_downsample``, ``contour_layers``, ``current_image_data``,
-    ``current_rms_box``, ``downsample_status``, ``image_info_label``,
+    ``current_rms_box``, ``difference_title``, ``downsample_status``,
+    ``image_info_label``,
     ``image_stats_table``, ``image_summary_meta``, ``on_visualization_changed``,
-    ``settings_window``, ``settings_windows``, ``show_image_summary``,
-    ``show_status_message``
+    ``plane_shown``, ``settings_window``, ``settings_windows``,
+    ``show_image_summary``, ``show_status_message``
     """
 
     def show_image_stats(self):
@@ -73,8 +75,14 @@ class ImageStatsMixin:
             f"X {x1} to {x2}, Y {y1} to {y2}.\nRMS box… in the Display tab shows it on the image."
         )
         blank = data.size - measured
+        what = [self.plane_shown().label, self.difference_title()]  # (of a cube, of a difference)
         self.image_info_label.setText(
-            size + (f", {blank:,} blank" if blank else "") + f" · {share}" + (f" ({note})" if note else "")
+            "".join(f"{line}\n" for line in what if line)
+            + size
+            + pixels_left_out(self)
+            + (f", {blank:,} blank" if blank else "")
+            + f" · {share}"
+            + (f" ({note})" if note else "")
         )
         self.show_image_summary(f"{size} · {share}", found)
         for label in (self.image_info_label, self.image_summary_meta):

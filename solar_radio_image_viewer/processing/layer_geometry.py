@@ -29,8 +29,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .image_meta import casa_obs_time, header_time
-from .series_frames import utc_time
+from .image_meta import casa_obs_time, header_time, utc_time
 from .sky_view import unit_scales
 
 logger = logging.getLogger(__name__)

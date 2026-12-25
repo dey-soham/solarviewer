@@ -1,5 +1,6 @@
 """
-Solar colormaps (sdoaia171, soholasco2, goes-rsuvi94, ...) from sunpy.
+The colormaps that Matplotlib does not have itself: one for differences, and
+the solar ones (sdoaia171, soholasco2, goes-rsuvi94, ...) from sunpy.
 
 Importing ``sunpy.visualization.colormaps`` registers them with matplotlib but
 takes about a second (it pulls in sunpy's coordinates and pandas), so it is
@@ -8,6 +9,21 @@ instead of at startup.
 """
 
 import threading
+
+import matplotlib
+from matplotlib.colors import LinearSegmentedColormap
+
+# For what lies about zero: blue below, orange above, and no change a grey
+# that neither theme makes glare (the white, or black, middle of Matplotlib's
+# own does in one of them)
+DIVERGING = "diverging"
+matplotlib.colormaps.register(
+    LinearSegmentedColormap.from_list(DIVERGING, [
+        "#cdeaf6", "#9adcfb", "#6bcafe", "#3bb7fe", "#00a3fb", "#008ff2", "#0d7cdf", "#356dbc", "#636363",
+        "#b6442b", "#d54200", "#e75500", "#f27000", "#f78e2f", "#f7ac62", "#f6c894", "#f3e2cb",
+    ], 512),
+    force=True,
+)  # fmt: skip
 
 _lock = threading.Lock()
 _loaded = False

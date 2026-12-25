@@ -51,6 +51,13 @@ def pixel_count(size, measured):
     return text + (", all blank" if not measured else f", {size - measured:,} blank")
 
 
+def pixels_left_out(tab):
+    """What is said beside a count of pixels where Fast load has read a part
+    of them (the Sum is of these alone): ", one in 9 (Fast load)", or ""."""
+    step = getattr(tab, "_downsample", 1) or 1
+    return f", one in {step**2} (Fast load)" if step > 1 else ""
+
+
 def shift_held(event):
     """Whether Shift is down for the Matplotlib mouse ``event``: by the
     mouse event itself, so that it counts wherever the keyboard focus is."""
@@ -389,11 +396,12 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
-    ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
-    ``_profile_quantity``, ``region_mode``, ``_region_layer``,
+    ``canvas``, ``current_image_data``, ``current_wcs``, ``_downsample``,
+    ``info_label``, ``_in_measurement_mode``, ``_is_already_hpc``,
+    ``_nav_axes``, ``parent``, ``_profile_quantity``, ``region_mode``,
+    ``_region_layer``,
     ``region_links_dot``, ``remember_change``, ``settings_windows``,
-    ``_region_uses``, ``regions``, ``selected_region``, ``shown_name``,
+    ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
     ``show_status_message``, ``stats_table``, ``stokes_combo``
     """
 
@@ -402,7 +410,7 @@ class RoiStatsMixin:
         says where it is (``place``)."""
         self._roi_values = roi  # (for the histogram: an ellipse's pixels, not its box's)
         found, measured = statistics(roi)
-        count = pixel_count(np.size(roi), measured)
+        count = pixel_count(np.size(roi), measured) + pixels_left_out(self)
         self.info_label.setText(f"{place} · {count}" if place else count)
         for row, value in enumerate(found.values()):
             self.stats_table.item(row, 1).setText(readable_number(value, 6))
@@ -440,7 +448,7 @@ class RoiStatsMixin:
         region = self.selected_region
         shape = "ellipse in " if region.shape == "ellipse" else "turned rectangle in " if region.angle else ""
         title = (
-            f"{self.shown_name()}, Stokes {self.stokes_combo.currentText()}: "
+            f"{self.shown_title()}, Stokes {self.stokes_combo.currentText()}: "
             f"{shape}pixel {x1}, {y1} to {x2 - 1}, {y2 - 1}"
         )
         RegionHistogram(self, roi_flat, *self._profile_quantity(), title).show()

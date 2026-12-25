@@ -96,7 +96,7 @@ class AboutDialog(QDialog):
 
         content = QFrame()
         body = dialog_layout(content)
-        what = QLabel("View and analyze solar radio images, dynamic spectra and other solar data.")
+        what = QLabel("View and analyse solar radio images, dynamic spectra and other solar data.")
         what.setWordWrap(True)
         body.addWidget(what)
 
