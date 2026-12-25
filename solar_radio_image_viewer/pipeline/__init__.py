@@ -8,7 +8,7 @@ for the SIMPL LOFAR pipeline, adapted for use within Solar Radio Image Viewer.
 Tools included:
 - Dynamic Spectrum Viewer: View and clean dynamic spectra FITS files
 - Calibration Table Visualizer: Plot the gains of CASA calibration tables, and crossphase files
-- Dynamic Spectra Creator: Generate dynamic spectra from MS files (the dialog
+- Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
   needs no casacore: only the machine that runs the engine does)
 - Log Viewer: View, search and follow log files
 """
@@ -50,16 +50,20 @@ if CALTABLE_MISSING:
     print("  Install with: " + install_hint(CALTABLE_MISSING).replace("\n", "  and  "))
 
 
+def _missing_text(modules, platform=None):
+    names = [_PACKAGES.get(module, module) for module in modules]
+    return (
+        f"It needs {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
+        f"Install {'it' if len(names) == 1 else 'them'} and try again:\n{install_hint(modules, platform)}"
+    )
+
+
 def caltable_missing_text(platform=None) -> str:
     """Why the calibration table visualizer cannot start here, and what
     installs what it lacks; "" when it can."""
     if not CALTABLE_MISSING:
         return ""
-    names = [_PACKAGES.get(module, module) for module in CALTABLE_MISSING]
-    text = (
-        f"It needs {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
-        f"Install {'it' if len(names) == 1 else 'them'} and try again:\n{install_hint(CALTABLE_MISSING, platform)}"
-    )
+    text = _missing_text(CALTABLE_MISSING, platform)
     if (platform or sys.platform) == "darwin" and "casacore" in CALTABLE_MISSING:
         text += (
             "\n\npython-casacore is not installed with SolarViewer on a Mac. It needs "
@@ -91,12 +95,7 @@ def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
     if not DYNAMIC_SPECTRUM_AVAILABLE:
         from PyQt5.QtWidgets import QMessageBox
 
-        QMessageBox.warning(
-            parent,
-            "Missing Dependencies",
-            "Dynamic Spectrum Viewer requires: numpy, astropy, pyqtgraph\n\n"
-            "Install with: pip install astropy pyqtgraph",
-        )
+        QMessageBox.warning(parent, "The dynamic spectrum viewer cannot start", _missing_text(_missing))
         return None
 
     from .view_dynamic_spectra_GUI import MainWindow

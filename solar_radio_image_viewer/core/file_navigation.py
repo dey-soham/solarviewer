@@ -50,9 +50,10 @@ def _own_pattern(path):
     return f"*{extension}"
 
 
-def images_beside(path):
-    """The images in the folder of ``path`` that are named like it."""
-    return _images_in_folder(os.path.dirname(path) or ".", _own_pattern(path))
+def images_beside(path, pattern=""):
+    """The images in the folder of ``path`` that the glob ``pattern`` lets
+    through; without one, those that are named like it."""
+    return _images_in_folder(os.path.dirname(path) or ".", pattern or _own_pattern(path))
 
 
 def _images_in_folder(folder, pattern, known=()):
