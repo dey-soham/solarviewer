@@ -96,6 +96,14 @@ menus.
 something new about a pane registers it with `core/session.pane_entry()`: how
 it is saved, how it is put back.
 
+**What follows a pane**, such as a window beside the main one, listens to
+`pane.content_changed` and `window.pane_changed` and looks again, instead of
+being called from each place that changes something. Events are processed while
+an image opens: a timer or a queued signal that has a pane go to another image
+waits while `ui/busy.is_busy()` or `player.going_over`. And a window can be
+closed while it waits for work: ask `sip.isdeleted(self)` before you touch it
+again.
+
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
 as JSON. Never build Python source or shell commands from file names.
