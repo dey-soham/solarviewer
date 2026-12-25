@@ -266,9 +266,13 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
     if frequency is not None:
         solar_header["FREQ"] = frequency
         solar_header["FREQUNIT"] = "Hz"
-    for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's, not a frequency)
-        if key in header:
-            solar_header[key] = header[key]
+        # (sunpy reads this one in small letters from a file, and draws no map whose unit it
+        # does not know: "mhz" is none, and this is MHz to it)
+        solar_header["WAVEUNIT"] = "megahertz"
+    else:
+        for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's)
+            if key in header:
+                solar_header[key] = header[key]
     solar_header["WCSNAME"] = "Helioprojective"
     beam = _beam(header, psf)
     if beam is not None:
