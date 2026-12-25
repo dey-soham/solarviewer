@@ -874,12 +874,18 @@ class RenderingMixin:
     def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
         """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
         ``stretch`` from ``vmin`` to ``vmax``."""
+        from ..processing.plot_style import scaled_unit
+
         # update_normal gives the colorbar its ticks afresh, so a compare
-        # pane's strip is styled again
+        # pane's strip is styled again, and the power of ten found again that
+        # the ticks beside an image are counted in
         bar.update_normal(mappable)
         if self.compact_plot and self.pane_colorbar:
             self._style_compact_colorbar(bar, *_drawn_range(mappable.norm, stretch, vmin, vmax))
-        elif stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
+            return
+        if not self.plot_style().get("colorbar_label"):
+            bar.set_label(scaled_unit(bar, self.display_unit()))
+        if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             try:
                 from ..processing.plot_style import drop_outside_ticks
 
