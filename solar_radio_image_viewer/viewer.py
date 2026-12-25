@@ -114,6 +114,7 @@ from .processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
     clear_figure,
     default_style,
+    leave_users_settings,
 )
 
 logger = logging.getLogger(__name__)
@@ -149,9 +150,7 @@ def update_matplotlib_theme():
     rcParams.update(theme_manager.matplotlib_params)
 
 
-# Initialize matplotlib with default theme
-rcParams["axes.linewidth"] = 1.4
-rcParams["font.size"] = 12
+leave_users_settings()
 update_matplotlib_theme()
 mplstyle.use("fast")
 

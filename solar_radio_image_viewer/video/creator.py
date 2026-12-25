@@ -34,6 +34,7 @@ from ..processing.plot_style import (
     apply_plot_settings,
     drop_outside_ticks,
     font_params,
+    reset_settings,
     strip_beside,
 )
 from ..processing.ranges import compute_range, display_range
@@ -141,7 +142,7 @@ def _frame_style():
     """Matplotlib's own settings with the main window's letters, whatever
     those of the process are that draws (the application's follow its theme)."""
     with matplotlib.rc_context():
-        matplotlib.rcdefaults()
+        reset_settings()
         matplotlib.rcParams.update(font_params())
         yield
 

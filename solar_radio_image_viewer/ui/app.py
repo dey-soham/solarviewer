@@ -348,4 +348,7 @@ def apply_theme(app=None):
 
     matplotlib = sys.modules.get("matplotlib")
     if matplotlib is not None:
+        from ..processing.plot_style import leave_users_settings
+
+        leave_users_settings()
         matplotlib.rcParams.update(theme_manager.matplotlib_params)
