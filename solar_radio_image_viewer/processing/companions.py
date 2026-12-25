@@ -22,7 +22,7 @@ from functools import lru_cache
 from typing import NamedTuple, Optional
 
 from .fits_io import named_as_fits
-from .image_meta import file_signature, image_header
+from .image_meta import file_signature, image_header, observation_time
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
 
@@ -226,8 +226,6 @@ def _named(frame, frequency):
     if frame.frequency is None and frequency is not None:
         frame = frame._replace(frequency=frequency * 1e6)
     if frame.error:
-        from ..video.creator import observation_time
-
         when = observation_time(None, frame.path)
         return None if when is None or frame.frequency is None else frame._replace(time=when)
     return frame

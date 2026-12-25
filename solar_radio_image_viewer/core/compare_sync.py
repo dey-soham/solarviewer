@@ -773,7 +773,8 @@ class CursorValues(QFrame):
         self._grid.setHorizontalSpacing(12)
         self._grid.setVerticalSpacing(3)
         layout.addLayout(self._grid)
-        self._cells = {}
+        self._cells = {}  # pane -> the label with its value
+        self._captions = {}  # pane -> that with what it shows
         self.hide()
 
     def rebuild(self):
@@ -783,12 +784,7 @@ class CursorValues(QFrame):
             if widget is not None:
                 widget.setParent(None)
                 widget.deleteLater()
-        self._cells = {}
-        from .compare import pane_tags
-
-        # What tells each pane from the others (the same frequency beside
-        # every badge says nothing)
-        tags = pane_tags(self._page.panes)
+        self._cells, self._captions = {}, {}
         for index, pane in enumerate(self._page.panes):
             letter = self._page.letter(pane)
             cell = QWidget()
@@ -799,10 +795,7 @@ class CursorValues(QFrame):
             badge.setObjectName("PaneBadge")
             badge.setProperty("letter", letter)
             cell_layout.addWidget(badge)
-            tag = tags[pane]
-            if len(tag) > 14:  # (room for the value beside it: its last part, then)
-                tag = tag.split(" · ")[-1][:14]
-            caption = QLabel(tag)
+            caption = self._captions[pane] = QLabel()
             caption.setObjectName("Meta")
             cell_layout.addWidget(caption)
             cell_layout.addStretch()
@@ -813,7 +806,18 @@ class CursorValues(QFrame):
             self._cells[pane] = value
         self._grid.setColumnStretch(0, 1)
         self._grid.setColumnStretch(1, 1)
+        self.name_images()
         self.clear()
+
+    def name_images(self):
+        """Beside each badge, what tells the image on that pane's screen from
+        the others (the same frequency beside every one says nothing)."""
+        from .compare import pane_tags
+
+        for pane, tag in pane_tags(list(self._captions)).items():
+            if len(tag) > 14:  # (room for the value beside it: its last part, then)
+                tag = tag.split(" · ")[-1][:14]
+            self._captions[pane].setText(tag)
 
     def show_values(self, values):
         """``values``: pane -> value (None off that image or out of sync)."""

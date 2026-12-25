@@ -332,6 +332,7 @@ class CompositeMixin:
         it was."""
         if self.composite is None or on == (self.shown_composite() is not None):
             return
+        self.page.player.stop()  # (what is then on screen is what it is made of)
         self.composite_on = on
         if on:
             self._composite_note = ""

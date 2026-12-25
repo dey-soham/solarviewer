@@ -112,6 +112,7 @@ class CompositeControlsMixin:
             return
         from ..ui.composite_card import CompositeCard
 
+        self.page.player.stop()  # (it is about the image on screen)
         card = self._composite_card = CompositeCard(self.window())
         card.setAttribute(Qt.WA_DeleteOnClose)
         # (once the card has gone and its key press is over)

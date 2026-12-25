@@ -6,7 +6,7 @@ import logging
 from datetime import datetime, time
 
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, casa_obs_time, fits_header
+from ..processing.image_meta import casa_info, fits_header, observation_time, record_time
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
 
@@ -32,8 +32,6 @@ class SolarEventsMixin:
         header (as the plot title reads it, so a LASCO date with slashes and a
         separate TIME-OBS count), its CASA coordinate system, or a date in
         its file name; a plain date if the source gives no time."""
-        from ..video.creator import observation_time
-
         imagename = self.source_path()
         if not imagename:
             return None
@@ -47,9 +45,9 @@ class SolarEventsMixin:
                 logger.error(f"FITS header read failed: {e}")
         else:
             try:
-                t = casa_obs_time(casa_info(imagename).csys_record)
-                if t is not None:
-                    return t.to_datetime()
+                when = record_time(casa_info(imagename).csys_record)
+                if when is not None:
+                    return when
             except Exception as e:
                 logger.warning(f"Could not read the CASA observation time: {e}")
         return observation_time(header, imagename, plain_date=True)
