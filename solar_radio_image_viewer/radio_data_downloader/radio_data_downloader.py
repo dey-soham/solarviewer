@@ -41,7 +41,7 @@ import pandas as pd
 from scipy import interpolate
 from scipy.signal import medfilt
 
-from ..utils.network import plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
 
 
 class Cancelled(Exception):
@@ -146,9 +146,15 @@ def _page(url):
 def _listing(url):
     """The file and folder names a folder's page links to; [] when the
     archive has no such folder. Raises ArchiveUnreachable when it cannot be
-    asked."""
-    hrefs = re.findall(r'href="([^"?/][^"?]*)"', _page(url) or "")
-    return [href.rstrip("/") for href in hrefs if "://" not in href]
+    asked, or answers with a page of another kind."""
+    html = _page(url)
+    if html is None:
+        return []
+    names = folder_links(html)
+    if names is None:
+        _pages.pop(url, None)  # (asked again, it may be the list)
+        raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {NO_FOLDER_PAGE}")
+    return names
 
 
 def fetch(url, path, should_stop=None, progress=None):
@@ -278,7 +284,8 @@ def _rstn_name_pattern(day, bom=False):
 
 def rstn_day_file(site, day):
     """(url, name) of the station's file for ``day``, None when the archive
-    has none. Raises ArchiveUnreachable when no archive could be asked."""
+    has none. Raises ArchiveUnreachable when that is not known: none could be
+    asked, or Learmonth's own could not and NOAA's copy has not the day."""
     config = RSTN_SITES[site]
     unreachable = None
     if config.get("bom"):
@@ -299,6 +306,8 @@ def rstn_day_file(site, day):
     except ArchiveUnreachable:
         if unreachable is not None or not config.get("bom"):
             raise
+    if unreachable is not None:  # (it may have the day that NOAA has not)
+        raise unreachable
     return None
 
 

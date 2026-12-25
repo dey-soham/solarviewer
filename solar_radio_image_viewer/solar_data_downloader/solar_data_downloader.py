@@ -57,7 +57,7 @@ import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from ..utils.network import plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
 from ..utils.whole_files import whole_file
 
 try:
@@ -1552,7 +1552,7 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     """The SUVI files NOAA holds in the time range as (time, wavelength,
     satellite, url), in time order, all from one satellite (the one with
     the most files, GOES-East on a tie) so that no image comes twice.
-    Raises ArchiveError when no page of the archive could be read."""
+    Raises ArchiveError when there is none and a page could not be read."""
     from concurrent.futures import ThreadPoolExecutor
     from urllib.request import urlopen
 
@@ -1569,7 +1569,8 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
         url = _suvi_folder(job[0], level, job[1], job[2])
         try:
             with urlopen(url, timeout=60) as response:
-                return job, url, response.read().decode("utf-8", "replace"), None
+                page = response.read().decode("utf-8", "replace")
+            return job, url, page, None if folder_links(page) is not None else OSError(NO_FOLDER_PAGE)
         except HTTPError as e:  # 404: that satellite has no such day
             return job, url, "", None if e.code == 404 else e
         except Exception as e:
@@ -1578,17 +1579,17 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     jobs = [(sat, wave, day) for sat in SUVI_SATELLITES for wave in waves for day in days]
     with ThreadPoolExecutor(8) as pool:
         pages = list(pool.map(read, jobs))
-    errors = [error for *_, error in pages if error is not None]
-    if errors and len(errors) == len(pages):
-        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
-    if errors:
-        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     by_satellite = {}
     for (sat, wave, _), url, page, _ in pages:
         for match in pattern.finditer(page):
             when = datetime.strptime(match.group(3), stamp)
             if start_dt <= when <= end_dt:
                 by_satellite.setdefault(sat, []).append((when, wave, sat, url + match.group(1)))
+    errors = [error for *_, error in pages if error is not None]
+    if errors and not by_satellite:  # (the images may be behind the page that failed)
+        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
+    if errors:
+        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     if not by_satellite:
         return []
     best = max(by_satellite, key=lambda sat: (len(by_satellite[sat]), -SUVI_SATELLITES.index(sat)))
