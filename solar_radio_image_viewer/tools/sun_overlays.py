@@ -28,7 +28,7 @@ class SunOverlaysMixin:
     Host attributes/methods used:
 
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``current_wcs``,
-    ``imagename``, ``_observed_at``, ``scale_bar_style``,
+    ``disk_is_outside``, ``imagename``, ``_observed_at``, ``scale_bar_style``,
     ``settings_window``, ``show_scale_bar_checkbox``,
     ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``,
@@ -47,18 +47,26 @@ class SunOverlaysMixin:
 
         self.settings_window("scale bar", lambda: ScaleBarSettingsDialog(self, self.scale_bar_style))
 
-    def _no_sun_grid(self):
-        """Why the image shown can have no Sun grid, or ""."""
+    def _no_sun(self):
+        """Why the image shown does not say where the Sun is on its sky, and
+        how large, or ""."""
         centre, diameter, words = self.sun_on_image()
-        header = self._cached_fits_header or {}
         if centre is None:
             return words
         if diameter is None:  # (in Solar X/Y the centre is known without a date)
-            unread = header_time(header) is not None
+            unread = header_time(self._cached_fits_header or {}) is not None
             return "the image's observation date cannot be read" if unread else "the image has no observation date"
-        if not all(map(math.isfinite, centre)):
-            return "the Sun is not on this image's sky"
-        return no_frame(self.sun_grid_style["frame"], header)
+        return "" if all(map(math.isfinite, centre)) else "the Sun is not on this image's sky"
+
+    def _no_sun_grid(self):
+        """Why the image shown can have no Sun grid, or ""."""
+        unknown = self._no_sun()
+        if unknown:
+            return unknown
+        placed = None if self.solar_disk_auto_compute else self.solar_disk_center
+        if self.disk_is_outside(placed or self.sun_on_image()[0]):
+            return "the Sun is outside it"
+        return no_frame(self.sun_grid_style["frame"], self._cached_fits_header or {})
 
     def _globe(self):
         """The globe of the image shown (a sun_globe.Globe), what gives the
@@ -107,7 +115,7 @@ class SunOverlaysMixin:
         if not no_grid and self.show_sun_grid_checkbox.isChecked():
             self.sun_grid(*self._globe()).on(ax)
         if not no_scale and self.show_scale_bar_checkbox.isChecked():
-            self._draw_scale_bar(ax, not no_grid)
+            self._draw_scale_bar(ax, not self._no_sun())
 
     def _draw_scale_bar(self, ax, sun_known):
         wcs = self._cached_wcs_obj
