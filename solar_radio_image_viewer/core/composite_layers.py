@@ -30,7 +30,7 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``composite_images``, ``go_to_file``,
+    ``composite_files``, ``composite_images``, ``facts_on_screen``, ``go_to_file``,
     ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
@@ -169,6 +169,18 @@ class CompositeLayersMixin:
         screen."""
         rows = self.layers_block.rows if self.shown_composite() is not None else ()
         return [row.value for row in rows], [row.offset for row in rows]
+
+    def name_layers(self):
+        """The rows of the same at several times have these as their names: those
+        on the screen, also while other images pass there."""
+        facts = self.facts_on_screen()
+        if facts is None or facts.composite.kind != "times":
+            return
+        from ..processing.composite_words import layer_row
+
+        for row in self.layers_block.rows:
+            if row.line.number < len(facts.layers):
+                row.name.setText(layer_row(facts, row.line.number).name)
 
     def name_image_summary(self):
         """The Image block says of which image it is beside a composite."""

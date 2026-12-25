@@ -1252,7 +1252,7 @@ class PlaybackMixin:
     ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
     ``image_plot``, ``image_stats_table``, ``image_summary_values``,
     ``_last_norm_params``, ``layer_numbers``, ``levels``, ``_levels_data_ref``,
-    ``_load_target_size``, ``look_to_come``, ``observation_time``, ``page``, ``painted_composite``,
+    ``_load_target_size``, ``look_to_come``, ``name_layers``, ``observation_time``, ``page``, ``painted_composite``,
     ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
     ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
     ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
@@ -1405,6 +1405,7 @@ class PlaybackMixin:
             else:
                 self.plane_stepper.show_planes(self.passing.picture.planes, self.passing.picture.plane)
         self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
+        self.name_layers()
         self.timeline.show_place()
         self.page.pane_passes(self)
 
