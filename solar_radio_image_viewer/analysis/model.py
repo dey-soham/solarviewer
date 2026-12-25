@@ -78,6 +78,7 @@ class Model(QObject):
         self.with_beside = False  # whether their images are measured, too
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
+        self._unread = False  # and that while the headers of the images were read
         self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
         self._channels_wanted = None  # (want_channels)
         self._asked = ()  # the images whose headers were asked for last
@@ -112,7 +113,8 @@ class Model(QObject):
             self._join(pane)
         before, self.subject = self.subject, self._subjects.of(pane)
         if self.subject != before:
-            self.stopped = False
+            # (images written since are for the user to go on with, too)
+            self.stopped = self.stopped and set(before.files) < set(self.subject.files)
             if self.subject.files != before.files or self.subject.written != before.written:
                 self._look_beside()
                 files = self._files
@@ -155,7 +157,7 @@ class Model(QObject):
     def _read(self):
         """Read the headers of the images: ``_take_series`` when they are."""
         self.measurer.close()
-        self._asked = self._files
+        self._asked, self._unread = self._files, False
         if self._asked:
             self.measurer.look_at(self._asked)
 
@@ -340,10 +342,11 @@ class Model(QObject):
         return values, measure(unit)
 
     def measure(self):
-        """Find what is not known yet of the images chosen."""
-        if self.series is None or self.stopped or self.measurer.reading:
+        """Find what is not known yet of the images chosen (or only tell how
+        much that is, while the user has stopped it)."""
+        if self.series is None or self.measurer.reading:
             return
-        if is_busy() or self._player.playing or self.pane.passing is not None:
+        if not self.stopped and (is_busy() or self._player.playing or self.pane.passing is not None):
             self._measure_soon.start()
             return
         for region in self.subject.regions:
@@ -353,15 +356,21 @@ class Model(QObject):
                     target=self._place, args=(region.drawn, self.subject.settings), name="time-series", daemon=True
                 ).start()
         regions = [None, *(region for region in self.subject.regions if self.job(region))]
-        order = self._order()
+        order, shown = self._order(), self.subject.settings.plane
         parts = [([self.job(region) for region in regions], order)]
         if self._channels_wanted is not None:
-            mean = self._channels_wanted == "mean"
-            places = order if mean else np.array([self.on_screen] if self.on_screen is not None else [], int)
-            channels = [([self.job(region, plane) for region in regions], places) for plane, _hz in self.subject.channels]
-            parts = [*parts, *channels] if mean else [*channels, *parts]
-        self.measurer.measure(*parts)
+            if self._channels_wanted == "on screen":
+                order = np.array([] if self.on_screen is None else [self.on_screen], int)
+            parts += [
+                ([self.job(region, plane) for region in regions], order)
+                for plane, _hz in self.subject.channels if plane != shown
+            ]
+        self.measurer.measure(*parts, begin=not self.stopped)
         self.grown.emit()
+
+    def name_of(self, place):
+        """The file of the image at ``place``, from the folder of all of them."""
+        return os.path.relpath(self.series.frames[place].path, self.folder)
 
     @property
     def placing(self):
@@ -417,13 +426,13 @@ class Model(QObject):
 
     def stop(self):
         """Find nothing more for now: the user has what is needed."""
-        self.stopped = True
+        self.stopped, self._unread = True, self.measurer.reading
         self.measurer.close()
         self.grown.emit()
 
     def go_on(self):
         self.stopped = False
-        if self.series is None:
+        if self._unread:
             self._read()
             self.grown.emit()
         else:
@@ -534,7 +543,7 @@ class Model(QObject):
         place, pane = self._going, self.pane
         if place is None or pane is None or self.series is None:
             return
-        if is_busy():
+        if is_busy() or self._player.going_over:
             self._go_soon.start()
             return
         self._going = None
@@ -548,7 +557,7 @@ class Model(QObject):
 
     def go_to_plane(self, plane):
         """Have the pane show that plane of its cube."""
-        if not is_busy():
+        if not is_busy() and not self._player.going_over:
             self.pane.go_to_plane(plane)
 
     def scrub(self, place):
@@ -575,10 +584,9 @@ class Model(QObject):
         if self.pane is None or self.series is None:
             return
         if self.subject.channels and len(self.tracks) < 2:
-            planes = [plane for plane, _hz in self.subject.channels]
-            at = (planes.index(self.pane.plane) if self.pane.plane in planes else 0) + way
-            if 0 <= at < len(planes):
-                self.go_to_plane(planes[at])
+            at = self.subject.channel + way
+            if 0 <= at < len(self.subject.channels):
+                self.go_to_plane(self.subject.channels[at][0])
         elif not self.with_beside:
             self.pane.timeline.step_frequency(way)
         elif self.on_screen is not None:

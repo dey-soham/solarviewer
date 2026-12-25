@@ -248,6 +248,7 @@ class SeriesPlot(pg.PlotWidget):
                 known = np.isfinite(np.concatenate([[np.nan], y, [np.nan]]))
                 alone = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
                 points.setData(x[alone], y[alone], size=3, brush=pg.mkBrush(curve.colour))
+        self.marks.draw_anew()
         self._read_again()
 
     @staticmethod
@@ -435,14 +436,15 @@ class _Marks(QWidget):
         self.setAttribute(Qt.WA_OpaquePaintEvent)
         self._plot = plot
         self._picture = None  # of the plot
-        plot.scene().changed.connect(self._plot_changed)
+        plot.scene().changed.connect(self.draw_anew)
         self.mark, self.mark_text = None, ""
         self.reading = self.pointer = self.chosen = None
         self.band = None  # (from, to) of the points that count for something
         self.setGeometry(plot.viewport().rect())
         self.show()
 
-    def _plot_changed(self, _where):
+    def draw_anew(self, *_):
+        """The plot is another."""
         self._picture = None
         self.update()
 

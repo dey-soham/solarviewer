@@ -38,8 +38,9 @@ from .output import Column
 SIDE = 252  # px, the column of controls
 WHOLE = "whole"  # the key of the whole image's curve
 
-# What a page can show, as QUANTITIES names it, and what a menu says of each
-SHOWN = {
+# What of a region a page can show, by its name in QUANTITIES, and what a menu
+# says of it
+TIPS = {
     "max": "The highest value",
     "mean": "The mean of the values",
     "flux": "The sum of the values over the area of the beam",
@@ -213,6 +214,8 @@ class Page(QWidget):
     for each (``name``, ``tip``), and asks it for its ``table``."""
 
     name = tip = ""
+    # What there is to choose from: {name: (what it is called, what a menu says of it)}
+    quantities = {name: (QUANTITIES[name].label, tip) for name, tip in TIPS.items()}
     turned_to = pyqtSignal(str)  # the user wants the page of that name
     changed = pyqtSignal()  # the user has chosen something else to see on this one
 
@@ -239,8 +242,8 @@ class Page(QWidget):
         column.setSpacing(SPACE_M)
         self.quantity_box = QComboBox()
         self.quantity_box.setAccessibleName("Quantity")
-        for name, tip in SHOWN.items():
-            self.quantity_box.addItem(QUANTITIES[name].label, name)
+        for name, (label, tip) in self.quantities.items():
+            self.quantity_box.addItem(label, name)
             self.quantity_box.setItemData(self.quantity_box.count() - 1, tip, Qt.ToolTipRole)
         self.quantity_box.activated.connect(lambda _index: self._quantity_chosen())
         column.addWidget(kicker("Quantity"))
@@ -260,7 +263,7 @@ class Page(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(ScrollPage(self.controls))
         layout.addWidget(side)
-        self.quantity_box.setToolTip(SHOWN[self.quantity])
+        self.quantity_box.setToolTip(self.quantities[self.quantity][1])
 
     # ------------------------------------------------ for each page to say
     def build_controls(self, column):
@@ -292,8 +295,13 @@ class Page(QWidget):
     def quantity(self):
         return self.quantity_box.currentData()
 
+    @property
+    def label(self):
+        """What the quantity shown is called."""
+        return self.quantities[self.quantity][0]
+
     def _quantity_chosen(self):
-        self.quantity_box.setToolTip(SHOWN[self.quantity])
+        self.quantity_box.setToolTip(self.quantities[self.quantity][1])
         self.show_anew()
 
     def show_anew(self):
@@ -323,8 +331,7 @@ class Page(QWidget):
         """What to say where no image has the quantity chosen, or None."""
         if self.model.series is None or self.quantity not in NEEDS or not self.model.lacks(self.quantity):
             return None
-        label = QUANTITIES[self.quantity].label.lower()
-        return Missing(f"These images have no {label}: it takes {NEEDS[self.quantity]}.")
+        return Missing(f"These images have no {self.label.lower()}: it takes {NEEDS[self.quantity]}.")
 
     def draw(self):
         """The curves, as far as they are known."""
@@ -365,7 +372,7 @@ class Page(QWidget):
     def stem(self):
         """What a file of it is called, without its extension."""
         folder = os.path.basename(self.model.folder) or "images"
-        return "_".join([folder, *f"{self.name} {QUANTITIES[self.quantity].label}".lower().split()])
+        return "_".join([folder, *f"{self.name} {self.label}".lower().split()])
 
     def said_first(self, quantities):
         """The first lines of a file's head: what was measured, of which
@@ -411,7 +418,7 @@ class Page(QWidget):
         for region in regions:
             for quantity in quantities:
                 found, unit = values(region, quantity)
-                label = QUANTITIES[quantity].label
+                label = self.quantities[quantity][0]
                 name = f"{region.name if region else 'Whole image'} {label}"
                 units[_column(label)] = unit
                 columns.append(Column(_column(name), f"{name} ({unit})" if unit else name, found))

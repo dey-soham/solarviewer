@@ -12,11 +12,10 @@ from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
 from ..core.timeline import frequency_names
-from ..processing.series import QUANTITIES
 from ..ui.styles import SPACE_XS, theme_manager
 from ..ui.widgets import NumberEdit
 from .output import Column, Drawing, Sheet
-from .page import SHOWN, WHOLE, Missing, Page, choice
+from .page import WHOLE, Missing, Page, choice
 from .plot import Curve, Reading, SeriesPlot
 from .power_law import fit_power_law
 
@@ -268,7 +267,7 @@ class SpectrumPage(Page):
         x = self._place(self._frequencies)
         room = 0.03 * (x[-1] - x[0])
         self.plot.getAxis("bottom").set_scale(self.logarithmic, 1.0)
-        self.plot.name_values(QUANTITIES[self.quantity].label, self._unit, self.logarithmic)
+        self.plot.name_values(self.label, self._unit, self.logarithmic)
         self.plot.name_axis("Frequency (MHz)")
         self._show_band()
         self.plot.show_curves(self._shown(entries, laws), (x[0] - room, x[-1] + room))
@@ -289,12 +288,13 @@ class SpectrumPage(Page):
             return
         model = self.model
         if model.on_screen is None:
-            here, there = None, []
+            at = None
         elif self._channels:
-            here, there = model.subject.plane.index, [plane for plane, _hz in self._channels]
+            at = model.subject.channel
         else:
-            here, there = model.series.frequency_of(model.on_screen), [track.frequency for track in self._tracks]
-        self._mark(there.index(here) if here in there else None)
+            frequency = model.series.frequency_of(model.on_screen)
+            at = next((at for at, track in enumerate(self._tracks) if track.frequency == frequency), None)
+        self._mark(at)
 
     _time_drawn = None
 
@@ -379,7 +379,8 @@ class SpectrumPage(Page):
     def sheet(self, all_quantities=False):
         """A row for each frequency."""
         entries = [entry for entry in self._entries if entry[0] not in self.hidden]
-        quantities, regions = SHOWN if all_quantities else (self.quantity,), [region for _key, region, _curve in entries]
+        quantities = self.quantities if all_quantities else (self.quantity,)
+        regions = [region for _key, region, _curve in entries]
         said, measured = self.measured(regions, quantities, self.values)
         head = [*self.said_first(quantities), f"Spectrum of: {self._when()}", *said]
         for key, _region, curve in entries:
@@ -387,21 +388,28 @@ class SpectrumPage(Page):
             if law is not None:
                 low, high = self.band or self._frequencies[[0, -1]]
                 head.append(
-                    f"Power law, {QUANTITIES[self.quantity].label.lower()} of {curve.name[0].lower()}{curve.name[1:]}: index "
+                    f"Power law, {self.label.lower()} of {curve.name[0].lower()}{curve.name[1:]}: index "
                     f"{index_text(law)}, {law.value:.6g} {self._unit} at {law.frequency:.6g} MHz, through {law.count} points "
                     f"from {low:.6g} to {high:.6g} MHz"
                 )
+        used = self._used()
+        if self.mean:
+            of = Column("images", "Images", np.array([float(len(places)) for places in used]))
+        else:
+            of = Column("file", "File", [", ".join(map(self.model.name_of, places)) for places in used])
         frequencies = Column("frequency_mhz", "Frequency (MHz)", self._frequencies)
-        return Sheet((*head, *self.said_last(regions, self._used())), (frequencies, *measured))
+        among = sorted({place for places in used for place in places})
+        return Sheet((*head, *self.said_last(regions, among)), (of, frequencies, *measured))
 
     def _used(self):
-        """The places of the images the spectrum is made of."""
+        """The places of the images each point of the spectrum is made of."""
         if self._channels:
-            return np.flatnonzero(self.model.wanted).tolist() if self.mean else [self.model.on_screen]
+            places = np.flatnonzero(self.model.wanted).tolist() if self.mean else [self.model.on_screen]
+            return [places] * len(self._channels)
         if not self.mean:
-            return [place for place in self._images().tolist() if place >= 0]
+            return [[place] if place >= 0 else [] for place in self._images().tolist()]
         shown = [(track, self.model.places_in(track)) for track in self._tracks]
-        return [place for track, places in shown for place in track.places[places.start : places.stop].tolist()]
+        return [track.places[places.start : places.stop].tolist() for track, places in shown]
 
 
 def _mean(values):

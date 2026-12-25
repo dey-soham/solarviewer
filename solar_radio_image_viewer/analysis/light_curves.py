@@ -3,18 +3,16 @@ The page of light curves: a curve for each region and one for the whole image
 or, with images of several frequencies, one for each frequency.
 """
 
-import os
 import re
 
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox
 
-from ..processing.series import QUANTITIES
 from ..ui.styles import theme_manager
 from ..ui.widgets import kicker
 from .output import Column, Drawing, Sheet
-from .page import SHOWN, WHOLE, Missing, Page, choice, frequency_colours
+from .page import WHOLE, Missing, Page, choice, frequency_colours
 from .plot import Curve, Reading, SeriesPlot
 
 
@@ -153,8 +151,7 @@ class LightCurvesPage(Page):
 
     @property
     def values_name(self):
-        label = QUANTITIES[self.quantity].label
-        return f"{label} / median" if self.divided else label
+        return f"{self.label} / median" if self.divided else self.label
 
     def draw(self):
         model = self.model
@@ -272,13 +269,13 @@ class LightCurvesPage(Page):
             regions = [self._region]
         else:
             regions = [r for r in (*model.subject.regions, None) if (r.key if r else WHOLE) not in self.hidden]
-        quantities = SHOWN if all_quantities else (self.quantity,)
+        quantities = self.quantities if all_quantities else (self.quantity,)
 
         of_planes = model.table(None).frames
         frames = [of_planes.get(place, series.frames[place]) for place in places]
         head, medians = self.said_first(quantities), []
         columns = [
-            Column("file", "File", [os.path.relpath(frame.path, model.folder) for frame in frames]),
+            Column("file", "File", [model.name_of(place) for place in places]),
             Column("time_ut", "Time (UT)", [
                 "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds") for frame in frames
             ]),

@@ -8,6 +8,7 @@ import logging
 import threading
 import time
 from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from typing import NamedTuple, Optional
 
@@ -215,10 +216,11 @@ class Measurer(QObject):
         self._tables[job] = table
         return table
 
-    def measure(self, *parts):
-        """Find what is not known yet of ``parts``, one after the other, and
-        nothing else any more. Each is (jobs, the places of the images to find
-        them in: an array, in that order)."""
+    def measure(self, *parts, begin=True):
+        """Find what is not known yet of ``parts``, and nothing else any more.
+        Each is (jobs, the places of the images to find them in: an array, in
+        that order), and no job is in two of them. Unless it is to ``begin``,
+        only how much that is, is known then (``progress``)."""
         self.rest()
         self.failed = False
         parts = [([(job, self.table(job)) for job in jobs], places) for jobs, places in parts]
@@ -227,7 +229,7 @@ class Measurer(QObject):
             self._tables.popitem(last=False)
         self._asked = [([table for _job, table in jobs], places) for jobs, places in parts]
         self._count()
-        if self.done == self.total:
+        if self.done == self.total or not begin:
             return
         run = self._run = object()
         parts = [(_groups(jobs), places) for jobs, places in parts]
@@ -250,8 +252,11 @@ class Measurer(QObject):
 
     def _measure(self, run, parts):
         """On a thread: measure ``parts``, (what _groups gives, the places of
-        the images) of each."""
+        the images) of each. Several at once: the channels of a cube are a run
+        of the engine each, and of few images most of that is waiting."""
         told = time.monotonic()
+        workers = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
+        at_once = min(workers, len(parts))
 
         def took(row, place, tables):
             nonlocal told
@@ -269,21 +274,25 @@ class Measurer(QObject):
                 missing = places[~known].tolist()
                 if not missing or self._run is not run:
                     continue
-                # (a process stays free, for the pictures of the images)
                 measure_series(
                     [self.paths[place] for place in missing], settings, regions, MEASURED,
-                    reference=reference, follow_sun=reference is not None, workers=max(1, WORKERS - 1),
+                    reference=reference, follow_sun=reference is not None, workers=workers // at_once,
                     on_result=lambda index, row: took(row, missing[index], tables),
                     cancelled=lambda: self._run is not run,
                 )
 
+        def go_through(part):
+            groups, places = part
+            start, sizes = 0, iter(PARTS)
+            size = next(sizes)
+            while start < len(places) and self._run is run:
+                find(groups, places[start : start + size])
+                start, size = start + size, next(sizes, size)
+
         try:
-            for groups, places in parts:
-                start, sizes = 0, iter(PARTS)
-                size = next(sizes)
-                while start < len(places) and self._run is run:
-                    find(groups, places[start : start + size])
-                    start, size = start + size, next(sizes, size)
+            with ThreadPoolExecutor(at_once, thread_name_prefix="time-series") as several:
+                for _done in several.map(go_through, parts):
+                    pass  # (what went wrong in one is raised here)
         except Exception:
             logger.exception("The images could not be measured")
             self.failed = self._run is run

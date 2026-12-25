@@ -49,6 +49,11 @@ class Subject(NamedTuple):
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
 
+    @property
+    def channel(self):
+        """Which of the ``channels`` is shown, or is nearest to that."""
+        return min(range(len(self.channels)), key=lambda at: abs(self.channels[at][1] - self.plane.frequency))
+
 
 class _Seen(NamedTuple):
     """A region when it was last looked at."""
