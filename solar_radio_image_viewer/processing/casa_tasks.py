@@ -35,6 +35,9 @@ import threading
 
 HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
 
+# The folder this copy of the application is in: another may be installed
+_PACKAGE_PARENT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 # Set for a task's process, to the pid of what started it. A task it starts
 # stays in its process group, for stopping the outer task to end both.
 _IN_TASK = "SOLARVIEWER_IN_CASA_TASK"
@@ -52,7 +55,9 @@ if sys.platform == "linux":
         sys.exit(1)  # what started it died before that took hold
 
 import sqlite3  # before casatools, or it cannot be imported at all
+sys.path.insert(0, sys.argv[1])  # (this copy, not the one installed)
 import solar_radio_image_viewer  # sends CASA's log to the null device
+del sys.path[0]
 
 request = json.load(sys.stdin)
 try:
@@ -140,7 +145,7 @@ class CasaTask:
             if self.stopped:
                 raise CasaTaskError(f"{self.task} was stopped")
             process = self._process = subprocess.Popen(
-                [sys.executable, "-c", _SCRIPT],
+                [sys.executable, "-c", _SCRIPT, _PACKAGE_PARENT],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
