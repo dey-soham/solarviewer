@@ -63,9 +63,10 @@ class _Look(QObject):
 
 
 def _look_around(path, files, folder=None, known=None, cancelled=None):
-    """The companions.Around of the image ``path`` of ``files``, from the one
-    that is ``known`` if that is of its series."""
-    if folder is None and known is not None and known.files is files and known.holds(path):
+    """The companions.Around of the image ``path`` of ``files``, the others in
+    the ``folder`` if not beside it: from the one that is ``known`` if that is
+    of its series."""
+    if known is not None and known.files is files and folder in (None, known.folder) and known.holds(path):
         return known.at(path, cancelled)
     return look(path, files, folder, cancelled)
 
@@ -133,7 +134,7 @@ class CompositeControlsMixin:
         shows that."""
         self._end_look()
         files, path = self.composite_files()
-        look = self._composite_look = _Look(path, files, folder, known)
+        look = self._composite_look = _Look(path, files, folder or self.composite_folder, known)
         look.ended.connect(self._looked, Qt.QueuedConnection)
         look.start()
 
@@ -230,7 +231,7 @@ class CompositeControlsMixin:
         try:
             self._composite_found = run_in_thread(
                 self, "Looking for the images of the same time…", _look_around,
-                path, files, None, self._around_known(), stop.is_set,
+                path, files, self.composite_folder, self._around_known(), stop.is_set,
             )
         except Cancelled:
             stop.set()

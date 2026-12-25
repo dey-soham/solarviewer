@@ -144,25 +144,39 @@ class _Group(NamedTuple):
     names: list  # these names
 
 
+class _Listing(NamedTuple):
+    """The folders that are looked into, and what was in them."""
+
+    folder: Optional[str]  # where the others were to be looked for, None: beside the image
+    folders: list  # (MHz, folder)
+    changes: object  # as files.changes() gave it
+    groups: list  # of _Group
+
+
 def look(path, files=HERE, folder=None, cancelled=None):
     """What there is :class:`Around` the image ``path`` of ``files``; None once
-    ``cancelled()``. ``folder``: where to look, instead of beside the image."""
+    ``cancelled()``. ``folder``: where the others are, if not beside the image."""
     path = files.path.abspath(path)
-    folders = frequency_folders(folder, files.listdir) if folder else []
-    if not folder:
-        folder = files.path.dirname(path)
-        if name_frequency(folder) is not None:
-            folders = frequency_folders(files.path.dirname(folder), files.listdir)
-    folders = folders or [(None, folder)]
+    beside, folders = files.path.dirname(path), []
+    if folder or name_frequency(beside) is not None:
+        folders = frequency_folders(folder or files.path.dirname(beside), files.listdir)
+    folders = folders or [(None, folder or beside)]
+    if beside not in [place for _, place in folders]:  # (the images before and after it are still there)
+        folders.append((name_frequency(beside), beside))
+    return _read(path, files, _list(path, files, folder, folders), cancelled)
+
+
+def _list(path, files, folder, folders):
+    """The :class:`_Listing` of the ``folders`` as they are now."""
     changes = files.changes([place for _, place in folders])
-    groups = _groups(path, folders, files)
-    return _read(path, files, folders, changes, groups, cancelled)
+    return _Listing(folder, folders, changes, _groups(path, folders, files))
 
 
 def _groups(path, folders, files):
     """The images of the ``folders`` that may belong with ``path``: those named
     like it but for the numbers, where there are such (not the residuals, the
-    other Stokes parameters, the converted copies)."""
+    other Stokes parameters, the converted copies), and at its own frequency
+    those beside it alone."""
     own, groups = _kind(path), []
     for frequency, folder in folders:
         found = {}
@@ -174,18 +188,21 @@ def _groups(path, folders, files):
                 images = alike
             named = sorted((_FREQUENCY.sub("", os.path.basename(image)), image) for image in images)
             groups.append(_Group(mhz, [image for _, image in named], [name for name, _ in named]))
-    if not any(path in group.paths for group in groups):  # (looked for in another folder)
+    if not any(path in group.paths for group in groups):  # (its name is not one of an image)
         groups.append(_Group(name_frequency(path), [path], [_FREQUENCY.sub("", os.path.basename(path))]))
-    return groups
+    its = next(group for group in groups if path in group.paths)
+    return [group for group in groups if group is its or group.frequency is None or group.frequency != its.frequency]
 
 
 def _kind(path):
     return _NUMBER.sub("#", os.path.basename(path))
 
 
-def _read(path, files, folders, changes, groups, cancelled):
-    """The :class:`Around` of ``path`` from the headers of these ``groups``: of
-    large ones those of the files about it, and then of all if it is alone."""
+def _read(path, files, listing, cancelled):
+    """The :class:`Around` of ``path`` from the headers of what is in the
+    ``listing``: of large folders those of the files about it, and then of all if
+    it is alone."""
+    groups = listing.groups
     whole = sum(len(group.paths) for group in groups) <= files.most
     own = next(group for group in groups if path in group.paths)
     place, count = own.paths.index(path), max(8, files.most // len(groups))
@@ -200,7 +217,7 @@ def _read(path, files, folders, changes, groups, cancelled):
             return None
         named = [_named(frame, frequency) for frame, (_, frequency) in zip(frames, asked)]
         series = Series([known or frame for known, frame in zip(named, frames) if known or frame.path == path])
-        around = Around(path, files, folders, changes, groups, series, None if everything else (place, count))
+        around = Around(path, files, listing, series, None if everything else (place, count))
         if len(series.spectrum(around.index)) > 1 or not files.thorough:
             break
     return around
@@ -235,10 +252,10 @@ class Around:
     """The series an image is of, and what can be made of it there. It does not
     change: :meth:`at` gives another for another image."""
 
-    def __init__(self, path, files, folders, changes, groups, series, part):
+    def __init__(self, path, files, listing, series, part):
         self.path, self.files, self.series = path, files, series
         self.index = series.index_of(path)
-        self._folders, self._changes, self._groups = folders, changes, groups
+        self._listing = listing
         self._part = part  # which files were read of a large folder: (about which, how many); None: all
         self._channels, self._plane = [], 0
 
@@ -246,17 +263,14 @@ class Around:
         """The same around ``path``, the image that was stepped to. The folders
         are listed anew where files came or went, and more headers are read near
         the end of those that were; None once ``cancelled()``."""
-        path = self.files.path.abspath(path)
-        places = [place for _, place in self._folders]
-        listed = self._changes == self.files.changes(places)
-        found = [group.paths.index(path) for group in self._groups if path in group.paths] if listed else []
+        path, listing = self.files.path.abspath(path), self._listing
+        same = listing.changes == self.files.changes([place for _, place in listing.folders])
+        found = [group.paths.index(path) for group in listing.groups if path in group.paths] if same else []
         if not found:
-            changes = self.files.changes(places)
-            groups = _groups(path, self._folders, self.files)
-            return _read(path, self.files, self._folders, changes, groups, cancelled)
+            return _read(path, self.files, _list(path, self.files, listing.folder, listing.folders), cancelled)
         if self._part is not None and abs(found[0] - self._part[0]) > self._part[1] // 2 - 4:
-            return _read(path, self.files, self._folders, self._changes, self._groups, cancelled)
-        return Around(path, self.files, self._folders, self._changes, self._groups, self.series, self._part)
+            return _read(path, self.files, listing, cancelled)
+        return Around(path, self.files, listing, self.series, self._part)
 
     def holds(self, path):
         """Whether the image ``path`` is of these: in one of their folders, and
@@ -265,7 +279,12 @@ class Around:
         if self.series.index_of(path) is not None:
             return True
         folder = self.files.path.dirname(path)
-        return any(folder == place for _, place in self._folders) and _kind(path) == _kind(self.path)
+        return any(folder == place for _, place in self._listing.folders) and _kind(path) == _kind(self.path)
+
+    @property
+    def folder(self):
+        """Where the others were looked for, None if beside the image."""
+        return self._listing.folder
 
     @property
     def own(self):

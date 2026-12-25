@@ -53,20 +53,21 @@ class _OtherSeries(Exception):
     """The image shown now has nothing to do with the composite."""
 
 
-def _work_out(composite, place, picture, path, cube, time, before, files, around, stop):
+def _work_out(composite, place, picture, path, cube, time, before, files, folder, around, stop):
     """On a thread: the ``composite`` as a :class:`_Made`, for the image
     ``path`` that lies at ``place`` and was taken at ``time``; None once
     ``stop()``. ``cube``: (its planes, the number of the one shown). With
     ``files`` (of companions) its images are those there are of that time, looked
-    for from ``around`` on, if that is known; else those it names. ``before``:
-    the image it was made for, if another. ``picture`` is the (view, size) that
-    will be drawn; without a view, the one it begins with."""
+    for from ``around`` on, if that is known, or in the ``folder`` where they
+    were; else those it names. ``before``: the image it was made for, if another.
+    ``picture`` is the (view, size) that will be drawn; without a view, the one
+    it begins with."""
     from ..processing.companions import files_of, look, on_plane
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
     if files is not None:
-        around = look(path, files, cancelled=stop) if around is None else around.at(path, stop)
+        around = look(path, files, folder, stop) if around is None else around.at(path, stop)
         if around is None:
             return None
         if before is not None and not around.holds(before):
@@ -119,6 +120,7 @@ class CompositeMixin:
     composite_waits = False  # the image is about to be converted: the composite is made for that
     composite_images = None  # its images, as they were read
     composite_around = None  # the companions.Around of the image
+    composite_folder = None  # the folder its other images are looked for in, None: beside the image
     _composite_drawing = None  # its Drawing on the image shown, None while that has to be made
     _composite_at = None  # the path of the image its files belong to
     _composite_server = None  # where images on a server are looked for
@@ -279,7 +281,7 @@ class CompositeMixin:
             return run_in_thread(
                 self, f"Reading {count} images…", _work_out,
                 composite, place, (view, size), path, (self.planes(), self.plane), self._time_of_image(),
-                before, files, around, stop.is_set,
+                before, files, self.composite_folder, around, stop.is_set,
             )
         except Cancelled:
             stop.set()
@@ -292,7 +294,8 @@ class CompositeMixin:
 
     def _take_composite(self, made):
         self.composite, self.composite_images, self._composite_drawing = made[:3]
-        self.composite_around = made.around or self.composite_around
+        if made.around is not None:
+            self.composite_around, self.composite_folder = made.around, made.around.folder
         self._composite_at, self._composite_note = made.path, ""
         _panes.add(self)
 
@@ -304,7 +307,7 @@ class CompositeMixin:
         if self.composite is None:
             return
         self._end_turning()
-        self.composite = self.composite_images = self._composite_drawing = None
+        self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._composite_seen = None, None
         _panes.discard(self)
@@ -598,14 +601,15 @@ def _save_composite(pane, files):
         layer["path"] = path and named(path)
     for picture in saved["pictures"]:
         picture["path"] = picture["path"] and files.name(picture["path"])
-    return {**saved, "on": pane.composite_on, "of": named(pane.composite_files()[1])}
+    folder = pane.composite_folder and named(pane.composite_folder)
+    return {**saved, "on": pane.composite_on, "of": named(pane.composite_files()[1]), "folder": folder}
 
 
 def _restore_composite(pane, saved, files):
     from ..processing.composite import from_saved
 
     saved = dict(saved)
-    on, own = saved.pop("on"), saved.pop("of")
+    on, own, folder = saved.pop("on"), saved.pop("of"), saved.pop("folder", None)
     remote = isinstance(own, str)
     for image in saved["layers"] + saved["pictures"]:
         named = image["path"]
@@ -614,6 +618,7 @@ def _restore_composite(pane, saved, files):
             files.missing.append(f"A composite goes without {image['path']}: it does not exist.")
     pane.composite, pane.composite_on = from_saved(saved), bool(on)
     pane._composite_at = own if remote else files.find(own)
+    pane.composite_folder = folder if remote or folder is None else files.find(folder)
 
 
 pane_entry("composite", _save_composite, _restore_composite)
