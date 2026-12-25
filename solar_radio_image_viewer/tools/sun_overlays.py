@@ -9,7 +9,7 @@ and lies on the solar disk: moved and sized with it, if the user placed that.
 
 import math
 
-from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, north_of
+from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of
 from ..processing.image_meta import pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
@@ -52,7 +52,9 @@ class SunOverlaysMixin:
             return words
         if diameter is None:
             return "the image has no observation date"
-        return "" if all(map(math.isfinite, centre)) else "the Sun is not on this image's sky"
+        if not all(map(math.isfinite, centre)):
+            return "the Sun is not on this image's sky"
+        return no_frame(self.sun_grid_style["frame"], self._cached_fits_header or {})
 
     def _globe(self):
         """The globe of the image shown (a sun_globe.Globe), what gives the
