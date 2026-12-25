@@ -324,7 +324,8 @@ class MenusMixin:
                      REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
-        """Tools: making new images from images, one or a folder of them."""
+        """Tools: making new images from images, one or a folder of them, and
+        videos; the calculator."""
         menu = menubar.addMenu("&Tools")
         self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
                      "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
