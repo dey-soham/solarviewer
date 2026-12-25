@@ -42,6 +42,7 @@ from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
+from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from ..ui.looks import usual_look
 from ..ui.qt_exit import before_qt_exit
@@ -61,10 +62,14 @@ COMING_MS = 2000  # a file still being written is looked at again after this lon
 
 SECONDS_AHEAD = 2  # of a movie, read before they are shown
 STEPS_AHEAD = 12  # and of the images a held key comes to
-READY = 3  # the images ahead that are made ready while the pane rests
+# The images ahead that are made ready while the pane rests: with the one
+# behind, as many as there are processes. Each has made its first picture then,
+# which takes it a second or two, and a movie begins at once
+READY = max(3, WORKERS - 1)
 REST_MS = 250  # after the last quick step the pane goes over to the image
 BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own image are put away
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
+LONG_MS = 800  # waiting for an image for longer than this is said
 
 # What the user works, among the widgets: the rest can be pressed without effect
 WORKED = (
@@ -326,6 +331,7 @@ class Player(QObject):
         self._way = 1, False  # the last step's: on or back (-1), along the track or by the list
         self._due = 0.0  # when the next image is
         self._late = False  # it is due, and not there yet
+        self._waiting = None  # the activity that says so
         self._holding = False  # the movie stands still for a moment
         self._scrub_to = None  # the place the timeline's mark is dragged to
         self._passed_over = set()  # files said not to open
@@ -338,6 +344,8 @@ class Player(QObject):
         self._rest.timeout.connect(self._rested)
         self._ready = QTimer(self, singleShot=True, interval=CALM_MS)
         self._ready.timeout.connect(self._make_ready)
+        self._long = QTimer(self, singleShot=True, interval=LONG_MS)
+        self._long.timeout.connect(self._say_waiting)
         pictures.made.connect(self._made)
 
     # ------------------------------------------------------------- playing
@@ -373,7 +381,7 @@ class Player(QObject):
         self._begin((pane, *self._followers(pane)))
         if not self._low <= self._at <= self._high or (self.goes == "once" and self._at == self._high):
             self._at = self._low - 1  # (its first image comes next)
-        self.playing, self._late, self._holding, self._onward = True, False, False, 1
+        self.playing, self._holding, self._onward = True, False, 1
         self._passed_over.clear()
         self._watch(True)
         self.changed.emit()
@@ -396,13 +404,14 @@ class Player(QObject):
         the images on their screens, and a movie goes on once that is done."""
         self.settle()
         if self.playing:
-            self._holding, self._late = True, False
+            self._holding = True
+            self._wait(False)
             self._timer.start(CALM_MS)
 
     def _cease(self):
         """Nothing moves any more. Whether it played."""
         played, self.playing = self.playing, False
-        self._late = False
+        self._wait(False)
         self._scrub_to = None
         self._timer.stop()
         self._rest.stop()
@@ -487,10 +496,10 @@ class Player(QObject):
             return
         frame = self._frame(after[0])
         if any(picture is None for _step, picture in frame.values()):
-            self._late = True
+            self._wait(True)
             return
         begun = time.monotonic()
-        self._late = False
+        self._wait(False)
         self._at, self._onward = after
         leader = next(iter(frame))
         if frame[leader][1].error:
@@ -504,6 +513,20 @@ class Player(QObject):
         self._due = max(self._due + 1 / self.fps, now)
         # (however many panes there are to show, the window has its turn)
         self._timer.start(round(1000 * max(self._due - now, 0.25 * (now - begun))))
+
+    def _wait(self, late):
+        """The image that is due is not there yet (``late``), or it is."""
+        if late and not self._late:
+            self._long.start()
+        elif not late:
+            self._long.stop()
+            if self._waiting is not None:
+                self._waiting.finish()
+                self._waiting = None
+        self._late = late
+
+    def _say_waiting(self):
+        self._waiting = begin_activity("Reading the images…", self._page.window(), blocking=False)
 
     def _still(self):
         """Whether nothing moves the view of the panes that play, nor (while
