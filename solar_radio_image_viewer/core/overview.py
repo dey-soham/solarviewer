@@ -370,11 +370,22 @@ class Overview(QWidget):
         chosen = self.grid.selected
         return [self._paths[number] for number in self.grid.cells.numbers.tolist() if number in chosen] if chosen else []
 
+    def _images_there(self):
+        """The images there are, in the order of time: those along the
+        timeline, but the file list's while the planes of a cube are on that."""
+        timeline = self._pane.timeline
+        return self._pane._file_list if timeline.along_planes else timeline.steps
+
+    def _peaks(self):
+        """What is known of the peaks of ``_images_there()`` (PaneTimeline.peaks())."""
+        timeline = self._pane.timeline
+        return None if timeline.along_planes else timeline.peaks()
+
     def _follow_timeline(self):
         """The image on screen, or the images there are, may be others."""
         if not self.isVisible():
             return
-        if self._pane.timeline.steps is not self._steps or self._pane._file_list is not self._files:
+        if self._images_there() is not self._steps or self._pane._file_list is not self._files:
             self._take_images()
         else:
             self._mark()
@@ -383,7 +394,7 @@ class Overview(QWidget):
         """Show the images there are."""
         pane = self._pane
         others = pane._file_list is not self._files
-        self._steps, self._files = pane.timeline.steps, pane._file_list
+        self._steps, self._files = self._images_there(), pane._file_list
         if others:
             if self._files and self._numbers.keys().isdisjoint(self._files):
                 self._begin_anew()
@@ -483,7 +494,7 @@ class Overview(QWidget):
         """The button says which order it is, and how far the images are
         measured for it."""
         text = next(text for name, text, _tip in ORDERS if name == self._order)
-        peaks = self._pane.timeline.peaks() if self._order != "time" else None
+        peaks = self._peaks() if self._order != "time" else None
         if peaks is not None and not peaks[1].all():
             text += f" · {peaks[1].mean():.0%}"
         self._order_button.setText(text)
@@ -502,7 +513,7 @@ class Overview(QWidget):
     def _in_order(self, steps):
         """``steps`` in the order chosen: in that of time as long as what they
         are ordered by is not known."""
-        peaks = self._pane.timeline.peaks() if self._order != "time" else None
+        peaks = self._peaks() if self._order != "time" else None
         if peaks is None or not peaks[1].all():
             return steps
         by = peaks[0] if self._order == "peak" else np.abs(np.diff(peaks[0], prepend=np.nan))
@@ -550,9 +561,9 @@ class Overview(QWidget):
 
     def _on_screen(self):
         """The number of the image on screen, or -1."""
-        timeline = self._pane.timeline
-        place = timeline.place_on_screen()
-        return self._numbers.get(timeline.steps[place], -1) if 0 <= place < len(timeline.steps) else -1
+        pane, images = self._pane, self._images_there()
+        place = (pane if pane.timeline.along_planes else pane.timeline).place_on_screen()
+        return self._numbers.get(images[place], -1) if 0 <= place < len(images) else -1
 
     def _mark(self):
         """The image on screen is marked, and seen where they are in the order
@@ -1119,7 +1130,7 @@ class OverviewMixin:
             return
         self._canvas_stack.setCurrentIndex(1)
         if path and path != self.image_on_screen()[0]:
-            if self.place_in_list(path) >= 0:
+            if self.place_in_list(path) >= 0 and not self.timeline.along_planes:
                 self.page.player.go_to(self, path)
             elif self.go_to_file(path) is False and not os.path.exists(path):
                 self.show_status_message(f"{os.path.basename(path)} is not there any more")
