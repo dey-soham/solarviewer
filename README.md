@@ -24,41 +24,55 @@
 
 ## ✨ Features
 
-**SolarViewer** is a feature-rich desktop application designed for solar physics research. It provides a full-featured multi-tab interface with comprehensive analysis tools, including helioprojective coordinate support for FITS and CASA image formats with specialized tools for radio astronomy.
+**SolarViewer** is a desktop application for people who image the Sun at radio wavelengths. It opens FITS and CASA images, puts radio and EUV images of one moment together, measures sources through hundreds of images, and makes the figures and videos.
 
-### 📊 Analysis & Visualization
+### 📊 Images
 
-- **Statistical Analysis** — Detailed statistics for images and selected regions
-- **2D Gaussian Fitting** — Fit Gaussian profiles to radio sources
-- **Region Selection** — Rectangle and ellipse tools for region-of-interest analysis
-- **Multiple Colormaps** — Choose from scientific colormaps with linear, log, sqrt, and custom stretches
-- **Contour Overlays** — Overlay multi-wavelength contours (e.g., radio on EUV) with automatic coordinate reprojection
-- **Stokes Parameters** — Full polarization support (I, Q, U, V, L, Lfrac, Vfrac, PANG)
+- **Composite images** — Two to eight frequencies in one picture, a colour each; radio over an EUV image with the noise transparent; an EUV disk inside a coronagraph image; three channels or three times as red, green and blue; Stokes I with V coloured by its sign. Or the contours of every frequency, in the same colours
+- **Timeline** — Play and scrub through a folder of images in a strip under the image, with the light curve along it; follow a folder that is still being written
+- **Overview** — A whole folder as small pictures, by time and frequency; the images selected open side by side, or become a figure, a video or a composite
+- **Cubes and differences** — Every channel or time plane of a cube; running, base and ratio difference images
+- **Compare** — Up to six images side by side, linked in zoom, cursor, frame, range and regions
+- **Stokes products** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
+- **Solar X/Y and brightness temperature** — One click each, as views of the open file; also for whole folders
+- **Contours** — Up to ten layers from other images, placed on the sky whatever their coordinates and observer
+- **Overlays** — Solar disk, heliographic grid, scale bar and compass, plasma levels, beam
+- **Colormaps and stretches** — Linear, log, square root, power, asinh, histogram equalisation and ZScale, presets for AIA, HMI, LASCO, SUVI and STEREO, radial filter for coronagraph images
 
-### 🌐 Data Access & Downloads
- 
-- **Remote Access (SSH/SFTP)** — Browse and open files directly from remote servers with local caching
-- **Helioviewer Browser** — Browse and download images from NASA's Helioviewer API with time-series playback
-- **Solar Data Downloader** — Download images from SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise to mean solar brightness as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
-- **Radio Data Downloader** — Download solar radio dynamic spectra as FITS for the Dynamic Spectra Viewer: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the radio receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
-- **Solar Activity Viewer** — Browse solar events (flares, CMEs, active regions), view context images and radio spectra, and plot GOES X-ray light curves
- 
-### 🎬 Video Creation
- 
-- **Time-lapse Videos** — Create MP4 videos from image sequences
-- **Contour Overlays** — Overlay radio contours on EUV/optical base images
-- **Custom Annotations** — Add timestamps, colorbars, and min/max plots
-- **Preview Mode** — Real-time preview before rendering
- 
-### 🔧 Advanced Tools
- 
-- **Log Console** — Internal console to view application logs and debugging information
-- **Dynamic Spectra Viewer** — Advanced viewer for radio spectra with RFI masking (ROI/Global), bandpass normalization, cross-section analysis, and a linear or logarithmic frequency axis (logarithmic by default for the spacecraft receivers' kHz–MHz channels)
-- **Create Dynamic Spectra** — Build a dynamic spectrum FITS (and PNG) from Measurement Sets (`.ms` or `.MS`; one MS per subband or a single multi-channel MS), on this machine or on an SSH server (direct, or as a Slurm job for large sets). The window runs without casacore; only the machine that runs the engine needs python-casacore (and paramiko is needed for Server mode)
-- **LOFAR/SIMPL Support** — Calibration table visualizer and pipeline log viewer
-- **Coordinate Transformations** — Convert between RA/Dec and helioprojective coordinates
-- **Phase Center Tool** — Shift image phase centers for radio interferometry data
-- **Export Options** — Export to FITS, CASA image, PNG, and region files
+### 📏 Measuring
+
+- **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
+- **Time series** — Light curves, spectra, time–distance maps and the position of a source through all images of a folder
+- **Source fitting** — 2D Gaussian fit with the size deconvolved from the beam
+- **Ruler and profiles** — Distances and cuts, saved as CSV with pixel and sky positions
+- **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
+
+### 🖼️ Figures and Videos
+
+- **Export figure** — With a preview, at the width of a column, a page or a slide, as PDF, PNG, SVG or TIFF; copy the picture, or copy it as a Python script
+- **Annotations** — Text, arrows, shapes and solar-radius circles, put on the image with the mouse
+- **Create video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays, a light curve and a second panel; what the preview shows is what is written
+
+### 🌐 Data
+
+- **Servers** — Browse, open and step through images on servers over SSH, each fetched once and kept in a local cache; follows `~/.ssh/config` (aliases, keys, gateways) and asks for two-factor codes
+- **Helioviewer browser** — Images of the Sun from Helioviewer (SDO, SOHO, STEREO, Solar Orbiter and more) and OVRO-LWA's daily movie around the time of your image: playback, differences, a second layer, export to MP4, GIF and PNG, and the frame's FITS in the viewer, in a new tab, beside your image or as contours
+- **Solar data downloader** — SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES SUVI and STEREO, prepared for the viewer (north up, one image per file, counts per second or calibrated units; LASCO is calibrated to mean solar brightness as NRL level 1 with NRL's monthly background in a second HDU, see `solar_radio_image_viewer/solar_data_downloader/LASCO_CALIBRATION.md`; STEREO COR1 and COR2 polarizer triplets likewise as SECCHI level 1 with the team's monthly background, see `solar_radio_image_viewer/solar_data_downloader/SECCHI_CALIBRATION.md`)
+- **Radio data downloader** — Dynamic spectra as FITS: RSTN spectrographs, e-CALLISTO stations, OVRO-LWA (only the time range asked for is read from its daily file) and the receivers of Wind/WAVES, STEREO/WAVES, Parker Solar Probe/FIELDS and Solar Orbiter/RPW (from NASA's SPDF, in the files' own units)
+- **Solar activity** — The flares, radio bursts, CMEs and active regions of a day along one time band, with images, radio spectra and the GOES X-ray light curve
+
+### 🔧 Radio Tools
+
+- **Dynamic spectrum viewer** — RFI flagging, masks, background, profiles, drift rates, figures; linear or logarithmic frequency axis; a line shows where the image on screen is in time and frequency: drag it to go through the images
+- **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
+- **Calibration table visualizer and log viewer** — For LOFAR/SIMPL pipelines
+- **Phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
+
+### 🧭 The Application
+
+- **Sessions** — Save and reopen the whole workspace; after a crash, SolarViewer offers it back
+- **Command palette** (Ctrl+K) — Find any command, colormap, tab or recent file by its name
+- **Dark and light theme**, keyboard shortcuts for everything (F1), and commands that say why they cannot act
 
 ---
 
@@ -131,7 +145,7 @@ uv venv ~/.sv -p 3.12 && source ~/.sv/bin/activate
 uv pip install solarviewer
 ```
 
-`python-casacore` is not installed on macOS (it would have to be compiled there). Only the Calibration Table Visualizer and Create Dynamic Spectra with *Run on = This computer* need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
+`python-casacore` is not installed on macOS (it would have to be compiled there). Only reading calibration tables and Create Dynamic Spectra with *Run on = This computer* need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
 
 ### Install from Source
 
@@ -240,25 +254,25 @@ solarviewer
 # or
 sv
 
-# Open a specific file
-solarviewer path/to/image.fits
+# Open images, a folder of images, a saved session
+solarviewer sun_1.fits sun_2.fits
+solarviewer observations/2023-03-10/
+solarviewer burst.svsession
 ```
 
-### LOFAR Tools
+### Its Other Windows
+
+Each opens from the menus, or by a command of its own (`--help` says what it takes):
 
 ```bash
-viewcaltable       # Calibration table visualizer
-viewlogs           # Pipeline log viewer
+viewds spectrum.fits                  # Dynamic spectrum viewer
+createds *.ms                         # Create dynamic spectra from Measurement Sets
+viewsolaractivity 2023-03-10          # Solar activity of a day
+heliobrowser 2023-03-10T13:25         # Images of SDO, SOHO and others around a time (UTC)
+viewcaltable bandpass.cal             # Calibration tables
+viewlogs pipeline.log                 # Log viewer
 ```
 
-### Other Tools
-
-```bash
-viewsolaractivity  # Solar events browser
-heliobrowser       # Helioviewer browser
-viewds             # Dynamic spectra viewer
-createds           # Create dynamic spectra from Measurement Sets
-```
 ---
 
 ## 💻 Command Line Interface
@@ -266,12 +280,16 @@ createds           # Create dynamic spectra from Measurement Sets
 ### Command Line Interface (`solarviewer` / `sv`)
 
 ```bash
-solarviewer [OPTIONS] [IMAGEFILE]
+solarviewer [OPTIONS] [PATH ...]
+
+A path is an image (FITS or CASA), a dynamic spectrum, or a folder of images,
+which opens at its first one. Several paths open a tab each.
 
 Options:
+  -f, --fast        Start with Fast load on: large images open at a lower resolution, sooner
+  --theme THEME     dark or light (otherwise the theme last used); --light is short for --theme light
   --install         Install desktop integration
   --uninstall       Uninstall desktop integration
-  --light           Start with light theme
   -v, --version     Show version and exit
   -h, --help        Show help message
 ```
@@ -285,38 +303,45 @@ Options:
 <details>
 <summary><b>SolarViewer Controls</b></summary>
 
-#### File Controls
-- **Open Image** (Ctrl+O) — Open a FITS file, or a CASA image by opening its folder
-- **Open Recent** — Reopen one of the last thirty images; the Open dialog starts in the last image's folder
-- **Drag and drop** — Drop FITS files or CASA images onto the window
-- **[ and ]** — Previous / next image in the same folder ({ and } for the first / last)
-- **Export Figure** — Save current view as image
-- **Export as FITS** — Export data as FITS file
+#### Files
+- **Open image…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), or a CASA image by opening its folder
+- **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra
+- **Open recent** — The last thirty images
+- **Export figure…** (Ctrl+S), **Export image as**, **Export region as** — In the File menu; **Copy picture** (Ctrl+C) and **Copy as Python** in the Image menu
+- **Save session…** (Ctrl+Shift+S) — All tabs as they are now; opened again like an image
+
+#### Going Through Images
+- **[ and ]** — Previous / next image of the folder ({ and } for the first / last); images written meanwhile are found
+- **Timeline** — The strip under the image: click to go to a time, drag along it; Space plays and stops, Shift+drag marks a part to play
+- **Alt+Up / Alt+Down** — The image of the same time at a higher / lower frequency
+- **, and .** — Previous / next plane of a cube
+- **O** — Overview: the folder as small pictures; a double-click goes to an image
+- **C** — Composite image: choose what to put into one picture; then C shows the one image, and the composite again
+- **Image → Difference** — Running, base and ratio difference images
 
 #### Navigating the Image
 - **Scroll or pinch** — Zoom about the pointer
 - **Middle-drag** — Pan (left-drag too, with the Pan tool)
 - **Right-drag** — Zoom to the box drawn
 - **Double-click** — Zoom in with the Pan tool (Shift+double-click zooms out)
+- **Right-click** — What can be done at that spot, or with the region there
 - **R / 1 / + / -** — Reset the view, 1°×1° view, zoom in, zoom out
 - **Arrow keys** — Pan
-- **Help → Keyboard Shortcuts** (F1) — Every shortcut, read from the menus
+- **Command palette** (Ctrl+K) and **Keyboard shortcuts** (F1) — Every command and every key
 
-#### Display Controls
-- **Colormap** — Choose visualization colormap
-- **Stretch** — Linear, log, sqrt, power-law options
-- **Gamma** — Adjust power-law exponent
-- **Min/Max** — Manual or auto display range
+#### Display
+- **Colormap and stretch** — In the bar above the image; the presets are in the Image menu
+- **Intensity range** — Drag the ends of the histogram, type Min and Max, or take Auto, 1–99% or 0.1–99.9%; **Keep for next images** holds it along a series
+- **Overlays** — Beam, solar disk, contours, coordinate grid, Sun grid and scale bar, each with its settings beside its switch
+- **RMS box…** — Where the noise is measured
+- **Fast load** — Reads large images at a lower resolution
 
-#### Region Tools
-- **Rectangle/Ellipse Selection** — Select regions for analysis
-- **Export Region** — Save as CASA region file
-- **Export Sub-image** — Extract region as new image
-
-#### Analysis Tools
-- **Fit 2D Gaussian** — Gaussian source fitting
-- **Image Statistics** — Full image statistics
-- **Region Statistics** — Selected region statistics
+#### Measuring
+- **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
+- **Image → Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
+- **Time series…** (Ctrl+Shift+T) — The regions measured in all images of the folder
+- **Ruler and Profile** — A distance, a cut through the image; Esc gives up
+- **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
 
 </details>
 
@@ -329,30 +354,34 @@ solarviewer/
 ├── solar_radio_image_viewer/
 │   ├── main.py                 # Entry point
 │   ├── viewer.py               # Main window + image tab (combines the mixins below)
-│   ├── core/                   # Viewer building blocks: panels, figure toolbar, loading,
-│   │                           #   rendering, canvas (zoom/pan), contours, file navigation,
-│   │                           #   presets, exports, menus, help, tool windows, remote mode
-│   ├── tools/                  # Interactive tools: ROI stats, ruler, profiles, fitting,
-│   │                           #   annotations, TB mode, HPC view, solar disk, solar events
+│   ├── core/                   # The main window and its panes: panels, loading, rendering,
+│   │                           #   canvas (zoom/pan), contours, file navigation, compare
+│   │                           #   pages, timeline and playing, planes, differences,
+│   │                           #   composites, sessions, presets, exports, menus, help
+│   ├── tools/                  # On the image: regions and their statistics, ruler, profiles,
+│   │                           #   fitting, annotations, Solar X/Y and K views, solar disk,
+│   │                           #   Sun grid and scale bar, solar events
 │   ├── dialogs/                # One module per dialog
-│   ├── ui/                     # Shared UI: themes/styles, icons, tab bar, segmented control,
-│   │                           #   colormap selector
-│   ├── processing/             # Qt-free image processing: pixel I/O, metadata, Stokes,
-│   │                           #   RMS, TB/flux maps, norms, CASA task runner
-│   ├── coordinates/            # Helioprojective conversion, phase-center shift
-│   ├── video/                  # Video creation (creator, dialog, utils)
-│   ├── noaa_events/            # Solar events browser (window, tabs, workers, cache)
-│   ├── solar_data_downloader/  # SDO/AIA, IRIS, etc.
+│   ├── ui/                     # Shared UI: themes/styles, icons, widgets, activity and errors,
+│   │                           #   histogram, timeline strip, command palette, batch window
+│   ├── processing/             # Qt-free image processing: pixel I/O, metadata, Stokes, RMS,
+│   │                           #   norms, planes, differences, series of images, composites,
+│   │                           #   TB/flux maps, CASA task runner
+│   ├── coordinates/            # Solar X/Y conversion, where the Sun and the observer are,
+│   │                           #   phase centre shift
+│   ├── analysis/               # The Time series window
+│   ├── video/                  # Video creation (creator, frames, overlays; its window in ui/)
+│   ├── noaa_events/            # Solar activity (window, tabs, workers, cache)
+│   ├── solar_data_downloader/  # SDO, IRIS, SOHO, GOES SUVI, STEREO, and their calibration
 │   ├── radio_data_downloader/  # Radio data archives
-│   ├── solar_context/          # Real-time solar data
+│   ├── solar_context/          # Flares, CMEs, active regions and spectra of a day
 │   ├── remote/                 # Remote file access (SSH/SFTP)
-│   ├── pipeline/               # LOFAR/SIMPL pipeline tools (caltables, dynamic spectra, logs);
-│   │                           #   the spectrum viewer is split into canvas, files, masks,
-│   │                           #   navigation and saving modules
-│   ├── utils/                  # Networking helpers (rate limiter, sessions, update checker)
-│   ├── helioviewer_browser.py  # Helioviewer API browser (window, playback)
-│   ├── helioviewer_data.py     #   instruments, cadences, image downloads
-│   ├── helioviewer_export.py   #   saving frames, GIF/MP4, batch download
+│   ├── pipeline/               # LOFAR/SIMPL pipeline tools (calibration tables, dynamic spectra,
+│   │                           #   logs); each window is split into modules for reading,
+│   │                           #   plotting and saving
+│   ├── utils/                  # Networking, whole files, own processes, command line, updates
+│   ├── helioviewer_browser.py  # Helioviewer browser (window, playback)
+│   ├── helioviewer_*.py        #   its catalogue, timeline, layers, downloads and exports
 │   ├── shape_annotations.py    # Shape annotations and solar-radii overlays
 │   ├── install_utils.py        # Desktop integration (install/uninstall)
 │   ├── tutorial.py             # Tutorial
