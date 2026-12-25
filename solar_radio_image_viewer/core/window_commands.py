@@ -60,6 +60,7 @@ class CommandPaletteMixin:
         palette.closed.connect(lambda: setattr(self, "command_palette", None))
         palette.chosen.connect(self._run_entry)
         self.command_palette = palette
+        self.activateWindow()  # (to be typed in: the tutorial opens it from a window of its own)
 
     @staticmethod
     def _run_entry(entry):

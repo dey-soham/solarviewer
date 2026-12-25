@@ -172,6 +172,7 @@ _MENU_KEYS = (
     ("Ctrl+Q", "{File → Exit}"),
     ("Ctrl+D", "{View → Switch to light mode} (or to dark mode)"),
     ("F11", "{View → Toggle fullscreen}"),
+    ("Ctrl+K", "{View → Command palette…}"),
     ("Ctrl+L", "{View → Log console}"),
     ("Ctrl+M", "{Image → Image metadata…}"),
     ("F5", "{Image → Display presets → Auto}"),
@@ -229,7 +230,8 @@ SECTIONS = (
         Heading("Start SolarViewer"),
         Bullets((
             "From a terminal: %%solarviewer%% (or %%sv%%); with images or folders to open them at once, "
-            "each in a tab, as in %%solarviewer image.fits%%.",
+            "each in a tab, as in %%solarviewer image.fits%%; with a saved session ([[sessions]]) to open "
+            "all that is in it.",
             "%%--fast%% starts with **Fast load** on, %%--light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
             "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
@@ -270,6 +272,13 @@ SECTIONS = (
         Para("One window holds the images: they are opened, shown, measured and saved here. "
              "The numbers on the drawing match the list under it."),
         Figure("main-window", _MAIN_WINDOW_LEGEND),
+        Heading("Find a command by its name"),
+        Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
+             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
+             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
+             "recent files, and the images of the open folder by a part of their names. What cannot be "
+             "used now is greyed, and says why."),
+        Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
             "mode**). {File → Preferences…|Ctrl+,} has the theme too, the size of text and controls "
@@ -284,9 +293,10 @@ SECTIONS = (
                  "A CASA image is a folder: double-click it, or select it and press **Open**.",
                  "File → Open image…"),
             "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`; "
-            "a folder opens at its first image. "
-            "An empty tab offers **Open file…** and **Paste path**, and lists the latest images "
-            "under **Recent**.",
+            "a folder opens at its first image.",
+            "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
+            "session, a server, a download. **Paste path** opens the path on the clipboard. Under "
+            "**Recent** are the last files opened, each with a small picture of it.",
             "{File → Open recent} lists the last 30 images and spectra opened; the status bar shows "
             "the full path of the one under the pointer. **Clear list** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
@@ -346,6 +356,38 @@ SECTIONS = (
             "**Image metadata** lists its axes.",
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
+        )),
+    )),
+    Section("sessions", "Images", "Sessions", (
+        Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
+             "side by side, and of each image what is shown of it, its range and colours, its overlays "
+             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
+             "they are: a session only says which they are."),
+        Steps((
+            Item("{File → Save session…} saves what is open to a small file (.svsession).",
+                 "File → Save session…"),
+            Item("{File → Open session…} opens it as it was. So do {File → Open recent}, the file dropped "
+                 "on the window, and %%solarviewer burst.svsession%%.",
+                 "File → Open session…"),
+            "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
+            "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
+            "keeps what has opened so far.",
+        )),
+        Bullets((
+            "Saved in the folder of its images, a session can be moved or given to others together "
+            "with that folder.",
+            "Images that are gone are named in one message, and the rest opens.",
+            "An image on a server opens once you connect to that server again, which its tab offers. "
+            "A session never holds a password.",
+        )),
+        Heading("The last session"),
+        Bullets((
+            "SolarViewer keeps what is open by itself, once a minute and when it is closed: "
+            "{File → Reopen last session} brings it back.",
+            "If SolarViewer did not close as it should, the next start offers **Restore what was open** "
+            "under **Recent**.",
+            "{File → Preferences…|Ctrl+,}, **Startup**, **Start with**: **The last session** opens it at "
+            "every start, unless SolarViewer is started with a file.",
         )),
     )),
     Section("display", "Images", "Display", (
@@ -1112,7 +1154,8 @@ SECTIONS = (
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
-                 "Helioviewer frames, calibration tables and other small downloads, and SunPy's data. "
+                 "Helioviewer frames, the pictures of the recent files, calibration tables and other "
+                 "small downloads, and SunPy's data. "
                  "It clears what you tick. What you download with the **Download** menu is not in it: "
                  "delete that from its folder (%%~/solar_data%% at first).",
                  "File → Manage cache…"),
