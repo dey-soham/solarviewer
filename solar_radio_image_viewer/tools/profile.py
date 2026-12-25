@@ -33,6 +33,7 @@ from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
+from ..utils.whole_files import whole_file
 from .measuring import GIVEN_UP, point_text, take_off
 from .preview import contrast_colors, halo, measure_preview
 
@@ -580,7 +581,7 @@ class ProfileMixin:
                 head += [f"{first.replace(' ', '')}_{sky_unit}", f"{second.replace(' ', '')}_{sky_unit}"]
                 columns += [world_coords[:, 0], world_coords[:, 1]]
             try:
-                with open(filepath, "w", newline="", encoding="utf-8") as f:
+                with whole_file(filepath) as unfinished, open(unfinished, "w", newline="", encoding="utf-8") as f:
                     f.write(f"# Profile from ({x1:.1f}, {y1:.1f}) to ({x2:.1f}, {y2:.1f})\n")
                     writer = csv.writer(f, lineterminator="\n")
                     writer.writerow(head)

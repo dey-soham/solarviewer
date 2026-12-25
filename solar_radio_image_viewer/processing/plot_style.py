@@ -9,8 +9,11 @@ main window's plot.
 """
 
 import copy
+import functools
+import inspect
 import math
 import os
+import re
 
 FONT_FAMILY = ["Inter", "DejaVu Sans"]  # (the second for the signs Inter has not: ☉)
 _ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
@@ -38,6 +41,44 @@ def leave_users_settings():
         reset_settings()
 
 
+def drawable(text):
+    """``text`` as Matplotlib by itself can draw it: with its dollar signs as
+    signs where what is between them is no TeX that it reads ("$10^$ K")."""
+    from matplotlib.cbook import is_math_text
+    from matplotlib.mathtext import MathTextParser
+
+    read = inspect.unwrap(MathTextParser.parse)
+    try:
+        for line in text.split("\n"):
+            if is_math_text(line):
+                read(MathTextParser("path"), line)
+    except ValueError:
+        return _as_typed(text)
+    return text
+
+
+def _as_typed(text):
+    return re.sub(r"(?<!\\)\$", r"\\$", text)
+
+
+def _draw_slips_as_typed():
+    """Matplotlib raises over TeX that it cannot read, whenever the figure is
+    drawn: a slip in a note, or two dollar signs in a unit or in the name of a
+    file, would cost the image. From here on it draws such a text as typed."""
+    from matplotlib.mathtext import MathTextParser
+
+    read = MathTextParser.parse
+
+    @functools.wraps(read)
+    def parse(parser, text, *args, **kwargs):
+        try:
+            return read(parser, text, *args, **kwargs)
+        except ValueError:
+            return read(parser, _as_typed(text), *args, **kwargs)
+
+    MathTextParser.parse = parse
+
+
 def font_params():
     """Matplotlib rcParams that set a figure's text, the superscripts of its
     hours, minutes and seconds too, in the application's own font. {} where
@@ -46,6 +87,7 @@ def font_params():
     if _font_params is None:
         from matplotlib import font_manager
 
+        _draw_slips_as_typed()
         try:
             for name in _FONT_FILES:
                 font_manager.fontManager.addfont(os.path.join(_ASSETS, name))

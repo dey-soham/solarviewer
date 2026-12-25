@@ -23,6 +23,7 @@ from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
+from ..ui.saving import ask_save_path
 from ..version import __version__
 from .compare import MAX_PANES
 from .session import (
@@ -112,8 +113,6 @@ class SessionsMixin:
     # ------------------------------------------------------------- the commands
     def save_session(self):
         """File > Save session…: what is open, to a file the user names."""
-        from ..helioviewer_export import ask_save_path
-
         if not any(pane.current_image_data is not None for pane in self.all_panes()):
             self.statusBar().showMessage(IMAGE_NEEDED)
             return

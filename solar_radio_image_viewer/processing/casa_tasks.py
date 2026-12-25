@@ -26,14 +26,13 @@ they go to the worker process of ``ui.background``, so no Qt in this file.
 
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import threading
 
 from ..utils.own_process import own_environment
+from .temp_files import session_folder
 
 HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
 
@@ -131,11 +130,8 @@ class CasaTask:
 
     def run(self):
         """Run the task and return its result (see :func:`run_casa_task`)."""
-        folder = tempfile.mkdtemp(prefix="solarviewer_task_")
-        try:
+        with session_folder("task") as folder:
             return self._run_in(folder)
-        finally:
-            shutil.rmtree(folder, ignore_errors=True)
 
     def _run_in(self, folder):
         with self._lock:

@@ -13,12 +13,13 @@ from datetime import datetime, timedelta
 import numpy as np
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QFileDialog, QPushButton
+from PyQt5.QtWidgets import QComboBox, QDialog, QHBoxLayout, QLabel, QPushButton
 
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
+from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import SPACE_S
 from ..ui.widgets import button_bar, dialog_layout, link_button
 
@@ -294,13 +295,13 @@ class CallistoView(QDialog):
     def save(self):
         time = hhmm(self.burst[0]).replace(":", "")
         name = f"eCALLISTO_{self.stations.currentText()}_{self.day:%Y%m%d}_{time}.png"
-        target, _ = QFileDialog.getSaveFileName(self, "Save spectrum", name, "PNG image (*.png)")
+        target, _ = ask_save_path(self, "Save spectrum", name, "PNG image (*.png)", ".png")
         if not target:
             return
-        if not os.path.splitext(target)[1]:
-            target += ".png"
-        if not self.image.save(target, "PNG"):
-            show_error(self, "Could not save the spectrum", f"The image could not be saved to:\n{target}")
+        try:
+            save_image(self.image, target, "PNG")
+        except OSError as e:
+            show_error(self, "Could not save the spectrum", f"The image could not be saved to:\n{target}", str(e))
 
     def reject(self):
         self._leave_worker()

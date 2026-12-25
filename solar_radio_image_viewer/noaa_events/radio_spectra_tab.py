@@ -31,6 +31,7 @@ from PyQt5.QtGui import (
     QIcon,
     QImage,
     QImageReader,
+    QImageWriter,
     QKeySequence,
     QPainter,
     QPen,
@@ -61,6 +62,7 @@ from ..ui.download_parts import abandon
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import themed_icon
+from ..ui.saving import ask_save_path, save_image
 from ..ui.styles import (
     CONTROL_HEIGHT,
     FONT_META,
@@ -76,6 +78,7 @@ from ..ui.styles import (
 )
 from ..ui import widgets as shared
 from ..ui.widgets import button_bar, dialog_layout, empty_note, kicker, link_button, segmented
+from ..utils.whole_files import whole_file
 
 from .cache import _noaa_cache, keep
 from .noaa_events import MANY_STATIONS
@@ -1845,17 +1848,19 @@ class RadioSpectraTabMixin:
         real = image_format(path)
         kinds = [real] if real == "png" else [real, "png"]
         filters = ";;".join(f"{FILE_KINDS.get(kind, kind.upper() + ' image')} (*.{kind})" for kind in kinds) + ";;All files (*)"
-        target, _ = QFileDialog.getSaveFileName(self, "Save spectrum", self._spectrum_name(source, real), filters)
+        written = [real, *(bytes(kind).decode() for kind in QImageWriter.supportedImageFormats())]
+        target, _ = ask_save_path(
+            self, "Save spectrum", self._spectrum_name(source, real), filters, *(f".{kind}" for kind in written)
+        )
         if not target:
             return
         suffix = os.path.splitext(target)[1].lstrip(".").lower()
-        if not suffix:
-            suffix, target = real, f"{target}.{real}"
         try:
             if {"jpeg": "jpg"}.get(suffix, suffix) == real:
-                shutil.copyfile(path, target)
-            elif not (self.spectrum_lanes[source].image if real == "srs" else QImage(path)).save(target):
-                raise OSError(f"Could not write {suffix} to {target}")
+                with whole_file(target) as unfinished:
+                    shutil.copyfile(path, unfinished)
+            else:
+                save_image(self.spectrum_lanes[source].image if real == "srs" else QImage(path), target, suffix.upper())
         except OSError as e:
             show_error(self, "Could not save the image", f"The image could not be saved to:\n{target}", str(e))
             return
@@ -1886,7 +1891,8 @@ class RadioSpectraTabMixin:
                 return
         try:
             for source, name in names.items():
-                shutil.copyfile(self._spectra_paths[source], name)
+                with whole_file(name) as unfinished:
+                    shutil.copyfile(self._spectra_paths[source], unfinished)
         except OSError as e:
             show_error(self, "Could not save the images", f"The images could not be saved to:\n{folder}", str(e))
             return
@@ -1896,15 +1902,15 @@ class RadioSpectraTabMixin:
         day = self._spectra_date
         axis = self.day_axis
         name = f"Radio_spectra_{day:%Y%m%d}_{hhmm(axis.start).replace(':', '')}-{hhmm(axis.end).replace(':', '')}.png"
-        target, _ = QFileDialog.getSaveFileName(self, "Save stack", name, "PNG image (*.png)")
+        target, _ = ask_save_path(self, "Save stack", name, "PNG image (*.png)", ".png")
         if not target:
             return
-        if not os.path.splitext(target)[1]:
-            target += ".png"
-        if self.render_spectra_stack(LIGHT_PALETTE).save(target, "PNG"):
-            self.say(f"Saved {os.path.basename(target)}")
-        else:
-            show_error(self, "Could not save the stack", f"The image could not be saved to:\n{target}")
+        try:
+            save_image(self.render_spectra_stack(LIGHT_PALETTE), target, "PNG")
+        except OSError as e:
+            show_error(self, "Could not save the stack", f"The image could not be saved to:\n{target}", str(e))
+            return
+        self.say(f"Saved {os.path.basename(target)}")
 
     def stack_caveats(self, lanes):
         """What a reader of the figure has to know about the data in ``lanes``.
