@@ -4,7 +4,7 @@ those before and after it, for a composite of them (composite.py).
 
 They are looked for in the folder of the image or, if that is named for its
 frequency, in the folders beside it that are too (final_images/FREQ_36.81MHz/):
-on this computer (:data:`HERE`) or on a server (:class:`OnServer`).
+on this computer (:data:`HERE`) or on a server (:class:`OnServer`, :class:`Away`).
 :func:`look` reads the headers and gives an :class:`Around`, which says what can
 be made of the image and with which files; :meth:`Around.at` is the same for the
 next image of the series, as a rule without reading anything. They wait for the
@@ -112,6 +112,22 @@ class OnServer:
     def copies(self, paths, progress=None, cancelled=None):
         local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
         return [local[path] for path in paths]
+
+
+class Away:
+    """The files of a server that there is no connection to: ``why`` nothing is
+    known of them, which is raised by whatever asks."""
+
+    path = posixpath
+    most, thorough = OnServer.most, OnServer.thorough
+
+    def __init__(self, why):
+        self.why = why
+
+    def _asked(self, *_args, **_how):
+        raise ValueError(self.why)
+
+    listdir = changes = frames = copies = _asked
 
 
 HERE = Here()

@@ -361,6 +361,8 @@ class CompositeMixin:
         if self.composite is None:
             return
         self._composite_note, self._composite_drawing = "", None
+        from ..processing.companions import Away
+
         files, path = self.composite_files()
         around = self.composite_around
         if around is not None and around.files is not files:
@@ -373,7 +375,7 @@ class CompositeMixin:
             self._composite_note = "a difference has no composite"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
-        gone = any(not layer.path for layer in self.composite.layers)
+        gone = any(not layer.path for layer in self.composite.layers) and not isinstance(files, Away)
         try:
             with self._plots_put_off():
                 made = self._worked_out(
@@ -408,13 +410,16 @@ class CompositeMixin:
             self.plot_from_controls()
 
     def composite_files(self):
-        """(where the images of its series are: companions.HERE or OnServer;
-        the path there) of the image shown."""
-        from ..processing.companions import HERE, OnServer
+        """(where the images of its series are: companions.HERE, OnServer, or
+        Away while its server is not connected; the path there) of the image
+        shown."""
+        from ..processing.companions import HERE, Away, OnServer
 
-        connection = self._server_connection() if self._is_remote_mode else None
-        if connection is None:
+        if not self._is_remote_mode:
             return HERE, os.path.abspath(self.source_path())
+        connection = self._server_connection()
+        if connection is None:
+            return Away(self._why_away()), self._server_image.path
         if self._composite_server is None or self._composite_server.files.connection is not connection:
             from ..remote.remote_files import RemoteFiles
 

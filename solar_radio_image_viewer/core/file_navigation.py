@@ -526,7 +526,9 @@ class FileNavigationMixin:
         place among them. Returns those that were not in the list before."""
         known = set(self._file_list)
         self._file_list = files
-        self._file_list_index = self._place_of(self._shown_path())
+        self._file_list_index = (
+            self.place_in_list(self._server_image.path) if self._is_remote_mode else self._place_of(self._shown_path())
+        )
         self._update_nav_buttons()
         return [path for path in files if path not in known]
 
