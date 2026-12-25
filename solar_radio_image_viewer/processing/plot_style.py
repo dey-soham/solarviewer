@@ -190,7 +190,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
 
         # Set colorbar label - use custom label or BUNIT from image
         # (none for a quantity without a unit: a ratio's colorbar is bare)
-        colorbar_label = ps.get("colorbar_label", "") or _scaled_unit(cb, bunit or "")
+        colorbar_label = ps.get("colorbar_label", "") or scaled_unit(cb, bunit or "")
         cb_label_kwargs = {"fontsize": ps.get("colorbar_label_fontsize", 10)}
         if text_color:
             cb_label_kwargs["color"] = text_color
@@ -262,7 +262,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
         spine.set_linewidth(border_width)
 
 
-def _scaled_unit(cb, unit):
+def scaled_unit(cb, unit):
     """The colorbar's label for values in ``unit``: "10⁶ K" for values in the
     millions (or thousandths), its ticks then counted in that power, instead
     of a "1e6" standing on its own over the bar."""

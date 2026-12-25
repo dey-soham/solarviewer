@@ -5,7 +5,8 @@ Solar disk overlay: where the Sun is on the image shown, and its drawing.
 import logging
 import math
 
-import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
+from matplotlib.patches import Circle
 
 from ..dialogs.form import settings_applied
 from ..processing.image_meta import casa_obs_time
@@ -155,24 +156,30 @@ class SolarDiskMixin:
             self.show_status_message("No solar disk drawn: the Sun is not on this image's sky")
             return
         try:
-            style = self.solar_disk_style
-            if self.current_wcs:
-                radius = self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
-            else:
-                radius = min(self.current_image_data.shape) / 8
-            circle = plt.Circle(
-                (x, y), radius, fill=False, edgecolor=style["color"], linestyle=style["linestyle"],
-                linewidth=style["linewidth"], alpha=style["alpha"],
-            )
-            ax.add_patch(circle)
-            drawn = [circle]
-            if style.get("show_center", True):
-                arm = radius / 20
-                for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
-                    drawn += ax.plot(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"])
-            for artist in drawn:
-                artist._solar_disk = True
+            for artist in self.disk_artists(x, y, self.disk_radius()):
+                ax.add_artist(artist)
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
             self.show_status_message(f"Error drawing solar disk: {e}")
+
+    def disk_radius(self):
+        """The radius of the disk placed on the image, in its pixels."""
+        if self.current_wcs:
+            return self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
+        return min(self.current_image_data.shape) / 8
+
+    def disk_artists(self, x, y, radius):
+        """The disk of this centre and radius (pixels), for some axes to add."""
+        style = self.solar_disk_style
+        drawn = [Circle(
+            (x, y), radius, fill=False, edgecolor=style["color"], linestyle=style["linestyle"],
+            linewidth=style["linewidth"], alpha=style["alpha"],
+        )]
+        if style.get("show_center", True):
+            arm = radius / 20
+            for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
+                drawn.append(Line2D(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"]))
+        for artist in drawn:
+            artist._solar_disk = True
+        return drawn

@@ -355,3 +355,26 @@ class HistEqNorm(Normalize):
             if not ticks or rounded > ticks[-1]:
                 ticks.append(rounded)
         return ticks
+
+
+def stretch_norm(stretch, vmin, vmax, gamma=1.0, data=None):
+    """The normalization of the stretch called ``stretch``, as the main
+    window draws it. ZScale and histeq are fitted to ``data``, the image to
+    be drawn, when it is given."""
+    if stretch == "log":
+        return log_norm(vmin, vmax)
+    if stretch == "sqrt":
+        return SqrtNorm(vmin=vmin, vmax=vmax)
+    if stretch == "arcsinh":
+        return AsinhNorm(vmin=vmin, vmax=vmax)
+    if stretch == "power":
+        return PowerNorm(vmin=vmin, vmax=vmax, gamma=gamma)
+    if stretch == "zscale":
+        norm = ZScaleNorm(vmin=vmin, vmax=vmax, contrast=0.25, num_samples=600)
+    elif stretch == "histeq":
+        norm = HistEqNorm(vmin=vmin, vmax=vmax, n_bins=256)
+    else:
+        return Normalize(vmin=vmin, vmax=vmax)
+    if data is not None:
+        norm.fit(data)
+    return norm
