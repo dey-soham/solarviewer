@@ -41,6 +41,7 @@ class KeptView(NamedTuple):
     kind: Optional[str]  # its sky frame (wcs_kind)
     wcs: object  # its 2D WCS, or None
     header: dict  # its FITS header, {} without one
+    another: bool = False  # whether a file of another time may replace it
 
 
 def wcs_kind(wcs):
@@ -241,10 +242,13 @@ def _equinox(header):
 def _sky_map(view, wcs, header):
     """Where pixels of the image ``view`` was of are in the image of
     ``wcs``, which is in the other sky frame: a function of arrays of
-    pixel positions (xs, ys), giving them as arrays (NaN off the sky)."""
+    pixel positions (xs, ys), giving them as arrays (NaN off the sky).
+    Of ``another`` image: the same places on the Sun."""
     from ..coordinates.sky_grid import turned
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
+    if view.another:  # (on the Sun, which moves on: seen as the one in RA/Dec has it)
+        solar_header = sky_header
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
     equinox = _equinox(sky_header)
 

@@ -216,7 +216,7 @@ class FileNavigationMixin:
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``threshold_entry``, ``update_tab_name_from_path``, ``window``,
+    ``threshold_entry``, ``update_tab_name_from_path``, ``_view_shown``, ``window``,
     ``with_range_note``
     """
 
@@ -298,6 +298,10 @@ class FileNavigationMixin:
         """The image at ``path`` is read, and takes the place of the one the
         tab shows: its name everywhere, and nothing kept of what was made of
         the one before. Its pixels and header follow at once (load_data)."""
+        # What is marked stays where it is if the new image is in the other
+        # sky frame, as the file of an image shown in Solar XY can be
+        view = self._view_shown()
+        self._marks_from = view and view._replace(another=path != self.source_path())
         self._reset_hpc_state()
         self.imagename = path
         self.session_waiting = None

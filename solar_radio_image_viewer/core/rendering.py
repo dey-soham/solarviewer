@@ -677,7 +677,8 @@ class RenderingMixin:
             if limits is not None:
                 stored_xlim, stored_ylim = limits
         # ...and what is marked on it, where that lies on this one
-        self._carry_marks(kept_view, data.shape[:2], wcs_obj, header)
+        self._carry_marks(kept_view or self._marks_from, data.shape[:2], wcs_obj, header)
+        self._marks_from = None
 
         limits = None if stored_xlim is None or stored_ylim is None else (stored_xlim, stored_ylim)
         ax = self.draw_plot(norm, cmap, stretch, vmin_val, vmax_val, limits, interpolation)
@@ -930,10 +931,13 @@ class RenderingMixin:
             self._marks_carried = view
             if move is not None:
                 self._move_marks(move)
+        except ValueError as e:  # (an image without a time, say)
+            logger.info("The regions and annotations stay at their pixels: %s", e)
         except Exception:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
             self._marks_carried = view
 
+    _marks_from = None  # the view of the image that a file just opened replaces
     marks_moved = 0  # how often: a region is the same one, in other pixels
 
     def _move_marks(self, move):
