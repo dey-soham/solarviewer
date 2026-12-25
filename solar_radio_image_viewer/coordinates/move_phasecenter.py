@@ -6,6 +6,7 @@ from casatools import msmetadata, table, image
 
 from astropy.io import fits
 from astropy.wcs import WCS
+from astropy.wcs.utils import proj_plane_pixel_scales
 import argparse
 import multiprocessing
 import shutil
@@ -16,6 +17,8 @@ from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, take_stokes
 from ..processing.outputs import complete, output_name
 from . import sun_centre
+from .observer import day_alone
+from .sky_grid import sky_wcs
 
 
 def _remove(*paths):
@@ -62,10 +65,13 @@ def centred(data, header):
 
 
 def _pixel_grid(header):
-    """The pixels of a FITS image: how many along x and y, and how large."""
-    return tuple(int(header[f"NAXIS{axis}"]) for axis in (1, 2)) + tuple(
-        abs(float(header.get(f"CDELT{axis}", 1.0))) for axis in (1, 2)
-    )
+    """The pixels of a FITS image: how many along x and y, and how large, in
+    degrees, however its header writes it (CDELT, or a CD or PC matrix)."""
+    try:
+        sizes = proj_plane_pixel_scales(sky_wcs(header))
+    except Exception:  # (without sky coordinates)
+        sizes = (abs(float(header.get(f"CDELT{axis}", 1.0))) for axis in (1, 2))
+    return tuple(int(header[f"NAXIS{axis}"]) for axis in (1, 2)) + tuple(float(size) for size in sizes)
 
 
 FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
@@ -79,13 +85,13 @@ def _check_like(header, shift):
     if grid[:2] != reference[:2]:
         sizes = [f"{nx} × {ny}" for nx, ny, *_ in (grid, reference)]
         raise ValueError(f"It has {sizes[0]} pixels, and the reference image {sizes[1]}")
-    if not np.allclose(grid[2:], reference[2:], rtol=1e-4):
-        raise ValueError("Its pixels are not as large as those of the reference image")
     own, other = header_frame(header), "solar" if shift["is_hpc"] else "radec"
     if own is None:
         raise ValueError(NO_SKY)
     if own != other:
         raise ValueError(f"It is in {FRAMES[own]}, and the reference image in {FRAMES[other]}")
+    if not np.allclose(grid[2:], reference[2:], rtol=1e-4):
+        raise ValueError("Its pixels are not as large as those of the reference image")
 
 
 def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
@@ -332,10 +338,11 @@ class SolarPhaseCenter:
         """
         from astropy.time import Time
 
+        from ..processing.series_frames import utc_time
         from .observer import sun_radec
 
         if not isinstance(obs_time, Time):
-            obs_time = Time(obs_time, scale="utc")
+            obs_time = Time(utc_time(obs_time) or obs_time, scale="utc")
         if imagename is not None and header is None:
             header = fits.getheader(readable_image_path(imagename))
 
@@ -555,24 +562,10 @@ class SolarPhaseCenter:
             radeg = header.get("CRVAL1", 0)
             decdeg = header.get("CRVAL2", 0)
 
-        # Extract cell size and imsize from FITS header
-        if self.cellsize is None or self.imsize is None:
-            try:
-                cunit1 = header.get("CUNIT1", "deg").lower()
-                cdelt1 = np.abs(header.get("CDELT1", 1))
-
-                if "arcsec" in cunit1:
-                    self.cellsize = cdelt1
-                else:
-                    # Assume degrees
-                    self.cellsize = cdelt1 * 3600.0
-
-                self.imsize = header.get("NAXIS1", 512)
-            except Exception as e:
-                print(f"Error extracting image properties: {e}")
-                result["true_ra"] = radeg
-                result["true_dec"] = decdeg
-                return result
+        # The cell size (arcsec) and the size of the image, if they were not given
+        nx, _ny, cell, _cell_y = result["grid"]
+        self.cellsize = cell * 3600.0 if self.cellsize is None else self.cellsize
+        self.imsize = nx if self.imsize is None else self.imsize
 
         # Step 1: Get TRUE solar position
         if is_hpc:
@@ -583,7 +576,9 @@ class SolarPhaseCenter:
         else:
             # For RA/Dec images, get position from ephemeris
             obs_time = self.get_observation_time(working_fits)
-            if obs_time:
+            if day_alone(header):
+                result["assumed"] = "it gives the day it was taken, but not the time"
+            elif obs_time:
                 try:
                     true_ra, true_dec = self.get_solar_position(
                         obs_time, working_fits, header
