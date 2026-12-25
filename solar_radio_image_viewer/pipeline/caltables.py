@@ -14,6 +14,7 @@ beside Qt, and a read that hangs can be stopped.
 
 import io
 import os
+import pickle
 import subprocess
 import sys
 import warnings
@@ -342,10 +343,41 @@ def amplitude_rms(gains):
 
 # ------------------------------------------------------------- crossphase
 
+# What a pickle of arrays and numbers is made of
+_OF_ARRAYS = {"_reconstruct", "_frombuffer", "scalar", "ndarray", "dtype"}
+
+
+class _ArraysOnly(pickle.Unpickler):
+    """Reads a pickle that holds arrays and numbers and refuses any other: a
+    pickle can name whatever function it likes, to be called as it is read."""
+
+    def find_class(self, module, name):
+        if (module.split(".")[0] == "numpy" and name in _OF_ARRAYS) or (module, name) == ("_codecs", "encode"):
+            return super().find_class(module, name)
+        raise NotShown("It holds something else than numbers.")
+
+
+def load_array(path):
+    """The array in the .npy file ``path``, also one of objects, which numpy
+    writes as a pickle and by itself reads only with whatever is in it."""
+    try:
+        return np.load(path)
+    except ValueError:  # (it is one of objects, or no array at all)
+        pass
+    formats = np.lib.format
+    with open(path, "rb") as file:
+        if file.read(formats.MAGIC_LEN)[:-2] == formats.MAGIC_PREFIX:
+            file.seek(0)
+            version = formats.read_magic(file)
+            (formats.read_array_header_1_0 if version == (1, 0) else formats.read_array_header_2_0)(file)
+        else:
+            file.seek(0)
+        return _ArraysOnly(file).load()
+
 
 def read_crossphase(path):
     """What the Crossphase tab shows of the file ``path``, with its fit."""
-    loaded = np.load(path, allow_pickle=True)
+    loaded = load_array(path)
     if getattr(loaded, "ndim", 0) != 2 or len(loaded) < 3:
         raise NotShown("It holds something else than a crossphase.")
     freq = np.array(loaded[0] / 1e6, dtype=float)
