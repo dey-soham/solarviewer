@@ -270,6 +270,9 @@ def globe_grid(globe, spacing, zero=0.0):
     return GlobeGrid(lines, limb, lons, lats, lon_places, lat_places)
 
 
+EQUATOR = "Equator"  # (a longitude has the name "0°")
+
+
 def longitude_name(lon, carrington=False):
     """``lon`` as a grid's label: "E30", "W15", "0°"; Carrington's "210°"."""
     if carrington:
@@ -279,5 +282,5 @@ def longitude_name(lon, carrington=False):
 
 
 def latitude_name(lat):
-    """``lat`` as a grid's label: "N15", "S30", "0°"."""
-    return f"{'N' if lat > 0 else 'S'}{abs(lat):.0f}" if lat else "0°"
+    """``lat`` as a grid's label: "N15", "S30", EQUATOR."""
+    return f"{'N' if lat > 0 else 'S'}{abs(lat):.0f}" if lat else EQUATOR

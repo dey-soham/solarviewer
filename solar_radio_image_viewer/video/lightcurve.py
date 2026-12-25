@@ -211,7 +211,7 @@ class LightCurves:
                 scale = np.nanmax(np.abs(v)) if np.isfinite(v).any() else 0
                 if scale:
                     v /= scale
-            label = "Normalised"
+            label = "Normalized"
         else:
             units = {u for u in self.units if u}
             label = units.pop() if len(units) == 1 else "Value"

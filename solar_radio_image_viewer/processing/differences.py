@@ -27,19 +27,17 @@ import numpy as np
 
 from .fits_io import is_fits
 from .image_data import read_image
-from .image_meta import brightness_unit, casa_info, fits_header, image_header, plane_frequency, sky_frame
+from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency, sky_frame
 from .maps import unit_factor
 from .planes import image_planes
 from .series import Series, difference, read_frame, read_frames
-from .series_frames import why
+from .series_frames import CUT_SHORT, cut_short, why
 from .stokes import missing_planes, unit_name, uses_rms
 
 logger = logging.getLogger(__name__)
 
 # Images nearer in time than this are of one time (as in series_frames)
 ONE_TIME = timedelta(milliseconds=1)
-# What tells the images without a frequency apart that are not of one series
-_INSTRUMENT = ("TELESCOP", "INSTRUME", "DETECTOR", "WAVELNTH", "TWAVE1", "FILTER", "POLAR", "CONTENT")
 # How far apart the pixels of two images may lie, in pixels, to be taken as
 # lying at the same places
 SAME_PLACE = 0.01
@@ -88,7 +86,7 @@ class Side(NamedTuple):
     time: Optional[datetime] = None  # UTC, naive
     frequency: str = ""  # "110.74 MHz"
     plane_title: str = ""  # what its title says of its plane
-    instrument: tuple = ()  # what tells it from others, of an image without a frequency
+    origin: tuple = ()  # what tells its instrument from others, of an image without a frequency
 
 
 class Compared(NamedTuple):
@@ -139,7 +137,7 @@ def in_words(compared):
         planes = f"{own.plane_title} {word} {other.plane_title}"
         short.append(other.plane_title)
     files = ""
-    if not short or own.instrument != other.instrument:
+    if not short or own.origin != other.origin:
         names = [_name(side.path) for side in (own, other)]
         files = f" {word} ".join(names)
         short = [names[1]]
@@ -182,21 +180,23 @@ NEAR = 1000
 class Beside:
     """The images ``files`` that one is stepped through with, in time."""
 
-    def __init__(self, files):
+    def __init__(self, files, series=None):
         self.files = files
-        self._places = {os.path.abspath(path): place for place, path in enumerate(files)}
-        self._first = 0  # the first of the files the series at hand is of
-        self._series = None
+        self._series = series  # of all of them, or as many as were needed
+        self._first = 0  # the first of the files that is in it
+        self._places = {}  # path -> where it is among them, once that is needed
 
-    def knows(self, path, asked):
-        """Whether image_for has what it needs for this at hand."""
-        return self._ready(path, asked.kind != "running")
+    def knows(self, path):
+        """Whether image_for has all it can need for the image ``path``, and
+        reads nothing."""
+        return self._ready(path, whole=True)
 
     def image_for(self, path, asked):
         """The path of the image the image ``path`` is compared with as the
         Difference ``asked`` has it. It reads the headers it needs: call it
-        on a thread. Raises NotAlike if there is none."""
-        if asked.base:
+        on a thread, unless it ``knows`` the image. Raises NotAlike if there
+        is none."""
+        if asked.base and not self.knows(path):
             pair = Series(read_frames([path, asked.base]))
             if None in (pair.frequency_of(0), pair.frequency_of(1)) or len(pair.frequencies) == 1:
                 return asked.base  # (whatever else there is)
@@ -220,12 +220,19 @@ class Beside:
         those before it, or all of them."""
         if self._series is None or self._series.index_of(path) is None:
             return False
-        place = self._places.get(os.path.abspath(path), len(self.files))
-        enough = self._first == 0 or (not whole and place - self._first >= NEAR // 2)
-        return enough and (not whole or len(self._series) >= len(self.files))
+        if whole:
+            return len(self._series) >= len(self.files)
+        return self._first == 0 or self._place(path, len(self.files)) - self._first >= NEAR // 2
+
+    def _place(self, path, other=None):
+        """Where the image ``path`` is among the files, ``other`` if it is
+        none of them."""
+        if not self._places:
+            self._places = {os.path.abspath(file): place for place, file in enumerate(self.files)}
+        return self._places.get(os.path.abspath(path), other)
 
     def _read_round(self, path, whole):
-        place = self._places.get(os.path.abspath(path))
+        place = self._place(path)
         first, last = 0, len(self.files)
         if place is not None and not whole and last > 2 * NEAR:
             first, last = max(0, place - NEAR), min(last, place + NEAR)
@@ -313,25 +320,16 @@ def _its_kind(series, index):
     beside it."""
     own, frequency = series.frames[index], series.frequency_of(index)
     if frequency is not None:
-        order, instrument = series.times(frequency), None
+        order = series.times(frequency)
     else:
         order = [i for i in series.times() if series.frequency_of(i) is None]
-        instrument = _instrument(own.path)
 
     def alike(i):
         frame = series.frames[i]
-        if (frame.shape, frame.unit) != (own.shape, own.unit) or frame.error or _one_time(frame, own):
-            return False
-        return instrument is None or _instrument(frame.path) == instrument
+        like = (frame.shape, frame.unit, frame.origin) == (own.shape, own.unit, own.origin)
+        return like and not frame.error and not _one_time(frame, own)
 
     return order, alike
-
-
-def _instrument(path):
-    """What the header of an image without a frequency says of where it is
-    from."""
-    header = image_header(path) if is_fits(path) else {}
-    return tuple(str(header.get(key, "")).strip().upper() for key in _INSTRUMENT)
 
 
 def _one_time(frame, other):
@@ -391,7 +389,10 @@ def compare(read, against, imagename, threshold, rms_box, target_size, sun_radiu
         reason = str(e)
     except Exception as e:
         logger.warning(f"{imagename} was not compared with {against.path}: {e}", exc_info=True)
-        reason = f"{_name(against.path or source)} cannot be compared with: {why(e)}"
+        other = against.path or source
+        broken = cut_short(other)
+        reason = f"{_name(other)} {'cannot be read' if broken else 'could not be compared with this image'}: "
+        reason += CUT_SHORT if broken else why(e)
     return read._replace(refused=reason)
 
 
@@ -482,7 +483,7 @@ def _side(path, plane, frame):
         frequency = f"{frame.frequency / 1e6:.2f} MHz"
     return Side(
         path, plane, planes[plane].time or frame.time, frequency, planes.title(plane),
-        () if frequency else _instrument(path),
+        () if frequency else frame.origin,
     )
 
 

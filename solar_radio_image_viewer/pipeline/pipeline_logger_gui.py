@@ -1773,27 +1773,16 @@ class PipelineLoggerGUI(QMainWindow):
 
 
 def main():
-    """Entry point for viewlogs command."""
+    """The command viewlogs."""
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="Log viewer: view and analyze pipeline log files",
-        usage="viewlogs [logfile] [--theme {dark,light}]",
-    )
-    parser.add_argument(
-        "logfile", nargs="?", default=None, help="Log file to open (optional)"
-    )
-    parser.add_argument(
-        "--theme",
-        "-t",
-        type=str,
-        choices=["dark", "light"],
-        default=None,
-        help="Color theme (dark or light; default: the one SolarViewer uses)",
-    )
-    args = parser.parse_args()
-
     from ..ui.app import create_app
+    from ..utils.command_line import command
+
+    parser = command("Log viewer: read and search the logs of pipelines, and follow them as they grow")
+    parser.add_argument("logfile", nargs="?", help="A log file to open")
+    parser.add_argument("-t", dest="theme", choices=("dark", "light"), help=argparse.SUPPRESS)  # (as in 1.3)
+    args = parser.parse_args()
 
     app = create_app(args.theme)
     main_window = PipelineLoggerGUI(theme=theme_manager.current_theme)

@@ -25,6 +25,7 @@ from ..processing.fits_io import (
     still_being_written,
 )
 from ..processing.image_meta import file_signature
+from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
@@ -50,9 +51,10 @@ def _own_pattern(path):
     return f"*{extension}"
 
 
-def images_beside(path):
-    """The images in the folder of ``path`` that are named like it."""
-    return _images_in_folder(os.path.dirname(path) or ".", _own_pattern(path))
+def images_beside(path, pattern=""):
+    """The images in the folder of ``path`` that the glob ``pattern`` lets
+    through; without one, those that are named like it."""
+    return _images_in_folder(os.path.dirname(path) or ".", pattern or _own_pattern(path))
 
 
 def _images_in_folder(folder, pattern, known=()):
@@ -281,6 +283,7 @@ class FileNavigationMixin:
         if loaded is False:  # unreadable (None: the user cancelled)
             forget_image(path)
         if not loaded:
+            self.timeline.look_beside(None)
             self._name_unopened(path)
         return loaded
 
@@ -302,7 +305,7 @@ class FileNavigationMixin:
         self.invalidate_contours()
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
-        self.figure.clear()
+        clear_figure(self.figure)
         self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
@@ -625,8 +628,6 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
-        if near and not self._known_beside(self.source_path()):
-            near = []
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"

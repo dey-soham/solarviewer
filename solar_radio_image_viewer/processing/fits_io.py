@@ -1,6 +1,7 @@
 """
-Make FITS files CASA cannot read readable everywhere: compressed ones, and
-those whose image is not in the primary HDU.
+Make FITS files CASA cannot read readable everywhere: compressed ones, those
+whose image is not in the primary HDU, and those of the Sun whose axes are
+not named as the standard has it (see solar_axes.py).
 
 Many EUV products (e.g. GOES SUVI L2, SDO/AIA and HMI from JSOC) store the
 image tile-compressed in extension 1 with an empty primary HDU, and any FITS
@@ -20,6 +21,8 @@ import shutil
 import tempfile
 import time
 from contextlib import contextmanager
+
+from .solar_axes import standard_axes, use_standard_axes
 
 logger = logging.getLogger(__name__)
 
@@ -52,11 +55,12 @@ def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
     For CASA images, non-FITS files and plain FITS files that already have
-    their image in the primary HDU this is ``path`` itself. Otherwise the
-    image is written (decompressed) to a cache file with the same base name,
-    which is reused while the source file is unchanged. With ``gunzip`` False
-    a gzipped file with its image in the primary HDU is returned as it is:
-    astropy reads it, CASA does not.
+    their image in the primary HDU, with axes everything can read, this is
+    ``path`` itself. Otherwise the image is written (decompressed, its axes in
+    the standard's words) to a cache file with the same base name, which is
+    reused while the source file is unchanged. With ``gunzip`` False a gzipped
+    file with its image in the primary HDU is returned as it is: astropy reads
+    it, CASA does not.
     """
     if not path or not os.path.isfile(path) or not path.lower().endswith(FITS_SUFFIXES):
         return path
@@ -93,9 +97,9 @@ def _resolve(path, stat, gunzip=True):
         # refuses the pixels of whole numbers that BSCALE and BZERO scale)
         with fits.open(path) as hdul:
             index = _image_hdu_index(hdul)
-            if index is None and not (
-                gunzip and hdul[0].header.get("NAXIS", 0) >= 2 and _is_gzipped(path)
-            ):
+            image = index is None and hdul[0].header.get("NAXIS", 0) >= 2
+            rename = image and bool(standard_axes(hdul[0].header))
+            if index is None and not rename and not (gunzip and image and _is_gzipped(path)):
                 return os.path.abspath(path)
 
             key = f"{os.path.abspath(path)}|{stat.st_mtime_ns}|{stat.st_size}"
@@ -116,7 +120,9 @@ def _resolve(path, stat, gunzip=True):
             os.makedirs(cache_dir, exist_ok=True)
             # Per process, so a background read of the same file cannot clash
             tmp = f"{cached}.{os.getpid()}.part"
-            if index is None:
+            if rename:
+                _write_renamed(path, tmp)
+            elif index is None:
                 # The file as it was before gzip, its other HDUs with it (the
                 # background plane of a LASCO image is one)
                 with gzip.open(path, "rb") as packed, open(tmp, "wb") as plain:
@@ -153,7 +159,18 @@ def _write_image_hdu(hdul, index, path):
             "",
         ):
             header.append(card)
+    use_standard_axes(header)
     fits.PrimaryHDU(data=hdu.data, header=header).writeto(path, overwrite=True)
+
+
+def _write_renamed(path, copy):
+    """The FITS file ``path`` as ``copy``, with the axes of its image in the
+    standard's words, and all else as it is."""
+    from astropy.io import fits
+
+    with fits.open(path, do_not_scale_image_data=True) as hdul:
+        use_standard_axes(hdul[0].header)
+        hdul.writeto(copy, overwrite=True, output_verify="ignore")
 
 
 def _touch(path):

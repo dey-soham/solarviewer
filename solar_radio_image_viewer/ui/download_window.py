@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QTextEdit,
@@ -57,7 +56,7 @@ from .download_parts import (
 from .geometry import available_size
 from .icons import themed_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
-from .widgets import elided_path, kicker, kicker_row, link_button, rule
+from .widgets import ScrollPage, elided_path, kicker, kicker_row, link_button, rule
 
 logger = logging.getLogger(__name__)
 
@@ -246,16 +245,9 @@ class LinkText(QLabel):
         self.setFocusPolicy(Qt.StrongFocus if "<a " in text else Qt.NoFocus)
 
 
-class FormArea(QScrollArea):
+class FormArea(ScrollPage):
     """The form: as high as all it holds, and scrolled on a screen too low
     for that."""
-
-    def __init__(self, form):
-        super().__init__()
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setWidget(form)
 
     def sizeHint(self):
         return self.widget().sizeHint()

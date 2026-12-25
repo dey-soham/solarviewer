@@ -36,7 +36,7 @@ from PyQt5.QtWidgets import (
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
@@ -112,7 +112,8 @@ HELP = (
 HELP_NOTE = (
     "Flagged solutions are left blank, or grey in a map with white in it. "
     "X and Y are the first and the second polarization "
-    "of a table (R and L with circular feeds, which the table does not say). Values under "
+    "of a table (R and L with circular feeds, which the table does not say). Solutions that were "
+    "appended to a table at a time it had already are numbered (1 of 2). Values under "
     "the cursor show at the bottom of the window. A table or file can also be dropped on it."
 )
 
@@ -261,7 +262,7 @@ class SolutionsTab(PlotTab):
     shown, and the views of them, some with their antennas on pages."""
 
     def __init__(self, views, note, open_tip):
-        super().__init__("No table open", note, open_tip)
+        super().__init__("No table open", caltable_missing_text() or note, open_tip)
         self.table = None
         self.what = "Amplitude"  # or "Phase"
         self.page = 0
@@ -303,6 +304,7 @@ class SolutionsTab(PlotTab):
         label = QLabel(name)
         label.setObjectName("Hint")
         combo = QComboBox()
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # (the next table's can be longer)
         combo.setToolTip(tip)
         combo.currentIndexChanged.connect(lambda _: self.redraw())
         for widget in (label, combo):
@@ -383,7 +385,8 @@ class SolutionsTab(PlotTab):
         return [(w.label(), [w]) for w in self.table.windows]
 
     def _time_choices(self):
-        return [(self.table.time_label(s), s) for s in range(len(self.table.times))]
+        table = self.table
+        return [(table.time_label(s) + table.which(s), s) for s in range(len(table.times))]
 
     # ------------------------------------------------------------- drawing
 
@@ -656,18 +659,17 @@ class VisualizationApp(QMainWindow):
         layout.addWidget(note)
         box, _ = button_bar(secondary=("Close", dialog.accept), parent=dialog)
         layout.addWidget(box)
+        dialog.setMinimumHeight(needed_height(dialog, dialog.sizeHint().width()))
         dialog.exec_()
 
 
 def main():
-    """Entry point for viewcaltable command."""
-    import argparse
-
+    """The command viewcaltable."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
-    parser = argparse.ArgumentParser(description="Calibration table visualizer")
-    parser.add_argument("table", nargs="?", default=None, help="calibration table or crossphase file to open")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Calibration table visualizer: bandpasses, crossphases and self-calibration gains")
+    parser.add_argument("table", nargs="?", help="A calibration table or crossphase file to open")
     args = parser.parse_args()
 
     app = create_app(args.theme)

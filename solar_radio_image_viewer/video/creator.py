@@ -6,7 +6,6 @@ import re
 import numpy as np
 from bisect import bisect_left
 from contextlib import contextmanager, suppress
-from datetime import datetime
 import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -29,7 +28,7 @@ from ..processing.norms import (
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
-from ..processing.image_meta import fits_header, header_time, utc_time
+from ..processing.image_meta import fits_header, observation_time
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
     apply_plot_settings,
@@ -38,6 +37,7 @@ from ..processing.plot_style import (
     strip_beside,
 )
 from ..processing.ranges import compute_range, display_range
+from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
 from .coordinates import (
@@ -169,41 +169,6 @@ def create_error_frame(options, reason, frame_idx=0, name=""):
         )
         canvas.draw()
         return canvas_to_rgb_array(canvas)
-
-
-def observation_time(header, filepath=None, plain_date=False):
-    """Observation time of an image as a datetime (UTC), or None if unknown.
-
-    From its header (image_meta.header_time), else from a date in the file
-    name. With ``plain_date``, a source that gives no time gives a date, not
-    its 00:00.
-    """
-    text = header_time(header or {})
-    when, day = utc_time(text), utc_time(f"{text}T00:00")
-    if day is not None:  # (the header gives the day alone)
-        return day.date() if plain_date else day
-    return when or _name_time(filepath, plain_date)
-
-
-def _name_time(filepath, plain_date):
-    filename = os.path.basename(filepath or "")
-    patterns = [
-        r"(\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2})",
-        r"(\d{8}[-_T]\d{6})",
-        r"(\d{4}[-_]\d{2}[-_]\d{2})",
-        r"(\d{8})",
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, filename)
-        if match:
-            digits = re.sub(r"\D", "", match.group(1))
-            timed = len(digits) == 14
-            try:
-                when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
-            except ValueError:
-                continue
-            return when.date() if plain_date and not timed else when
-    return None
 
 
 def _time_header(path):
@@ -539,7 +504,7 @@ def _region_wcs(header, shape, region_origin):
     on the sky."""
     from astropy.wcs import WCS
 
-    if coordinate_type(header) == "other" and not str(header.get("CTYPE1", "")).startswith("GLON"):
+    if coordinate_type(header) == "other" and not str(header.get("CTYPE1", "")).startswith(("GLON", "CRLN", "HGLN")):
         return None
     try:
         wcs = WCS(header, naxis=2)
@@ -569,25 +534,7 @@ def _label_axes(ax, header, wcs, shape, region_origin):
         ax.set_ylabel("Pixel Y")
         return
 
-    import astropy.units as u
-
-    kind = str(wcs.wcs.ctype[0]).upper()
-    for coord in (ax.coords[0], ax.coords[1]):
-        if coord.coord_type in ("longitude", "latitude"):
-            if kind.startswith("HPL"):
-                coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
-            elif kind.startswith("RA") and coord.coord_type == "longitude":
-                coord.set_format_unit(u.hourangle)
-        coord.set_ticklabel(exclude_overlapping=True)
-    if kind.startswith("GLON"):
-        names = "Galactic longitude", "Galactic latitude"
-    elif kind.startswith("RA"):
-        names = "Right Ascension (J2000)", "Declination (J2000)"
-    else:
-        unit = "arcsec" if kind.startswith("HPL") else str(header.get("CUNIT1", "") or "arcsec")
-        names = f"Solar X ({unit})", f"Solar Y ({unit})"
-    ax.set_xlabel(names[0])
-    ax.set_ylabel(names[1])
+    label_sky_axes(ax, str(header.get("CUNIT1") or "arcsec").lower())
 
 
 def _frame_title(path, header, options, frame_idx):
@@ -662,8 +609,12 @@ class _FrameFigure:
             ax.get_legend().remove()
         ax.dataLim = Bbox.null()
         ax.ignore_existing_data_limits = True
-        ax.set_xlabel("")
-        ax.set_ylabel("")
+        if hasattr(ax, "coords"):  # (without working the ticks out for it, as below)
+            for coord in ax.coords:
+                coord.set_axislabel("")
+        else:
+            ax.set_xlabel("")
+            ax.set_ylabel("")
         if self.timeline_ax is not None:
             self.timeline_ax.clear()
 
