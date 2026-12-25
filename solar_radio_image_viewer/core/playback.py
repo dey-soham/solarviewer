@@ -385,6 +385,7 @@ class FolderPictures:
             return False
         if not pane._is_remote_mode and not os.path.exists(step):
             pane.show_status_message(f"{os.path.basename(step.rstrip('/'))} is not there any more")
+            pane.refresh_file_list()  # (a step would come back to it, again and again)
             return False
         seen = pane.passing is not None and pane.passing.step == step
         return bool(pane._load_file_index(place, kind=IMAGE if seen else None, display=held))

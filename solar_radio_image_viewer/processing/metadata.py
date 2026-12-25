@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from .dependencies import IA
 from .fits_io import is_fits, readable_image_path
-from .image_meta import fits_header, header_time, utc_time
+from .image_meta import OTHER_SPECTRAL_AXES, channel_frequencies, exposure_time, file_header, header_time, utc_time
 from .stokes import fits_stokes_labels, unit_name
 
 logger = logging.getLogger(__name__)
@@ -65,7 +65,7 @@ def get_image_metadata(imagename):
 
     Raises what reading the file raises.
     """
-    header = fits_header(imagename) if is_fits(imagename) else _casa_header(imagename)
+    header = file_header(imagename) if is_fits(imagename) else _casa_header(imagename)
     axes = _axes(header)
     told = {
         "observation": _observation(header),
@@ -158,8 +158,9 @@ def _axes(header):
     count = int(header.get("NAXIS", 0))
     for i in range(1, count + 1):
         if f"CD{i}_{i}" in header:
-            # A matrix, which may turn the image: the length of a step
+            # A matrix, which may turn the image: the length of a step, down or up
             step = math.hypot(*(_number(header, f"CD{j}_{i}") for j in range(1, count + 1)))
+            step = math.copysign(step, _number(header, f"CD{i}_{i}"))
         else:
             step = _number(header, f"CDELT{i}", 1.0)
         first = _number(header, f"CRVAL{i}") + (1 - _number(header, f"CRPIX{i}", 1.0)) * step
@@ -181,7 +182,7 @@ def _sky(axes):
 
 # ------------------------------------------------------------- the sections
 def _observation(header):
-    exposure = _number(header, "EXPTIME")
+    exposure = exposure_time(header)
     return {
         "Date/Time": _date_text(header),
         "Exposure": f"{exposure:g} s" if exposure else None,
@@ -204,14 +205,13 @@ def _date_text(header):
 
 def _spectral(header, axes):
     rows = {}
-    channels = next((axis for axis in axes if axis.kind == "FREQ"), None)
-    if channels is not None:
-        scale = _in(channels.unit or "Hz", "Hz")
-        first, last = channels.first * scale, channels.last * scale
-    else:
-        first = last = _frequency_keyword(header)
+    along = next((axis for axis in axes if axis.kind[:4] in ("FREQ", *OTHER_SPECTRAL_AXES)), None)
+    channels = along if along is not None and along.kind == "FREQ" else None
+    # As the title and the planes of a cube have them
+    ends = channel_frequencies([0, along.size - 1 if along is not None else 0], header)
     wavelength = _number(header, "WAVELNTH")
-    if first > 0 and last > 0:
+    if ends is not None:
+        first, last = ends
         rows["Frequency"] = _range_text(_frequency_text, first, last)
         if first == last:
             rows["Frequency (Hz)"] = f"{first:.0f}"
@@ -220,23 +220,13 @@ def _spectral(header, axes):
         # (an image in the ultraviolet or visible: in angstroms unless it says)
         rows["Wavelength"] = f"{wavelength * _in(header.get('WAVEUNIT') or 'angstrom', 'angstrom'):g} Å"
     if channels is not None and channels.step:
-        width = _frequency_text(abs(channels.step) * scale)
+        width = _frequency_text(abs(channels.step) * _in(channels.unit or "Hz", "Hz"))
         if channels.size > 1:
             rows["Channels"] = f"{channels.size}, {width} apart"
         else:
             rows["Channel width"] = width
     rows["Spectral system"] = header.get("SPECSYS")
     return rows
-
-
-def _frequency_keyword(header):
-    """The frequency in Hz that a header without a frequency axis gives, or 0.0."""
-    for i in range(header.get("NAXIS", 0) + 1, 10):
-        if _kind(header, i) == "FREQ":  # (the axis of the cube the plane was cut from)
-            return _number(header, f"CRVAL{i}") * _in(header.get(f"CUNIT{i}") or "Hz", "Hz")
-    if _number(header, "FREQ"):
-        return _number(header, "FREQ") * _in(header.get("FREQUNIT") or "Hz", "Hz")
-    return _number(header, "RESTFRQ") or _number(header, "RESTFREQ")
 
 
 def _beam(header):
@@ -385,9 +375,9 @@ def _pair_text(first, second):
 def _range_text(text, first, last):
     """From ``first`` to ``last``, each as ``text(value)`` writes it, the
     unit once when it is the same."""
-    if first == last:
-        return text(first)
     start, end = text(first), text(last)
+    if start == end:
+        return start
     number, _, unit = start.partition(" ")
     return f"{number if end.endswith(f' {unit}') else start} to {end}"
 

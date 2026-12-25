@@ -7,6 +7,7 @@ one plane is read (processing/planes.py), never the whole of it.
 """
 
 import logging
+import os
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -21,6 +22,7 @@ from .image_meta import (
     coordsys_from_record,
     file_signature,
     fits_header,
+    note_signature,
     remember_casa_info,
     remember_fits_header,
     sky_axes,
@@ -48,8 +50,8 @@ class ImageUnreadable(Exception):
 
 
 class ImageNotShown(ImageUnreadable):
-    """A file that is whole, but holds no image the viewer can show. Its text
-    says why, as a sentence for the user."""
+    """A file that cannot be opened at all, or that is whole but holds no image
+    the viewer can show. Its text says why, as a sentence for the user."""
 
 
 class ImageRead(NamedTuple):
@@ -79,6 +81,7 @@ class ImageRead(NamedTuple):
         viewer's header and coordinate readers need not open the file again."""
         if self.signature is None:
             return
+        note_signature(self.signature)
         if self.info is not None:
             remember_casa_info(self.signature, self.info)
         if self.header is not None:
@@ -91,6 +94,13 @@ def downsample_factor(sky_shape, target_size):
     if target_size > 0 and max(sky_shape) > target_size:
         return max(1, int(np.ceil(max(sky_shape) / target_size)))
     return 1
+
+
+def _finite(pixels):
+    """``pixels``, changed in place, with the infinite ones blank: they are no
+    brightness, and one of them would be the whole range, or every peak."""
+    pixels[np.isinf(pixels)] = np.nan
+    return pixels
 
 
 def get_pixel_values_from_image(
@@ -194,6 +204,8 @@ def get_pixel_values_from_image(
         # getchunk returns float64 even for a float32 image: keep it float32
         # (half the memory)
         single = ia_tool.pixeltype() == "float"
+        # (that of a FITS file is of its blank pixels, which read as NaN)
+        masked = info.summary["hasmask"] and is_casa_image(imagename)
 
         def read_plane(index):
             """The Stokes plane at ``index``, of this channel, as [x, y]."""
@@ -205,14 +217,16 @@ def get_pixel_values_from_image(
                 blc[stokes_idx] = trc[stokes_idx] = index
             inc = [1] * len(shape)
             inc[x_idx] = inc[y_idx] = downsample
-            chunk = ia_tool.getchunk(blc=blc, trc=trc, inc=inc)
-            pixels = chunk[
-                tuple(
-                    slice(None) if axis in (x_idx, y_idx) else 0
-                    for axis in range(len(shape))
-                )
-            ]
-            return pixels.astype(np.float32) if single else pixels
+            sky = tuple(slice(None) if axis in (x_idx, y_idx) else 0 for axis in range(len(shape)))
+            pixels = ia_tool.getchunk(blc=blc, trc=trc, inc=inc)[sky]
+            if masked:
+                # What the mask leaves out is no part of the image: tclean masks
+                # all that lies outside the primary beam, whatever is there
+                good = ia_tool.getchunk(blc=blc, trc=trc, inc=inc, getmask=True)[sky]
+                pixels = np.where(good, pixels, np.nan)
+            if x_idx > y_idx:
+                pixels = pixels.T
+            return _finite(pixels.astype(np.float32) if single else pixels)
 
         planes = read_planes(labels, stokes, read_plane)
 
@@ -266,7 +280,7 @@ def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130), plane=0
             index = [place.get(axis, 0) for axis in range(data.ndim - 2)] + [slice(None), slice(None)]
             if stokes_axis is not None:
                 index[data.ndim - stokes_axis] = plane_idx
-            return np.array(data[tuple(index)], dtype=float).T
+            return _finite(np.array(data[tuple(index)], dtype=float).T)
 
         planes = read_planes(labels, stokes, read_plane)
     return stokes_product(stokes, planes, thres, rms_box)
@@ -296,6 +310,23 @@ def default_rms_box(shape):
     bottom, inset from the sides."""
     nx, ny = shape[:2]
     return [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]
+
+
+def _why_closed(imagename):
+    """Why nothing can be read of the file or folder ``imagename``, whatever
+    is in it, as a sentence for the user; "" if it opens."""
+    try:
+        if os.path.isdir(imagename):
+            os.listdir(imagename)
+        else:
+            open(imagename, "rb").close()
+    except FileNotFoundError:
+        return "It is not there any more."
+    except PermissionError:
+        return "You have no permission to read it."
+    except OSError as e:
+        return f"It could not be opened: {e.strerror or e}."
+    return ""
 
 
 def read_new_image(
@@ -361,8 +392,8 @@ def read_image(
     are read with astropy, without coordinates or beam.
 
     Raises StokesUnavailable, PlaneUnavailable, ImageUnreadable if neither
-    reader can read it, ImageNotShown if there is no image to show in it, or
-    CasaMissing for a CASA image where there is no CASA.
+    reader can read it, ImageNotShown if it does not open or there is no image
+    to show in it, or CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
@@ -386,6 +417,9 @@ def read_image(
         # showing another plane under this one's name
         raise
     except Exception as e:
+        closed = _why_closed(imagename)
+        if closed:
+            raise ImageNotShown(closed) from e
         if is_casa_image(imagename):
             if isinstance(e, CasaMissing):
                 raise

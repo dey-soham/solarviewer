@@ -16,11 +16,12 @@ import re
 import threading
 import warnings
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import numpy as np
 
-from .fits_io import _image_hdu_index, is_fits, readable_image_path
+from .fits_io import _image_hdu_index, is_fits, readable_image_path, sky_axes_first
 from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,7 @@ logger = logging.getLogger(__name__)
 _MAX_ENTRIES = 32
 _lock = threading.Lock()
 _fits_headers = OrderedDict()
+_extension_headers = OrderedDict()  # (of a file's own, which its readable copy's is not)
 _casa_infos = OrderedDict()
 
 # The sky axes as CASA names them (it also names helioprojective FITS axes,
@@ -161,6 +163,40 @@ def file_signature(path):
         return None
 
 
+_asked = threading.local()  # .files: path -> its signature, within disk_asked_once
+
+
+@contextmanager
+def disk_asked_once():
+    """While the window loads and draws an image, on its thread: the disk is
+    asked once what is in each file, not again at every look at its header. A
+    CASA image has many files, and a network disk can be slow to answer."""
+    outer = getattr(_asked, "files", None)
+    _asked.files = {} if outer is None else outer
+    try:
+        yield
+    finally:
+        _asked.files = outer
+
+
+def known_signature(path):
+    """file_signature, without asking the disk again within disk_asked_once."""
+    files = getattr(_asked, "files", None)
+    if files is None or not path:
+        return file_signature(path)
+    path = os.path.abspath(path)
+    if path not in files:
+        files[path] = file_signature(path)
+    return files[path]
+
+
+def note_signature(signature):
+    """The file was just read, with this ``signature``."""
+    files = getattr(_asked, "files", None)
+    if files is not None and signature is not None:
+        files[signature[0]] = signature
+
+
 def _cache_get(cache, signature):
     if signature is None:
         return None
@@ -257,7 +293,11 @@ def _summary(ia_tool):
     try:
         return ia_tool.summary(list=False)
     except RuntimeError:
-        return {"axisnames": ia_tool.coordsys().names(), "shape": ia_tool.shape()}
+        return {
+            "axisnames": ia_tool.coordsys().names(),
+            "shape": ia_tool.shape(),
+            "hasmask": any(ia_tool.maskhandler("default")),
+        }
 
 
 def beam_shown(ia_tool, channel=0):
@@ -268,15 +308,24 @@ def beam_shown(ia_tool, channel=0):
 
 
 def _coordsys(ia_tool):
-    """The coordinate system of the image open in ``ia_tool``. CASA leaves out
-    the CROTA of axes in plain numbers, the roll of a LASCO or Hinode image in
-    SOLAR-X: it is put in here, so that all who ask where a pixel is agree."""
-    csys, path = ia_tool.coordsys(), ia_tool.name(strippath=False)
-    if not (str(csys.names()[0]).upper().startswith("SOLAR") and is_fits(path)):
+    """The coordinate system of the image open in ``ia_tool``, with the axes of
+    the sky for its first two, as all who use it take them (a CASA image may
+    have others before them). CASA leaves out the CROTA of axes in plain
+    numbers, the roll of a LASCO or Hinode image in SOLAR-X: it is put in
+    here, so that all who ask where a pixel is agree."""
+    csys = ia_tool.coordsys()
+    names, kinds = [str(name) for name in csys.names()], [str(kind) for kind in csys.coordinatetype()]
+    if "Direction" in kinds and sky_axes(names) != (0, 1):
+        sky = kinds.index("Direction")
+        csys.reorder([sky] + [kind for kind in range(len(kinds)) if kind != sky])
+    if not names[0].upper().startswith("SOLAR"):
         return csys
     from ..coordinates.sky_grid import sky_wcs
 
     try:
+        path = ia_tool.name(strippath=False)  # (CASA has none for an image in double precision)
+        if not is_fits(path):
+            return csys
         own = sky_wcs(fits_header(path)).wcs
         if own.has_crota() and not own.has_cd():
             turn = np.array(csys.lineartransform("linear"))  # (of all its axes)
@@ -328,7 +377,7 @@ def casa_info(imagename):
 
     Raises whatever opening the image raises.
     """
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     info = _cache_get(_casa_infos, signature)
     if info is None:
         from .dependencies import IA
@@ -357,7 +406,7 @@ def fits_header(imagename):
     Same as ``fits.getheader(readable_image_path(imagename))``, but the file
     is opened only on a cache miss. Raises whatever opening it raises.
     """
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
         from astropy.io import fits
@@ -368,24 +417,33 @@ def fits_header(imagename):
     return header.copy()
 
 
+def file_header(imagename):
+    """The header of the image in the FITS file ``imagename`` as it is there,
+    also how its values are stored; its sky axes alone are in the words and
+    the order all that reads images knows. Reads the file each time."""
+    from astropy.io import fits
+
+    with fits.open(imagename, memmap=True) as hdul:
+        index = _image_hdu_index(hdul)
+        header = hdul[index or 0].header.copy()
+        if index is not None:
+            header.extend(hdul[0].header, unique=True)
+    use_standard_axes(header)
+    return sky_axes_first(header)
+
+
 def image_header(imagename):
     """What the header of the image in the FITS file ``imagename`` says of it:
     that of fits_header (but for how the values are stored), read without
     unpacking a compressed image. For many files, whose copies would fill the
     disk."""
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
-        from astropy.io import fits
-
-        with fits.open(imagename, memmap=True) as hdul:
-            index = _image_hdu_index(hdul)
-            header = hdul[index or 0].header.copy()
-            if index is not None:
-                header.extend(hdul[0].header, unique=True)
-        use_standard_axes(header)
-        if index is None:
-            _cache_put(_fits_headers, signature, header)
+        header = _cache_get(_extension_headers, signature)
+    if header is None:
+        header = file_header(imagename)
+        _cache_put(_extension_headers if "XTENSION" in header else _fits_headers, signature, header)
     return header.copy()
 
 

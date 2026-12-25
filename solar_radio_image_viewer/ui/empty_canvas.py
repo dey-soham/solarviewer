@@ -405,7 +405,7 @@ class EmptyCanvas(QWidget):
         paths = [url.toLocalFile() for url in copied.urls() if url.isLocalFile()]
         paths += [path_from_text(line) for line in copied.text().splitlines() if line.strip()]
         if paths and os.path.exists(paths[0]):
-            self.pathRequested.emit(paths[0])
+            self.pathRequested.emit(os.path.abspath(paths[0]))
             return
         window = self.window()
         if hasattr(window, "statusBar"):

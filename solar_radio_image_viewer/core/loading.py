@@ -32,7 +32,7 @@ from ..processing.image_data import (
     read_image,
     read_new_image,
 )
-from ..processing.stokes import StokesUnavailable, missing_planes, uses_rms
+from ..processing.stokes import StokesUnavailable, missing_planes, product_title, uses_rms
 from ..ui.errors import show_error
 from ..ui.stokes_picker import offer_products
 
@@ -63,6 +63,7 @@ class LoadingMixin:
 
     batch_position = None  # (n, of) while this tab opens one of several images
     batch_refused = None  # then: takes (why it does not open, details), said with the others'
+    stokes_note = ""  # why the image just opened is not in the product shown before it
 
     def shown_name(self, imagename=None):
         """The name to give ``imagename`` (the tab's image): a view of it in
@@ -184,7 +185,7 @@ class LoadingMixin:
         read = image_prefetcher.take(
             imagename, stokes, threshold, rms_box, target_size, sun_radius, *plane, against
         )
-        if read is None:
+        if read is None or (fallback_stokes is None and read.stokes != stokes):
             read = run_in_background(
                 self,
                 label,
@@ -215,8 +216,8 @@ class LoadingMixin:
         image; returns the product shown.
 
         With ``fallback_stokes`` (for a newly opened image), an image lacking
-        a plane ``stokes`` needs shows that product instead, after a warning,
-        and the Stokes choices are limited to those the image offers.
+        a plane ``stokes`` needs shows that product instead (``stokes_note``
+        says so), and the Stokes choices are limited to those the image offers.
 
         ``on_read`` is called once the image is read, before anything of the
         tab changes (a new image: the tab takes its name then).
@@ -520,21 +521,19 @@ class LoadingMixin:
 
     def _offer_available_stokes(self, available, requested, shown):
         """Enable the Stokes choices the image offers (``available``); if
-        ``requested`` could not be shown, say so and select ``shown``."""
+        ``requested`` could not be shown, select ``shown``, for the status bar
+        to say so with the image's name (WSClean writes a file for each Stokes
+        parameter: a box would come at every step through them)."""
         self._update_stokes_combo_state(available)
+        self.stokes_note = ""
         if shown == requested:
             return
         missing = missing_planes(requested, available)
         if missing == [requested]:
-            why = f"The image has no Stokes {requested} plane"
+            why = f"it has no Stokes {requested}"
         else:
-            why = f"Stokes {requested} needs {', '.join(missing)}, which the image lacks"
-        QMessageBox.warning(
-            self,
-            "Stokes parameter unavailable",
-            f"{why} (its planes are {', '.join(available)}).\n\n"
-            f"Showing Stokes {shown}.",
-        )
+            why = f"Stokes {requested} needs {', '.join(missing)}, which it lacks"
+        self.stokes_note = f"{why}: showing {product_title(shown) or 'Stokes I'}"
         self.stokes_combo.blockSignals(True)
         self.stokes_combo.setCurrentText(shown)
         self.stokes_combo.blockSignals(False)

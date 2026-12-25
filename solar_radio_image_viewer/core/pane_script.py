@@ -21,7 +21,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, Ellipse, Rectangle
 from matplotlib.text import Annotation, Text
 
-from ..processing.fits_io import _image_hdu_index, is_fits
+from ..processing.fits_io import _image_hdu_index, is_fits, sky_axes_first
 from ..processing.image_meta import casa_info, pixel_steps, sky_axes
 from ..processing.norms import HistEqNorm
 from ..processing.planes import place_of
@@ -290,6 +290,8 @@ class _Script:
         """Read the FITS file. Returns the labels of its Stokes planes, and
         what gives one of them by its number."""
         number, header = self.found
+        if sky_axes_first(header) is not header:
+            raise CannotWrite("A script cannot draw an image whose first two axes are not those of the sky")
         sizes, stokes_axis = [header[f"NAXIS{axis}"] for axis in range(1, header["NAXIS"] + 1)], fits_stokes_axis(header)
         others = [axis for axis in range(3, len(sizes) + 1) if axis != stokes_axis]
         place = dict(zip(others, place_of(self.drawing.plane, [sizes[axis - 1] for axis in others])))
@@ -319,7 +321,11 @@ class _Script:
             low = [0 if axis in sky else place[axis] for axis in range(len(sizes))]
             high = [size - 1 if axis in sky else place[axis] for axis, size in enumerate(sizes)]
             every = f", {[step if axis in sky else 1 for axis in range(len(sizes))]}" if step > 1 else ""
-            return f"reader.getchunk({low}, {high}{every}, dropdeg=True).T"
+            part = f"{low}, {high}{every}, dropdeg=True"
+            read = f"reader.getchunk({part})"
+            if info.summary["hasmask"]:  # (what it leaves out is blank)
+                read = f"np.where(reader.getchunk({part}, getmask=True), {read}, np.nan)"
+            return f"{read}.T" if sky[0] < sky[1] else read
 
         self.use("casatools", "image as casa_image")
         self.add("reader = casa_image()", "reader.open(path)")

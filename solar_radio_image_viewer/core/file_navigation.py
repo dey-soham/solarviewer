@@ -96,13 +96,18 @@ _TABLE_USE = {
 
 def what_to_open(path):
     """What opening the local ``path`` means, as (kind, path): IMAGE,
-    SPECTRUM or SESSION, and the file to open, which for a folder is the first image in
-    it (the first dynamic spectrum where it holds no image). Or (None, why
-    there is nothing to open, for the user). Reads folders and headers, so
-    on a thread."""
+    SPECTRUM or SESSION, and the file to open, which for a folder is the first
+    image in it, else the first dynamic spectrum, else the first file named
+    like one (to be told what is wrong with it). Or (None, why there is
+    nothing to open, for the user). Reads folders and headers, so on a
+    thread."""
     name = os.path.basename(path.rstrip("/")) or path
-    if not os.path.exists(path):
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError, ValueError):  # (the last: it can be no path)
         return None, f"{path} does not exist."
+    except OSError as e:  # (it is in a folder closed to the user)
+        return None, f"{path} could not be opened: {e.strerror or e}."
     if path.lower().endswith(SUFFIX) and not os.path.isdir(path):
         return SESSION, path
     if not os.path.isdir(path) or is_casa_image(path):
@@ -116,11 +121,15 @@ def what_to_open(path):
             folders = any(entry.is_dir() for entry in entries)
     except OSError as e:
         return None, f"The folder {name} could not be read: {e.strerror or e}."
+    others = {}
     for image in images:
-        if fits_kind(image) != SPECTRUM:
+        kind = fits_kind(image)
+        if kind == IMAGE:
             return IMAGE, image
-    if images:
-        return SPECTRUM, images[0]
+        others.setdefault(kind or IMAGE, image)
+    for kind in (SPECTRUM, IMAGE):
+        if kind in others:
+            return kind, others[kind]
     return None, f"The folder {name} holds no FITS files or CASA images" + (
         ". The folders in it are not looked into." if folders else "."
     )

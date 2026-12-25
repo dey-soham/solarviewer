@@ -15,7 +15,7 @@ import threading
 from concurrent.futures.process import BrokenProcessPool
 
 from .image_data import read_image
-from .image_meta import file_signature
+from .image_meta import known_signature
 from .stokes import SUN_RADIUS_ARCMIN, sun_limit
 from .workers import process_pool_executor
 
@@ -61,7 +61,7 @@ class ImagePrefetcher:
                 threshold,
                 tuple(rms_box),
                 target_size,
-                None,
+                "I",  # (for one that lacks the product, as when it is opened)
                 sun_radius,
                 plane,
                 of_planes,
@@ -128,6 +128,11 @@ class ImagePrefetcher:
                     with self._lock:
                         self._jobs.pop(key, None)
                     self._executor = None
+                except Exception as e:
+                    # What went wrong reading ahead (the file was not there yet,
+                    # say) says nothing of now: the caller reads the file
+                    if not future.done() or e is not future.exception():
+                        raise  # (the wait was cancelled)
 
     def take(
         self,
@@ -160,7 +165,7 @@ class ImagePrefetcher:
             return None
         except Exception:
             return None
-        if read.signature is None or read.signature != file_signature(imagename):
+        if read.signature is None or read.signature != known_signature(imagename):
             return None
         read.remember()
         return read

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from PyQt5 import sip
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QWidget,
@@ -235,7 +236,9 @@ class PanelsMixin:
         self.dir_entry.setClearButtonEnabled(False)
         # (as wide as the bar's other controls leave at the window's least width)
         self.dir_entry.setMinimumWidth(self.dir_entry.fontMetrics().averageCharWidth() * 22)
-        self.dir_entry.returnPressed.connect(self._open_entered_path)
+        # (once the key is done with: it goes on to the window, which has the image
+        # drawn anew if that has the keyboard by then)
+        self.dir_entry.returnPressed.connect(self._open_entered_path, Qt.QueuedConnection)
         self.browse_action = self.dir_entry.addAction(
             QIcon(themed_icon("browse.png")), QLineEdit.LeadingPosition
         )
@@ -330,14 +333,21 @@ class PanelsMixin:
         if not path:
             return
         opened = False
-        if os.path.exists(path):
-            opened = self.open_path(path)
-        elif self.open_server_place(path):
-            return
+        try:
+            os.stat(path)
+        except (OSError, ValueError) as e:
+            if self.open_server_place(path):
+                return
+            closed = isinstance(e, PermissionError)  # (the folder it is in)
+            self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
         else:
-            self.show_status_message(f"No such file or image: {path}")
-        if opened is False and path_from_text(self.dir_entry.text()) == path:
-            self.dir_entry.refuse()  # (not where the image shown is named again)
+            opened = self.open_path(os.path.abspath(path))
+        if sip.isdeleted(self) or path_from_text(self.dir_entry.text()) != path:
+            return  # (a session took its place, or the image shown is named again)
+        if opened is False:
+            self.dir_entry.refuse()
+        elif self.current_image_data is not None:
+            self.dir_entry.restore()  # (a spectrum has a window of its own, or it was cancelled)
 
     # ---------------------------------------------------------- inspector
     def create_inspector(self):

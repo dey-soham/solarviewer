@@ -21,12 +21,12 @@ SPECTRUM_FILTER = f"Dynamic spectra ({FITS_PATTERNS});;All files (*)"
 
 def path_from_text(text):
     """The path that ``text``, typed or pasted, names: without the quotes a
-    shell or a file manager puts round it, a file:// address as its path,
-    "~" as the home folder."""
+    shell or a file manager puts round it, a file:// address as its path, "~"
+    as the home folder and $DATA as what the environment says it is."""
     text = text.strip().strip("'\"")
     if text.startswith("file:"):
         return QUrl(text).toLocalFile()
-    return os.path.expanduser(text)
+    return os.path.expanduser(os.path.expandvars(text))
 
 
 class _ImageDialog(QFileDialog):
