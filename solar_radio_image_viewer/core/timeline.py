@@ -388,12 +388,18 @@ class PaneTimeline(QObject):
             reading.stokes, reading.threshold, reading.rms_box if uses_rms(reading.stokes) else usual.rms_box,
             reading.sun_radius, reading.target_size, plane=reading.plane, of_planes=reading.of_planes,
         )
-        region, turned = pane.selected_region if self._by_region else None, False
+        region, turned, size = pane.selected_region if self._by_region else None, False, None
         if region is not None:
             turned = pane.converted_to()[0] is not None
             (x, y), (x1, y1, x2, y2) = self._middle() if turned else (0, 0), region.corners
             region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
-        return Of(settings, region, self._frequency, turned)
+            size = None if turned else self._size_on_screen()
+        return Of(settings, region, self._frequency, turned, size)
+
+    def _size_on_screen(self):
+        """(nx, ny) of the file on screen, None if it is not known."""
+        step, frames = self._on_screen(), () if self._series is None else self._series.frames
+        return next((frame.shape for frame in frames if frame.path == step), None)
 
     def _middle(self):
         """The middle of the pane's image: each image turned to other
@@ -421,7 +427,7 @@ class PaneTimeline(QObject):
             self._measure_soon.start()
         else:
             turned = (self._pane.imagename, self._middle()) if self._of.turned else None
-            self._curve.measure(self._of, self.steps, turned)
+            self._curve.measure(self._of, self.steps, turned, self._on_screen())
 
     def _show_curve(self, grown=None):
         """The curve, as far as it is known, and what it is of."""

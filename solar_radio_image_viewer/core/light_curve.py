@@ -40,6 +40,7 @@ class Of(NamedTuple):
     # The region is drawn on an image turned to other coordinates: it stays at
     # its place on the Sun, and its corners are from the middle of that image
     turned: bool = False
+    size: Optional[tuple] = None  # (nx, ny) of the file it is drawn on, if it is on one
 
 
 class Curve:
@@ -101,17 +102,19 @@ class LightCurve(QObject):
             self._curves.popitem(last=False)
         return curve
 
-    def measure(self, what, steps, turned=None):
+    def measure(self, what, steps, turned=None, file=None):
         """Find what is not known yet of a curve, and nothing else any more.
         For a region that is ``turned``: (the image it is drawn on, the middle
-        of that, in pixels)."""
+        of that, in pixels); for another the ``file`` it is drawn on. The same
+        pixels of an image of another size, such as one saved in Solar X/Y
+        beside the others, are another place: it is found there by the Sun."""
         curve = self.of(what, steps)
         missing = np.flatnonzero(~curve.done)
         run = self._run = object() if len(missing) else None
         if run is not None:
             order = missing[_spread(len(missing))].tolist()
             threading.Thread(
-                target=self._measure, args=(run, what, curve, order, turned), name="light-curve", daemon=True
+                target=self._measure, args=(run, what, curve, order, turned, file), name="light-curve", daemon=True
             ).start()
 
     def rest(self):
@@ -128,9 +131,9 @@ class LightCurve(QObject):
             self._run = None
         self.grown.emit(curve)
 
-    def _measure(self, run, what, curve, order, turned):
+    def _measure(self, run, what, curve, order, turned, file=None):
         """On a thread: measure the images of ``curve`` at the places ``order``."""
-        told, region, drawn_on, lost = time.monotonic(), what.region, None, []
+        told, region, drawn_on, lost, others = time.monotonic(), what.region, None, [], []
         if turned is not None:
             drawn_on, (x, y) = turned
             x1, y1, x2, y2 = region.corners
@@ -140,6 +143,9 @@ class LightCurve(QObject):
         def took(index, row):
             nonlocal told
             place = order[index]
+            if drawn_on is None and row.values is not None and what.size not in (None, row.frame.shape):
+                others.append(place)
+                return
             if drawn_on is not None and row.note.startswith("Not moved"):
                 lost.append(place)  # (it is not known where the region is in it)
             elif row.values is not None:
@@ -164,6 +170,8 @@ class LightCurve(QObject):
             )
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
+        if others and self._run is run:
+            return self._measure(run, what, curve, others, (file, (0, 0)))
         if lost and file_signature(drawn_on) != drawn:
             curve.done[lost] = False  # (another image was turned in the place of that one meanwhile)
         if not sip.isdeleted(self):
