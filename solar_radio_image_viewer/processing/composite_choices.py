@@ -115,7 +115,7 @@ def _frequencies(shown, around):
         return row._replace(said=why, looking=False, elsewhere=around.own.frequency is not None)
     of = layers_of(shown.product)
     said = f"{span_of(found)}, {_apart(found)}" + (f", Stokes {of}" if shown.product != "I" else "")
-    return row._replace(said=said, looking=False, possible=True, **_ticks(shown, found, MOST_COLOURS))
+    return row._replace(said=said, looking=False, possible=True, **_ticks(around, MOST_COLOURS))
 
 
 def _contours(shown, around):
@@ -128,16 +128,18 @@ def _contours(shown, around):
     if why:  # (which the row of the frequencies says whole)
         return row._replace(said=why.partition(",")[0], looking=False)
     said = "The 50 % contour of each, over this image"
-    return row._replace(said=said, looking=False, possible=True, **_ticks(shown, around.spectrum(), MOST_LINES))
+    return row._replace(said=said, looking=False, possible=True, **_ticks(around, MOST_LINES))
 
 
-def _ticks(shown, found, most):
-    """The frequencies ``found`` as options, up to ``most`` of them chosen."""
-    chosen = spread(found, shown.path, most)
+def _ticks(around, most):
+    """The frequencies there are ``around`` the image as options, up to ``most``
+    of them chosen."""
+    found, own = around.spectrum(), around.itself
+    chosen = spread(found, own, most)
     return dict(
         options=tuple(names_of(found)),
         chosen=tuple(i for i, one in enumerate(found) if one in chosen),
-        always=tuple(i for i, one in enumerate(found) if one.path == shown.path),
+        always=(found.index(own),),
         most=most,
     )
 
@@ -175,7 +177,8 @@ def made_of(choice, shown, found, before=None):
     set in the composite ``before`` stays, of the same frequencies."""
     from .composite import Layer, new_composite
 
-    layers = [Layer(found[i].path, layers_of(shown.product), frequency=found[i].frequency) for i in choice.chosen]
+    chosen, product = [found[i] for i in choice.chosen], layers_of(shown.product)
+    layers = [Layer(one.path, product, one.plane, one.frequency) for one in chosen]
     settings, pictures = dict(contours=True), ()
     if before is not None and before.kind == "frequencies":
         kept = {layer.frequency: layer for layer in without_given_colours(before).layers}

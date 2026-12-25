@@ -79,7 +79,7 @@ class CompositeControlsMixin:
 
     ``_available_stokes``, ``call_later``, ``canvas_bar``, ``compared``, ``composite``, ``composite_around``,
     ``composite_files``, ``current_header``, ``current_image_data``,
-    ``image_frequency``, ``own_name``, ``page``, ``_place_of_axes``,
+    ``image_frequency``, ``own_name``, ``page``, ``_place_of_axes``, ``plane``, ``planes``,
     ``set_composite``, ``show_status_message``, ``source_path``,
     ``stokes_combo``, ``_time_of_image``, ``_tool_button``, ``window``
     """
@@ -148,7 +148,7 @@ class CompositeControlsMixin:
         self._composite_look = None
         self._composite_found = look.around
         if self._composite_card is not None:
-            self._fill_card(look.around, look.why)
+            self._fill_card(self._around_known(), look.why)
 
     def _look_elsewhere(self):
         """The images of the other frequencies are in another folder, which the
@@ -179,7 +179,8 @@ class CompositeControlsMixin:
         that which was found last, or the composite's."""
         path = self.composite_files()[1]
         known = self._composite_found, self.composite_around
-        return next((around for around in known if around is not None and around.path == path), None)
+        around = next((around for around in known if around is not None and around.path == path), None)
+        return around and around.of_plane(self.planes(), self.plane)
 
     def _fill_card(self, around, why=""):
         """The rows of the card, with what is ``around`` the image: None while
@@ -226,7 +227,7 @@ class CompositeControlsMixin:
             return
         (files, path), stop = self.composite_files(), threading.Event()
         try:
-            around = self._composite_found = run_in_thread(
+            self._composite_found = run_in_thread(
                 self, "Looking for the images of the same time…", _look_around,
                 path, files, None, self._around_known(), stop.is_set,
             )
@@ -238,7 +239,8 @@ class CompositeControlsMixin:
             logger.exception("The images of the other frequencies could not be looked for")
             self.show_status_message(f"No composite: the folder could not be read: {e}")
             return
-        choice = next(row for row in choices(self._shown_image(), around, self._picked) if row.kind == kind)
+        rows = choices(self._shown_image(), self._around_known(), self._picked)
+        choice = next(row for row in rows if row.kind == kind)
         if choice.possible:
             self.make_choice(choice)
         else:

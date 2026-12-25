@@ -51,14 +51,15 @@ class _OtherSeries(Exception):
     """The image shown now has nothing to do with the composite."""
 
 
-def _work_out(composite, place, picture, path, time, before, files, around, stop):
+def _work_out(composite, place, picture, path, cube, time, before, files, around, stop):
     """On a thread: the ``composite`` as a :class:`_Made`, for the image
     ``path`` that lies at ``place`` and was taken at ``time``; None once
-    ``stop()``. With ``files`` (of companions) its images are those there are of
-    that time, looked for from ``around`` on, if that is known; else those it
-    names. ``before``: the image it was made for, if another. ``picture`` is
-    the (view, size) that will be drawn; without a view, the one it begins with."""
-    from ..processing.companions import files_of, look
+    ``stop()``. ``cube``: (its planes, the number of the one shown). With
+    ``files`` (of companions) its images are those there are of that time, looked
+    for from ``around`` on, if that is known; else those it names. ``before``:
+    the image it was made for, if another. ``picture`` is the (view, size) that
+    will be drawn; without a view, the one it begins with."""
+    from ..processing.companions import files_of, look, on_plane
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
@@ -69,6 +70,7 @@ def _work_out(composite, place, picture, path, time, before, files, around, stop
         if before is not None and not around.holds(before):
             raise _OtherSeries()
         composite = composite.with_files(files_of(composite, around, cancelled=stop))
+    composite = on_plane(composite, *cube)
     images = read_images(composite, stop)
     if images is None or stop():
         return None
@@ -273,7 +275,8 @@ class CompositeMixin:
         try:
             return run_in_thread(
                 self, f"Reading {count} images…", _work_out,
-                composite, place, (view, size), path, self._time_of_image(), before, files, around, stop.is_set,
+                composite, place, (view, size), path, (self.planes(), self.plane), self._time_of_image(),
+                before, files, around, stop.is_set,
             )
         except Cancelled:
             stop.set()
@@ -484,6 +487,7 @@ class CompositeMixin:
         """The title of what is on screen: of the composite, over what the
         image's ``own`` title says it is where that is seen; its ``time`` is the
         image's."""
+        from ..processing.companions import of_channels
         from ..processing.composite_words import title
 
         facts, when = self.shown_composite().facts, self._title_time(time) if time else ""
@@ -494,7 +498,13 @@ class CompositeMixin:
         what = title(facts._replace(time=None), over)
         if len(products) == 1 and facts.composite.kind == "frequencies" and not over:
             what = self._full_title(what, *products)
-        return " · ".join(filter(None, (when, what)))
+        planes, at = self.planes(), self.plane
+        if of_channels(facts.composite.layers):
+            of = zip(planes.axes, planes.place(at))
+            where = " · ".join(axis.text(place) for axis, place in of if axis.frequencies is None)
+        else:
+            where = "" if over else planes.title(at)
+        return " · ".join(filter(None, (when, what, where)))
 
     def draw_composite_over(self, axes):
         """The contours of the composite, and the Sun's limb, over the image."""

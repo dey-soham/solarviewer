@@ -30,9 +30,11 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_images``, ``go_to_file``, ``image_summary_meta``,
+    ``composite_files``, ``composite_images``, ``go_to_file``,
+    ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
+    ``plane``, ``planes``,
     ``_server_image``, ``set_composite``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``source_path``,
     ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
@@ -104,6 +106,7 @@ class CompositeLayersMixin:
     def _layer_lines(self):
         """The Line of each image, from the top down: the highest frequency
         first, as in the key, and the pictures last."""
+        from ..processing.companions import of_channels
         from ..processing.composite_words import layer_row, picture_row
 
         facts, kelvin = self.shown_composite().facts, self._in_kelvin()
@@ -112,6 +115,8 @@ class CompositeLayersMixin:
         for i, layer in enumerate(layers):
             row, drawn = layer_row(facts, i, kelvin), facts.layers[i]
             name = os.path.basename(layer.path)
+            if of_channels(layers):
+                name += f", {self.planes()[layer.plane].name}"
             if drawn.error:
                 tip = drawn.error
             elif i == own:
@@ -132,9 +137,9 @@ class CompositeLayersMixin:
     def own_layer(self):
         """The number of the layer that is the image of the pane, None if it is
         not in its composite."""
-        own = os.path.abspath(self.source_path())
-        paths = [os.path.abspath(layer.path) if layer.path else "" for layer in self.composite.layers]
-        return paths.index(own) if own in paths else None
+        own = os.path.abspath(self.source_path()), self.plane
+        images = [(layer.path and os.path.abspath(layer.path), layer.plane) for layer in self.composite.layers]
+        return images.index(own) if own in images else None
 
     def _in_kelvin(self):
         return self._view_kind()[1] == "k"
@@ -192,10 +197,13 @@ class CompositeLayersMixin:
         drawn = (*self.composite.layers, *self.composite.pictures)[number]
         if number >= len(self.composite.layers) or number == self.own_layer():
             return
-        if not drawn.path:
+        path = self.layer_files()[number]
+        if not path:
             self.show_status_message(f"{self._name_of(number)}: no image at this time")
-            return
-        self.go_to_file(self.layer_files()[number])
+        elif path == self.composite_files()[1]:  # (another channel of the cube)
+            self.go_to_plane(drawn.plane)
+        else:
+            self.go_to_file(path)
 
     def _name_of(self, number):
         return next((line.name for line in self._layer_lines() if line.number == number), "")

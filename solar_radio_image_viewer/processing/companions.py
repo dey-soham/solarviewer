@@ -16,6 +16,7 @@ import os
 import posixpath
 import re
 from bisect import bisect_left
+from copy import copy
 from datetime import timedelta
 from functools import lru_cache
 from typing import NamedTuple, Optional
@@ -131,6 +132,7 @@ class Found(NamedTuple):
     path: str
     frequency: Optional[float]  # Hz
     seconds: float  # its time less that of the image it was looked for around
+    plane: int = 0  # of a cube
 
 
 class _Group(NamedTuple):
@@ -240,6 +242,7 @@ class Around:
         self.index = series.index_of(path)
         self._folders, self._changes, self._groups = folders, changes, groups
         self._part = part  # which files were read of a large folder: (about which, how many); None: all
+        self._channels, self._plane = [], 0
 
     def at(self, path, cancelled=None):
         """The same around ``path``, the image that was stepped to. The folders
@@ -273,15 +276,28 @@ class Around:
 
     # --- all frequencies at its time
 
+    def of_plane(self, planes, plane):
+        """The same for the ``plane`` that is shown of the image, a cube of these
+        ``planes`` (planes.Planes): the other channels of a cube that has
+        several are the images of other frequencies."""
+        same = copy(self)
+        same._channels, same._plane = channels_of(self.path, planes, plane), plane
+        return same
+
     def spectrum(self):
         """The images of its time as :class:`Found`, the lowest frequency first
         and itself among them: half the cadence away at most. Itself alone where
         nothing else is found."""
-        return [self._found(index) for index in self.series.spectrum(self.index)]
+        return self._channels or [self._found(index) for index in self.series.spectrum(self.index)]
+
+    @property
+    def itself(self):
+        """The one of :meth:`spectrum` that is the image itself."""
+        return next((one for one in self._channels if one.plane == self._plane), None) or self._found(self.index)
 
     def why_alone(self):
         """Why :meth:`spectrum` has the image alone, "" if it does not."""
-        if len(self.series.spectrum(self.index)) > 1:
+        if len(self.spectrum()) > 1:
             return ""
         if self.own.frequency is None:
             return "No frequency in its name or header"
@@ -321,7 +337,9 @@ class Around:
     def files_for(self, layers):
         """The image of each of the ``layers`` (composite.Layer) at the time of
         this one: of its frequency, ``offset`` seconds away; None where there is
-        none within half the cadence."""
+        none within half the cadence. Channels of a cube are all in this one."""
+        if of_channels(layers):
+            return [self.path] * len(layers)
         found = [self._nearest(layer.frequency, layer.offset) for layer in layers]
         return [None if index is None else self.series.frames[index].path for index in found]
 
@@ -359,13 +377,46 @@ def files_of(composite, around, progress=None, cancelled=None):
     return layers + nearest(composite.pictures)
 
 
+# --------------------------------------------------------------- planes of a cube
+
+
+def channels_of(path, planes, plane):
+    """The channels of the cube ``path`` at the time of its ``plane``, as
+    :class:`Found`, the lowest frequency first; [] without several."""
+    which = next((n for n, axis in enumerate(planes.axes) if axis.frequencies is not None), None)
+    if which is None:
+        return []
+    place, found = planes.place(plane), []
+    for at, frequency in enumerate(planes.axes[which].frequencies):
+        place[which] = at
+        found.append(Found(path, float(frequency), 0.0, planes.number(place)))
+    return sorted(found, key=lambda one: one.frequency)
+
+
+def of_channels(layers):
+    """Whether these ``layers`` are channels of a cube, not each an image."""
+    return len({layer.plane for layer in layers}) > 1
+
+
+def on_plane(composite, planes, plane):
+    """The ``composite`` at the ``plane`` that is shown of a cube of these
+    ``planes``: its layers are the same plane of every image, or the channels at
+    the time of that plane."""
+    channels = channels_of("", planes, plane) if of_channels(composite.layers) else []
+    layers = []
+    for layer in composite.layers:
+        near = min(channels, key=lambda one: abs(one.frequency - layer.frequency)) if channels else None
+        layers.append(layer._replace(plane=near.plane if near else plane))
+    return composite._replace(layers=tuple(layers))
+
+
 # ------------------------------------------------------------------- choosing
 
 
-def spread(found, path, most):
+def spread(found, own, most):
     """At most ``most`` of the ``found`` (:class:`Found`, by frequency), spread
-    evenly over the logarithm of their frequency, the image ``path`` always
-    among them."""
+    evenly over the logarithm of their frequency, the image ``own`` always among
+    them."""
     if len(found) <= most:
         return list(found)
     places = [math.log(one.frequency) for one in found]
@@ -375,7 +426,7 @@ def spread(found, path, most):
         wanted = low + (high - low) * n / max(1, most - 1)
         free = (i for i in range(len(found)) if i not in picked)
         picked.append(min(free, key=lambda i: abs(places[i] - wanted)))
-    own = next((i for i, one in enumerate(found) if one.path == path), picked[0])
+    own = found.index(own)
     if own not in picked:
         picked.remove(min(picked, key=lambda i: abs(places[i] - places[own])))
         picked.append(own)
