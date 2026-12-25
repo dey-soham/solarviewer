@@ -14,6 +14,7 @@ from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from ..processing.fits_io import image_stem
+from ..processing.layer_geometry import radec_system
 from ..processing.region_files import CASA, DS9, FRAMES, Image, program_of, read_regions, region_text
 from ..processing.regions import STATISTICS
 from ..processing.series import RegionSpec
@@ -23,6 +24,7 @@ from ..ui.errors import (
     IMAGE_NEEDED,
     REGION_NEEDED,
     REGIONS_NEEDED,
+    SELECTION_NEEDED,
     message_box,
     say_image_needed,
     show_error,
@@ -95,6 +97,7 @@ def regions_sheet(pane):
     else:
         names, steps, size, about = ("ra", "dec"), image.steps(image.own_frame), "arcsec", "RA and Dec are of J2000"
         x, y = image.sky("radec", x, y)
+        x = x % 360
     turn = np.radians([region.angle for region in pane.regions])
     width = (x2 - x1) * np.hypot(*(steps @ [np.cos(turn), np.sin(turn)]))
     height = (y2 - y1) * np.hypot(*(steps @ [-np.sin(turn), np.cos(turn)]))
@@ -161,7 +164,8 @@ class RegionCommandsMixin:
                      "Save all the regions on this image in one file, for CASA or DS9", needs=REGIONS_NEEDED)
         menu.addSeparator()
         self._action(menu, "Edit…", self.show_region_editor,
-                     "Type the name of the selected region, where it is, its size and its angle", needs=REGION_NEEDED)
+                     "Type the name of the selected region, where it is, its size and its angle",
+                     needs=SELECTION_NEEDED)
         self._action(menu, "Clear all…", self.clear_regions,
                      "Delete every region on this image", needs=REGIONS_NEEDED)
         menu.addSeparator()
@@ -187,6 +191,15 @@ class RegionCommandsMixin:
         pane = self._tab_to_export()
         if pane is not None and not pane.regions:
             self.statusBar().showMessage(REGIONS_NEEDED, 8000)
+            return None
+        return pane
+
+    def _pane_with_selection(self):
+        """The active pane, or None if none of its regions is selected, having
+        said so (one off the image, or between its pixels, will do)."""
+        pane = self._tab_to_export()
+        if pane is not None and pane.selected_region is None:
+            self.statusBar().showMessage(SELECTION_NEEDED, 8000)
             return None
         return pane
 
@@ -305,11 +318,17 @@ class RegionCommandsMixin:
     # ----------------------------------------------------- the numbers taken along
     def copy_region_numbers(self):
         """Copy, on the Statistics tab: the selected region as it is there."""
-        pane = self._tab_with_region()
+        pane = self._pane_with_selection()
         if pane is None:
             return
         region, found, unit = pane.selected_region, pane.measured(pane.selected_region), pane.value_unit()
-        lines = [f"{region.name} of {_image_words(pane)}", pane.info_label.text()]
+        if not found.pixels:
+            self.statusBar().showMessage(pane.info_label.text(), 8000)  # (why there are no numbers)
+            return
+        place, *more = pane.info_label.text().splitlines()
+        if "RA" in place:
+            place += f" ({radec_system(pane._cached_fits_header, pane._cached_csys_record)})"
+        lines = [f"{region.name} of {_image_words(pane)}", place, *more]
         lines += [f"{name}\t{value:.9g}\t{unit}".rstrip() for name, value in found.statistics.items()]
         if np.isfinite(found.flux):
             lines.append(f"Flux density\t{found.flux:.9g}\tJy")
@@ -345,7 +364,7 @@ class RegionCommandsMixin:
     # ------------------------------------------------------------ on the image
     def show_region_editor(self):
         """Image > Regions > Edit…"""
-        pane = self._tab_with_region()
+        pane = self._pane_with_selection()
         if pane is None:
             return
         from ..dialogs.edit_region import EditRegionDialog

@@ -325,5 +325,7 @@ class RegionPanelMixin:
         table, row = self.stats_table, len(STATISTICS)
         known = bool(np.isfinite(flux))
         table.item(row, 1).setText(f"{readable_number(flux, 6)} Jy" if known else "—")
-        table.setRowHidden(row, not known)
+        if known == table.isRowHidden(row):
+            table.setRowHidden(row, not known)
+            table.resizeColumnToContents(0)  # (by the rows in sight)
         table.setFixedHeight(table.rowHeight(0) * (row + known) + 2 * table.frameWidth())

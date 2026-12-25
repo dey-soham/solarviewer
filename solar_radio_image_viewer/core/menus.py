@@ -26,6 +26,7 @@ from ..ui.errors import (
     ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     REGIONS_NEEDED,
+    SELECTION_NEEDED,
     SERIES_NEEDED,
     show_error,
 )
@@ -56,6 +57,7 @@ NEEDS = {
     # (one selected, and on the image)
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
     REGIONS_NEEDED: lambda pane: bool(pane.regions),
+    SELECTION_NEEDED: lambda pane: pane.selected_region is not None,
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
     FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
