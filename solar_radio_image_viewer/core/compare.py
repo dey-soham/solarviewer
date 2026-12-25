@@ -1080,7 +1080,15 @@ class ImagePage(QWidget):
         wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
         if wanted != self._timelines.isVisibleTo(self):
             self._timelines.setVisible(wanted)
-            self.layout().activate()  # (an image is drawn next in the room there is then)
+            self.lay_out()  # (an image is drawn next in the room there is then)
+
+    def lay_out(self):
+        """Give the panes the sizes they have in this page now, also while it
+        is hidden (behind another tab, or before its session is open)."""
+        if self.isVisible():
+            self.layout().activate()
+        else:
+            self.grab(QRect(0, 0, 1, 1))  # (what is hidden gets no new size otherwise)
 
     def open_in_new_pane(self, path, slot=None, position=None):
         """Show the image at ``path`` in a new pane, in ``slot`` or the
