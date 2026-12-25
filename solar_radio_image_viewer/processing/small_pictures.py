@@ -108,7 +108,8 @@ class SmallPicture(NamedTuple):
     @property
     def left_out(self):
         """Why there is no picture, "" if there is one."""
-        return self.error or self.refused
+        blank = self.sample is not None and not len(self.sample)
+        return self.error or self.refused or ("Every pixel is blank" if blank else "")
 
 
 def grid_of(header, record=None):

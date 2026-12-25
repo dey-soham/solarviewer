@@ -82,6 +82,7 @@ LOOK_MS = 300  # the images of other frequencies are waited for this long, at fi
 RANGE_MS = 300  # how often the range of all is found again while images are read
 TOLD = 0.02  # it changes by this part of itself at least, till all are read
 EVERY = 1000  # images whose values the range of all is found from, spread over the folder
+KNOWN = 4000  # and at most so many whose peaks and ranges are kept, some 6 kB each
 # Bytes: of the pictures kept, but for those in sight, and of those in their colours
 PICTURES, PAINTED = 48 << 20, 24 << 20
 NAMED = 12  # files that are not shown, in the tip that says why
@@ -187,7 +188,8 @@ class Overview(QWidget):
         self._jobs = {}  # number -> what makes its picture that way (for PictureStore)
         self._there = OrderedDict()  # the jobs whose pictures there are, the one used last at the end
         self._known = {}  # number -> its SmallPicture without the pixels
-        self._to_know = deque()  # those the range of all is still to be found from
+        self._of_all = frozenset()  # those the range of all is found from
+        self._to_know = deque()  # and which of them are still to be read
         self._look = self._rule = self._held = None  # the colours (see _take_colours)
         self._norms = {}  # what is drawn in one range -> its norm
         self._painted = OrderedDict()  # number -> its _Painted, the one used last at the end
@@ -382,10 +384,22 @@ class Overview(QWidget):
         others = pane._file_list is not self._files
         self._steps, self._files = pane.timeline.steps, pane._file_list
         if others:
+            if self._files and self._numbers.keys().isdisjoint(self._files):
+                self._begin_anew()
             self._jobs.clear()  # (what a difference is of may be another image)
             self._look_for_others()
         if not self._waits:
             self._arrange()
+
+    def _begin_anew(self):
+        """They are of another folder: nothing is known of them."""
+        self.grid.arrange(np.empty(0, int), self._picture_size())
+        self.grid.set_current(-1)
+        for of_images in (self._numbers, self._paths, self._known, self._norms, self._painted):
+            of_images.clear()
+        self._table = None
+        self._waits = True
+        self._wait.start()
 
     def _look_for_others(self):
         """Find the images of other frequencies, on a thread."""
@@ -545,7 +559,7 @@ class Overview(QWidget):
         number = self._on_screen()
         if number != self.grid.current:
             self.grid.set_current(number)
-            if self._order == "time" and not self.grid.sees(number):
+            if self._order == "time":
                 self.grid.bring_into_sight(number)
 
     # ------------------------------------------------- how the pictures are made
@@ -743,6 +757,8 @@ class Overview(QWidget):
             return
         if not picture.coming:
             self._known[number] = picture._replace(pixels=None)
+            if len(self._known) > KNOWN:
+                del self._known[next(old for old in self._known if old not in self._of_all)]
         if not self.isVisible():
             return
         if self.grid.sees(number):
@@ -798,20 +814,23 @@ class Overview(QWidget):
         """Have the ranges found anew, from images all over the list."""
         numbers = self.grid.cells.numbers
         self._to_know = deque(numbers[_spread(len(numbers))][:EVERY].tolist() if len(numbers) else ())
+        self._of_all = frozenset(self._to_know)
         self._find_ranges()
 
     def _find_ranges(self):
-        """The range of each group, from the values of all of it that are
-        known. While images are read it moves only if it is another one."""
+        """The range of each group, from the values of those that stand for
+        all of it, as far as they are known, or if none is of those that are.
+        While images are read it moves only if it is another one."""
         self._range_soon.stop()
         if self._look is None or not self._one_range.isChecked():
             return
         groups = {}
         for number, picture in self._known.items():
             if picture.sample is not None and self.grid.cells.holds(number):
-                groups.setdefault(self._group(number, picture), []).append(picture)
-        done, renewed = not self._to_know or all(number in self._known for number in self._to_know), False
-        for group, found in groups.items():
+                groups.setdefault(self._group(number, picture), []).append((number in self._of_all, picture))
+        done, renewed = all(number in self._known for number in self._to_know), False
+        for group, known in groups.items():
+            found = [picture for of_all, picture in known if of_all] or [picture for _, picture in known]
             norm, before = self._norm(found), self._norms.get(group)
             if before is None or _moved(before, norm) > (0 if done else TOLD):
                 self._norms[group] = norm
@@ -834,7 +853,8 @@ class Overview(QWidget):
         if made is None:  # one of another size stands in for it
             return painted.image if job and painted and _alike(job, painted.job) else None
         if made.left_out:
-            return "Being written" if made.coming else "No difference" if made.refused else "Cannot be shown"
+            why = "Being written" if made.coming else "Cannot be shown" if made.error else ""
+            return why or ("No difference" if made.refused else "Blank")
         one = self._one_range.isChecked()
         tint = self._norms.get(self._group(number, made)) if one else (self._look, self._rule, self._held)
         if tint is None:
@@ -963,12 +983,6 @@ class Overview(QWidget):
     # ------------------------------------------------------ in sight, and gone
     def showEvent(self, event):
         super().showEvent(event)
-        files = self._pane._file_list
-        if files is not self._files:
-            self._waits = True
-            self._wait.start()
-            if self._numbers.keys().isdisjoint(files):  # (they are not of another folder meanwhile)
-                self.grid.arrange(np.empty(0, int), self._picture_size())
         self._take_images()
         self.follow()
 
@@ -1052,8 +1066,8 @@ class OverviewMixin:
     Host attributes/methods used:
 
     ``_against``, ``canvas``, ``_canvas_stack``, ``converted_to``, ``current_image_data``, ``difference``,
-    ``_file_filter_pattern``, ``_file_list``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
-    ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``open_beside``, ``_overview_btn``, ``page``,
+    ``_file_filter_pattern``, ``_file_list``, ``go_to_file``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
+    ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``,
     ``place_in_list``, ``plane``, ``range_locked``, ``range_rule``, ``range_unit``, ``reading``,
     ``_show_filter_dialog``, ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``,
     ``_tool_tips``, ``window``
@@ -1104,8 +1118,8 @@ class OverviewMixin:
         if path and path != self.image_on_screen()[0]:
             if self.place_in_list(path) >= 0:
                 self.page.player.go_to(self, path)
-            else:
-                self.open_beside(path)
+            elif self.go_to_file(path) is False and not os.path.exists(path):
+                self.show_status_message(f"{os.path.basename(path)} is not there any more")
 
     def _refresh_overview_button(self):
         """The button beside the File list's is as the overview is."""

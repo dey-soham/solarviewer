@@ -279,9 +279,11 @@ class SessionsMixin:
     # -------------------------------------------------------------- opening
     def open_side_by_side(self, pane, images):
         """Open ``images``, [(path, the range it is to be in, or None)], in the
-        panes of a new tab, each shown as ``pane`` shows its own."""
+        panes of a new tab, each shown as ``pane`` shows its own, but by itself
+        where that is in a composite."""
         files = Files()
         state, states = self._pane_state(pane, files), []
+        state.pop("composite", None)
         for path, span in images:
             display = state["display"] if span is None else {**state["display"], "range": list(span)}
             states.append({**state, "file": files.name(path), "display": display})

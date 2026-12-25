@@ -223,6 +223,8 @@ class PictureGrid(QAbstractScrollArea):
             self.cursor_at, self._keyed = -1, False
         if not self.cells.holds(self._anchor):
             self._anchor = -1
+        if not self.cells.holds(self._under):
+            self._under = -1
 
     def set_current(self, number):
         """The image on screen."""

@@ -55,16 +55,24 @@ def find_button(window, name):
     return next((b for b in owned + tab.findChildren(QAbstractButton) if name in (b.accessibleName(), b.text())), None)
 
 
+# A target that is no menu command: what it is, and where
+_PLACES = {
+    "button": "the {} button of the inspector",
+    "switch": "the {} switch of the inspector",
+    "tool": "the {} button under the image",
+}
+
+
 def find_target(window, target):
-    """The QAction or button ``target`` names, or None: a menu path,
-    ("button", name) or ("switch", name)."""
+    """The QAction or button ``target`` names, or None: a menu path, or one of
+    _PLACES with its name."""
     return find_button(window, target[1]) if isinstance(target, tuple) else find_action(window, target)
 
 
 def _target_words(target):
     if isinstance(target, tuple):
         kind, name = target
-        return f"the {name if kind == 'switch' else name.lower()} {kind} of the inspector"
+        return _PLACES[kind].format(name.lower() if kind == "button" else name)
     return target
 
 
