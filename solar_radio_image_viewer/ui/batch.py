@@ -1362,6 +1362,13 @@ class BatchWindow(QDialog):
             return
         super().reject()
 
+    def work_to_stop(self):
+        """What closing the window stops, for SolarViewer to ask about as it closes."""
+        if self._batch is None or self._batch.aborted:
+            return ""
+        noun = self._noun[0] if self._total == 1 else self._noun[1]
+        return f"{self.windowTitle()} is still at work: {self._done} of {self._total} {noun} done (they stay)"
+
     def batch_result(self, task, value):
         """Log ``value``, what the worker returned for ``task``; return
         whether the task worked."""
