@@ -203,13 +203,13 @@ class SessionsMixin:
             if told.get(path) is None:
                 continue
             has, names, written = told[path]
+            # (there are two where two SolarViewers ran: by the first image one tells which)
+            line = " · ".join([has, *names[:1]])
             if path in kept.cut_short:
-                text, line = "Restore what was open", f"After a crash · {has}"
+                text, line = "Restore what was open", f"After a crash · {line}"
                 tip = "SolarViewer did not get to closing. What was open then, or a minute before:"
             else:
-                # (there are two where two SolarViewers ran: by the first image one tells which)
-                text, line = "Last session", " · ".join([has, *names[:1]])
-                tip = "What was open when SolarViewer was last closed:"
+                text, tip = "Last session", "What was open when SolarViewer was last closed:"
             listed = [*names[:NAMED], f"and {len(names) - NAMED} more"] if len(names) > NAMED + 1 else names
             offered.append(LastSession(
                 str(path), text, line, f"{when(written)} {time.strftime('%H:%M', time.localtime(written))}",
