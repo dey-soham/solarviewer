@@ -225,7 +225,7 @@ def _stereo(craft, detector):
             "STEREO",
             f"euvi_{craft.lower()}",
             **common,
-            about="The disc and low corona, 1.6″ per pixel",
+            about="The disk and low corona, 1.6″ per pixel",
             channels=_wavelengths("171", "195", "284", "304"),
             # as in 2024 (A) and 2012 (B); the programme changed many times
             native={"171": 150, "195": 150, "284": 600, "304": 150} if craft == "A" else {"171": 7200, "195": 300, "284": 7200, "304": 600},
@@ -259,7 +259,7 @@ SOURCES = [
         "AIA",
         "aia",
         first=date(2010, 5, 13),
-        about="The whole disc and low corona, 0.6″ per pixel",
+        about="The whole disk and low corona, 0.6″ per pixel",
         channels=_wavelengths("94", "131", "171", "193", "211", "304", "335", "1600", "1700", "4500"),
         default_channel="171",
         native={**{w: 12 for w in ("94", "131", "171", "193", "211", "304", "335")}, "1600": 24, "1700": 24, "4500": 3600},
@@ -275,7 +275,7 @@ SOURCES = [
         "HMI",
         "hmi",
         first=date(2010, 5, 1),
-        about="The whole disc in Fe I 6173 Å, 0.5″ per pixel",
+        about="The whole disk in Fe I 6173 Å, 0.5″ per pixel",
         channels=[
             ("Magnetogram", "M_45s", "45 s"),
             ("Continuum", "Ic_45s", "45 s"),
@@ -315,7 +315,7 @@ SOURCES = [
         "SOHO",
         "eit",
         first=date(1996, 1, 15),
-        about="The whole disc and low corona, 2.6″ per pixel",
+        about="The whole disk and low corona, 2.6″ per pixel",
         channels=_wavelengths("171", "195", "284", "304"),
         default_channel="195",
         # 195 Å every 12 min (CME watch) until mid-2010, four a day in the
@@ -352,7 +352,7 @@ SOURCES = [
         "mdi",
         first=date(1996, 5, 1),
         last=date(2011, 4, 11),
-        about="The whole disc in Ni I 6768 Å, 2″ per pixel",
+        about="The whole disk in Ni I 6768 Å, 2″ per pixel",
         channels=[
             ("Magnetogram", "M_96m", "96 min · JSOC"),
             ("Continuum", "Ic_6h", "6 h · JSOC"),
@@ -379,7 +379,7 @@ SOURCES = [
         "GOES SUVI",
         "suvi",
         first=date(2017, 2, 1),
-        about="The disc and corona to 1.6 R☉, 2.5″ per pixel",
+        about="The disk and corona to 1.6 R☉, 2.5″ per pixel",
         channels=_wavelengths("94", "131", "171", "195", "284", "304"),
         default_channel="171",
         native=240,
