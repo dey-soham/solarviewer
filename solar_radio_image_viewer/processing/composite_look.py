@@ -38,6 +38,7 @@ _GAP, _EDGE = 12, 10  # points between the image and the key beside it, and the 
 _ENOUGH = 0.98  # of the image's size is left where the key stands beside it
 MOST_NAMES = 5  # contours have their names beside them up to so many
 _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
+_MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 
 
 # ------------------------------------------------------------------ the picture
@@ -319,7 +320,9 @@ class Key:
 
     It stands in the first of four ways that leaves the image nearly its size
     (:meth:`fit`): whole; without the peaks; the names alone; the names on the
-    image, in the quietest corner of the view (:meth:`settle`)."""
+    image, in the quietest corner of the view (:meth:`settle`). In a pane so
+    small that they would cover the picture, the colours of the frequencies are
+    in one line from the lowest to the highest."""
 
     def __init__(self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False):
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
@@ -352,11 +355,14 @@ class Key:
         if self.columns:
             self._artist = self._beside(self.columns)
             return
-        self._artist = self._on_image("upper right")
-        # (how much of the axes it takes, with the space to their edges)
-        axes = self.axes.get_window_extent()
-        box = self._artist.get_window_extent(self.axes.figure.canvas.get_renderer())
-        share = (axes.x1 - box.x0) / axes.width, (axes.y1 - box.y0) / axes.height
+        share = self._on_image(1)
+        frequencies = self.drawing.facts.composite.kind == "frequencies" and len(self.words.layers) > 1
+        if frequencies and share[0] * share[1] > _MOST_KEY:
+            self.remove()
+            share = self._on_image(0)
+            if share[0] > 1:  # (nor is there room for that)
+                self.remove()
+                return
         self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share)]
 
     @property
@@ -403,16 +409,21 @@ class Key:
                            boxcoords="offset points", box_alignment=(0, 1), frameon=False, pad=0, annotation_clip=False)
         )
 
-    def _on_image(self, corner):
+    def _on_image(self, columns):
+        """Put it there. Returns how much of the axes it takes, across and up,
+        with the space to their edges."""
         from matplotlib.offsetbox import AnchoredOffsetbox
 
-        artist = AnchoredOffsetbox(
-            corner, child=self._box(1, INK, INK_SOFT, INK_SOFT, small=True),
+        self._artist = AnchoredOffsetbox(
+            "upper right", child=self._box(columns, INK, INK_SOFT, INK_SOFT, small=True),
             pad=0.75, borderpad=0.9, prop=dict(size=self.size + 0.5),
         )
-        artist.patch.set(facecolor=_GROUND, edgecolor="none", alpha=0.74)
-        artist.patch.set_boxstyle("round", pad=0, rounding_size=0.45)
-        return self._add(artist)
+        self._artist.patch.set(facecolor=_GROUND, edgecolor="none", alpha=0.74)
+        self._artist.patch.set_boxstyle("round", pad=0, rounding_size=0.45)
+        self._add(self._artist)
+        axes = self.axes.get_window_extent()
+        box = self._artist.get_window_extent(self.axes.figure.canvas.get_renderer())
+        return (axes.x1 - box.x0) / axes.width, (axes.y1 - box.y0) / axes.height
 
     def _add(self, artist):
         artist.set_zorder(12)
@@ -482,8 +493,13 @@ class Key:
         return widths, max([table, patch, *(_width(line, small) for line in lines)])
 
     def _box(self, columns, ink, soft, warning, small=False):
+        """All of it, or with fewer ``columns``; with none the layers are the
+        line of their colours, under the names of the pictures."""
         from matplotlib.offsetbox import TextArea, VPacker
 
+        if columns == 0:
+            parts = [self._table(1, ink, soft, warning, len(self.words.pictures))] if self.words.pictures else []
+            return VPacker(children=[*parts, self._line_of_colours(ink)], align="left", pad=0, sep=6)
         parts = []
         if self._rows():
             parts.append(self._table(columns, ink, soft, warning))
@@ -495,12 +511,36 @@ class Key:
             parts.append(TextArea("\n".join(foot), textprops=style))
         return VPacker(children=parts, align="left", pad=0, sep=6)
 
-    def _table(self, columns, ink, soft, warning):
-        """A row for each image: its colours, its name, when it was taken, its peak."""
+    def _line_of_colours(self, ink):
+        """The colours of the layers side by side, as along an axis, with the
+        lowest and the highest frequency at its ends."""
+        from matplotlib.offsetbox import DrawingArea
+        from matplotlib.patches import Rectangle
+        from matplotlib.text import Text
+
+        layers = self.words.layers[::-1]
+        low, high = layers[0][1].name, layers[-1][1].name
+        if low.split()[-1] == high.split()[-1]:
+            low = low.rpartition(" ")[0] or low  # (the unit once)
+        each, y, gap = min(6, _LINE / len(layers)), 0.81 * self.size, 5
+        start = _width(low, self.size, _WEIGHTS[0]) + gap
+        end = start + each * len(layers) - 1 + gap
+        line = DrawingArea(end + _width(high, self.size, _WEIGHTS[0]), 2 * y)
+        for k, (i, _row) in enumerate(layers):
+            place = (start + k * each, y - _RAMP[1] / 2 - 0.5), each - 1, _RAMP[1]
+            line.add_artist(Rectangle(*place, facecolor=str(self._layer_ramp(i)), edgecolor="none"))
+        for x, name in ((0, low), (end, high)):
+            style = dict(color=ink, fontproperties=_font(name, self.size, _WEIGHTS[0]), va="center_baseline")
+            line.add_artist(Text(x, y, name, **style))
+        return line
+
+    def _table(self, columns, ink, soft, warning, count=None):
+        """A row for each image, or the first ``count``: its colours, its name,
+        when it was taken, its peak."""
         from matplotlib.offsetbox import DrawingArea
         from matplotlib.text import Text
 
-        rows, size = self._rows(), self.size
+        rows, size = self._rows()[:count], self.size
         if columns < 3:
             rows = [row for row in rows if row[0] is not None]
         widths, line = self._widths(columns)[0], 1.62 * size
@@ -522,6 +562,7 @@ class Key:
 
 
 _RAMP = 24, 7  # points: the bar of an image's colours
+_LINE = 48  # and the most that a line of many images' colours is long
 _COLUMN_GAP = 11
 _WEIGHTS = "medium", "normal", "normal"  # of the names, the offsets, the values
 _PATCH = 134, 34  # points: that of Stokes V and I
@@ -629,12 +670,13 @@ def _polarized_patch(full, ink, soft, size, small):
 
 def _quiet_corner(busy, share):
     """The corner of the view where a key that takes the ``share`` (across, up)
-    of it hides the least of what is ``busy``. (The lower left has the beams.)"""
+    of it hides the least of what is ``busy``. (The lower left has the beams, to
+    which a wide one at the lower right would reach.)"""
     size = len(busy)
     across, up = (min(size, max(1, round(size * part))) for part in share)
     corners = {
         "upper right": busy[-up:, -across:].mean(),
         "upper left": busy[-up:, :across].mean() * 1.02 + 1e-3,
-        "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3,
+        "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3 if share[0] < 0.55 else math.inf,
     }
     return min(corners, key=corners.get)
