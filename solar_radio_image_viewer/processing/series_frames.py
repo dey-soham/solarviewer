@@ -45,6 +45,8 @@ CUT_SHORT = "The file is cut short: part of its image is missing"
 # Up to this many FITS headers are read where they are asked for, about 1 ms
 # each, rather than in worker processes that may have to start first
 READ_HERE = 64
+# What headers say of the instrument of an image without a frequency
+_ORIGIN_KEYS = "TELESCOP", "INSTRUME", "DETECTOR", "WAVELNTH", "TWAVE1", "FILTER", "POLAR", "CONTENT"
 _FRAMES_KEPT = 50_000
 _frames = OrderedDict()  # file_signature -> Frame
 _lock = threading.Lock()
@@ -60,6 +62,7 @@ class Frame(NamedTuple):
     unit: str = ""  # of its values, as stokes.unit_name writes it
     planes: tuple = ()  # the Stokes planes it offers: ("I", "V", ...)
     error: str = ""  # why the header could not be read; the rest is empty then
+    origin: tuple = ()  # of an image without a frequency: what tells it from those of other instruments
 
 
 def why(error):
@@ -124,16 +127,23 @@ def header_frame(path, header):
             raise ValueError("There is no image in it")
         if any("TIME" in kind for kind in kinds) and any("FREQ" in kind for kind in kinds):
             raise ValueError("It is a dynamic spectrum, not an image")
+        frequency = plane_frequency(header)
         return Frame(
             path,
             utc_time(header_time(header)),
-            plane_frequency(header),
+            frequency,
             (int(header["NAXIS1"]), int(header["NAXIS2"])),
             unit_name(header.get("BUNIT")),
             tuple(offered_planes(fits_stokes_labels(header)) or ["I"]),
+            origin=_origin(header) if frequency is None else (),
         )
     except Exception as e:
         return Frame(path, error=why(e))
+
+
+def _origin(header):
+    said = tuple(str(header.get(key, "")).strip().upper() for key in _ORIGIN_KEYS)
+    return said if any(said) else ()
 
 
 def read_frames(paths, workers=None, progress=None, cancelled=None):
