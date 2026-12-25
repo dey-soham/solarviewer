@@ -520,8 +520,8 @@ SECTIONS = (
             "**RA/Dec** | **Solar XY** reprojects the image between sky coordinates and helioprojective "
             "ones: Solar X and Solar Y, in arcseconds from the Sun's centre, solar north up. The "
             "axes, the grid and the cursor readout follow. It needs an image in RA/Dec whose header "
-            "gives the time of the observation (DATE-OBS) and the telescope (TELESCOP, or "
-            "OBSGEO-X/Y/Z).",
+            "gives the day and the time of the observation (DATE-OBS) and the telescope (TELESCOP, "
+            "or OBSGEO-X/Y/Z).",
             "Images already in helioprojective coordinates (AIA, HMI and the other images of "
             "{Download → Solar data…}) open in **Solar XY**; the switch then shows them in RA/Dec.",
             "**Jy/beam** | **K** shows a radio image as brightness temperature (K, the Tb) or in its "
@@ -754,8 +754,9 @@ SECTIONS = (
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
-            "Solar Y, solar north up, of the Stokes product shown alone. The image must say when it "
-            "was observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
+            "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
+            "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
+            "one CASA knows.",
             "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
             "from its beam and frequency, with every Stokes plane.",
         )),
