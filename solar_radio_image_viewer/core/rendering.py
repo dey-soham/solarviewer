@@ -192,7 +192,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``
+    ``sun_on_image``, ``text_annotations``, ``_view_target``
     """
 
     def _get_render_state(self):
@@ -646,8 +646,8 @@ class RenderingMixin:
         stored_ylim = None
         if preserve_view and self.figure.axes:
             try:
-                stored_xlim = self.figure.axes[0].get_xlim()
-                stored_ylim = self.figure.axes[0].get_ylim()
+                # (where it is going, if it glides: the axes it does that on are gone)
+                stored_xlim, stored_ylim = self._view_target(self.figure.axes[0])
             except Exception:
                 stored_xlim = None
                 stored_ylim = None
@@ -904,8 +904,7 @@ class RenderingMixin:
             wcs = None
         return KeptView(
             self.current_image_data.shape[:2],
-            ax.get_xlim(),
-            ax.get_ylim(),
+            *self._view_target(ax),
             turned,
             wcs_kind(wcs),
             wcs,
