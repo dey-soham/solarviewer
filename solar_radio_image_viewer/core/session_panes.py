@@ -15,12 +15,15 @@ from dataclasses import asdict, fields
 from matplotlib.colors import is_color_like
 
 from ..processing.contour_layers import contour_layer_settings, default_contour_options, new_contour_layer
+from ..processing.differences import WORDS, Difference
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, default_style
 from ..processing.sky_view import KeptView
 from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
+from ..ui.looks import DIFFERENCE_COLORMAPS
 from .compare import SHARED_OVERLAYS, overlay_box, overlay_style
+from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .panels import LARGEST
 from .presets import Preset
@@ -78,10 +81,16 @@ def open_waiting(pane, connection, files):
     loaded = open_as_kept(pane, state, copy, files, ServerImage.of(connection, path, copy))
     if loaded:
         pane._remote_file_list = []
-        pane._populate_remote_file_list()
+        pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
         wait_for_server(pane, state)
     return loaded
+
+
+def _with_its_difference(pane):
+    """What an image of a server is less is known once its folder is listed."""
+    if pane.difference is not None and pane.compared is None:
+        pane.set_difference(pane.difference)
 
 
 def _set_quietly(box, on):
@@ -122,6 +131,91 @@ def _restore_image(pane, saved, _files):
 pane_entry("image", _save_image, _restore_image)
 
 
+# ---------------------------------------------- the difference to another image
+def _save_difference(pane, files):
+    asked = pane.difference
+    if asked is None:
+        return None
+    return {
+        "kind": asked.kind,
+        "steps": asked.steps,
+        "seconds": asked.seconds,
+        "base": files.name(asked.base) if asked.base else None,  # (null: the first of the images)
+        "base_plane": asked.plane,
+        "shown": pane._look_kind is not None,  # (not of an image that has none before it, say)
+        # How the image itself was shown, or differences where it is shown now
+        "looks": {
+            kind or "image": _look_to_save(look, files)
+            for kind, look in pane._looks.items() if kind != pane._look_kind
+        },
+    }
+
+
+def _look_to_save(look, files):
+    preset, product = look.opened
+    return {
+        **look._asdict(),
+        "image": look.image and [files.name(look.image[0]), look.image[1]],
+        "opened": preset and [asdict(preset), product],
+    }
+
+
+def _kept_look(saved, files):
+    image, display, opened = saved["image"], saved["display"], saved["opened"]
+    if display:
+        of, low, high = display
+        display = tuple(of), float(low), float(high)
+    stretch, colormap, gamma = saved["controls"]
+    return Look(
+        image and (files.find(image[0]), int(image[1])),
+        (stretch, colormap, float(gamma)),
+        tuple(saved["filters"]),
+        saved["rule"],
+        display,
+        (_preset(opened[0]), opened[1]) if opened else (None, None),
+    )
+
+
+def _preset(saved):
+    known = {field.name: saved[field.name] for field in fields(Preset) if field.name in saved}
+    if isinstance(known["range"], list):
+        known["range"] = tuple(known["range"])
+    return Preset(**known)
+
+
+def _restore_difference(pane, saved, files):
+    kind, base = saved["kind"], files.find(saved["base"]) if saved["base"] else ""
+    if kind not in WORDS:
+        raise ValueError(f"No difference is called {kind!r}")
+    if base and not files.is_there(base):
+        files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
+        kind = None
+    pane._looks = {None if of == "image" else of: _kept_look(look, files) for of, look in saved["looks"].items()}
+    if kind is not None:
+        pane.difference = Difference(
+            kind, int(saved["steps"]), float(saved["seconds"]), base, int(saved["base_plane"])
+        )
+        if kind == "running":
+            pane.running_over = pane.difference
+    if saved["shown"]:
+        # (its look comes with the display; without a base the pane goes over
+        # to that of the image once that is read)
+        pane._look_kind = RATIO if saved["kind"] == "ratio" else DIFFERENCE
+        pane.cmap_combo.offer(DIFFERENCE_COLORMAPS)
+
+
+def _note_base(pane, _saved, _files):
+    """The base stays that of the images stepped through, which are listed
+    after this."""
+    asked, server = pane.difference, pane._is_remote_mode
+    if asked is not None and asked.base:
+        folder = pane._remote_base_dir if server else os.path.dirname(os.path.abspath(pane.source_path()))
+        pane.base, pane._base_folder = (asked.base, asked.plane), (server, folder)
+
+
+pane_entry("difference", _save_difference, _restore_difference, _note_base)
+
+
 # ------------------------------------------------------------------ the display
 def _save_display(pane, _files):
     (product, unit), low, high = pane._shown_display()
@@ -159,10 +253,7 @@ def _restore_display(pane, saved, _files):
     pane._was_preset_image = bool(saved["by_preset"])
     opened = saved["opened"]
     if opened:
-        known = {field.name: opened[field.name] for field in fields(Preset) if field.name in opened}
-        if isinstance(known["range"], list):
-            known["range"] = tuple(known["range"])
-        pane._opened_display, pane._opened_product = Preset(**known), opened["product"]
+        pane._opened_display, pane._opened_product = _preset(opened), opened["product"]
 
 
 pane_entry("display", _save_display, _restore_display)

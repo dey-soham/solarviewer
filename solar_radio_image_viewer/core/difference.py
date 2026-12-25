@@ -59,7 +59,7 @@ class DifferenceMixin:
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
     ``cmap_combo``, ``_converting``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
-    ``_file_list``,
+    ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
@@ -206,6 +206,8 @@ class DifferenceMixin:
         """Whether the image ``path`` is shown as a difference too: one of
         those stepped through is. Any other shows itself, unless the display
         is kept for the next images."""
+        if not self.imagename:  # (an empty pane has one from a session alone)
+            return True
         if self._arriving is not None:
             listed = self._arriving.path in self._file_list
         else:
@@ -218,7 +220,8 @@ class DifferenceMixin:
         if self._is_remote_mode or self._arriving is not None:
             return self._image_on_server(path)
         if path != self.source_path() and self._place_of(path) < 0:  # (opened from elsewhere)
-            self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path))
+            pattern = "" if self.imagename else self._file_filter_pattern  # (a session's)
+            self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path, pattern))
         elif self._beside is None or self._beside.files is not self._file_list:
             self._beside = Beside(self._file_list)
         if self._beside.knows(path, self.difference):
