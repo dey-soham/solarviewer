@@ -338,7 +338,7 @@ class PanelsMixin:
             closed = isinstance(e, PermissionError)  # (the folder it is in)
             self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
         else:
-            opened = self.open_path(path)
+            opened = self.open_path(os.path.abspath(path))
         if opened is False and path_from_text(self.dir_entry.text()) == path:
             self.dir_entry.refuse()  # (not where the image shown is named again)
 
