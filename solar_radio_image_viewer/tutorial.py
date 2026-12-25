@@ -150,12 +150,12 @@ _IMAGE_KEYS = (
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
     (("Delete", "Backspace"), "Delete the selected region or annotation"),
-    (("Space", "Enter"), "Redraw the image; with the **Annotate** tool, `Enter` changes the selected "
-                         "annotation"),
+    ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
     ("Esc", "Leave a text field, so that the keys above reach the image; deselect; give up a "
             "half-drawn ruler or profile line"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
+    ("Space", "Play the images of the folder in time, or pause; `Esc` stops too"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
     (("Ctrl+PgDown", "Ctrl+PgUp"), "Next / previous tab"),
 )

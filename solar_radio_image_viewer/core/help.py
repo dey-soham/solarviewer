@@ -90,7 +90,7 @@ class HelpMixin:
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),
-        ("Space  or  Enter", "Redraw the image"),
+        ("Enter", "Redraw the image"),
     ]
 
     TOOL_KEYS = [
@@ -112,6 +112,7 @@ class HelpMixin:
     FILE_KEYS = [
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
+        ("Space", "Play the images of the folder in time, or pause (Esc stops too)"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
         ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous tab"),
     ]
