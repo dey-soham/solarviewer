@@ -18,6 +18,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.styles import SPACE_S, set_tone
 from ..ui.widgets import vrule
+from .session import pane_entry
 
 
 class _PlaneText(QToolButton):
@@ -175,7 +176,8 @@ class PlanesMixin:
 
     plane = 0  # the number of the one shown, from 0
     _planes = Planes()  # those of the file opened
-    _plane_asked = None  # the one to be read, while that is another
+    # The one to be read, while that is another: (its number, of how many)
+    _plane_asked = None
     # The planes of the file read, and which was: a view converted to Solar XY
     # is a file of the one plane
     _plane_read = Planes(), 0
@@ -222,13 +224,22 @@ class PlanesMixin:
             yield path
 
     def _plane_to_read(self):
-        return self.plane if self._plane_asked is None else self._plane_asked
+        """The number of the plane to be read, and of how many: an image with
+        another number of planes shows its first."""
+        return (self.plane, self.plane_count) if self._plane_asked is None else self._plane_asked
+
+    def _note_planes(self, planes):
+        """The file opened has these ``planes``; it is converted before the
+        pane reads any of them."""
+        plane, of = self._plane_to_read()
+        self._planes = planes
+        self._plane_asked = plane if of == len(planes) else 0, len(planes)
 
     def _take_plane(self, imagename, read):
         """``read``, an ImageRead of ``imagename``, is what the pane shows
         from now on."""
         own = self.source_path(imagename) == imagename
-        plane = read.plane if own else self._plane_to_read()
+        plane = read.plane if own else self._plane_to_read()[0]
         if plane != self.plane:
             for layer in self.contour_layers:  # (those of the image itself are of its plane)
                 if layer["source"] == "same":
@@ -257,7 +268,7 @@ class PlanesMixin:
         if held is not None:
             self.show_range(*held)
             self.show_range_preset(None)
-        self._plane_asked = index
+        self._plane_asked = index, self.plane_count
         try:
             done = self._show_plane_asked()
         finally:
@@ -321,3 +332,15 @@ class PlanesMixin:
 
     def _on_next_plane(self):
         return self.step_plane(1)
+
+
+# ------------------------------------------------------------- in a session
+def _save_plane(pane, _files):
+    return {"number": pane.plane, "of": pane.plane_count} if pane.plane_count > 1 else None
+
+
+def _restore_plane(pane, saved, _files):
+    pane._plane_asked = int(saved["number"]), int(saved["of"])
+
+
+pane_entry("plane", _save_plane, _restore_plane)

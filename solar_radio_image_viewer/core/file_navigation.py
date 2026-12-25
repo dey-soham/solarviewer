@@ -968,9 +968,11 @@ class FileNavigationMixin:
         """Show the image at ``path``, the copy of ``server_image`` if it is
         one of a server's, in the place of the one shown; returns what
         on_visualization_changed does. A cube opens at its first plane, or
-        with ``keep_plane`` at that of the one shown, if it has as many."""
+        with ``keep_plane`` at that of the one shown, if it has as many (or at
+        the one a session asks for)."""
         self._arriving = server_image
-        self._plane_asked = None if keep_plane else 0
+        if not keep_plane and self._plane_asked is None:
+            self._plane_asked = 0, 1
         try:
             return self.on_visualization_changed(dir_load=True, path=path)
         finally:

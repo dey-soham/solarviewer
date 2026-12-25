@@ -53,7 +53,7 @@ class LoadingMixin:
     ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``plane_count``, ``_plane_to_read``,
+    ``noaa_events_btn``, ``_plane_to_read``,
     ``schedule_plot``, ``set_range``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
@@ -179,7 +179,7 @@ class LoadingMixin:
             imagename, wait=lambda future: wait_for(self, label, future)
         )
         sun_radius = self.sun_limit()
-        plane = self._plane_to_read(), self.plane_count
+        plane = self._plane_to_read()
         read = image_prefetcher.take(
             imagename, stokes, threshold, rms_box, target_size, sun_radius, *plane, against
         )
@@ -225,7 +225,7 @@ class LoadingMixin:
         """
         target_size = self._load_target_size()
         rms_box = tuple(self.current_rms_box)
-        against = self._against(imagename, self._plane_to_read())
+        against = self._against(imagename, self._plane_to_read()[0])
         read = self._read_image(
             imagename,
             stokes,

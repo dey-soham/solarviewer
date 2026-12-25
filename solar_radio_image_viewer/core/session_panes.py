@@ -41,7 +41,7 @@ def open_as_kept(pane, state, path, files, image=None):
         else:
             loaded = pane._open_from(path, image)
     finally:
-        pane._converting = pane._step_view = pane._marks_carried = None
+        pane._converting = pane._step_view = pane._marks_carried = pane._plane_asked = None
     if not loaded:
         pane._show_no_image()
         return loaded

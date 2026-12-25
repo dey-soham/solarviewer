@@ -18,6 +18,7 @@ from typing import NamedTuple, Optional
 
 from ..processing.image_meta import brightness_unit, own_view, sky_frame
 from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
+from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
 from ..processing.workers import call_function, reason
@@ -84,6 +85,7 @@ class ConvertedViewMixin:
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
+    ``_note_planes``,
     ``on_visualization_changed``, ``_opened_display``, ``plane``,
     ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
     ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
@@ -182,10 +184,11 @@ class ConvertedViewMixin:
         to = frame or unit
         with busy(CONVERTING[to], self) as task:
             try:
-                native = run_in_background(self, CONVERTING[to], own_view, path)
+                native, planes = run_in_background(self, CONVERTING[to], _as_it_is, path)
                 self._arriving = server_image
                 self._go_over_to(path)
                 self.native_view = native
+                self._note_planes(planes)
                 view = (frame or native[0], unit or native[1])
                 if view != native:
                     self.imagename = self._copy_in(view, path)
@@ -283,7 +286,7 @@ class ConvertedViewMixin:
         plane = ()
         if view[0] != frame:
             if self.plane_count > 1:
-                plane = (self._plane_to_read(),)
+                plane = (self._plane_to_read()[0],)
             path = self._copy_of(path, (view[0], unit, *plane), view[0], again)
         if view[1] != unit:
             path = self._copy_of(path, (*view, *plane), view[1], again)
@@ -362,6 +365,12 @@ class ConvertedViewMixin:
         """The sky frame of a FITS file or CASA image: "hpc" for
         helioprojective, "radec" for RA/Dec, else "unknown"."""
         return {"solar": "hpc", "radec": "radec"}.get(sky_frame(imagepath), "unknown")
+
+
+def _as_it_is(path):
+    """What is to be known of the file ``path`` before it is converted: the
+    frame and the unit it is in, and its planes."""
+    return own_view(path), image_planes(path)
 
 
 def _remove(path):
