@@ -635,12 +635,13 @@ class RadioCalculatorDialog(QDialog):
 
     @staticmethod
     def _name(pane):
-        return os.path.basename(str(pane.source_path() or "").rstrip("/")) or "the image"
+        return os.path.basename(str(pane.image_on_screen()[0] or "").rstrip("/")) or "the image"
 
     def fill_from_image(self):
         """The frequency, the beam and the date of the image shown, as many
         of them as it says, on every tab that has a place for them."""
         pane = self._viewer.tab_widget.currentWidget()
+        pane.page.player.hold()  # (the pane may show another than its own while images are played)
         frequency, when = pane.image_frequency(), pane._observation_datetime()
         beam = beam_arcsec(pane.psf) if pane.psf else None
         if frequency is not None:
