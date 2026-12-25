@@ -10,7 +10,7 @@ from itertools import zip_longest
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtCore import QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -205,6 +205,7 @@ class Page(QWidget):
     for each (``name``, ``tip``), and asks it for its ``table``."""
 
     name = tip = ""
+    turned_to = pyqtSignal(str)  # the user wants the page of that name
 
     def __init__(self, model, plot):
         super().__init__()
@@ -336,17 +337,17 @@ class Page(QWidget):
 
     def stem(self):
         """What a file of it is called, without its extension."""
-        folder = os.path.basename(os.path.dirname(self.model.series.frames[0].path)) or "images"
+        folder = os.path.basename(self.model.folder) or "images"
         return "_".join([folder, *f"{self.name} {QUANTITIES[self.quantity].label}".lower().split()])
 
     def said_first(self, quantities):
         """The first lines of a file's head: what was measured, of which
         files, and how they were read."""
         model = self.model
-        settings, frames = model.subject.settings, model.series.frames
+        settings = model.subject.settings
         said = [
             f"SolarViewer {__version__}: {self.name.lower()}",
-            f"Folder: {os.path.dirname(os.path.abspath(frames[0].path))}",
+            f"Folder: {model.folder}",
             f"Images: {self.sentence()}",
         ]
         if settings.target_size:

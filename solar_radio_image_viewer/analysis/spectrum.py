@@ -6,7 +6,7 @@ of one time or as the mean over some time, with a power law through it.
 import math
 
 import numpy as np
-from PyQt5.QtCore import QSettings
+from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
 from ..processing.series import QUANTITIES
@@ -34,9 +34,9 @@ class SpectrumPage(Page):
         plot = SeriesPlot(along_time=False)
         super().__init__(model, plot)
         plot.tell = self._tell
-        plot.clicked.connect(lambda x, point: self._go_to(point[1] if point else self._nearest(x)))
+        plot.clicked.connect(self._clicked, Qt.QueuedConnection)
         plot.dragged.connect(lambda x: self._mark(self._nearest(x)))
-        plot.let_go.connect(lambda x: self._go_to(self._nearest(x)))
+        plot.let_go.connect(self._let_go, Qt.QueuedConnection)
         plot.part_chosen.connect(self._drag_band)
 
     def build_controls(self, column):
@@ -134,7 +134,13 @@ class SpectrumPage(Page):
         timed = [track for track in model.tracks if track.frequency is not None]
         if len(timed) < 2:
             where = f"these are all at {timed[0].name}" if timed else "these do not say theirs"
-            return Missing(f"A spectrum needs images of several frequencies: {where}.")
+            needs = f"A spectrum needs images of several frequencies: {where}"
+            if model.beside is None or model.with_beside:
+                return Missing(f"{needs}.")
+            count = len(model.beside.folders)
+            return Missing(
+                f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}", model.take_beside,
+            )
         if model.frequency is not None:
             return Missing(
                 f"Only the images at {model.chosen[0].name} are chosen. A spectrum needs those of all frequencies.",
@@ -291,13 +297,18 @@ class SpectrumPage(Page):
         places = self._place(self._frequencies)
         return int(np.argmin(np.abs(places - x))) if len(places) else None
 
+    def _clicked(self, x, point):
+        self._go_to(point[1] if point is not None else self._nearest(x))
+
+    def _let_go(self, x):
+        self._go_to(self._nearest(x))
+
     def _go_to(self, at):
         """The image at the frequency ``at``, of the time on screen."""
         place = self._images()[at] if at is not None else -1
         if place >= 0:
             self.model.go_to(int(place))
-        else:
-            self.move()  # (the mark goes back)
+        self.move()  # (the mark goes back, if that image does not come)
 
     def _tell(self, x):
         at = self._nearest(x)

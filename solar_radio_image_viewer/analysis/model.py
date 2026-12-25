@@ -20,6 +20,7 @@ from ..processing.series import QUANTITIES, measure_series
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
+from .beside import look_beside
 from .measuring import Job, Measurer
 from .subject import Subject, Subjects
 
@@ -61,6 +62,7 @@ class Model(QObject):
     moved = pyqtSignal()  # another image is on screen
 
     _placed = pyqtSignal(object, object)  # (a Drawn, its RegionSpec in the image's own pixels), from a thread
+    _looked_beside = pyqtSignal(object, object)  # (a folder, the Beside it is one of or None), from a thread
 
     def __init__(self, viewer, parent=None):
         super().__init__(parent)
@@ -71,9 +73,14 @@ class Model(QObject):
         self.timed = False  # whether the images have times
         self.frequency = None  # the one chosen (Hz); None: all
         self.part = None  # (from, to) on the plots' axis, of the images chosen; None: all
+        self.folder = ""  # that all of them are in
+        self.beside = None  # the folders of other frequencies there are (a Beside)
+        self.with_beside = False  # whether their images are measured, too
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
         self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
+        self._asked = ()  # the images whose headers were asked for last
+        self._beside_of = ""  # the folder that was looked beside
         self._subjects = Subjects()
         # Drawn on a copy in other coordinates -> its RegionSpec in the image
         # itself; None: not found yet, False: there is none
@@ -83,6 +90,7 @@ class Model(QObject):
         self.measurer.read.connect(self._take_series)
         self.measurer.grown.connect(self.grown)
         self._placed.connect(self._take_placed)
+        self._looked_beside.connect(self._take_beside)
         self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS)
         self._look_soon.timeout.connect(self._look)
         self._measure_soon = QTimer(self, singleShot=True, interval=AGAIN_MS)
@@ -105,9 +113,12 @@ class Model(QObject):
         if self.subject != before:
             self.stopped = False
             if self.subject.files != before.files or self.subject.written != before.written:
-                if not set(before.files) & set(self.subject.files):
+                self._look_beside()
+                files = self._files
+                if not set(files) & set(self.measurer.paths):
                     self.tracks, self.part, self.on_screen = (), None, None
-                self._read()
+                if files != self._asked or self.subject.written != before.written:
+                    self._read()
             else:
                 self.measure()
             self.renewed.emit()
@@ -133,11 +144,52 @@ class Model(QObject):
             if not sip.isdeleted(self._player):
                 self._player.moved.disconnect(self._images_move)
 
+    @property
+    def _files(self):
+        """The images there are to measure."""
+        if not self.with_beside:
+            return self.subject.files
+        return tuple(sorted({*self.subject.files, *self.beside.files}))
+
     def _read(self):
         """Read the headers of the images: ``_take_series`` when they are."""
         self.measurer.close()
-        if self.subject.files:
-            self.measurer.look_at(self.subject.files)
+        self._asked = self._files
+        if self._asked:
+            self.measurer.look_at(self._asked)
+
+    # ------------------------------------------ the folders of other frequencies
+    def _look_beside(self):
+        """Find out whether there are such folders beside that of the images,
+        and what is in them."""
+        files = self.subject.files
+        folder = self._beside_of = os.path.dirname(os.path.abspath(files[0])) if files else ""
+        if self.beside is not None and folder not in self.beside.folders:
+            self.beside, self.with_beside = None, False
+        if files:
+            threading.Thread(
+                target=self._list_beside, args=(folder, self.pane._file_filter_pattern), name="time-series", daemon=True
+            ).start()
+
+    def _list_beside(self, folder, pattern):
+        """On a thread."""
+        found = look_beside(folder, pattern)
+        if not sip.isdeleted(self):
+            self._looked_beside.emit(folder, found)
+
+    def _take_beside(self, folder, found):
+        if folder != self._beside_of or found == self.beside:
+            return
+        self.beside, self.with_beside = found, self.with_beside and found is not None
+        if self._files != self._asked:
+            self._read()
+        self.renewed.emit()
+
+    def take_beside(self):
+        """Measure the images in the folders of the other frequencies, too."""
+        self.with_beside, self.frequency, self.stopped = True, None, False
+        self._read()
+        self.renewed.emit()
 
     def _take_series(self):
         """The headers of the images are read."""
@@ -161,6 +213,7 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
+        self.folder = os.path.commonpath({os.path.dirname(os.path.abspath(path)) for path in self.measurer.paths})
         self.on_screen = self._place_on_screen()
         self.measure()
         self.renewed.emit()
@@ -450,7 +503,13 @@ class Model(QObject):
             self._go_soon.start()
             return
         self._going = None
-        self._player.go_to(pane, self.series.frames[place].path)
+        path = self.series.frames[place].path
+        if pane.place_in_list(path) >= 0 or not self.with_beside:
+            self._player.go_to(pane, path)
+            return
+        folder = os.path.dirname(path)
+        images = [image for image in self.beside.files if os.path.dirname(image) == folder]
+        pane.open_in_folder(folder, images, images.index(path))
 
     def scrub(self, place):
         """The mark is dragged to the image at ``place``: it is on screen as
@@ -477,8 +536,15 @@ class Model(QObject):
 
     def step_frequency(self, way):
         """The image of the same time at the next frequency, up or down."""
-        if self.pane is not None and self.series is not None:
+        if self.pane is None or self.series is None:
+            return
+        if not self.with_beside:
             self.pane.timeline.step_frequency(way)
+        elif self.on_screen is not None:
+            order = self.series.spectrum(self.on_screen)
+            at = order.index(self.on_screen) + way
+            if 0 <= at < len(order):
+                self.go_to(order[at])
 
     def play(self):
         """Play the images one after another, or stop."""

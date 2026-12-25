@@ -7,6 +7,7 @@ import os
 import re
 
 import numpy as np
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QComboBox
 
 from ..processing.series import QUANTITIES
@@ -30,9 +31,9 @@ class LightCurvesPage(Page):
         plot = SeriesPlot()
         super().__init__(model, plot)
         plot.tell = self._tell
-        plot.clicked.connect(self._clicked)
-        plot.dragged.connect(lambda x: self._to_mark(x, model.scrub))
-        plot.let_go.connect(lambda x: self._to_mark(x, model.let_go))
+        plot.clicked.connect(self._clicked, Qt.QueuedConnection)
+        plot.dragged.connect(self._drag)
+        plot.let_go.connect(self._let_go, Qt.QueuedConnection)
         plot.part_chosen.connect(model.choose_part)
 
     def build_controls(self, column):
@@ -70,7 +71,8 @@ class LightCurvesPage(Page):
         if missing is not None or model.series is None or any(len(track.x) > 1 for track in model.chosen):
             return missing
         if len(model.tracks) > 1:
-            return Missing("There is one image at each frequency: a spectrum, but no light curve.")
+            one = "There is one image at each frequency: they make a spectrum, but no light curve."
+            return Missing(one, "Show the spectrum", lambda: self.turned_to.emit("Spectrum"))
         pane, one = model.pane, "There is one image to step through: a light curve needs several."
         if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
             return Missing(one, "Open image…", self._open_image)
@@ -176,9 +178,13 @@ class LightCurvesPage(Page):
 
     # ------------------------------------------------------- the image on screen
     def move(self):
-        model = self.model
-        track = model.track_on_screen()
-        at = None if track is None else model.place_on(track)
+        track = self.model.track_on_screen()
+        if not self.plot.mark_held:
+            self._mark(track, None if track is None else self.model.place_on(track))
+
+    def _mark(self, track, at):
+        """Mark the image ``at`` that place in ``track`` (None: none), and
+        say what each curve has there."""
         if at is None:
             self.plot.set_mark(None)
             self.list.show_values("", ["—"] * len(self._entries))
@@ -220,6 +226,18 @@ class LightCurvesPage(Page):
             track, at = near
             goes(int(track.places[at]))
 
+    def _drag(self, x):
+        """The mark goes along with the mouse, and the image on screen as
+        soon as there is a picture of it."""
+        near = self._nearest(x)
+        if near is not None:
+            self._mark(*near)
+            self._to_mark(x, self.model.scrub)
+
+    def _let_go(self, x):
+        self._to_mark(x, self.model.let_go)
+        self.move()  # (back, if that image does not come)
+
     def _tell(self, x):
         """The Reading at ``x``: all the curves in the image nearest to it."""
         near = self._nearest(x)
@@ -259,7 +277,7 @@ class LightCurvesPage(Page):
         frames = [series.frames[place] for place in places]
         head, medians = self.said_first(quantities), []
         columns = [
-            Column("file", "File", [os.path.basename(frame.path.rstrip("/")) for frame in frames]),
+            Column("file", "File", [os.path.relpath(frame.path, model.folder) for frame in frames]),
             Column("time_ut", "Time (UT)", [
                 "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds") for frame in frames
             ]),

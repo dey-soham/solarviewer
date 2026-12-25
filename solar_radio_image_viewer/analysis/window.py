@@ -42,6 +42,7 @@ from .spectrum import SpectrumPage
 PAGES = (LightCurvesPage, SpectrumPage)  # (a page is a module of its own, and a word here)
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
+BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 _TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
 
 
@@ -102,6 +103,7 @@ class TimeSeriesWindow(QDialog):
         self.stack = QStackedWidget()
         for page in self.pages:
             self.stack.addWidget(page)
+            page.turned_to.connect(lambda name: self.show_page([page.name for page in PAGES].index(name)))
         layout.addWidget(self.stack, 1)
         layout.addLayout(self._build_foot())
         set_hand_cursor(self)
@@ -138,9 +140,7 @@ class TimeSeriesWindow(QDialog):
         self.frequency_box.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.frequency_box.setAccessibleName("Frequency")
         self.frequency_box.setToolTip("Which images are measured and shown: those of one frequency, or all")
-        self.frequency_box.activated.connect(
-            lambda _index: self.model.choose_frequency(self.frequency_box.currentData())
-        )
+        self.frequency_box.activated.connect(lambda _index: self._frequency_chosen())
         self.whole_button = link_button("Whole range", lambda: self.model.choose_part(None))
         self.whole_button.setAutoDefault(False)
         self.whole_button.setToolTip("Measure and show the images of all times again (a double click on the plot does it, too)")
@@ -235,8 +235,8 @@ class TimeSeriesWindow(QDialog):
 
     def _show_line(self):
         """The line that says what is measured."""
-        model, files = self.model, self.model.subject.files
-        folder = os.path.basename(os.path.dirname(os.path.abspath(files[0]))) if files else ""
+        model = self.model
+        folder = os.path.basename(model.folder) if model.series is not None else ""
         self.setWindowTitle(f"{folder} — Time series" if folder else "Time series")
         self._line.setVisible(model.series is not None)
         if model.series is None:
@@ -269,17 +269,29 @@ class TimeSeriesWindow(QDialog):
                 edit.show_end(f"{end:.0f}", None)
                 edit.setToolTip("The images have no times: their numbers in the folder, or drag over the plot")
             self.unit_label.setText("·")
-        self.frequency_box.setVisible(len(tracks) > 1)
-        # (with several frequencies the box beside it says which)
-        self.name_label.setText(f"· {model.facts[1]}" if len(tracks) > 1 else " · ".join(filter(None, model.facts)))
-        names = [(f"All {len(tracks)} frequencies", None), *((track.name, track.frequency) for track in tracks)]
+        names = [(track.name, track.frequency) for track in tracks]
+        if len(tracks) > 1:
+            names = [(f"All {len(tracks)} frequencies", None), *(name for name in names if name[1] is not None)]
+        if model.beside is not None and not model.with_beside:
+            names.append((f"All {len(model.beside.folders)}, in the folders beside", BESIDE))
         box = self.frequency_box
+        box.setVisible(len(names) > 1)
+        # (the box says which frequency it is)
+        self.name_label.setText(f"· {model.facts[1]}" if len(names) > 1 else " · ".join(filter(None, model.facts)))
         if [(box.itemText(at), box.itemData(at)) for at in range(box.count())] != names:
             box.clear()
             for name, frequency in names:
                 box.addItem(name, frequency)
-        box.setCurrentIndex([frequency for _name, frequency in names].index(model.frequency))
+        chosen = model.frequency if len(tracks) > 1 else tracks[0].frequency
+        box.setCurrentIndex([frequency for _name, frequency in names].index(chosen))
         self._place_line()
+
+    def _frequency_chosen(self):
+        frequency = self.frequency_box.currentData()
+        if frequency == BESIDE:
+            self.model.take_beside()
+        elif len(self.model.tracks) > 1:
+            self.model.choose_frequency(frequency)
 
     def _end_typed(self, edit, end):
         """One end of the time range was typed (None: it is no time)."""

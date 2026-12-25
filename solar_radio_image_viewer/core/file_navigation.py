@@ -1277,6 +1277,21 @@ class FileNavigationMixin:
         if window is not None and not sip.isdeleted(window):
             window.refresh()
 
+    def open_in_folder(self, folder, images, index):
+        """Go over to ``images[index]``, and step through its ``folder`` from
+        then on: the display is kept as from one image to the next."""
+        self._file_list, self._file_list_index = list(images), -1  # (till one of them shows)
+        if self._is_remote_mode:
+            self._load_file_index(index)
+            # The pane's own listing (for its filter and playlist) of the folder
+            # of the image it shows now: the one before, if this did not come
+            self._remote_base_dir = posixpath.dirname(self._server_image.path)
+            self._populate_remote_file_list()
+        else:
+            self._file_base_dir = folder
+            self._load_file_index(index)
+            self._scan_directory_files(rescan_only=True)
+
     def open_listed(self, path):
         """Open ``path``, one of the file list, picked by the user. Returns
         whether it is shown (None if the user cancelled)."""
