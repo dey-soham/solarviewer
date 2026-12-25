@@ -573,19 +573,23 @@ class ScaleBar(OnScreen):
 
 
 # ------------------------------------------------------- the plasma levels
-def level_name(frequency, harmonic, height, model, times):
-    """What is written at a plasma level: "110.7 MHz F · 1.21 R☉ · Newkirk ×1"."""
+def level_names(frequency, harmonic, height, model, times):
+    """What is written at a plasma level, "110.7 MHz F · 1.21 R☉ · Newkirk ×1",
+    and what in a pane too narrow for that, "F · 1.21 R☉"."""
     letter = next(letter for number, letter, _name in HARMONICS if number == harmonic)
     decimals = max(0, 3 - math.floor(math.log10(frequency)))
-    return f"{frequency:.{decimals}f} MHz {letter} · {height:.2f} R☉ · {model} ×{times:g}"
+    short = f"{letter} · {height:.2f} R☉"
+    return f"{frequency:.{decimals}f} MHz {short} · {model} ×{times:g}", short
 
 
 class PlasmaLevels(NamedLines):
     """The circles about the Sun's centre where the corona's plasma radiates
-    at a frequency, each with its name beside it."""
+    at a frequency. Each has its name over or under it, or beside it at the
+    end of a line from it; none lies on any of the circles, where it would be
+    taken for the name of that."""
 
     turn = 1
-    NO_PLACE = 10000  # what a name costs that is left out, as _places counts
+    NO_NAME, INSIDE, SHORT = 10000, 1000, 500  # what these cost, as _places counts
 
     def __init__(self, centre, radius, frequency, style):
         """``centre`` and ``radius`` are those of the solar disk, in pixels of
@@ -593,7 +597,7 @@ class PlasmaLevels(NamedLines):
         DEFAULT_SOLAR_DISK_STYLE of plot_style)."""
         super().__init__(style)
         model, times = style["density_model"], style["density_times"]
-        self._levels = []  # (its circle, its name)
+        self._levels = []  # (its circle, its name, its short name)
         for harmonic in style["plasma_levels"]:
             height = emission_height(frequency, harmonic, model, times)
             if height is None:
@@ -602,83 +606,109 @@ class PlasmaLevels(NamedLines):
                 centre, radius * height, fill=False, edgecolor=style["color"], alpha=style["alpha"],
                 linewidth=0.6 * style["linewidth"], linestyle="-" if harmonic == 1 else ":",
             )
-            self._levels.append((circle, level_name(frequency, harmonic, height, model, times)))
+            self._levels.append((circle, *level_names(frequency, harmonic, height, model, times)))
         self._disk = Circle(centre, radius)
 
     def on(self, ax):
-        for circle, _name in self._levels:
+        for circle, *_names in self._levels:
             circle.set_figure(ax.get_figure(root=False))
             circle.set_transform(ax.transData)
         return super().on(ax)
 
     def _find(self, renderer, taken):
-        places = [
-            # (one above the other, however near the circles are)
-            self._places(renderer, circle, name, 20 + 30 * number, taken)
-            for number, (circle, name) in enumerate(self._levels)
-        ]
+        to_screen = self.axes.transData.transform
+        centre = to_screen(self._disk.center)
+        scale = abs(to_screen(np.add(self._disk.center, (1.0, 0.0)))[0] - centre[0])
+        circles = [circle for circle, *_names in self._levels]
+        radii = scale * np.array([circle.radius for circle in (self._disk, *circles)])
+        places = []
+        for number, (_circle, *names) in enumerate(self._levels, 1):
+            found = [
+                (cost + dearer, box, words, name)
+                for name, dearer in zip(names, (0, self.SHORT))
+                for cost, box, words in self._places(
+                    # (one above the other, however near the circles are)
+                    renderer, name, radii, number, 30 * number - 10, centre, taken
+                )
+            ]
+            places.append(sorted(found, key=lambda place: place[0]))
 
         def in_turn(order):
-            """What it costs, and the box of each, if they choose in this ``order``."""
-            total, boxes = 0, {}
+            """What it costs, and the place of each, if they choose in this ``order``."""
+            total, chosen = 0, {}
             for number in order:
-                cost, box = next(
-                    (place for place in places[number] if _is_clear(place[1], boxes.values())), (self.NO_PLACE, None)
+                theirs = [box for _cost, box, _words, _name in chosen.values()]
+                place = next((place for place in places[number] if _is_clear(place[1], theirs)), None)
+                total += place[0] if place else self.NO_NAME
+                if place:
+                    chosen[number] = place
+            return total, chosen
+
+        _cost, chosen = min(map(in_turn, permutations(range(len(places)))), key=lambda found: found[0])
+        lines, names, boxes = list(circles), [], []
+        for number, (_cost, box, words, name) in chosen.items():
+            (x0, y0, x1, y1), circle = words, circles[number]
+            names.append(self._text(name, (x0 + x1) / 2, (y0 + y1) / 2, **self._words))
+            boxes.append(words)
+            if box != words:
+                line = Line2D(
+                    (box[0], x0) if box[0] < x0 else (x1, box[2]), [(y0 + y1) / 2] * 2, transform=IdentityTransform(),
+                    color=circle.get_edgecolor(), linewidth=circle.get_linewidth(), linestyle=circle.get_linestyle(),
                 )
-                total += cost
-                if box is not None:
-                    boxes[number] = box
-            return total, boxes
+                line.set_figure(self.get_figure(root=False))
+                lines.append(line)
+        return lines, names, boxes
 
-        _cost, boxes = min(map(in_turn, permutations(range(len(places)))), key=lambda found: found[0])
-        names = [
-            self._text(self._levels[number][1], (x0 + x1) / 2, (y0 + y1) / 2, **self._words)
-            for number, (x0, y0, x1, y1) in boxes.items()
-        ]
-        return [circle for circle, _name in self._levels], names, list(boxes.values())
-
-    def _places(self, renderer, circle, name, first, taken):
-        """The boxes for the ``name`` at its ``circle`` that are in view and
-        clear of those ``taken``, as [(its cost, the box), ...], the best
-        first: on as few circles as can be and not on the disk, outside of its
-        own circle rather than inside, and as near as can be to ``first``
-        degrees up from the right. None that lies across the disk."""
-        view, gap = self.axes.bbox, renderer.points_to_pixels(3.0)
+    def _places(self, renderer, name, radii, number, first, centre, taken):
+        """Where the ``name`` of a circle can be, that with this ``number``
+        among the ``radii`` about the ``centre``, the disk's before them: in
+        view and clear of the boxes ``taken``. [(its cost, the box it takes,
+        the box of its words in that, without the line), ...]. The best are
+        near to ``first`` degrees up from the right, at a short line or at
+        none, and outside of the circle."""
+        view, pt = self.axes.bbox, renderer.points_to_pixels(1.0)
+        radius, disk, others = radii[number], radii[0], np.delete(radii, [0, number])
+        gap = 3 * pt
         width, height = (np.array(self._size_of(renderer, name, fontsize=LABEL_PT)) + gap) / 2
-        to_screen = self.axes.transData.transform
-        centre = to_screen(circle.center)
-        scale = abs(to_screen(np.add(circle.center, (1.0, 0.0)))[0] - centre[0])
 
-        # Where round the circle, and how far from there the name's middle is:
-        # beside it, or over or under it, there not only in the middle
-        at = [
-            (angle, math.copysign(width + gap / 2, right), up * height, 0)
-            for angle in range(0, 360, 2)
-            for right, up in [(math.cos(math.radians(angle)), math.sin(math.radians(angle)))]
-            if abs(right) > 0.1
-        ] + [
-            (angle, aside * width, up * (height + gap / 2), 40 * abs(aside))
-            for angle, up in ((90, 1), (270, -1))
-            for aside in np.linspace(-0.9, 0.9, 13)
-        ]
-        angles, across, along, aside = np.array(at * 2).T
-        outward = np.repeat([1, -1], len(at))
-        round_it = circle.radius * scale * np.column_stack([np.cos(np.radians(angles)), np.sin(np.radians(angles))])
-        away = round_it + outward[:, None] * np.column_stack([across, along])  # (from the Sun's centre)
-        x0, y0 = (centre + away - (width, height)).T
-        x1, y1 = (centre + away + (width, height)).T
-        free = (x0 >= view.x0 + gap) & (y0 >= view.y0 + gap) & (x1 <= view.x1 - gap) & (y1 <= view.y1 - gap)
+        # Over and under the circle, not only in the middle, and inside of it.
+        # (From here on the Sun's centre is at 0, 0.)
+        outward, up, aside = (each.ravel() for each in np.meshgrid((1, -1), (1, -1), np.linspace(-0.9, 0.9, 13)))
+        over_corner = np.sqrt(np.maximum(radius**2 - ((1 + np.abs(aside)) * width) ** 2, 0))
+        over = aside * width, up * (np.where(outward > 0, radius, over_corner) + outward * (height + gap / 2))
+        over_cost = np.abs(90 * up - first) + 40 * np.abs(aside) + self.INSIDE * (outward < 0)
+
+        # Beside it, a line away: past the circle itself, or past one that is
+        # farther out as well
+        angles = np.arange(-180, 180, 2)
+        x, y = radius * np.cos(np.radians(angles)), radius * np.sin(np.radians(angles))
+        past = np.array([[radius], *([other] for other in others if other > radius)])
+        reach = np.sqrt(np.maximum(past**2 - np.maximum(np.abs(y) - height, 0) ** 2, 0))  # (at the words' heights)
+        line = np.maximum(reach + gap / 2 - np.abs(x), 6 * pt)
+        beside = np.where(x < 0, -1, 1) * (np.abs(x) + line + width), np.broadcast_to(y, line.shape)
+        beside_cost = np.abs((angles - first + 180) % 360 - 180) + 2 * line / pt
+
+        x, y = (np.concatenate([a, b.ravel()]) for a, b in zip(over, beside))
+        cost = np.concatenate([over_cost, beside_cost.ravel()])
+        line = np.concatenate([np.zeros(len(over_cost)), line.ravel()])
+        nearest = np.hypot(np.maximum(np.abs(x) - width, 0), np.maximum(np.abs(y) - height, 0))
+        farthest = np.hypot(np.abs(x) + width, np.abs(y) + height)
+        outside = nearest > radius
+        free = (nearest > disk) & (outside | (farthest < radius))
+        for other in others:
+            # (without a line, one near by on the name's other side could be the one that is meant)
+            between = (line == 0) & (outside == (other > radius))
+            free &= np.maximum(nearest - other, other - farthest) > np.where(between, 2 * height, 0)
+
+        words = np.column_stack([x - width, y - height, x + width, y + height]) + np.tile(centre, 2)
+        boxes = words.copy()
+        boxes[:, 0] -= np.where(x > 0, line, 0)
+        boxes[:, 2] += np.where(x < 0, line, 0)
+        x0, y0, x1, y1 = boxes.T
+        free &= (x0 >= view.x0 + gap) & (y0 >= view.y0 + gap) & (x1 <= view.x1 - gap) & (y1 <= view.y1 - gap)
         for a, b, c, d in taken:
             free &= (x1 <= a) | (x0 >= c) | (y1 <= b) | (y0 >= d)
-
-        nearest = np.hypot(*np.maximum(np.abs(away) - (width, height), 0).T)
-        farthest = np.hypot(*(np.abs(away) + (width, height)).T)
-        radii = np.array([[each.radius * scale] for each in (self._disk, *(level for level, _name in self._levels))])
-        on = ((nearest < radii) & (radii < farthest)).sum(axis=0) + (nearest < radii[0])
-        turned = np.abs((angles - first + 180) % 360 - 180)
-        cost = 1000 * on + 400 * (outward < 0) + turned + aside
-        free &= on < 3
-        return [(cost[i], (x0[i], y0[i], x1[i], y1[i])) for i in np.argsort(cost, kind="stable") if free[i]]
+        return [(cost[i], tuple(boxes[i]), tuple(words[i])) for i in np.flatnonzero(free)]
 
 
 def remove_from(ax, *kinds):
