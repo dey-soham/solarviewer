@@ -87,6 +87,7 @@ from .core.difference import DifferenceMenuMixin, DifferenceMixin
 from .core.overview import OverviewMixin
 from .core.playback import TYPED, PlaybackMixin
 from .core.timeline import PaneTimeline
+from .core.canvas_menu import CanvasMenuMixin
 from .core.region_commands import RegionCommandsMixin
 from .core.region_panel import RegionPanelMixin
 from .core.remote_mode import NOT_CONNECTED
@@ -166,6 +167,7 @@ class SolarRadioImageTab(
     DifferenceMixin,
     RenderingMixin,
     CanvasMixin,
+    CanvasMenuMixin,
     ContoursMixin,
     FileNavigationMixin,
     PresetsMixin,
