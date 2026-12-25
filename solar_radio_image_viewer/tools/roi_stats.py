@@ -5,6 +5,7 @@ ROI statistics tool for SolarViewer.
 import itertools
 import logging
 import math
+import re
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -34,6 +35,9 @@ GRAB_PX = 6
 # box it is and its radius (screen pixels); Shift turns it by TURN_STEP
 TURN_PX = 22
 TURN_RADIUS = 4.5
+# What a region is called until the user names it, and how long a name may be
+NUMBERED = re.compile(r"Region \d+")
+LONGEST_NAME = 60
 _keys = itertools.count(1)
 _turn_cursors = {}
 
@@ -89,15 +93,16 @@ class Region:
     """A rectangle or ellipse on a pane: ``shape`` ("rect" or "ellipse") in
     the box with ``corners`` (x1, y1, x2, y2), in pixels of the image,
     turned ``angle`` degrees anticlockwise about the box's centre. Its
-    copies in linked panes share its ``key``."""
+    copies in linked panes share its ``key`` and its ``name``."""
 
-    __slots__ = ("shape", "corners", "key", "angle")
+    __slots__ = ("shape", "corners", "key", "angle", "name")
 
-    def __init__(self, shape, corners, key=None, angle=0.0):
+    def __init__(self, shape, corners, key=None, angle=0.0, name=""):
         self.shape = shape
         self.corners = _box(corners)
         self.key = key if key is not None else next(_keys)
         self.angle = float(angle)
+        self.name = name
 
     def outline(self, corners=None, angle=None):
         """The outline as points (pixels of the image), closed; in the box
@@ -122,6 +127,47 @@ class Region:
     def area(self):
         x1, y1, x2, y2 = self.corners
         return (x2 - x1) * (y2 - y1)
+
+
+def free_name(wanted, taken):
+    """``wanted`` as the name of one more region beside those with the names
+    ``taken``: as it is, or with a number: "Flare (2)". For "" the first
+    "Region 3" that is free, as for one of these that is not."""
+    wanted = " ".join(wanted.split())[:LONGEST_NAME].rstrip()
+    if wanted and wanted not in taken:
+        return wanted
+    if not wanted or NUMBERED.fullmatch(wanted):
+        names = (f"Region {number}" for number in itertools.count(1))
+    else:
+        stem = re.sub(r" \(\d+\)$", "", wanted)
+        names = (f"{stem} ({number})" for number in itertools.count(2))
+    return next(name for name in names if name not in taken)
+
+
+def names_shown(pane):
+    """Whether the names of the regions of ``pane`` are written on its image:
+    to tell several apart, or because the user gave one, unless Image >
+    Regions > Names on the image is off."""
+    switch = getattr(pane.window(), "region_names_action", None)
+    return (switch is None or switch.isChecked()) and (
+        len(pane.regions) > 1 or any(not NUMBERED.fullmatch(region.name) for region in pane.regions)
+    )
+
+
+def name_place(box, view, size, gap):
+    """Where the name of a region stands: (left, bottom) of a text of ``size``
+    (width, height), ``gap`` over the ``box`` round the region, or under it
+    where there is no room in ``view``, or else in it. None if the box is out
+    of view. Boxes are (left, bottom, right, top), with up counting up."""
+    (left, bottom, right, top), (x1, y1, x2, y2), (width, height) = box, view, size
+    if left > x2 or right < x1 or bottom > y2 or top < y1:
+        return None
+    y = top + gap
+    if y + height > y2:
+        y = bottom - gap - height
+    if y < y1:
+        y = min(top, y2) - gap - height
+    return max(x1 + gap, min(left, x2 - gap - width)), y
 
 
 def region_outline(shape, corners, angle=0.0):
@@ -310,10 +356,11 @@ class RegionLayer(CanvasOverlay):
     it. Each region is a thin line over a soft halo, in the colours that
     contrast with the image. With the Rectangle or Ellipse tool, the
     selected region is drawn stronger, faintly filled, with handles to
-    resize it and a round one to turn it; with the other tools every region
-    looks the same. The RMS box is on it, dashed, while its window is open.
-    While the Time series window is, the regions have the colours and the
-    names of its curves (``region_marks`` of the pane).
+    resize it and a round one to turn it; with the other tools it is a little
+    stronger than others there are. Several have their names on them. The RMS
+    box is on it, dashed, while its window is open. While the Time series
+    window is, the regions have the colours and the names of its curves
+    (``region_marks`` of the pane).
     """
 
     def __init__(self, tab):
@@ -345,20 +392,21 @@ class RegionLayer(CanvasOverlay):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setClipRect(clip)
+        chosen = tab.selected_region if len(tab.regions) > 1 else None
         for region in tab.regions:
             if region is not selected:
                 if region is edited:
                     points = region.outline(edited_corners, edited_angle)
                 else:
                     points = region.outline()
-                self._outline(painter, points, colour_of(region), halo, strong=False)
+                self._outline(painter, points, colour_of(region), halo, strong=region is chosen)
         if selected is not None:
             if selected is edited:
                 corners, angle = edited_corners, edited_angle
             else:
                 corners, angle = selected.corners, selected.angle
             own = colour_of(selected)
-            self._outline(painter, selected.outline(corners, angle), own, halo, strong=True)
+            self._outline(painter, selected.outline(corners, angle), own, halo, strong=True, filled=True)
             if selected.shape == "ellipse":
                 # The box the handles are on, faintly
                 faint = QColor(own)
@@ -368,12 +416,14 @@ class RegionLayer(CanvasOverlay):
                 painter.drawPolygon(QPolygonF(self.to_widget(region_outline("rect", corners, angle))))
             # Its handles, and the round one that turns it on a stalk from its box
             self.draw_handles(painter, corners, angle, own, halo)
+        named = names_shown(tab)
         for region in tab.regions:
-            if region.key in marks:
+            mark = marks.get(region.key) or (RegionMark(line.name(), region.name) if named else None)
+            if mark is not None:
                 at = (edited_corners, edited_angle) if region is edited else (region.corners, region.angle)
-                self._draw_mark(painter, marks[region.key], region.shape, at, halo)
+                self._draw_mark(painter, mark, region.shape, at, halo)
         if self.preview is not None:
-            self._outline(painter, region_outline(*self.preview), line, halo, strong=True)
+            self._outline(painter, region_outline(*self.preview), line, halo, strong=True, filled=True)
         if self.rms_box is not None:
             self._draw_rms_box(painter, line, halo)
         painter.end()
@@ -403,19 +453,25 @@ class RegionLayer(CanvasOverlay):
         colour = QColor(mark.colour)
         points = region_outline(shape, *(mark.placed or at))
         if mark.placed is not None:
-            self._outline(painter, points, colour, halo, strong=False)
-        box = QPolygonF(self.to_widget(points)).boundingRect()
-        self._write(painter, mark.name, box.left(), box.top() - 5, colour, halo)
+            self._outline(painter, points, colour, halo)
+        letters = painter.fontMetrics()
+        box, view = (
+            (area.left(), -area.bottom(), area.right(), -area.top())
+            for area in (QPolygonF(self.to_widget(points)).boundingRect(), painter.clipBoundingRect())
+        )
+        place = name_place(box, view, (letters.horizontalAdvance(mark.name), letters.ascent()), 5)
+        if place is not None:
+            self._write(painter, mark.name, place[0], -place[1], colour, halo)
 
-    def _outline(self, painter, points, line, halo, strong):
+    def _outline(self, painter, points, line, halo, strong=False, filled=False):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
-        selected region, or one being drawn) is a little heavier and
-        faintly filled."""
+        selected region) is a little heavier, and ``filled`` (with the tools
+        that change it, or while one is drawn) faintly filled."""
         path = QPainterPath()
         path.addPolygon(QPolygonF(self.to_widget(points)))
         path.closeSubpath()
         width = 1.6 if strong else 1.2
-        if strong:
+        if filled:
             fill = QColor(line)
             fill.setAlphaF(0.1)
             painter.fillPath(path, fill)
@@ -438,7 +494,7 @@ class RoiStatsMixin:
     ``_downsample``, ``info_label``, ``_in_measurement_mode``,
     ``_is_already_hpc``, ``_nav_axes``, ``parent``, ``_profile_quantity``,
     ``region_mode``, ``_region_layer``,
-    ``region_links_dot``, ``remember_change``, ``settings_windows``,
+    ``refresh_region_list``, ``remember_change``, ``settings_windows``,
     ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
     ``show_status_message``, ``stats_table``, ``stokes_combo``
     """
@@ -454,6 +510,7 @@ class RoiStatsMixin:
         self.info_label.setText(f"{place} · {count}" if place else count)
         for row, value in enumerate(found.values()):
             self.stats_table.item(row, 1).setText(readable_number(value, 6))
+        self.show_flux(self.flux_of(found["Sum"]) if measured else math.nan)
         self.stats_table.show()  # (hidden until there are statistics)
         self.export_region_btn.show()
         for button, tip in self._region_uses.items():
@@ -502,12 +559,15 @@ class RoiStatsMixin:
     # the panes following this one get it too. Their copies are changed
     # without it.
 
-    def add_region(self, shape, corners, key=None, angle=0.0, follow=True, select=True):
+    def add_region(self, shape, corners, key=None, angle=0.0, follow=True, select=True, name=""):
         """Add a ``shape`` region in the box with ``corners``, turned by
-        ``angle``, and with ``select`` select it."""
+        ``angle``, and with ``select`` select it. One the user makes gets a
+        ``name`` that no other has (:func:`free_name`)."""
         if self.current_image_data is None or None in corners:
             return None
-        region = Region(shape, corners, key, angle)
+        if follow:
+            name = free_name(name, [region.name for region in self.regions])
+        region = Region(shape, corners, key, angle, name)
         if follow:
             self._region_checkpoint(region.key)
         self.regions.append(region)
@@ -520,19 +580,46 @@ class RoiStatsMixin:
             self._tell_followers("region_added", region)
         return region
 
-    def edit_region(self, region, corners, angle=None, follow=True):
+    def edit_region(self, region, corners, angle=None, follow=True, name=None):
         """``region`` moved or resized to the box ``corners`` (and turned to
-        ``angle``, if given), and measured again."""
-        corners = _box(corners)
-        angle = region.angle if angle is None else float(angle)
-        if follow and (corners, angle) != (region.corners, region.angle):
+        ``angle``, or called ``name``, if given), and measured again."""
+        now = _box(corners), region.angle if angle is None else float(angle), region.name if name is None else name
+        if follow and now != (region.corners, region.angle, region.name):
             self._region_checkpoint(region.key)
-        region.corners, region.angle = corners, angle
+        region.corners, region.angle, region.name = now
         if region is self.selected_region:
             self._measure_selected()
+        else:
+            self._refresh_region_controls()
         self._region_layer.refresh()
         if follow:
             self._tell_followers("region_changed", region)
+
+    def add_regions(self, specs):
+        """Add the regions ``specs`` (processing/series.py's), as one step of
+        the history, each with a name that no other has, and select the first."""
+        self.close_overview()  # (they are seen on the image)
+        names = {region.name for region in self.regions}
+        made = []
+        for spec in specs:
+            made.append(Region(spec.shape, spec.corners, None, spec.angle, free_name(spec.name, names)))
+            names.add(made[-1].name)
+        if not made:
+            return
+        self._region_checkpoint(*(region.key for region in made))
+        for region in made:
+            self.regions.append(region)
+            self._tell_followers("region_added", region, False)
+        self.select_region(made[0])
+
+    def rename_region(self, region, name):
+        """Call ``region`` ``name``, or as it was called at first (""): what
+        it is called then, as :func:`free_name` has it."""
+        others = [other.name for other in self.regions if other is not region]
+        name = free_name(name, others)
+        if name != region.name:
+            self.edit_region(region, region.corners, name=name)
+        return name
 
     def select_region(self, region, follow=True):
         """Select ``region`` (or nothing, None): its statistics are shown."""
@@ -567,7 +654,7 @@ class RoiStatsMixin:
             "Region deleted (Ctrl+Z brings it back)" if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
         )
 
-    def _confirm_clear_regions(self):
+    def confirm_clear_regions(self):
         count = len(self.regions)
         if count and QMessageBox.question(
             self,
@@ -603,10 +690,12 @@ class RoiStatsMixin:
 
     def _regions_as_they_are(self, keys):
         """What restore_regions goes back to: where the regions with ``keys``
-        are, {key: (shape, corners, angle), or None for one there is not},
-        and the key of the selected one."""
+        are, {key: (shape, corners, angle, name), or None for one there is
+        not}, and the key of the selected one."""
         found = {key: self.region_by_key(key) for key in keys}
-        places = {key: region and (region.shape, region.corners, region.angle) for key, region in found.items()}
+        places = {
+            key: region and (region.shape, region.corners, region.angle, region.name) for key, region in found.items()
+        }
         return places, self.selected_region and self.selected_region.key
 
     def restore_regions(self, kept):
@@ -621,12 +710,12 @@ class RoiStatsMixin:
                     self._take_region_off(region)
                     self._tell_followers("region_deleted", key)
                 continue
-            shape, corners, angle = place
+            shape, corners, angle, name = place
             if region is None:
-                region = self.add_region(shape, corners, key, angle, follow=False, select=False)
+                region = self.add_region(shape, corners, key, angle, follow=False, select=False, name=name)
                 self._tell_followers("region_added", region)
             else:
-                self.edit_region(region, corners, angle, follow=False)
+                self.edit_region(region, corners, angle, follow=False, name=name)
                 self._tell_followers("region_changed", region)
         self.select_region(self.region_by_key(selected))
         return till_now
@@ -659,19 +748,13 @@ class RoiStatsMixin:
             return
         count = len(self.regions)
         self.info_label.setText(
-            f"{count} region{'s' * (count != 1)}. Select one with the Rectangle or "
-            "Ellipse tool." if count else NO_REGION_HINT
+            "Select a region in the table, or on the image with the Rectangle or Ellipse tool."
+            if count else NO_REGION_HINT
         )
 
     def _refresh_region_controls(self):
-        """Delete and Clear all, beside the Region heading, with the
-        Rectangle or Ellipse tool only: the other tools leave the regions be."""
-        editing = self._region_tool()
-        delete = editing and self.selected_region is not None
-        clear = editing and bool(self.regions)
-        self.delete_region_btn.setVisible(delete)
-        self.region_links_dot.setVisible(delete and clear)
-        self.clear_regions_btn.setVisible(clear)
+        """The regions, or which is selected, are others."""
+        self.refresh_region_list()
         window = self.settings_windows.get("RMS box")
         if window is not None:  # (it can take the selected region's box)
             window.show_region()
@@ -765,6 +848,12 @@ class RoiStatsMixin:
         way = math.degrees(math.atan2(py1 - py0, px1 - px0)) % 180  # (display y runs up)
         return (Qt.SizeHorCursor, Qt.SizeBDiagCursor, Qt.SizeVerCursor, Qt.SizeFDiagCursor)[int((way + 22.5) // 45) % 4]
 
+    def region_at(self, x, y):
+        """The region that the place (``x``, ``y``) of the image is in, the
+        smallest if they overlap, or None."""
+        hits = [region for region in reversed(self.regions) if region.contains(x, y)]
+        return min(hits, key=Region.area) if hits else None
+
     def _region_press(self, event):
         ax = self._nav_axes()
         if event.button != 1 or ax is None or event.inaxes is not ax or not self._region_tool():
@@ -838,10 +927,8 @@ class RoiStatsMixin:
             return
         if press["grab"] is not None and press["grab"][0] in ("handle", "turn"):
             return  # (a click on a handle)
-        # A click: the region under it (the smallest, if they overlap), or none
-        x, y = press["data"]
-        hits = [region for region in reversed(self.regions) if region.contains(x, y)]
-        region = min(hits, key=Region.area) if hits else None
+        # A click: the region under it, or none
+        region = self.region_at(*press["data"])
         if region is not self.selected_region:
             self.select_region(region)
         if region is not None:

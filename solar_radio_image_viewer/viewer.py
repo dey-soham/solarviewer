@@ -87,6 +87,8 @@ from .core.difference import DifferenceMenuMixin, DifferenceMixin
 from .core.overview import OverviewMixin
 from .core.playback import TYPED, PlaybackMixin
 from .core.timeline import PaneTimeline
+from .core.region_commands import RegionCommandsMixin
+from .core.region_panel import RegionPanelMixin
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
@@ -168,6 +170,7 @@ class SolarRadioImageTab(
     FileNavigationMixin,
     PresetsMixin,
     RoiStatsMixin,
+    RegionPanelMixin,
     MeasuringMixin,
     RulerMixin,
     ProfileMixin,
@@ -1236,6 +1239,7 @@ class SolarRadioImageViewerApp(
     CompositeCommandsMixin,
     FittingMixin,
     ExportsMixin,
+    RegionCommandsMixin,
     CopyingMixin,
     ExternalToolsMixin,
     PresetMenuMixin,

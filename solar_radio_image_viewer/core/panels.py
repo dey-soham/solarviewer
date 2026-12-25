@@ -30,16 +30,13 @@ from PyQt5.QtWidgets import (
     QHeaderView,
     QSizePolicy,
     QButtonGroup,
-    QMenu,
 )
 from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
 from ..dialogs import whats_new
 from ..dialogs.form import readable_number
-from ..processing.regions import STATISTICS
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
-from ..tools.roi_stats import NO_REGION_HINT
 from ..ui.conversion_control import ConversionControl
 from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas, Start
@@ -67,6 +64,7 @@ from ..ui.widgets import (
 )
 from .loading import BEAM_TIP
 from .presets import AUTO_RANGES
+from .region_commands import is_region_file
 from .session import SUFFIX
 
 logger = logging.getLogger(__name__)
@@ -336,6 +334,8 @@ class PanelsMixin:
             self.show_status_message(f"No such file or image: {path}")
         if opened is False and path_from_text(self.dir_entry.text()) == path:
             self.dir_entry.refuse()  # (not where the image shown is named again)
+        elif opened and is_region_file(path):
+            self.dir_entry.restore()  # (they are on the image shown)
 
     # ---------------------------------------------------------- inspector
     def create_inspector(self):
@@ -884,58 +884,9 @@ class PanelsMixin:
         layout.setContentsMargins(14, 16, 14, 16)
         layout.setSpacing(18)
 
-        # The region: its statistics appear with the first region drawn
-        # Delete and Clear all beside the heading, shown with the Rectangle
-        # and Ellipse tools only (see roi_stats.py)
-        self.delete_region_btn = link_button("Delete", lambda: self.delete_region())
-        self.delete_region_btn.setToolTip("Delete the selected region (Delete key)")
-        self.region_links_dot = QLabel("·")
-        self.region_links_dot.setObjectName("Meta")
-        self.clear_regions_btn = link_button("Clear all", self._confirm_clear_regions)
-        self.clear_regions_btn.setToolTip("Delete every region on this image")
-        links = (self.delete_region_btn, self.region_links_dot, self.clear_regions_btn)
-        for widget in links:
-            # Their room is kept while they are hidden, so the heading stays put
-            policy = widget.sizePolicy()
-            policy.setRetainSizeWhenHidden(True)
-            widget.setSizePolicy(policy)
-            widget.hide()
-        block, block_layout, _ = _block("Region", actions=links)
-        self.info_label = QLabel(NO_REGION_HINT)
-        self.info_label.setObjectName("Hint")
-        self.info_label.setWordWrap(True)
-        block_layout.addWidget(self.info_label)
-        self.stats_table = _key_value_table(STATISTICS)
-        self.stats_table.hide()
-        block_layout.addWidget(self.stats_table)
-        self.histogram_btn = QPushButton("Histogram")
-        self.histogram_btn.setToolTip("Histogram of the pixel values in the region")
-        self.histogram_btn.clicked.connect(self._show_roi_histogram)
-        self.histogram_btn.hide()
-        self.fit_gaussian_btn = QPushButton("Fit Gaussian")
-        self.fit_gaussian_btn.setToolTip("Fit a 2D Gaussian to the selected region")
-        self.fit_gaussian_btn.clicked.connect(self._fit_gaussian)
-        self.fit_gaussian_btn.hide()
-        # What needs values in the region, with their tooltips
-        self._region_uses = {
-            button: button.toolTip() for button in (self.histogram_btn, self.fit_gaussian_btn)
-        }
-        # The region's exports (the Region menu's), under one button
-        self.export_region_btn = QPushButton("Export")
-        self.export_region_btn.setToolTip("Export the region: as a sub-image, or as a CASA region file")
-        export_menu = QMenu(self.export_region_btn)
-        export_menu.addAction("Sub-image…", self._export_sub_image)
-        export_menu.addAction("CASA region file…", self._export_region)
-        self.export_region_btn.setMenu(export_menu)
-        self.export_region_btn.hide()
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        row.addWidget(self.histogram_btn)
-        row.addWidget(self.fit_gaussian_btn)
-        row.addWidget(self.export_region_btn)
-        row.addStretch()
-        block_layout.addLayout(row)
-        layout.addWidget(block)
+        # The regions: core/region_panel.py
+        for block in self.create_region_blocks(_key_value_table):
+            layout.addWidget(block)
 
         # The whole image: its statistics appear with the image
         block, block_layout, self.image_unit_label = _block("Image", "")
@@ -1004,18 +955,6 @@ class PanelsMixin:
             starts.append(Start("start_new.svg", f"What's new in {whats_new.VERSION}",
                                 "The main things, each with a link to try it", window.show_whats_new))
         return starts
-
-    def _export_sub_image(self):
-        """File > Export region as > Sub-image…"""
-        window = self.window()
-        if hasattr(window, "save_sub_image"):
-            window.save_sub_image()
-
-    def _export_region(self):
-        """File > Export region as > CASA region file…"""
-        window = self.window()
-        if hasattr(window, "export_casa_region"):
-            window.export_casa_region()
 
     def _fit_gaussian(self):
         """Image > Fit 2D Gaussian, on this tab's region."""

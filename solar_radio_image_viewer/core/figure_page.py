@@ -22,7 +22,7 @@ from ..processing.figure_files import pixels, size_in_pixels, write_figure
 from ..processing.plot_style import strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
-from .pane_figure import AS_ON_SCREEN, draw_pane, look
+from .pane_figure import AS_ON_SCREEN, draw_pane, look, write_region_names
 from .rendering import CB_GAP_PT, CB_WIDTH_PT
 
 INCH = 25.4  # mm
@@ -298,7 +298,9 @@ class _Layout:
         if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
         for panel in self.panels:
-            panel.drawing.mark_composite()  # (its names and beams stand where the size puts them)
+            # (names and beams of a composite, and names of regions, stand where the size puts them)
+            panel.drawing.mark_composite()
+            write_region_names(panel.drawing)
 
     def _fit_keys(self, out):
         """How much the keys of composites say beside the images: all, but on a

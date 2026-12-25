@@ -1,10 +1,13 @@
 """
-Images in brightness temperature (K) from flux density (Jy/beam), and back.
+Images in brightness temperature (K) from flux density (Jy/beam), and back;
+and the flux density of a part of an image.
 """
 
+import math
 import os
 import re
 import tempfile
+from functools import lru_cache
 
 import numpy as np
 
@@ -13,6 +16,8 @@ from .image_meta import casa_info, fits_header, plane_frequency
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
 KELVIN = 1.222e6
+# The solid angle of a beam in units of the product of its two FWHM
+BEAM_AREA = math.pi / (4 * math.log(2))
 
 # Added to the output file's name for the FITS copy of a CASA image it is made from
 TEMP_EXPORT_SUFFIX = ".temp_export.fits"
@@ -27,6 +32,16 @@ def beam_arcsec(beam):
         float((beam[axis]["value"] * u.Unit(beam[axis]["unit"])).to_value(u.arcsec))
         for axis in ("major", "minor")
     )
+
+
+def beam_shape(beam):
+    """The major and minor axis (FWHM, arcsec) and position angle (degrees)
+    of a CASA ``beam``, or None."""
+    try:
+        major, minor = beam_arcsec(beam)
+        return (major, minor, float(beam["positionangle"]["value"])) if major > 0 and minor > 0 else None
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 def jansky_per_beam(unit):
@@ -57,6 +72,44 @@ def kelvin_in_beam(frequency, major, minor):
     """The brightness temperature (K) of 1 Jy/beam at ``frequency`` (Hz) in a
     beam of ``major`` x ``minor`` arcsec."""
     return KELVIN / (frequency / 1e9) ** 2 / (major * minor)
+
+
+@lru_cache(maxsize=64)
+def unit_kind(unit):
+    """What an image's ``unit`` is ("beam", "K" or "pixel" for Jy/beam, K,
+    Jy/pixel), and how many of those it is: ("beam", 0.001) for "mJy/beam".
+    (None, 0.0) for any other."""
+    from astropy import units as u
+
+    flux = jansky_per_beam(unit)  # (in capitals too, as the viewer's K has it)
+    if flux is not None:
+        return "beam", flux
+    if is_kelvin(unit) or unit.upper() == "KELVIN":
+        return "K", 1.0
+    for kind, base in (("K", u.K), ("pixel", u.Jy / u.pix)):
+        try:
+            return kind, float(u.Unit(unit).to(base))
+        except (ValueError, TypeError):  # (it is no unit, or another)
+            continue
+    return None, 0.0
+
+
+def flux_density(total, unit, pixel_area, beam=None, frequency=None, pixels_each=1):
+    """The flux density (Jy) of pixels whose values, in ``unit``, add up to
+    ``total``; None where it cannot be known. Of each pixel ``pixel_area`` is
+    the size on the sky (square arcsec; None: not known), ``beam`` the major
+    and minor axis (arcsec) of the image, ``frequency`` (Hz) that it was
+    converted to K at, and ``pixels_each`` how many of its file it stands for."""
+    kind, scale = unit_kind(unit)
+    total = total * scale
+    if kind == "pixel":
+        return total * pixels_each
+    if kind == "beam" and beam and pixel_area:
+        return total * pixel_area / (BEAM_AREA * beam[0] * beam[1])
+    if kind == "K" and frequency and pixel_area:
+        # (in Jy/beam of any beam, whose size drops out)
+        return total * pixel_area / (BEAM_AREA * kelvin_in_beam(frequency, 1, 1))
+    return None
 
 
 def kelvin_per_jansky(imagename, header):

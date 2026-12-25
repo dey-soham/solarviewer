@@ -77,6 +77,7 @@ from .compare_sync import (
     sync_button,
 )
 from .playback import Player
+from .region_commands import is_region_file
 from .timeline import timeline_shown
 
 logger = logging.getLogger(__name__)
@@ -1612,7 +1613,14 @@ class ImagePage(QWidget):
         elif _qt_deleted(self):
             window.open_paths(paths)
         else:
-            self._open_dropped(paths, target)
+            images = [path for path in paths if not is_region_file(path)]
+            if images:
+                self._open_dropped(images, target)
+            elif isinstance(target, PaneFrame) and not _qt_deleted(target):
+                self.set_active_pane(target.pane)
+            self._opening_drop = False
+            for path in filter(is_region_file, paths):  # (on the image dropped last, or on)
+                window.import_regions(path, self._active)
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in

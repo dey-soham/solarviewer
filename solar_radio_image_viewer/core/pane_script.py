@@ -39,7 +39,7 @@ from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
 from ..ui.errors import ITSELF_NEEDED
 from ..ui.styles import theme_manager
 from ..version import __version__
-from .pane_figure import Shown, draw_pane
+from .pane_figure import Shown, draw_pane, write_region_names
 
 FRAMES = {"radec": "RA/Dec", "solar": "Solar XY"}
 OVERLAYS = {
@@ -99,7 +99,9 @@ def python_script(pane, found):
     from matplotlib.figure import Figure
 
     _look_at(pane)
-    return _Script(draw_pane(pane, Figure(), theme_manager.is_dark, Shown(regions=True)), found).text()
+    drawing = draw_pane(pane, Figure(), theme_manager.is_dark, Shown(regions=True))
+    write_region_names(drawing)
+    return _Script(drawing, found).text()
 
 
 def _look_at(pane):
@@ -629,6 +631,7 @@ class _Script:
             fontsize=artist.get_fontsize(),
             **{name: value for name, value in look.items() if value != usual[name]},
             alpha=_opaque(artist),
+            parse_math=None if artist.get_parse_math() or "$" not in artist.get_text() else False,
         )
         ground = artist.get_bbox_patch()
         if ground is not None:

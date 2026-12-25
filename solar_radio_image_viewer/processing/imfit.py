@@ -40,8 +40,8 @@ from .dependencies import IA
 from .fits_io import is_fits
 from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency
 from .image_parts import write_shown
-from .maps import KELVIN, beam_arcsec, is_kelvin, jansky_per_beam
-from .series_measure import BEAM_AREA, _Sky
+from .maps import BEAM_AREA, KELVIN, beam_arcsec, is_kelvin, jansky_per_beam
+from .series_measure import _Sky
 from .source_fit import deconvolved
 from .stokes import StokesUnavailable, casa_stokes_labels, unit_name
 

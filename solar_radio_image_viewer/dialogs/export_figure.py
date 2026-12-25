@@ -65,7 +65,7 @@ SHOWN = (
         "annotations and measured lines",
         "Nothing is over the image on the screen",
     ),
-    ("regions", "Regions", "The outlines of the regions drawn", "No region is drawn"),
+    ("regions", "Regions", "The regions drawn, with their names if they have them on the image", "No region is drawn"),
 )
 
 

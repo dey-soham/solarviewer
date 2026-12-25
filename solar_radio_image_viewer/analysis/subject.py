@@ -98,7 +98,7 @@ class Subjects:
         before, seen = self._seen.get(pane, {}), {}
         taken = {before[region.key].colour for region in pane.regions if region.key in before}
         regions = []
-        for number, region in enumerate(pane.regions, 1):
+        for region in pane.regions:
             outline = RegionSpec(region.shape, tuple(region.corners), region.angle)
             known = before.get(region.key)
             if known is not None and (known.outline == outline or known.carried != pane.marks_moved):
@@ -108,7 +108,7 @@ class Subjects:
                 drawn = Drawn(outline, pane.source_path(), _copy_of(pane))
             taken.add(colour)
             seen[region.key] = _Seen(outline, pane.marks_moved, drawn, colour)
-            regions.append(Region(region.key, f"Region {number}", colour, drawn))
+            regions.append(Region(region.key, region.name, colour, drawn))
         self._seen[pane] = seen
         return tuple(regions)
 

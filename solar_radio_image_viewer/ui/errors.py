@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QLabel, QMessageBox
 
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
+REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
 COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
 ONE_IMAGE_NEEDED = "The composite has its own colours: choose One image (C) to change those of the image"
 SERIES_NEEDED = "This needs an image by itself, on this computer: a cube, or one with others in its folder"

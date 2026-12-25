@@ -1,6 +1,6 @@
 """
 Saving what the current tab shows: its figure, its image as a FITS file or a
-CASA image, its region.
+CASA image, or the part of it in a region. (Its regions: region_commands.py.)
 
 The image is saved as it is shown: its file, or the copy of it in K or in
 Solar XY (tools/converted_view.py), with every Stokes plane it has. Only the
@@ -10,7 +10,6 @@ Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
 
-import math
 import os
 import shutil
 import tempfile
@@ -18,18 +17,16 @@ import threading
 from contextlib import contextmanager
 from typing import NamedTuple
 
-import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
-from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
+from ..processing.region_files import casa_line
 from ..processing.stokes import get_available_stokes, unit_name, uses_rms
 from ..processing.workers import reason
-from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
@@ -47,7 +44,6 @@ class FileKind(NamedTuple):
 
 FITS = FileKind("FITS files", (".fits", ".fit", ".fts", ".fits.gz"))
 CASA_IMAGE = FileKind("CASA images", (".image", ".im"))
-CASA_REGION = FileKind("CASA regions", (".crtf",))
 FIGURES = {kind: FileKind(f"{kind} files", extensions) for kind, extensions in figure_files.KINDS.items()}
 
 # What the sky frame or unit an image is converted to adds to its name
@@ -210,68 +206,20 @@ def _reproject(parent, label, task, source, output, **kwargs):
     wait_for_task(parent, label, CasaTask(task, None, kwargs, HPC_MODULE))
 
 
-def _crtf_box(xlow, xhigh, ylow, yhigh):
-    """The CRTF box of the ROI (xlow, xhigh, ylow, yhigh): CASA's box
-    includes its top corner, the ROI's high ends are past its last pixel."""
-    return f"box[[{xlow}pix, {ylow}pix], [{xhigh - 1}pix, {yhigh - 1}pix]]"
-
-
 def _is_box(region):
     """Whether ``region`` (a pane's, None: only its ROI) is an upright box."""
     return region is None or (region.shape == "rect" and not region.angle)
 
 
-def _square_pixels(tab):
-    """Whether the pixels of ``tab``'s image are as wide as high on the sky."""
-    csys = getattr(tab, "current_wcs", None)
-    return csys is None or math.isclose(*pixel_scales_deg(csys), rel_tol=1e-6)
-
-
-def _crtf_line(tab):
-    """The CRTF line of ``tab``'s region, in the pixels of the image shown."""
-    region = tab.selected_region
-    if _is_box(region):
-        return _crtf_box(*tab.roi_at_full_resolution())
-    factor = getattr(tab, "_downsample", 1) or 1  # (Fast mode shows fewer)
-    if region.shape == "rect" or not _square_pixels(tab):
-        # Not rotbox: its sense of turning changes with the sign of CDELT1. And
-        # an ellipse is one in square pixels alone: CASA takes no turned one in
-        # others, and of one upright the first size in pixels of the y axis
-        outline = box_outline(region.corners, region.angle, region.shape == "ellipse", points=360)
-        points = [(x * factor, y * factor) for x, y in outline]
-        return "poly[" + ", ".join(f"[{x:.3f}pix, {y:.3f}pix]" for x, y in points) + "]"
-    x1, y1, x2, y2 = (v * factor for v in region.corners)
-    # An ellipse's angle runs from the y axis, a region's from the x axis
-    return (
-        f"ellipse[[{(x1 + x2) / 2:.3f}pix, {(y1 + y2) / 2:.3f}pix], "
-        f"[{(x2 - x1) / 2:.3f}pix, {(y2 - y1) / 2:.3f}pix], {region.angle - 90:.3f}deg]"
-    )
-
-
-def _crtf_on_the_sky(tab):
-    """The CRTF line of ``tab``'s region in RA/Dec, for an image shown in
-    another sky frame than its file: the pixels are not the file's."""
-    from astropy.wcs import WCS
-
-    from ..processing.sky_view import other_frame, unit_scales, wcs_kind
+def _casa_region(tab):
+    """The region of ``tab`` for CASA's tasks, in the pixels of the image shown."""
+    from .region_commands import region_image, spec_of
 
     region = tab.selected_region
-    if region is not None:
-        outline = region.outline()
-    else:
-        x1, x2, y1, y2 = tab.current_roi
-        outline = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
-    xs, ys = np.array(outline).T * (getattr(tab, "_downsample", 1) or 1)
-    header = fits_header(tab.imagename)
-    wcs = WCS(header).celestial
-    lon, lat = (
-        np.asarray(values) * scale
-        for values, scale in zip(wcs.pixel_to_world_values(xs, ys), unit_scales(wcs))
-    )
-    if wcs_kind(wcs) == "solar":
-        lon, lat = other_frame(lon, lat, "solar", header)
-    points = ", ".join(f"[{ra:.7f}deg, {dec:.7f}deg]" for ra, dec in zip(lon, lat))
-    return f"poly[{points}], coord=J2000"
+    if _is_box(region):  # (all the pixels between those measured, in Fast load too)
+        xlow, xhigh, ylow, yhigh = tab.roi_at_full_resolution()
+        return f"box[[{xlow}pix, {ylow}pix], [{xhigh - 1}pix, {yhigh - 1}pix]]"
+    return casa_line(spec_of(region)._replace(name=""), region_image(tab), "pixels")
 
 
 def _one_plane(tab):
@@ -385,8 +333,10 @@ class ExportsMixin:
         """Ask where to save an export of ``tab``'s image: beside its file and
         called ``name``, unless the user says otherwise. Returns the path and
         which of ``kinds`` was chosen, or (None, None). A name without an
-        extension of ``kinds`` (or ``also``) gets that of the kind chosen.
-        ``parent`` is the window that asks, if it is not this one."""
+        extension of ``kinds`` (or ``also``), or with the one proposed when
+        another kind was chosen, gets that of the kind chosen; any other says
+        itself which it is. ``parent`` is the window that asks, if it is not
+        this one."""
         parent = parent or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
@@ -402,6 +352,11 @@ class ExportsMixin:
             (kind for kind, text in zip(kinds, filters) if text == chosen),
             next((kind for kind in kinds if f"*{kind.extensions[0]}" in chosen), kinds[0]),
         )
+        proposed = os.path.splitext(name)[1]
+        if proposed and how is not kinds[0] and proposed not in how.extensions and path.endswith(proposed):
+            path = path[: -len(proposed)]  # (another kind was chosen, and the name left as it was)
+        elif not path.lower().endswith(how.extensions):
+            how = next((kind for kind in kinds if path.lower().endswith(kind.extensions)), how)
         if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
             # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
             path += how.extensions[0]
@@ -747,31 +702,11 @@ class ExportsMixin:
                         else (region.shape, tuple(v * factor for v in region.corners), region.angle),
                     )
                 else:
-                    job = (write_sub_image, shown, partial, _crtf_line(tab))
+                    job = (write_sub_image, shown, partial, _casa_region(tab))
                 run_in_background(self, f"Writing {_name(path)}…", *job)
             self._saved(
                 "Sub-image",
                 path,
                 "" if _is_box(region) else "Its pixels outside the region are blank.",
                 _all_planes(tab, alone),
-            )
-
-    def export_casa_region(self):
-        """File > Export region as > CASA region file…"""
-        tab = self._tab_with_region()
-        if tab is None:
-            return
-        name = f"{image_stem(tab.source_path())}_region.crtf"
-        path = self._ask_where(tab, "Export region as CASA region file", name, CASA_REGION)
-        if path is None:
-            return
-        on_the_sky = tab.converted_to()[0] is not None
-        with self._saving(tab, "the region"):
-            line = _crtf_on_the_sky(tab) if on_the_sky else _crtf_line(tab)
-            with open(path, "w") as f:
-                f.write(f"#CRTFv0\n{line}\n")
-            self._saved(
-                "Region",
-                path,
-                f"It is in {'RA/Dec' if on_the_sky else 'pixels of the image'}.",
             )
