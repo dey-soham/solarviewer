@@ -394,6 +394,8 @@ class Player(QObject):
             return "Open an image first"
         if pane._is_remote_mode:
             return "These images are on a server: each has to be fetched before it is shown"
+        if pane.shown_composite() is not None:
+            return "A composite cannot be played yet: C shows the image alone, which can"
         if len(self.source(pane).steps()) < 2:
             return "There is no other image to play"
         return ""
@@ -413,7 +415,7 @@ class Player(QObject):
                 pane.show_status_message(why)
             return
         self.settle()
-        self._begin((pane, *self._followers(pane)))
+        self._begin((pane, *filter(self._can_pass, self._followers(pane))))
         if not self._low <= self._at <= self._high or (self.goes == "once" and self._at == self._high):
             self._at = self._low - 1  # (its first image comes next)
         self.playing, self._holding, self._onward = True, False, 1
@@ -578,6 +580,8 @@ class Player(QObject):
         leader = next(iter(self._held))
         frame = {}
         for pane, held in self._held.items():
+            if not self._can_pass(pane):
+                continue
             step = self._steps[place] if pane is leader else self._beside(pane, place)
             frame[pane] = step, pictures.get(self.source(pane).job(step, held))
         return frame
@@ -684,6 +688,8 @@ class Player(QObject):
         self._way = way, along
         frame = {}
         followers = self._followers(pane)
+        if not all(map(self._can_pass, followers)):
+            return False
         for one in (pane, *followers):
             held = self._kept(one)
             if self._opens_first(one, followers):
@@ -753,7 +759,7 @@ class Player(QObject):
         other way."""
         way, along = self._way
         lists = []
-        for pane in panes:
+        for pane in filter(self._can_pass, panes):
             source, held = self.source(pane), self._kept(pane)
             for steps, many in ((self._ahead(pane, way, along), count), (self._ahead(pane, -way, along), 1)):
                 lists.append([source.job(step, held) for step in islice(steps, many)])
@@ -781,7 +787,7 @@ class Player(QObject):
         step, picture = self._found(pane, held) or (None, None)
         if picture is None or not self.source(pane).stands(step, picture, held):
             return
-        if any(one.curtain.prepare() for one in (pane, *self._followers(pane))):
+        if any(one.curtain.prepare() for one in (pane, *filter(self._can_pass, self._followers(pane)))):
             self._preparing.start()
 
     def _resting(self, pane):
@@ -810,6 +816,7 @@ class Player(QObject):
         return (
             pane is not None and pane.current_image_data is not None
             and pane.curtain.place is not None and not pane._is_remote_mode
+            and pane.shown_composite() is None  # (they are of one image)
         )
 
     def go_to(self, pane, step):
@@ -822,7 +829,10 @@ class Player(QObject):
         for one, where in (self._frame_at(step) if step in self._places else {pane: step}).items():
             held = self._kept(one)
             frame[one] = where, pictures.get(self.source(one).job(where, held)), held
-        there = all(picture is not None and not picture.error for _step, picture, _held in frame.values())
+        there = all(
+            self._can_pass(one) and picture is not None and not picture.error
+            for one, (_step, picture, _held) in frame.items()
+        )
         if there and not self._opens_first(pane, len(frame) > 1):
             self._show_steps(frame)
         else:
@@ -858,8 +868,9 @@ class Player(QObject):
             if not 0 <= place < len(self._steps):
                 continue
             for one, held in self._held.items():
-                beside = self._steps[place] if one is pane else self._beside(one, place)
-                jobs.append(self.source(one).job(beside, held))
+                if self._can_pass(one):
+                    beside = self._steps[place] if one is pane else self._beside(one, place)
+                    jobs.append(self.source(one).job(beside, held))
         pictures.want(self, jobs)
 
     def _show_nearest(self):
@@ -995,8 +1006,12 @@ class Player(QObject):
         return source
 
     def _followers(self, leader):
-        """The panes that step with ``leader`` (compare_sync's "frames")."""
-        return [pane for pane in self._page.sync.stepping_with(leader) if self._can_pass(pane)]
+        """The panes that step with ``leader`` (compare_sync's "frames"). (One
+        with a composite goes over to its images: no pictures pass there.)"""
+        return [
+            pane for pane in self._page.sync.stepping_with(leader)
+            if self._can_pass(pane) or pane.shown_composite() is not None
+        ]
 
     def pane_chosen(self, pane):
         """``pane`` is the active one from now on: a movie of others ends."""
@@ -1157,7 +1172,7 @@ class PlaybackMixin:
     ``_load_target_size``, ``look_to_come``, ``observation_time``, ``page``,
     ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
     ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
     ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
     ``_sync_levels``, ``threshold``, ``timeline``

@@ -31,7 +31,7 @@ from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from matplotlib.transforms import IdentityTransform
 
-from ..coordinates.sun_globe import EQUATOR, R_SUN_M, globe_grid, latitude_name, longitude_name
+from ..coordinates.sun_globe import EQUATOR, R_SUN_M, from_observer, globe_grid, latitude_name, longitude_name
 from .plasma import HARMONICS, emission_height
 
 LABEL_PT = 7.5  # the size of what is written on the image
@@ -203,7 +203,7 @@ class NamedLines(OnScreen):
             fontsize=LABEL_PT,
             ha="center",
             va="center",
-            path_effects=_halo(style["color"], 1.6),
+            path_effects=_halo(style["color"], 1.6, 0.75),
         )
 
     def on(self, ax):
@@ -264,6 +264,11 @@ class SunGrid(NamedLines):
         self._globe, self._place, self._zero = globe, place, zero
         self._style, self._limb = style, limb
         self._grids = {}  # by their spacing: (GlobeGrid, its LineCollection, the pixels of its places)
+
+    def marks(self):
+        """The pixels on the image of three points of the globe, seen or not,
+        that turn with the grid: where they are the same, so is the grid."""
+        return self._place(from_observer(self._globe, np.subtract([0, 90, 0], self._zero), [0, 0, 90]))
 
     def _grid(self, spacing):
         if spacing not in self._grids:
@@ -434,16 +439,22 @@ class ScaleBar(OnScreen):
         self._with_compass = style["compass"]
         self._color = style["color"]
 
-    def _ink(self, box):
-        """The colour to draw in, over the ``box`` on screen."""
+    def _inks(self, boxes):
+        """The colour to draw in over each of the ``boxes`` on screen: one for
+        all of them, unless what they are over is as different as an image and
+        the plot's ground beside it."""
         if self._color != "auto":
-            return self._color
-        x0, y0, x1, y1 = box
-        xs, ys = np.meshgrid(np.linspace(x0, x1, 7), np.linspace(y0, y1, 7))
-        points = self.axes.transData.inverted().transform(np.column_stack([xs.ravel(), ys.ravel()]))
+            return [self._color] * len(boxes)
+        light = []
+        for x0, y0, x1, y1 in boxes:
+            xs, ys = np.meshgrid(np.linspace(x0, x1, 7), np.linspace(y0, y1, 7))
+            points = self.axes.transData.inverted().transform(np.column_stack([xs.ravel(), ys.ravel()]))
+            light.append(_luminance(ground_at(self.axes, points).mean(axis=0)))
+        if max(light) - min(light) < 0.25:
+            light = [sum(light) / len(light)] * len(light)
         # (white unless what is there is bright: with its outline it is seen
         # on half tones too, and does not change from frame to frame there)
-        return "black" if _luminance(ground_at(self.axes, points).mean(axis=0)) > 0.6 else "white"
+        return ["black" if each > 0.6 else "white" for each in light]
 
     def _line(self, renderer, xs, ys, ink, width, **more):
         self._draw_line(
@@ -555,21 +566,19 @@ class ScaleBar(OnScreen):
                 word, x, y, color=ink, fontsize=self.LETTERS_PT, path_effects=_halo(ink, 1.8), ha="center", va=va
             ).draw(renderer)
 
-        ink = self._ink((x0, y0, x1, over))
+        ink, *its = self._inks([(x0, y0, x1, over), (x0, over, x1, y1)][:1 + bool(needles)])
         self._line(
             renderer, [middle - length / 2, middle + length / 2], [y0 + pt, y0 + pt], ink, 2.0,
             solid_capstyle="butt",
         )
         write(words, middle, y0 + (2 + self.GAP_PT) * pt, ink, "bottom")
-        # (the edge of the image can be between the two)
-        ink = self._ink((x0, over, x1, y1)) if needles else ink
         for name, tip, at in needles:
             thin = name == "☉"
             self._line(
-                renderer, *zip(start, start + tip), ink, 0.9 if thin else 1.4,
+                renderer, *zip(start, start + tip), *its, 0.9 if thin else 1.4,
                 linestyle=(0, (3, 1.5)) if thin else "-",
             )
-            write(name, *(start + at), ink, "center")
+            write(name, *(start + at), *its, "center")
 
 
 # ------------------------------------------------------- the plasma levels

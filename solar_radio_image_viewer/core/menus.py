@@ -15,11 +15,14 @@ from ..ui.busy import busy
 from ..ui.errors import (
     ANNOTATION_NEEDED,
     ANNOTATIONS_NEEDED,
+    COMPOSITE_NEEDED,
     CUBE_NEEDED,
     FREQUENCIES_NEEDED,
     IMAGE_NEEDED,
     IN_KELVIN,
     IN_SOLAR_XY,
+    ITSELF_NEEDED,
+    ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     SERIES_NEEDED,
     show_error,
@@ -53,6 +56,9 @@ NEEDS = {
     FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+    COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
+    ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
+    ITSELF_NEEDED: lambda pane: pane.compared is None,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
     # (what makes a new image of the file: of a difference that is another one)
     IN_SOLAR_XY: lambda pane: pane.compared is None,
@@ -121,14 +127,14 @@ class MenusMixin:
     ``launch_radio_data_downloader_gui``, ``offer_sessions``,
     ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
-    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
+    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``setup_composite_menu``, ``show_about_dialog``,
     ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
+    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``,
     ``tabs``, ``toggle_theme``
     """
 
@@ -373,6 +379,9 @@ class MenusMixin:
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
+        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
+        self.needs(composite.menuAction(), IMAGE_NEEDED)
+        self.setup_composite_menu(composite)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
@@ -451,8 +460,10 @@ class MenusMixin:
                      "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
 
     def _create_help_menu(self, menubar):
-        """Help: shortcuts, updates, about."""
+        """Help: what is new, shortcuts, updates, about."""
         menu = menubar.addMenu("&Help")
+        self._action(menu, "What's new", self.show_whats_new,
+                     "The main things new in this version, with a link to try each")
         self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
                      "Every key and mouse gesture of this window, with a field to find one", "F1")
         self._action(menu, "Check for updates…", self.show_update_dialog,
