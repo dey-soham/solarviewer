@@ -206,7 +206,7 @@ _MOUSE = (
     ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
                      "**Annotate**"),
     ("Shift-drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
-    ("Right-click", "What can be done with the annotation under the pointer (**Annotate**)"),
+    ("Right-click", "What can be done at that spot, or with the region or (**Annotate**) the annotation there"),
 )
 
 SECTIONS = (
@@ -593,7 +593,9 @@ SECTIONS = (
         Heading("The cursor"),
         Para("The **Cursor** block at the foot of the inspector follows the pointer over the image: "
              "**Pixel** (x, y), the position (**RA/Dec** or **Solar XY**) and **Value**, in the "
-             "image's unit. Off the image it says **off the image**."),
+             "image's unit. Off the image it says **off the image**. A right-click on the image copies "
+             "either: **Copy coordinates** (\"J2000 23h20m11.7s -4d08m37s\", as CASA takes them) or "
+             "**Copy value**."),
         Tip("For a value to keep, such as the exact peak of a source, draw a region round it: the "
             "**Statistics** tab gives its Max ([[regions]])."),
     )),
@@ -719,22 +721,29 @@ SECTIONS = (
             "Choose **Rectangle** (`B`) or **Ellipse** (`E`) in the bar under the image and drag on "
             "the image. Hold `Shift` for a square or a circle.",
             "The **Statistics** tab of the inspector shows the region's Min, Max, Mean, Std dev, Sum "
-            "and RMS, of the pixels whose middles it holds, and above them its centre and size on "
-            "the sky and how many pixels that is; the status bar repeats the main ones.",
+            "and RMS, of the pixels whose middles it holds, its flux density where the image says "
+            "enough for it, and above them its centre and size on the sky and how many pixels that "
+            "is; the status bar repeats the main ones.",
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
+            "To type where it is, its size and its angle, in RA/Dec, Solar X/Y or pixels, choose "
+            "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
-            "region and `Esc` deselects it; **Delete**, beside the **Region** heading, does the same, "
-            "and **Clear all** removes every region (it asks first).",
+            "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
+            "{Image → Regions → Clear all…} removes every region (it asks first).",
             "`Ctrl+Z` undoes the last change to the regions, a deletion too, and `Ctrl+Shift+Z` "
             "makes it again.",
         )),
+        Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
+             "their peak, mean and flux density: a click selects one, a double-click on its name changes "
+             "that, and **Copy table** and **Save table…** take the numbers along, with the units. The names "
+             "stand on the image, too: {Image → Regions → Names on the image} takes them off."),
         Para("Under the region's numbers:"),
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
             "bins, a log scale, and a Gaussian or Poisson fit.",
             "**Fit Gaussian**: a 2D Gaussian fitted in the region ([[measuring]]).",
-            "**Export**: the region as a sub-image or as a CASA region file ([[exporting]]).",
+            "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. A region that falls "
@@ -998,8 +1007,13 @@ SECTIONS = (
             "{File → Export region as → CASA region file…|Ctrl+R}: the region as a CASA region file "
             "(.crtf), for CASA tasks such as imstat. Drawn on a converted **Solar XY** view, it is "
             "saved in RA/Dec, to use on the image itself.",
-            "Both are under **Export** in the **Statistics** tab too. Draw the region first "
+            "{File → Export region as → DS9 region file…}: the same for SAOImage DS9 (.reg).",
+            "These are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
+            "{Image → Regions → Export all…} saves all the regions in one file, for CASA or DS9, in "
+            "RA/Dec, Solar X/Y or pixels, and {Image → Regions → Import…} puts the rectangles and "
+            "ellipses of such a file on the image, whatever coordinates they are in: so does dropping "
+            "the file on it. What it has besides is counted and said.",
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (
