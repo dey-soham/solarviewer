@@ -405,9 +405,9 @@ class ContourSettingsDialog(QDialog):
         """The options of all the layers together."""
         layout = QVBoxLayout()
         layout.setSpacing(SPACE_S)
-        layout.addWidget(kicker("Options"))
+        layout.addWidget(kicker("All layers"))
 
-        self.show_legend_checkbox = QCheckBox("Show legend")
+        self.show_legend_checkbox = QCheckBox("Show")
         self.show_legend_checkbox.setChecked(self.options["show_legend"])
         self.show_legend_checkbox.setToolTip("Name each contour layer in a legend on the image")
         self.legend_loc_combo = QComboBox()
@@ -424,7 +424,7 @@ class ContourSettingsDialog(QDialog):
         self.legend_negative_checkbox.setChecked(self.options["legend_show_negative"])
         self.legend_negative_checkbox.setToolTip("Name the negative contours of each layer in the legend too")
         in_legend = (self.legend_loc_combo, size_label, self.legend_fontsize_spin, self.legend_negative_checkbox)
-        self._row(layout, self.show_legend_checkbox, *in_legend)
+        self._row(layout, field_label("Legend"), self.show_legend_checkbox, *in_legend)
 
         def follow(shown):
             for widget in in_legend:
@@ -444,10 +444,10 @@ class ContourSettingsDialog(QDialog):
         self.downsample_checkbox.setToolTip(
             "Draw the contours of very large images faster: they are traced\non at most 2048 × 2048 of the pixels"
         )
-        # (of the main window: the frames of a video always have all of them)
-        self.show_full_extent_checkbox.setVisible(not self.for_video)
-        self.downsample_checkbox.setVisible(not self.for_video)
-        self._row(layout, self.show_full_extent_checkbox, self.downsample_checkbox)
+        drawing = (field_label("Drawing"), self.show_full_extent_checkbox, self.downsample_checkbox)
+        self._row(layout, *drawing)
+        for widget in drawing:  # (of the main window: the frames of a video always have all of them)
+            widget.setVisible(not self.for_video)
         return layout
 
     # ---------- What the fields say of each other ----------
