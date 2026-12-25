@@ -163,8 +163,10 @@ class PlanesMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``_conversion_failed``, ``converted_to``,
-    ``_copy_in``, ``current_image_data``, ``_drop_copies``, ``imagename``,
+    ``compared``, ``contour_layers``, ``_conversion_failed``,
+    ``converted_to``, ``_copy_in``, ``current_image_data``,
+    ``difference_suffix``, ``difference_words``, ``_drop_copies``,
+    ``image_file``, ``imagename``,
     ``on_visualization_changed``, ``page``, ``_prefetch_neighbour_files``,
     ``range_locked``, ``range_rule``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``_shown_display``, ``shown_name``,
@@ -195,21 +197,24 @@ class PlanesMixin:
 
     def shown_title(self):
         """What the pane shows, for the heading of a window of it:
-        "sun.fits, Channel 3 / 64"."""
-        return ", ".join(filter(None, [self.shown_name(), self.plane_shown().name]))
+        "sun.fits, Channel 3 / 64 minus 13:25:00.3 UT"."""
+        image = ", ".join(filter(None, [self.shown_name(), self.plane_shown().name]))
+        return f"{image} {self.difference_words()}".rstrip()
 
     def shown_suffix(self):
         """What the name of a file of what is shown gets after the image's
-        own: "_channel3" of a cube."""
-        return f"_{self._planes.kind.lower()}{self.plane + 1}" if self.plane_count > 1 else ""
+        own: "_channel3" of a cube, "_running_difference"."""
+        plane = f"_{self._planes.kind.lower()}{self.plane + 1}" if self.plane_count > 1 else ""
+        return plane + self.difference_suffix()
 
     @contextmanager
     def shown_as_file(self):
         """What the pane shows for what works on a file (imfit): the image's
-        own, or of a cube one of the plane shown, gone afterwards."""
+        own, or one of the difference or of the plane shown, gone afterwards."""
         planes, plane = self._plane_read
-        if len(planes) < 2:
-            yield self.imagename
+        if len(planes) < 2 or self.compared is not None:
+            with self.image_file() as path:
+                yield path
             return
         with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
             path = os.path.join(folder, "plane.fits")

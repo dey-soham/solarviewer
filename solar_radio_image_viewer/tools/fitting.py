@@ -221,7 +221,11 @@ class FittingMixin:
         shown = combo.currentText() if combo is not None else "I"
         stokes = shown if shown in (*STANDARD_STOKES, *CORRELATIONS) else "I"
         notes = []
-        if shown != stokes:
+        difference = current_tab.difference_title()
+        if difference:
+            stokes = ""  # (the file of a difference holds what is shown alone)
+            notes.append(f"The fit is of the {current_tab.difference_name()} shown, {difference}.")
+        elif shown != stokes:
             notes.append(f"The image shows {shown}, which cannot be fitted: the fit uses Stokes I.")
         region = current_tab.selected_region
         if region.shape == "ellipse" or region.angle:  # (imfit takes an upright box)
@@ -229,7 +233,7 @@ class FittingMixin:
             notes.append(f"The region is {what}: the fit takes every pixel of the box around it.")
 
         plane = current_tab.plane_shown().label
-        if plane:
+        if plane and not difference:
             notes.append(f"The fit is of the plane shown, {plane}.")
 
         # Ask user about zero-level offset

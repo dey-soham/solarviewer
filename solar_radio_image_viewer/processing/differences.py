@@ -46,6 +46,10 @@ SAME_PLACE = 0.01
 FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
 
 
+# What a NotAlike says of the base itself
+IS_BASE = "this image is the base"
+
+
 class NotAlike(Exception):
     """An image cannot be compared, or there is nothing to compare it with.
     Its text says why, in words that go on from a "·"."""
@@ -95,8 +99,9 @@ class Compared(NamedTuple):
     other: Side  # what was taken from it, or what it was divided by
 
 
-# What stands between the two in a title
+# What stands between the two in a title, and where there is little room
 WORDS = {"running": "minus", "base": "minus", "ratio": "divided by"}
+SIGNS = {"running": "−", "base": "−", "ratio": "/"}
 
 
 class Words(NamedTuple):
@@ -108,17 +113,21 @@ class Words(NamedTuple):
     planes: str = ""  # "Plane 3 / 4 minus Plane 2 / 4"
     files: str = ""  # "b.fits minus a.fits", where nothing else tells them apart
     short: str = ""  # "minus 13:25:00.3 UT", what stands behind the name of the image
+    clocks: str = ""  # "13:25:05 − 13:25:00", the times for the header of a pane
 
 
 def in_words(compared):
     """The :class:`Words` of a :class:`Compared`."""
     word, own, other = WORDS[compared.kind], compared.own, compared.other
-    times = frequencies = planes = ""
+    times = frequencies = planes = clocks = ""
     short = []
     if None not in (own.time, other.time) and own.time != other.time:
         when, before = _told_apart(own.time, other.time)
-        if own.time.date() != other.time.date():
-            before = f"{other.time:%Y-%m-%d} {before}"
+        day = f"{other.time:%Y-%m-%d} " if own.time.date() != other.time.date() else ""
+        seconds = [f"{time:%H:%M:%S}" for time in (own.time, other.time)]
+        clock, clock_before = seconds if day or seconds[0] != seconds[1] else (when, before)
+        clocks = f"{clock} {SIGNS[compared.kind]} {day}{clock_before}"
+        before = day + before
         times = f"{own.time:%Y-%m-%d} {when} {word} {before} UT"
         short.append(f"{before} UT")
     if own.frequency and other.frequency and own.frequency != other.frequency:
@@ -134,7 +143,18 @@ def in_words(compared):
         names = [_name(side.path) for side in (own, other)]
         files = f" {word} ".join(names)
         short = [names[1]]
-    return Words(times, frequencies, planes, files, f"{word} {' · '.join(short)}")
+    return Words(times, frequencies, planes, files, f"{word} {' · '.join(short)}", clocks)
+
+
+def history(compared):
+    """What the header of a file of a difference says of it, line by line."""
+    ratio = compared.kind == "ratio"
+    lines = [f"{'Ratio' if ratio else 'Difference'} of two images, saved with SolarViewer"]
+    for word, side in zip(("Image", "Divided by" if ratio else "Minus"), compared[1:]):
+        when = side.time and side.time.isoformat(timespec="milliseconds")
+        lines.append(f"{word}: {', '.join(filter(None, [_name(side.path), side.plane_title, when]))}")
+    # (a FITS header takes ASCII only)
+    return ["".join(c if " " <= c <= "~" else "?" for c in line) for line in lines]
 
 
 def _name(path):
@@ -283,7 +303,7 @@ def base_for(series, index, base):
         return _named_like(series, index, together)
     if len(together) < len(times):
         # (of the base's time in a series: what the later ones are less)
-        raise NotAlike(f"this image is the base at {here / 1e6:.2f} MHz")
+        raise NotAlike(f"{IS_BASE} at {here / 1e6:.2f} MHz")
     return base
 
 
@@ -404,7 +424,7 @@ def _the_other(source, plane, against):
     if os.path.abspath(against.path) == os.path.abspath(source):
         at = chosen if at == plane else at
         if at == plane:
-            raise NotAlike("this image is the base")
+            raise NotAlike(IS_BASE)
     return against.path, at
 
 

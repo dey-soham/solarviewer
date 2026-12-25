@@ -17,6 +17,8 @@ from ..ui.errors import (
     ANNOTATIONS_NEEDED,
     CUBE_NEEDED,
     IMAGE_NEEDED,
+    IN_KELVIN,
+    IN_SOLAR_XY,
     REGION_NEEDED,
     show_error,
 )
@@ -47,6 +49,9 @@ NEEDS = {
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
+    # (what makes a new image of the file: of a difference that is another one)
+    IN_SOLAR_XY: lambda pane: pane.compared is None,
+    IN_KELVIN: lambda pane: pane.compared is None,
 }
 
 # Opened at once, more files than this are asked about first. Of those that
@@ -272,10 +277,10 @@ class MenusMixin:
                      needs=IMAGE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
                      "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
-                     "Ctrl+H", IMAGE_NEEDED)
+                     "Ctrl+H", IN_SOLAR_XY)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
-                     needs=IMAGE_NEEDED)
+                     needs=IN_KELVIN)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,

@@ -806,6 +806,7 @@ class SolarRadioImageTab(
         self.figure.clear()
         if not for_now:
             self._reset_hpc_state()
+            self.forget_difference()
             self.imagename = None
             self.current_wcs = self.psf = self.current_header = None
             self._current_bunit = ""

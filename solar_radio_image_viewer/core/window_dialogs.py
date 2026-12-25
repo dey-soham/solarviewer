@@ -73,14 +73,14 @@ class WindowDialogsMixin:
             )
             from ..dialogs import ImageInfoDialog
 
-            # (what is shown may be the file converted, and of a cube is one plane)
+            # (what is shown may be the file converted, one plane of it, a difference)
             views = [
                 {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}[view]
                 for view in current_tab.converted_to()
                 if view
             ]
-            plane = current_tab.plane_shown().label
-            shown = [f"is {plane}"] if plane else []
+            what = [current_tab.plane_shown().label, current_tab.difference_title()]
+            shown = [f"is {', '.join(filter(None, what))}"] if any(what) else []
             if views:
                 shown.append(f"converted to {' and '.join(views)}")
             dialog = ImageInfoDialog(

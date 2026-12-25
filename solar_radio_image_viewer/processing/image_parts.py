@@ -148,22 +148,33 @@ def _plane_header(header, stokes):
     return plane
 
 
-def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plane=0):
+def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plane=0, against=None):
     """Write the ``stokes`` product of the image to the FITS file ``outfile``
     as it is shown: of a cube its ``plane`` with that number, a ratio or the
     angle where it reaches ``threshold`` times the RMS in ``rms_box`` and
-    within ``sun_radius`` arcminutes of the Sun (0: anywhere)."""
+    within ``sun_radius`` arcminutes of the Sun (0: anywhere). Or its
+    difference from the image ``against`` (see read_image)."""
     from astropy.io import fits
 
-    from .image_data import get_pixel_values_from_image
+    from .differences import history
+    from .image_data import read_image
 
-    values, _csys, _psf = get_pixel_values_from_image(
-        imagename, stokes, threshold, tuple(rms_box), sun_radius=sun_radius, plane=plane
-    )
-    header = fits.getheader(fits_image_path(imagename))
-    header = _plane_header(header_of(header, header_planes(header), plane), stokes)
+    read = read_image(imagename, stokes, threshold, tuple(rms_box), 0, None, sun_radius, plane, None, against)
+    if against is not None and read.compared is None:
+        raise ValueError(f"The two images cannot be compared any more: {read.refused}")
+    if is_casa_image(imagename) or len(read.planes) > 1:
+        with as_fits(imagename, f"{outfile}.plane.fits", plane) as path:
+            header = fits.getheader(path)
+    else:
+        header = fits.getheader(fits_image_path(imagename))
+    header = _plane_header(header, stokes)
     header.add_history(f"Stokes product {stokes}, saved with SolarViewer")
-    fits.writeto(outfile, values.T, header, overwrite=True)
+    if read.compared is not None:
+        for line in history(read.compared):
+            header.add_history(line)
+        if read.compared.kind == "ratio":
+            header.remove("BUNIT", ignore_missing=True)
+    fits.writeto(outfile, read.pix.T, header, overwrite=True)
 
 
 def cut_region(imagename, outfile, box, region=None):

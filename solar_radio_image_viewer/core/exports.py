@@ -6,6 +6,7 @@ The image is saved as it is shown: its file, or the copy of it in K or in
 Solar XY (tools/converted_view.py), with every Stokes plane it has. Only the
 helioprojective FITS is of the product shown alone. Of a cube that is all its
 planes, but for what is of one sky frame made from another: the plane shown.
+Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
 
@@ -267,17 +268,24 @@ def _crtf_on_the_sky(tab):
 
 
 def _one_plane(tab):
-    """Whether the image ``tab`` shows holds but the plane shown of a cube:
-    one converted to another sky frame does."""
-    return tab.plane_count > 1 and tab.converted_to()[0] is not None
+    """Whether an export of the image ``tab`` shows holds but what is shown,
+    a difference or the plane of a cube: of one converted to another sky frame
+    there is no more."""
+    return tab.compared is not None or (tab.plane_count > 1 and tab.converted_to()[0] is not None)
 
 
 def _export_name(tab, frame, unit, alone):
     """The name, without extension, of ``tab``'s image converted to the sky
-    ``frame`` and the ``unit`` (None: as in its file). ``alone``: of the plane
-    shown of a cube, which it names."""
+    ``frame`` and the ``unit`` (None: as in its file). ``alone``: of what is
+    shown of it, a difference or the plane of a cube, which it names."""
     part = tab.shown_suffix() if alone else ""
     return image_stem(tab.source_path()) + part + CONVERTED.get(frame, "") + CONVERTED.get(unit, "")
+
+
+def _product_suffix(tab):
+    """What the name of a file of the product shown alone gets: "_V"."""
+    product = tab.stokes_combo.currentText().replace("/", "_")
+    return f"_{product}" if product != "I" else ""
 
 
 def _has_other_planes(tab):
@@ -289,6 +297,9 @@ def _all_planes(tab, alone):
     """What to say of an export of ``tab``'s image with all its Stokes planes,
     and of a cube all planes (or ``alone`` the one shown), if that is more
     than the user sees, or less than the file has."""
+    if tab.compared is not None:
+        what = f"Stokes {tab.stokes_combo.currentText()}, {tab.difference_title()}"
+        return f"It is the {tab.difference_name()} shown: {what}."
     more = ["all the Stokes planes"] if _has_other_planes(tab) else []
     if tab.plane_count > 1 and not alone:
         more.insert(0, f"all {tab.plane_count:,} planes of the cube")
@@ -412,8 +423,7 @@ class ExportsMixin:
         tab = self._tab_to_export()
         if tab is None:
             return
-        product = tab.stokes_combo.currentText().replace("/", "_")
-        name = _export_name(tab, *tab.converted_to(), alone=True) + (f"_{product}" if product != "I" else "")
+        name = _export_name(tab, *tab.converted_to(), alone=True) + _product_suffix(tab)
         others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
         path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
         if path is None:
@@ -432,7 +442,9 @@ class ExportsMixin:
             return
         alone = _one_plane(tab)
         name = _export_name(tab, *tab.converted_to(), alone)
-        if is_fits(tab.source_path()) and tab.imagename == tab.source_path():
+        if tab.compared is not None:
+            name += _product_suffix(tab)
+        elif is_fits(tab.source_path()) and tab.imagename == tab.source_path():
             name += "_copy"  # (its own name is taken)
         path = self._ask_where(tab, "Export as FITS", f"{name}.fits", FITS)
         if path is None:
@@ -444,7 +456,10 @@ class ExportsMixin:
     def _write_fits(self, tab, path):
         """``tab``'s image as it is shown, all of it, as the FITS file ``path``."""
         name = tab.shown_name()
-        if is_casa_image(tab.imagename):
+        if tab.compared is not None:
+            with _written(self, path) as partial:
+                tab.write_difference(partial)
+        elif is_casa_image(tab.imagename):
             _casa_export(
                 self,
                 f"Exporting {name} to FITS…",
@@ -460,28 +475,33 @@ class ExportsMixin:
     def export_as_casa_image(self):
         """File > Export image as > CASA image: the image in the unit it is
         shown in. In RA/Dec: CASA has no Solar X/Y for images, and would take
-        an image in it to be near RA 0, Dec 0."""
+        an image in it to be near RA 0, Dec 0. A difference shown in Solar X/Y
+        is turned to it, as an image that is in Solar X/Y is."""
         tab = self._tab_to_export()
         if tab is None:
             return
         frame, unit = tab.converted_to()
-        from_solar = tab.native_view[0] == "solar"
-        alone = _one_plane(tab) and from_solar  # (else it is made from the file)
-        name = _export_name(tab, "radec" if from_solar else None, unit, alone)
-        if is_casa_image(tab.source_path()) and unit is None and not from_solar:
+        difference = tab.compared is not None
+        in_solar = tab._view_kind()[0] == "solar"
+        from_solar = tab.native_view[0] == "solar" or (difference and in_solar)
+        alone = _one_plane(tab) and (from_solar or difference)  # (else it is made from the file)
+        name = _export_name(tab, "radec" if tab.native_view[0] == "solar" else None, unit, alone)
+        if difference:
+            name += _product_suffix(tab)
+        elif is_casa_image(tab.source_path()) and unit is None and not from_solar:
             name += "_copy"  # (its own name is taken)
         path = self._ask_where(tab, "Export as CASA image", f"{name}.image", CASA_IMAGE)
         if path is None:
             return
         note = ""
-        if frame == "solar" or (from_solar and frame is None):
+        if in_solar:
             note = "It is in RA/Dec: a CASA image cannot be in Solar X/Y."
         with self._saving(tab, "the CASA image"), tempfile.TemporaryDirectory(
             prefix="solarviewer_export_"
-        ) as folder:
-            source, label = tab.imagename, f"Importing {tab.shown_name()} as a CASA image"
+        ) as folder, tab.image_file() as shown:
+            source, label = shown, f"Importing {tab.shown_name()} as a CASA image"
             converted = os.path.join(folder, "converted.fits")
-            if from_solar and frame is None:
+            if from_solar and in_solar:
                 _reproject(
                     self,
                     f"Reprojecting {tab.shown_name()} to RA/Dec (step 1 of 2)…",
@@ -622,22 +642,23 @@ class ExportsMixin:
         if tab is None:
             return
         region = tab.selected_region
-        as_fits = is_fits(tab.imagename)
+        as_fits = is_fits(tab.imagename) or tab.compared is not None
         kinds = [FITS, CASA_IMAGE] if as_fits else [CASA_IMAGE, FITS]
         if tab._view_kind()[0] == "solar":
             kinds.remove(CASA_IMAGE)  # (see export_as_casa_image)
         alone = _one_plane(tab)
-        name = _export_name(tab, *tab.converted_to(), alone) + "_region" + kinds[0].extensions[0]
+        name = _export_name(tab, *tab.converted_to(), alone)
+        name += (_product_suffix(tab) if tab.compared is not None else "") + "_region" + kinds[0].extensions[0]
         path = self._ask_where(tab, "Export region as sub-image", name, *kinds)
         if path is None:
             return
         with self._saving(tab, "the sub-image"):
-            with _written(self, path) as partial:
+            with tab.image_file() as shown, _written(self, path) as partial:
                 if as_fits and is_fits(path):
                     factor = getattr(tab, "_downsample", 1) or 1
                     job = (
                         cut_region,
-                        tab.imagename,
+                        shown,
                         partial,
                         tab.roi_at_full_resolution(),
                         None
@@ -645,7 +666,7 @@ class ExportsMixin:
                         else (region.shape, tuple(v * factor for v in region.corners), region.angle),
                     )
                 else:
-                    job = (write_sub_image, tab.imagename, partial, _crtf_line(tab))
+                    job = (write_sub_image, shown, partial, _crtf_line(tab))
                 run_in_background(self, f"Writing {_name(path)}…", *job)
             self._saved(
                 "Sub-image",
