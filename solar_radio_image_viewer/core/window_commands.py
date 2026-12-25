@@ -56,6 +56,10 @@ ALSO = {
     "Last file in the folder": "image end",
     "Next file in the folder": "image",
     "Previous file in the folder": "image back",
+    "Next plane": "cube channel frequency",
+    "Previous plane": "cube channel frequency back",
+    "Go to plane…": "cube channel frequency",
+    "Follow the folder": "live watch new images",
     "File list": "playlist",
     "Keep for next images": "lock the range",
     "Reload": "refresh",
@@ -65,8 +69,8 @@ ALSO = {
     "Convert image format…": "fits casa",
     "Solar radio calculator…": "ephemeris",
     "Solar activity viewer": "goes x-ray",
-    "Rectangle": "box",
-    "Ellipse": "circle",
+    "Rectangle": "box region",
+    "Ellipse": "circle region",
     "Ruler": "distance length measure",
     "Profile": "slice cut",
     "Solar disk": "limb",
@@ -82,7 +86,7 @@ ALSO = {
     "Min": "minimum lowest",
     "Max": "maximum highest",
 }
-# In the timeline's menu, but the menus of the window have them
+# In the timeline's menu, but the menus of the window have them by other names
 ELSEWHERE = ("Create video from these images…", "Hide timeline")
 # Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
 # done to the image one sees, as with the mouse (core/playback.py)
@@ -135,7 +139,7 @@ def window_entries(window):
     entries = []
     for action in window.menuBar().actions():
         entries += _of_menu(action.menu(), _plain(action.text()), does, passed_over=window.recent_menu)
-    entries += _of_timeline(page, pane)
+    entries += _of_timeline(page, pane, {entry.text for entry in entries})
     entries += _of_tools(pane)
     entries += _of_header(pane)
     entries += _of_choices(pane)
@@ -209,8 +213,9 @@ def _why_not(action):
 
 
 # -------------------------------------------------------------- the active pane
-def _of_timeline(page, pane):
-    """What the timeline under the image has to choose."""
+def _of_timeline(page, pane, in_menus):
+    """What the timeline under the image has to choose, but for the commands
+    the menus of the window have too (their names, ``in_menus``)."""
     strip = pane.timeline.strip
     if not strip.isVisibleTo(page):
         return []
@@ -224,7 +229,7 @@ def _of_timeline(page, pane):
     for entry in _of_menu(strip.more_button.menu(), "Timeline"):
         if entry.text in curves:
             entry.place, entry.also = "Timeline › Curve", "light"
-        if entry.text not in ELSEWHERE:
+        if entry.text not in ELSEWHERE and entry.text not in in_menus:
             entries.append(entry)
     return entries
 
