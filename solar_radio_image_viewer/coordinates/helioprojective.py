@@ -42,6 +42,7 @@ except ImportError:
 from ..processing.fits_io import is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_frequency, header_time
 from ..processing.image_parts import take_stokes, write_plane
+from ..processing.layer_geometry import _to_j2000
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -190,10 +191,13 @@ def convert_to_hpc_planes(
         ]
 
     obstime = image_time(header)
+    equinox = _to_j2000(source, obstime)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
     axes = solar_axes(observer, obstime)
+    if equinox is not None:
+        axes = axes @ equinox  # (in the RA/Dec of the image: those of 1950, of an old one)
     # The new image's reference is the image's own, where it is on the Sun's sky
     reference = turned(*source.wcs.crval[[source.wcs.lng, source.wcs.lat]], axes)
     grid, shape = north_up(source, products[0].shape, axes, ("HPLN-TAN", "HPLT-TAN"), reference)
