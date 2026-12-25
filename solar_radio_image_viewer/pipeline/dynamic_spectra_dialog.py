@@ -7,9 +7,11 @@ server (directly or through Slurm).
 
 The science and the reading of the MS are in ``make_dynamic_spectra.py``, a
 single file run in a subprocess here (so casacore never meets Qt) or piped to
-the server's container; the ssh, Slurm and container mechanics are in
-``remote_dynspec.py``. This file is the interface only: the module-level
-functions at the top are its logic (no Qt), the classes below are the window.
+the server's container; of it, only the planning is used in this process (it
+needs no casacore), to tell what a run will make. The ssh, Slurm and container
+mechanics are in ``remote_dynspec.py``. This file is the interface only: the
+module-level functions at the top are its logic (no Qt), the classes below are
+the window.
 """
 
 import json
@@ -25,7 +27,9 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
 
+import numpy as np
 from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
@@ -60,7 +64,17 @@ from PyQt5.QtWidgets import (
 )
 
 from . import install_hint
+from .make_dynamic_spectra import (
+    BYTES_PER_CELL,
+    MANY_SUBBANDS,
+    MAX_ARRAY_BYTES,
+    MAX_COLUMNS,
+    pick_correlations,
+    plan_columns,
+    time_grid,
+)
 from .viewer_link import ViewerLink
+from ..remote.file_cache import server_name
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
@@ -71,11 +85,6 @@ from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicke
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
-MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency channels when it averages
-MANY_MS = 16  # from this many subbands, "auto" is one channel per subband
-MAX_CELLS = 6 * 1024 ** 3 // 20  # times x channels of the largest spectrum the engine makes
-# (these mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS / MAX_ARRAY_BYTES per
-# BYTES_PER_CELL; a test compares them)
 # The products a spectrum can be made of, besides Stokes I (the mean of the first
 # or the last pair of LINEAR or CIRCULAR); as make_dynamic_spectra.POL_CHOICES
 LINEAR, CIRCULAR, STOKES = ("XX", "YY", "XY", "YX"), ("RR", "LL", "RL", "LR"), ("Q", "U", "V")
@@ -467,10 +476,10 @@ def normalize_summary(raw):
     """The engine's ``--list`` summary as one dict the window reads:
 
     count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, windows
-    [[fmin, fmax, channels], ...] of its spectral windows, tmin, tmax in MJD
-    seconds, step (s) between its times, bytes, storage), nchan, nspw, fmin,
-    fmax, tmin, tmax, bytes, rows, corr (the correlations found). Missing
-    facts are None, 0 or empty.
+    [(fmin, fmax, channels, correlation types), ...] of its spectral windows,
+    tmin, tmax in MJD seconds, step (s) between its times, bytes, storage),
+    nchan, nspw, fmin, fmax, tmin, tmax, bytes, rows, corr (the correlations
+    found). Missing facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -497,7 +506,7 @@ def normalize_summary(raw):
                 "tmax": tmax,
                 "step": float(e.get("step_s") or 0),
                 "bytes": int(_first(e, "bytes", "size", default=0) or 0),
-                "windows": e.get("windows") or [],
+                "windows": [tuple(w) for w in e.get("windows") or []],
                 "storage": str(e.get("storage") or ""),
             }
         )
@@ -530,7 +539,7 @@ def normalize_summary(raw):
         "bytes": int(_first(raw, "bytes", "total_bytes", default=sum(i["bytes"] for i in items)) or 0),
         "rows": int(_first(raw, "est_rows", "rows", "nrow", "total_rows",
                            default=sum(i["nrow"] for i in items)) or 0),
-        "corr": [c for c in PRODUCTS if any(c in (e.get("corr") or ()) for e in entries)],
+        "corr": [c for c in ("I", *PRODUCTS) if any(c in (e.get("corr") or ()) for e in entries)],
         "failed": [
             f"{os.path.basename(f['path'])}: {f['error'].replace(f['path'], os.path.basename(f['path']))}"
             for f in (raw.get("failed") or [])
@@ -547,89 +556,43 @@ def effective_chanavg(freqres, spin_value):
     return 1 if freqres == "channel" else None
 
 
-def _windows_of(item):
-    """[(fmin, fmax, channels)] of an MS's spectral windows; where the summary
-    has only its totals, the channels are shared out evenly."""
-    if item.get("windows"):
-        return [tuple(w) for w in item["windows"]]
-    nchan, nspw = item.get("nchan") or 0, max(1, item.get("nspw") or 1)
-    fmin, fmax = item.get("fmin"), item.get("fmax")
-    base, extra = divmod(nchan, nspw)
-    windows, first = [], 0
-    for i in range(nspw):
-        n = base + (1 if i < extra else 0)
-        if fmin is None or fmax is None:
-            windows.append((None, None, n))
-        else:
-            step = (fmax - fmin) / max(1, nchan - 1)
-            windows.append((fmin + first * step, fmin + max(first, first + n - 1) * step, n))
-        first += n
-    return windows
+@lru_cache(maxsize=8)
+def _plan_bands(bands, freqres, chanavg, start, end):
+    """The engine's own planning of the spectral windows ``bands`` ((fmin,
+    fmax, channels) each, in MHz; their channels are evenly spaced): ({band:
+    its plan, None with no channel from ``start`` to ``end`` MHz}, "subband"
+    or "channel", how many channels are averaged into one)."""
+    channels = [np.linspace(fmin, fmax, n) * 1e6 for fmin, fmax, n in bands]
+    plans, _, mode, factor = plan_columns(channels, freqres, chanavg, start, end)
+    return dict(zip(bands, plans)), mode, factor
 
 
-def _channels_inside(window, start=None, end=None):
-    """How many of the evenly spaced channels of ``window`` (fmin, fmax,
-    channels) lie from ``start`` to ``end`` MHz (either None: no limit)."""
-    fmin, fmax, n = window
-    if fmin is None or n < 1 or (start is None and end is None):
-        return n
-    slack = 1e-6  # MHz, for ends given as a channel's own frequency
-    if n == 1 or fmax <= fmin:
-        inside = (start is None or fmin >= start - slack) and (end is None or fmin <= end + slack)
-        return n if inside else 0
-    step = (fmax - fmin) / (n - 1)
-    first = 0 if start is None else math.ceil((start - slack - fmin) / step)
-    last = n - 1 if end is None else math.floor((end + slack - fmin) / step)
-    return max(0, min(n - 1, last) - max(0, first) + 1)
+def _plan(summary, p):
+    """What the engine reads of the data with the settings ``p``: ([(item,
+    the plans of its spectral windows that are used), ...], mode, factor), as
+    _plan_bands; an MS without the product in the frequency range is not used."""
+    bands = dict.fromkeys(w[:3] for i in summary["items"] for w in i["windows"])  # (data cut in time has each often)
+    plans, mode, factor = _plan_bands(
+        tuple(bands), p.get("freqres", "auto"), p.get("chanavg") or 0, p.get("startfreq"), p.get("endfreq"))
+    used = []
+    for item in summary["items"]:
+        its = [plans[w[:3]] for w in item["windows"] if plans[w[:3]] and pick_correlations(w[3], p.get("pol", "I"))]
+        if its:
+            used.append((item, its))
+    return used, mode, factor
 
 
-def _plan_units(summary, start=None, end=None):
-    """The channels used of each distinct unit (MS or spectral window) as the
-    engine sees them: inputs at the same centre frequency (a run cut in time)
-    share theirs, so count once, and one with no channel from ``start`` to
-    ``end`` MHz is left out."""
-    seen = {}
-    for n, item in enumerate(summary["items"]):
-        for k, window in enumerate(_windows_of(item)):
-            if window[0] is not None and window[1] is not None:
-                key = int(round((window[0] + window[1]) / 2.0 * 1e3))  # centre, kHz
-            else:
-                key = ("input", n, k)
-            seen.setdefault(key, window)
-    units = [_channels_inside(window, start, end) for window in seen.values()]
-    if not units:
-        n = max(summary["nspw"], summary["count"], 1)
-        units = [max(1, (summary["nchan"] or n) // n)] * n
-    return [n for n in units if n > 0]
-
-
-def auto_freq_plan(summary, freqres="auto", chanavg=None, start=None, end=None):
-    """(channels, text): how many frequency channels the output will have for
-    the chosen resolution and range, and a few words on how they are made (as
-    the engine decides: chanavg None or 0 is auto, a number averages exactly
-    that many channels)."""
-    units = _plan_units(summary, start, end)
-    if not units:
-        return 0, "no channel of the data lies in the frequency range"
-    if freqres == "subband" or (freqres == "auto" and len(units) >= MANY_MS):
-        return len(units), "one per subband" if summary["count"] > 1 else "one per spectral window"
-
-    def channels(factor):
-        return sum(-(-n // factor) for n in units)
-
-    if chanavg and int(chanavg) >= 1:
-        factor = int(chanavg)
-    else:
-        factor = 1
-        while channels(factor) > MAX_AUTO_COLUMNS:
-            factor = max(factor + 1, -(-factor * channels(factor) // MAX_AUTO_COLUMNS))
-    return channels(factor), "as in the data" if factor == 1 else f"each the mean of {factor}"
-
-
-def _items_used(summary, p):
-    """The MS with a channel in the frequency range of the settings ``p``."""
-    start, end = p.get("startfreq"), p.get("endfreq")
-    return [i for i in summary["items"] if any(_channels_inside(w, start, end) for w in _windows_of(i))]
+def auto_freq_plan(summary, p):
+    """(channels, text): how many frequency channels the output will have with
+    the settings ``p``, and a few words on how they are made."""
+    used, mode, factor = _plan(summary, p)
+    if not used:
+        pol = p.get("pol", "I")
+        return 0, f"no {'channel of the' if pol == 'I' else pol} data lies in the frequency range"
+    channels = len(np.unique(np.concatenate([plan["cols"] for _, plans in used for plan in plans])))
+    if mode == "subband":
+        return channels, "one per subband" if summary["count"] > 1 else "one per spectral window"
+    return channels, "as in the data" if factor == 1 else f"each the mean of {factor}"
 
 
 def _typed_time(p, key):
@@ -651,30 +614,27 @@ def _times_used(first, last, p):
 
 
 def time_bins(summary, p):
-    """How many time bins the output will have, counted as the engine does; 0
-    where the time range holds none of the data, None if it cannot be told."""
-    items = [i for i in _items_used(summary, p) if i["tmin"] is not None and i["tmax"] is not None]
-    width, slack = p.get("binwidth"), 1e-5  # (s, the engine's TIME_TOL_S)
-    if not items or not width:
+    """How many time bins the output will have; 0 where the time range holds
+    none of the data, None if it cannot be told."""
+    items = [i for i, _ in _plan(summary, p)[0] if i["tmin"] is not None and i["tmax"] is not None]
+    if not items or not p.get("binwidth"):
         return None
-    used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
-    if used is None:
+    if not any(_times_used(i["tmin"], i["tmax"], p) for i in items):  # (it may lie between those of two MS)
         return 0
-    start = math.floor((used[0] + slack) / width) * width
-    return max(1, math.floor((used[1] - start + slack) / width) + 1)
+    used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
+    return time_grid(*used, p["binwidth"])[1]
 
 
 def time_step(summary, p):
     """(seconds between the times of the data, 0 if not known; the share of the
     time bins that will be blank because they are shorter than that)."""
-    step, width = max([i["step"] for i in _items_used(summary, p)] or [0]), p.get("binwidth")
+    step, width = max([i["step"] for i, _ in _plan(summary, p)[0]] or [0]), p.get("binwidth")
     return step, 1 - width / step if width and width < 0.95 * step else 0
 
 
 def spectrum_text(summary, p):
     """What the output will be, e.g. "14,401 times × 244 channels, one per subband"."""
-    channels, how = auto_freq_plan(
-        summary, p.get("freqres", "auto"), p.get("chanavg"), p.get("startfreq"), p.get("endfreq"))
+    channels, how = auto_freq_plan(summary, p)
     if not channels:
         return how
     bins = time_bins(summary, p)
@@ -686,9 +646,9 @@ def spectrum_text(summary, p):
 
 def data_read(summary, p):
     """(bytes, MS) that a run with the settings ``p`` reads, about: only the MS
-    with a channel in the frequency range are read, and of them the time range."""
+    with the product in the frequency range are read, and of them the time range."""
     nbytes, count = 0.0, 0
-    for item in _items_used(summary, p):
+    for item, plans in _plan(summary, p)[0]:
         share = 1.0
         if item["tmin"] is not None and item["tmax"] is not None and item["tmax"] > item["tmin"]:
             used = _times_used(item["tmin"], item["tmax"], p)
@@ -696,11 +656,7 @@ def data_read(summary, p):
                 continue
             share = (used[1] - used[0]) / (item["tmax"] - item["tmin"])
         if not item["storage"].lower().startswith("lofar"):  # (there the rows are read whole)
-            windows = _windows_of(item)
-            total = sum(w[2] for w in windows)
-            if total:
-                inside = sum(_channels_inside(w, p.get("startfreq"), p.get("endfreq")) for w in windows)
-                share *= inside / total
+            share *= sum(plan["c1"] - plan["c0"] for plan in plans) / sum(w[2] for w in item["windows"])
         nbytes += share * item["bytes"]
         count += 1
     return nbytes, count
@@ -747,14 +703,16 @@ def describe_summary(summary, p=None):
     if count == 1:
         item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
-        layout = f"One MS with {summary['nchan'] or item.get('nchan', 0)} channels"
+        nchan = summary["nchan"] or item.get("nchan", 0)
+        layout = f"One MS with {nchan} channel{'s' if nchan != 1 else ''}"
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
         layout = f"{count} Measurement Sets"
         if len(channels) == 1:
-            layout += f" of {channels.pop()} channels"
-        bands = len(_plan_units(summary))
+            nchan = channels.pop()
+            layout += f" of {nchan} channel{'s' if nchan != 1 else ''}"
+        bands = len({round((w[0] + w[1]) * 500) for i in items for w in i["windows"]})  # (centres to a kHz)
         if items and bands < count:  # an observation cut in time
             layout += f", {bands} frequency bands" if bands > 1 else ", one frequency band"
     rows = [("Layout", layout)]
@@ -768,7 +726,8 @@ def describe_summary(summary, p=None):
         start, end = mjd_seconds_to_text(summary["tmin"]), mjd_seconds_to_text(summary["tmax"])
         if end[:10] == start[:10]:
             end = end[11:]  # (the same day)
-        rows.append(("Time", f"{start} to {end} UTC, {format_duration(summary['tmax'] - summary['tmin'])}"))
+        lasts = summary["tmax"] - summary["tmin"]
+        rows.append(("Time", f"{start} to {end} UTC, {format_duration(lasts)}" if lasts else f"{start} UTC, one time"))
     size = format_size(summary["bytes"]) if summary["bytes"] else "?"
     if summary["rows"]:
         size += f", {format_count(summary['rows'])} rows"
@@ -836,7 +795,7 @@ def friendly_scan_error(text, remote=False):
             "No Measurement Sets found there. Pick a folder holding MS "
             "(names ending .ms or .MS, any case) or an MS itself."
         )
-    if "no such file" in low or "does not exist" in low or "not found" in low:
+    if re.search("path does not exist|path not found|^no such file", low):  # (not a file missing in a table)
         path = _path_in(text)
         return f"That path does not exist{' on the server' if remote else ''}" + (f": {path}" if path else ".")
     return _dedupe_error(text)
@@ -1081,9 +1040,10 @@ def validate_params(p, summary=None):
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
     if summary and all(level != "error" for _, _, level in out):  # (before a wait in the queue, not after it)
-        channels = auto_freq_plan(summary, p.get("freqres", "auto"), p.get("chanavg"), fstart, fend)[0] or 0
-        times = time_bins(summary, p) or 0
-        if times * channels > MAX_CELLS:
+        channels, times = auto_freq_plan(summary, p)[0], time_bins(summary, p)
+        if not channels or times == 0:
+            err("tstart" if channels else "startfreq", f"The spectrum would be empty: {spectrum_text(summary, p)}.")
+        elif times and times * channels * BYTES_PER_CELL > MAX_ARRAY_BYTES:
             err("binwidth", f"The spectrum would be too large: {times:,} times × {channels:,} channels. "
                             "Make the time bin longer, or average the channels.")
     return out
@@ -1339,6 +1299,7 @@ class _ServerScan(QThread):
         if not self.current():
             return
         try:
+            self.stage.emit("home", conn.get_home_directory())
             raw = remote.inspect_remote(
                 conn, runtime, self.engine_source,
                 self.paths[0] if len(self.paths) == 1 else list(self.paths),
@@ -1352,13 +1313,8 @@ class _ServerScan(QThread):
         try:
             first = self.paths[0].rstrip("/")
             folder = posixpath.dirname(first) if is_ms_name(first) or len(self.paths) > 1 else first
-            home = ""
-            try:
-                home = conn.get_home_directory() or ""
-            except Exception:
-                pass
             problem, _ = remote.check_output(conn, posixpath.join(folder, "x.fits"))
-            self.stage.emit("outdir", {"writable": problem == "ok", "home": home})
+            self.stage.emit("outdir", problem == "ok")
         except Exception:
             pass
         if self.want_partitions and self.current():
@@ -1653,9 +1609,10 @@ class DynamicSpectraDialog(QDialog):
         self._note = None  # (text, tone) an action wants shown under the progress line
         self._seed_elapsed = False
         self._submitting = False
-        self._submit_task = None  # the thread that starts a job on the server
+        self._submit_tasks = []  # the threads that start a job on the server, or stop one cancelled meanwhile
         self._stopping = False
         self._stop_requested = False
+        self._stop_task = None  # the thread that stops the job on the server
         self._stop_unconfirmed = None  # why Stop could not be confirmed (str), else None
         self._unknown_since = None
         self._unknown_node = None  # (job node, this node) while the state is unreadable from another node
@@ -2157,8 +2114,8 @@ class DynamicSpectraDialog(QDialog):
                                 "Longer bins make a smaller file with less noise.",
             self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
                             "Where one hand is flagged, Stokes I is the other alone.",
-            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
-                                f"on, else keeps the data's own (averaged, if there are more than {MAX_AUTO_COLUMNS}).",
+            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_SUBBANDS} subbands "
+                                f"on, else keeps the data's own (averaged, if there are more than {MAX_COLUMNS}).",
             self.chunk_spin: "How much data each CPU reads at a time. It takes about three times as much memory: "
                              "lower it if memory is short.",
             self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
@@ -2338,7 +2295,8 @@ class DynamicSpectraDialog(QDialog):
         self.pol_combo.clear()
         self.pol_combo.addItem("Stokes I", "I")
         for product in corr:
-            self.pol_combo.addItem(f"Stokes {product}" if product in STOKES else product, product)
+            if product != "I":  # (some data holds that itself)
+                self.pol_combo.addItem(f"Stokes {product}" if product in STOKES else product, product)
         self.pol_combo.setCurrentIndex(max(0, self.pol_combo.findData(self._product)))
         self.pol_combo.blockSignals(False)
         hands = [c for c in LINEAR[:2] if c in corr] or [c for c in CIRCULAR[:2] if c in corr]
@@ -2353,10 +2311,10 @@ class DynamicSpectraDialog(QDialog):
 
     def _product_chosen(self, _index):
         self._product = self.pol_combo.currentData()
+        self._plan_changed()
 
     def _host_key(self):
-        host = getattr(self._conn, "host", "") if self._conn is not None else ""
-        return f"container/{host}" if host else None
+        return f"container/{server_name(self._conn)}" if self._conn is not None else None
 
     # ---------------------------- startup / connection --------------------
 
@@ -2405,6 +2363,8 @@ class DynamicSpectraDialog(QDialog):
         if self._state != IDLE:
             self._sync_run_on_buttons()
             return
+        if kind == self._last_view and (kind == "local" or self._conn is not None):
+            return  # (what was entered and found there stays)
         if kind == "local":
             self._drop_connect_attempt()  # or its answer would bring the Server view back
         if kind == "server":
@@ -2473,7 +2433,7 @@ class DynamicSpectraDialog(QDialog):
         server, connected = self._is_server(), self._connected()
         connecting = server and self._conn_connecting
         silent = self._state == REMOTE and self._offline_since is not None  # (each look at the job calls it again)
-        host = self._conn.host if self._conn is not None else ""
+        host = server_name(self._conn) if self._conn is not None else ""
         shown = self.server_btn.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_WIDTH)
         self.server_btn.setText(f"Server ({shown})" if host else "Server")
         self.server_btn.setToolTip(
@@ -2555,9 +2515,9 @@ class DynamicSpectraDialog(QDialog):
             QMessageBox.warning(self, "Server not available", str(e))
             return
         dialog = ConnectionDialog(self)
-        followed = self._handle if self._state == REMOTE else None  # (a job whose server gives no answer)
+        following = self._state == REMOTE  # (a job, whose server gives no answer)
         env = os.environ.get("SOLARVIEWER_SSH")
-        if followed is not None or self._conn is not None and not self._connected():
+        if following or self._conn is not None and not self._connected():
             dialog.connect_to(self._conn.connect_params)
         elif env and self._conn is None:
             try:
@@ -2565,19 +2525,20 @@ class DynamicSpectraDialog(QDialog):
             except (ValueError, TypeError, AttributeError):
                 pass
         conn = dialog.get_connection() if dialog.exec_() == QDialog.Accepted else None
-        if followed is not None:
+        if following:
             if conn is not None:
-                self._signed_in_again(conn, followed)
+                self._signed_in_again(conn)
         elif conn is not None:
             self._connected_ok(conn)
-        elif self._conn is None:
+        elif self._conn is None and self._is_server():
             self._switch_view("local")
             self._scan_soon()
 
-    def _signed_in_again(self, conn, handle):
-        """Go on following a job over a new connection to its server."""
-        if conn.host != handle.host:
-            QMessageBox.warning(self, "Another server", f"The job is on {handle.host}, not on {conn.host}: "
+    def _signed_in_again(self, conn):
+        """Go on following the job over a new connection to its server."""
+        there, here = server_name(self._conn), server_name(conn)
+        if here != there:
+            QMessageBox.warning(self, "Another server", f"The job is on {there}, not on {here}: "
                                                         "sign in to that one to follow it.")
             _Task(conn.disconnect).start()
             return
@@ -2594,7 +2555,8 @@ class DynamicSpectraDialog(QDialog):
     def _connected_ok(self, conn):
         before, self._conn = self._conn, conn
         self._conn_connecting = False
-        if before is not None and self._is_server() and (before.host, before.username) == (conn.host, conn.username):
+        if before is not None and self._is_server() and (
+                server_name(before), before.username) == (server_name(conn), conn.username):
             # a lost connection made again: the settings, and what was found there, stand
             if self._summary is None:
                 self._scan_soon()
@@ -2812,10 +2774,10 @@ class DynamicSpectraDialog(QDialog):
             self._scan_done(token, value)
         elif name == "summary_error":
             self._scan_failed(token, value)
-        elif name == "outdir":
-            self._server_home = value.get("home", "")
-            if not value.get("writable", True) and self._server_home:
-                self._fill_default_output(writable=False)
+        elif name == "home":
+            self._server_home = value if value != "/" else ""  # ("/" is what is said when it is not known)
+        elif name == "outdir" and not value and self._server_home:
+            self._fill_default_output(writable=False)
         elif name == "partitions":
             self._partitions_asked = True
             self._partitions = value
@@ -2825,10 +2787,9 @@ class DynamicSpectraDialog(QDialog):
         """What the server reads the data with, in the Container field: its
         placeholder, or under it when it is not what was asked for."""
         used = runtime.container if runtime.kind == "container" else runtime.python
-        asked = self.container_edit.text().strip()
+        other = bool(self.container_edit.text().strip()) and not runtime.asked
         self.container_edit.setPlaceholderText(f"Auto ({posixpath.basename(used)})")
         self.container_edit.setToolTip(f"{self.CONTAINER_TIP}\nIn use: {used}")
-        other = bool(asked) and not used.startswith(asked.rstrip("/"))
         self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "", "warning")
         key = self._host_key()
         if key and runtime.kind == "container" and runtime.container:
@@ -2970,7 +2931,7 @@ class DynamicSpectraDialog(QDialog):
         self.chanavg_spin.setSpecialValueText("None" if channels == "channel" else "Auto")
         self.chanavg_spin.setToolTip({
             "auto": "How many neighbouring channels are averaged into one. Auto averages only "
-                    f"when there would be more than {MAX_AUTO_COLUMNS}.",
+                    f"when there would be more than {MAX_COLUMNS}.",
             "channel": "How many neighbouring channels are averaged into one; None keeps each as it is.",
             "subband": "Nothing to set: all the channels of a subband are averaged into one.",
         }[channels])
@@ -3038,6 +2999,8 @@ class DynamicSpectraDialog(QDialog):
         self._default_output = default_output_path(paths, remote, writable, home)
         if not self._output_touched:
             self._show_output(self._default_output)
+        elif not self.output_edit.hasFocus():  # (typed before the data was read)
+            self._complete_output()
 
     def _show_output(self, text):
         """An output the window offers, not one the user has set."""
@@ -3057,14 +3020,15 @@ class DynamicSpectraDialog(QDialog):
         if text.endswith("/"):
             text += name
         if server:
-            if text.startswith("~/") and self._server_home:
-                text = self._server_home.rstrip("/") + text[1:]
+            if text.startswith("~/"):  # (stays as it is where the home folder is not known)
+                return self._server_home.rstrip("/") + text[1:] if self._server_home else text
             return posixpath.join(folder, text)
         return os.path.abspath(os.path.join(folder, os.path.expanduser(text)))
 
     def _complete_output(self):
-        """The field says where the file will go, whatever part was typed."""
-        path = self._output_path()
+        """The field says where the file will go, whatever part was typed,
+        as soon as the folder of the data is known."""
+        path = self._output_path() if self._default_output else ""
         if path and path != self.output_edit.text():
             self.output_edit.setText(path)
 
@@ -3224,7 +3188,7 @@ class DynamicSpectraDialog(QDialog):
         from ..remote import RemoteFileBrowser, RemoteFileCache
 
         if start.startswith("/"):
-            RemoteFileBrowser._last_paths[self._conn.host] = start
+            RemoteFileBrowser._last_paths[server_name(self._conn)] = start
         picked = []
         browser = RemoteFileBrowser(self._conn, cache=RemoteFileCache(), parent=self, pick="folder")
         browser.setWindowTitle(title)
@@ -3567,7 +3531,8 @@ class DynamicSpectraDialog(QDialog):
                     pass
             return handle
 
-        self._submit_task = task = _Task(submit)
+        task = _Task(submit)
+        self._submit_tasks = [t for t in self._submit_tasks if t.isRunning()] + [task]
         task.result.connect(lambda h, t=token: self._submitted(t, h))
         task.failed.connect(lambda e, t=token: self._start_failed(t, self._submit_error(e)))
         task.start()
@@ -4064,7 +4029,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _cancel_job(self, handle, retried):
         remote, conn = self._remote(), self._conn
-        task = _Task(lambda: remote.cancel(conn, handle))
+        self._stop_task = task = _Task(lambda: remote.cancel(conn, handle))
         task.result.connect(lambda ok, h=handle: self._stop_answered(h, ok, ""))
         task.failed.connect(lambda e, h=handle, r=retried: self._stop_failed(h, e, r))
         task.start()
@@ -4198,7 +4163,7 @@ class DynamicSpectraDialog(QDialog):
             parts.append(f"elapsed {format_clock(elapsed)}")
         if log.total > 0 and goes_on and not pending:
             eta = self._tracker.eta() if self._tracker else None
-            if eta is not None and log.done < log.total:
+            if eta is not None and eta >= 1:  # (0 while work is left: it takes longer than it seemed)
                 parts.append(f"about {format_duration(eta)} left")
         if log.warnings and not self._stopping:
             parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
@@ -4362,11 +4327,9 @@ class DynamicSpectraDialog(QDialog):
 
         def check():
             try:
-                existing = {h.job_id for h in remote.list_jobs(conn)}
-            except Exception:
-                existing = None
-            alive = [h for h in found if existing is None or h.job_id in existing]
-            return alive
+                return remote.still_there(conn, found)
+            except Exception:  # (it cannot be told now: they may well be)
+                return found
 
         task = _Task(check)
         task.result.connect(lambda alive, c=conn: self._resume_found(alive, c))
@@ -4553,21 +4516,39 @@ class DynamicSpectraDialog(QDialog):
             fetch = self._fetch
             self._begin_download_stop()
             return self._waited_for(fetch, "Stopping the download…", 3000)
+        elif self._state == REMOTE and self._stopping:
+            return self._stop_settled()
         # a server job is left running; it is in the saved list for next time
         return self._start_settled()
 
+    def _stop_settled(self):
+        """Whether the job that Stop was pressed for is stopped: it would run
+        on to its end if the program ended before the server had been told."""
+        task = None
+        while task is not self._stop_task:  # (the answer may be a question about a key, and then another try)
+            task = self._stop_task
+            if not self._waited_for(task, "Stopping the job on the server…", SUBMIT_WAIT_MS):
+                return False
+            if task.isRunning():
+                return True  # (no answer: the job is offered again next time)
+            QCoreApplication.sendPostedEvents()  # (the answer may still be on its way to the window)
+        if self._stop_unconfirmed is not None:
+            return False  # (the window says why)
+        self._forget_persisted(self._handle)
+        return True
+
     def _start_settled(self):
-        """Whether a job that was on its way to the server is there or not:
-        the window is a program of its own, and if it ended before the server
-        answered, a job that did start would run on with nobody knowing."""
-        task = self._submit_task
-        if task is None or not task.isRunning():
+        """Whether the jobs that were on their way to the server are there or
+        not: the window is a program of its own, and if it ended before the
+        server answered, a job that did start would run on with nobody knowing."""
+        tasks = [t for t in self._submit_tasks if t.isRunning()]
+        if not tasks:
             return True
         starting = self._state == STARTING  # (else Cancel was pressed, and the thread stops the job)
         label = "Waiting for the server to start the job…" if starting else "Stopping the job on the server…"
-        if not self._waited_for(task, label, SUBMIT_WAIT_MS):
+        if not all(self._waited_for(task, label, SUBMIT_WAIT_MS) for task in tasks):
             return False
-        if task.isRunning():
+        if any(task.isRunning() for task in tasks):
             reply = QMessageBox.question(
                 self, "No answer from the server",
                 "The server has not said whether the job started. If it did, it runs on, and this "
