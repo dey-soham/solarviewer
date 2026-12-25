@@ -1157,6 +1157,7 @@ class SolarRadioImageTab(
                 timer.stop()
         self.timeline.close()
         self.forget_composite()
+        self.leave_composite_server()
         self._drop_copies()
         self.figure.clear()
         self.image_plot = None

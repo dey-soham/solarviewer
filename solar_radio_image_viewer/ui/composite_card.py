@@ -105,7 +105,8 @@ class CompositeCard(QFrame):
                 if wanted.choice.possible:
                     self._asked(wanted.choice)
                     return
-            if not self.isAncestorOf(self.focusWidget() or self) or not self.focusWidget().isEnabled():
+            focused = self.focusWidget()
+            if focused is None or focused.focusPolicy() == Qt.NoFocus:  # (a row that is greyed now)
                 self._focus_first()
 
     def _asked(self, choice):
@@ -142,10 +143,11 @@ class CompositeCard(QFrame):
 
     def _focus_first(self):
         """The keys go to the first row that can be made, or may be, and is not
-        in the composite yet."""
+        in the composite yet; with none to where its images may be."""
         rows = [row for row in self.rows if row.focusPolicy() != Qt.NoFocus]
-        first = next((row for row in rows if not row.there), rows[0] if rows else self.files_button)
-        first.setFocus(Qt.TabFocusReason)
+        elsewhere = [row.folder_button for row in self.rows if row.choice.elsewhere]
+        first = next((row for row in rows if not row.there), None)
+        (first or [*rows, *elsewhere, self.files_button][0]).setFocus(Qt.TabFocusReason)
 
 
 class ChoiceRow(QFrame):

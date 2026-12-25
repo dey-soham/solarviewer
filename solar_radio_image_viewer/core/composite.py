@@ -18,6 +18,7 @@ import os
 import threading
 import traceback
 import weakref
+from contextlib import contextmanager, nullcontext
 from typing import NamedTuple
 
 import numpy as np
@@ -27,6 +28,7 @@ from PyQt5.QtGui import QImage
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
 from ..ui.styles import theme_manager
+from .session import pane_entry
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +110,8 @@ class CompositeMixin:
     ``_refresh_metadata_cache``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
-    ``_title_and_time``, ``_title_time``, ``_view_kind``
+    ``_title_and_time``, ``_title_time``, ``_update_beam_position``,
+    ``_view_kind``
     """
 
     composite = None  # the Composite, None where the image is shown alone
@@ -320,6 +323,8 @@ class CompositeMixin:
         if ax is not None and views is not None and (ax.get_xlim(), ax.get_ylim()) == views[1]:
             ax.set_xlim(views[0][0])
             ax.set_ylim(views[0][1])
+            if self.show_beam_checkbox.isChecked():
+                self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
         self.plot_from_controls()
 
     def show_composite(self, on):
@@ -408,8 +413,15 @@ class CompositeMixin:
         if self._composite_server is None or self._composite_server.files.connection is not connection:
             from ..remote.remote_files import RemoteFiles
 
+            self.leave_composite_server()
             self._composite_server = OnServer(RemoteFiles(connection, self.window().remote_cache))
         return self._composite_server, self._server_image.path
+
+    def leave_composite_server(self):
+        """The pane is closed, or on another server."""
+        if self._composite_server is not None:
+            self._composite_server.files.close()
+            self._composite_server = None
 
     def layer_files(self):
         """The files of the composite's layers where the pane's own is: those on
@@ -539,6 +551,14 @@ class CompositeMixin:
             edge = min(edge, margins["right"])
         return {**margins, "right": key.fit(**{**margins, "right": edge})}
 
+    @contextmanager
+    def figure_to_save(self):
+        """While the figure is saved: the key of its composite with all that it
+        says, whatever there is room for on screen."""
+        key = self._composite_key
+        with key.whole(below=self.painted_composite() is None) if key is not None else nullcontext():
+            yield
+
     def mark_composite(self):
         """The names on the image and the beams, where the view as it is now
         puts them."""
@@ -562,3 +582,37 @@ class CompositeMixin:
         view = x0 - wide, x1 + wide, y0 - tall, y1 + tall
         rows = np.ascontiguousarray(self.painted_composite().pixels(view, (side, side))[::-1])
         return QImage(rows.data, side, side, 4 * side, QImage.Format_RGBA8888).copy(), view
+
+
+# ------------------------------------------------------------- in a session
+def _save_composite(pane, files):
+    if pane.composite is None:
+        return None
+    from ..processing.composite import as_saved
+
+    # (of the images of a server, where they are there: a copy here may go)
+    named = (lambda path: path) if pane._is_remote_mode else files.name
+    saved = as_saved(pane.composite)
+    for layer, path in zip(saved["layers"], pane.layer_files()):
+        layer["path"] = path and named(path)
+    for picture in saved["pictures"]:
+        picture["path"] = picture["path"] and files.name(picture["path"])
+    return {**saved, "on": pane.composite_on, "of": named(pane.composite_files()[1])}
+
+
+def _restore_composite(pane, saved, files):
+    from ..processing.composite import from_saved
+
+    saved = dict(saved)
+    on, own = saved.pop("on"), saved.pop("of")
+    remote = isinstance(own, str)
+    for image in saved["layers"] + saved["pictures"]:
+        named = image["path"]
+        image["path"] = files.find(named) if isinstance(named, dict) else None
+        if image["path"] and not files.is_there(image["path"]):
+            files.missing.append(f"A composite goes without {image['path']}: it does not exist.")
+    pane.composite, pane.composite_on = from_saved(saved), bool(on)
+    pane._composite_at = own if remote else files.find(own)
+
+
+pane_entry("composite", _save_composite, _restore_composite)
