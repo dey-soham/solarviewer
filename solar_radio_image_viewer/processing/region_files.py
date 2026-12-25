@@ -17,7 +17,10 @@ DS9's is as its reference manual has it:
   and sizes from the image as a whole, CASA those of a box from the sky at its
   middle; and the sides of that are not quite straight in the pixels.
 - CASA's ellipse has the angle from the image's y axis, wherever north is, and
-  its sizes in pixels as large as the reference pixel.
+  its sizes in pixels as large as the reference pixel. (Written here it is one
+  only where north is up, and so it is read again from the north, in an image
+  that is turned or in Solar X/Y, too.) Its box between two corners on the sky
+  has sides along right ascension and declination.
 - A polygon is the same to every program. So a rectangle on the sky is one in
   CASA's file, and in both what the pixels, not square or mirrored, would make
   another shape of. One that is a rectangle or an ellipse is read as that.
@@ -42,9 +45,14 @@ PROGRAMS = {".crtf": CASA, ".reg": DS9}  # by the end of a file's name
 # What the coordinates of a file are called in it, and in a message
 FRAMES = {"pixels": "pixels", "radec": "RA/Dec (J2000)", "solar": "Solar X/Y"}
 
+_OURS = "Written by SolarViewer"  # (at the head of the files)
 _ARCSEC = math.degrees(1) * 3600
 # An outline that another program draws this near to ours (pixels) is the same
 _SAME = 0.05
+# A polygon is a rectangle or an ellipse if its corners are as near to one, and
+# by so much of its size: the sides of a rectangle are not quite straight in an
+# image of another projection. What a file calls a box may be further off
+_OF_ITS_SIZE, _OF_A_BOX = 0.002, 0.02
 # A polygon of an ellipse has this many corners, and one read at least LEAST
 _CORNERS, _LEAST = 360, 32
 # An edge may go through the middles of pixels, and these belong to the region.
@@ -181,7 +189,7 @@ def region_text(program, frame, regions, image):
     if frame == "solar":
         where += f", degrees from the centre of the Sun{_seen(image)}"
     head = {CASA: ["#CRTFv0"], DS9: ["# Region file format: DS9 version 4.1"]}[program]
-    head.append(f"# Regions of {_one_line(image.name)}, in {where}. Written by SolarViewer")
+    head.append(f"# Regions of {_one_line(image.name)}, in {where}. {_OURS}")
     if program == DS9:
         head.append({"pixels": "image", "radec": "fk5", "solar": "wcs"}[frame])
     return "\n".join([*head, *(line(region, image, frame) for region in regions)]) + "\n"
@@ -381,7 +389,7 @@ _TEXT = "text", "texts"
 _EXCLUDED = "region to exclude", "regions to exclude"
 _JOINED = "region cut by another", "regions cut by others"
 _ANNOTATION = "annotation", "annotations"
-_SKEWED = "box turned in pixels that are not square", "boxes turned in pixels that are not square"
+_SKEWED = "box that is no rectangle in this image", "boxes that are no rectangles in this image"
 
 
 def read_regions(path, image, most=math.inf):
@@ -397,6 +405,13 @@ def read_regions(path, image, most=math.inf):
     if not placing.regions and not set(placing.left_out) - {NOT_UNDERSTOOD}:
         raise ValueError("There is no region in it that DS9 or CASA would know")
     return Found(placing.regions, placing.left_out)
+
+
+def _slant(along, up):
+    """How far (pixels) from square the ``_sides`` of a region are, at the end
+    of the shorter one."""
+    longer, shorter = sorted((np.linalg.norm(along), np.linalg.norm(up)), reverse=True)
+    return abs(along @ up) / longer if shorter else 0.0
 
 
 class _Placing:
@@ -431,27 +446,31 @@ class _Placing:
             what = f"{where} (the image {why})"
             raise _LeftOut(f"region {what}", f"regions {what}")
 
-    def box(self, shape, frame, middle, sizes, angle, name, at_middle=False):
+    def box(self, shape, frame, middle, sizes, angle, name, by="image"):
         """A box or an ellipse at ``middle`` (in ``frame``), with the full
         ``sizes``, each (value, "arcsec" or "pixels"), and the ``angle`` from
-        the west to the north, or from x to y in pixels: by the sky of the
-        image as a whole or as it is ``at_middle``."""
+        the west to the north, or from x to y in pixels. The sky is that of the
+        "image" as a whole, or ``by`` "middle" as it is there; ``by`` "pixels"
+        the angle is from x to y all the same."""
         x, y = self._pixel(frame, middle)
-        steps = self.image.steps(frame, (x, y) if at_middle and frame != "pixels" else None)
+        in_pixels = "pixels" in (frame, by)
+        steps = None if in_pixels else self.image.steps(frame, (x, y) if by == "middle" else None)
         sides = []
         for (size, unit), turn in zip(sizes, (angle, angle + 90)):
-            way = np.linalg.solve(steps, [math.cos(math.radians(turn)), math.sin(math.radians(turn))])
+            way = np.array([math.cos(math.radians(turn)), math.sin(math.radians(turn))])
+            if not in_pixels:
+                way = np.linalg.solve(steps, way)
             if unit == "pixels":  # (those of the file)
                 way /= np.linalg.norm(way) * self.image.step
-            elif frame == "pixels":
+            elif in_pixels:  # (as many arcseconds as there are that way)
                 self.check("radec")
-                way /= math.sqrt(abs(np.linalg.det(self.image.steps(self.image.own_frame)))) / self.image.step
+                way /= np.linalg.norm(self.image.steps(self.image.own_frame) @ way)
             sides.append(way * size / 2)
         return self._region(shape, (x, y), *sides, name)
 
-    def corners(self, frame, points, name):
+    def corners(self, frame, points, name, box=False):
         """A polygon with its ``points`` in ``frame``, if it is a rectangle or
-        an ellipse."""
+        an ellipse. With ``box`` they are the corners of what is called one."""
         self.check(frame)
         points = np.column_stack(self.image.pixels(frame, *np.array(points, dtype=float).T))
         if not np.isfinite(points).all():
@@ -460,20 +479,23 @@ class _Placing:
             points = points[:-1]  # (closed)
         middle, count = points.mean(axis=0), len(points)
         if count == 4:
-            along, up = (points[1] - points[0]) / 2, (points[3] - points[0]) / 2
+            # (its corners go round: half of what two sides are on average)
+            along = (points[1] + points[2] - points[0] - points[3]) / 4
+            up = (points[2] + points[3] - points[0] - points[1]) / 4
             drawn = [-along - up, along - up, along + up, up - along]
-            crooked = abs(along @ up) / max(np.linalg.norm(along), np.linalg.norm(up), 1e-9)
         elif count >= _LEAST:
             t = np.linspace(0, 2 * np.pi, count, endpoint=False)
             along, up = np.cos(t) @ (points - middle) * 2 / count, np.sin(t) @ (points - middle) * 2 / count
-            drawn, crooked = np.outer(np.cos(t), along) + np.outer(np.sin(t), up), 0
+            drawn = np.outer(np.cos(t), along) + np.outer(np.sin(t), up)
             inside = math.cos(math.pi / count)  # (the ellipse its sides touch)
             along, up = along * inside, up * inside
         else:
             raise _LeftOut(*_POLYGON)
-        if crooked > _SAME or np.abs(points - middle - drawn).max() > _SAME:
-            raise _LeftOut(*_POLYGON)
-        return self._region("rect" if count == 4 else "ellipse", middle, along, up, name)
+        size = 2 * max(np.linalg.norm(along), np.linalg.norm(up))
+        near = 10 * _SAME + _OF_A_BOX * size if box else _SAME + _OF_ITS_SIZE * size
+        if np.abs(points - middle - drawn).max() > near or (count == 4 and _slant(along, up) > near):
+            raise _LeftOut(*(_SKEWED if box else _POLYGON))
+        return self._region("rect" if count == 4 else "ellipse", middle, along, up, name, near)
 
     def _pixel(self, frame, middle):
         self.check(frame)
@@ -482,18 +504,22 @@ class _Placing:
             raise _LeftOut(*OFF_THE_IMAGE)
         return x, y
 
-    def _region(self, shape, middle, along, up, name):
-        """The RegionSpec with these ``_sides``, if it is on the image."""
+    def _region(self, shape, middle, along, up, name, near=10 * _SAME):
+        """The RegionSpec with these ``_sides``, if it is on the image, and
+        ``near`` enough (pixels) to a rectangle."""
         width, height = 2 * np.linalg.norm(along), 2 * np.linalg.norm(up)
         if not (width > 0 and height > 0 and math.isfinite(width + height)):
             raise ValueError("no size")
-        slant = abs(along @ up) / (np.linalg.norm(along) * np.linalg.norm(up)) * min(width, height) / 2
-        if shape == "rect" and slant > 10 * _SAME:
+        slant = _slant(along, up)
+        if shape == "rect" and slant > near:
             raise _LeftOut(*_SKEWED)
         if shape == "ellipse" and slant > 1e-3:  # (its axes are others than it was given with)
             ways, halves, _ = np.linalg.svd(np.column_stack([along, up]))
             along, (width, height) = ways[:, 0], 2 * halves
         angle = math.degrees(math.atan2(along[1], along[0]))
+        if shape == "rect":  # (halfway to what its other sides say)
+            across = math.degrees(math.atan2(up[1], up[0]))
+            angle += ((across - angle) % 180 - 90) / 2
         # Upright is upright: turned by less than shows at its ends, or by a quarter
         quarters = round(angle / 90)
         round_one = shape == "ellipse" and math.isclose(width, height, rel_tol=1e-6)
@@ -563,10 +589,10 @@ def _read_ds9(lines, placing):
                 placing.left_out[_DS9_LEFT_OUT[drawn[1].lower()]] += 1
             continue
         for part in _DS9_PART.findall(line):
-            part = part.strip()
-            word, _space, rest = part.partition(" ")
+            word, rest = (*part.split(None, 1), "", "")[:2]
             if word.lower() in ("", "global", "tile"):
                 continue
+            part = part.strip()
             if word.lower() in _DS9_FRAMES or _DS9_UNKNOWN.match(word.lower()):
                 system, part = word.lower(), rest.strip()
             if part and not part.startswith("#"):
@@ -693,6 +719,7 @@ _CASA_DEGREES = re.compile(r"([+-]?)(\d+)(?:\.(\d+)\.(\d+(?:\.\d*)?)|d(\d+)[m'](
 
 def _read_casa(lines, placing):
     system = None  # (what the last global line says)
+    ours = any(line.startswith("#") and _OURS in line for line in lines)
     for line in map(str.strip, lines):
         if not line or line.startswith("#"):
             continue
@@ -700,11 +727,11 @@ def _read_casa(lines, placing):
             found = _CASA_SYSTEM.search(line)
             system = found[1] if found else system
             continue
-        placing.take(_casa_region, line, system)
+        placing.take(_casa_region, line, system, ours)
 
 
-def _casa_region(line, system, placing):
-    """The RegionSpec of a line of a CASA region file."""
+def _casa_region(line, system, ours, placing):
+    """The RegionSpec of a line of a CASA region file, one of ``ours`` or not."""
     sign, annotation, shape, rest = _matched(_CASA_REGION, line).groups()
     shape = shape.lower()
     if shape not in (*_CASA_SHAPES, *_CASA_LEFT_OUT):
@@ -740,17 +767,8 @@ def _casa_region(line, system, placing):
         points = [place(pair) for pair in given]
         return placing.corners(points[0][0], [point for _frame, point in points], name)
     if shape == "box":
-        (frame, low), (_frame, high) = map(place, given)
-        placing.check(frame)
-        if frame == "pixels":
-            sizes = [(abs(b - a), "pixels") for a, b in zip(low, high)]
-        else:
-            across = (high[0] - low[0] + 180) % 360 - 180
-            high = low[0] + across, high[1]
-            up = math.cos(math.radians((low[1] + high[1]) / 2))
-            sizes = [(abs(across) * up * 3600, "arcsec"), (abs(high[1] - low[1]) * 3600, "arcsec")]
-        middle = [(a + b) / 2 for a, b in zip(low, high)]
-        return placing.box("rect", frame, middle, sizes, 0.0, name, at_middle=True)
+        (frame, (x1, y1)), (_frame, (x2, y2)) = map(place, given)
+        return placing.corners(frame, [(x1, y1), (x2, y1), (x2, y2), (x1, y2)], name, box=True)
     frame, middle = place(given[0])
     placing.check(frame)
     if shape == "circle":
@@ -764,7 +782,9 @@ def _casa_region(line, system, placing):
             angle /= 3600
     if shape in ("circle", "ellipse"):
         sizes = [(2 * size, unit) for size, unit in sizes]
-        return placing.box("ellipse", frame, middle, sizes, angle + (90 if shape == "ellipse" else 0), name)
+        if shape == "circle":
+            return placing.box("ellipse", frame, middle, sizes, 0.0, name)
+        return placing.box("ellipse", frame, middle, sizes, angle + 90, name, by="image" if ours or solar else "pixels")
     if frame == "pixels" and placing.image.place is not None:
         # CASA turns a box from the sky's north, in pixels too
         x, y = placing.image.pixels(frame, *middle)
@@ -773,7 +793,7 @@ def _casa_region(line, system, placing):
             placing.image.steps(own, (x, y)), [math.cos(math.radians(angle)), math.sin(math.radians(angle))]
         )
         angle = math.degrees(math.atan2(way[1], way[0]))
-    return placing.box("rect", frame, middle, sizes, angle, name, at_middle=True)
+    return placing.box("rect", frame, middle, sizes, angle, name, by="middle")
 
 
 def _lists(text):
