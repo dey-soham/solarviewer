@@ -263,10 +263,11 @@ def _read_file(path, stokes, plane, filter):
 
     with _fits_of(path, plane) as (source, number):
         with fits.open(source) as hdul:
-            header, data = hdul[0].header, hdul[0].data
-            if data is None or data.ndim < 2:
+            header = hdul[0].header
+            if len(hdul[0].shape) < 2:
                 raise ValueError("There is no image in the file")
-            rows, planes = _plane(header, data, stokes, number), header_planes(header)
+            # (.data of a cube of scaled whole numbers is all of it, unpacked)
+            rows, planes = _plane(header, hdul[0].section, stokes, number), header_planes(header)
             beam = _beam(hdul, planes.channel(number))
         # (in a cube of times the Sun moves on, against the stars)
         header = header_of(header, planes, number)
@@ -311,10 +312,10 @@ def _plane(header, data, stokes, plane):
     if uses_rms(stokes):
         raise ValueError(f"{stokes} is a ratio or an angle, which a composite cannot show")
     labels, stokes_axis = fits_stokes_labels(header), fits_stokes_axis(header)
-    at, rest = {}, plane
-    for axis in range(3, data.ndim + 1):
+    count, at, rest = len(data.shape), {}, plane
+    for axis in range(3, count + 1):
         if axis != stokes_axis:
-            rest, at[axis] = divmod(rest, data.shape[data.ndim - axis])
+            rest, at[axis] = divmod(rest, data.shape[count - axis])
     if rest:
         raise ValueError(f"The image has no plane {plane + 1}")
 
@@ -322,7 +323,7 @@ def _plane(header, data, stokes, plane):
         place = {**at, stokes_axis: index}
         with np.errstate(over="ignore"):
             # (numpy has the axes of the file the other way round)
-            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+            rows = np.array(data[tuple(place[axis] for axis in range(count, 2, -1))], dtype=np.float32)
         rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
         return rows
 
