@@ -5,6 +5,7 @@ ROI statistics tool for SolarViewer.
 import itertools
 import logging
 import math
+from typing import NamedTuple, Optional
 
 import numpy as np
 from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt
@@ -286,6 +287,14 @@ class CanvasOverlay(QWidget):
             painter.drawEllipse(knob_at, TURN_RADIUS, TURN_RADIUS)
 
 
+class RegionMark(NamedTuple):
+    """How a region is drawn while the Time series window measures it."""
+
+    colour: str  # its curve's
+    name: str
+    placed: Optional[tuple] = None  # (corners, angle) where it is measured in this image, if elsewhere
+
+
 class RegionLayer(CanvasOverlay):
     """A pane's regions, drawn in Qt over its canvas.
 
@@ -296,6 +305,8 @@ class RegionLayer(CanvasOverlay):
     selected region is drawn stronger, faintly filled, with handles to
     resize it and a round one to turn it; with the other tools every region
     looks the same. The RMS box is on it, dashed, while its window is open.
+    While the Time series window is, the regions have the colours and the
+    names of its curves (``region_marks`` of the pane).
     """
 
     def __init__(self, tab):
@@ -304,6 +315,10 @@ class RegionLayer(CanvasOverlay):
         self.edited = None  # (region, corners, angle) of a region being moved, resized or turned
         self.rms_box = None  # (x1, x2, y1, y2) while its window is open
         tab.canvas.region_layer = self  # (the canvas's other overlays raise it)
+
+    def refresh(self):
+        super().refresh()
+        self._tab.content_changed.emit()
 
     def paintEvent(self, event):
         tab = self._tab
@@ -314,6 +329,11 @@ class RegionLayer(CanvasOverlay):
         line, halo = (QColor(c) for c in contrast_colors(tab))
         selected = tab.selected_region if tab._region_tool() else None
         edited, edited_corners, edited_angle = self.edited or (None, None, None)
+        marks = tab.region_marks or {}
+
+        def colour_of(region):
+            mark = marks.get(region.key)
+            return line if mark is None or mark.placed is not None else QColor(mark.colour)
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
@@ -324,22 +344,27 @@ class RegionLayer(CanvasOverlay):
                     points = region.outline(edited_corners, edited_angle)
                 else:
                     points = region.outline()
-                self._outline(painter, points, line, halo, strong=False)
+                self._outline(painter, points, colour_of(region), halo, strong=False)
         if selected is not None:
             if selected is edited:
                 corners, angle = edited_corners, edited_angle
             else:
                 corners, angle = selected.corners, selected.angle
-            self._outline(painter, selected.outline(corners, angle), line, halo, strong=True)
+            own = colour_of(selected)
+            self._outline(painter, selected.outline(corners, angle), own, halo, strong=True)
             if selected.shape == "ellipse":
                 # The box the handles are on, faintly
-                faint = QColor(line)
+                faint = QColor(own)
                 faint.setAlphaF(0.35)
                 painter.setPen(QPen(faint, 1.0))
                 painter.setBrush(Qt.NoBrush)
                 painter.drawPolygon(QPolygonF(self.to_widget(region_outline("rect", corners, angle))))
             # Its handles, and the round one that turns it on a stalk from its box
-            self.draw_handles(painter, corners, angle, line, halo)
+            self.draw_handles(painter, corners, angle, own, halo)
+        for region in tab.regions:
+            if region.key in marks:
+                at = (edited_corners, edited_angle) if region is edited else (region.corners, region.angle)
+                self._draw_mark(painter, marks[region.key], region.shape, at, halo)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True)
         if self.rms_box is not None:
@@ -357,10 +382,23 @@ class RegionLayer(CanvasOverlay):
             pen.setDashPattern([5 / width, 4 / width])  # (the same dashes, whatever the width)
             painter.setPen(pen)
             painter.drawRect(box)
+        self._write(painter, "RMS box", box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), line, halo)
+
+    def _write(self, painter, text, x, y, line, halo):
         name = QPainterPath()
-        name.addText(box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), self.font(), "RMS box")
+        name.addText(x, y, self.font(), text)
         painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.fillPath(name, line)
+
+    def _draw_mark(self, painter, mark, shape, at, halo):
+        """The name of a region that is drawn ``at`` (corners, angle), over
+        where it is measured, and the outline there if that is elsewhere."""
+        colour = QColor(mark.colour)
+        points = region_outline(shape, *(mark.placed or at))
+        if mark.placed is not None:
+            self._outline(painter, points, colour, halo, strong=False)
+        box = QPolygonF(self.to_widget(points)).boundingRect()
+        self._write(painter, mark.name, box.left(), box.top() - 5, colour, halo)
 
     def _outline(self, painter, points, line, halo, strong):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
@@ -389,13 +427,15 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``current_image_data``, ``current_wcs``, ``info_label``,
-    ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
+    ``canvas``, ``content_changed``, ``current_image_data``, ``current_wcs``,
+    ``info_label``, ``_in_measurement_mode``, ``_is_already_hpc``, ``_nav_axes``, ``parent``,
     ``_profile_quantity``, ``region_mode``, ``_region_layer``,
     ``region_links_dot``, ``remember_change``, ``settings_windows``,
     ``_region_uses``, ``regions``, ``selected_region``, ``shown_name``,
     ``show_status_message``, ``stats_table``, ``stokes_combo``
     """
+
+    region_marks = None  # {key of a region: RegionMark} while the Time series window is open
 
     def show_roi_stats(self, roi, place=""):
         """Show the statistics of a region's pixels ``roi``, under what

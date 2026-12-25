@@ -196,7 +196,7 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``converted_to``, ``current_image_data``,
+    ``content_changed``, ``contour_layers``, ``converted_to``, ``current_image_data``,
     ``dir_entry``, ``figure``, ``_file_pos_label``, ``_first_file_btn``,
     ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``,
@@ -690,6 +690,7 @@ class FileNavigationMixin:
             name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
         self.timeline.show_place()
+        self.content_changed.emit()
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")

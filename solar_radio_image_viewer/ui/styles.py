@@ -274,6 +274,14 @@ PANE_COLORS_LIGHT = (
     ("#2b6d45", "#ffffff"),
     ("#443683", "#ffffff"),
 )
+# The regions of the Time series window, each curve in the colour its outline
+# has on the image: told apart by colour-blind eyes too, given out in this order
+CURVE_COLORS_DARK = (
+    "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263",
+)
+CURVE_COLORS_LIGHT = (
+    "#257de0", "#e0591a", "#00a17f", "#c98500", "#e0609a", "#008a17", "#6a4ce2", "#d93a3f",
+)
 
 # ===== Palettes =====
 # Every colour the application paints with, by role: the Nocturne design
@@ -358,6 +366,7 @@ DARK_PALETTE = {
     "button_gradient_end": "#9b8fdc",
     "shadow": "rgba(0, 0, 0, 0.55)",
     "pane_colors": PANE_COLORS_DARK,
+    "curve_colors": CURVE_COLORS_DARK,
 }
 
 # The light theme: the colours of Claude Design's light suggestion
@@ -432,6 +441,7 @@ LIGHT_PALETTE = {
     "button_gradient_end": "#6a5fb8",
     "shadow": "rgba(29, 31, 43, 0.12)",
     "pane_colors": PANE_COLORS_LIGHT,
+    "curve_colors": CURVE_COLORS_LIGHT,
 }
 
 

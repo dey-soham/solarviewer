@@ -89,7 +89,7 @@ class LightCurve(QObject):
         missing = np.flatnonzero(~curve.done)
         run = self._run = object() if len(missing) else None
         if run is not None:
-            order = missing[_spread(len(missing))].tolist()
+            order = missing[spread(len(missing))].tolist()
             threading.Thread(
                 target=self._measure, args=(run, what, curve, order), name="light-curve", daemon=True
             ).start()
@@ -134,7 +134,7 @@ class LightCurve(QObject):
         tell()
 
 
-def _spread(count):
+def spread(count):
     """The numbers from 0 to below ``count`` in an order in which its
     beginning, however short, is spread over all of them."""
     step = 1 << max(0, (count - 1).bit_length() - 5)

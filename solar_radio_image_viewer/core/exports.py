@@ -328,14 +328,16 @@ class ExportsMixin:
             return None
         return tab
 
-    def _ask_where(self, tab, title, name, *kinds, also=()):
+    def _ask_where(self, tab, title, name, *kinds, also=(), parent=None):
         """Ask where to save an export of ``tab``'s image: beside its file and
         called ``name``, unless the user says otherwise. Returns the path, or
         None. A name without an extension of ``kinds`` (or ``also``) gets
-        that of the kind chosen."""
+        that of the kind chosen. ``parent`` is the window that asks, if it is
+        not this one."""
+        parent = parent or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
-            self,
+            parent,
             title,
             os.path.join(tab.source_folder(), name),
             ";;".join([*filters, "All files (*)"]),
@@ -351,19 +353,19 @@ class ExportsMixin:
             )
         if os.path.realpath(path) == os.path.realpath(tab.source_path()):
             QMessageBox.warning(
-                self, "Same file", f"{_name(path)} is the image itself. Choose another name."
+                parent, "Same file", f"{_name(path)} is the image itself. Choose another name."
             )
             return None
         if os.path.isdir(path) and not is_casa_image(path):
             QMessageBox.warning(
-                self, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
+                parent, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
             )
             return None
         # The dialog has asked about a file of the name typed, not about a
         # CASA image, which is a folder
         if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
             answer = QMessageBox.question(
-                self,
+                parent,
                 "Replace it?",
                 f"{_name(path)} is there already. Replace it?",
                 QMessageBox.Yes | QMessageBox.No,

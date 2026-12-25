@@ -1,0 +1,467 @@
+"""
+The curves of the Time series window on screen: drawn as fine as the pixels
+are, with the image on the viewer's screen marked, a readout under the mouse,
+and a part of the axis chosen by dragging over it.
+"""
+
+import math
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+import pyqtgraph as pg
+from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PyQt5.QtWidgets import QWidget
+
+from ..dialogs.form import readable_number
+from ..pipeline.spectra_profile import line_in_view
+from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks, tick_font
+from ..ui.styles import FONT_META, FONT_SMALL, RADIUS, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+
+LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
+POINT = 8  # px across, of a point
+NEAR = 8  # px from the mark, or from a point, that count as on it
+ROOM = 0.06  # of the values' range, above and below
+
+
+def superscript(power):
+    return str(power).translate(str.maketrans("-0123456789", "⁻⁰¹²³⁴⁵⁶⁷⁸⁹"))
+
+
+@dataclass
+class Curve:
+    """Values along the plot's axis."""
+
+    name: str
+    colour: str
+    positions: np.ndarray  # on the axis, ascending
+    values: np.ndarray  # NaN where there is none
+    gaps: np.ndarray = None  # of the steps from one to the next: nothing was measured there
+    dashed: bool = False
+    behind: bool = False  # it stands back: the whole image's, among regions
+    joined: bool = True  # a line through the points
+    places: np.ndarray = field(default=None, repr=False)  # what each point is, for whoever drew it
+
+    def __post_init__(self):
+        if self.gaps is None:
+            self.gaps = np.zeros(max(0, len(self.positions) - 1), bool)
+
+    @property
+    def broken(self):
+        """x and y with the line broken where nothing was measured."""
+        cut = np.flatnonzero(self.gaps) + 1
+        return np.insert(self.positions, cut, np.nan), np.insert(self.values, cut, np.nan)
+
+    def between(self, low, high):
+        """The values from one place on the axis to another."""
+        first, last = np.searchsorted(self.positions, low, "left"), np.searchsorted(self.positions, high, "right")
+        return self.values[first:last]
+
+
+@dataclass
+class Reading:
+    """What there is at a place on the axis: ``title`` says which, and
+    ``lines`` are (curve, value, its text)."""
+
+    x: float
+    title: str
+    lines: list
+
+
+class _ValueAxis(pg.AxisItem):
+    """The values: large and small ones in powers of ten, which the axis's
+    name says (``power``)."""
+
+    def __init__(self):
+        super().__init__("left")
+        self.enableAutoSIPrefix(False)
+        self.logarithmic, self.power = False, 0
+
+    def tickValues(self, minVal, maxVal, size):
+        if not self.logarithmic:
+            return super().tickValues(minVal, maxVal, size)
+        ticks = log_ticks(*sorted((minVal, maxVal)), size, apart=26)
+        return [(1.0, [math.log10(value) for value in ticks])]
+
+    def tickStrings(self, values, scale, spacing):
+        if self.logarithmic:
+            return [readable_number(10.0**value, 6) for value in values]
+        # (just as many digits as tell the ticks apart)
+        spacing /= 10.0**self.power
+        digits = max(0, math.ceil(-math.log10(spacing) - 1e-9)) if spacing > 0 else 0
+        return [f"{value / 10.0**self.power:,.{digits}f}" for value in values]
+
+
+class _View(pg.ViewBox):
+    """What the mouse does over the curves is for the plot to say."""
+
+    def wheelEvent(self, ev, axis=None):
+        ev.accept()
+        self.plot.turn_wheel(ev)
+
+    def mouseDragEvent(self, ev, axis=None):
+        ev.accept()
+        self.plot.drag(ev)
+
+    def mouseClickEvent(self, ev):
+        ev.accept()
+        self.plot.click(ev)
+
+
+class SeriesPlot(pg.PlotWidget):
+    """Curves over the times of images, or over their frequencies. The part of
+    the axis in view is chosen by its owner, who hears of what the user does,
+    and is asked by ``tell(x)`` for the Reading at a place."""
+
+    clicked = pyqtSignal(float, object)  # where on the axis; (curve, which of its points) if on one
+    dragged = pyqtSignal(float)  # the mark, to there
+    let_go = pyqtSignal(float)  # and where it was let go
+    part_chosen = pyqtSignal(object)  # (from, to) dragged over or scrolled to; None: all of it
+
+    def __init__(self, along_time=True):
+        axis = TimeAxisItem("bottom") if along_time else FrequencyAxisItem("bottom")
+        axis.enableAutoSIPrefix(False)
+        view = _View()
+        view.plot = self
+        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": _ValueAxis()})
+        self.hideButtons()
+        self.setMenuEnabled(False)
+        self.setMouseEnabled(False, False)
+        self.along_time = along_time
+        self.tell = lambda x: None
+        self.curves = ()
+        self.whole = self.view = (0.0, 1.0)  # of the axis: all of it, and the part in view
+        self.logarithmic = False
+        self._name, self._unit = "", ""
+        self.values_label, self.power = "", 0  # the name of the values' axis, and the power of ten it says
+        self._lines, self._points = [], []  # the items the curves are drawn with, used again
+        self._dragging = None  # "mark", or where the part being chosen begins
+        self.marks = _Marks(self)
+        self.scene().sigMouseMoved.connect(self._hover)
+        self.getViewBox().sigResized.connect(self._draw)
+        themed(self, self._restyle)
+
+    # -------------------------------------------------------- what it shows
+    def show_curves(self, curves, whole, view=None):
+        """Draw ``curves`` over the part ``view`` of the axis, which goes from
+        ``whole[0]`` to ``whole[1]``."""
+        self.curves, self.whole, self.view = tuple(curves), whole, view or whole
+        self._draw()
+
+    def name_values(self, name, unit, logarithmic):
+        """What the values are: "Peak", "Jy/beam", and whether their axis is
+        logarithmic."""
+        self._name, self._unit, self.logarithmic = name, unit, logarithmic
+
+    def name_axis(self, text):
+        axis = self.getAxis("bottom")
+        axis.setLabel(text, **self._label_style())
+
+    def _heights(self, values):
+        """Where on the plot ``values`` are."""
+        if not self.logarithmic:
+            return values
+        with np.errstate(divide="ignore", invalid="ignore"):
+            return np.where(values > 0, np.log10(np.where(values > 0, values, 1.0)), np.nan)
+
+    def _draw(self, *_):
+        low, high = self.view
+        room = 0.01 * (high - low) or 0.5
+        box = self.getViewBox()
+        box.setXRange(low - room, high + room, padding=0)
+        self._fit_values()
+        columns = max(100, int(box.width()))
+        while len(self._lines) < len(self.curves):
+            line, points = pg.PlotCurveItem(connect="finite", antialias=True), pg.ScatterPlotItem(pen=None)
+            for item in (line, points):
+                self.addItem(item, ignoreBounds=True)
+            self._lines.append(line)
+            self._points.append(points)
+        for at, (line, points) in enumerate(zip(self._lines, self._points)):
+            curve = self.curves[at] if at < len(self.curves) else None
+            line.setVisible(curve is not None)
+            points.setVisible(curve is not None)
+            if curve is None:
+                continue
+            drawn = replace(curve, values=self._heights(curve.values))
+            depth = -2 * at - (200 if curve.behind else 0)  # (the first on top)
+            line.setZValue(depth)
+            points.setZValue(depth + 1)
+            if curve.joined:
+                line.setPen(self._pen(curve))
+                line.setData(*line_in_view(drawn, (low - room, high + room), columns))
+            else:
+                line.setData([], [])
+            inside = slice(
+                np.searchsorted(curve.positions, low, "left"), np.searchsorted(curve.positions, high, "right")
+            )
+            count = inside.stop - inside.start
+            if not curve.joined or count * (POINT + 1) < columns:
+                x, y = drawn.positions[inside], drawn.values[inside]
+                known = np.isfinite(y)
+                points.setData(x[known], y[known], size=POINT, brush=pg.mkBrush(curve.colour))
+            else:
+                # Those between two that are not known have no line to show them
+                known = np.isfinite(np.concatenate([[np.nan], drawn.values, [np.nan]]))
+                alone = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
+                points.setData(drawn.positions[alone], drawn.values[alone], size=3, brush=pg.mkBrush(curve.colour))
+        self.marks.update()
+
+    @staticmethod
+    def _pen(curve):
+        pen = QPen(QColor(curve.colour), THIN if curve.behind else LINE)
+        pen.setCosmetic(True)
+        pen.setCapStyle(Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        if curve.dashed:
+            pen.setCapStyle(Qt.FlatCap)
+            pen.setDashPattern([4, 3])
+        return pen
+
+    def _fit_values(self):
+        """The values' axis is as long as those in view need, always."""
+        low = high = None
+        for curve in self.curves:
+            values = self._heights(curve.between(*self.view))
+            values = values[np.isfinite(values)]
+            if len(values):
+                low = values.min() if low is None else min(low, values.min())
+                high = values.max() if high is None else max(high, values.max())
+        if low is None:
+            low, high = (0.0, 1.0)
+        room = ROOM * (high - low) or (0.2 if self.logarithmic else 0.05 * abs(high) or 1.0)
+        self.getViewBox().setYRange(float(low - room), float(high + room), padding=0)
+        axis = self.getAxis("left")
+        size, self.power = max(abs(low), abs(high)), 0
+        if not self.logarithmic and size > 0 and not 1e-2 <= size < 1e5:
+            self.power = 3 * math.floor(math.log10(size) / 3)
+        unit = " ".join(filter(None, (f"10{superscript(self.power)}" if self.power else "", self._unit)))
+        self.values_label = f"{self._name} ({unit})" if unit else self._name
+        axis.logarithmic, axis.power = self.logarithmic, self.power
+        axis.picture = None
+        axis.setLabel(self.values_label, **self._label_style())
+
+    # -------------------------------------------------------- the image on screen
+    def set_mark(self, x, text=""):
+        """Mark ``x``, the image on the viewer's screen, as ``text``; None:
+        it is not on this axis."""
+        self.marks.mark, self.marks.mark_text = x, text
+        self.marks.update()
+
+    def _screen(self, x, y=0.0):
+        """A place on the plot in this widget's pixels."""
+        return QPointF(self.mapFromScene(self.getViewBox().mapViewToScene(QPointF(x, y))))
+
+    def ground(self):
+        """The rectangle the curves are on, in this widget's pixels."""
+        box = self.getViewBox()
+        return QRectF(self.mapFromScene(box.sceneBoundingRect()).boundingRect())
+
+    # -------------------------------------------------------- the mouse
+    def _at(self, scene_position):
+        return float(self.getViewBox().mapSceneToView(scene_position).x())
+
+    def _on_mark(self, scene_position):
+        """Whether the mark is under the mouse."""
+        mark = self.marks.mark
+        if mark is None or not self.view[0] <= mark <= self.view[1]:
+            return False
+        return abs(self._screen(mark).x() - self.mapFromScene(scene_position).x()) <= NEAR
+
+    def _hover(self, scene_position):
+        inside = self.getViewBox().sceneBoundingRect().contains(scene_position)
+        on_mark = inside and self._on_mark(scene_position)
+        self.viewport().setCursor(Qt.SizeHorCursor if on_mark or self._dragging == "mark" else Qt.ArrowCursor)
+        self.marks.pointer = QPointF(self.mapFromScene(scene_position)) if inside else None
+        self.marks.reading = self.tell(self._at(scene_position)) if inside and self.curves else None
+        self.marks.update()
+
+    def leaveEvent(self, event):
+        self.marks.reading = self.marks.pointer = None
+        self.marks.update()
+        super().leaveEvent(event)
+
+    def click(self, ev):
+        if ev.button() != Qt.LeftButton:
+            return
+        if ev.double():
+            self.part_chosen.emit(None)
+        else:
+            self.clicked.emit(self._at(ev.scenePos()), self._point_at(ev.scenePos()))
+
+    def _point_at(self, scene_position):
+        """(curve, which of its points) under the mouse, or None."""
+        here, found = self.mapFromScene(scene_position), None
+        for curve in self.curves:
+            x = self._at(scene_position)
+            near = int(np.clip(np.searchsorted(curve.positions, x), 0, max(0, len(curve.positions) - 1)))
+            for at in range(max(0, near - 3), min(len(curve.positions), near + 4)):
+                height = float(self._heights(np.array([curve.values[at]]))[0])
+                if math.isfinite(height):
+                    place = self._screen(curve.positions[at], height)
+                    far = math.hypot(place.x() - here.x(), place.y() - here.y())
+                    if far <= NEAR and (found is None or far < found[0]):
+                        found = far, curve, at
+        return found and found[1:]
+
+    def drag(self, ev):
+        """The mark follows the mouse from where it is; elsewhere the mouse
+        chooses the part of the axis it goes over."""
+        if ev.button() != Qt.LeftButton:
+            return
+        x = min(max(self._at(ev.scenePos()), self.view[0]), self.view[1])
+        if ev.isStart():
+            start = ev.buttonDownScenePos()
+            self._dragging = "mark" if self._on_mark(start) else self._at(start)
+        if self._dragging == "mark":
+            (self.let_go if ev.isFinish() else self.dragged).emit(x)
+        elif self._dragging is not None:
+            low, high = sorted((min(max(self._dragging, self.view[0]), self.view[1]), x))
+            self.marks.chosen = None if ev.isFinish() else (low, high)
+            if ev.isFinish() and high > low:
+                self.part_chosen.emit((low, high))
+        if ev.isFinish():
+            self._dragging = None
+        self.marks.update()
+
+    def turn_wheel(self, ev):
+        """Zoom about the mouse, along the axis."""
+        low, high = self.view
+        x = min(max(self._at(ev.scenePos()), low), high)
+        factor = 0.8 ** (ev.delta() / 120)
+        low, high = x - (x - low) * factor, x + (high - x) * factor
+        if low <= self.whole[0] and high >= self.whole[1]:
+            self.part_chosen.emit(None)
+        else:
+            self.part_chosen.emit((max(low, self.whole[0]), min(high, self.whole[1])))
+
+    def keyPressEvent(self, event):
+        event.ignore()  # (the keys are the window's: the view would eat the arrows)
+
+    # -------------------------------------------------------- the look
+    @staticmethod
+    def _label_style():
+        return {"color": theme_manager.palette["text_secondary"], "font-size": f"{FONT_META}pt"}
+
+    def _restyle(self, palette):
+        """In the theme, as the dynamic spectrum viewer's profiles."""
+        self.setBackground(palette["window"])
+        for side in ("left", "bottom"):
+            axis = self.getAxis(side)
+            axis.setPen(pg.mkPen(QColor(0, 0, 0, 0)))
+            axis.setTickPen(pg.mkPen(palette["plot_grid"], width=1))
+            axis.setTextPen(palette["text_dim"])
+            axis.setTickFont(tick_font())
+            axis.setStyle(tickLength=0, tickTextOffset=8)
+            axis.setLabel(axis.labelText, **self._label_style())
+            axis.setGrid(130)
+        self.getViewBox().setBorder(pg.mkPen(palette["plot_grid"], width=1))
+        self.marks.update()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "marks"):
+            self.marks.setGeometry(self.viewport().rect())
+
+
+class _Marks(QWidget):
+    """What lies over the curves of ``plot`` and moves over them: the mark
+    of the image on screen with its time, the readout under the mouse, the
+    part being chosen."""
+
+    KNOB = 5  # px, the radius of the mark's, as on the timeline
+    ROW = 17  # px, of the readout
+
+    def __init__(self, plot):
+        super().__init__(plot.viewport())
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self._plot = plot
+        self.mark, self.mark_text = None, ""
+        self.reading = self.pointer = self.chosen = None
+        self.setGeometry(plot.viewport().rect())
+        self.show()
+
+    def paintEvent(self, _event):
+        painter, palette, ground = QPainter(self), theme_manager.palette, self._plot.ground()
+        painter.setRenderHint(QPainter.Antialiasing)
+        if self.chosen is not None:
+            self._paint_chosen(painter, palette, ground)
+        low, high = self._plot.view
+        if self.mark is not None and low <= self.mark <= high:
+            self._paint_mark(painter, palette, ground)
+        if self.reading is not None and self.pointer is not None and self.chosen is None:
+            self._paint_reading(painter, palette, ground)
+        painter.end()
+
+    def _paint_chosen(self, painter, palette, ground):
+        left, right = (self._plot._screen(x).x() for x in self.chosen)
+        fill = QColor(palette["highlight"])
+        fill.setAlphaF(0.16)
+        painter.fillRect(QRectF(left, ground.top(), right - left, ground.height()), fill)
+        painter.setPen(QPen(QColor(palette["highlight"]), 1))
+        for x in (left, right):
+            painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
+
+    def _paint_mark(self, painter, palette, ground):
+        """As the timeline marks the image on screen."""
+        x = round(self._plot._screen(self.mark).x()) + 0.5
+        painter.setPen(QPen(QColor(palette["text_strong"]), 1))
+        painter.drawLine(QPointF(x, ground.top()), QPointF(x, ground.bottom()))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(palette["slider_handle"]))
+        painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
+        if not self.mark_text:
+            return
+        font = mono_font(FONT_META)
+        metrics = QFontMetricsF(font)
+        width, height = metrics.horizontalAdvance(self.mark_text) + 2 * SPACE_XS, metrics.height() + 2
+        left = min(max(x - width / 2, 0), self.width() - width)
+        box = QRectF(left, ground.bottom() + self.KNOB + 1, width, height)
+        painter.setBrush(QColor(palette["highlight_soft"]))
+        painter.drawRoundedRect(box, 3, 3)
+        painter.setFont(font)
+        painter.setPen(QColor(palette["text"]))
+        painter.drawText(box, Qt.AlignCenter, self.mark_text)
+
+    def _paint_reading(self, painter, palette, ground):
+        reading, plot = self.reading, self._plot
+        x = plot._screen(reading.x).x()
+        painter.setPen(QPen(QColor(palette["text_secondary"]), 1))
+        painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
+        for curve, value, _text in reading.lines:
+            height = float(plot._heights(np.array([value]))[0])
+            if math.isfinite(height):
+                painter.setPen(QPen(QColor(palette["window"]), 2))
+                painter.setBrush(QColor(curve.colour))
+                painter.drawEllipse(plot._screen(reading.x, height), POINT / 2 + 1, POINT / 2 + 1)
+
+        names, numbers = QFont(self.font()), mono_font(FONT_SMALL)
+        names.setPointSize(FONT_SMALL)
+        name_width = max((QFontMetricsF(names).horizontalAdvance(c.name) for c, _v, _t in reading.lines), default=0)
+        text_width = max((QFontMetricsF(numbers).horizontalAdvance(t) for _c, _v, t in reading.lines), default=0)
+        key = 14
+        inner = key + SPACE_S + name_width + 2 * SPACE_S + text_width
+        width = max(inner, QFontMetricsF(numbers).horizontalAdvance(reading.title)) + 2 * SPACE_S
+        height = self.ROW * (1 + len(reading.lines)) + 2 * SPACE_XS + 2
+        left = x + 14 if x + 14 + width <= ground.right() else x - 14 - width
+        top = min(max(self.pointer.y() - height / 2, ground.top() + SPACE_XS), ground.bottom() - height - SPACE_XS)
+        box = QRectF(max(left, 0), max(top, 0), width, height)
+        painter.setPen(QPen(QColor(palette["border_light"]), 1))
+        painter.setBrush(QColor(palette["surface_elevated"]))
+        painter.drawRoundedRect(box, RADIUS, RADIUS)
+        row = QRectF(box.left() + SPACE_S, box.top() + SPACE_XS + 1, width - 2 * SPACE_S, self.ROW)
+        painter.setFont(numbers)
+        painter.setPen(QColor(palette["text"]))
+        painter.drawText(row, Qt.AlignLeft | Qt.AlignVCenter, reading.title)
+        for curve, _value, text in reading.lines:
+            row.translate(0, self.ROW)
+            pen = plot._pen(curve)
+            pen.setWidthF(2.0)
+            painter.setPen(pen)
+            painter.drawLine(QPointF(row.left(), row.center().y()), QPointF(row.left() + key, row.center().y()))
+            painter.setFont(names)
+            painter.setPen(QColor(palette["text_secondary"]))
+            painter.drawText(row.adjusted(key + SPACE_S, 0, 0, 0), Qt.AlignLeft | Qt.AlignVCenter, curve.name)
+            painter.setFont(numbers)
+            painter.setPen(QColor(palette["text"]))
+            painter.drawText(row, Qt.AlignRight | Qt.AlignVCenter, text)

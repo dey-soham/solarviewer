@@ -1,0 +1,428 @@
+"""
+What the pages of the Time series window show: the images of the pane the user
+works in, followed as it changes, with the frequency and the time range chosen
+here, and what is known of each image.
+"""
+
+import logging
+import threading
+from typing import NamedTuple, Optional
+
+import numpy as np
+from PyQt5 import sip
+from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
+
+from ..core.light_curve import spread
+from ..core.timeline import Line, frequency_names
+from ..processing.image_meta import file_signature
+from ..processing.series import QUANTITIES, measure_series
+from ..tools.roi_stats import RegionMark
+from ..ui.busy import is_busy
+from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
+from .measuring import Job, Measurer
+from .subject import Subject, Subjects
+
+logger = logging.getLogger(__name__)
+
+LOOK_MS = 60  # from a change in the pane to looking at it: several often come at once
+AGAIN_MS = 300  # and from images that pass by to measuring again
+NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
+MJD_1970 = 40587 * 86400.0  # seconds: the plots' times are MJD seconds
+FOLLOW_SUN = "timeSeries/followSun", True
+
+
+class Track(NamedTuple):
+    """The images at one frequency, in time."""
+
+    frequency: Optional[float]  # Hz; None: of images without one
+    name: str  # "110.74 MHz"
+    places: np.ndarray  # in the series
+    x: np.ndarray  # MJD seconds, or without times the images' numbers, from 1
+    gaps: tuple  # the places in ``x`` after which images are missing
+
+
+class Model(QObject):
+    """One for the window. ``series`` is None until the headers of the images
+    are read; an image is meant by its place in it."""
+
+    renewed = pyqtSignal()  # what there is to show, or how much of it, is another
+    grown = pyqtSignal()  # more of it is known
+    moved = pyqtSignal()  # another image is on screen
+
+    _placed = pyqtSignal(object, object)  # (a Drawn, its RegionSpec in the image's own pixels), from a thread
+
+    def __init__(self, viewer, parent=None):
+        super().__init__(parent)
+        self._viewer = viewer
+        self.pane = None
+        self.subject = Subject(why="none")
+        self.tracks = ()  # of all frequencies
+        self.timed = False  # whether the images have times
+        self.frequency = None  # the one chosen (Hz); None: all
+        self.part = None  # (from, to) on the plots' axis, of the images chosen; None: all
+        self.on_screen = None  # the image on the pane's screen
+        self.stopped = False  # the user has stopped the measuring
+        self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
+        self._subjects = Subjects()
+        self._specs = {}  # Drawn on a copy in other coordinates -> its RegionSpec in the image itself
+        self._going = None  # the image to go to once the window is free
+        self.measurer = Measurer(self)
+        self.measurer.read.connect(self._take_series)
+        self.measurer.grown.connect(self.grown)
+        self._placed.connect(self._take_placed)
+        self._look_soon = QTimer(self, singleShot=True, interval=LOOK_MS)
+        self._look_soon.timeout.connect(self._look)
+        self._measure_soon = QTimer(self, singleShot=True, interval=AGAIN_MS)
+        self._measure_soon.timeout.connect(self.measure)
+        self._go_soon = QTimer(self, singleShot=True, interval=50)
+        self._go_soon.timeout.connect(self._go)
+        viewer.pane_changed.connect(self._look_soon.start)
+        self._look()
+
+    # ------------------------------------------------------- the pane
+    def _look(self):
+        """Take what there is to measure from the pane the user works in."""
+        pane = self._viewer.tab_widget.currentWidget()
+        if pane is not None and (is_busy() or pane.passing is not None or pane._converting is not None):
+            self._look_soon.start()  # (half of it may be there)
+            return
+        if pane is not self.pane:
+            self._join(pane)
+        before, self.subject = self.subject, self._subjects.of(pane)
+        if self.subject[:-1] != before[:-1] or self.subject.why != before.why:
+            self.stopped = False
+            if self.subject.files != before.files or self.subject.written != before.written:
+                if not set(before.files) & set(self.subject.files):
+                    self.tracks, self.part, self.on_screen = (), None, None
+                self._read()
+            else:
+                self.measure()
+            self.renewed.emit()
+        self._mark()
+
+    def _join(self, pane):
+        """Follow ``pane`` from now on, and no longer the one before."""
+        self.leave()
+        self.pane = pane
+        if pane is not None:
+            pane.content_changed.connect(self._look_soon.start)
+            pane.page.player.moved.connect(self._images_move)
+            self._player = pane.page.player
+
+    def leave(self):
+        """Follow no pane."""
+        pane, self.pane = self.pane, None
+        if pane is not None and not sip.isdeleted(pane):
+            pane.region_marks = None
+            if hasattr(pane, "_region_layer"):
+                pane._region_layer.update()
+            pane.content_changed.disconnect(self._look_soon.start)
+            if not sip.isdeleted(self._player):
+                self._player.moved.disconnect(self._images_move)
+
+    def _read(self):
+        """Read the headers of the images: ``_take_series`` when they are."""
+        self.measurer.close()
+        if self.subject.files:
+            self.measurer.look_at(self.subject.files)
+
+    def _take_series(self):
+        """The headers of the images are read."""
+        series = self.measurer.series
+        frequencies = series.frequencies or (None,)
+        if series.frequencies and any(series.frequency_of(place) is None for place in range(len(series))):
+            frequencies = (*frequencies, None)
+        lines = [(frequency, Line(series, frequency)) for frequency in frequencies]
+        lines = [(frequency, line) for frequency, line in lines if line.steps]
+        self.timed = any(line.times is not None for _frequency, line in lines)
+        names = dict(zip(series.frequencies, frequency_names(series.frequencies)))
+        self.tracks = tuple(
+            Track(
+                frequency, names.get(frequency, "No frequency"), line.indices,
+                line.times + MJD_1970 if self.timed else np.arange(1.0, len(line.steps) + 1), tuple(line.gaps),
+            )
+            for frequency, line in lines
+            if line.times is not None or not self.timed
+        )
+        if self.frequency not in [track.frequency for track in self.tracks]:
+            self.frequency = None
+        if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
+            self.part = None
+        self.measure()
+        self._mark()
+        self.renewed.emit()
+
+    @property
+    def series(self):
+        return self.measurer.series if self.tracks else None
+
+    # ------------------------------------------------------ what is chosen
+    @property
+    def chosen(self):
+        """The tracks of the frequency chosen, or of all."""
+        return tuple(track for track in self.tracks if self.frequency in (None, track.frequency))
+
+    @property
+    def whole(self):
+        """(from, to) of all images on the plots' axis."""
+        ends = [track.x[[0, -1]] for track in self.tracks]
+        return (min(low for low, _high in ends), max(high for _low, high in ends)) if ends else (0.0, 1.0)
+
+    def places_in(self, track):
+        """Where in ``track`` the images of the part chosen are: a range."""
+        if self.part is None:
+            return range(len(track.x))
+        low, high = self.part
+        return range(int(np.searchsorted(track.x, low, "left")), int(np.searchsorted(track.x, high, "right")))
+
+    def choose_frequency(self, frequency):
+        if frequency != self.frequency:
+            self.frequency = frequency
+            self._chosen_anew()
+
+    def choose_part(self, part):
+        """Only the images from one time to another; None: all."""
+        if part is not None:
+            low, high = max(part[0], self.whole[0]), min(part[1], self.whole[1])
+            part = (low, high) if (low, high) != self.whole else None
+        if part != self.part:
+            self.part = part
+            self._chosen_anew()
+
+    def choose_follow(self, on):
+        """Whether the regions follow the Sun."""
+        if on != self.follow:
+            self.follow = on
+            QSettings("SolarViewer", "SolarViewer").setValue(FOLLOW_SUN[0], on)
+            self._chosen_anew()
+
+    def why_not_follow(self):
+        """Why the regions cannot follow the Sun through these images, or ""."""
+        for table in map(self.table, self.subject.regions if self.follow else ()):
+            for note, count in list(table.said.items()) if table is not None else ():
+                if note.startswith(NOT_MOVED) and count == np.count_nonzero(table.done):
+                    return f"The regions stay at the same pixels: {note[len(NOT_MOVED):]}"
+        return ""
+
+    def _chosen_anew(self):
+        self.stopped = False
+        self._measure_soon.start()
+        self.renewed.emit()
+
+    # -------------------------------------------------------- the numbers
+    def job(self, region):
+        """What is measured for ``region`` (a Region; None: the whole image);
+        None while it is not known where it is in the files."""
+        settings = self.subject.settings
+        if region is None:
+            return Job(settings)
+        drawn = region.drawn
+        spec = drawn.spec if drawn.copy is None else self._specs.get(drawn)
+        return spec and Job(settings, spec, drawn.image if self.follow else None)
+
+    def table(self, region):
+        """The Table of ``region`` in the images of ``series``, or None."""
+        job = self.job(region) if self.series is not None else None
+        return job and self.measurer.table(job)
+
+    def values(self, region, quantity):
+        """(``quantity`` of ``region`` in each image, its unit): in the unit
+        most images have, without the others."""
+        table = self.table(region)
+        if table is None:
+            return np.full(len(self.measurer.paths), np.nan), ""
+        values, unit = table.values[quantity], table.unit
+        if len(table.common) > 1:
+            values = np.where(table.units == unit, values, np.nan)
+        measure = QUANTITIES[quantity].unit
+        if self.subject.unit == "k" and measure(unit) == unit:
+            # (the pane shows K: a beam's K per Jy, from the highest value in both)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                values, unit = values * (table.values["tb"] / table.values["max"]), "K"
+        return values, measure(unit)
+
+    def measure(self):
+        """Find what is not known yet of the images chosen."""
+        if self.series is None or self.stopped or self.measurer.reading:
+            return
+        if is_busy() or self._player.playing or self.pane.passing is not None:
+            self._measure_soon.start()
+            return
+        for region in self.subject.regions:
+            if region.drawn.copy is not None and region.drawn not in self._specs:
+                self._specs[region.drawn] = None
+                threading.Thread(
+                    target=self._place, args=(region.drawn, self.subject.settings), name="time-series", daemon=True
+                ).start()
+        regions = [region for region in self.subject.regions if self.job(region)]
+        self.measurer.measure([self.job(region) for region in (None, *regions)], self._order())
+        self.grown.emit()
+
+    def _order(self):
+        """The images chosen, the ones on screen first, then some spread over
+        the whole of them, then those between."""
+        wanted = np.zeros(len(self.series), bool)
+        for track in self.chosen:
+            places = self.places_in(track)
+            wanted[track.places[places.start : places.stop]] = True
+        order = np.array(self.series.times(), int)
+        order = order[wanted[order]]
+        order = order[spread(len(order))] if len(order) else order
+        if self.on_screen is not None:
+            first = np.isin(order, self.series.spectrum(self.on_screen))
+            order = np.concatenate([order[first], order[~first]])
+        return order
+
+    def stop(self):
+        """Find nothing more for now: the user has what is needed."""
+        self.stopped = True
+        self.measurer.close()
+        self.grown.emit()
+
+    def go_on(self):
+        self.stopped = False
+        if self.series is None:
+            self._read()
+            self.grown.emit()
+        else:
+            self.measure()
+
+    def _place(self, drawn, settings):
+        """On a thread: where a region drawn on a copy of an image in other
+        coordinates is in the image itself."""
+        path, signature = drawn.copy
+        spec = None
+        try:
+            rows = measure_series([drawn.image], settings, [drawn.spec], ["max"], reference=path, follow_sun=True)["rows"]
+            if file_signature(path) == signature and "Not moved" not in rows[0].note and rows[0].placed:
+                spec = rows[0].placed[0]
+        except Exception:
+            logger.exception("A region could not be placed in the image")
+        if not sip.isdeleted(self):
+            self._placed.emit(drawn, spec)
+
+    def _take_placed(self, drawn, spec):
+        if spec is not None:
+            self._specs[drawn] = spec
+            self.measure()
+            self.renewed.emit()
+            return
+        # Another image has taken the place of the one it was drawn on
+        del self._specs[drawn]
+        for region in self.subject.regions:
+            if region.drawn == drawn and file_signature(drawn.copy[0]) != drawn.copy[1]:
+                self._subjects.forget(self.pane, region.key)
+                self._look_soon.start()
+
+    # ------------------------------------------------ the regions on the image
+    @staticmethod
+    def look_of(region, on_white=False):
+        """(colour, whether it is dashed) of the region's curve in the theme,
+        or ``on_white``: beyond as many as there are colours, they come again,
+        dashed."""
+        colours = CURVE_COLORS_LIGHT if on_white else theme_manager.palette["curve_colors"]
+        turn, colour = divmod(region.colour, len(colours))
+        return colours[colour], turn % 2 == 1
+
+    def mark_regions(self):
+        """The regions on the image have the colours and the names of their
+        curves; where a region has moved with the Sun, that is shown too."""
+        pane, marks = self.pane, {}
+        if pane is None or sip.isdeleted(pane) or not hasattr(pane, "_region_layer"):
+            return
+        own = {region.key: region for region in pane.regions}
+        for region in self.subject.regions:
+            placed = None
+            table = self.table(region) if self.on_screen is not None and pane.converted_to()[0] is None else None
+            if table is not None and region.key in own:
+                *corners, angle = table.placed[self.on_screen].tolist()
+                if np.abs(np.subtract(corners, own[region.key].corners)).max() > 0.5:  # (not for NaN: not measured yet)
+                    placed = tuple(corners), angle
+            marks[region.key] = RegionMark(self.look_of(region)[0], region.name, placed)
+        if marks != (pane.region_marks or {}):
+            pane.region_marks = marks
+            pane._region_layer.update()
+
+    # ------------------------------------------------ the image on screen
+    def _images_move(self, _pane):
+        """Another image is on screen; while images pass by, the processes
+        make pictures of them."""
+        if self.measurer.measuring:
+            self.measurer.rest()
+            self._measure_soon.start()
+        self._mark()
+
+    def _mark(self):
+        """Find the image on screen among those measured."""
+        place = None
+        if self.pane is not None and self.series is not None and self.pane.current_image_data is not None:
+            place = self.series.index_of(self.pane.image_on_screen()[0])
+        if place != self.on_screen:
+            self.on_screen = place
+            self.moved.emit()
+
+    def place_on(self, track):
+        """Where in ``track`` the image on screen is, or the one there at its
+        time; None if there is none."""
+        if self.on_screen is None:
+            return None
+        for place in (self.on_screen, *self.series.spectrum(self.on_screen)):
+            at = np.flatnonzero(track.places == place)
+            if len(at):
+                return int(at[0])
+        return None
+
+    def track_on_screen(self):
+        """The track the image on screen is on: along it the keys and the
+        mark go. The first, if it is on none."""
+        frequency = None if self.on_screen is None else self.series.frequency_of(self.on_screen)
+        return next((track for track in self.chosen if track.frequency == frequency), next(iter(self.chosen), None))
+
+    def go_to(self, place):
+        """Have the pane show the image at ``place``."""
+        self._going = place
+        self._go()
+
+    def _go(self):
+        place, pane = self._going, self.pane
+        if place is None or pane is None or self.series is None:
+            return
+        if is_busy():
+            self._go_soon.start()
+            return
+        self._going = None
+        self._player.go_to(pane, self.series.frames[place].path)
+
+    def scrub(self, place):
+        """The mark is dragged to the image at ``place``: it is on screen as
+        soon as there is a picture of it."""
+        self._going = None
+        self._player.scrub(self.pane, self.series.frames[place].path)
+
+    def let_go(self, place):
+        """The mark is let go at ``place``: the pane shows that image."""
+        self._player.let_go(self.series.frames[place].path)
+        self.go_to(place)
+
+    def step(self, way):
+        """The next image in time (1), or the one before (-1)."""
+        if self.pane is not None and self.series is not None:
+            self._player.step_along(self.pane, way)
+
+    def step_frequency(self, way):
+        """The image of the same time at the next frequency, up or down."""
+        if self.pane is not None and self.series is not None:
+            self.pane.timeline.step_frequency(way)
+
+    def play(self):
+        """Play the images one after another, or stop."""
+        if self.pane is not None and self.series is not None:
+            self._player.toggle()
+
+    def close(self):
+        """The window closes."""
+        self.leave()
+        self.measurer.close()
+        for timer in (self._look_soon, self._measure_soon, self._go_soon):
+            timer.stop()
+        self._viewer.pane_changed.disconnect(self._look_soon.start)

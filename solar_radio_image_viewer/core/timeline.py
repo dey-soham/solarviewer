@@ -105,6 +105,7 @@ class PaneTimeline(QObject):
         self._beside = None  # what is being found out for make_room
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
+        self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
         name = settings.value(*CURVE)
@@ -246,7 +247,7 @@ class PaneTimeline(QObject):
         self._line = self._line_at(self._frequency)
         self._show_track()
         self.strip.set_frequencies(
-            _frequency_names(series.frequencies),
+            frequency_names(series.frequencies),
             -1 if self._frequency is None else series.frequencies.index(self._frequency),
         )
 
@@ -298,6 +299,7 @@ class PaneTimeline(QObject):
         """The files may hold others than they did: what was made of them is
         made again."""
         pictures.clear()
+        self.written += 1
         self._curve.forget()
         self._of = None
         self.renew_curve()
@@ -506,7 +508,7 @@ def _mhz(frequency, digits=2):
     return f"{frequency / 1e6:.{digits}f} MHz"
 
 
-def _frequency_names(frequencies):
+def frequency_names(frequencies):
     """The frequencies (Hz) in MHz, with as many digits as tell them apart
     (two at least, as the title has it)."""
     for digits in range(2, 7):
