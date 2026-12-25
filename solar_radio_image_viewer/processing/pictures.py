@@ -93,6 +93,7 @@ class Place(NamedTuple):
 
     size: tuple  # the figure's, in inches
     dpi: float
+    pixels: tuple  # those of its canvas, (columns, rows), as the canvas counts them: see whole_pixels
     box: tuple  # of the axes: left, bottom, right and top, as parts of the figure
     xlim: Optional[tuple] = None  # None: the whole image
     ylim: Optional[tuple] = None
@@ -129,6 +130,14 @@ class Picture(NamedTuple):
     # in Solar X/Y), and the longitude the grid has for Stonyhurst's 0
     globe: Optional[tuple] = None
     shift: tuple = (0, 0)  # how far its pixels lie from those of the place's limits
+    # Of a composite (composite_pictures.py): how it is drawn, a composite_rules.Facts;
+    # over the image its contours, and over all else there its names, its beams and
+    # the key, as over_image has them; the key beside the image: (row, column, its
+    # pixels) on the figure
+    facts: Optional[tuple] = None
+    lines: Optional[tuple] = None
+    marks: Optional[tuple] = None
+    key: Optional[tuple] = None
     # There is no picture: the window has to draw the image itself (it is not
     # one for this Place)
     whole: bool = False
@@ -146,6 +155,13 @@ def image_picture(path, reading, look, place):
     """The :class:`Picture` of the image ``path``, read as ``reading`` says and
     drawn in ``look`` at ``place``. It never raises: ``error`` says what is
     wrong with an image that cannot be shown."""
+    return picture_by(_picture, path, reading, look, place)
+
+
+def picture_by(draw, path, reading, *how):
+    """The :class:`Picture` of the image ``path`` that ``draw(path, shown, factor,
+    reading, *how)`` makes: of ``shown``, the image itself or, for a view it is
+    converted to, a copy whose values are ``factor`` times its own."""
     try:
         wrong = unreadable(path)
         if wrong:
@@ -153,7 +169,7 @@ def image_picture(path, reading, look, place):
         planes, plane = plane_to_show(path, reading.plane, reading.of_planes)
         reading = reading._replace(plane=plane, of_planes=len(planes))
         with copies_for_now(), _converted(path, reading) as (shown, factor):
-            return _picture(path, shown, factor, reading, look, place)._replace(planes=planes, plane=plane)
+            return draw(path, shown, factor, reading, *how)._replace(planes=planes, plane=plane)
     except Exception as e:
         logger.info(f"No picture of {path}: {e}")
         return Picture(path, error=why(e))
@@ -172,24 +188,27 @@ def unreadable(path):
 
 
 def _picture(path, shown, factor, reading, look, place):
+    read, facts = image_at(place, path, shown, reading, look)
+    if facts.whole:
+        return facts
+    ax = axes_at(place, look.paper)
+    image, shown_range = put_image(ax, read, facts, shown, factor, reading, look)
+    show_view(ax, facts)
+    pixels = drawn_apart(ax.figure, (ax.figure.patch, ax.patch, image))
+    return facts._replace(pixels=pixels[box_of(place)].copy(), range=shown_range, norm=image.norm)
+
+
+def image_at(place, path, shown, reading, look):
+    """(the ImageRead of ``shown``, its Picture without the pixels) of the image
+    ``path`` for ``place``: ``whole``, if it is not one for that."""
     read = _read(shown, reading, path)
     if read.refused:
-        return Picture(path, whole=True, refused=read.refused)
+        return read, Picture(path, whole=True, refused=read.refused)
     facts, frame = _facts(path, shown, read, reading.sun or look.radial != "off", reading.grid)
     shift = _shift(read.pix.shape, place)
     if shift is None or (place.frame is not None and frame != place.frame):
-        return facts._replace(whole=True)
-    facts = facts._replace(shift=shift)
-    if isinstance(look.range, str) and shown != path and not look.in_view:
-        # The window finds the range in the file as it is, then converts it
-        low, high = _range(_read(path, reading, path).pix, look, reading.rms_box, read.compared)
-        if not (uses_rms(read.stokes) or _is_ratio(read.compared)):
-            low, high = low * factor, high * factor
-        look = look._replace(range=(low, high))
-    data = _drawn(shown, read, look, facts)
-    shown_range = _range(data, look, reading.rms_box, read.compared)
-    pixels, norm = _draw(data, look, shown_range, place, shift, read.compared)
-    return facts._replace(pixels=pixels, place=place, range=shown_range, norm=norm)
+        return read, facts._replace(whole=True)
+    return read, facts._replace(place=place, shift=shift)
 
 
 def _shift(shape, place):
@@ -362,14 +381,21 @@ def _centre(shape, look, facts):
     return (x, y) if 0 <= x < shape[0] and 0 <= y < shape[1] else middle
 
 
+def whole_pixels(figure):
+    """(columns, rows) of the canvas of a ``figure``. Its size in inches times
+    the dots per inch may be a hair less than that, and cut to a whole number
+    it is a row too few."""
+    return figure.canvas.get_width_height(physical=True)
+
+
 def pixel_box(place):
     """The figure's pixels a picture for ``place`` covers: the first and last
     column, the first and last row (the lasts excluded, rows from the top)."""
     width, height = (side * place.dpi for side in place.size)
-    left, bottom, right, top = place.box
+    (columns, rows), (left, bottom, right, top) = place.pixels, place.box
     return (
-        max(0, math.floor(left * width)), min(int(width), math.ceil(right * width)),
-        max(0, int(height) - math.ceil(top * height)), min(int(height), int(height) - math.floor(bottom * height)),
+        max(0, math.floor(left * width)), min(columns, math.ceil(right * width)),
+        max(0, rows - math.ceil(top * height)), min(rows, rows - math.floor(bottom * height)),
     )
 
 
@@ -387,17 +413,32 @@ def _range(data, look, rms_box, compared):
     return display_range(low, high)
 
 
-def _draw(data, look, shown_range, place, shift, compared):
-    """The pixels of the axes with the image in them, in the range (vmin,
-    vmax) ``shown_range``, and the norm it is drawn with."""
-    from matplotlib.backends.backend_agg import RendererAgg
+def axes_at(place, paper):
+    """The axes of a figure like the window's at ``place``, with nothing on
+    them; ``paper`` as a Look has it."""
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
     from matplotlib.transforms import Bbox
 
-    vmin, vmax = shown_range
-    figure = Figure(figsize=place.size, dpi=place.dpi, facecolor=look.paper[0])
+    figure = Figure(figsize=place.size, dpi=place.dpi, facecolor=paper[0])
+    FigureCanvasAgg(figure)
     ax = figure.add_axes(Bbox.from_extents(place.box))
-    ax.patch.set(facecolor=look.paper[1], edgecolor=look.paper[2], linewidth=look.paper[3])
+    ax.patch.set(facecolor=paper[1], edgecolor=paper[2], linewidth=paper[3])
+    return ax
+
+
+def put_image(ax, read, facts, shown, factor, reading, look):
+    """Have the image on ``ax`` as the window draws it. Returns it (an
+    AxesImage) and the range (vmin, vmax) it is in."""
+    path, compared = facts.path, read.compared
+    if isinstance(look.range, str) and shown != path and not look.in_view:
+        # The window finds the range in the file as it is, then converts it
+        low, high = _range(_read(path, reading, path).pix, look, reading.rms_box, compared)
+        if not (uses_rms(read.stokes) or _is_ratio(compared)):
+            low, high = low * factor, high * factor
+        look = look._replace(range=(low, high))
+    data = _drawn(shown, read, look, facts)
+    vmin, vmax = _range(data, look, reading.rms_box, compared)
     _know(look.cmap)
     norm = look.stretch, vmin, vmax, look.gamma, data
     norm = stretch_norm(*norm) if compared is None else difference_norm(*norm, _is_ratio(compared))
@@ -405,16 +446,55 @@ def _draw(data, look, shown_range, place, shift, compared):
         data.T, origin="lower", cmap=look.cmap, norm=norm, interpolation="nearest", aspect="auto"
     )
     draw_at_screen_resolution(image)
+    return image, (vmin, vmax)
+
+
+def show_view(ax, facts):
+    """``ax`` shows the part of the image of ``facts`` that its place says."""
+    place, shift = facts.place, facts.shift
     if place.xlim is not None:
         ax.set_xlim([limit + shift[0] for limit in place.xlim])
         ax.set_ylim([limit + shift[1] for limit in place.ylim])
 
-    # (what is no whole pixel of a figure's size counts for where the axes are)
-    renderer = RendererAgg(*figure.bbox.size, place.dpi)
-    for artist in (figure.patch, ax.patch, image):
+
+def drawn_apart(figure, artists):
+    """The pixels of a canvas like that of the ``figure`` with the ``artists``
+    alone, on nothing."""
+    from matplotlib.backends.backend_agg import RendererAgg
+
+    renderer = RendererAgg(*whole_pixels(figure), figure.dpi)
+    for artist in artists:
         artist.draw(renderer)
+    return np.asarray(renderer.buffer_rgba())
+
+
+def box_of(place):
+    """The rows and the columns of :func:`pixel_box`."""
     left, right, top, bottom = pixel_box(place)
-    return np.asarray(renderer.buffer_rgba())[top:bottom, left:right].copy(), norm
+    return slice(top, bottom), slice(left, right)
+
+
+def pixels_in(box, shape):
+    """The rows and columns of a figure's pixels, an array of this ``shape``,
+    that are in or just round the ``box`` (a Bbox of its display's points; None
+    for nothing)."""
+    if box is None or not np.isfinite(box.extents).all():
+        return slice(0, 0), slice(0, 0)
+    (height, width), (x0, y0, x1, y1) = shape[:2], box.extents
+    return (
+        slice(int(np.clip(height - y1 - 1, 0, height)), int(np.clip(height - y0 + 2, 0, height))),
+        slice(int(np.clip(x0 - 1, 0, width)), int(np.clip(x1 + 2, 0, width))),
+    )
+
+
+def over_image(drawn, place):
+    """What the pixels ``drawn`` apart, on nothing, have over the image at
+    ``place``: the rows and columns of it in the picture, the colour times the
+    opacity there, and what is let through (of 255)."""
+    drawn = drawn[box_of(place)]
+    rows, columns = np.nonzero(drawn[..., 3])
+    opacity = drawn[rows, columns, 3].astype(np.uint16)[:, None]
+    return rows, columns, drawn[rows, columns, :3] * opacity + 127, 255 - opacity
 
 
 def _know(cmap):

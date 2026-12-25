@@ -23,6 +23,7 @@ from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
 from ..titles import file_name
+from .composite_source import OWN_COLOURS, OWN_RANGES, RANGE_MODES
 from .helpers import (
     SIZE_PRESETS,
     controls_row,
@@ -127,6 +128,14 @@ class DisplayTabMixin:
         form.addRow(hint("Background"), self.background_check)
         self._visualization_form = form
         self._offer_for_instrument()
+        # (what a composite has no use for, and what is said of it otherwise)
+        self._of_one_image = {
+            widget: widget.toolTip()
+            for widget in (
+                self.colormap_combo, self.stretch_combo, self.preset_button, self.difference_combo,
+                self.radial_combo, self.background_check,
+            )
+        }
 
         self.colorbar_check = QCheckBox("Show colorbar")
         self.colorbar_check.setChecked(True)
@@ -209,7 +218,8 @@ class DisplayTabMixin:
             box.setKeyboardTracking(False)
             box.setToolTip(
                 "In pixels, made even. Auto follows the image's shape: with both on\n"
-                "Auto the longer side is 1000 px; set one and the other follows."
+                "Auto the longer side is 1000 px; set one and the other follows. (The\n"
+                "key of a composite comes to that beside it.)"
             )
             box.valueChanged.connect(self._follow_size)
             return box
@@ -256,17 +266,31 @@ class DisplayTabMixin:
     # ---------- What means something, for the choices and the images ----------
 
     def _follow_display_choices(self, *_):
-        """Enable what the stretch and the range mode use, with tooltips that
-        say why the rest is off."""
+        """Enable what the stretch and the range mode use, and one image but not
+        a composite, with tooltips that say why the rest is off."""
+        painted, stretch = self._paints_composite(), self.stretch_combo.currentText()
+        for widget, tip in self._of_one_image.items():
+            enable_with_reason(widget, not painted, tip, OWN_COLOURS)
         enable_with_reason(
             self.gamma_spinbox,
-            self.stretch_combo.currentText() == "power",
+            stretch == "power" and not painted,
             "The power: below 1 brings out faint features, above 1 bright ones",
-            "Used by the Power stretch only",
+            OWN_COLOURS if painted else "Used by the Power stretch only",
         )
-        own = "ZScale finds its own range in each frame" if self.stretch_combo.currentText() == "zscale" else ""
+        over = self._shows_composite() and not painted
+        self.colorbar_check.setText("Show key" if painted else "Show colorbar and key" if over else "Show colorbar")
+        self.colorbar_check.setToolTip(
+            "The colours of the images, how long after the frame's time each was\n"
+            "observed and what its colour is full at, beside the picture"
+            if painted
+            else "The colours and the values they stand for, beside the image"
+        )
+        own = "ZScale finds its own range in each frame" if stretch == "zscale" else ""
+        own = OWN_RANGES if painted else own
         mode = self.range_mode_combo.currentIndex()
-        enable_with_reason(self.range_mode_combo, not own, self._range_mode_tip, own)
+        enable_with_reason(
+            self.range_mode_combo, painted or not own, RANGE_MODES if painted else self._range_mode_tip, own
+        )
         for edit, end in ((self.vmin_spinbox, "lowest"), (self.vmax_spinbox, "highest")):
             enable_with_reason(
                 edit,
@@ -315,6 +339,10 @@ class DisplayTabMixin:
             reasons = [why_no_unit(self.unit_combo.itemData(index), one.unit) for one in facts]
             why = reasons[0] if reasons and all(reasons) else ""
             set_item_enabled(self.unit_combo, index, not why, f"The image {why}")
+
+    def _difference(self):
+        """Which images are subtracted: none where a composite has their place."""
+        return "none" if self._paints_composite() else self.difference_combo.currentData()
 
     # ---------- Range ----------
 

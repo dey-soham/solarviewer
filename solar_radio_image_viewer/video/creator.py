@@ -27,8 +27,10 @@ from ..processing.norms import (
     log_norm,
 )
 from ..processing.colormaps import ensure_solar_colormaps
+from ..processing.composite_look import draw_as
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
+from ..processing.instruments import image_source
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
     apply_plot_settings,
@@ -41,6 +43,19 @@ from ..processing.ranges import compute_range, display_range
 from ..processing.sky_view import label_sky_axes
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
+from .composite import (
+    draw_beams,
+    draw_composite,
+    drawing_of,
+    frames_to_scan,
+    key_of,
+    let_go,
+    paints,
+    problems_of,
+    scan,
+    shared_by_all,
+    title_of,
+)
 from .coordinates import (
     FrameError,
     conversion_cache,
@@ -127,11 +142,16 @@ def canvas_to_rgb_array(canvas):
         return img_data
 
 
+def _dots_per_inch(width, height):
+    """Letters and lines keep their size relative to a frame of ``width`` by
+    ``height`` pixels, that of 100 dots per inch for one of 1000 by 1000, but
+    stay legible in a small one."""
+    return 100 * max(0.7, (width * height) ** 0.5 / 1000)
+
+
 def _frame_figure_of(width, height):
-    """An empty figure ``width`` by ``height`` pixels. Its letters and lines
-    keep their size relative to the frame, that of 100 dots per inch for one
-    of 1000 by 1000 pixels, but stay legible in a small one."""
-    dpi = 100 * max(0.7, (width * height) ** 0.5 / 1000)
+    """An empty figure ``width`` by ``height`` pixels."""
+    dpi = _dots_per_inch(width, height)
     # (a bit over the size: a canvas is as many whole pixels as fit in it)
     fig = Figure(figsize=((width + 0.01) / dpi, (height + 0.01) / dpi), dpi=dpi)
     return fig, FigureCanvas(fig)
@@ -205,24 +225,30 @@ def name_sort_key(filepath):
     return [(int(part), part) if i % 2 else part for i, part in enumerate(parts)], filepath
 
 
-def frame_size(options, data_shape):
+def frame_size(options, data_shape, beside=0):
     """(width, height) of video frames in pixels, both even.
 
     The Width/Height options if set; a missing one follows the image's
-    aspect ratio, and with neither the longer side is 1000 pixels.
+    aspect ratio, and with neither the longer side is 1000 pixels. ``beside``
+    is how wide the key of a composite is, in points: a width that is not set is
+    so much larger, as the image would be small beside it.
     """
     width, height = options.get("width", 0), options.get("height", 0)
     rows, cols = data_shape[:2]
     aspect = cols / rows if rows else 1.0
     if width <= 0 and height <= 0:
-        if aspect >= 1:
-            width = 1000
-        else:
-            height = 1000
-    if width <= 0:
+        height = 1000 / max(aspect, 1)
+    wide = width <= 0
+    if wide:
         width = height * aspect
     if height <= 0:
         height = width / aspect
+    for _ in range(5 if beside else 0):  # (its letters grow with the frame)
+        key = beside * _dots_per_inch(width, height) / 72
+        if wide:
+            width = height * aspect + key
+        elif options.get("height", 0) <= 0:
+            height = max(width - key, width / 2) / aspect
     return (max(2, int(round(width / 2)) * 2), max(2, int(round(height / 2)) * 2))
 
 
@@ -383,13 +409,16 @@ def process_image(
     try:
         # The image, in the video's coordinates and unit, and what is drawn
         # of it (contours are of the image, not of a difference)
+        painted = paints(options)
         try:
             image, header = load_frame_data(file_path, options)
-            if not np.isfinite(image).any():
-                raise FrameError(why_blank(options.get("stokes", "I"), options))
-            if np.nanmax(image) == np.nanmin(image):
-                raise FrameError("has the same value everywhere")
-            data, unit = frame_values(frame_idx, file_path, options, image, header, report)
+            data, unit = image, header["BUNIT"]
+            if not painted:  # (else it is seen in a composite, if there is something in it)
+                if not np.isfinite(image).any():
+                    raise FrameError(why_blank(options.get("stokes", "I"), options))
+                if np.nanmax(image) == np.nanmin(image):
+                    raise FrameError("has the same value everywhere")
+                data, unit = frame_values(frame_idx, file_path, options, image, header, report)
         except FrameError as e:
             return not_shown(f"{e.image} {e}")
 
@@ -397,17 +426,32 @@ def process_image(
         # WCS and contours)
         shift = _rotation_shift(options, header, report)
         whole = data
+        drawing = None
         try:
-            data, region_origin = crop_region(data, options, shift=shift)
+            if painted:
+                # (it may reach beyond the image: nothing of that is seen itself)
+                x_min, x_max, y_min, y_max = region_bounds(options, data.shape, shift, beyond=True)
+                data = np.broadcast_to(np.float32(0), (y_max - y_min + 1, x_max - x_min + 1))
+                region_origin = x_min, y_min
+            else:
+                data, region_origin = crop_region(data, options, shift=shift)
+            if options.get("composite"):
+                drawing = drawing_of(
+                    file_path, options, frame_idx, header, (region_origin, data.shape[::-1])
+                )
+                if painted and not drawing.paints:
+                    raise FrameError("of its composite is there", "none of the images")
         except FrameError as e:
             return not_shown(f"{e.image} {e}")
         if not np.isfinite(data).any():
             return not_shown("the region shown is blank")
+        for problem in problems_of(drawing.facts) if drawing else ():
+            report(problem)
         width, height = options.get("frame_size") or frame_size(options, data.shape)
         with _frame_style():
             return _draw_frame(
                 file_path, options, frame_idx, image, header, whole, data, unit, region_origin,
-                shift, (width, height), global_stats, frame_contours, report, geometry,
+                shift, (width, height), global_stats, frame_contours, report, geometry, drawing,
             )
     except Exception as e:
         logger.exception(f"Error drawing the frame of {file_path}")
@@ -419,29 +463,32 @@ def process_image(
 
 def _draw_frame(
     file_path, options, frame_idx, image, header, whole, data, unit, region_origin, shift, size,
-    global_range, frame_contours, report, geometry,
+    global_range, frame_contours, report, geometry, drawing=None,
 ):
     """The frame of ``size`` showing ``data`` (in ``unit``): the region at
     ``region_origin`` of ``whole``, which is what is drawn of the image
-    ``file_path`` (read as ``image`` with ``header``). See process_image."""
+    ``file_path`` (read as ``image`` with ``header``). ``drawing``: that of a
+    composite, over it or in its place. See process_image."""
     show_axes = options.get("wcs_enabled", False)
     frame_wcs = _region_wcs(header, data.shape, region_origin) if show_axes else None
     line_plot = line_plot_options(options)
     # (as the main window's plot, unless it was customised there)
     settings = dict(DEFAULT_PLOT_SETTINGS, **(options.get("plot_settings") or {}))
+    painted = drawing is not None and drawing.paints
 
     # The previous frame's figure when this one has the same layout
     # (building axes and colorbar is a third of a frame's time)
     frame = _frame_figure(
         (*size, frame_wcs is not None, line_plot["height"] if line_plot else 0, data.shape,
-         bool(options.get("colorbar", False)), repr(settings)),  # (colours and fonts a figure keeps)
+         bool(options.get("colorbar", False)), painted, repr(settings)),  # (colours and fonts a figure keeps)
         frame_wcs,
         options.get("reuse_figures", True),
     )
     fig, ax = frame.fig, frame.ax
+    frame.drawing = drawing
 
-    vmin, vmax = _colour_range(data, options, global_range)
-    stretch = options.get("stretch", "linear").lower()
+    vmin, vmax = (0, 1) if painted else _colour_range(data, options, global_range)
+    stretch = "linear" if painted else options.get("stretch", "linear").lower()
     # (fitted, where it is, to the whole image as the main window has it, [x, y])
     norm = get_norm(stretch, vmin, vmax, options.get("gamma", 1.0), whole.T)
     cmap = options.get("colormap", "viridis")
@@ -449,11 +496,15 @@ def _draw_frame(
         ensure_solar_colormaps()
     if frame.img is None:
         frame.img = ax.imshow(data, cmap=cmap, norm=norm, origin="lower", interpolation="none")
+        if painted:
+            draw_as(frame.img, lambda: frame.drawing)
     else:
         frame.img.set_data(data)
         frame.img.set_cmap(cmap)
         frame.img.set_norm(norm)
         frame.img.set_extent((-0.5, data.shape[1] - 0.5, -0.5, data.shape[0] - 0.5))
+    if drawing is not None:
+        draw_composite(ax, drawing, options)
 
     if options.get("contour_layers"):
         try:
@@ -465,7 +516,9 @@ def _draw_frame(
             report(f"Contours not drawn: {e}")
 
     # Solar disk, beam, grids and scale bar, styled as in the main window
-    _draw_plot_overlays(ax, header, options, region_origin, report, file_path)
+    beams = options.get("show_beam") and drawing is not None  # (of all its images, once the axes are placed)
+    overlays = dict(options, show_beam=False) if beams else options
+    _draw_plot_overlays(ax, header, overlays, region_origin, report, file_path)
     if line_plot:
         _draw_curve_box(ax, line_plot, region_origin, shift)
 
@@ -475,10 +528,13 @@ def _draw_frame(
         ax.set_xticks([])
         ax.set_yticks([])
 
-    title = _frame_title(file_path, header, options, frame_idx)
+    title = _frame_title(file_path, header, options, frame_idx, drawing)
     ax.set_title("\n".join(([settings["title"]] if settings["title"] else []) + title))
     if options.get("colorbar", False):
-        frame.colorbar(vmin, vmax)
+        if not painted:
+            frame.colorbar(vmin, vmax)
+        if drawing is not None:
+            frame.key = key_of(drawing, options, ax)
     # Labels, fonts, colours, ticks and borders as in the main window's light
     # theme (the title is on the axes already)
     apply_plot_settings(
@@ -491,11 +547,15 @@ def _draw_frame(
         light_curves.draw(frame.timeline_ax, options.get("current_frame", 0), settings)
 
     frame.place(settings, show_axes)
+    if beams:
+        draw_beams(ax, drawing)
     frame.canvas.draw()
     if geometry is not None:
         geometry.update(_frame_geometry(fig, ax, header, image.shape, region_origin, shift))
-        # (ZScale has found its own)
-        geometry["range"] = (norm.vmin, norm.vmax) if stretch == "zscale" else (vmin, vmax)
+        if painted:
+            geometry.update(whole=options["composite_shared"]["whole"], range=None)
+        else:  # (ZScale has found its own)
+            geometry["range"] = (norm.vmin, norm.vmax) if stretch == "zscale" else (vmin, vmax)
     return canvas_to_rgb_array(frame.canvas)
 
 
@@ -515,8 +575,12 @@ def _region_wcs(header, shape, region_origin):
     # (its size, too, of two axes: with those of frequency and Stokes still in
     # it, a cut is taken as one of an image a pixel large)
     wcs.pixel_shape = header["NAXIS1"], header["NAXIS2"]
-    x0, y0 = region_origin
-    return wcs[y0 : y0 + shape[0], x0 : x0 + shape[1]]
+    left, bottom = (max(0, start) for start in region_origin)
+    shown = wcs[bottom : bottom + shape[0], left : left + shape[1]]
+    # (that of a composite may begin outside the image, where a slice counts from its other end)
+    shown.wcs.crpix += left - region_origin[0], bottom - region_origin[1]
+    shown.pixel_shape = shape[::-1]
+    return shown
 
 
 def _label_axes(ax, header, wcs, shape, region_origin):
@@ -538,17 +602,19 @@ def _label_axes(ax, header, wcs, shape, region_origin):
     label_sky_axes(ax, str(header.get("CUNIT1") or "arcsec").lower())
 
 
-def _frame_title(path, header, options, frame_idx):
+def _frame_title(path, header, options, frame_idx, drawing=None):
     """The lines over the image of a frame: those chosen among its time (with
-    what it was seen by), its number and its file. With contours from files
-    of their own, the lines say which image is which."""
+    what it was seen by, or what the ``drawing`` of a composite shows), its
+    number and its file. With contours from files of their own, the lines say
+    which image is which."""
     lines = []
     contour_file = _frame_contour_file(options, frame_idx)
     image = "Image: " if contour_file else ""
     if options.get("timestamp", False):
         tenths = options.get("time_tenths", False)
         when = observation_time(header, path, plain_date=True)
-        title = image_title(header, when, options.get("stokes", "I"), tenths)
+        what = when, options.get("stokes", "I"), tenths
+        title = image_title(header, *what) if drawing is None else title_of(drawing.facts, header, *what)
         lines.append(f"{image}{title or 'time not known'}")
         if contour_file:
             try:
@@ -592,6 +658,7 @@ class _FrameFigure:
         )
         self.img = None
         self.cbar = None
+        self.drawing = self.key = None  # of a composite: its composite.Drawing, its composite_look.Key
 
     def clear(self, frame_wcs):
         """Back to the state of a new figure, keeping the axes, image and
@@ -599,6 +666,9 @@ class _FrameFigure:
         from matplotlib.transforms import Bbox
 
         ax = self.ax
+        if self.key is not None:
+            self.key.remove()
+            self.key = None
         if frame_wcs is not None:
             ax.reset_wcs(frame_wcs)
         # (one at a time: removing contours removes their labels from ax.texts)
@@ -652,6 +722,7 @@ class _FrameFigure:
         if self.cbar is not None:
             ticks, name = settings["colorbar_tick_fontsize"], settings["colorbar_label_fontsize"]
             margins["right"] = (CB_GAP_PT + CB_WIDTH_PT + ticks * 0.62 * 6 + name * 1.8 + 12) * px
+        bar = margins["right"] / px - 12 if self.cbar is not None else 0  # (points: a key stands after it)
         custom = {
             side: settings[f"pad_{side}"]
             for side in ("left", "right", "top", "bottom")
@@ -667,6 +738,10 @@ class _FrameFigure:
 
         # The title, centred over the image: in lines that fit in the frame
         letter = settings["title_fontsize"] * px
+        said = 0
+        if self.key is not None:
+            tall = height * (1 - self.plot_height / 100) - margins["bottom"] - 1.5 * letter - free
+            said, margins["right"] = self._room_for_key(margins, bar, tall)
         middle = (margins["left"] + width - margins["right"]) / 2
         title = self.ax.get_title()
         if title:
@@ -693,6 +768,27 @@ class _FrameFigure:
             bottom = max(floor, bottom - (0.3 * height - room))
         self._put(self.ax, margins["left"], bottom, width - margins["right"], height - margins["top"])
         self._keep_in_frame([self.ax] + ([self.cbar.ax] if self.cbar is not None else []), floor)
+        if self.key is not None:
+            self.key.stand(said, after=bar)
+
+    def _room_for_key(self, margins, bar, tall):
+        """(how many columns of a composite's key stand beside the image, 0 for
+        its names on it; the right margin then): as many as leave the image half
+        of the frame, or nearly the size it has without. ``bar``: the points that
+        its colorbar takes; ``tall``: how high the image can be."""
+        width, px = self.fig.bbox.width, self.fig.dpi / 72.0
+        rows, columns = self.img.get_array().shape
+
+        def right(said):
+            need = (bar + self.key.width(said) + MARGIN_PT) * px if said else 0
+            return max(margins["right"], need)
+
+        def size(said):
+            return min(width - margins["left"] - right(said), tall * columns / rows)
+
+        enough = min(0.98 * size(0), width / 2)
+        said = next((said for said in (3, 2, 1) if size(said) >= enough), 0)
+        return said, right(said)
 
     def _put(self, ax, left, bottom, right, top):
         """Place ``ax`` between these pixels of the frame, at least a few
@@ -739,8 +835,9 @@ _frame_figures = {}
 
 def _frame_figure(key, frame_wcs, reuse=True):
     """A figure for a frame of layout ``key`` (frame size, WCS axes or not,
-    line plot height (0: none), data shape, colorbar, plot settings): the previous
-    frame's, cleared, if it had the same layout, else a new one."""
+    line plot height (0: none), data shape, colorbar, a composite's picture or
+    not, plot settings): the previous frame's, cleared, if it had the same layout,
+    else a new one."""
     frame = _frame_figures.get(key) if reuse else None
     if frame is None:
         width, height, use_wcs, plot_height = key[:4]
@@ -757,9 +854,9 @@ def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
     """Where the image is in a rendered frame: the axes box in frame pixels
     (left, top, right, bottom, from the top left corner), the axes limits in
     pixels of the region shown, its lower left corner in the full image
-    (``image_shape``, rows and columns), the solar rotation shift of this
-    frame's region, and the pixel size in degrees (None without sky
-    coordinates)."""
+    (``image_shape``, rows and columns), the first and the last pixels, across
+    and up, of all there is to see, the solar rotation shift of this frame's
+    region, and the pixel size in degrees (None without sky coordinates)."""
     box = ax.get_window_extent()
     height = fig.bbox.height
     scale = None
@@ -779,6 +876,7 @@ def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
         "origin": tuple(int(v) for v in region_origin),
         "shift": tuple(int(v) for v in shift),
         "image_shape": tuple(int(v) for v in image_shape[:2]),
+        "whole": (0, image_shape[1] - 1, 0, image_shape[0] - 1),
         "pixel_scale_deg": scale,
     }
 
@@ -846,7 +944,7 @@ def _draw_curve_box(ax, line_plot, region_origin, shift):
 def calculate_global_stats(files, options):
     """(vmin, vmax) over all frames for the Global Auto range (None in the
     other modes): worked out by prepare_video_options, else read now."""
-    if options.get("range_mode", 1) != 2:
+    if options.get("range_mode", 1) != 2 or paints(options):
         return None
     if "global_range" not in options:
         results = _scan_frames(files, options, {"range"})
@@ -872,6 +970,7 @@ SCANS = {
     "range": "global_range",
     "levels": "contour_level_scales",
     "curves": "light_curves",
+    "composite": "composite_shared",
 }
 
 # Options that nothing read from the images depends on: they say how a frame
@@ -895,7 +994,9 @@ def scan_keys(files, options):
     again only for settings that change what is read."""
     line_plot = line_plot_options(options)
     needs = set()
-    if options.get("range_mode", 1) == 2:
+    if options.get("composite"):
+        needs.add("composite")
+    if options.get("range_mode", 1) == 2 and not paints(options):
         needs.add("range")
     if options.get("contour_level_mode", "frame") != "frame" and any(
         layer.get("enabled", True) and layer.get("level_type") in ("fraction", "sigma")
@@ -915,14 +1016,18 @@ def scan_keys(files, options):
         "range": (options.get("lower_percentile"), options.get("upper_percentile")),
         "levels": levels,
         "curves": (line_plot["curves"], line_plot["box"], levels) if line_plot else None,
+        "composite": (  # (with the letters of its key, of which it says how wide it is)
+            options.get("composite"), options.get("composite_files"), options.get("range_mode"),
+            (options.get("plot_settings") or {}).get("colorbar_tick_fontsize"),
+        ),
     }
     elsewhere = _LOOK_OPTIONS | {
-        "contour_layers", "contour_level_mode", "line_plot", "lower_percentile", "range_mode",
-        "upper_percentile",
+        "composite", "composite_files", "composite_gaps", "composite_shared", "contour_layers",
+        "contour_level_mode", "line_plot", "lower_percentile", "range_mode", "upper_percentile",
     }
     keys = {}
     for need in needs:
-        left_out = elsewhere | _REGION_OPTIONS if need == "levels" else elsewhere
+        left_out = elsewhere | _REGION_OPTIONS if need in ("levels", "composite") else elsewhere
         shared = sorted((k, repr(v)) for k, v in options.items() if k not in left_out)
         keys[need] = repr((files, shared, of_their_own[need]))
     return keys
@@ -932,20 +1037,26 @@ def _scan_frames(files, options, needs, executor=None, progress=None):
     """Read every frame once (in ``executor``'s worker processes if given)
     for what the whole video needs: ``needs`` among "range" (the frame's
     colour range, as Auto Per Frame would give), "curves" (the values of
-    the line plot's curves options["_curves_now"], see _curve_values) and
+    the line plot's curves options["_curves_now"], see _curve_values),
     "levels" (each contour layer's peak or RMS, see level_scale; of the first
-    frame only with contour_level_mode "first"). Returns one dict per frame.
+    frame only with contour_level_mode "first") and "composite" (see
+    composite.scan; of one frame unless all have one range). Returns one dict
+    per frame.
 
     ``progress(done, total)`` is told how far it got; returning False
     cancels (raises _Cancelled).
     """
     first_only = options.get("contour_level_mode") == "first"
+    composites = frames_to_scan(options) if "composite" in needs else ()
     tasks = []
     for i, path in enumerate(files):
         frame_needs = set(needs)
         if first_only and i > 0:
             frame_needs.discard("levels")
-        tasks.append((i, path, options, frame_needs))
+        if i not in composites:
+            frame_needs.discard("composite")
+        if frame_needs:
+            tasks.append((i, path, options, frame_needs))
 
     results = [{} for _ in files]
     if executor is None:
@@ -972,6 +1083,14 @@ def _scan_one(args):
     result = {}
     if not os.path.exists(path):
         return i, result  # e.g. not fetched from a server yet
+    if "composite" in needs:
+        try:
+            result["composite"] = scan(path, options, i)
+        except Exception as e:  # (its frame says so)
+            logger.warning(f"The composite of {file_name(path)}: {e}")
+        let_go()
+    if not needs - {"composite"}:
+        return i, result
     try:
         data, header = load_frame_data(path, options)
     except FrameError as e:
@@ -1048,6 +1167,8 @@ def process_image_wrapper(args):
             problems=problems,
             geometry=geometry,
         )
+        if options.get("composite"):
+            let_go()
         return idx, result, problems, geometry
     except Exception as e:
         logger.error(f"Error processing frame {idx} ({file_path}): {e}")
@@ -1305,8 +1426,9 @@ def apply_difference(files, options):
     """(files, options) for a difference movie (options["difference"]:
     "running" subtracts the previous image, so the video starts at the
     second; "base" subtracts the first). Records the image subtracted from
-    each frame in options["difference_files"]; the frames' times, if given,
-    and series contour layers are shifted along with the frames."""
+    each frame in options["difference_files"]; the frames' times and the files
+    of their composites, if given, and series contour layers are shifted along
+    with the frames."""
     mode = options.get("difference", "none")
     if "difference_files" in options or mode not in ("running", "base") or not files:
         return files, options
@@ -1317,8 +1439,9 @@ def apply_difference(files, options):
     if len(files) < 2:
         return files, options
     options["difference_files"] = list(files[:-1])
-    if options.get("frame_times"):
-        options["frame_times"] = options["frame_times"][1:]
+    for given in ("frame_times", "composite_files", "composite_gaps"):
+        if options.get(given):
+            options[given] = options[given][1:]
     options["contour_layers"] = [
         dict(layer, frame_files=layer["frame_files"][1:]) if "frame_files" in layer else layer
         for layer in options.get("contour_layers") or []
@@ -1365,12 +1488,13 @@ def _rotation_shift(options, header, report=None):
         return stays(str(e))
 
 
-def region_bounds(options, shape, shift=(0, 0)):
+def region_bounds(options, shape, shift=(0, 0), beyond=False):
     """(x_min, x_max, y_min, y_max), inclusive, of the region shown in an
     image of ``shape`` (rows, columns), moved by ``shift`` pixels; None if
     the whole image is shown. With region_width / region_height (set by
     prepare_video_options) every frame's region has that size. Raises
-    FrameError for an image that has none of it."""
+    FrameError for an image that has none of it. ``beyond``: all of it, also
+    where the image ends (a composite may show a corona round it)."""
     if not options.get("region_enabled", False):
         return None
     rows, cols = shape[:2]
@@ -1382,6 +1506,8 @@ def region_bounds(options, shape, shift=(0, 0)):
     if "region_width" in options and "region_height" in options:
         x_max = x_min + options["region_width"] - 1
         y_max = y_min + options["region_height"] - 1
+    if beyond:
+        return x_min, x_max, y_min, y_max
     if x_min >= cols or y_min >= rows or x_max < 0 or y_max < 0:
         raise FrameError(f"has nothing in the region shown (it is {cols}×{rows} pixels)")
 
@@ -1481,17 +1607,28 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
     source, header = _first_frame(files, options)
     shape = header["NAXIS2"], header["NAXIS1"]
 
+    painted = paints(options)
+    if options.get("composite") and "composite_shared" not in options:
+        found = _scan_frames(files, options, {"composite"}, executor, scan_progress)
+        found = [one["composite"] for one in found if "composite" in one]
+        options["composite_shared"] = shared_by_all(found, options, shape)
+    if painted and not options.get("region_enabled", False):
+        # (all there is to see is more than the image, or can be)
+        whole = zip(("x_min", "x_max", "y_min", "y_max"), options["composite_shared"]["whole"])
+        options.update(whole, region_enabled=True)
+
     if options.get("region_enabled", False):
         # The region as chosen (in order, inside the image), every frame's of
         # one size, even as H.264 needs it: a pixel more where there is one
         options.pop("region_width", None)
         options.pop("region_height", None)
         try:
-            x_min, x_max, y_min, y_max = region_bounds(options, shape)
+            x_min, x_max, y_min, y_max = region_bounds(options, shape, beyond=painted)
         except FrameError as e:
             raise NothingToShow(f"The first image {e}.")
-        x_min, x_max = _even(x_min, x_max, shape[1])
-        y_min, y_max = _even(y_min, y_max, shape[0])
+        rows, cols = (np.inf, np.inf) if painted else shape
+        x_min, x_max = _even(x_min, x_max, cols)
+        y_min, y_max = _even(y_min, y_max, rows)
         options.update(
             x_min=x_min, x_max=x_max, y_min=y_min, y_max=y_max,
             region_width=x_max - x_min + 1, region_height=y_max - y_min + 1,
@@ -1513,7 +1650,9 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
 
     # One frame size for the whole video, from the first image (or region)
     if "frame_size" not in options:
-        options["frame_size"] = frame_size(options, shape)
+        keyed = options.get("composite") and options.get("colorbar", False)
+        beside = options["composite_shared"]["beside"] if keyed else 0
+        options["frame_size"] = frame_size(options, shape, beside)
         logger.info(f"Frame size: {options['frame_size'][0]}x{options['frame_size'][1]}")
 
     line_plot = line_plot_options(options)
@@ -1524,12 +1663,12 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
 
     # One read of every frame for the global range, the line plot and steady
     # contour levels, whichever are needed and not there yet
-    needs = {scan for scan in scan_keys(files, options) if SCANS[scan] not in options}
+    needs = {need for need in scan_keys(files, options) if SCANS[need] not in options}
     later = []
+    # (a composite has several images: the curves are of the one it is made round)
+    labels = _curve_labels(line_plot, options, image_source(header)) if line_plot else []
     if line_plot and "curves" not in needs:
-        options["light_curves"] = options["light_curves"].drawn_as(
-            line_plot, _curve_labels(line_plot, options)
-        )
+        options["light_curves"] = options["light_curves"].drawn_as(line_plot, labels)
     elif line_plot:
         curves = line_plot["curves"][:MAX_CURVES]
         # Inside-contour values with steady levels need those levels first
@@ -1552,7 +1691,7 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
             )
         if "curves" in needs:
             options["light_curves"] = _light_curves(
-                files, options, line_plot, results, later, executor, scan_progress
+                files, options, line_plot, labels, results, later, executor, scan_progress
             )
 
     return options
@@ -1619,24 +1758,25 @@ def _curve_values(i, path, data, header, shift, options):
     return values, units
 
 
-def _curve_labels(line_plot, options):
-    """The names of the line plot's curves."""
+def _curve_labels(line_plot, options, own):
+    """The names of the line plot's curves. ``own``: what the image is from,
+    which is said where others are shown with it."""
     from ..processing.contour_layers import contour_layer_name
 
     names = {
         layer.get("id"): contour_layer_name(layer, "Image")
         for layer in options.get("contour_layers") or []
     }
+    if options.get("composite") and own:
+        names["image"] = own
     return [curve_label(curve, names) for curve in line_plot["curves"][:MAX_CURVES]]
 
 
-def _light_curves(files, options, line_plot, results, later, executor, progress):
-    """The LightCurves of the line plot from the frames' scan ``results``,
-    reading the frames again for the curves ``later`` (inside a contour,
-    with steady levels just worked out)."""
-    light_curves = LightCurves(
-        line_plot, _curve_labels(line_plot, options), options["frame_times"], len(files)
-    )
+def _light_curves(files, options, line_plot, labels, results, later, executor, progress):
+    """The LightCurves of the line plot, its curves called ``labels``, from the
+    frames' scan ``results``, reading the frames again for the curves ``later``
+    (inside a contour, with steady levels just worked out)."""
+    light_curves = LightCurves(line_plot, labels, options["frame_times"], len(files))
     for i, result in enumerate(results):
         if "curves" in result:
             light_curves.set_frame(i, *result["curves"], only=options["_curves_now"])
@@ -1764,6 +1904,9 @@ def create_video(
           (axes with coordinates), colorbar : as in the main window
         - contour_layers, contour_options, contour_level_mode : see
           processing.contour_layers and prepare_video_options
+        - composite, composite_files, composite_gaps : each frame's image with
+          others of its time in one picture, or as contours over it, see
+          video.composite
         - line_plot : see lightcurve.default_line_plot
         - fps : frames per second
         - quality : Low, Medium, High or Lossless

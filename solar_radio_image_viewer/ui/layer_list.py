@@ -331,10 +331,10 @@ class LayerRow(QFrame):
         for label in (self.name, self.offset, self.value):
             label.setEnabled(line.shown and line.drawn or label is self.value and not line.drawn)
         self.value.setText(line.value)
+        self.offset.setText(line.offset)
         if line == before:
             return
         self.name.setText(line.name)
-        self.offset.setText(line.offset)
         set_tone(self.offset, "warning" if line.far else None)
         # (numbers stand in columns, words do not)
         self.value.setObjectName("Mono" if line.drawn else "Meta")

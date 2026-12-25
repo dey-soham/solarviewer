@@ -94,6 +94,12 @@ class Facts(NamedTuple):
         """The numbers of the pictures to be seen, the finest first."""
         return [i for i, drawn in enumerate(self.pictures) if self.composite.pictures[i].shown and not drawn.error]
 
+    @property
+    def paints(self):
+        """Whether there is a picture in the place of the image shown; contours
+        alone lie over that image."""
+        return bool(self.coloured or self.under)
+
 
 def facts_of(composite, images, place, time=None):
     """The :class:`Facts` of a ``composite`` with its ``images`` (those of

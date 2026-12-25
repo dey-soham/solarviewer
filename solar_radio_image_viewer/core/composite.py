@@ -68,13 +68,13 @@ class _Following(NamedTuple):
     stays: Optional[list] = None  # the other image is one of its own: it keeps these files of its layers
 
 
-def _work_out(composite, place, picture, path, cube, time, following, stop):
-    """On a thread: the ``composite`` as a :class:`_Made`, for the image
-    ``path`` that lies at ``place`` and was taken at ``time``; None once
-    ``stop()``. ``cube``: (its planes, the number of the one shown).
-    ``following``: a :class:`_Following` to look for its images; None: they are
-    those it names. ``picture`` is the (view, size) that will be drawn; without a
-    view, the one it begins with."""
+def _work_out(composite, held, place, picture, path, cube, time, following, stop):
+    """On a thread: the ``composite`` as a :class:`_Made`, in the ranges ``held``
+    if there are any, for the image ``path`` that lies at ``place`` and was taken
+    at ``time``; None once ``stop()``. ``cube``: (its planes, the number of the
+    one shown). ``following``: a :class:`_Following` to look for its images;
+    None: they are those it names. ``picture`` is the (view, size) that will be
+    drawn; without a view, the one it begins with."""
     from ..processing.companions import beside, files_of, look, on_plane, with_own
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
@@ -96,7 +96,7 @@ def _work_out(composite, place, picture, path, cube, time, following, stop):
     images = read_images(composite, stop)
     if images is None or stop():
         return None
-    drawing = Drawing(composite, images, place, time)
+    drawing = Drawing(composite._replace(held=held), images, place, time)
     view, size = picture
     drawing.prepare(view or drawing.field(), size)
     return _Made(composite, images, drawing, around, path)
@@ -111,6 +111,25 @@ def _images_of(composite):
 def _files(composite):
     """The files of all its images."""
     return {image.path for image in (*composite.layers, *composite.pictures) if image.path}
+
+
+def _in_the_same_ranges(composite, other):
+    """Whether what differs between two composites leaves the ranges their
+    images are drawn in as they are (Composite.held)."""
+
+    def says(composite):
+        layers = [layer._replace(path="", plane=0, colour="", shown=True) for layer in composite.layers]
+        return composite.kind, composite.floor, composite.scale, layers, len(composite.pictures)
+
+    return says(composite) == says(other)
+
+
+def without_files(composite):
+    """What stays of a ``composite`` from one image of a series to the next."""
+    return composite._replace(
+        layers=tuple(layer._replace(path="", plane=0) for layer in composite.layers),
+        pictures=tuple(picture._replace(path="") for picture in composite.pictures),
+    )
 
 
 def _within(sentence):
@@ -132,7 +151,7 @@ class CompositeMixin:
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
     ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
-    ``page``, ``plane``, ``planes``, ``plot_colorbar``,
+    ``page``, ``passing``, ``plane``, ``planes``, ``plot_colorbar``,
     ``plot_from_controls``, ``plot_is_dark``, ``_plot_pending``, ``plot_settings``,
     ``_plots_put_off``, ``_range_preview``,
     ``_refresh_metadata_cache``, ``_server_connection``,
@@ -154,6 +173,7 @@ class CompositeMixin:
     _composite_stays = False  # the pane goes to another image of its composite, which stays as it is
     _composite_server = None  # where images on a server are looked for
     _composite_note = ""  # why it is not on screen
+    composite_ranges = None  # what its images are drawn in while a movie goes on (Composite.held)
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
     _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
     _view_carried = False  # those are of the image before, and the user had not moved the view of that
@@ -161,6 +181,9 @@ class CompositeMixin:
     _composite_turned = False  # the pane went to Solar X/Y with it
     _composite_seen = None, None  # the (view, size) of the picture drawn last
     _composite_key = None
+    # (what it is of, the room it took, its corner on the image: that of the next
+    # image is there too; None for a file, where no other comes after it)
+    _composite_room = None, (), None
     _composite_over = ()  # the artists of its contours, and of the limb
     _composite_marks = ()  # and those of the beams and the names on it
     _composite_turning = _composite_rest = None  # QTimers for its levels being turned through
@@ -177,14 +200,23 @@ class CompositeMixin:
         drawing = self.shown_composite()
         return drawing if drawing is not None and drawing.paints else None
 
+    def facts_on_screen(self):
+        """The composite_rules.Facts of the composite on screen: the pane's own
+        or, while a series passes, that before it. None without one."""
+        drawing = self.shown_composite()
+        if drawing is None or self.passing is None:
+            return drawing and drawing.facts
+        return self.passing.picture.facts
+
     def composite_caption(self):
         """What a tab says of the composite on screen: "13:26:21 · 8
         frequencies"; "" without one."""
-        if self.shown_composite() is None:
+        facts = self.facts_on_screen()
+        if facts is None:
             return ""
         from ..processing.composite_words import tab_text
 
-        return tab_text(self.shown_composite().facts)
+        return tab_text(facts)
 
     def composite_note(self):
         """Why the composite is not on screen, "" if nothing kept it off."""
@@ -205,6 +237,8 @@ class CompositeMixin:
             self.show_status_message(ITSELF_NEEDED)
             return False
         had = self.composite
+        if had is None or not _in_the_same_ranges(composite, had):
+            self.composite_ranges = None
         if composite.pictures and not (had and had.pictures) and self._view_kind()[0] == "radec":
             shown = self._turn_with(composite, around)
             if shown is not None:
@@ -302,13 +336,26 @@ class CompositeMixin:
         from ..processing.composite import Drawing
 
         images = [there[image] for image in _images_of(composite)]
-        drawing = Drawing(composite, images, drawing.place, drawing.facts.time)
+        drawing = Drawing(composite._replace(held=self.composite_ranges), images, drawing.place, drawing.facts.time)
         return _Made(composite, images, drawing, None, self._composite_at)
+
+    def hold_composite(self, ranges):
+        """The images of the composite are drawn in these ``ranges``
+        (Composite.held) while a movie goes on in them, and with None each in
+        its own again."""
+        if ranges == self.composite_ranges:
+            return
+        self.composite_ranges = ranges
+        made = self.composite and self._made_again(self.composite)
+        if made:
+            self._take_composite(made)
+            self.plot_from_controls()
 
     def turn_composite(self, composite):
         """The levels of the composite are turned through with the wheel or the
         keys: ``composite`` is drawn at once as far as the picture and the
         contours go, and the whole figure when that rests."""
+        self.composite_ranges = None
         made = self._made_again(composite)
         if made is None or self._plot_pending():
             self.set_composite(composite)
@@ -369,8 +416,8 @@ class CompositeMixin:
         try:
             return run_in_thread(
                 self, f"Reading {count} images…", _work_out,
-                composite, place, (view, size), path, (self.planes(), self.plane), self._time_of_image(),
-                following, stop.is_set,
+                composite, self.composite_ranges, place, (view, size), path, (self.planes(), self.plane),
+                self._time_of_image(), following, stop.is_set,
             )
         except Cancelled:
             stop.set()
@@ -398,6 +445,7 @@ class CompositeMixin:
             return
         self._end_turning()
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
+        self.composite_ranges = None
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._view_carried = False
         self._composite_turned, self._composite_seen = False, (None, None)
@@ -665,22 +713,24 @@ class CompositeMixin:
             return left, right, bottom, top
         return min(left, whole[0]), max(right, whole[1]), min(bottom, whole[2]), max(top, whole[3])
 
-    def composite_title(self, own, time):
+    def composite_title(self, own, time, picture=None):
         """The title of what is on screen: of the composite, over what the
         image's ``own`` title says it is where that is seen; its ``time`` is the
-        image's."""
+        image's. ``picture``: that of another image of the series, which passes
+        before the pane's own."""
         from ..processing.companions import of_channels
         from ..processing.composite_words import title
 
-        facts, when = self.shown_composite().facts, self._title_time(time) if time else ""
-        over = "" if self.painted_composite() else own.removeprefix(when).removeprefix(" · ")
+        shown = self.shown_composite() if picture is None else picture
+        planes, at = (self.planes(), self.plane) if picture is None else (picture.planes, picture.plane)
+        facts, when = shown.facts, self._title_time(time) if time else ""
+        over = "" if facts.paints else own.removeprefix(when).removeprefix(" · ")
         if facts.composite.kind == "times":  # (whose title has its times)
             return title(facts, over)
         products = {layer.stokes for layer in facts.composite.layers}
         what = title(facts._replace(time=None), over)
         if len(products) == 1 and facts.composite.kind == "frequencies" and not over:
             what = self._full_title(what, *products)
-        planes, at = self.planes(), self.plane
         if of_channels(facts.composite.layers):
             of = zip(planes.axes, planes.place(at))
             where = " · ".join(axis.text(place) for axis, place in of if axis.frequencies is None)
@@ -709,24 +759,46 @@ class CompositeMixin:
             self._composite_key.remove()
         if drawing.paints:
             axes.set_facecolor("black")  # (the ground of a pan, and where no image reaches)
-        inside = self.compact_plot or not drawing.paints
+        inside, view = self.compact_plot or not drawing.paints, self._view_kind()
+        size, kelvin = SIZE * self.plot_settings["colorbar_tick_fontsize"] / 10, view[1] == "k"
+        of, room, corner = (without_files(self.composite)._replace(floor=None, levels=None), view, size), None, None
+        if self._composite_room is not None:
+            before, room, corner = self._composite_room if self._composite_room[0] == of else (None, (), None)
         key = self._composite_key = Key(
-            axes, drawing, dark=self.plot_is_dark, kelvin=self._view_kind()[1] == "k",
-            size=SIZE * self.plot_settings["colorbar_tick_fontsize"] / 10, inside=inside,
+            axes, drawing, dark=self.plot_is_dark, kelvin=kelvin, size=size, inside=inside,
+            room=room, corner=corner, stays=self.composite_ranges is not None,
         )
         if not self.plot_colorbar:
             return margins  # (a figure that is saved may do without)
-        if inside:
-            key.fit(**margins)
-            return margins
-        edge = 1 - KEY_EDGE_PT * self.figure.dpi / 72 / max(self.figure.bbox.width, 1)
-        if not self.plot_settings["use_tight_layout"]:
-            edge = min(edge, margins["right"])
-        return {**margins, "right": key.fit(**{**margins, "right": edge})}
+        if not inside:
+            edge = 1 - KEY_EDGE_PT * self.figure.dpi / 72 / max(self.figure.bbox.width, 1)
+            if not self.plot_settings["use_tight_layout"]:
+                edge = min(edge, margins["right"])
+            margins = {**margins, "right": edge}
+        margins = {**margins, "right": key.fit(**margins)}
+        if room is not None:
+            self._composite_room = of, key.room, key.corner
+        return margins
+
+    def composite_key_beside(self):
+        """The artist of the key while that stands beside the image, else None."""
+        return self._composite_key.beside if self._composite_key is not None else None
+
+    def composite_dress(self, moves=False):
+        """How the composites of the other images of the series are drawn, as
+        this one is: a composite_pictures.Dress. ``moves``: in a movie."""
+        from ..processing.composite_pictures import Dress
+
+        key = self._composite_key
+        return Dress(
+            key.dark, key.kelvin, not self.limb_is_drawn(), self.show_beam_checkbox.isChecked(),
+            key.size, key.columns, key.room, key.corner, moves,
+        )
 
     def mark_composite(self):
         """The names on the image and the beams, where the view as it is now
-        puts them."""
+        puts them. (No names in a movie: they would jump from one side of a
+        contour to the other. The key has them.)"""
         drawing, axes = self.shown_composite(), self._nav_axes()
         if drawing is None or self._composite_key is None or axes is None:
             return
@@ -734,13 +806,17 @@ class CompositeMixin:
 
         for artist in self._composite_marks:
             artist.remove()
-        self._composite_seen = view_of(axes)
+        self._composite_seen, key = view_of(axes), self._composite_key
         if self._view_carried and self._composite_view is not None:
             self._composite_view = self._composite_view[0], self._limits()
         self._view_carried = False
-        if self.plot_colorbar and not self._composite_key.columns:
-            self._composite_key.settle()
-        self._composite_marks = draw_marks(axes, drawing, beams=self.show_beam_checkbox.isChecked())
+        if self.plot_colorbar and not key.columns:
+            key.settle()
+            if self._composite_room is not None:
+                self._composite_room = *self._composite_room[:2], key.corner
+        self._composite_marks = draw_marks(
+            axes, drawing, beams=self.show_beam_checkbox.isChecked(), names=self.composite_ranges is None
+        )
 
     def composite_overview(self, axes):
         """(a coarse picture of the composite within a view's width and height

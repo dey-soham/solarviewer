@@ -19,19 +19,39 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
 )
 
+from ...processing.composite_rules import frequency_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
 from ..titles import file_name, has_tenths, time_text
 from .helpers import _format_duration, enable_with_reason, form_group, hint, tab_page
 from .planner import PlanSpec
 
-TICK, TIME, IMAGE, CONTOURS = range(4)  # the table's columns
+TICK, TIME, IMAGE, CONTOURS, LAYERS = range(5)  # the table's columns
 
 
 def gap_text(gap):
     """How long after an image a contour file was seen ("+3.2 s"), or before
     it ("−3.2 s")."""
     return ("−" if gap < 0 else "+") + _format_duration(abs(gap))
+
+
+def layers_text(composite, files, gaps):
+    """Of the images that a frame has of the ``composite`` (as composite.as_saved
+    gives it), their ``files`` and how many seconds after it each was seen: ("5 of 6
+    (+0.7 s)": how many there are, and how far off the furthest; each of them)."""
+
+    def away(gap):
+        return f" ({gap_text(gap)})" if gap and abs(gap) >= 0.05 else ""
+
+    there, lines = [], []
+    for image, path, gap in zip((*composite["layers"], *composite["pictures"]), files, gaps):
+        if not image["shown"]:
+            continue
+        name = f"{frequency_text(image['frequency'])}: " if image.get("frequency") else ""
+        if path:
+            there.append(gap or 0)
+        lines.append(name + (file_name(path) + away(gap) if path else "no image at this time"))
+    return f"{len(there)} of {len(lines)}{away(max(there, key=abs, default=0))}", "\n".join(lines)
 
 
 class _NameDelegate(QStyledItemDelegate):
@@ -139,8 +159,8 @@ class FramesTabMixin:
         self._shown_frame_rows = None  # what the table holds
         self._subtracted_row = None  # the frame that is only subtracted
         self._rows_in = []  # those of the video's frames
-        self.frames_table = _FramesTable(0, 4)
-        self.frames_table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours"])
+        self.frames_table = _FramesTable(0, 5)
+        self.frames_table.setHorizontalHeaderLabels(["", "Time (UTC)", "Image", "Contours", "Layers"])
         for column, tip in (
             (TIME, "When the image was observed, from its header or its name"),
             (IMAGE, "The image shown in the frame"),
@@ -148,6 +168,11 @@ class FramesTabMixin:
                 CONTOURS,
                 "The file of each contour series that is nearest in time to the image,\n"
                 "and how long after it (+) or before it (−) that was observed",
+            ),
+            (
+                LAYERS,
+                "How many of the composite's images there are at the time of the image, and\n"
+                "how long after it (+) or before it (−) the furthest of them was observed",
             ),
         ):
             self.frames_table.horizontalHeaderItem(column).setToolTip(tip)
@@ -169,6 +194,7 @@ class FramesTabMixin:
         header.setSectionResizeMode(TIME, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(IMAGE, QHeaderView.Stretch)
         header.setSectionResizeMode(CONTOURS, QHeaderView.Stretch)
+        header.setSectionResizeMode(LAYERS, QHeaderView.ResizeToContents)
         header.setStretchLastSection(False)
         self.frames_table.setToolTip(
             "Click a frame to preview it. Untick it to leave it out of the video: with\n"
@@ -205,6 +231,8 @@ class FramesTabMixin:
             stokes=options["stokes"],
             coordinates=options["coordinates"],
             unit=options["unit"],
+            composite=options.get("composite"),
+            composite_folder=self.viewer_composite["folder"] if options.get("composite") else None,
         )
 
     def _video_files(self, options):
@@ -244,6 +272,7 @@ class FramesTabMixin:
         self._rows_in = []
         self.frames_table.setRowCount(0)
         self.frames_table.setColumnHidden(CONTOURS, True)
+        self.frames_table.setColumnHidden(LAYERS, True)
         self._name_ends()
         self.frames_summary_label.setText(why)
         self._offer_include_all()
@@ -252,7 +281,7 @@ class FramesTabMixin:
         """List the frames of ``plan`` in the Frames tab; of a ``running``
         difference, the first is only subtracted from the second."""
         rows = list(zip(plan["driver_files"], plan["image_files"], plan["times"]))
-        shown = rows, repr(plan["gaps"])
+        shown = rows, repr((plan["gaps"], plan.get("composite_files"), plan.get("composite_gaps")))
         if self._shown_frame_rows != shown:
             with busy(f"Listing {len(rows)} frames…", self) if len(rows) > 1000 else nullcontext():
                 self._fill_frames_table(plan, rows)
@@ -281,6 +310,7 @@ class FramesTabMixin:
         series = [
             layer for layer in plan["layers"] if layer.get("enabled", True) and "frame_files" in layer
         ]
+        composite = self.viewer_composite["composite"] if "composite_files" in plan else None
         tenths = has_tenths(plan["times"])
         table = self.frames_table
         table.setRowCount(len(rows))
@@ -304,7 +334,13 @@ class FramesTabMixin:
                 contours = QTableWidgetItem(", ".join(pairs))
                 contours.setToolTip("\n".join(pairs))
                 table.setItem(row, CONTOURS, contours)
+                if composite:
+                    text, each = layers_text(composite, plan["composite_files"][row], plan["composite_gaps"][row])
+                    layers = QTableWidgetItem(text)
+                    layers.setToolTip(each)
+                    table.setItem(row, LAYERS, layers)
         table.setColumnHidden(CONTOURS, not series)  # contours with their own files only
+        table.setColumnHidden(LAYERS, not composite)
         self._subtracted_row = None
 
     def _preview_row(self, row):
@@ -363,7 +399,7 @@ class FramesTabMixin:
                 self._excluded_frames.discard(path)
             else:
                 self._excluded_frames.add(path)
-        self._show_which_are_in(self.difference_combo.currentData() == "running")
+        self._show_which_are_in(self._difference() == "running")
         self.schedule_preview()
 
     def _include_all_frames(self):

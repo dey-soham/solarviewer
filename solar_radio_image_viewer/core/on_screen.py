@@ -43,12 +43,13 @@ def _layers_beside(pane, own):
     """The other images of the composite in ``pane``, those that say when and
     at which frequency they were taken; ``own``, of the image that has the
     pane, gets its colour in it."""
-    drawing = pane.shown_composite()
-    if drawing is None or pane.passing is not None or drawing.composite.kind == "polarization":
+    facts, passing = pane.facts_on_screen(), pane.passing
+    if facts is None or facts.composite.kind == "polarization":
         return []  # (the last: of one image)
-    layers, shown = [], (os.path.abspath(pane.source_path()), pane.plane)
-    for number in drawing.facts.shown:
-        layer, drawn = drawing.composite.layers[number], drawing.facts.layers[number]
+    path, plane = (pane.source_path(), pane.plane) if passing is None else (passing.path, passing.picture.plane)
+    layers, shown = [], (os.path.abspath(path), plane)
+    for number in facts.shown:
+        layer, drawn = facts.composite.layers[number], facts.layers[number]
         if (os.path.abspath(layer.path), layer.plane) == shown:
             own["colour"] = layer.colour
         elif drawn.time is not None and drawn.frequency:

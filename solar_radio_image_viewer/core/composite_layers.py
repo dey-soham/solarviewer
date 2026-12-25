@@ -31,11 +31,12 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``_composite_stays``, ``composite_images``, ``fetch_image``, ``_fetching``,
+    ``composite_files``, ``_composite_stays``, ``composite_images``, ``facts_on_screen``,
+    ``fetch_image``, ``_fetching``,
     ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
-    ``plane``, ``planes``, ``psf``,
+    ``passing``, ``plane``, ``planes``, ``psf``,
     ``_server_image``, ``set_composite``, ``show_beam_checkbox``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
     ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
@@ -204,7 +205,7 @@ class CompositeLayersMixin:
         """The rows say what each image is at the pixel (x, y) of the one shown,
         and with none their peaks again."""
         drawing = self.shown_composite()
-        if drawing is None or self.layers_block is None:
+        if drawing is None or self.layers_block is None or self.passing is not None:
             return
         if x is None:
             self.layers_block.show_values()
@@ -214,6 +215,25 @@ class CompositeLayersMixin:
         facts, kelvin = drawing.facts, self._in_kelvin()
         texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(drawing.values_at(x, y))]
         self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
+
+    def layer_numbers(self):
+        """(the labels of the rows with the values, those with the times): what
+        they say is of the images they name, and not of others that pass on the
+        screen."""
+        rows = self.layers_block.rows if self.shown_composite() is not None else ()
+        return [row.value for row in rows], [row.offset for row in rows]
+
+    def name_layers(self):
+        """The rows of the same at several times have these as their names: those
+        on the screen, also while other images pass there."""
+        facts = self.facts_on_screen()
+        if facts is None or facts.composite.kind != "times":
+            return
+        from ..processing.composite_words import layer_row
+
+        for row in self.layers_block.rows:
+            if row.line.number < len(facts.layers):
+                row.name.setText(layer_row(facts, row.line.number).name)
 
     def name_image_summary(self):
         """The Image block says of which image it is beside a composite."""

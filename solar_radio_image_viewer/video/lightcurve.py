@@ -152,9 +152,10 @@ def curve_unit(quantity, header, wcs=None):
 
 def curve_label(curve, layer_names):
     """Name of a curve, e.g. "Image · peak" or "LOFAR · I · mean (inside
-    lowest contour)"; ``layer_names`` maps layer ids to names."""
+    lowest contour)"; ``layer_names`` maps layer ids to names, and "image" to
+    that of the image where it needs one."""
     source = curve.get("source", "image")
-    name = "Image" if source == "image" else layer_names.get(source, "Contours")
+    name = layer_names.get(source, "Image" if source == "image" else "Contours")
     label = f"{name} · {QUANTITIES.get(curve.get('quantity'), curve.get('quantity'))}"
     area = curve.get("area")
     if area in ("box", "contour"):

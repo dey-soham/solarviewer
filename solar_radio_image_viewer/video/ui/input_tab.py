@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QFileDialog,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -23,6 +24,7 @@ from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
 from ...ui.widgets import NumberEdit, PathEdit, inline_unit, segmented
 from ..frame_data import THRESHOLD, why_no_product
+from .composite_source import NONE_TAKEN, OWN_PRODUCTS
 from .helpers import (
     controls_row,
     enable_with_reason,
@@ -49,7 +51,8 @@ class InputTabMixin:
         use_view_btn.setEnabled(self._main_window is not None)
         use_view_btn.setToolTip(
             "Take the files, Stokes, colormap, stretch, range, coordinates, unit,\n"
-            "visible area, overlays and contours of the image open in the main window"
+            "visible area, overlays and contours of the image open in the main window,\n"
+            "and its composite"
             if self._main_window is not None
             else "There is no main window to take it from"
         )
@@ -58,10 +61,11 @@ class InputTabMixin:
         images_on_row.layout().addWidget(use_view_btn)
         form.addRow(hint("Images on"), images_on_row)
 
-        # A series of files, or one image for every frame (the names are the
-        # keys of saved settings files)
+        # A series of files, or one image for every frame, or the composite of
+        # each time (the names are the keys of saved settings files)
         self.image_series_radio = QPushButton("Image series")
         self.image_single_radio = QPushButton("Single image")
+        self.image_composite_radio = QPushButton("Composite")
         self.image_series_radio.setToolTip(
             "A folder and a file pattern: one frame for each image found"
         )
@@ -69,19 +73,18 @@ class InputTabMixin:
             "The same image in every frame; the frames then follow the first\n"
             "contour layer that is a series"
         )
+        enable_with_reason(self.image_composite_radio, False, "", NONE_TAKEN)
         source_group = QButtonGroup(self)
-        for button in (self.image_series_radio, self.image_single_radio):
+        sources = [self.image_series_radio, self.image_single_radio, self.image_composite_radio]
+        for button in sources:
             button.setCheckable(True)
             source_group.addButton(button)
         self.image_series_radio.setChecked(True)
-        self.image_series_radio.toggled.connect(self.schedule_preview)
-        form.addRow(
-            hint("Show"),
-            controls_row(
-                segmented([self.image_series_radio, self.image_single_radio], role="HeaderSegmented"),
-                stretch=True,
-            ),
-        )
+        form.addRow(hint("Show"), controls_row(segmented(sources, role="HeaderSegmented"), stretch=True))
+        self.composite_label = QLabel()
+        self.composite_label.setObjectName("SecondaryText")
+        self.composite_label.setWordWrap(True)
+        form.addRow(hint("Composite"), self.composite_label)
 
         self.input_directory_edit = PathEdit()
         self.input_directory_edit.setToolTip("The folder of the images: type, paste or choose it")
@@ -139,15 +142,19 @@ class InputTabMixin:
 
         form.addRow(hint("Stokes"), self._create_stokes_row())
 
-        def show_image_source(series):
-            if not series and not self.single_image_edit.text().strip():
+        def show_image_source(*_):
+            single = self.image_single_radio.isChecked()
+            if single and not self.single_image_edit.text().strip():
                 self.single_image_edit.setText(self.reference_image or "")  # (the frame shown)
             for controls in (folder_row, pattern_row, self.sort_combo, self.files_found_label):
-                form.show_row(controls, series)
-            form.show_row(self.single_image_row, not series)
+                form.show_row(controls, not single)
+            form.show_row(self.single_image_row, single)
+            form.show_row(self.composite_label, self.image_composite_radio.isChecked())
 
-        self.image_series_radio.toggled.connect(show_image_source)
-        show_image_source(True)
+        show_image_source()
+        for button in sources:
+            for follow in (show_image_source, self._follow_composite, self.schedule_preview):
+                button.toggled.connect(lambda on, follow=follow: on and follow())
         return scroll
 
     # ---------- The Stokes product ----------
@@ -212,6 +219,9 @@ class InputTabMixin:
         """Offer the Stokes products that some of the images have, and grey
         the others. ``facts``: a frame_data.ImageFacts for each kind of image
         there is (none: not known yet)."""
+        if self._paints_composite():
+            self.stokes_picker.offer_none(OWN_PRODUCTS)
+            return
         combo, shown = self.stokes_combo, self.stokes_combo.currentText()
         planes = list(dict.fromkeys(plane for one in facts for plane in one.stokes))
         # (the product shown stays, also when these images do not have it)

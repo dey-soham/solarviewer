@@ -332,7 +332,7 @@ def pane_caption(pane):
 
 def _caption_tip(pane):
     """What there is no room for in the caption of a pane with a composite."""
-    return pane.plot_title if pane.shown_composite() is not None else ""
+    return pane.image_on_screen()[1] if pane.shown_composite() is not None else ""
 
 
 def _own_caption(pane):
