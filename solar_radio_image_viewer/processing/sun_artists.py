@@ -65,8 +65,9 @@ def ground_at(ax, points):
     for behind in (ax.get_figure(root=False).get_facecolor(), ax.get_facecolor()):
         ground = _over(np.array(to_rgba(behind)), ground)
     for image in ax.images:
-        values = image.get_array()
-        left, right, bottom, top = image.get_extent()  # (origin "lower")
+        # (a composite is on the screen in its image's place: composite_look.draw_as)
+        composite = image.seen_instead() if hasattr(image, "seen_instead") else None
+        values, (left, right, bottom, top) = composite or (image.get_array(), image.get_extent())
         column = np.floor((points[:, 0] - left) / (right - left) * values.shape[1])
         row = np.floor((points[:, 1] - bottom) / (top - bottom) * values.shape[0])
         on = (column >= 0) & (column < values.shape[1]) & (row >= 0) & (row < values.shape[0])
