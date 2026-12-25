@@ -465,8 +465,8 @@ class ToolLink(QObject):
         if isinstance(result, Exception):
             self._status(f"Could not find the image: {result}")
             return
-        if getattr(tab, "_file_list", None) != files:
-            return  # the tab moved on meanwhile
+        if sip.isdeleted(tab) or getattr(tab, "_file_list", None) != files:
+            return  # the tab moved on meanwhile, or was closed (a session opened in its place)
         folder, images, times, freqs = result
         known = [(abs((t - target).total_seconds()), i) for i, t in enumerate(times) if t]
         if not known:
