@@ -25,7 +25,13 @@ from ..processing.ranges import about_no_change
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED, say_image_needed
-from ..ui.looks import DIFFERENCE_CMAP, DIFFERENCE_COLORMAPS, RADIO_COLORMAPS, difference_look
+from ..ui.looks import (
+    DIFFERENCE_CMAP,
+    DIFFERENCE_COLORMAPS,
+    DIFFERENCE_RANGE,
+    RADIO_COLORMAPS,
+    difference_look,
+)
 from ..ui.open_image import choose_image
 from .file_navigation import images_beside
 
@@ -190,7 +196,7 @@ class DifferenceMixin:
         path = self.source_path(imagename)
         if self.difference is None or not self._keeps_difference(path):
             return None
-        if ahead and path == self.source_path() and self._compared_by is not None:
+        if ahead and self._is_compared(path):
             return self._compared_by._replace(source=self._source_of(imagename, plane))
         other = none = ""
         try:
@@ -267,7 +273,15 @@ class DifferenceMixin:
     def _known_beside(self, path):
         """Whether what the image ``path`` is compared with can be told
         without reading anything first (to read it ahead)."""
-        return self.difference is None or (self._beside is not None and self._beside.knows(path))
+        if self.difference is None or self._is_compared(path):
+            return True
+        return self._beside is not None and self._beside.knows(path)
+
+    def _is_compared(self, path):
+        """Whether ``path`` is the file of the image shown, and that has been
+        read as the difference asked for: so are the other planes of a cube."""
+        by = self._compared_by
+        return by is not None and by.difference == self.difference and path == self.source_path()
 
     def _take_comparison(self, read, against):
         """``read``, an ImageRead made ``against`` another image or None, is
@@ -357,6 +371,11 @@ class DifferenceMixin:
             return None
         look = self._looks.get(kind)
         return look.controls if look is not None else difference_look(kind == RATIO)
+
+    def usual_range(self):
+        """The rule for the range of an image that opens with nothing kept
+        and no preset."""
+        return "minmax" if self.compared is None else DIFFERENCE_RANGE
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no

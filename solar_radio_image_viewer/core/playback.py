@@ -46,7 +46,7 @@ from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
-from ..ui.looks import usual_look
+from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
 from .presets import detect_instrument, get_preset, resolve_cmap
 
@@ -211,9 +211,9 @@ def _size(picture):
     return 1000 if picture.pixels is None else picture.pixels.nbytes
 
 
-def _passed_over(step, picture):
+def _passed_over(name, picture):
     """What the status bar says of an image that cannot be shown."""
-    return f"Passed over {os.path.basename(str(step).rstrip('/'))}: {picture.left_out}"
+    return f"Passed over {name}: {picture.left_out}"
 
 
 def _give_memory_back():
@@ -242,13 +242,13 @@ class Passing(NamedTuple):
 
 class FolderPictures:
     """Where the next picture of ``pane`` comes from while it shows the images
-    of a folder.
+    of a folder, or of the cube it shows.
 
     A player asks a source for nothing but these methods, and
     ``PlaybackMixin.picture_source`` says which source a pane has: something
-    else to play (a composite, the planes of a cube) is another class with
-    them. A step is what the source says it is, here the path of an image as
-    the pane's file list has it."""
+    else to play (a composite) is another class with them. A step is what the
+    source says it is, here the path of an image as the pane's file list has
+    it, or the number of a plane of the cube."""
 
     def __init__(self, pane):
         self._pane = pane
@@ -268,8 +268,21 @@ class FolderPictures:
 
     def here(self):
         """The step the pane is at itself, or None."""
+        if self._pane.timeline.along_planes:
+            return self._pane.plane
         files, place = self._pane._file_list, self._pane._file_list_index
         return files[place] if 0 <= place < len(files) else None
+
+    def _image(self, step):
+        """(the path of the image that ``step`` is, which plane of it)."""
+        pane = self._pane
+        return (pane.source_path(), step) if isinstance(step, int) else (step, pane.plane)
+
+    def name(self, step):
+        """What the status bar calls it."""
+        if isinstance(step, int):
+            return self._pane.planes()[step].name
+        return os.path.basename(step.rstrip("/"))
 
     def time(self, step):
         """When the image of ``step`` was taken, in seconds, or None."""
@@ -284,17 +297,18 @@ class FolderPictures:
         would draw it, in the display ``held`` (a _shown_display) or, with
         none, as the image opens by itself. None while it is not known yet
         what a difference is of (the headers of the images are being read)."""
-        pane = self._pane
+        pane, (path, plane) = self._pane, self._image(step)
         if held not in self._ways:
-            self._ways[held] = pane.reading(), pane.look(held), pane.curtain.place
+            self._ways[held] = pane.reading(), pane.look(held, isinstance(step, int)), pane.curtain.place
         reading, look, place = self._ways[held]
         if pane.difference is not None:
             if step not in self._against:
-                if not pane._known_beside(step):
+                if not pane._known_beside(path):
                     return None
-                self._against[step] = pane._against(step, pane.plane, ahead=True)
+                self._against[step] = pane._against(path, plane, ahead=True)
             reading = reading._replace(against=self._against[step])
-        return image_picture.__module__, image_picture.__name__, step, reading, look, place
+        reading = reading._replace(plane=plane)
+        return image_picture.__module__, image_picture.__name__, path, reading, look, place
 
     def stands(self, step, picture, held=None):
         """Whether ``picture`` can stand in the pane's drawing; if not, the
@@ -302,25 +316,27 @@ class FolderPictures:
         if (step, held) not in self._stand:
             pane = self._pane
             self._stand[step, held] = pane.curtain.fits(picture) and (
-                held is not None or pane.preset_for(picture.header, step) == pane.preset_for()
+                held is not None or pane.preset_for(picture.header, self._image(step)[0]) == pane.preset_for()
             )
         return self._stand[step, held]
 
     def passing(self, step, picture, held=None):
         """The :class:`Passing` of a picture, with all that names it."""
+        pane, path = self._pane, self._image(step)[0]
         if step not in self._words:
-            pane = self._pane
             title, when = pane._title_and_time(
-                bool(picture.header), picture.header, picture.csys_record, os.path.basename(step.rstrip("/")),
+                bool(picture.header), picture.header, picture.csys_record, os.path.basename(path.rstrip("/")),
                 picture.planes, picture.plane, picture.compared,
             )
             self._words[step] = title, pane._full_title(title, pane.stokes_combo.currentText()), when
-        return Passing(step, step, picture, *self._words[step], held)
+        return Passing(step, path, picture, *self._words[step], held)
 
     def go_over(self, step, held=None):
         """The pane goes over to ``step``, as in any step, in the display
         ``held`` if there is one. Whether it did."""
         pane = self._pane
+        if isinstance(step, int):
+            return bool(pane.show_plane(step, held))
         place = pane.place_in_list(step)
         if place < 0:
             return False
@@ -392,8 +408,10 @@ class Player(QObject):
         """Why the images of ``pane`` cannot be played, "" where they can."""
         if pane is None or pane.current_image_data is None:
             return "Open an image first"
-        if pane._is_remote_mode:
+        if pane._is_remote_mode and not pane.timeline.along_planes:
             return "These images are on a server: each has to be fetched before it is shown"
+        if pane.shown_composite() is not None:
+            return "A composite cannot be played yet: C shows the image alone, which can"
         if len(self.source(pane).steps()) < 2:
             return "There is no other image to play"
         return ""
@@ -413,7 +431,7 @@ class Player(QObject):
                 pane.show_status_message(why)
             return
         self.settle()
-        self._begin((pane, *self._followers(pane)))
+        self._begin((pane, *filter(self._can_pass, self._followers(pane))))
         if not self._low <= self._at <= self._high or (self.goes == "once" and self._at == self._high):
             self._at = self._low - 1  # (its first image comes next)
         self.playing, self._holding, self._onward = True, False, 1
@@ -578,6 +596,8 @@ class Player(QObject):
         leader = next(iter(self._held))
         frame = {}
         for pane, held in self._held.items():
+            if not self._can_pass(pane):
+                continue
             step = self._steps[place] if pane is leader else self._beside(pane, place)
             frame[pane] = step, pictures.get(self.source(pane).job(step, held))
         return frame
@@ -620,13 +640,14 @@ class Player(QObject):
     def _pass_over(self, step, picture):
         """The image of ``step`` cannot be shown: the movie goes on without
         it, or, if none can be, ends."""
-        known, name = step in self._passed_over, os.path.basename(str(step).rstrip("/"))
+        leader = next(iter(self._held))
+        known, name = step in self._passed_over, self.source(leader).name(step)
         self._passed_over.add(step)
         if len(self._passed_over) > self._high - self._low:
             self.stop(f"None of the images can be shown: {name}: {picture.left_out}")
             return
         if not known:
-            next(iter(self._held)).show_status_message(_passed_over(step, picture), flush=False)
+            leader.show_status_message(_passed_over(name, picture), flush=False)
         self._due = time.monotonic() - 1 / self.fps  # (the next one in its place)
 
     def _read_ahead(self):
@@ -659,13 +680,19 @@ class Player(QObject):
             self._preparing.start()
 
     # ---------------------------------------------------- to other images
-    def step(self, pane, kind):
+    def step(self, pane, kind, through="file"):
         """The step ``kind`` ("prev" or "next") of ``pane`` through its file
         list, and of the panes that step with it, by pictures that are there
         already; the panes go over to the images when the steps rest. Whether
-        that could be: if not, an ordinary step is to be taken."""
+        that could be: if not, an ordinary step is to be taken, as it is
+        ``through`` the planes of a cube that are not along its timeline, and
+        from such a cube to another file."""
         way = {"prev": -1, "next": 1}.get(kind)
-        return self._step(pane, way, along=False)
+        planes = through == "plane"
+        panes = [pane, *self._followers(pane)]
+        if planes and len(panes) > 1 or any(one.timeline.along_planes != planes for one in panes):
+            return False
+        return self._step(pane, way, along=planes)
 
     def step_along(self, pane, way):
         """A step of ``pane`` along its timeline, on (1) or back (-1)."""
@@ -684,6 +711,8 @@ class Player(QObject):
         self._way = way, along
         frame = {}
         followers = self._followers(pane)
+        if not all(map(self._can_pass, followers)):
+            return False
         for one in (pane, *followers):
             held = self._kept(one)
             if self._opens_first(one, followers):
@@ -710,7 +739,8 @@ class Player(QObject):
         for step in takewhile(lambda step: step != to, self._ahead(pane, *self._way)):
             if step not in self._passed_over:
                 self._passed_over.add(step)
-                self._to_say = _passed_over(step, pictures.get(self.source(pane).job(step, held)))
+                source = self.source(pane)
+                self._to_say = _passed_over(source.name(step), pictures.get(source.job(step, held)))
 
     def _show_steps(self, frame):
         """The panes show pictures, pane -> (step, picture, held), and go over
@@ -722,7 +752,7 @@ class Player(QObject):
     def _ahead(self, pane, way, along):
         """The images that come after the one on the screen of ``pane``, or
         before it (``way`` -1): along its timeline, or by its file list."""
-        if not along:
+        if not along and not pane.timeline.along_planes:
             return (pane._file_list[place] for place in pane._places_ahead("next" if way > 0 else "prev"))
         steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
         if place < 0:
@@ -753,7 +783,7 @@ class Player(QObject):
         other way."""
         way, along = self._way
         lists = []
-        for pane in panes:
+        for pane in filter(self._can_pass, panes):
             source, held = self.source(pane), self._kept(pane)
             for steps, many in ((self._ahead(pane, way, along), count), (self._ahead(pane, -way, along), 1)):
                 lists.append([source.job(step, held) for step in islice(steps, many)])
@@ -781,15 +811,18 @@ class Player(QObject):
         step, picture = self._found(pane, held) or (None, None)
         if picture is None or not self.source(pane).stands(step, picture, held):
             return
-        if any(one.curtain.prepare() for one in (pane, *self._followers(pane))):
+        if any(one.curtain.prepare() for one in (pane, *filter(self._can_pass, self._followers(pane)))):
             self._preparing.start()
 
     def _resting(self, pane):
         """Whether ``pane`` is on screen, with its own image and nothing going
         on: the time to get ready for the next step."""
-        return not (
-            self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible() or is_busy()
-        ) and self._can_pass(pane)
+        if self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible():
+            return False
+        if is_busy():
+            self._ready.start()  # (once that is done)
+            return False
+        return self._can_pass(pane)
 
     def expect(self, pane, steps):
         """The user may go to these ``steps`` of ``pane`` next: have their
@@ -806,7 +839,9 @@ class Player(QObject):
         """Whether pictures can pass before the image of ``pane``."""
         return (
             pane is not None and pane.current_image_data is not None
-            and pane.curtain.place is not None and not pane._is_remote_mode
+            and pane.curtain.place is not None
+            and (not pane._is_remote_mode or pane.timeline.along_planes)
+            and pane.shown_composite() is None  # (they are of one image)
         )
 
     def go_to(self, pane, step):
@@ -819,7 +854,10 @@ class Player(QObject):
         for one, where in (self._frame_at(step) if step in self._places else {pane: step}).items():
             held = self._kept(one)
             frame[one] = where, pictures.get(self.source(one).job(where, held)), held
-        there = all(picture is not None and not picture.error for _step, picture, _held in frame.values())
+        there = all(
+            self._can_pass(one) and picture is not None and not picture.error
+            for one, (_step, picture, _held) in frame.items()
+        )
         if there and not self._opens_first(pane, len(frame) > 1):
             self._show_steps(frame)
         else:
@@ -855,8 +893,9 @@ class Player(QObject):
             if not 0 <= place < len(self._steps):
                 continue
             for one, held in self._held.items():
-                beside = self._steps[place] if one is pane else self._beside(one, place)
-                jobs.append(self.source(one).job(beside, held))
+                if self._can_pass(one):
+                    beside = self._steps[place] if one is pane else self._beside(one, place)
+                    jobs.append(self.source(one).job(beside, held))
         pictures.want(self, jobs)
 
     def _show_nearest(self):
@@ -992,8 +1031,12 @@ class Player(QObject):
         return source
 
     def _followers(self, leader):
-        """The panes that step with ``leader`` (compare_sync's "frames")."""
-        return [pane for pane in self._page.sync.stepping_with(leader) if self._can_pass(pane)]
+        """The panes that step with ``leader`` (compare_sync's "frames"). (One
+        with a composite goes over to its images: no pictures pass there.)"""
+        return [
+            pane for pane in self._page.sync.stepping_with(leader)
+            if self._can_pass(pane) or pane.shown_composite() is not None
+        ]
 
     def pane_chosen(self, pane):
         """``pane`` is the active one from now on: a movie of others ends."""
@@ -1154,7 +1197,7 @@ class PlaybackMixin:
     ``_load_target_size``, ``look_to_come``, ``observation_time``, ``page``,
     ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
     ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
     ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
     ``_sync_levels``, ``threshold``, ``timeline``
@@ -1181,18 +1224,21 @@ class PlaybackMixin:
             self.plane, self.plane_count,
         )
 
-    def look(self, held=None):
+    def look(self, held=None, plane=False):
         """How the next image is drawn: as the one shown, in the display
         ``held`` (a _shown_display), or, with nothing kept, as it opens (see
-        _show_new_image)."""
+        _show_new_image). The next ``plane`` of the cube shown is drawn as
+        this one, a range that was found from its pixels found anew."""
         _vmin, _vmax, stretch, gamma = self._last_norm_params
         cmap = self.image_plot.get_cmap().name
         another = self.look_to_come()
         if another is not None:
             (stretch, cmap, gamma), held = another, None
         radial, subtract, shown = self.radial_filter, self.background_subtracted, held and held[1:]
-        if held is None:
-            radial, subtract, shown = "off", False, "minmax"
+        if held is None and plane and another is None:
+            shown = self.range_rule or self._shown_display()[1:]
+        elif held is None:
+            radial, subtract, shown = "off", False, "minmax" if self.difference is None else DIFFERENCE_RANGE
             match = self.preset_for()
             if match is not None:
                 preset = get_preset(*match)
@@ -1204,7 +1250,7 @@ class PlaybackMixin:
         patch = self.image_plot.axes.patch
         paper = (self.figure.get_facecolor(), patch.get_facecolor(), patch.get_edgecolor())
         return Look(
-            cmap, stretch, float(gamma), shown, radial,
+            cmap, stretch, float(gamma), shown, plane, radial,
             None if self.solar_disk_auto_compute else self.solar_disk_center, subtract,
             (*(tuple(float(part) for part in colour) for colour in paper), float(patch.get_linewidth())),
         )
@@ -1284,15 +1330,17 @@ class PlaybackMixin:
         tab and the pane's header name the image on screen."""
         self.dir_entry.setText(self.image_on_screen()[0])
         if self.plane_count > 1:
-            of = self.planes() if self.passing is None else self.passing.picture.planes
-            self.plane_stepper.show_planes(of, self.plane)
+            if self.passing is None:
+                self.plane_stepper.show_planes(self.planes(), self.plane)
+            else:
+                self.plane_stepper.show_planes(self.passing.picture.planes, self.passing.picture.plane)
         self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
         self.timeline.show_place()
         self.page.pane_passes(self)
 
     def place_on_screen(self):
         """Where the image on screen is in the file list, or -1."""
-        return self._file_list_index if self.passing is None else self.place_in_list(self.passing.step)
+        return self._file_list_index if self.passing is None else self.place_in_list(self.passing.path)
 
     def place_in_list(self, path):
         """Where ``path``, written as in the file list, is in it, or -1."""

@@ -73,6 +73,9 @@ from .core import (
     RemoteModeMixin,
 )
 from .core.compare import ImagePage
+from .core.composite import CompositeMixin
+from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
+from .core.composite_layers import CompositeLayersMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -173,6 +176,9 @@ class SolarRadioImageTab(
     ImageStatsMixin,
     SolarEventsMixin,
     PlaybackMixin,
+    CompositeMixin,
+    CompositeControlsMixin,
+    CompositeLayersMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
@@ -474,13 +480,14 @@ class SolarRadioImageTab(
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why it is no difference
         and why the kept range was not kept if they were to be, that the image
-        is blank if it is, what is the matter with its contours, and why it
-        has no coordinates where there is no CASA."""
+        is blank if it is, what is the matter with its contours and its
+        composite, and why it has no coordinates where there is no CASA."""
         notes = (
             self.difference_note(),
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
             self.contour_note(),
+            self.composite_note(),
             "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
         )
         return " · ".join([message, *filter(None, notes)])
@@ -557,7 +564,7 @@ class SolarRadioImageTab(
         """plot_image with the current parameters."""
         vmin_val, vmax_val = self._range_in_boxes()
         if vmin_val is None:
-            self.apply_auto_range("minmax")  # in the boxes too
+            self.apply_auto_range(self.usual_range())  # in the boxes too
         else:
             self.plot_image(
                 vmin_val,
@@ -630,7 +637,7 @@ class SolarRadioImageTab(
         threshold = self.threshold()
 
         try:
-            vmin_val, vmax_val = self._range_in_boxes()
+            vmin_val, vmax_val = self._plane_range or self._range_in_boxes()
 
             try:
                 gamma = float(self.gamma_entry.text())
@@ -710,6 +717,7 @@ class SolarRadioImageTab(
                 # be cancelled: the draw below only draws
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
+                self.follow_composite()
             if dir_load:
                 self._range_note = ""
                 held = None
@@ -748,7 +756,7 @@ class SolarRadioImageTab(
             elif another_look:
                 self.show_in_its_look(kept)
             elif vmin_val is None or vmax_val is None:
-                self.apply_auto_range("minmax")
+                self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
                 # Other pixels may be there now (another threshold, RMS box
                 # or resolution): a range found from them is found again
@@ -815,6 +823,7 @@ class SolarRadioImageTab(
         self.current_image_data = None
         clear_figure(self.figure)
         if not for_now:
+            self.forget_composite()
             self._reset_hpc_state()
             self.forget_difference()
             self.imagename = None
@@ -830,9 +839,9 @@ class SolarRadioImageTab(
 
     def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
-        instrument's preset or from its minimum to its maximum; in the
-        range a linked pane handed it for its step, if any. A difference has
-        a look of its own, which no preset is for."""
+        instrument's preset or in its usual_range; in the range a linked pane
+        handed it for its step, if any. A difference has a look of its own,
+        which no preset is for."""
         mw = self.window()
         difference = self.compared is not None
         auto_presets = (
@@ -854,9 +863,10 @@ class SolarRadioImageTab(
                 stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
-                vmin_val, vmax_val, _note = self.range_by("minmax")
+                rule = self.usual_range()
+                vmin_val, vmax_val, _note = self.range_by(rule)
                 self.set_range(vmin_val, vmax_val)
-                self.show_range_preset("minmax")
+                self.show_range_preset(rule)
             else:
                 vmin_val, vmax_val = given
                 self.show_range(vmin_val, vmax_val)
@@ -1148,6 +1158,8 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        self.forget_composite()
+        self.leave_composite_server()
         self._drop_copies()
         zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
         if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
@@ -1214,6 +1226,7 @@ class SolarRadioImageViewerApp(
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
+    CompositeCommandsMixin,
     FittingMixin,
     ExportsMixin,
     ExternalToolsMixin,

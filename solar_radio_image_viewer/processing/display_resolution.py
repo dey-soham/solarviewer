@@ -6,7 +6,9 @@ shrinks the result to the screen pixels it covers. For a 4k image shown a
 few hundred pixels wide, or zoomed in on a corner, that is most of the
 redraw. :func:`draw_at_screen_resolution` makes an image draw from only the
 part in view, sampled (nearest pixel) down to twice the resolution it has
-on screen; once zoomed in that far it draws the full-resolution pixels.
+on screen; once zoomed in that far it draws the full-resolution pixels. And
+what is coloured are the pixels of the screen, once they are known: each has
+the colour of one pixel of the image, the same either way.
 
 The choice is made at draw time from the actual output size, so window
 resizes, zooming, panning and saving at a higher dpi all get the right
@@ -24,8 +26,10 @@ OVERSAMPLE = 2
 
 
 def draw_at_screen_resolution(image):
-    """Make the ``AxesImage`` ``image`` draw from a screen-sized copy."""
+    """Make the ``AxesImage`` ``image``, whose interpolation is "nearest",
+    draw from a screen-sized copy."""
     image.make_image = types.MethodType(_make_image, image)
+    image.set_interpolation_stage("data")
 
 
 def _sample(n_in, n_out):

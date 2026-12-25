@@ -6,6 +6,7 @@ import logging
 import math
 import re
 import weakref
+from contextlib import contextmanager
 
 import matplotlib
 import numpy as np
@@ -25,8 +26,8 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import clear_figure
+from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
-from .presets import display_range
 from ..processing.sky_view import (
     PASSING,
     KeptView,
@@ -156,18 +157,20 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``,
-    ``compared``, ``contour_layers``, ``current_image_data``,
-    ``current_wcs``, ``difference_title``,
-    ``draw_contours``, ``_draw_solar_disk``, ``_draw_sun_overlays``,
-    ``figure``, ``grid_style``, ``_image_filters``, ``imagename``,
-    ``is_ratio``,
-    ``init_region_editor``, ``_labels_were_of``, ``measured_points``,
+    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``,
+    ``compared``, ``composite_field``, ``composite_title``,
+    ``contour_layers``, ``current_image_data``, ``current_wcs``,
+    ``difference_title``, ``draw_composite_over``, ``draw_contours``,
+    ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
+    ``grid_style``, ``_image_filters``, ``imagename``,
+    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``,
+    ``make_room_for_key``, ``mark_composite``, ``measured_points``,
+    ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
-    ``show_status_message``, ``solar_disk_auto_compute``,
+    ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``, ``_view_target``
+    ``sun_on_image``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
 
     def _get_render_state(self):
@@ -196,6 +199,7 @@ class RenderingMixin:
             "radial_filter": self.radial_filter,
             "radial_centre": self._radial_centre() if self.radial_filter != "off" else None,
             "background_subtracted": self.background_subtracted,
+            "composite": self.shown_composite(),
         }
 
         # Settings snapshots (identity of loaded contour data tracked separately)
@@ -339,8 +343,7 @@ class RenderingMixin:
         display_data() does the same work where it stands."""
         radial = self.radial_filter if radial is None else radial
         subtract = self.background_subtracted if subtract is None else subtract
-        self._preparing_display = True
-        try:
+        with self._plots_put_off():
             if subtract and self.has_background() and not self._background_read():
                 label = f"Reading the background of {self.shown_name()}…"
                 self._read_background(
@@ -361,6 +364,14 @@ class RenderingMixin:
                     self, RADIAL_LABELS[radial], apply, data, radial, centre
                 )
                 cache.put(data, radial, centre, filtered)
+
+    @contextmanager
+    def _plots_put_off(self):
+        """While what the drawing needs is worked out: a plot that a timer asks
+        for in that wait is drawn once it has ended."""
+        self._preparing_display = True
+        try:
+            yield
         finally:
             self._preparing_display = False
             if getattr(self, "_plot_after_preparing", False):
@@ -413,8 +424,6 @@ class RenderingMixin:
         or as it is. Nothing happens to a file without one. The range is
         chosen afresh for what is now drawn. ``redraw`` False only records
         the choice (a preset draws itself)."""
-        from .presets import compute_range
-
         on = bool(on) and self.has_background()
         changed = on != self.background_subtracted
         if redraw and changed:
@@ -445,6 +454,7 @@ class RenderingMixin:
                 vmin, vmax = compute_range(data, "p1_99")
             else:
                 vmin, vmax = compute_range(data, {"ratio": "p1_99"}.get(self.radial_filter, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
@@ -463,7 +473,6 @@ class RenderingMixin:
         The range is chosen afresh for what is now drawn, since the old
         one was in another unit. ``redraw`` False only records the choice
         (a preset draws itself)."""
-        from .presets import compute_range
         from .radial_filter import MODES
 
         if mode not in MODES:
@@ -495,8 +504,9 @@ class RenderingMixin:
             data = self.display_data()
             # the sigma modes have a natural range; the ratio takes the data's;
             # a coronagraph image shown as it is needs its tails cut
-            plain = "p1_99" if self.is_coronagraph() else "minmax"
+            plain = "p1_99" if self.is_coronagraph() else self.usual_range()
             vmin, vmax = compute_range(data, {"off": plain, "ratio": "p1_99"}.get(mode, (-1.5, 4.0)))
+            vmin, vmax = self.about_the_middle(vmin, vmax)
             self.set_range(vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
@@ -675,6 +685,9 @@ class RenderingMixin:
             csys_record,
         )
         draw_at_screen_resolution(im)
+        self.paint_composite(im)
+        if stored_xlim is None:
+            stored_xlim, stored_ylim = self.composite_field() or (None, None)
 
         if stored_xlim is not None and stored_ylim is not None:
             ax.set_xlim(stored_xlim)
@@ -692,6 +705,7 @@ class RenderingMixin:
         if self.compact_plot:
             self._make_compact(ax, cb, bar_min, bar_max)
 
+        self.draw_composite_over(ax)
         self._draw_beam(ax)
 
         self._draw_solar_disk(ax)
@@ -1213,9 +1227,11 @@ class RenderingMixin:
         title, image_time = self._title_and_time(
             fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
         )
+        full = self._full_title(title, self.stokes_combo.currentText())
+        if self.shown_composite() is not None:
+            title = full = self.composite_title(full, image_time)
         self.plot_title = title
-        title = self._full_title(title, self.stokes_combo.currentText())
-        ax.set_title("" if self.compact_plot else self._fit_title(title))
+        ax.set_title("" if self.compact_plot else self._fit_title(full))
         self.show_observation_time(image_time)
 
     def _title_and_time(self, fits_flag, header, csys_record, name, planes, plane, compared):
@@ -1248,7 +1264,11 @@ class RenderingMixin:
 
     def _add_colorbar(self, ax, im, stretch, vmin_val, vmax_val):
         """Add the colorbar (dropping out-of-range ticks for non-linear
-        stretches); a slim one, close to the image, for a compact plot."""
+        stretches); a slim one, close to the image, for a compact plot. The
+        picture of a composite has a key instead (make_room_for_key)."""
+        if self.painted_composite() is not None:
+            self.colorbar = None
+            return None
         if self.compact_plot:
             if not self.pane_colorbar:
                 self.colorbar = None
@@ -1411,14 +1431,16 @@ class RenderingMixin:
             if self.compact_plot:
                 vmin, vmax, stretch, _gamma = self._last_norm_params
                 self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
+            if self.shown_composite() is not None:
+                self._apply_layout_settings()  # (its key is of the theme)
         else:
             self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
         self.canvas.draw_idle()
 
     def _draw_beam(self, ax):
-        """Draw the restoring beam ellipse if enabled."""
-        # Draw beam if available
-        if self.psf and self.show_beam_checkbox.isChecked():
+        """Draw the restoring beam ellipse if enabled. (Those of a composite
+        are among its marks: mark_composite.)"""
+        if self.psf and self.show_beam_checkbox.isChecked() and self.shown_composite() is None:
             try:
                 if isinstance(self.psf["major"]["value"], list):
                     major_deg = float(self.psf["major"]["value"][0]) / 3600.0
@@ -1458,6 +1480,7 @@ class RenderingMixin:
             not self.psf
             or not hasattr(self, "beam_properties")
             or not self.beam_properties
+            or self.shown_composite() is not None
         ):
             return
 
@@ -1626,7 +1649,11 @@ class RenderingMixin:
 
     def _apply_layout_settings(self):
         """Set the figure's margins, again whenever the canvas is resized."""
-        self.figure.subplots_adjust(**{key[len("pad_"):]: pad for key, pad in self.plot_margins().items()})
+        margins = {key[len("pad_"):]: pad for key, pad in self.plot_margins().items()}
+        if self.shown_composite() is not None:
+            margins = self.make_room_for_key(margins)
+        self.figure.subplots_adjust(**margins)
+        self.mark_composite()
 
     def _fit_title(self, title):
         """``title`` on two lines (the time, then the rest) when the canvas

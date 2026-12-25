@@ -453,6 +453,10 @@ class Track(QWidget):
             self.hovered.emit(index)
             self.update()
 
+    def look_away(self):
+        """Nothing is under the mouse, until it moves."""
+        self._look_at(-1)
+
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.LeftButton:
             super().mouseReleaseEvent(event)
@@ -485,7 +489,7 @@ class Track(QWidget):
 
     def leaveEvent(self, event):
         super().leaveEvent(event)
-        self._look_at(-1)
+        self.look_away()
 
 
 def _decimals(times):

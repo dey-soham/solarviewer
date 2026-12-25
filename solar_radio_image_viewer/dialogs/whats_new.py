@@ -35,7 +35,7 @@ NEW = (
     ("Several images", (
         Thing("Composite image", "Several images in one picture, each at its place on the Sun: every frequency in a "
               "colour of its own, radio over EUV, three channels as red, green and blue.",
-              "Image → Composite → Show composite", "C"),
+              ("tool", "Composite"), "C"),
         Thing("Overview", "All images of a folder at a glance, small, by time and frequency.", "View → Overview"),
         Thing("Difference images", "The image minus the one before it, or minus a base; the next image brings the "
               "next difference.", "Image → Difference → Running"),
