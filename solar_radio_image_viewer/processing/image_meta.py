@@ -408,7 +408,7 @@ def header_time(header):
         found = (str(header.get(key) or "").strip() for key in keys)
         return [text for text in found if text and not text.startswith(_CASA_DAY_0)]
 
-    scale = str(header.get("TIMESYS") or "").strip().upper()
+    scale = _scale_of(header)
     starts, clocks = texts(_START_KEYS), texts(_CLOCK_KEYS)
     joined = [f"{day}T{clock}" for day in starts for clock in clocks[:1]]
     for text in starts + joined + texts(_OTHER_KEYS):
@@ -423,6 +423,13 @@ def header_time(header):
     if days:
         return days[0].date().isoformat()
     return next(iter(starts + texts(_OTHER_KEYS)), None)
+
+
+def _scale_of(header):
+    """The scale of time a FITS ``header`` names, "" for none. That GONG's
+    magnetograms have GPS time stands only in the comments of theirs."""
+    said = [str(header.get(key) or "").strip().upper() for key in ("TIMESYS", "TELESCOP", "IMTYPE", "DTYPE")]
+    return said[0] or ("GPS" if said[1].endswith("GONG") and said[2:] == ["MAGNETIC", "OBSERVE"] else "")
 
 
 def _in_utc(text, scale):
