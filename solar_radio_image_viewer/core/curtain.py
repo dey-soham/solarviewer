@@ -15,7 +15,9 @@ import numpy as np
 from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import to_rgba
+from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
+from matplotlib.ticker import FixedFormatter, FixedLocator
 
 from ..processing.image_meta import coordsys_from_record
 from ..processing.pictures import Place, pixel_box
@@ -42,6 +44,7 @@ class Curtain:
         self._above = None  # the canvas above the image, without the title
         self._titled = None  # (the title, the rows and columns it is in) on the canvas
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
+        self._numbers = None  # what draws such a scale: see _bar_without_numbers
 
     # ------------------------------------------------------------ pictures
     def show(self, picture, title):
@@ -67,7 +70,7 @@ class Curtain:
 
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
-        self._over = self._above = self._titled = self._bar = None
+        self._over = self._above = self._titled = self._bar = self._numbers = None
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -188,20 +191,14 @@ class Curtain:
             and not artist.get_animated()
             and not self._own(artist)
         ]
-        renderer = RendererAgg(*pane.figure.bbox.size, pane.figure.dpi)
-        for artist in sorted(artists, key=lambda artist: artist.get_zorder()):
-            artist.draw(renderer)
+        drawn = self._drawn_apart(sorted(artists, key=lambda artist: artist.get_zorder()))
         left, right, top, bottom = pixel_box(self.place)
-        drawn = np.asarray(renderer.buffer_rgba())
-        above = drawn[:top].astype(np.uint16)
-        bare = np.asarray(pane.canvas.buffer_rgba())[0, 0].astype(np.uint16)
-        above[..., :3] = (above[..., :3] * above[..., 3:] + bare[:3] * (255 - above[..., 3:]) + 127) // 255
-        above[..., 3] = bare[3]
+        above = self._on_paper(drawn[:top])
         drawn = drawn[top:bottom, left:right]
         rows, columns = np.nonzero(drawn[..., 3])
         opacity = drawn[rows, columns, 3].astype(np.uint16)[:, None]
         over = rows, columns, drawn[rows, columns, :3] * opacity + 127, 255 - opacity
-        return over, above.astype(np.uint8)
+        return over, above
 
     def _draw_title(self, text):
         pane, title = self._pane, self._pane.image_plot.axes.title
@@ -223,23 +220,50 @@ class Curtain:
 
     def _draw_bar(self, picture):
         """The colorbar with the scale of the picture, where that is not the
-        one it has."""
+        one it has. Its colours are the same from the lowest to the highest
+        for any scale: only the numbers along it are others."""
         pane, bar = self._pane, self._pane.colorbar
         vmin, vmax, stretch, _gamma = pane._last_norm_params
         shown = self._bar.range if self._bar is not None else (vmin, vmax)
         if bar is None or (picture.range == shown and (stretch not in FITTED_STRETCHES or picture is self._bar)):
             return
-        named = bar.ax.get_xlabel() if pane.compact_plot else bar.ax.get_ylabel()
-        self._clear(self._pixels_of(bar.ax))
-        try:
-            pane.scale_colorbar(ScalarMappable(picture.norm, pane.image_plot.get_cmap()), stretch, *picture.range)
-            if not pane.compact_plot and not pane.plot_style().get("colorbar_label"):
-                bar.set_label(scaled_unit(bar, pane.display_unit()))
-            bar.ax.draw(pane.canvas.get_renderer())
-        finally:
-            pane.scale_colorbar(pane.image_plot, stretch, vmin, vmax)
-            bar.set_label(named)
+        scale = ScalarMappable(picture.norm, pane.image_plot.get_cmap())
+        if self._numbers is None:
+            self._numbers = self._bar_without_numbers(scale)
+        numbers, line, bare, pixels = self._numbers
+        np.asarray(pane.canvas.buffer_rgba())[pixels] = bare[pixels]
+        pane.scale_colorbar(numbers, scale, stretch, *picture.range)
+        if not pane.compact_plot and not pane.plot_style().get("colorbar_label"):
+            numbers.set_label(scaled_unit(numbers, pane.display_unit()))
+        _copy_ticks(_axis_along(numbers), line)
+        line.draw(pane.canvas.get_renderer())
+        self._numbers = numbers, line, bare, self._pixels_of(line)
         self._bar = picture
+
+    def _bar_without_numbers(self, scale):
+        """To draw the numbers of a ``scale`` on the pane's colorbar: another
+        colorbar to take them from; an axis in the place and the style of
+        that of the pane's, from 0 to 1, to draw them with; the canvas as it
+        is without any; and the rows and columns of it with numbers now."""
+        pane, bar = self._pane, self._pane.colorbar
+        own = _axis_along(bar)
+        figure = Figure(pane.figure.get_size_inches(), pane.figure.dpi)
+        place = bar.ax.get_position()
+        numbers = figure.colorbar(scale, cax=figure.add_axes(place), orientation=bar.orientation)
+        axes = figure.add_axes(place)
+        line = axes.xaxis if bar.orientation == "horizontal" else axes.yaxis
+        for which in ("major", "minor"):
+            line.set_tick_params(which, **own.get_tick_params(which))
+        line.set_label_position(own.get_label_position())
+        line.label.update_from(own.label)
+        bare = np.array(pane.canvas.buffer_rgba())
+        pixels = self._pixels_of(bar.ax)
+        own.set_visible(False)
+        try:
+            bare[pixels] = self._on_paper(self._drawn_apart([bar.ax])[pixels])
+        finally:
+            own.set_visible(True)
+        return numbers, line, bare, pixels
 
     # ---------------------------------------------------------- the canvas
     def _pixels_of(self, artist):
@@ -255,7 +279,47 @@ class Curtain:
             slice(int(np.clip(x0 - 1, 0, width)), int(np.clip(x1 + 2, 0, width))),
         )
 
-    def _clear(self, pixels):
-        """The canvas is bare there, in the figure's colour (its corner's)."""
-        drawn = np.asarray(self._pane.canvas.buffer_rgba())
-        drawn[pixels] = drawn[0, 0]
+    def _drawn_apart(self, artists):
+        """The pixels of a canvas like the pane's with ``artists`` alone."""
+        figure = self._pane.figure
+        renderer = RendererAgg(*figure.bbox.size, figure.dpi)
+        for artist in artists:
+            artist.draw(renderer)
+        return np.asarray(renderer.buffer_rgba())
+
+    def _on_paper(self, drawn):
+        """Pixels ``drawn`` apart on the figure's colour (that of the
+        canvas's corner)."""
+        paper = np.asarray(self._pane.canvas.buffer_rgba())[0, 0].astype(np.uint16)
+        pixels = drawn.astype(np.uint16)
+        opacity = pixels[..., 3:]
+        pixels[..., :3] = (pixels[..., :3] * opacity + paper[:3] * (255 - opacity) + 127) // 255
+        pixels[..., 3] = paper[3]
+        return pixels.astype(np.uint8)
+
+
+def _axis_along(bar):
+    """The axis with the numbers of a colorbar."""
+    return bar.ax.xaxis if bar.orientation == "horizontal" else bar.ax.yaxis
+
+
+def _copy_ticks(axis, line):
+    """Put the ticks of a colorbar's ``axis`` on ``line``, an axis from 0 to
+    1. Drawn there they take a fifth of the time: the scale of a stretch is
+    slow, and Matplotlib works out the place of each tick some ten times."""
+    to_line = axis.get_transform().transform
+    low, high = to_line(axis.get_view_interval())
+    for minor, formatter, put, name in (
+        (False, axis.get_major_formatter(), line.set_major_locator, line.set_major_formatter),
+        (True, axis.get_minor_formatter(), line.set_minor_locator, line.set_minor_formatter),
+    ):
+        ticks = axis.get_ticklocs(minor=minor)
+        names = FixedFormatter(formatter.format_ticks(ticks))
+        names.set_offset_string(formatter.get_offset())
+        put(FixedLocator((np.asarray(to_line(ticks)) - low) / (high - low)))
+        name(names)
+    if axis.axis_name == "x":  # (a compare pane keeps those at the ends within its strip)
+        for label, there in zip(axis.get_ticklabels(), line.get_ticklabels()):
+            there.set_horizontalalignment(label.get_horizontalalignment())
+    line.offsetText.set_visible(axis.offsetText.get_visible())
+    line.set_label_text(axis.label.get_text())
