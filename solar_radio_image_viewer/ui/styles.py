@@ -455,7 +455,8 @@ def get_stylesheet(palette, is_dark=True):
     )
     arrow_up = f"{assets}/spinbox_up{suffix}.png"
     arrow_down = f"{assets}/spinbox_down{suffix}.png"
-    arrow_off = f"{assets}/spinbox_down_off{suffix}.png"
+    arrow_up_off = f"{assets}/spinbox_up_off{suffix}.png"
+    arrow_down_off = f"{assets}/spinbox_down_off{suffix}.png"
     switch_on = f"{assets}/switch_on{suffix}.svg"
     switch_off = f"{assets}/switch_off{suffix}.svg"
     check_on = f"{assets}/check_on{suffix}.svg"
@@ -1451,7 +1452,7 @@ def get_stylesheet(palette, is_dark=True):
         height: 6px;
     }}
     QComboBox::down-arrow:disabled {{
-        image: url({arrow_off});
+        image: url({arrow_down_off});
     }}
     QSpinBox::up-button, QDoubleSpinBox::up-button,
     QDateEdit::up-button, QTimeEdit::up-button, QDateTimeEdit::up-button {{
@@ -1489,6 +1490,14 @@ def get_stylesheet(palette, is_dark=True):
         image: url({arrow_down});
         width: 10px;
         height: 6px;
+    }}
+    QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
+    QDateEdit::up-arrow:disabled, QTimeEdit::up-arrow:disabled, QDateTimeEdit::up-arrow:disabled {{
+        image: url({arrow_up_off});
+    }}
+    QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled,
+    QDateEdit::down-arrow:disabled, QTimeEdit::down-arrow:disabled, QDateTimeEdit::down-arrow:disabled {{
+        image: url({arrow_down_off});
     }}
     QComboBox QAbstractItemView {{
         background-color: {p['surface_elevated']};
