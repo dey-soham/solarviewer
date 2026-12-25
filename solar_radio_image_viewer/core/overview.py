@@ -299,6 +299,7 @@ class Overview(QWidget):
         self._size.setRange(SMALLEST // STEP, LARGEST // STEP)
         self._size.setPageStep(2)
         self._size.setValue(round(saved(*SIZE) / STEP))
+        self._size_chosen = settings.contains(SIZE[0])  # by the user, now or another time
         self._size.valueChanged.connect(self._resize_pictures)
         layout.addWidget(self._size)
         # What goes first in a narrow pane
@@ -491,8 +492,22 @@ class Overview(QWidget):
     def _choose_way(self, _button):
         self._wants_table = self._both.isChecked()
         QSettings("SolarViewer", "SolarViewer").setValue(BY_FREQUENCY[0], self._wants_table)
+        middle = self.grid.steady()
+        when = self._time_and_frequency(self._paths[middle])[0] if middle >= 0 else None
         self._arrange()
-        self.grid.centre_on(self._on_screen())
+        if self._order != "time" and not self._wants_table:
+            self._show_first()
+        else:
+            self.grid.centre_on(self._nearest(middle, when))
+
+    def _nearest(self, number, when):
+        """The picture ``number``, or if that is not here the one nearest to
+        its time ``when``: where one looks stays in sight."""
+        if self.grid.cells.holds(number):
+            return number
+        times = [self._time_and_frequency(self._paths[one])[0] for one in self.grid.cells.numbers.tolist()]
+        away = np.array([np.nan if None in (one, when) else abs(one - when) for one in times])
+        return int(self.grid.cells.numbers[np.nanargmin(away)]) if np.isfinite(away).any() else self._on_screen()
 
     def _choose_order(self, name):
         self._order = name
@@ -541,6 +556,7 @@ class Overview(QWidget):
     def _arrange(self):
         """Have the pictures of the images there are stand as they are to."""
         table = self._table if self._both.isChecked() else None
+        self._suit_size()
         size = self._picture_size()
         if table is not None:
             days = _where_days_change(table.seconds)
@@ -674,9 +690,27 @@ class Overview(QWidget):
         folder = os.path.dirname(path)
         return path if folder == os.path.dirname(self._pane.source_path()) else folder
 
-    def _picture_size(self):
+    def _suit_size(self):
+        """Till the user chooses a size all the frequencies of a table are in
+        sight, if they can be: what drifts through them is seen as one. (With a
+        selection the bar at the foot is over the last of them.)"""
+        if self._size_chosen:
+            return
+        steps, usual = range(self._size.minimum(), self._size.maximum()), round(SIZE[1] / STEP)
+        if self._table is not None and self._both.isChecked():
+            rows, room = len(self._table.paths), self.height() - self._bar.sizeHint().height()
+            steps = [
+                step for step in steps[: usual - steps[0] + 1]
+                if self.grid.height_for(rows, self._picture_size(step * STEP)[1]) <= room
+            ] or steps[:1]
+            usual = steps[-1]
+        self._size.blockSignals(True)
+        self._size.setValue(usual)
+        self._size.blockSignals(False)
+
+    def _picture_size(self, side=None):
         """The width and height of a picture, in the shape of the pane's view."""
-        ax, side = self._pane._nav_axes(), self._size.value() * STEP
+        ax, side = self._pane._nav_axes(), side or self._size.value() * STEP
         if ax is None:
             return side, side
         width, height = (abs(end - start) for start, end in (ax.get_xlim(), ax.get_ylim()))
@@ -684,6 +718,7 @@ class Overview(QWidget):
         return tuple(max(LEAST, round(side * one / most)) for one in (width, height))
 
     def _resize_pictures(self, value):
+        self._size_chosen = True
         QSettings("SolarViewer", "SolarViewer").setValue(SIZE[0], value * STEP)
         self._settle.start(SETTLE_MS)
         self.grid.set_size(self._picture_size())
@@ -952,7 +987,7 @@ class Overview(QWidget):
     def _say(self, number):
         """The status line says which image is under the mouse, or that the
         keys came to; -1: none."""
-        pane, bar = self._pane, getattr(self.window(), "statusBar", None)
+        bar = getattr(self.window(), "statusBar", None)
         if number < 0:
             if self._said and bar is not None and bar().currentMessage() == self._said:
                 bar().clearMessage()
@@ -970,8 +1005,12 @@ class Overview(QWidget):
             said.append(known.left_out)
         elif known is not None and known.peak is not None:
             said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
-        self._said = " · ".join(said)
-        pane.show_status_message(self._said, flush=False)
+        self._tell(" · ".join(said))
+
+    def _tell(self, text):
+        """In the status line, till the mouse is over something else."""
+        self._said = text
+        self._pane.show_status_message(text, flush=False)
 
     def _time_and_frequency(self, path):
         """Of an image, in seconds and in Hz, each None if it is not known."""
@@ -1102,10 +1141,17 @@ class Overview(QWidget):
         self._take_images()
         self.follow()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if not self._size_chosen and event.size().height() != event.oldSize().height():
+            self._suit_size()
+            self._settle.start(SETTLE_MS)  # (which gives the pictures their size)
+
     def begin(self):
         """It was opened: at the image on screen. (Shown again with its tab it
         is where the user left it.)"""
         self.grid.centre_on(self._on_screen())
+        self._tell("Overview: a double-click shows an image, a drag selects several, Esc goes back")
 
     def hideEvent(self, event):
         """Nothing is read for a page that nobody sees."""

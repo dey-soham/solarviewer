@@ -37,6 +37,7 @@ CAPTION = 17  # px under it
 GAP = 2  # px between two cells, at least
 TABLE_PAD = 3  # the same in a table, whose pictures stand closer
 LINE = 15  # px of a line of the headings
+HEAD = 2 * LINE + SPACE_XS  # px that those of the columns take
 SCROLL_MS = 30  # how often it scrolls while the mouse is held beyond its edge
 NOTCH = 120  # of the wheel, in eighths of a degree
 
@@ -260,9 +261,8 @@ class PictureGrid(QAbstractScrollArea):
             self.viewport().update(self._on_view(self.cells.rect(number)).adjusted(-2, -2, 2, 2))
 
     def _lay_out(self):
-        """Work out where the pictures stand. The image on screen, if it is in
-        sight, or else what is in the middle, stays where it is."""
-        steady = self._steady()
+        """Work out where the pictures stand. One of them stays where it is."""
+        steady = self.steady()
         before = self._on_view(self.cells.rect(steady)).center() if steady >= 0 else None
         self._head = self._head_size()
         width, height = self.picture_size
@@ -282,7 +282,10 @@ class PictureGrid(QAbstractScrollArea):
         self.viewport().update()
         self.moved.emit()
 
-    def _steady(self):
+    def steady(self):
+        """The picture that stays where it is when they are put another way:
+        the image on screen, if it is in sight, or else what is in the middle;
+        -1 where there is none."""
         sight = self._sight()
         if self.cells.holds(self.current) and sight.contains(self.cells.rect(self.current).center()):
             return self.current
@@ -294,7 +297,12 @@ class PictureGrid(QAbstractScrollArea):
             return 0, 0
         metrics = QFontMetricsF(self._font())
         widest = max((metrics.horizontalAdvance(text) for text in self._headings.rows), default=0)
-        return math.ceil(widest) + SPACE_S + SPACE_S, 2 * LINE + SPACE_XS
+        return math.ceil(widest) + SPACE_S + SPACE_S, HEAD
+
+    def height_for(self, rows, height):
+        """How high this is with so many rows of a table in sight, whose
+        pictures are ``height`` high."""
+        return HEAD + rows * (height + 2 * TABLE_PAD) + self.horizontalScrollBar().sizeHint().height()
 
     def _set_ranges(self):
         for bar, room, extent, step in zip(
@@ -549,14 +557,16 @@ class PictureGrid(QAbstractScrollArea):
             return -1
         return self.cells.at(self._on_sheet(point))
 
-    def _headed(self, point):
-        """The pictures whose heading is at a ``point`` of the widget."""
-        at, beside, over = self._on_sheet(point), point.x() < self._head[0], point.y() < self._head[1]
+    def _heading_at(self, point):
+        """The heading at a ``point`` of the widget, and the pictures it is of:
+        "" and none where there is none."""
+        beside, over, at = point.x() < self._head[0], point.y() < self._head[1], self._on_sheet(point)
         if beside == over:
-            return []
-        far = 1 << 30
-        strip = QRect(0, at.y(), far, 1) if beside else QRect(at.x(), 0, 1, far)
-        return self.cells.within(strip).tolist()
+            return "", []
+        line = self.cells.lines(1, at.y(), at.y()) if beside else self.cells.lines(0, at.x(), at.x())
+        texts = (self._headings.rows if beside else self._headings.columns)[line]
+        numbers = self.cells.table[line] if beside else self.cells.table[:, line]
+        return (texts[0], numbers[numbers >= 0].tolist()) if texts else ("", [])
 
     def mousePressEvent(self, event):
         if event.button() != Qt.LeftButton:
@@ -564,7 +574,7 @@ class PictureGrid(QAbstractScrollArea):
             return
         self.touched, self._keyed = True, False
         keeps = event.modifiers() & (Qt.ControlModifier | Qt.ShiftModifier)
-        headed = self._headed(event.pos())
+        _heading, headed = self._heading_at(event.pos())
         if headed:
             self.select(self.selected | set(headed) if keeps else headed)
             return
@@ -591,6 +601,8 @@ class PictureGrid(QAbstractScrollArea):
     def mouseMoveEvent(self, event):
         if self._press is None or not event.buttons() & Qt.LeftButton:
             self._look_at(self._picture_at(event.pos()))
+            headed = self._heading_at(event.pos())[1]
+            self.viewport().setCursor(Qt.PointingHandCursor if headed else Qt.ArrowCursor)
             return
         self._mouse_at = event.pos()
         far = (self._on_view(QRect(self._press, QSize(1, 1))).topLeft() - event.pos()).manhattanLength()
@@ -650,6 +662,8 @@ class PictureGrid(QAbstractScrollArea):
             why = self._source.why_none(number) if number >= 0 else ""
             if why:
                 QToolTip.showText(event.globalPos(), why, self.viewport(), self._on_view(self.cells.rect(number)))
+            elif self._heading_at(event.pos())[1]:
+                QToolTip.showText(event.globalPos(), f"Select all at {self._heading_at(event.pos())[0]}", self.viewport())
             else:
                 QToolTip.hideText()
             return True
