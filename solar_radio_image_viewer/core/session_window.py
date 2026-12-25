@@ -542,8 +542,12 @@ class SessionsMixin:
             some, of = (f"{shown} of {total}", total) if refused else (shown, shown)
             said = f"{what}: {some} image{'' if of == 1 else 's'} opened"
         if waiting:
-            wait = "1 waits" if len(waiting) == 1 else f"{len(waiting)} wait"
-            said += f" · {wait} for a connection to {', '.join(sorted(set(waiting)))}"
+            of, connection = ", ".join(sorted(set(waiting))), self.remote_connection
+            one = len(waiting) == 1
+            if connection is not None and connection.is_connected() and of == connection.connection_info:
+                said += f" · {'1 comes' if one else f'{len(waiting)} come'} from {of}"  # (at once)
+            else:
+                said += f" · {'1 waits' if one else f'{len(waiting)} wait'} for a connection to {of}"
         self.statusBar().showMessage(said)
         self._say_what_is_not_as_it_was(refused, files, total)
 
