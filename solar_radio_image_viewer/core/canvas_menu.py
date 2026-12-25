@@ -9,7 +9,7 @@ annotation has a menu of its own (tools/annotations.py).
 import logging
 import math
 
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication, QMenu
 
@@ -48,22 +48,26 @@ class CanvasMenuMixin:
         self.canvas.mpl_connect("button_release_event", self._menu_released)
 
     def _menu_pressed(self, event):
-        # (event.inaxes goes by the view drawn last: there may be a new one)
+        # (event.inaxes goes by the view drawn last: there may be a new one;
+        # and with another button held something is being dragged)
         ax = self._nav_axes()
-        on_image = event.button == 3 and ax is not None and ax.bbox.contains(event.x, event.y)
-        self._menu_press = (event.x, event.y) if on_image else None
+        alone = event.button == 3 and event.guiEvent.buttons() == Qt.RightButton
+        self._menu_press = (event.x, event.y) if alone and ax is not None and ax.bbox.contains(event.x, event.y) else None
 
     def _menu_released(self, event):
         """A right click, not a drag, on nothing that has a menu itself."""
         pressed, self._menu_press = self._menu_press, None
-        if pressed is None or event.button != 3 or event.x is None:
+        if pressed is None or event.button != 3 or event.x is None or event.guiEvent.buttons() != Qt.NoButton:
             return
         away = max(abs(event.x - pressed[0]), abs(event.y - pressed[1]))
         if away > CLICK_PX * self.canvas.device_pixel_ratio:
             return
         if not (self.annotating and self._annot_at(event)):
+            # The place that the readout is of: event.x and event.y are cut to
+            # whole pixels, which a screen of 125 % has more of than the mouse
+            place = self.canvas.mouseEventCoords(event.guiEvent)
             # (once all that follows the mouse knows that the button is up)
-            QTimer.singleShot(0, lambda: self._open_canvas_menu(event.x, event.y))
+            QTimer.singleShot(0, lambda: self._open_canvas_menu(*place))
 
     def _open_canvas_menu(self, at_x, at_y):
         """The menu, at the mouse, of the place ``at_x``, ``at_y`` on the canvas."""

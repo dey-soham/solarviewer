@@ -946,8 +946,10 @@ class RoiStatsMixin:
         return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX * self.canvas.device_pixel_ratio
 
     def _region_release(self, event):
+        if event.button != 1:
+            return  # (another button, in the middle of a drag)
         press, self._region_press_at = self._region_press_at, None
-        if press is None or event.button != 1:
+        if press is None:
             return
         layer = self._region_layer
         preview, layer.preview = layer.preview, None

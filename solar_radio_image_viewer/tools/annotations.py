@@ -838,8 +838,10 @@ class AnnotationsMixin:
         if event.button == 3:
             self._annot_menu_release(event)
             return
+        if event.button != 1:
+            return
         press, self._annot_press_at = self._annot_press_at, None
-        if press is None or event.button != 1 or not self.annotating:
+        if press is None or not self.annotating:
             return
         if press["dragging"]:
             self._annot_live = None
@@ -898,7 +900,7 @@ class AnnotationsMixin:
         pressed, self._annot_menu_press = getattr(self, "_annot_menu_press", None), None
         if not self.annotating or pressed is None or event.x is None:
             return
-        if max(abs(event.x - pressed[0]), abs(event.y - pressed[1])) > CLICK_PX:
+        if max(abs(event.x - pressed[0]), abs(event.y - pressed[1])) > CLICK_PX * self.canvas.device_pixel_ratio:
             return
         hit = self._annot_at(event)
         if hit is None:
