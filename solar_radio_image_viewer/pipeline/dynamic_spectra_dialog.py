@@ -7,9 +7,11 @@ server (directly or through Slurm).
 
 The science and the reading of the MS are in ``make_dynamic_spectra.py``, a
 single file run in a subprocess here (so casacore never meets Qt) or piped to
-the server's container; the ssh, Slurm and container mechanics are in
-``remote_dynspec.py``. This file is the interface only: the module-level
-functions at the top are its logic (no Qt), the classes below are the window.
+the server's container; of it, only the planning is used in this process (it
+needs no casacore), to tell what a run will make. The ssh, Slurm and container
+mechanics are in ``remote_dynspec.py``. This file is the interface only: the
+module-level functions at the top are its logic (no Qt), the classes below are
+the window.
 """
 
 import json
@@ -25,7 +27,9 @@ import sys
 import threading
 import time
 from datetime import datetime, timedelta
+from functools import lru_cache
 
+import numpy as np
 from PyQt5.QtCore import QCoreApplication, QEvent, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import (
@@ -60,6 +64,15 @@ from PyQt5.QtWidgets import (
 )
 
 from . import install_hint
+from .make_dynamic_spectra import (
+    BYTES_PER_CELL,
+    MANY_SUBBANDS,
+    MAX_ARRAY_BYTES,
+    MAX_COLUMNS,
+    pick_correlations,
+    plan_columns,
+    time_grid,
+)
 from .viewer_link import ViewerLink
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
@@ -71,11 +84,6 @@ from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicke
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
-MAX_AUTO_COLUMNS = 2048  # the engine's cap on frequency channels when it averages
-MANY_MS = 16  # from this many subbands, "auto" is one channel per subband
-MAX_CELLS = 6 * 1024 ** 3 // 20  # times x channels of the largest spectrum the engine makes
-# (these mirror make_dynamic_spectra.MAX_COLUMNS / MANY_SUBBANDS / MAX_ARRAY_BYTES per
-# BYTES_PER_CELL; a test compares them)
 # The products a spectrum can be made of, besides Stokes I (the mean of the first
 # or the last pair of LINEAR or CIRCULAR); as make_dynamic_spectra.POL_CHOICES
 LINEAR, CIRCULAR, STOKES = ("XX", "YY", "XY", "YX"), ("RR", "LL", "RL", "LR"), ("Q", "U", "V")
@@ -467,10 +475,10 @@ def normalize_summary(raw):
     """The engine's ``--list`` summary as one dict the window reads:
 
     count, items (name, path, nrow, nchan, nspw, fmin, fmax in MHz, windows
-    [[fmin, fmax, channels], ...] of its spectral windows, tmin, tmax in MJD
-    seconds, step (s) between its times, bytes, storage), nchan, nspw, fmin,
-    fmax, tmin, tmax, bytes, rows, corr (the correlations found). Missing
-    facts are None, 0 or empty.
+    [(fmin, fmax, channels, correlation types), ...] of its spectral windows,
+    tmin, tmax in MJD seconds, step (s) between its times, bytes, storage),
+    nchan, nspw, fmin, fmax, tmin, tmax, bytes, rows, corr (the correlations
+    found). Missing facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -497,7 +505,7 @@ def normalize_summary(raw):
                 "tmax": tmax,
                 "step": float(e.get("step_s") or 0),
                 "bytes": int(_first(e, "bytes", "size", default=0) or 0),
-                "windows": e.get("windows") or [],
+                "windows": [tuple(w) for w in e.get("windows") or []],
                 "storage": str(e.get("storage") or ""),
             }
         )
@@ -547,89 +555,43 @@ def effective_chanavg(freqres, spin_value):
     return 1 if freqres == "channel" else None
 
 
-def _windows_of(item):
-    """[(fmin, fmax, channels)] of an MS's spectral windows; where the summary
-    has only its totals, the channels are shared out evenly."""
-    if item.get("windows"):
-        return [tuple(w) for w in item["windows"]]
-    nchan, nspw = item.get("nchan") or 0, max(1, item.get("nspw") or 1)
-    fmin, fmax = item.get("fmin"), item.get("fmax")
-    base, extra = divmod(nchan, nspw)
-    windows, first = [], 0
-    for i in range(nspw):
-        n = base + (1 if i < extra else 0)
-        if fmin is None or fmax is None:
-            windows.append((None, None, n))
-        else:
-            step = (fmax - fmin) / max(1, nchan - 1)
-            windows.append((fmin + first * step, fmin + max(first, first + n - 1) * step, n))
-        first += n
-    return windows
+@lru_cache(maxsize=8)
+def _plan_bands(bands, freqres, chanavg, start, end):
+    """The engine's own planning of the spectral windows ``bands`` ((fmin,
+    fmax, channels) each, in MHz; their channels are evenly spaced): ({band:
+    its plan, None with no channel from ``start`` to ``end`` MHz}, "subband"
+    or "channel", how many channels are averaged into one)."""
+    channels = [np.linspace(fmin, fmax, n) * 1e6 for fmin, fmax, n in bands]
+    plans, _, mode, factor = plan_columns(channels, freqres, chanavg, start, end)
+    return dict(zip(bands, plans)), mode, factor
 
 
-def _channels_inside(window, start=None, end=None):
-    """How many of the evenly spaced channels of ``window`` (fmin, fmax,
-    channels) lie from ``start`` to ``end`` MHz (either None: no limit)."""
-    fmin, fmax, n = window
-    if fmin is None or n < 1 or (start is None and end is None):
-        return n
-    slack = 1e-6  # MHz, for ends given as a channel's own frequency
-    if n == 1 or fmax <= fmin:
-        inside = (start is None or fmin >= start - slack) and (end is None or fmin <= end + slack)
-        return n if inside else 0
-    step = (fmax - fmin) / (n - 1)
-    first = 0 if start is None else math.ceil((start - slack - fmin) / step)
-    last = n - 1 if end is None else math.floor((end + slack - fmin) / step)
-    return max(0, min(n - 1, last) - max(0, first) + 1)
+def _plan(summary, p):
+    """What the engine reads of the data with the settings ``p``: ([(item,
+    the plans of its spectral windows that are used), ...], mode, factor), as
+    _plan_bands; an MS without the product in the frequency range is not used."""
+    bands = dict.fromkeys(w[:3] for i in summary["items"] for w in i["windows"])  # (data cut in time has each often)
+    plans, mode, factor = _plan_bands(
+        tuple(bands), p.get("freqres", "auto"), p.get("chanavg") or 0, p.get("startfreq"), p.get("endfreq"))
+    used = []
+    for item in summary["items"]:
+        its = [plans[w[:3]] for w in item["windows"] if plans[w[:3]] and pick_correlations(w[3], p.get("pol", "I"))]
+        if its:
+            used.append((item, its))
+    return used, mode, factor
 
 
-def _plan_units(summary, start=None, end=None):
-    """The channels used of each distinct unit (MS or spectral window) as the
-    engine sees them: inputs at the same centre frequency (a run cut in time)
-    share theirs, so count once, and one with no channel from ``start`` to
-    ``end`` MHz is left out."""
-    seen = {}
-    for n, item in enumerate(summary["items"]):
-        for k, window in enumerate(_windows_of(item)):
-            if window[0] is not None and window[1] is not None:
-                key = int(round((window[0] + window[1]) / 2.0 * 1e3))  # centre, kHz
-            else:
-                key = ("input", n, k)
-            seen.setdefault(key, window)
-    units = [_channels_inside(window, start, end) for window in seen.values()]
-    if not units:
-        n = max(summary["nspw"], summary["count"], 1)
-        units = [max(1, (summary["nchan"] or n) // n)] * n
-    return [n for n in units if n > 0]
-
-
-def auto_freq_plan(summary, freqres="auto", chanavg=None, start=None, end=None):
-    """(channels, text): how many frequency channels the output will have for
-    the chosen resolution and range, and a few words on how they are made (as
-    the engine decides: chanavg None or 0 is auto, a number averages exactly
-    that many channels)."""
-    units = _plan_units(summary, start, end)
-    if not units:
-        return 0, "no channel of the data lies in the frequency range"
-    if freqres == "subband" or (freqres == "auto" and len(units) >= MANY_MS):
-        return len(units), "one per subband" if summary["count"] > 1 else "one per spectral window"
-
-    def channels(factor):
-        return sum(-(-n // factor) for n in units)
-
-    if chanavg and int(chanavg) >= 1:
-        factor = int(chanavg)
-    else:
-        factor = 1
-        while channels(factor) > MAX_AUTO_COLUMNS:
-            factor = max(factor + 1, -(-factor * channels(factor) // MAX_AUTO_COLUMNS))
-    return channels(factor), "as in the data" if factor == 1 else f"each the mean of {factor}"
-
-
-def _items_used(summary, p):
-    """The MS with a channel in the frequency range of the settings ``p``."""
-    start, end = p.get("startfreq"), p.get("endfreq")
-    return [i for i in summary["items"] if any(_channels_inside(w, start, end) for w in _windows_of(i))]
+def auto_freq_plan(summary, p):
+    """(channels, text): how many frequency channels the output will have with
+    the settings ``p``, and a few words on how they are made."""
+    used, mode, factor = _plan(summary, p)
+    if not used:
+        pol = p.get("pol", "I")
+        return 0, f"no {'channel of the' if pol == 'I' else pol} data lies in the frequency range"
+    channels = len(np.unique(np.concatenate([plan["cols"] for _, plans in used for plan in plans])))
+    if mode == "subband":
+        return channels, "one per subband" if summary["count"] > 1 else "one per spectral window"
+    return channels, "as in the data" if factor == 1 else f"each the mean of {factor}"
 
 
 def _typed_time(p, key):
@@ -651,30 +613,25 @@ def _times_used(first, last, p):
 
 
 def time_bins(summary, p):
-    """How many time bins the output will have, counted as the engine does; 0
-    where the time range holds none of the data, None if it cannot be told."""
-    items = [i for i in _items_used(summary, p) if i["tmin"] is not None and i["tmax"] is not None]
-    width, slack = p.get("binwidth"), 1e-5  # (s, the engine's TIME_TOL_S)
-    if not items or not width:
+    """How many time bins the output will have; 0 where the time range holds
+    none of the data, None if it cannot be told."""
+    items = [i for i, _ in _plan(summary, p)[0] if i["tmin"] is not None and i["tmax"] is not None]
+    if not items or not p.get("binwidth"):
         return None
     used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
-    if used is None:
-        return 0
-    start = math.floor((used[0] + slack) / width) * width
-    return max(1, math.floor((used[1] - start + slack) / width) + 1)
+    return time_grid(*used, p["binwidth"])[1] if used else 0
 
 
 def time_step(summary, p):
     """(seconds between the times of the data, 0 if not known; the share of the
     time bins that will be blank because they are shorter than that)."""
-    step, width = max([i["step"] for i in _items_used(summary, p)] or [0]), p.get("binwidth")
+    step, width = max([i["step"] for i, _ in _plan(summary, p)[0]] or [0]), p.get("binwidth")
     return step, 1 - width / step if width and width < 0.95 * step else 0
 
 
 def spectrum_text(summary, p):
     """What the output will be, e.g. "14,401 times × 244 channels, one per subband"."""
-    channels, how = auto_freq_plan(
-        summary, p.get("freqres", "auto"), p.get("chanavg"), p.get("startfreq"), p.get("endfreq"))
+    channels, how = auto_freq_plan(summary, p)
     if not channels:
         return how
     bins = time_bins(summary, p)
@@ -686,9 +643,9 @@ def spectrum_text(summary, p):
 
 def data_read(summary, p):
     """(bytes, MS) that a run with the settings ``p`` reads, about: only the MS
-    with a channel in the frequency range are read, and of them the time range."""
+    with the product in the frequency range are read, and of them the time range."""
     nbytes, count = 0.0, 0
-    for item in _items_used(summary, p):
+    for item, plans in _plan(summary, p)[0]:
         share = 1.0
         if item["tmin"] is not None and item["tmax"] is not None and item["tmax"] > item["tmin"]:
             used = _times_used(item["tmin"], item["tmax"], p)
@@ -696,11 +653,7 @@ def data_read(summary, p):
                 continue
             share = (used[1] - used[0]) / (item["tmax"] - item["tmin"])
         if not item["storage"].lower().startswith("lofar"):  # (there the rows are read whole)
-            windows = _windows_of(item)
-            total = sum(w[2] for w in windows)
-            if total:
-                inside = sum(_channels_inside(w, p.get("startfreq"), p.get("endfreq")) for w in windows)
-                share *= inside / total
+            share *= sum(plan["c1"] - plan["c0"] for plan in plans) / sum(w[2] for w in item["windows"])
         nbytes += share * item["bytes"]
         count += 1
     return nbytes, count
@@ -747,14 +700,16 @@ def describe_summary(summary, p=None):
     if count == 1:
         item = items[0] if items else {}
         spw = item.get("nspw", summary["nspw"])
-        layout = f"One MS with {summary['nchan'] or item.get('nchan', 0)} channels"
+        nchan = summary["nchan"] or item.get("nchan", 0)
+        layout = f"One MS with {nchan} channel{'s' if nchan != 1 else ''}"
         if spw > 1:
             layout += f" in {spw} spectral windows"
     else:
         layout = f"{count} Measurement Sets"
         if len(channels) == 1:
-            layout += f" of {channels.pop()} channels"
-        bands = len(_plan_units(summary))
+            nchan = channels.pop()
+            layout += f" of {nchan} channel{'s' if nchan != 1 else ''}"
+        bands = len({round((w[0] + w[1]) * 500) for i in items for w in i["windows"]})  # (centres to a kHz)
         if items and bands < count:  # an observation cut in time
             layout += f", {bands} frequency bands" if bands > 1 else ", one frequency band"
     rows = [("Layout", layout)]
@@ -768,7 +723,8 @@ def describe_summary(summary, p=None):
         start, end = mjd_seconds_to_text(summary["tmin"]), mjd_seconds_to_text(summary["tmax"])
         if end[:10] == start[:10]:
             end = end[11:]  # (the same day)
-        rows.append(("Time", f"{start} to {end} UTC, {format_duration(summary['tmax'] - summary['tmin'])}"))
+        lasts = summary["tmax"] - summary["tmin"]
+        rows.append(("Time", f"{start} to {end} UTC, {format_duration(lasts)}" if lasts else f"{start} UTC, one time"))
     size = format_size(summary["bytes"]) if summary["bytes"] else "?"
     if summary["rows"]:
         size += f", {format_count(summary['rows'])} rows"
@@ -1081,9 +1037,8 @@ def validate_params(p, summary=None):
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
     if summary and all(level != "error" for _, _, level in out):  # (before a wait in the queue, not after it)
-        channels = auto_freq_plan(summary, p.get("freqres", "auto"), p.get("chanavg"), fstart, fend)[0] or 0
-        times = time_bins(summary, p) or 0
-        if times * channels > MAX_CELLS:
+        channels, times = auto_freq_plan(summary, p)[0], time_bins(summary, p) or 0
+        if times * channels * BYTES_PER_CELL > MAX_ARRAY_BYTES:
             err("binwidth", f"The spectrum would be too large: {times:,} times × {channels:,} channels. "
                             "Make the time bin longer, or average the channels.")
     return out
@@ -2157,8 +2112,8 @@ class DynamicSpectraDialog(QDialog):
                                 "Longer bins make a smaller file with less noise.",
             self.pol_combo: "Stokes I, or one correlation of the data, as amplitudes. "
                             "Where one hand is flagged, Stokes I is the other alone.",
-            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_MS} subbands "
-                                f"on, else keeps the data's own (averaged, if there are more than {MAX_AUTO_COLUMNS}).",
+            self.freqres_combo: f"The frequency channels of the spectrum. Auto makes one per subband from {MANY_SUBBANDS} subbands "
+                                f"on, else keeps the data's own (averaged, if there are more than {MAX_COLUMNS}).",
             self.chunk_spin: "How much data each CPU reads at a time. It takes about three times as much memory: "
                              "lower it if memory is short.",
             self.autocorr_check: "Make the spectrum from the autocorrelations alone: the total power each antenna "
@@ -2353,6 +2308,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _product_chosen(self, _index):
         self._product = self.pol_combo.currentData()
+        self._plan_changed()
 
     def _host_key(self):
         host = getattr(self._conn, "host", "") if self._conn is not None else ""
@@ -2970,7 +2926,7 @@ class DynamicSpectraDialog(QDialog):
         self.chanavg_spin.setSpecialValueText("None" if channels == "channel" else "Auto")
         self.chanavg_spin.setToolTip({
             "auto": "How many neighbouring channels are averaged into one. Auto averages only "
-                    f"when there would be more than {MAX_AUTO_COLUMNS}.",
+                    f"when there would be more than {MAX_COLUMNS}.",
             "channel": "How many neighbouring channels are averaged into one; None keeps each as it is.",
             "subband": "Nothing to set: all the channels of a subband are averaged into one.",
         }[channels])

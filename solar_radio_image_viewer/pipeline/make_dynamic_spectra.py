@@ -81,8 +81,11 @@ import os
 
 # The engine parallelises with processes: keep BLAS/OpenMP from starting a thread
 # pool per worker (they spin and burn CPU).  Must be set before numpy is imported.
-for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
-    os.environ.setdefault(_k, "1")
+# (Not where this file is imported, as the window does for the planning: what
+# that process starts would inherit it.)
+if __name__ == "__main__":
+    for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(_k, "1")
 
 import re
 import sys
@@ -708,8 +711,9 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
             "name": i["name"], "path": i["path"], "nrow": i["nrow"],
             "nchan": i["nchan"], "nspw": i["nspw"],
             "fmin_mhz": i["fmin"] / 1e6, "fmax_mhz": i["fmax"] / 1e6,
-            "windows": [[f.min() / 1e6, f.max() / 1e6, len(f)] for f in  # of each spectral window
-                        {v["spw"]: v["freq"] for v in i["dd"].values() if len(v["freq"])}.values()],
+            # of each data description (a spectral window with its correlations)
+            "windows": [[v["freq"].min() / 1e6, v["freq"].max() / 1e6, len(v["freq"]), v["corr"]]
+                        for v in i["dd"].values() if len(v["freq"])],
             "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"], "step_s": i["step"],
             "bytes": i["bytes"],
             "ncorr": max([len(v["corr"]) for v in i["dd"].values()] or [0]),
@@ -873,8 +877,7 @@ def _merge_centres(centre_lists, tol=FREQ_TOL_HZ):
     srt = allc[order]
     new = np.concatenate(([True], np.diff(srt) > tol))
     cid = np.cumsum(new) - 1
-    ncol = int(cid[-1]) + 1
-    freqs = np.array([srt[cid == k].mean() for k in range(ncol)]) if ncol < 50000 else srt[new]
+    freqs = np.add.reduceat(srt, np.flatnonzero(new)) / np.bincount(cid)
     col_of = np.empty(len(allc), np.int64)
     col_of[order] = cid
     out, k = [], 0
