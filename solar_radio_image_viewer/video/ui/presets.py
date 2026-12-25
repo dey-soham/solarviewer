@@ -49,6 +49,9 @@ _ANY_IMAGES = (
 )
 
 
+_REGION = "region_enabled", "x_min_spinbox", "x_max_spinbox", "y_min_spinbox", "y_max_spinbox"
+
+
 def _plain(value):
     """What JSON has no word for: numpy's numbers, sets."""
     return value.item() if hasattr(value, "item") else list(value)
@@ -56,6 +59,22 @@ def _plain(value):
 
 def _as_text(state):
     return json.dumps(state, sort_keys=True, default=_plain)
+
+
+def _opened(state):
+    """The ``state`` the window opened with as text, less what follows from the
+    time that was on screen: the ranges, the files and the field of a composite."""
+    taken = state.get("composite")
+    if taken:
+        images = {
+            name: [{**image, "path": ""} for image in taken["composite"][name]] for name in ("layers", "pictures")
+        }
+        widgets = {name: value for name, value in state["widgets"].items() if name not in _REGION}
+        state = {
+            **state, "widgets": widgets,
+            "composite": {**taken, "composite": {**taken["composite"], "held": None, **images}},
+        }
+    return _as_text(state)
 
 
 class PresetsMixin:
@@ -70,6 +89,7 @@ class PresetsMixin:
         "sun_radius_edit",
         "image_series_radio",
         "image_single_radio",
+        "image_composite_radio",
         "single_image_edit",
         "frame_start_edit",
         "frame_end_edit",
@@ -137,6 +157,7 @@ class PresetsMixin:
                 widgets[name] = widget.value()
         return {
             "widgets": widgets,
+            "composite": self.viewer_composite,
             "contour_layers": self.contour_layers,
             "contour_options": self.contour_options,
             "rms_box": self.rms_box,
@@ -182,6 +203,7 @@ class PresetsMixin:
             )
         elif self.remote is not None:
             self._use_server(None)
+        self._offer_composite(state.get("composite"))
         self._apply_widget_values({**self._defaults["widgets"], **state.get("widgets", {})})
         self._excluded_frames = set(state.get("excluded_frames", []))
         self._set_rms_box(state.get("rms_box"))
@@ -273,7 +295,7 @@ class PresetsMixin:
 
     def _take_kept_settings(self, opened, settings):
         server = settings["images_on"]
-        if _as_text(opened) != _as_text(self._opened_with) or (server and not self._connected_to(server)):
+        if _opened(opened) != _opened(self._opened_with) or (server and not self._connected_to(server)):
             values = settings["widgets"]
             self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
         elif _as_text(settings) != _as_text(self._opened_with):

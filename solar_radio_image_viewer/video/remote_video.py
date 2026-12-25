@@ -12,14 +12,17 @@ import os
 
 def frame_paths(files, options, indices):
     """The files frames ``indices`` need: image, difference image, and each
-    enabled contour layer's file (fixed files: those not on this computer)."""
+    enabled contour layer's file (fixed files, and those of a composite: the
+    ones not on this computer)."""
     needed = []
-    difference = options.get("difference_files") or []
+    difference, composites = options.get("difference_files") or [], options.get("composite_files") or []
     for i in indices:
         if i < len(files):
             needed.append(files[i])
         if i < len(difference):
             needed.append(difference[i])
+        if i < len(composites):
+            needed += filter(_on_server, composites[i])
         for layer in options.get("contour_layers") or []:
             if not layer.get("enabled", True):
                 continue
@@ -42,6 +45,10 @@ def localize(files, options, local_of):
     options = dict(options)
     if options.get("difference_files"):
         options["difference_files"] = [local_of(p) for p in options["difference_files"]]
+    if options.get("composite_files"):
+        options["composite_files"] = [
+            [local_of(p) if _on_server(p) else p for p in together] for together in options["composite_files"]
+        ]
     layers = []
     for layer in options.get("contour_layers") or []:
         layer = dict(layer)

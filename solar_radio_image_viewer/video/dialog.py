@@ -53,6 +53,7 @@ from .output import (
 
 # The window is put together from these (moved here from this module,
 # whose names still import from it)
+from .ui.composite_source import CompositeSourceMixin
 from .ui.contours_tab import ContoursTabMixin
 from .ui.display_tab import FIXED, DisplayTabMixin
 from .ui.frames_tab import FramesTabMixin
@@ -107,6 +108,7 @@ class VideoCreationDialog(
     PreviewMixin,
     MainWindowMixin,
     InputTabMixin,
+    CompositeSourceMixin,
     ContoursTabMixin,
     FramesTabMixin,
     DisplayTabMixin,
@@ -289,7 +291,7 @@ class VideoCreationDialog(
             "coordinates": self.coordinates_combo.currentData(),
             "coordinate_cache": self._coordinate_cache,
             "unit": self.unit_combo.currentData(),
-            "difference": self.difference_combo.currentData(),
+            "difference": self._difference(),
             "radial_filter": self.radial_combo.currentData(),
             "subtract_background": self.background_check.isChecked(),
             # Overlays
@@ -335,6 +337,7 @@ class VideoCreationDialog(
         region = self._current_region()
         if region is not None:
             options.update(zip(("x_min", "x_max", "y_min", "y_max"), region))
+        options.update(self._composite_options())
         return options
 
     def create_video(self):

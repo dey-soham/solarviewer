@@ -364,6 +364,7 @@ class Key:
         self.room = tuple(map(max, zip_longest(*needs, fillvalue=0.0)))
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
         self.below = False  # those are not beside the image, but under its axes
+        self.after = 0  # points: what stands between the image and them, as the colorbar of one under contours
         self.corners = _CORNERS  # of the image, where the names may stand
         self._artist = None
 
@@ -424,23 +425,25 @@ class Key:
             self._artist.remove()
             self._artist = None
 
-    def stand(self, columns, below=False):
+    def stand(self, columns, below=False, after=0):
         """Stand beside the image with so many ``columns``, whatever room there
-        is, or whole ``below`` the axes; with 0 on the image. (For a page, which
-        is laid out round it: core/figure_page.py.)"""
-        self.columns, self.below = columns, below
+        is, ``after`` so many points for what is there too, or whole ``below`` the
+        axes; with 0 on the image. (For a page and for the frames of a video,
+        which are laid out round it.)"""
+        self.columns, self.below, self.after = columns, below, after
         self.settle()
 
-    def width(self, columns):
-        """How far beside the image it reaches with so many ``columns``, in points."""
-        return _GAP + self._widths(columns)[1]
+    def width(self, columns, room=None):
+        """How far beside the image it reaches with so many ``columns``, in points;
+        ``room``: with that of another, which has the same rows."""
+        return _GAP + self._widths(columns, room)[1]
 
     def _beside(self, columns):
         from matplotlib.offsetbox import AnnotationBbox
 
         box = self._box(columns, *_INKS[self.dark])
         return self._add(
-            AnnotationBbox(box, (1, 1), xycoords="axes fraction", xybox=(_GAP, 0), boxcoords="offset points",
+            AnnotationBbox(box, (1, 1), xycoords="axes fraction", xybox=(self.after + _GAP, 0), boxcoords="offset points",
                            box_alignment=(0, 1), frameon=False, pad=0, annotation_clip=False)
         )
 

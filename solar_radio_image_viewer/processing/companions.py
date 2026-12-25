@@ -264,8 +264,7 @@ class Around:
         are listed anew where files came or went, and more headers are read near
         the end of those that were; None once ``cancelled()``."""
         path, listing = self.files.path.abspath(path), self._listing
-        same = listing.changes == self.files.changes([place for _, place in listing.folders])
-        if not same or not any(path in group.paths for group in listing.groups):
+        if not self.up_to_date() or not any(path in group.paths for group in listing.groups):
             return _read(path, self.files, _list(path, self.files, listing.folder, listing.folders), cancelled)
         if self._ends_near(path):
             return _read(path, self.files, listing, cancelled)
@@ -301,6 +300,11 @@ class Around:
     def folder(self):
         """Where the others were looked for, None if beside the image."""
         return self._listing.folder
+
+    def up_to_date(self):
+        """Whether its folders are as they were when they were listed (not asked
+        of a server)."""
+        return self._listing.changes == self.files.changes([place for _, place in self._listing.folders])
 
     @property
     def own(self):

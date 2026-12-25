@@ -161,9 +161,18 @@ class Place:
             return self
         ctype, crpix, crval, cdelt, *rest = _numbers(self.wcs)
         crpix, cdelt = tuple((p - 1) / n + 1 for p in crpix), tuple(d * n for d in cdelt)
-        shape = tuple(-(-size // n) for size in self.shape)
+        return self._with((ctype, crpix, crval, cdelt, *rest), tuple(-(-size // n) for size in self.shape))
+
+    def part(self, x, y, width, height):
+        """The place of a part of the image, which may reach beyond it: of
+        ``width`` by ``height`` of its pixels, the first of them (``x``, ``y``)."""
+        ctype, crpix, *rest = _numbers(self.wcs)
+        return self._with((ctype, (crpix[0] - x, crpix[1] - y), *rest), (width, height))
+
+    def _with(self, numbers, shape):
+        """The same with another WCS, as its ``_numbers``, and other pixels."""
         place = Place.__new__(Place)
-        place.__setstate__(dict(self.__getstate__(), wcs=(ctype, crpix, crval, cdelt, *rest), shape=shape))
+        place.__setstate__(dict(self.__getstate__(), wcs=numbers, shape=shape))
         return place
 
     def sun_centre(self):

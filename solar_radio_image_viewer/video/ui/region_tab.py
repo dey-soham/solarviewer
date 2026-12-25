@@ -87,13 +87,12 @@ class RegionTabMixin:
             box.setValue(int(value))
             box.blockSignals(False)
 
-    def _show_extent(self, shape):
-        """Until a region is chosen, the boxes say how large the image is:
-        ``shape`` (rows, columns)."""
+    def _show_extent(self, whole):
+        """Until a region is chosen, the boxes say how much there is to see:
+        ``whole`` (x_min, x_max, y_min, y_max), the image as a rule."""
         if not self.region_enabled.isChecked() and self._region_boxes() == self._extent:
-            rows, columns = shape
-            self._extent = (0, columns - 1, 0, rows - 1)
-            self._set_region_boxes(self._extent, quietly=True)
+            self._extent = tuple(whole)
+            self._set_region_boxes(whole, quietly=True)
 
     def set_region_preset(self, share):
         """Show the middle ``share`` (0 to 1) of the image's width and height."""
@@ -102,12 +101,16 @@ class RegionTabMixin:
             return
         # The image's size: known from the preview, or read now
         geometry = getattr(self, "_preview_geometry", None)
-        shape = geometry["image_shape"] if geometry else self._reference_job(reference_shape)
-        if shape is None:
-            return
-        rows, columns = shape
+        if geometry:
+            left, right, bottom, top = geometry["whole"]
+        else:
+            shape = self._reference_job(reference_shape)
+            if shape is None:
+                return
+            left, right, bottom, top = 0, shape[1] - 1, 0, shape[0] - 1
+        columns, rows = right - left + 1, top - bottom + 1
         wide, high = max(1, round(columns * share)), max(1, round(rows * share))
-        left, bottom = (columns - wide) // 2, (rows - high) // 2
+        left, bottom = left + (columns - wide) // 2, bottom + (rows - high) // 2
         self._set_region((left, left + wide - 1, bottom, bottom + high - 1))
         self.schedule_preview()
 

@@ -9,7 +9,6 @@ from PyQt5.QtWidgets import QMessageBox
 from ...core.file_navigation import _own_pattern, images_beside
 from ...processing.image_data import default_rms_box
 from ...ui.background import Cancelled, run_in_thread
-from ..creator import pixels_in_view
 from .display_tab import PER_FRAME
 from .helpers import is_image, viewer_image, viewer_tab
 
@@ -47,6 +46,8 @@ class MainWindowMixin:
             if source is not False:  # (connecting to its server cancelled)
                 self._copy_viewer_settings(main_window)
                 self._copy_viewer_look(main_window)
+                self._take_viewer_composite(tab)
+                self._begin_with_field(tab)
                 self.preview_input_files()
                 return
         elif self.current_file:
@@ -82,7 +83,7 @@ class MainWindowMixin:
             return
         if self.remote is not None:
             self._use_server(None)
-        self.image_series_radio.setChecked(True)
+        self._take_viewer_composite(viewer_tab(self._main_window), keep_range=True)
         self._take_files(first)
         self.input_pattern_edit.setText(pattern)
         self.sort_combo.setCurrentText("Date/Time")
@@ -112,10 +113,10 @@ class MainWindowMixin:
         self._copy_viewer_settings(main_window)
         self._set_fixed_range(self._viewer_range(tab))
         self._copy_viewer_look(main_window)
+        self._take_viewer_composite(tab)
         self._copy_visible_area(tab)
         if tab.show_contours_checkbox.isChecked() and getattr(tab, "contour_layers", None):
             self._take_viewer_contours(tab)
-        self.image_series_radio.setChecked(True)
         self.preview_input_files()
 
     @staticmethod
@@ -169,17 +170,31 @@ class MainWindowMixin:
         self.unit_combo.setCurrentIndex(self.unit_combo.findData(unit))
         self.wcs_coords_check.setChecked(tab.current_wcs is not None)
 
+    def _begin_with_field(self, tab):
+        """The view that a composite in ``tab`` begins with is the region at
+        first: where its images show something."""
+        field = tab.composite_field() if self._paints_composite() else None
+        if field is not None:
+            self._show_region_of(tab, field)
+
     def _copy_visible_area(self, tab):
-        """The part of the image in view in ``tab`` as the region, in the
-        pixels of the file (Fast load shows every n-th)."""
-        if not tab.figure.axes:
-            return
-        ax, factor = tab.figure.axes[0], getattr(tab, "_downsample", 1) or 1
+        """The part of the image in view in ``tab`` as the region."""
+        if tab.figure.axes:
+            ax = tab.figure.axes[0]
+            self._show_region_of(tab, (ax.get_xlim(), ax.get_ylim()))
+
+    def _show_region_of(self, tab, view):
+        """The region is ``view``, the ends of x and of y in the axes of ``tab``, in
+        the pixels of the file (Fast load shows every n-th); none, if that is all
+        there is to see."""
+        factor, (columns, rows) = getattr(tab, "_downsample", 1) or 1, tab.current_image_data.shape
+        edges = tab.whole_extent() if self._paints_composite() else (-0.5, columns - 0.5, -0.5, rows - 0.5)
         bounds, zoomed = [], False
-        for limits, size in zip((ax.get_xlim(), ax.get_ylim()), tab.current_image_data.shape):
-            first, last = pixels_in_view(limits, size)
-            zoomed = zoomed or first > 0 or last < size - 1
-            bounds += [first * factor, last * factor + factor - 1]
+        for ends, *whole in zip(view, edges[::2], edges[1::2]):
+            (low, high), (first, last) = sorted(ends), (round(whole[0] + 0.5), round(whole[1] - 0.5))
+            seen = max(first, round(low + 0.5)), min(last, round(high - 0.5))
+            zoomed = zoomed or seen != (first, last)
+            bounds += [seen[0] * factor, seen[1] * factor + factor - 1]
         if zoomed:
             self._set_region(bounds)
         else:

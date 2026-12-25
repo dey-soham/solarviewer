@@ -325,7 +325,7 @@ class OverlaysTabMixin:
                 widget.hide()
                 widget.setParent(None)
                 widget.deleteLater()
-        sources = [("Image", "image")] + [
+        sources = [(self._name_of_image(), "image")] + [
             (contour_layer_name(layer, "Image"), layer.get("id"))
             # (the Overlays tab is made before the Contours tab)
             for layer in getattr(self, "contour_layers", [])

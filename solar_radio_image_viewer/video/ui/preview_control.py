@@ -161,7 +161,7 @@ class PreviewMixin:
         self._last_preview_frame = frame
         self._update_estimate()
         if geometry:
-            self._show_extent(geometry["image_shape"])
+            self._show_extent(geometry["whole"])
             self._show_range_of_frame(geometry["range"])
         height, width = frame.shape[:2]
         text = f"{file_name(self.reference_image)} · frame size {width}×{height}"
@@ -244,9 +244,11 @@ class PreviewMixin:
             return
         x0, y0 = frame_point_to_region(geometry, left, bottom)
         x1, y1 = frame_point_to_region(geometry, right, top)
-        rows, cols = geometry["image_shape"]
-        x_min, x_max = (max(0, min(int(round(v)), cols - 1)) for v in sorted((x0, x1)))
-        y_min, y_max = (max(0, min(int(round(v)), rows - 1)) for v in sorted((y0, y1)))
+        left, right, bottom, top = geometry["whole"]
+        if self.choose_box_btn.isChecked():  # (measured in the image itself)
+            left, right, bottom, top = 0, geometry["image_shape"][1] - 1, 0, geometry["image_shape"][0] - 1
+        x_min, x_max = (max(left, min(int(round(v)), right)) for v in sorted((x0, x1)))
+        y_min, y_max = (max(bottom, min(int(round(v)), top)) for v in sorted((y0, y1)))
         if x_max - x_min < 1 or y_max - y_min < 1:
             self.show_status_message("Drag over the image to choose a part of it")
         elif self.choose_box_btn.isChecked():
@@ -257,9 +259,7 @@ class PreviewMixin:
     def _zoom(self, factor):
         geometry = self._shown_geometry()
         if geometry:
-            self._set_region(
-                zoom_region(self._current_region(), geometry["image_shape"], factor=factor)
-            )
+            self._set_region(zoom_region(self._current_region(), geometry["whole"], factor=factor))
 
     def _zoom_one_degree(self):
         geometry = self._shown_geometry()
@@ -270,7 +270,7 @@ class PreviewMixin:
             self.show_status_message("1°×1° needs images with sky coordinates")
             return
         size = (1.0 / scale[0], 1.0 / scale[1])
-        self._set_region(zoom_region(self._current_region(), geometry["image_shape"], size=size))
+        self._set_region(zoom_region(self._current_region(), geometry["whole"], size=size))
 
     # ---------- Going through the frames ----------
 

@@ -26,6 +26,8 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
+from ...processing.companions import HERE, OnServer, files_of, look
+from ...processing.composite import from_saved
 from ...processing.fits_io import is_casa_image
 from ...processing.image_meta import fits_header, observation_time
 from ...processing.instruments import detect_instrument
@@ -59,8 +61,9 @@ QUIET_S = 0.15
 PlanSpec = namedtuple(
     "PlanSpec",
     "single single_path folder pattern sort start end every layers excluded "
-    "difference remote stokes coordinates unit",
-    defaults=("I", "native", "native"),
+    "difference remote stokes coordinates unit composite composite_folder",
+    # (as composite.as_saved gives it, and where its images are if not beside those of the folder)
+    defaults=("I", "native", "native", None, None),
 )
 
 
@@ -102,6 +105,14 @@ class _Read(NamedTuple):
         if not header:
             return cls(when)
         return cls(when, image_facts(header), detect_instrument(header, path))
+
+
+class _NotFetched(OnServer):
+    """The images of a server by their names there: the preview and the video
+    fetch those they need."""
+
+    def copies(self, paths, progress=None, cancelled=None):
+        return list(paths)
 
 
 def _casa_facts(paths):
@@ -149,6 +160,11 @@ def parse_time(text, day=None, last=False):
         )
         when += named - timedelta(microseconds=1)
     return when
+
+
+def _same_place(files, other):
+    """Whether both are the images of this computer, or of one server."""
+    return getattr(files, "files", None) is getattr(other, "files", None)
 
 
 class _Superseded(Exception):
@@ -201,6 +217,7 @@ class FramePlanner(QObject):
         self._casa = {}  # CASA image -> (signature, its ImageFacts or None)
         self._server_read = {}  # server path -> _Read (an empty one for a failed read, too)
         self._lists = {}  # (folder, pattern) on the server -> (paths, error)
+        self._around = None  # the companions.Around of an image that a composite is made of
         self._pool = None  # for CASA images, started when there are any
         self._thread = threading.Thread(target=self._run, name="video-frame-plan", daemon=True)
         self._thread.start()
@@ -261,6 +278,7 @@ class FramePlanner(QObject):
                     self._casa.clear()
                     self._server_read.clear()
                     self._lists.clear()
+                    self._around = None
             try:
                 result = self._plan(job)
             except _Superseded:
@@ -310,7 +328,7 @@ class FramePlanner(QObject):
                 self._folder_times(spec),
             )
         )
-        if self._last is not None and self._last[0] == key:
+        if self._last is not None and self._last[0] == key and self._composite_stands(spec):
             return self._last[1]
         result = self._work_out(job)
         self._check(job)
@@ -322,7 +340,14 @@ class FramePlanner(QObject):
             return None
         paths = [spec.single_path] if spec.single else [spec.folder]
         paths += [layer.get("series_dir", "") for layer in spec.layers if layer.get("source") == "series"]
+        if spec.composite:  # (where its layers are at other times, too, is known to _around)
+            images = (*spec.composite["layers"], *spec.composite["pictures"])
+            paths += sorted({os.path.dirname(image["path"]) for image in images if image["path"]})
         return [_signature(path) for path in paths]
+
+    def _composite_stands(self, spec):
+        """Whether no image came to the folders of its composite, or went."""
+        return not spec.composite or self._around is None or self._around.up_to_date()
 
     def _work_out(self, job):
         spec = job.spec
@@ -395,6 +420,8 @@ class FramePlanner(QObject):
             span = f": they are from {time_text(min(times))} to {time_text(max(times))}" if times else ""
             result.problem = ("No frames", f"No image is in the time range chosen{span}.")
             return result
+        if spec.composite:
+            plan["composite_files"], plan["composite_gaps"] = self._composites_of(job, plan["image_files"])
         result.plan = plan
 
         keep = [i for i, f in enumerate(plan["driver_files"]) if f not in spec.excluded]
@@ -408,14 +435,15 @@ class FramePlanner(QObject):
                 layer["frame_files"] = [layer["frame_files"][i] for i in keep]
             layer.pop("series_files", None)  # not needed by the frames
             layers.append(layer)
-        files, options = apply_difference(
-            [plan["image_files"][i] for i in keep],
-            {
-                "difference": spec.difference,
-                "contour_layers": layers,
-                "frame_times": [plan["times"][i] for i in keep],
-            },
-        )
+        updates = {
+            "difference": spec.difference,
+            "contour_layers": layers,
+            "frame_times": [plan["times"][i] for i in keep],
+        }
+        for given in ("composite_files", "composite_gaps"):
+            if given in plan:
+                updates[given] = [plan[given][i] for i in keep]
+        files, options = apply_difference([plan["image_files"][i] for i in keep], updates)
         if spec.difference == "running" and "difference_files" not in options:
             result.problem = ("No frames", "A running difference needs at least two frames.")
             return result
@@ -425,6 +453,45 @@ class FramePlanner(QObject):
         result.files = files
         result.updates = options
         return result
+
+    def _composites_of(self, job, paths):
+        """For each of the images ``paths``: the files of the composite at its
+        time (as Composite.with_files takes them), and how many seconds after it
+        each was seen (None where there is none, or it does not say)."""
+        spec, composite = job.spec, from_saved(job.spec.composite)
+        around, found = self._around, []
+        files = HERE if spec.remote is None else _NotFetched(spec.remote)
+        if around is not None and (around.folder != spec.composite_folder or not _same_place(around.files, files)):
+            around = None
+
+        def stop():
+            return self._superseded(job)
+
+        for count, path in enumerate(paths):
+            self._say(job, f"Looking for the images of each time: {count} of {len(paths)}", count, len(paths))
+            if around is None:
+                around = look(path, files, spec.composite_folder, stop)
+            else:  # (whether files came is asked once: the first of them)
+                around = (count and around.beside(path)) or around.at(path, stop)
+            self._check(job)
+            self._around = around
+            found.append((files_of(composite, around, cancelled=stop), around.own.time))
+        self._check(job)
+        seen = self._seen_at(files, {path for together, _ in found for path in together if path}, stop)
+        gaps = [
+            [(seen[path] - when).total_seconds() if path and when and seen[path] else None for path in together]
+            for together, when in found
+        ]
+        self._check(job)
+        return [together for together, _ in found], gaps
+
+    @staticmethod
+    def _seen_at(files, paths, stop):
+        """{path: when it was seen}, of images of ``files`` and of this computer."""
+        there = [path for path in paths if files is not HERE and not os.path.exists(path)]
+        here = [path for path in paths if path not in there]
+        frames = [*files.frames(there, stop), *HERE.frames(here, stop)] if there else HERE.frames(here, stop)
+        return {frame.path: frame.time for frame in frames}
 
     def _look_at_images(self, job, paths, result):
         """Fill in what kinds of images ``result`` is of (all of ``paths``; of

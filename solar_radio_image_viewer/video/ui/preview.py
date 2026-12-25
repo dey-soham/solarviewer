@@ -414,24 +414,23 @@ def frame_point_to_region(geometry, x, y):
     return data_x + origin_x - shift_x, data_y + origin_y - shift_y
 
 
-def zoom_region(bounds, image_shape, factor=None, size=None):
+def zoom_region(bounds, whole, factor=None, size=None):
     """Region (x_min, x_max, y_min, y_max, inclusive) around the middle of
-    ``bounds`` (None: the whole image of ``image_shape``, rows and columns),
-    ``factor`` times its size or ``size`` (width, height) pixels, kept
-    inside the image. None if it would show the whole image."""
-    rows, cols = image_shape
-    x_min, x_max, y_min, y_max = bounds or (0, cols - 1, 0, rows - 1)
+    ``bounds`` (None: the ``whole``, all there is to see), ``factor`` times its
+    size or ``size`` (width, height) pixels, kept inside the whole. None if it
+    would show all of it."""
+    x_min, x_max, y_min, y_max = bounds or whole
     if size is None:
         size = ((x_max - x_min + 1) * factor, (y_max - y_min + 1) * factor)
     new = []
-    for low, high, length, limit in ((x_min, x_max, size[0], cols), (y_min, y_max, size[1], rows)):
-        length = int(round(min(max(length, 2), limit)))
+    for low, high, length, first, last in (
+        (x_min, x_max, size[0], *whole[:2]), (y_min, y_max, size[1], *whole[2:])
+    ):
+        length = int(round(min(max(length, 2), last - first + 1)))
         start = int(round((low + high) / 2 - (length - 1) / 2))
-        start = max(0, min(start, limit - length))
+        start = max(first, min(start, last + 1 - length))
         new += [start, start + length - 1]
-    if new == [0, cols - 1, 0, rows - 1]:
-        return None
-    return tuple(new)
+    return None if new == list(whole) else tuple(new)
 
 
 class _Line(ElidedLabel):
