@@ -282,6 +282,8 @@ class PaneTimeline(QObject):
             self._curve.rest()
             self._show_curve()
             self._measure_soon.start()
+        else:
+            self._show_caption()
 
     def _what_it_is_of(self):
         pane = self._pane
@@ -329,20 +331,28 @@ class PaneTimeline(QObject):
         curve = self._curve.of(self._of, self.steps)
         if grown is not None and grown is not curve:
             return  # (it was asked for before this one)
-        values = curve.values[self._quantity]
-        track.set_values(values)
-        region, regions = self._pane.selected_region, self._pane.regions
+        track.set_values(curve.values[self._quantity])
+        self._show_caption()
+        if self._hovered >= 0:
+            self._show_bubble()
+
+    def _show_caption(self):
+        """What the curve is of, in words."""
+        if self._of is None:
+            return
+        curve, pane = self._curve.of(self._of, self.steps), self._pane
+        region, regions = pane.selected_region, pane.regions
         said = [QUANTITIES[self._quantity].label, "whole image"]
         if self._of.region is not None:
             said[1] = f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
+        if pane.compared is not None:
+            said.append(f"not the {pane.difference_name()}")
         if not curve.done.all():
-            if len(values) >= MANY:
+            if len(self.steps) >= MANY:
                 said.append(f"{curve.done.mean():.0%}")
-        elif not np.isfinite(values).any():
+        elif not np.isfinite(curve.values[self._quantity]).any():
             said.append("cannot be told from these images")
-        track.set_caption(" · ".join(said))
-        if self._hovered >= 0:
-            self._show_bubble()
+        self.strip.track.set_caption(" · ".join(said))
 
     def _choose_curve(self, name):
         self._quantity = name
