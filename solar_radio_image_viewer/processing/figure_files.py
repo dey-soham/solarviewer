@@ -1,0 +1,138 @@
+"""
+A drawn Matplotlib figure as pixels, or as a PDF, PNG, SVG or TIFF file.
+
+It is written ``scale`` times as large as it was drawn. So a figure is drawn
+with the text, the lines and the gaps it has on the screen, on a page as much
+larger as its text is to be smaller: with text of 12 points on 132 mm, two
+thirds as large, it is 88 mm wide with text of 8, and everything on it keeps
+its proportions.
+
+A PDF and an SVG keep text as text, and an image in its own pixels.
+"""
+
+import io
+import re
+from contextlib import contextmanager
+
+import matplotlib
+import numpy as np
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.backends.backend_mixed import MixedModeRenderer
+from matplotlib.backends.backend_pdf import Op, PdfFile, RendererPdf
+from matplotlib.backends.backend_ps import FigureCanvasPS
+from matplotlib.backends.backend_svg import FigureCanvasSVG
+from PIL import Image
+
+# The kinds of file, and what their names end in: a name typed without gets the first
+KINDS = {"PDF": (".pdf",), "PNG": (".png",), "SVG": (".svg",), "TIFF": (".tiff", ".tif")}
+# Those written, too, for a name that ends so
+ALSO = {"EPS": (".eps",), "JPEG": (".jpg", ".jpeg"), "WEBP": (".webp",)}
+OF_PIXELS = {  # and how Pillow is to write them
+    "PNG": {},
+    "TIFF": {"compression": "tiff_lzw"},
+    "JPEG": {"quality": 95, "subsampling": 0},
+    "WEBP": {"lossless": True},
+}
+
+# More pixels than these are not drawn: they would take gigabytes of memory
+MOST_PIXELS = 100_000_000
+
+
+def kind_of(path):
+    """The kind of file ``path`` is named as, or None."""
+    return next((kind for kind, ends in {**KINDS, **ALSO}.items() if path.lower().endswith(ends)), None)
+
+
+# A page that comes out as 1999.9999 pixels wide is 2000 wide
+_ROUNDED = 1 + 1e-6
+
+
+def size_in_pixels(width, height, dpi):
+    """The (columns, rows) of a page of ``width`` x ``height`` inches at ``dpi``."""
+    return int(width * dpi * _ROUNDED), int(height * dpi * _ROUNDED)
+
+
+@contextmanager
+def _drawn_with(figure, dpi, transparent):
+    """``figure`` at ``dpi``, and with ``transparent`` without the grounds it
+    is drawn on, its own and those of its parts and axes."""
+    before = figure.dpi
+    grounds = [part.patch for part in (figure, *figure.subfigs, *figure.axes)] if transparent else []
+    grounds = [ground for ground in grounds if ground.get_visible()]
+    try:
+        for ground in grounds:
+            ground.set_visible(False)
+        figure.dpi = dpi
+        yield
+    finally:
+        for ground in grounds:
+            ground.set_visible(True)
+        figure.dpi = before
+
+
+def pixels(figure, scale, dpi, transparent=False):
+    """``figure`` at ``dpi``, as (rows, columns, RGBA) bytes."""
+    with _drawn_with(figure, dpi * scale * _ROUNDED, transparent):
+        canvas = FigureCanvasAgg(figure)
+        canvas.draw()
+        return np.array(canvas.buffer_rgba())
+
+
+def write_figure(figure, path, kind, scale, dpi, transparent=False):
+    """``figure`` as the file ``path`` of ``kind``. In one that is not of
+    pixels ``dpi`` is of what cannot be kept as it is."""
+    if kind in OF_PIXELS:
+        transparent = transparent and kind != "JPEG"  # (which has no such thing)
+        image = Image.fromarray(pixels(figure, scale, dpi, transparent))
+        image = image if transparent else image.convert("RGB")
+        image.save(path, format=kind, dpi=(dpi, dpi), **OF_PIXELS[kind])
+        return
+    write = {"PDF": _write_pdf, "SVG": _write_svg, "EPS": _write_eps}[kind]
+    # Text as text: the letters embedded, or in an SVG named by their font
+    with matplotlib.rc_context({"pdf.fonttype": 42, "ps.fonttype": 42, "svg.fonttype": "none"}):
+        with _drawn_with(figure, dpi * scale, transparent):
+            write(figure, path, scale)
+
+
+def _write_pdf(figure, path, scale):
+    """As FigureCanvasPdf.print_pdf, but on a page ``scale`` times as large."""
+    dpi, figure.dpi = figure.dpi, 72  # (the points of a PDF)
+    width, height = figure.get_size_inches()
+    file = PdfFile(path)
+    try:
+        file.newPage(width * scale, height * scale)
+        file.output(scale, 0, 0, scale, 0, 0, Op.concat_matrix)
+        # (what lies beyond these is left out: in the units it is drawn in)
+        file.width, file.height = width, height
+        renderer = MixedModeRenderer(figure, width, height, dpi, RendererPdf(file, dpi, height, width))
+        figure.draw(renderer)
+        renderer.finalize()
+        file.finalize()
+    finally:
+        file.close()
+
+
+def _write_svg(figure, path, scale):
+    text = io.StringIO()
+    sides = zip(("width", "height"), figure.get_size_inches() * 72 * scale)
+    FigureCanvasSVG(figure).print_svg(text)
+    text = text.getvalue()
+    # How large the picture is, and not the units it is drawn in (its viewBox)
+    for name, side in sides:
+        text = re.sub(rf'(<svg\b[^>]*\b{name}=")[^"]*', rf"\g<1>{side:g}pt", text, count=1)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write(text)
+
+
+def _write_eps(figure, path, scale):
+    file = io.BytesIO()
+    width, height = figure.get_size_inches() * 72 * scale
+    FigureCanvasPS(figure).print_eps(file)
+    text = file.getvalue()
+    text = re.sub(rb"%%BoundingBox:.*", b"%%%%BoundingBox: 0 0 %d %d" % (np.ceil(width), np.ceil(height)), text, count=1)
+    text = re.sub(rb"%%HiResBoundingBox:.*", b"%%%%HiResBoundingBox: 0 0 %f %f" % (width, height), text, count=1)
+    # The first command of the page itself
+    prolog, end, page = text.partition(b"%%EndProlog")
+    page = page.replace(b"mpldict begin\n", b"mpldict begin\n%f %f scale\n" % (scale, scale), 1)
+    with open(path, "wb") as out:
+        out.write(prolog + end + page)

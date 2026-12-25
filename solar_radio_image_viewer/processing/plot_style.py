@@ -330,19 +330,22 @@ def plain_numbers(cb):
     cb.formatter, cb.minorformatter = Plain(), Plain()
 
 
-def strip_beside(ax, gap_pt, width_pt):
+def strip_beside(ax, gap_pt, width_pt, along=()):
     """An axes locator: a strip ``width_pt`` wide and as tall as ``ax`` is
     drawn (the box its image settles into, once its aspect is applied),
     ``gap_pt`` to its right, both in points: right on screen, and in a file
-    of another resolution."""
+    of another resolution. Of one along several axes it is as tall as all of
+    ``along``."""
     from matplotlib.transforms import Bbox
 
     def locate(_axes, _renderer):
-        ax.apply_aspect()
-        figure = ax.get_figure(root=True)
-        box, scale = ax.bbox, figure.dpi / 72.0
-        left = box.x1 + gap_pt * scale
-        strip = Bbox.from_extents(left, box.y0, left + width_pt * scale, box.y1)
+        for beside in (ax, *along):
+            beside.apply_aspect()
+        figure = ax.figure  # (or the part of one that has the axes)
+        boxes, scale = [beside.bbox for beside in along or (ax,)], figure.dpi / 72.0
+        left = ax.bbox.x1 + gap_pt * scale
+        low, high = min(box.y0 for box in boxes), max(box.y1 for box in boxes)
+        strip = Bbox.from_extents(left, low, left + width_pt * scale, high)
         return figure.transSubfigure.inverted().transform_bbox(strip)
 
     return locate
