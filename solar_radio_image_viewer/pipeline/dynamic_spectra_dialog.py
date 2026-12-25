@@ -66,6 +66,7 @@ from PyQt5.QtWidgets import (
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
+    FREQ_TOL_HZ,
     MANY_SUBBANDS,
     MAX_ARRAY_BYTES,
     MAX_COLUMNS,
@@ -479,7 +480,7 @@ def normalize_summary(raw):
     [(fmin, fmax, channels, correlation types), ...] of its spectral windows,
     tmin, tmax in MJD seconds, step (s) between its times, bytes, storage),
     nchan, nspw, fmin, fmax, tmin, tmax, bytes, rows, corr (the correlations
-    found). Missing facts are None, 0 or empty.
+    found), overlapping (names). Missing facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -540,11 +541,35 @@ def normalize_summary(raw):
         "rows": int(_first(raw, "est_rows", "rows", "nrow", "total_rows",
                            default=sum(i["nrow"] for i in items)) or 0),
         "corr": [c for c in ("I", *PRODUCTS) if any(c in (e.get("corr") or ()) for e in entries)],
+        "overlapping": overlapping(items),
         "failed": [
             f"{os.path.basename(f['path'])}: {f['error'].replace(f['path'], os.path.basename(f['path']))}"
             for f in (raw.get("failed") or [])
         ],
     }
+
+
+def overlapping(items):
+    """The names of the Measurement Sets among ``items`` that cover channels and
+    times of another one, two that belong together first: a beam on a second
+    source or a copy in the same folder, which the engine averages in."""
+    windows = sorted((*w[:2], i["tmin"], i["tmax"], i["step"], n)
+                     for n, i in enumerate(items) if i["tmin"] is not None for w in i["windows"])
+    if not windows:
+        return []
+    fmin, fmax, start, end, step, ms = np.array(windows).T
+    pair, others = [], np.zeros(len(items), bool)
+    for k, stop in enumerate(np.searchsorted(fmin, fmax + FREQ_TOL_HZ / 1e6, "right")):  # (those that begin below its end)
+        near = slice(k + 1, stop)
+        shared = np.minimum(end[near], end[k]) - np.maximum(start[near], start[k])
+        same = (start[near] == start[k]) & (end[near] == end[k])
+        # (parts of one observation may share the time at which it was cut)
+        found = ms[near][(ms[near] != ms[k]) & (same | (shared > np.maximum(step[near], step[k])))].astype(int)
+        if len(found):
+            pair = pair or [int(ms[k]), int(found[0])]
+            others[found] = others[int(ms[k])] = True
+    others[pair] = False
+    return [items[n]["name"] for n in (*pair, *np.flatnonzero(others))]
 
 
 def effective_chanavg(freqres, spin_value):
@@ -720,6 +745,10 @@ def describe_summary(summary, p=None):
         n = len(summary["failed"])
         rows.append(("Skipped", f"{n} of {count + n} cannot be used and {'are' if n > 1 else 'is'} left out: "
                                 f"{summary['failed'][0]}" + (" …" if n > 1 else "")))
+    same = summary["overlapping"]
+    if same:
+        rows.append(("Overlap", f"{len(same)} of {count} cover the channels and times of another, and the spectrum "
+                                f"mixes them: {same[0]} and {same[1]}" + (" …" if len(same) > 2 else "")))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
@@ -2871,7 +2900,7 @@ class DynamicSpectraDialog(QDialog):
             label, text = rows[r] if r < len(rows) else ("", "")
             name.setText(label)
             value.setText(text)
-            set_tone(value, "warning" if label in ("Skipped", "Blank") else None)
+            set_tone(value, "warning" if label in ("Skipped", "Overlap", "Blank") else None)
             value.setToolTip(self._row_tip(label, summary))
             name.setVisible(bool(label))
             value.setVisible(bool(label))
@@ -2884,6 +2913,10 @@ class DynamicSpectraDialog(QDialog):
     def _row_tip(label, summary):
         if label == "Skipped":
             return "\n".join(summary["failed"][:20]) + ("\n…" if len(summary["failed"]) > 20 else "")
+        if label == "Overlap":
+            names = summary["overlapping"]
+            return ("A beam on another source or a copy in the same folder, most likely. To leave it out, give only "
+                    "the Measurement Sets you want, separated by ;\n\n" + "\n".join(names[:20]) + ("\n…" if len(names) > 20 else ""))
         return {
             "Spectrum": "What the output will hold with the settings of the Spectrum tab.",
             "Blank": "Make the time bin longer, on the Spectrum tab.",
