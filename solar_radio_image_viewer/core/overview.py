@@ -393,13 +393,13 @@ class Overview(QWidget):
 
     def _begin_anew(self):
         """They are of another folder: nothing is known of them."""
-        self.grid.arrange(np.empty(0, int), self._picture_size())
-        self.grid.set_current(-1)
-        for of_images in (self._numbers, self._paths, self._known, self._norms, self._painted):
-            of_images.clear()
-        self._table = None
         self._waits = True
         self._wait.start()
+        self.grid.arrange(np.empty(0, int), self._picture_size())
+        self.grid.set_current(-1)
+        for of_images in (self._numbers, self._paths, self._known, self._to_know, self._norms, self._painted):
+            of_images.clear()
+        self._table = None
 
     def _look_for_others(self):
         """Find the images of other frequencies, on a thread."""
@@ -956,7 +956,9 @@ class Overview(QWidget):
         return f"A tab has room for {MAX_PANES} images" if len(paths) > MAX_PANES else ""
 
     def _compare(self):
-        self._pane.window().open_side_by_side(self._pane, [(path, self.range_of(path)) for path in self.selection()])
+        images = [(path, self.range_of(path)) for path in self.selection()]
+        rule = None if self._one_range.isChecked() else self._pane.range_rule
+        self._pane.window().open_side_by_side(self._pane, images, rule)
 
     @staticmethod
     def _why_no_video(paths):

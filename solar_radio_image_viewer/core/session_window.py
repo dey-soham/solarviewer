@@ -277,15 +277,18 @@ class SessionsMixin:
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening
-    def open_side_by_side(self, pane, images):
+    def open_side_by_side(self, pane, images, rule=None):
         """Open ``images``, [(path, the range it is to be in, or None)], in the
         panes of a new tab, each shown as ``pane`` shows its own, but by itself
-        where that is in a composite."""
+        where that is in a composite. ``rule``: how each range was found in its
+        image (a pane's range_rule), None if it was not from that alone."""
         files = Files()
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
         for path, span in images:
-            display = state["display"] if span is None else {**state["display"], "range": list(span)}
+            display = state["display"]
+            if span is not None:
+                display = {**display, "range": list(span), "range_rule": rule}
             states.append({**state, "file": files.name(path), "display": display})
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())

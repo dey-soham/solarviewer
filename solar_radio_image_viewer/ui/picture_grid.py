@@ -414,7 +414,7 @@ class PictureGrid(QAbstractScrollArea):
         ground = None
         if number in self.selected:
             ground = QColor(palette["highlight"])
-            ground.setAlpha(80)
+            ground.setAlpha(150 if table else 80)  # (in a table there is but a thin ring of it)
         elif number == self._under:
             ground = QColor(palette["text"])
             ground.setAlpha(20)
