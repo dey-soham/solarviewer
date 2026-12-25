@@ -24,6 +24,7 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
+from ..processing.plot_style import clear_figure
 from .canvas import READOUT_HINT
 from .presets import display_range
 from ..processing.sky_view import (
@@ -646,14 +647,9 @@ class RenderingMixin:
         # compare page may set the pane compact then), and a drawing
         # recorded as what it is not would never be done again
         state = self._get_render_state()
-        self.figure.clear()
+        clear_figure(self.figure)
         # Fresh norm for the new image (the one above may be attached to the old one)
         norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
-
-        # Monkey patch removal if present
-        if hasattr(self.figure, "_monkey_patched"):
-            del self.figure._monkey_patched
-            self.figure.clear = self.figure._original_clear
 
         wcs_obj = self._get_wcs_object(fits_flag, header, csys, summary)
 
@@ -1163,7 +1159,7 @@ class RenderingMixin:
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
                 self.show_status_message(f"Error setting up WCS axes: {e}")
-                self.figure.clear()  # (the WCS axes may have been made)
+                clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
                     transposed_data,
