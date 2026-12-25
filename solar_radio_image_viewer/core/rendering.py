@@ -580,14 +580,18 @@ class RenderingMixin:
             # when it has some (relayout_for_size)
             self._plot_after_room = True
             return
-        with busy(self._draw_label(), self):
-            dropped = self.keep_display_filters()
-            if dropped:
-                # The range asked for is the filter's, not the image's
-                args = (None, None) + args[2:]
-                kwargs.pop("vmin_val", None)
-                kwargs.pop("vmax_val", None)
-            self._plot_image(*args, **kwargs)
+        self.canvas.plotting = True
+        try:
+            with busy(self._draw_label(), self):
+                dropped = self.keep_display_filters()
+                if dropped:
+                    # The range asked for is the filter's, not the image's
+                    args = (None, None) + args[2:]
+                    kwargs.pop("vmin_val", None)
+                    kwargs.pop("vmax_val", None)
+                self._plot_image(*args, **kwargs)
+        finally:
+            self.canvas.plotting = False
         # The unit by the range boxes is that of what is drawn (the Stokes
         # product chosen, a filter)
         label = getattr(self, "range_unit_label", None)
