@@ -186,7 +186,7 @@ def _why_greyed(pane, widget):
 
 def _of_choices(pane):
     """The Stokes products and the stretches."""
-    entries, needed = [], IMAGE_NEEDED if pane.current_image_data is None else ""
+    entries, needed = [], IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
     combo = pane.stokes_combo
     for index in range(combo.count()):
         item, name = combo.model().item(index), combo.itemText(index)
@@ -206,7 +206,7 @@ def _of_choices(pane):
 
 def _of_colormaps(pane):
     """Every colormap there is. (Sunpy's are there a moment after the start.)"""
-    needed = IMAGE_NEEDED if pane.current_image_data is None else ""
+    needed = IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
     now = pane.cmap_combo.currentText()
     return [
         Entry(name, "Colormap", lambda name=name: pane.cmap_combo.setCurrentText(name),

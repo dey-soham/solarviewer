@@ -39,7 +39,7 @@ import numpy as np
 from .colour_mixing import (
     MINUS,
     PLUS,
-    UNPOLARISED,
+    UNPOLARIZED,
     Below,
     Changed,
     Signed,
@@ -111,7 +111,7 @@ class Composite(NamedTuple):
       changed;
     - "channels": pictures that fill the frame, such as three channels of the
       EUV, each on its own range, balanced to grey on the disk;
-    - "polarisation": Stokes I and V of one image: the light is that of I, the
+    - "polarization": Stokes I and V of one image: the light is that of I, the
       colour how much of it is V, and with which sign.
     """
 
@@ -322,12 +322,12 @@ class Drawing:
         """(the images that give colour, what makes light of their values)"""
         composite, layers, shown = self.composite, self.facts.layers, self.facts.coloured
         images = [self._images[i] for i in shown]
-        if composite.kind == "polarisation":
-            table = _table(layers[0], UNPOLARISED)
+        if composite.kind == "polarization":
+            table = _table(layers[0], UNPOLARIZED)
             if len(shown) == 1:
                 return images, Strongest([table])
             return images, Signed(table, (layers[0].sigma, layers[1].sigma), layers[1].range.high)
-        colours = [composite.layers[i].colour or UNPOLARISED for i in shown]
+        colours = [composite.layers[i].colour or UNPOLARIZED for i in shown]
         # (the noise of a picture that fills its frame is not known: where
         # nothing changed its colours add up to grey by themselves)
         if composite.kind == "times" and all(image.radio for image in images):
@@ -434,10 +434,10 @@ class Drawing:
                 paths = self._line(self._images[i], level)
                 if not paths:
                     continue
-                if composite.kind == "polarisation":
+                if composite.kind == "polarization":
                     colour = PLUS if level > 0 else MINUS
                 else:
-                    colour = layer.colour or UNPOLARISED
+                    colour = layer.colour or UNPOLARIZED
                 found.append(Line(i, level, colour, 1.2 if len(drawn.levels) > 1 else 1.5, level < 0, paths))
         return found
 
@@ -485,7 +485,7 @@ class Drawing:
         if outer > 2 and place.shows_the_sun:
             return _square(_box(*place.limb(radius=outer)), 0.01)
         shown = [self._images[i] for i, drawn in enumerate(facts.layers) if not drawn.error and composite.layers[i].shown]
-        if composite.kind == "polarisation":
+        if composite.kind == "polarization":
             shown = shown[:1]
         if composite.kind == "channels" or not shown:
             whole = self.extent()
