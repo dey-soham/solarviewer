@@ -36,7 +36,7 @@ from PyQt5.QtWidgets import (
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
@@ -659,6 +659,7 @@ class VisualizationApp(QMainWindow):
         layout.addWidget(note)
         box, _ = button_bar(secondary=("Close", dialog.accept), parent=dialog)
         layout.addWidget(box)
+        dialog.setMinimumHeight(needed_height(dialog, dialog.sizeHint().width()))
         dialog.exec_()
 
 
