@@ -25,7 +25,7 @@ from .image_meta import (
     remember_fits_header,
     sky_axes,
 )
-from .planes import Planes, PlaneUnavailable, image_planes, place_of, record_of
+from .planes import Planes, PlaneUnavailable, image_planes, place_of, plane_to_show, record_of
 from .stokes import (
     SUN_RADIUS_ARCMIN,
     StokesUnavailable,
@@ -364,12 +364,7 @@ def read_image(
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
-    try:
-        planes = image_planes(imagename)
-    except Exception:  # (what is wrong with it is said when its pixels are read)
-        planes = Planes()
-    if of_planes is not None and len(planes) != of_planes:
-        plane = 0
+    planes, plane = plane_to_show(imagename, plane, of_planes)
     if fallback_stokes is not None and missing_planes(stokes, available):
         stokes = fallback_product(fallback_stokes, available)
     try:

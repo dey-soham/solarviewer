@@ -63,7 +63,8 @@ class DifferenceMixin:
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
-    ``_opened_display``, ``_opened_product``, ``_place_of``, ``plane``,
+    ``_opened_display``, ``_opened_product``, ``place_in_list``,
+    ``_place_of``, ``plane``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_key``, ``range_locked``, ``range_rule``,
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_image``,
@@ -77,6 +78,7 @@ class DifferenceMixin:
     difference = None  # the processing.differences.Difference asked for; None: the image itself
     compared = None  # what the pixels shown are of (a Compared); None: the image itself
     not_compared = ""  # why they are, while a difference is asked for
+    _compared_by = None  # what it was read against (an Against)
     base = "", 0  # the image chosen as the base, and of a cube its plane
     _base_folder = None  # ... for the images of which folder
     running_over = Difference("running", steps=2)  # as "Running over…" was last asked for
@@ -183,14 +185,16 @@ class DifferenceMixin:
         """What the ``plane`` of the image ``imagename`` (the tab's, one it
         is to go over to, or a converted copy) is compared with where it is
         read: an Against, or None for the image itself. Raises Cancelled.
-        ``ahead``: it is to be read ahead, and nothing is waited for; ask
-        _known_beside first."""
+        ``ahead``: it is to be read ahead, and nothing is waited for; of
+        another image than the one shown, ask _known_beside first."""
         path = self.source_path(imagename)
         if self.difference is None or not self._keeps_difference(path):
             return None
+        if ahead and path == self.source_path() and self._compared_by is not None:
+            return self._compared_by._replace(source=self._source_of(imagename, plane))
         other = none = ""
         try:
-            other = self._beside_ahead(path) if ahead else self._image_beside(path)
+            other = self._beside.image_for(path, self.difference) if ahead else self._image_beside(path)
         except NotAlike as e:
             none = str(e)
         signature = file_signature(other) if other else None
@@ -209,7 +213,7 @@ class DifferenceMixin:
         if self._arriving is not None:
             listed = self._arriving.path in self._file_list
         else:
-            listed = path == self.source_path() or self._place_of(path) >= 0
+            listed = path == self.source_path() or self.place_in_list(path) >= 0 or self._place_of(path) >= 0
         return listed or self.range_locked
 
     def _image_beside(self, path):
@@ -221,7 +225,7 @@ class DifferenceMixin:
             self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path))
         elif self._beside is None or self._beside.files is not self._file_list:
             self._beside = Beside(self._file_list)
-        if self._beside.knows(path, self.difference):
+        if self._beside.knows(path):
             return self._beside.image_for(path, self.difference)
         return run_in_thread(
             self, "Reading when the images were taken…", self._beside.image_for, path, self.difference
@@ -250,31 +254,27 @@ class DifferenceMixin:
             raise NotAlike(f"{name} could not be fetched")
         return Beside([copy, path]).image_for(path, asked._replace(steps=1))
 
+    def know_beside(self, files, series):
+        """The headers of all ``files``, those stepped through, are read, and
+        ``series`` is what they say: what each is compared with can be told
+        ahead."""
+        self._beside = Beside(files, series)
+
     def _known_beside(self, path):
         """Whether what the image ``path`` is compared with can be told
         without reading anything first (to read it ahead)."""
-        if self.difference is None or self.difference.base:
-            return True
-        beside = self._beside
-        return beside is not None and beside.files is self._file_list and beside.knows(path, self.difference)
-
-    def _beside_ahead(self, path):
-        """_image_beside of an image that is _known_beside. Of a base that was
-        chosen it is that: where the images are of several frequencies it can
-        turn out to be another, and what was read ahead is not used."""
-        if self._beside is not None and self._beside.knows(path, self.difference):
-            return self._beside.image_for(path, self.difference)
-        return self.difference.base
+        return self.difference is None or (self._beside is not None and self._beside.knows(path))
 
     def _take_comparison(self, read, against):
         """``read``, an ImageRead made ``against`` another image or None, is
         what the pane shows from now on."""
         self.difference = against.difference if against is not None else None
+        self._compared_by = against
         self.compared, self.not_compared = read.compared, read.refused
 
     def forget_difference(self):
         """There is no image any more, nor what it was compared with."""
-        self.difference = self.compared = None
+        self.difference = self.compared = self._compared_by = None
         self.not_compared = ""
 
     # ----------------------------------------------------- what is said of it
@@ -344,13 +344,23 @@ class DifferenceMixin:
         image itself."""
         return None if self.compared is None else RATIO if self.is_ratio() else DIFFERENCE
 
+    def look_to_come(self):
+        """The (stretch, colormap, gamma) of the next image, where its look
+        is another than that of the one shown: this one is shown itself, as
+        there is nothing to compare it with. None where it is the same."""
+        kind = None if self.difference is None else RATIO if self.difference.kind == "ratio" else DIFFERENCE
+        if kind == self._look_kind:
+            return None
+        look = self._looks.get(kind)
+        return look.controls if look is not None else difference_look(kind == RATIO)
+
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
         difference, though both are in Jy/beam."""
         return " ".join(filter(None, [unit, self._kind_shown()]))
 
     @staticmethod
-    def _look_of(display):
+    def look_of(display):
         """Which kind of look a ``display`` (_shown_display) is of."""
         kind = display[0][1].rpartition(" ")[2]
         return kind if kind in (DIFFERENCE, RATIO) else None
@@ -364,7 +374,7 @@ class DifferenceMixin:
         before, self._look_image = self._look_image, image
         kind = self._kind_shown()
         if kind == self._look_kind:
-            if kept is not None and self._look_of(kept) != kind:
+            if kept is not None and self.look_of(kept) != kind:
                 # (a step that passes through the file as it is, on its way
                 # to a converted view, began with a difference)
                 kept = self._converting.display if self._converting is not None else None

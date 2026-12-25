@@ -625,8 +625,6 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
-        if near and not self._known_beside(self.source_path()):
-            near = []
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"

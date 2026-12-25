@@ -235,6 +235,7 @@ class PaneTimeline(QObject):
         if files is not self._files:
             return  # (others are being read by now)
         self._series, self._lines = series, {}
+        self._pane.know_beside(files, series)
         self._arrange()
 
     def _arrange(self):
@@ -291,7 +292,7 @@ class PaneTimeline(QObject):
         return Of(
             Settings(
                 reading.stokes, reading.threshold, reading.rms_box, reading.sun_radius, reading.target_size,
-                plane=pane.plane, of_planes=pane.plane_count,
+                plane=reading.plane, of_planes=reading.of_planes,
             ),
             region and RegionSpec(region.shape, tuple(region.corners), region.angle),
             self._frequency,

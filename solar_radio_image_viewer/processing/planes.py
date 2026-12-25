@@ -238,6 +238,18 @@ def image_planes(imagename):
     return header_planes(fits_header(imagename)) if is_fits(imagename) else casa_planes(casa_info(imagename))
 
 
+def plane_to_show(imagename, plane, of_planes=None):
+    """(the :class:`Planes` of the image ``imagename``, the number of the one
+    to show): that is ``plane``, one of ``of_planes`` if given; of an image
+    with another number of them the first. What is wrong with one that cannot
+    be read is said when its pixels are: it is no cube here."""
+    try:
+        planes = image_planes(imagename)
+    except Exception:
+        planes = Planes()
+    return planes, plane if of_planes in (None, len(planes)) else 0
+
+
 def header_planes(header):
     """The :class:`Planes` of the image with this FITS ``header``."""
     kinds = {

@@ -182,21 +182,23 @@ NEAR = 1000
 class Beside:
     """The images ``files`` that one is stepped through with, in time."""
 
-    def __init__(self, files):
+    def __init__(self, files, series=None):
         self.files = files
-        self._places = {os.path.abspath(path): place for place, path in enumerate(files)}
-        self._first = 0  # the first of the files the series at hand is of
-        self._series = None
+        self._series = series  # of all of them, or as many as were needed
+        self._first = 0  # the first of the files that is in it
+        self._places = {}  # path -> where it is among them, once that is needed
 
-    def knows(self, path, asked):
-        """Whether image_for has what it needs for this at hand."""
-        return self._ready(path, asked.kind != "running")
+    def knows(self, path):
+        """Whether image_for has all it can need for the image ``path``, and
+        reads nothing."""
+        return self._ready(path, whole=True)
 
     def image_for(self, path, asked):
         """The path of the image the image ``path`` is compared with as the
         Difference ``asked`` has it. It reads the headers it needs: call it
-        on a thread. Raises NotAlike if there is none."""
-        if asked.base:
+        on a thread, unless it ``knows`` the image. Raises NotAlike if there
+        is none."""
+        if asked.base and not self.knows(path):
             pair = Series(read_frames([path, asked.base]))
             if None in (pair.frequency_of(0), pair.frequency_of(1)) or len(pair.frequencies) == 1:
                 return asked.base  # (whatever else there is)
@@ -220,12 +222,19 @@ class Beside:
         those before it, or all of them."""
         if self._series is None or self._series.index_of(path) is None:
             return False
-        place = self._places.get(os.path.abspath(path), len(self.files))
-        enough = self._first == 0 or (not whole and place - self._first >= NEAR // 2)
-        return enough and (not whole or len(self._series) >= len(self.files))
+        if whole:
+            return len(self._series) >= len(self.files)
+        return self._first == 0 or self._place(path, len(self.files)) - self._first >= NEAR // 2
+
+    def _place(self, path, other=None):
+        """Where the image ``path`` is among the files, ``other`` if it is
+        none of them."""
+        if not self._places:
+            self._places = {os.path.abspath(file): place for place, file in enumerate(self.files)}
+        return self._places.get(os.path.abspath(path), other)
 
     def _read_round(self, path, whole):
-        place = self._places.get(os.path.abspath(path))
+        place = self._place(path)
         first, last = 0, len(self.files)
         if place is not None and not whole and last > 2 * NEAR:
             first, last = max(0, place - NEAR), min(last, place + NEAR)
