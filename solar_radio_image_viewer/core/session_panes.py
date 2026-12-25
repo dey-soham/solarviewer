@@ -318,6 +318,7 @@ CHOICES = {
     "unit": ("auto", ARC, RADII, MEGAMETRES),
     "corner": ("lower right", "lower left", "upper right", "upper left"),
 }
+LIMITS = {"alpha": (0, 1), "density_times": (0.001, 1000)}  # (other numbers are from 0 on)
 
 
 def _save_overlays(pane, _files):
@@ -340,12 +341,13 @@ def _can_be_drawn(key, value, usual):
             return set(value) <= {number for number, *_names in HARMONICS}
         if isinstance(usual, str):
             return value == usual or is_color_like(value)
-        return math.isfinite(value)
+        least, most = LIMITS.get(key, (0, math.inf))
+        return math.isfinite(value) and least <= value <= most
     except TypeError:
         return False
 
 
-def _restore_overlays(pane, saved, _files):
+def _restore_overlays(pane, saved, files):
     for name, usual in USUAL_STYLES.items():
         kept = saved.get(name, {})
         _set_quietly(overlay_box(pane, name), kept.get("on"))
@@ -353,7 +355,11 @@ def _restore_overlays(pane, saved, _files):
         odd = {key: value for key, value in style.items() if not _can_be_drawn(key, value, usual[key])}
         if odd:
             # (Matplotlib would fail over it with every drawing of the image)
-            logger.warning(f"The {name} of a session's image has its usual style: it cannot be drawn with {odd}")
+            overlay = overlay_box(pane, name).text()
+            logger.warning(f"The settings of “{overlay}” in a session have {odd}, which cannot be drawn")
+            note = f"The “{overlay}” has its usual settings: those in the session could not be read."
+            if note not in files.notes:  # (nor of another image)
+                files.notes.append(note)
             style = default_style(usual)
         overlay_style(pane, name).update(style)
     disk = saved.get("solar_disk", {})
