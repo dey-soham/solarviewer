@@ -28,12 +28,16 @@ class SeriesLayer(CanvasOverlay):
         self.hide()
         self.deleteLater()
 
+    def shows(self):
+        """Whether it has something on the image."""
+        return False
+
     def is_figure(self, drawing):
         """Whether what is drawn is a figure, not the pane on screen."""
         return drawing.canvas is not self.pane.canvas
 
     def draw_in(self, drawing, ax):
-        """Draw it on ``ax``, if ``is_figure(drawing)``."""
+        """Draw it on ``ax``, if ``is_figure(drawing)`` and it ``shows()`` any."""
 
     def _paint_hint(self, painter, hint):
         """What the mouse and the keys do now, at the top of the image: parts
@@ -76,6 +80,8 @@ class RegionWanted(SeriesLayer):
         for signal in self._signals:
             signal.disconnect(self._look)
         self._signals = ()
+        if len(self.pane.regions) <= self._before and self.pane.rect_action.isChecked():
+            self.pane.set_region_mode(RegionMode.PAN)  # (nobody asks for one any more)
         super().take_off()
 
     def eventFilter(self, watched, event):

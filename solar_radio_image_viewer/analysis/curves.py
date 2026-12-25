@@ -75,7 +75,7 @@ class CurvesPage(Page):
         of one. Selecting one on the image chooses it, too."""
         wanted = wanted and bool(self.model.subject.regions)
         self.region_box.setVisible(wanted)
-        self._show_region_block(wanted)
+        self._say_of_regions()
         selected, box = self.model.subject.selected, self.region_box
         names = [(region.name if region else "Whole image", key_of(region)) for region in self.regions]
         names.sort(key=lambda name: name[1] != key_of(None))  # (the whole image first)

@@ -165,6 +165,7 @@ class TimeDistancePage(Page):
         self.length_unit, self.unit = "arcsec", ""  # and its values
         self.levels = (0.0, 1.0)
         self._selected = None  # the speed whose line was clicked last, a number
+        self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
         plot = self.plot
         self.axis = TimeAxis(self, plot)
@@ -278,7 +279,7 @@ class TimeDistancePage(Page):
             self.model.pane.content_changed.emit()
 
     def _choose_drag(self, speed):
-        self.plot.drags_speed = speed
+        self._drags_speed = self.plot.drags_speed = speed
         self._say_of_speeds()
 
     # ------------------------------------------------- the line on the image
@@ -357,7 +358,7 @@ class TimeDistancePage(Page):
         track, kind = self._track, self.quantity
         self.quantity_label.setText(track.name if track is not None and len(model.chosen) > 1 else "")
         plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
-        plot.drags_speed = model.timed and self.drag_buttons[True].isChecked()
+        plot.drags_speed = model.timed and self._drags_speed
         plot.name_values("Distance along the line", self.length_unit, False)
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())

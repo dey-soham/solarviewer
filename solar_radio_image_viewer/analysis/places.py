@@ -85,6 +85,9 @@ class PlacesLayer(SeriesLayer):
         """Why the image shown cannot have places on the Sun, or ""."""
         return self.pane._no_sun_grid()
 
+    def shows(self):
+        return bool(self._trails) and not (self._on_sun and self.why_not())
+
     def _on_image(self, drawing):
         """(a trail, its places, the ends of its error bars [place, bar, end])
         of each, in pixels of the image of ``drawing``."""
@@ -111,7 +114,7 @@ class PlacesLayer(SeriesLayer):
     # ------------------------------------------------------------ the look
     def paintEvent(self, _event):
         pane = self.pane
-        if not self._trails or pane._nav_axes() is None or self._on_sun and self.why_not():
+        if pane._nav_axes() is None or not self.shows():
             return
         painter = QPainter(self)
         painter.drawPixmap(0, 0, self._picture())
@@ -186,10 +189,11 @@ class PlacesLayer(SeriesLayer):
             if two:
                 painter.setPen(QPen(colour, 1.2))
                 painter.drawLines(two)
-        painter.setPen(QPen(shadow, 1.0))
-        for point, colour in zip(points[top].tolist(), colours):
-            painter.setBrush(colour)
-            painter.drawEllipse(QPointF(*point), POINT, POINT)
+        painter.setPen(Qt.NoPen)
+        for radius, of in ((POINT + 0.8, [shadow] * len(top)), (POINT, colours)):  # (no edge lies over another point)
+            for point, colour in zip(points[top].tolist(), of):
+                painter.setBrush(colour)
+                painter.drawEllipse(QPointF(*point), radius, radius)
 
     def _write_names(self, painter, names, line, shadow):
         """``names`` as _names has them, none over another."""
@@ -203,7 +207,7 @@ class PlacesLayer(SeriesLayer):
             self._write(painter, name, box.left(), box.bottom() - metrics.descent(), line, shadow)
 
     def draw_in(self, drawing, ax):
-        if not self._trails or not self.is_figure(drawing) or self._on_sun and self.why_not():
+        if not self.shows() or not self.is_figure(drawing):
             return
         line, shadow = contrast_colors(drawing)
         limits = ax.get_xlim(), ax.get_ylim()
@@ -213,7 +217,8 @@ class PlacesLayer(SeriesLayer):
             ax.add_collection(LineCollection(
                 bars[known], colors=colours[np.nonzero(known)[0]], linewidths=0.9, path_effects=halo(shadow, 0.9), zorder=11,
             ), autolim=False)
-            ax.scatter(*places.T, s=16, c=colours, edgecolors=shadow, linewidths=0.6, zorder=12)
+            for size, of in ((5.2, [shadow]), (4.0, colours)):  # (pt; no edge lies over another point)
+                ax.scatter(*places.T, s=size**2, c=of, linewidths=0, zorder=12)
             for name, at, (dx, dy) in self._names(trail, places):
                 ax.annotate(
                     name, at, (9 * dx, 9 * dy), textcoords="offset points", ha="right" if dx < 0 else "left", va="center",

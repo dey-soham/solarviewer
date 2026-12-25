@@ -345,9 +345,7 @@ class Page(QWidget):
     def build_region_block(self, column, *controls):
         """Add what has to do with the regions to the ``column``: the way to
         draw one, the ``controls``, and what is measured while there is none."""
-        self.region_block = QWidget()
-        block = QVBoxLayout(self.region_block)
-        block.setContentsMargins(0, 0, 0, 0)
+        block = QVBoxLayout()
         block.setSpacing(SPACE_S)
         head = QHBoxLayout()
         self.region_button = link_button("Draw a region", self._draw_region)
@@ -361,13 +359,11 @@ class Page(QWidget):
         self._no_region.setObjectName("Hint")
         for widget in (*controls, self._no_region):
             block.addWidget(widget)
-        column.addWidget(self.region_block)
+        column.addLayout(block)
 
-    def _show_region_block(self, controls=False):
-        """It is there while there is no region, or for its ``controls``."""
-        without = not self.model.subject.regions
-        self._no_region.setVisible(without)
-        self.region_block.setVisible(without or controls)
+    def _say_of_regions(self):
+        """What is measured while there is none."""
+        self._no_region.setVisible(not self.model.subject.regions)
 
     def build_list(self, column):
         """Add the list of what the plot shows to the ``column``."""
@@ -464,6 +460,7 @@ class Page(QWidget):
     def step_aside(self):
         """The user draws something on the image: the window is out of the way
         till come_back(), if it is over it."""
+        self.model.pane.close_overview()
         window, canvas = self.window(), self.model.pane.canvas
         there = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
         canvas.window().raise_()

@@ -123,6 +123,8 @@ def _look_at(pane):
     if pane._ruler_marks or pane._profile_marks:
         tool = "Ruler" if pane._ruler_marks else "Profile"
         raise CannotWrite(f"A script cannot draw a measured line: leave the {tool} tool first")
+    if any(layer.shows() for layer in pane.series_layers):
+        raise CannotWrite("A script cannot draw what the Time series window has on the image: close that window first")
 
 
 def _contours_on(drawing):

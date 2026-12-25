@@ -126,6 +126,10 @@ class SourcePositionPage(CurvesPage):
         self.plot = self.axis.plot
         self.show_anew()
 
+    def _go_against_frequency(self):
+        self.against_buttons[False].setChecked(True)
+        self._choose_axis(False)
+
     def _switched(self, setting, on):
         QSettings("SolarViewer", "SolarViewer").setValue(setting, on)
         self.show_anew()
@@ -162,7 +166,7 @@ class SourcePositionPage(CurvesPage):
         if missing is not None and len(self.model.tracks) > 1:
             return Missing(
                 "There is one image at each frequency: they show how the place changes with frequency, not with time.",
-                "Against frequency", lambda: self.against_buttons[False].click(),
+                "Against frequency", self._go_against_frequency,
             )
         return missing
 

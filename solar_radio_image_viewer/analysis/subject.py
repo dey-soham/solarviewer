@@ -124,7 +124,6 @@ class Subjects:
         self._seen[pane] = seen
         return tuple(regions)
 
-
     def _line_of(self, pane):
         """The pane's line (a Traced), or None."""
         cut, line = pane._profile_cut, pane.distance_line

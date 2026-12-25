@@ -107,11 +107,11 @@ def measured(value, error):
 
 
 def angle_text(angle, error):
-    """"240.1 ± 0.8°": to a tenth of a degree at most."""
+    """"240.1 ± 0.8°": to a hundredth of a degree at most."""
     if not math.isfinite(error):
         return f"{angle:.1f}°"
-    digits = 0 if error >= 3 else 1
-    return f"{angle:.{digits}f} ± {error:.{digits}f}°"
+    digits = 0 if error >= 3 else 1 if error >= 0.1 else 2
+    return f"{angle:.{digits}f} ± {max(error, 0.01):.{digits}f}°"
 
 
 def speed_text(value, error, radius):

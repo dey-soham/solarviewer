@@ -93,6 +93,9 @@ class LineLayer(SeriesLayer):
             self.give_up()  # (it was begun on another image)
         super().refresh()
 
+    def shows(self):
+        return self._tab.distance_line is not None
+
     def _points(self):
         line = self._tab.distance_line
         return self._dragged or (line.points if line is not None else ())
@@ -267,8 +270,9 @@ class LineLayer(SeriesLayer):
         return True
 
     def _grab_at(self, place):
-        """What of the line the mouse would take ``place``: see ``_held``."""
-        if not self._points():
+        """What of the line the mouse would take ``place``: see ``_held``. A
+        tool that measures or annotates has the mouse for itself."""
+        if not self._points() or self._tab._in_measurement_mode() or self._tab.annotating:
             return None
         place = QPointF(place)
         near = [
@@ -348,9 +352,9 @@ class LineLayer(SeriesLayer):
             painter.drawEllipse(at, DOT, DOT)
 
     def draw_in(self, drawing, ax):
-        line = drawing.distance_line
-        if line is None or not self.is_figure(drawing):
+        if not self.shows() or not self.is_figure(drawing):
             return
+        line = drawing.distance_line
         colour, shadow = contrast_colors(drawing)
         xs, ys = zip(*line.points)
         ax.plot(

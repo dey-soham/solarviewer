@@ -196,7 +196,7 @@ class SpectrumPage(Page):
         return tuple(curves)
 
     def draw(self):
-        self._show_region_block()
+        self._say_of_regions()
         self.law_switch.setEnabled(self.quantity not in WITHOUT_LAW)
         self.law_switch.setToolTip(
             "Where something is does not go by a power law" if self.quantity in WITHOUT_LAW else LAW

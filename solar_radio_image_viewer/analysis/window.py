@@ -430,3 +430,8 @@ class TimeSeriesWindow(QDialog):
         self.page.leave()
         self.model.close()
         super().done(result)
+
+    def closeEvent(self, event):
+        if self.isHidden():  # (as while something is drawn on the image: Qt says nothing to done() then)
+            self.done(QDialog.Rejected)
+        super().closeEvent(event)
