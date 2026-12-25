@@ -9,6 +9,7 @@ a feature of its own module arranges it adds there, with ``pane_entry``.
 """
 
 import copy
+import os
 from dataclasses import asdict, fields
 
 from ..processing.contour_layers import contour_layer_settings, default_contour_options, new_contour_layer
@@ -49,6 +50,7 @@ def wait_for_server(pane, state):
     once SolarViewer is connected to that (``open_waiting``)."""
     pane.session_waiting = state
     pane.dir_entry.setText(place_of(state))
+    pane.page.pane_renamed(pane, os.path.basename(state["file"]["path"]))
     pane.empty_canvas.refresh()
 
 

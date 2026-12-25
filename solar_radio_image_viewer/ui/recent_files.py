@@ -83,17 +83,26 @@ def in_own_cache(path):
     return os.path.abspath(path).startswith(os.path.join(root, "solarviewer") + os.sep)
 
 
+def _put_first(path, key="recent_images"):
+    # (files gone since are dropped first, so they do not take up the slots)
+    paths = [path] + _there([p for p in _stored(key) if p != path])
+    _settings().setValue(key, paths[:MAX_RECENT])
+
+
 def remember_image(path):
     """Put the local image ``path`` (FITS file or CASA image folder) first in
     the recent list, and remember its folder."""
     path = os.path.abspath(path.rstrip("/\\") or path)
     if in_own_cache(path):
         return
-    # (files gone since are dropped first, so they do not take up the slots)
-    paths = [path] + _there([p for p in _stored() if p != path])
-    settings = _settings()
-    settings.setValue("recent_images", paths[:MAX_RECENT])
-    settings.setValue("last_image_folder", os.path.dirname(path))
+    _put_first(path)
+    _settings().setValue("last_image_folder", os.path.dirname(path))
+
+
+def remember_session(path):
+    """Put the saved session ``path`` first in the images' list. (Where it is
+    says nothing of where images are.)"""
+    _put_first(os.path.abspath(path))
 
 
 def forget_image(path):
@@ -133,9 +142,7 @@ def is_recent_spectrum(path):
 
 def remember_spectrum(path):
     """Put the local dynamic spectrum ``path`` first in its recent list."""
-    path = os.path.abspath(path)
-    paths = [path] + _there([p for p in _stored("recent_spectra") if p != path])
-    _settings().setValue("recent_spectra", paths[:MAX_RECENT])
+    _put_first(os.path.abspath(path), "recent_spectra")
 
 
 def forget_spectrum(path):

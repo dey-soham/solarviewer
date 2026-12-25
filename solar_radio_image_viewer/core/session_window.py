@@ -21,7 +21,7 @@ from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
-from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_image
+from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..version import __version__
 from .session import (
     FORMAT,
@@ -114,7 +114,7 @@ class SessionsMixin:
             show_error(self, "Could not save the session", str(e))
             return
         self._session_path = path
-        remember_image(path)
+        remember_session(path)
         self.statusBar().showMessage(f"Session saved: {os.path.basename(path)} · {summary(state)}")
 
     def _session_folder(self):
@@ -146,7 +146,7 @@ class SessionsMixin:
             return False
         if opened:
             self._session_path = path
-            remember_image(path)
+            remember_session(path)
         return opened
 
     def reopen_last_session(self):
@@ -300,7 +300,7 @@ class SessionsMixin:
         box = QMessageBox(QMessageBox.Question, title, title, parent=self)
         box.setInformativeText(
             f"It has {summary(session)}. Open here closes the tabs that are open now; "
-            "they can also stay, with those of the session after them."
+            "Add to the open tabs keeps them."
         )
         add = box.addButton("Add to the open tabs", QMessageBox.ActionRole)
         here = box.addButton("Open here", QMessageBox.AcceptRole)
@@ -453,14 +453,15 @@ class SessionsMixin:
         total = len(images_in(session))
         opened = [pane for page in pages.values() for pane in page.panes]
         shown = sum(pane.current_image_data is not None for pane in opened)
-        waiting = {pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting}
+        waiting = [pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting]
         if cancelled:
             said = f"Cancelled: {shown} of {total} images opened"
         else:
             what = "Last session" if name == LAST_SESSION else name
             said = f"{what}: {shown} image{'' if shown == 1 else 's'} opened"
         if waiting:
-            said += f" · {total - shown - len(refused)} wait for a connection to {', '.join(sorted(waiting))}"
+            wait = "1 waits" if len(waiting) == 1 else f"{len(waiting)} wait"
+            said += f" · {wait} for a connection to {', '.join(sorted(set(waiting)))}"
         self.statusBar().showMessage(said)
         notes = [(note, None) for note in files.missing]
         if refused or notes:
