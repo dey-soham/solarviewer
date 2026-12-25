@@ -143,6 +143,15 @@ def _is_clear(box, taken):
     return all(x1 <= a or x0 >= c or y1 <= b or y0 >= d for a, b, c, d in taken)
 
 
+def _are_clear(boxes, taken):
+    """Which of the ``boxes`` (n, 4) overlap none of those ``taken``."""
+    x0, y0, x1, y1 = boxes.T
+    clear = np.ones(len(boxes), dtype=bool)
+    for a, b, c, d in taken:
+        clear &= (x1 <= a) | (x0 >= c) | (y1 <= b) | (y0 >= d)
+    return clear
+
+
 class OnScreen(Artist):
     """An artist that puts lines and words where they belong on screen, in
     pixels of what it is drawn to. Where that is, ``_settle`` says; it is
@@ -189,21 +198,26 @@ class OnScreen(Artist):
         """An artist that writes the ``words`` [(what, x, y), ...], each with
         its middle there on screen: all at once, as one by one they take
         several times as long. ``pt`` is a point in pixels."""
-        outlines = []
-        for text, x, y in words:
-            outline = _word(text, FontProperties(size=self.LETTERS_PT), pt).outline
-            outlines.append(Path(outline.vertices + (x, y), outline.codes))
+        outlines = [word.outline for word in self._outlined([text for text, _x, _y in words], pt)]
+        path = Path.make_compound_path(*(
+            Path(outline.vertices + (x, y), outline.codes) for outline, (_text, x, y) in zip(outlines, words)
+        ))
         written = PathPatch(
-            Path.make_compound_path(*outlines), facecolor=color, alpha=alpha, linewidth=0, joinstyle="round",
-            path_effects=halo, transform=IdentityTransform(),
+            path, facecolor=color, alpha=alpha, linewidth=0, joinstyle="round", path_effects=halo,
+            transform=IdentityTransform(),
         )
         written.set_figure(self.get_figure(root=False))
         written.set_clip_box(self.axes.bbox)
         return written
 
-    def _size_of(self, text, pt):
-        """The width and the height of ``text`` on screen."""
-        return _word(text, FontProperties(size=self.LETTERS_PT), pt)[:2]
+    def _outlined(self, texts, pt):
+        """The :class:`_Word` of each of the ``texts`` in this artist's letters."""
+        font = FontProperties(size=self.LETTERS_PT)
+        return [_word(text, font, pt) for text in texts]
+
+    def _sizes_of(self, texts, pt):
+        """The width and the height on screen of each of the ``texts``, (n, 2)."""
+        return np.array([(word.width, word.height) for word in self._outlined(texts, pt)])
 
     def _draw_line(self, renderer, xs, ys, **style):
         line = Line2D(xs, ys, transform=IdentityTransform(), **style)
@@ -370,7 +384,7 @@ class SunGrid(NamedLines):
         lines have a name if there is room, or every second, third... of them,
         at round degrees."""
         view, pt = self.axes.bbox, renderer.points_to_pixels(1.0)
-        sizes = np.array([self._size_of(word, pt) for word in words]) + 3 * pt
+        sizes = self._sizes_of(words, pt) + 3 * pt
         # (Half of the room each has, wherever on its line. All have the widest's,
         # for even rows, but the equator's long name: that does not thin out the rest)
         usual = sizes[[word != EQUATOR for word in words]].max(axis=0)
@@ -407,14 +421,14 @@ class SunGrid(NamedLines):
             for crossing in (at[:, :-1:4], at[:, 4::4]):
                 in_view[:, q::4] &= ~(np.abs(at[:, q::4] - crossing) < half).all(axis=-1)
 
-        names = []
+        names, fits = [], has_room & in_view
         for i in np.argsort(away[:, row]):
             if values[i] % (every * spacing) or in_view[i, row] and not has_room[i, row]:
                 continue  # (they crowd at the disk's edge: the lines beside it say enough)
-            for k in order:
-                (x, y), (width, height) = at[i, k], sizes[i]
+            width, height = sizes[i].tolist()
+            for x, y in at[i, order[fits[i, order]]].tolist():
                 box = x - width / 2, y - height / 2, x + width / 2, y + height / 2
-                if has_room[i, k] and in_view[i, k] and _is_clear(box, boxes):
+                if _is_clear(box, boxes):
                     boxes.append(box)
                     names.append((words[i], x, y))
                     break
@@ -492,11 +506,10 @@ class ScaleBar(OnScreen):
         the plot's ground beside it."""
         if self._color != "auto":
             return [self._color] * len(boxes)
-        light = []
-        for x0, y0, x1, y1 in boxes:
-            xs, ys = np.meshgrid(np.linspace(x0, x1, 7), np.linspace(y0, y1, 7))
-            points = self.axes.transData.inverted().transform(np.column_stack([xs.ravel(), ys.ravel()]))
-            light.append(_luminance(ground_at(self.axes, points).mean(axis=0)))
+        within = np.stack(np.meshgrid(np.linspace(0, 1, 7), np.linspace(0, 1, 7)), axis=-1).reshape(-1, 2)
+        points = np.concatenate([(x0, y0) + within * (x1 - x0, y1 - y0) for x0, y0, x1, y1 in boxes])
+        ground = ground_at(self.axes, self.axes.transData.inverted().transform(points))
+        light = [_luminance(each.mean(axis=0)) for each in np.split(ground, len(boxes))]
         if max(light) - min(light) < 0.25:
             light = [sum(light) / len(light)] * len(light)
         # (white unless what is there is bright: with its outline it is seen
@@ -568,7 +581,7 @@ class ScaleBar(OnScreen):
         on_screen = box.width / (abs(xlim[1] - xlim[0]) * self._degrees)  # pixels in a degree
         degrees, words = round_length(self.LONGEST * box.width / on_screen, self._unit, self._radius)
         length = degrees * on_screen
-        text_width, text_height = self._size_of(words, pt)
+        text_width, text_height = self._sizes_of([words], pt)[0]
         under = (2 + self.GAP_PT) * pt + text_height  # (the bar and its words)
         letter = 0.5 * (self.LETTERS_PT + 1) * pt
 
@@ -613,14 +626,15 @@ class ScaleBar(OnScreen):
             renderer, [middle - length / 2, middle + length / 2], [y0 + pt, y0 + pt], ink, 2.0,
             solid_capstyle="butt",
         )
-        over_bar = y0 + (2 + self.GAP_PT) * pt + self._size_of(words, pt)[1] / 2
-        self._written([(words, middle, over_bar)], pt, ink, _halo(ink, 1.8)).draw(renderer)
+        words_middle = (y0 + (2 + self.GAP_PT) * pt + over) / 2
+        self._written([(words, middle, words_middle)], pt, ink, _halo(ink, 1.8)).draw(renderer)
+        of_the_sky = [start + tip for name, tip, _at in needles if name != "☉"]
+        if of_the_sky:
+            # (one line: the outline of a second would lie on the first where they meet)
+            self._line(renderer, *zip(of_the_sky[0], start, *of_the_sky[1:]), *its, 1.4)
         for name, tip, at in needles:
-            thin = name == "☉"
-            self._line(
-                renderer, *zip(start, start + tip), *its, 0.9 if thin else 1.4,
-                linestyle=(0, (3, 1.5)) if thin else "-",
-            )
+            if name == "☉":
+                self._line(renderer, *zip(start, start + tip), *its, 0.9, linestyle=(0, (3, 1.5)))
             # (each for itself: Matplotlib then draws an E on whole pixels)
             self._written([(name, *(start + at))], pt, *its, _halo(*its, 1.8)).draw(renderer)
 
@@ -643,6 +657,11 @@ class PlasmaLevels(NamedLines):
 
     turn = 1
     NO_NAME, INSIDE, SHORT = 10000, 1000, 500  # what these cost, as _places counts
+    # The places it tries for a name: over and under the circle, not only in
+    # the middle, and inside of it; and beside it, at these angles
+    OUTWARD, UP, ASIDE = (each.ravel() for each in np.meshgrid((1, -1), (1, -1), np.linspace(-0.9, 0.9, 13)))
+    ANGLES = np.arange(-180, 180, 2)
+    BESIDE = np.cos(np.radians(ANGLES)), np.sin(np.radians(ANGLES))
 
     def __init__(self, centre, radius, frequency, style):
         """``centre`` and ``radius`` are those of the solar disk, in pixels of
@@ -674,32 +693,34 @@ class PlasmaLevels(NamedLines):
         scale = abs(to_screen(np.add(self._disk.center, (1.0, 0.0)))[0] - centre[0])
         circles = [circle for circle, *_names in self._levels]
         radii = scale * np.array([circle.radius for circle in (self._disk, *circles)])
-        places = []
+        places = []  # of each its (costs, boxes, boxes of the words, names), the best first
         for number, (_circle, *names) in enumerate(self._levels, 1):
-            found = [
-                (cost + dearer, box, words, name)
-                for name, dearer in zip(names, (0, self.SHORT))
-                for cost, box, words in self._places(
-                    # (one above the other, however near the circles are)
-                    renderer, name, radii, number, 30 * number - 10, centre, taken
-                )
-            ]
-            places.append(sorted(found, key=lambda place: place[0]))
+            # (one above the other, however near the circles are)
+            first = 30 * number - 10
+            of_each = [self._places(renderer, name, radii, number, first, centre, taken) for name in names]
+            cost, boxes, words = map(np.concatenate, zip(*of_each))
+            which = np.repeat((0, 1), [len(costs) for costs, *_boxes in of_each])
+            cost += self.SHORT * which
+            best = np.argsort(cost, kind="stable")
+            places.append((cost[best], boxes[best], words[best], np.array(names)[which[best]]))
 
         def in_turn(order):
             """What it costs, and the place of each, if they choose in this ``order``."""
             total, chosen = 0, {}
             for number in order:
-                theirs = [box for _cost, box, _words, _name in chosen.values()]
-                place = next((place for place in places[number] if _is_clear(place[1], theirs)), None)
-                total += place[0] if place else self.NO_NAME
-                if place:
-                    chosen[number] = place
+                cost, boxes, words, names = places[number]
+                clear = _are_clear(boxes, [box for box, _words, _name in chosen.values()])
+                if clear.any():
+                    at = clear.argmax()
+                    total += cost[at]
+                    chosen[number] = tuple(boxes[at].tolist()), tuple(words[at].tolist()), str(names[at])
+                else:
+                    total += self.NO_NAME
             return total, chosen
 
         _cost, chosen = min(map(in_turn, permutations(range(len(places)))), key=lambda found: found[0])
         lines, names, boxes = list(circles), [], []
-        for number, (_cost, box, words, name) in chosen.items():
+        for number, (box, words, name) in chosen.items():
             (x0, y0, x1, y1), circle = words, circles[number]
             names.append((name, (x0 + x1) / 2, (y0 + y1) / 2))
             boxes.append(words)
@@ -715,31 +736,29 @@ class PlasmaLevels(NamedLines):
     def _places(self, renderer, name, radii, number, first, centre, taken):
         """Where the ``name`` of a circle can be, that with this ``number``
         among the ``radii`` about the ``centre``, the disk's before them: in
-        view and clear of the boxes ``taken``. [(its cost, the box it takes,
-        the box of its words in that, without the line), ...]. The best are
-        near to ``first`` degrees up from the right, at a short line or at
-        none, and outside of the circle."""
+        view and clear of the boxes ``taken``. Returns their costs, the boxes
+        that it takes, and those of its words in these, without the line. The
+        best are near to ``first`` degrees up from the right, at a short line
+        or at none, and outside of the circle."""
         view, pt = self.axes.bbox, renderer.points_to_pixels(1.0)
         radius, disk, others = radii[number], radii[0], np.delete(radii, [0, number])
         gap = 3 * pt
-        width, height = (np.array(self._size_of(name, pt)) + gap) / 2
+        width, height = (self._sizes_of([name], pt)[0] + gap) / 2
 
-        # Over and under the circle, not only in the middle, and inside of it.
-        # (From here on the Sun's centre is at 0, 0.)
-        outward, up, aside = (each.ravel() for each in np.meshgrid((1, -1), (1, -1), np.linspace(-0.9, 0.9, 13)))
+        # Over and under the circle (from here on the Sun's centre is at 0, 0)
+        outward, up, aside = self.OUTWARD, self.UP, self.ASIDE
         over_corner = np.sqrt(np.maximum(radius**2 - ((1 + np.abs(aside)) * width) ** 2, 0))
         over = aside * width, up * (np.where(outward > 0, radius, over_corner) + outward * (height + gap / 2))
         over_cost = np.abs(90 * up - first) + 40 * np.abs(aside) + self.INSIDE * (outward < 0)
 
         # Beside it, a line away: past the circle itself, or past one that is
         # farther out as well
-        angles = np.arange(-180, 180, 2)
-        x, y = radius * np.cos(np.radians(angles)), radius * np.sin(np.radians(angles))
+        x, y = (radius * each for each in self.BESIDE)
         past = np.array([[radius], *([other] for other in others if other > radius)])
         reach = np.sqrt(np.maximum(past**2 - np.maximum(np.abs(y) - height, 0) ** 2, 0))  # (at the words' heights)
         line = np.maximum(reach + gap / 2 - np.abs(x), 6 * pt)
         beside = np.where(x < 0, -1, 1) * (np.abs(x) + line + width), np.broadcast_to(y, line.shape)
-        beside_cost = np.abs((angles - first + 180) % 360 - 180) + 2 * line / pt
+        beside_cost = np.abs((self.ANGLES - first + 180) % 360 - 180) + 2 * line / pt
 
         x, y = (np.concatenate([a, b.ravel()]) for a, b in zip(over, beside))
         cost = np.concatenate([over_cost, beside_cost.ravel()])
@@ -757,11 +776,9 @@ class PlasmaLevels(NamedLines):
         boxes = words.copy()
         boxes[:, 0] -= np.where(x > 0, line, 0)
         boxes[:, 2] += np.where(x < 0, line, 0)
-        x0, y0, x1, y1 = boxes.T
-        free &= (x0 >= view.x0 + gap) & (y0 >= view.y0 + gap) & (x1 <= view.x1 - gap) & (y1 <= view.y1 - gap)
-        for a, b, c, d in taken:
-            free &= (x1 <= a) | (x0 >= c) | (y1 <= b) | (y0 >= d)
-        return [(cost[i], tuple(boxes[i]), tuple(words[i])) for i in np.flatnonzero(free)]
+        free &= (boxes[:, :2] >= view.min + gap).all(axis=1) & (boxes[:, 2:] <= view.max - gap).all(axis=1)
+        free &= _are_clear(boxes, taken)
+        return cost[free], boxes[free], words[free]
 
 
 def remove_from(ax, *kinds):
