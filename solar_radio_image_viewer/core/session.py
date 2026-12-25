@@ -175,6 +175,19 @@ class Files:
             self.look_up(item)
 
 
+def name_anew(value, old, new):
+    """``value``, a session or a part of one whose files ``old`` finds, with
+    them named as ``new`` does: it goes into another session."""
+    if isinstance(value, dict):
+        if isinstance(value.get("path"), str) and "server" not in value:
+            rest = {key: item for key, item in value.items() if key != "beside"}
+            return {**rest, **new.name(old.find(value))}
+        return {key: name_anew(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [name_anew(item, old, new) for item in value]
+    return value
+
+
 def read_session(path):
     """The session in the file ``path``. Raises SessionError, which says why
     it cannot be read."""

@@ -251,9 +251,10 @@ class SolarRadioImageTab(
 
         # Of the session its image came with (core/session.py): the entries
         # nothing here knows, with that image; and, while the image waits for
-        # a connection to its server, all there is of it
+        # a connection to its server, all there is of it, and where the other
+        # files that names are (core/session.py's Files)
         self.session_unknown = None, {}
-        self.session_waiting = None
+        self.session_waiting = self.session_files = None
 
         # How the image, its differences and its ratios were shown last
         self._looks = {}  # (core/difference.py's Look, by their kind)

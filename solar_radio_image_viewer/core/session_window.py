@@ -31,6 +31,7 @@ from .session import (
     Files,
     SessionError,
     images_in,
+    name_anew,
     pane_state,
     read_session,
     summary,
@@ -105,6 +106,7 @@ class SessionsMixin:
     _not_kept = ""  # why it could not be, as the user was told
     _restoring = False  # a session is being opened: not all of it is there
     _before = None  # what was open before that
+    _fetching = False  # the images of a session that waited for a server are
     _session_path = None  # the session saved or opened last
 
     # ------------------------------------------------------------- the commands
@@ -280,7 +282,7 @@ class SessionsMixin:
     @staticmethod
     def _pane_state(pane, files):
         if pane.session_waiting is not None:
-            return pane.session_waiting
+            return name_anew(pane.session_waiting, pane.session_files, files)
         if pane.current_image_data is None:
             return None
         image = pane._server_image
@@ -300,7 +302,7 @@ class SessionsMixin:
         except Cancelled:
             return None
         here = True
-        if any(pane.imagename or pane.session_waiting for pane in self.all_panes()):
+        if self._anything_open():
             here = self._ask_open_here(name, session)
             if here is None:
                 return None
@@ -309,6 +311,10 @@ class SessionsMixin:
             return self._restore(session, files, here, name)
         finally:
             self._restoring, self._before = False, None
+
+    def _anything_open(self):
+        """Whether a pane has an image, or waits for one of a server."""
+        return any(pane.imagename or pane.session_waiting for pane in self.all_panes())
 
     def _ask_open_here(self, name, session):
         """Whether the ``session`` replaces what is open (True), or its tabs
@@ -352,7 +358,7 @@ class SessionsMixin:
         front = session.get("active_tab", 0)
         order = sorted(tabs, key=lambda place: (place != front, place))
         total = sum("server" not in state["file"] for _tab, panes in tabs.values() for state in panes.values())
-        before = list(self.tabs) if here or not any(p.imagename for p in self.all_panes()) else []
+        before = list(self.tabs) if here or not self._anything_open() else []
         pages, done, cancelled = {}, 0, False  # place -> page
 
         with busy(f"Opening {name}…", self), one_wait(self) as work:
@@ -408,7 +414,7 @@ class SessionsMixin:
         that does not open leaves its pane empty."""
         named = state["file"]
         if "server" in named:
-            wait_for_server(pane, state)
+            wait_for_server(pane, state, files)
             return True
         path = files.find(named)
         pane.batch_position = position if position[1] > 1 else None
@@ -509,15 +515,24 @@ class SessionsMixin:
     # ------------------------------------------------------- a server's images
     def open_waiting_images(self):
         """Open the images of a session that wait for the server connected to
-        now."""
+        now, once nothing else is being opened."""
         connection = self.remote_connection
-        if connection is None or not connection.is_connected():
+        if connection is None or not connection.is_connected() or self._fetching:
+            return  # (it is told of the connection more than once)
+        if is_busy():
+            QTimer.singleShot(100, self.open_waiting_images)
             return
-        for pane in self.all_panes():
-            state = pane.session_waiting
-            if state is not None and state["file"]["server"] == connection.connection_info:
-                if open_waiting(pane, connection, Files()) is None:
-                    return  # (cancelled: the others wait on)
+        self._fetching = True
+        try:
+            for pane in self.all_panes():
+                state = pane.session_waiting
+                if state is not None and state["file"]["server"] == connection.connection_info:
+                    files = pane.session_files
+                    if open_waiting(pane, connection) is None:
+                        return  # (cancelled: the others wait on)
+                    self._say_what_is_not_as_it_was([], files, 1)
+        finally:
+            self._fetching = False
 
     # ------------------------------------------------- the one kept by itself
     def start_keeping_session(self):

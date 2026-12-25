@@ -55,10 +55,11 @@ def open_as_kept(pane, state, path, files, image=None):
     return True
 
 
-def wait_for_server(pane, state):
+def wait_for_server(pane, state, files):
     """The empty ``pane`` shows the image of ``state``, one of a server's,
-    once SolarViewer is connected to that (``open_waiting``)."""
-    pane.session_waiting = state
+    once SolarViewer is connected to that (``open_waiting``). What else it
+    names, of this computer, ``files`` finds."""
+    pane.session_waiting, pane.session_files = state, files
     pane.dir_entry.setText(place_of(state))
     pane.page.pane_renamed(pane, os.path.basename(state["file"]["path"]))
     pane.empty_canvas.refresh()
@@ -69,10 +70,10 @@ def place_of(state):
     return f"{state['file']['server']}:{state['file']['path']}"
 
 
-def open_waiting(pane, connection, files):
+def open_waiting(pane, connection):
     """Fetch the image ``pane`` waits for over ``connection``, and show it as
     it was. Returns as on_visualization_changed does."""
-    state = pane.session_waiting
+    state, files = pane.session_waiting, pane.session_files
     path = state["file"]["path"]
     copy = pane._load_remote_file(path, connection)
     if not copy:
@@ -83,7 +84,7 @@ def open_waiting(pane, connection, files):
         pane._remote_file_list = []
         pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
-        wait_for_server(pane, state)
+        wait_for_server(pane, state, files)
     return loaded
 
 
