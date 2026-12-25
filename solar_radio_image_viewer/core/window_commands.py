@@ -68,12 +68,14 @@ ALSO = {
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
     "Convert image format…": "fits casa",
+    "Time series…": "light curves spectra spectrum flux plot",
     "Solar radio calculator…": "ephemeris",
     "Solar activity viewer": "goes x-ray",
     "Rectangle": "box region",
     "Ellipse": "circle region",
     "Ruler": "distance length measure",
     "Profile": "slice cut",
+    "Composite": "rgb combine superpose overlay blend multi frequency frequencies layers",
     "Solar disk": "limb",
     "Two images side by side": "compare split",
     "Up to four images in a grid": "compare split",
@@ -241,7 +243,7 @@ def _of_tools(pane):
     entries = []
     for place, widgets in (
         ("Tools under the image", (pane.pan_action, pane.rect_action, pane.ellipse_action, pane.ruler_action,
-                                   pane.profile_action, pane.annotate_action)),
+                                   pane.profile_action, pane.annotate_action, pane.composite_action)),
         ("Zoom", tuple(pane._zoom_tips)),
         ("Files of the folder", (pane._first_file_btn, pane._prev_file_btn, pane._next_file_btn,
                                  pane._last_file_btn, pane._filter_btn, pane._playlist_btn)),
@@ -251,9 +253,13 @@ def _of_tools(pane):
             name, _, tip = lines[0].partition(": ")
             named = re.fullmatch(r"(.*) \((.{1,2})\)", name.removesuffix(", once an image is open"))
             name, keys = named.groups() if named else (name.removesuffix(", once an image is open"), "")
-            why_not = "" if widget.isEnabled() else IMAGE_NEEDED if pane.current_image_data is None else tip or lines[-1]
+            button = isinstance(widget, QAbstractButton)
+            if button and name != widget.accessibleName():  # (it says only that its server is not connected)
+                name, tip = widget.accessibleName(), ""
+            why_not = "" if widget.isEnabled() else IMAGE_NEEDED if pane.current_image_data is None else (
+                lines[-1] if len(lines) > 1 else tip or lines[0])
             state = "in use" if widget.isCheckable() and widget.isChecked() else ""
-            run = widget.click if isinstance(widget, QAbstractButton) else widget.trigger
+            run = widget.click if button else widget.trigger
             entries.append(Entry(name, place, run, tip or lines[0], keys, why_not, state))
     return entries
 
@@ -314,8 +320,9 @@ def _of_fields(page, pane):
 
     levels = "Display › Intensity range"
     return [
+        # (a composite has its own ranges: those of the image are not even shown then)
         Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
-              why_not=_why_greyed(pane, field, 0), state=f"{field.text()}{unit}")
+              why_not=_why_greyed(pane, field, 0) or pane.why_no_colours(), state=f"{field.text()}{unit}")
         for name, place, field, unit in (
             ("Threshold", "Top bar", pane.threshold_entry, " σ"), ("Within", "Top bar", pane.sun_limit_entry, "′"),
             ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
