@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, RADIUS_LG, set_mono, theme_manager
+from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, RADIUS_LG, set_mono, set_tone, theme_manager
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -457,7 +457,7 @@ class DateTimePopup(QFrame):
         self.next_button.clicked.connect(lambda: self.grid.step(1))
         self.grid.title_changed.connect(self._update_head)
         self.grid.picked.connect(self._day_picked)
-        self.time_edit.textEdited.connect(lambda _: self._emit())
+        self.time_edit.textEdited.connect(self._time_typed)
         self.now_button.clicked.connect(self._now)
         self.done_button.clicked.connect(self.close)
 
@@ -467,22 +467,32 @@ class DateTimePopup(QFrame):
         self.grid.band = band.date() if band is not None else None
         # (a day there are days round: the grid shows them too)
         self.grid.set_date(min(max(value.date(), date(2, 1, 1)), date(9998, 12, 31)))
-        self.time_edit.set_value(value.time())
+        self._set_time(value.time())
         self._update_head()
 
     def value(self):
-        clock = self.time_edit.value()
-        return None if clock is None else datetime.combine(self.grid.selected, clock)
+        return datetime.combine(self.grid.selected, self._time)
+
+    def _set_time(self, value):
+        self._time = value  # the last that was one: 24:00:00 is not
+        self.time_edit.set_value(value)
+        set_tone(self.time_edit, None)
+
+    def _time_typed(self):
+        value = self.time_edit.value()
+        set_tone(self.time_edit, "error" if value is None else None)
+        if value is not None:
+            self._time = value
+            self._emit()
 
     def _day_picked(self, day):
+        self._set_time(self._time)  # (what the day is picked with, whatever was typed)
         self._emit()
         if not self.with_time:  # a date alone: one click picks it
             self.close()
 
     def _emit(self):
-        value = self.value()
-        if value is not None:
-            self.changed.emit(value)
+        self.changed.emit(self.value())
 
     def _now(self):
         """That is the whole choice, date and time: the popup has done its part."""

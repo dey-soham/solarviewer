@@ -215,9 +215,11 @@ cache along with a copy of the directory listing (`monthly/index.txt`,
 refreshed when it is a day old and a newer file may exist).
 
 Set the environment variable `SOLARVIEWER_LASCO_CALIB` to keep the cache
-elsewhere. Without network access and without a filled cache the
-downloader cannot calibrate; it then saves the image north up in counts
-per second, prints a warning, and the file's `HISTORY` says so.
+elsewhere. A file enters the cache only when it came whole. Without network
+access and without a filled cache the downloader cannot calibrate; it then
+saves the image north up in counts per second as
+`<original>_uncalibrated.fits`, beside a calibrated one if there is one,
+prints a warning, and the file's `HISTORY` says so.
 
 ## Using the script on its own
 

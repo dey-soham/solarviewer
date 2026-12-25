@@ -1,0 +1,87 @@
+"""
+Files that have their names only once they are whole: a download can be
+stopped at any moment and a server can answer with a page of its own, and
+half an image, or none, would be taken for the image from then on.
+"""
+
+import gzip
+import os
+import tarfile
+import zlib
+from contextlib import contextmanager
+from pathlib import Path
+
+from astropy.io import fits
+
+UNFINISHED = ".unfinished"  # ends the name of a file while it is written
+
+
+@contextmanager
+def whole_file(path, overwrite=True):
+    """A name to write to in place of ``path``, which gets the file once it
+    is complete."""
+    if not overwrite and os.path.exists(path):
+        raise FileExistsError(f"{path} exists")
+    unfinished = path + UNFINISHED
+    try:
+        yield unfinished
+        os.replace(unfinished, path)
+    finally:
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
+
+
+def final_name(path):
+    """The Path a file has once it is whole (its own, if it is)."""
+    path = Path(path)
+    return path.with_name(path.name.split(UNFINISHED)[0])
+
+
+class NotWhole(Exception):
+    """What is wrong with a file that is no image, or the half of one."""
+
+
+def holds_its_data(hdus):
+    """Whether the file of ``hdus`` (as opened without decompressing images)
+    is long enough for all that its headers say it holds."""
+    # (without the padding of the last block, which some files lack)
+    ends = [hdu.fileinfo()["datLoc"] + hdu.size for hdu in hdus if hdu.size]
+    return bool(ends) and max(ends) <= os.path.getsize(hdus.filename())
+
+
+def check_whole(path):
+    """Raise NotWhole if ``path`` (a FITS file, as it is or gzipped, a tar of
+    them, or a table) is cut off, or something else that came in its place."""
+    cut = NotWhole("it was cut off on the way")
+    ending = final_name(path).suffix.lower()
+    with open(path, "rb") as file:
+        start = file.read(512)
+    try:
+        if start.startswith(b"SIMPLE"):
+            with fits.open(path, disable_image_compression=True) as hdus:
+                if not holds_its_data(hdus):
+                    raise cut
+        elif start.startswith(b"\x1f\x8b"):
+            with gzip.open(path) as file:
+                while file.read(1 << 20):
+                    pass
+        elif start[257:262] == b"ustar" or ending == ".tar":
+            with tarfile.open(path) as tar:
+                tar.getmembers()
+        elif start.lstrip().startswith(b"<"):
+            raise NotWhole("a web page came in place of the file")
+        elif not start:
+            raise cut
+        elif ending in (".fits", ".fts", ".fit", ".gz"):
+            raise NotWhole("what came is not an image")
+    except (OSError, EOFError, zlib.error, tarfile.TarError) as e:
+        raise cut from e
+
+
+def is_whole(path):
+    """Whether the file ``path`` is there, and whole."""
+    try:
+        check_whole(path)
+        return True
+    except (OSError, NotWhole):
+        return False

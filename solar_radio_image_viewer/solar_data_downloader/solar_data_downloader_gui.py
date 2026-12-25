@@ -36,7 +36,6 @@ except ImportError:
     sys.exit(1)
 
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
-from .lasco_calibration import UNFINISHED
 from ..ui.download_parts import (
     SteadyCombo,
     _duration_text,
@@ -62,6 +61,7 @@ from ..ui.download_window import (
 )
 from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, mono_font, set_tone, theme_manager
 from ..ui.widgets import kicker, kicker_row
+from ..utils.whole_files import UNFINISHED
 
 try:
     import sunpy  # noqa: F401 (availability check)
@@ -302,7 +302,7 @@ SOURCES = [
         "iris_sji",
         name="IRIS SJI",
         first=date(2013, 7, 20),
-        about="Slit-jaw images of the small field IRIS pointed at, 0.33″ per pixel",
+        about="Slit-jaw images of the small field IRIS pointed at, 0.17″ per pixel",
         channels=[("1330 Å", "1330", "C II"), ("1400 Å", "1400", "Si IV"), ("2796 Å", "2796", "Mg II k"), ("2832 Å", "2832", "Mg II wing"), ("All channels", None, "")],
         size_mb=None,
         prepared="one file per exposure",
@@ -483,6 +483,15 @@ class DownloadWorker(QThread):
         import queue
         import threading
 
+        def to_terminal(stream, text):
+            """The terminal sees everything (unless it was closed)."""
+            try:
+                stream.write(text)
+                stream.flush()
+            except (AttributeError, OSError, ValueError):
+                pass
+
+        process = None
         try:
             # The download runs in a separate process; what it calls travels
             # as an argument, never as Python source
@@ -519,7 +528,7 @@ class DownloadWorker(QThread):
             def stdout_line(line):
                 nonlocal files, failure
                 if line:
-                    print(line, flush=True)  # the terminal sees everything
+                    to_terminal(sys.stdout, line + "\n")
                 kind, said = _result_line(line)
                 if kind == "files":
                     files = said
@@ -574,9 +583,7 @@ class DownloadWorker(QThread):
                         line, stdout_buffer = stdout_buffer.split("\n", 1)
                         stdout_line(line.strip())
                 else:
-                    # Raw output to the terminal, for live progress bars
-                    sys.stderr.write(text)
-                    sys.stderr.flush()
+                    to_terminal(sys.stderr, text)  # (as it is, for live progress bars)
                     stderr_buffer += text
                     while "\r" in stderr_buffer or "\n" in stderr_buffer:
                         sep = "\r" if "\r" in stderr_buffer else "\n"
@@ -588,6 +595,7 @@ class DownloadWorker(QThread):
                 stdout_line(stdout_buffer.strip())
 
             if process.returncode != 0:
+                self._remove_unfinished()
                 if failure is None and process.returncode < 0:  # out of memory, mostly
                     failure = f"The download was ended by the system ({signal.Signals(-process.returncode).name})"
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
@@ -597,13 +605,16 @@ class DownloadWorker(QThread):
             self.done.emit(files)
 
         except Exception as e:
+            if process is not None:
+                _stop_process(process)
+                self._remove_unfinished()
             self.error.emit(str(e))
 
     def _download_request(self):
         return download_request(self.params)
 
     def _remove_unfinished(self):
-        """A process stopped while it wrote an image has left its half."""
+        """A process ended while it wrote an image has left its half."""
         folder = self.params.get("output_dir")
         for path in glob(os.path.join(escape(folder), f"*{UNFINISHED}*")) if folder else ():
             try:
@@ -1115,7 +1126,7 @@ class SolarDataViewerGUI(DownloadWindow):
             button.setToolTip(f"One image every {_cadence_text(seconds)}, of those the archive has" if usable
                               else f"{source.name} takes one every {_cadence_text(native)}: use Every image")
         chosen = [b for b in self.cadence_buttons if b.isChecked()]
-        if not chosen or not chosen[0].isEnabled():
+        if not chosen or not chosen[0].isEnabledTo(self.form):  # (all of the form is disabled during a download)
             self._pick(self.cadence_buttons, self.cadence_buttons[0])
         taken = f"{about}one every {_cadence_text(native)}" if native else ""
         self.instrument_note.setText(facts(" · ".join(part for part in (source.about, taken, source.years()) if part)))
@@ -1428,6 +1439,7 @@ class SolarDataViewerGUI(DownloadWindow):
         return worker
 
     def _begin(self):
+        self._arrived = 0  # files that were here before the last try
         self._lost = self._unprepared = 0  # files that did not arrive, that could not be prepared
         self._why_lost = []
         self._warnings = Counter()  # what else went wrong, and how often
@@ -1457,9 +1469,12 @@ class SolarDataViewerGUI(DownloadWindow):
         if m:
             self._total = int(m.group(1))
             self._waiting_for = ""
+        m = re.match(r"Retrying \d+ failed downloads .*; (\d+) files are here", message)
+        if m:
+            self._arrived = int(m.group(1))
         m = re.match(r"Downloading: (\d+)/(\d+) files", message)
-        if m:  # the progress bars are figures, not log lines
-            self._fetched, self._total = int(m.group(1)), int(m.group(2))
+        if m:  # the progress bars are figures, not log lines (another try counts from 0)
+            self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
             return
         if re.match(r"Downloading\.\.\. \d+%", message):
@@ -1468,15 +1483,16 @@ class SolarDataViewerGUI(DownloadWindow):
         if m:
             self._fetched = int(m.group(1))
         whole, status = message, ""
-        m = re.match(r"\[(\d+)/(\d+)\] Processed (.+?) -> (.+)", message)
-        if m:
+        m = re.match(r"\[(\d+)/\d+\] ", message)
+        if m:  # one of the files is done with
             self._processed = int(m.group(1))
-            message, status = m.group(4).split(", ")[0], "processed"
-        m = re.match(r"\[(\d+)/(\d+)\] Warning: could not process (.+?): (.*)", message)
+        m = re.match(r"\[\d+/\d+\] Processed .+? -> (.+)", message)
         if m:
-            self._processed = int(m.group(1))
+            message, status = m.group(1).split(", ")[0], "processed"
+        m = re.match(r"\[\d+/\d+\] Warning: could not process (.+?): (.*)", message)
+        if m:
             self._unprepared += 1
-            message, status = f"{m.group(3)}: {m.group(4)}", "not prepared"
+            message, status = f"{m.group(1)}: {m.group(2)}", "not prepared"
         self._note_trouble(whole)
         self._render_progress()
         self._log(message, status, whole=whole)

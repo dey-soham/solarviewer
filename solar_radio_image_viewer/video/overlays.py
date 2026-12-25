@@ -17,7 +17,7 @@ from .coordinates import coordinate_type
 
 logger = logging.getLogger(__name__)
 
-_DATE_KEYS = ("DATE-OBS", "DATE_OBS", "DATE", "STARTOBS", "T_OBS")
+_DATE_KEYS = ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS", "DATE")  # (DATE is when the file was written)
 
 
 def _header_wcs(header):
