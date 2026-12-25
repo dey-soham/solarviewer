@@ -356,7 +356,8 @@ def clear_figure(figure):
             # The axes, and what is on them, are in memory till Python looks for
             # cycles. An image goes at once, where nothing it has refers to it
             image.remove()
-            image.__dict__.pop("make_image", None)  # (see display_resolution.py)
+            for of_itself in ("make_image", "seen_instead"):  # (see display_resolution.py, composite_look.py)
+                image.__dict__.pop(of_itself, None)
             if image.colorbar is not None:
                 image.colorbar.mappable = image.colorbar = None
         figure.delaxes(ax)
