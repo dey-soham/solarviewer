@@ -86,21 +86,14 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-def _pixel_rotation(csys, header):
+def _pixel_rotation(csys):
     """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
     turned against the sky, as LASCO's is by its roll), or None when it is
     the identity or cannot be read. The reference pixel, value and increment
     of ``csys`` say nothing of it, so a display WCS built from them alone
-    needs it too. ``header`` is that of a FITS image, or None: a CROTA of
-    axes in plain numbers is not in ``csys``."""
-    from ..coordinates.sky_grid import sky_wcs
-
+    needs it too."""
     try:
         pc = pixel_turn(csys)
-        if header and str(header["CTYPE1"]).upper().startswith("SOLAR"):
-            own = sky_wcs(header).wcs
-            if own.has_crota() and not own.has_cd():
-                pc = own.get_pc()
     except Exception as e:
         logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
@@ -173,7 +166,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``
+    ``sun_on_image``, ``text_annotations``, ``_view_target``
     """
 
     def _get_render_state(self):
@@ -627,8 +620,8 @@ class RenderingMixin:
         stored_ylim = None
         if preserve_view and self.figure.axes:
             try:
-                stored_xlim = self.figure.axes[0].get_xlim()
-                stored_ylim = self.figure.axes[0].get_ylim()
+                # (where it is going, if it glides: the axes it does that on are gone)
+                stored_xlim, stored_ylim = self._view_target(self.figure.axes[0])
             except Exception:
                 stored_xlim = None
                 stored_ylim = None
@@ -887,8 +880,7 @@ class RenderingMixin:
             wcs = None
         return KeptView(
             self.current_image_data.shape[:2],
-            ax.get_xlim(),
-            ax.get_ylim(),
+            *self._view_target(ax),
             turned,
             wcs_kind(wcs),
             wcs,
@@ -1120,7 +1112,7 @@ class RenderingMixin:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
-        rotation = _pixel_rotation(csys_tool, header if fits_flag else None)
+        rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
             wcs_obj.wcs.pc = rotation
         return wcs_obj

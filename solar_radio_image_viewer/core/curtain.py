@@ -19,11 +19,11 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.patches import Ellipse
 from matplotlib.ticker import FixedFormatter, FixedLocator
+from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.pictures import Place, pixel_box
-from ..processing.sun_artists import NamedLines
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -64,6 +64,22 @@ class Curtain:
         self._draw_title(title)
         self._draw_bar(picture)
         canvas.update()
+
+    def prepare(self):
+        """Make a part of what is needed for whichever picture comes first
+        after a drawing. Whether there was one left to make."""
+        if self.place is None or self.picture is not None:
+            return False
+        if self._over is None:
+            self._over, self._above = self._drawn_over()
+        elif self._numbers is None and self._pane.colorbar is not None:
+            image = self._pane.image_plot
+            self._numbers = numbers, line, *_ = self._bar_without_numbers(ScalarMappable(image.norm, image.get_cmap()))
+            _copy_ticks(_axis_along(numbers), line)
+            line.get_tightbbox(self._pane.canvas.get_renderer())  # (the first time takes long)
+        else:
+            return False
+        return True
 
     def open(self):
         """No picture any more: the next drawing of the canvas has the pane's
@@ -165,11 +181,15 @@ class Curtain:
     def _draw_own(self, picture):
         """The picture's beam and Sun, where the pane shows its own."""
         pane, ax = self._pane, self._pane.image_plot.axes
-        artists, named = [], []
+        artists, named, beam = [], [], None
         if picture.beam is not None and pane.show_beam_checkbox.isChecked():
-            artists.append(pane.beam_ellipse(ax, *picture.beam))
+            beam = pane.beam_ellipse(ax, *picture.beam)
+            artists.append(beam)
         sun = picture.sun and np.subtract(picture.sun, (*picture.shift, 0))
-        disk = sun if pane.solar_disk_auto_compute else (*pane.solar_disk_center, pane.disk_radius())
+        disk = sun
+        # (where the user has put it, or the pane for want of better)
+        if not pane.solar_disk_auto_compute or (sun is None and pane._solar_disk_guess):
+            disk = (*pane.solar_disk_center, pane.disk_radius())
         if disk is not None and pane.show_solar_disk_checkbox.isChecked():
             artists += pane.disk_artists(*disk)
             frequency = plane_frequency(picture.header or None, picture.csys_record)
@@ -187,24 +207,27 @@ class Curtain:
             artist.set_transform(ax.transData)
             artist.set_clip_path(ax.patch)
             artist.draw(renderer)
-        self._draw_named([lines for lines in named if lines is not None], renderer)
+        self._draw_named([lines for lines in named if lines is not None], beam, renderer)
 
-    def _draw_named(self, named, renderer):
+    def _draw_named(self, named, beam, renderer):
         """Draw NamedLines of a picture: their names find room on the axes as
-        those of the pane's own image do, which are not there meanwhile."""
+        those of the pane's own image do, beside the picture's ``beam`` (None
+        if it has none) and not that of the pane's."""
         ax = self._pane.image_plot.axes
-        own = [artist for artist in ax.artists if isinstance(artist, NamedLines)]
-        for lines in own:
-            lines.set_visible(False)
-        named = [lines.on(ax) for lines in named]
+        own = [artist for artist in (*ax.artists, *ax.patches) if self._own(artist) and artist.get_visible()]
+        for artist in own:
+            artist.set_visible(False)
+        there = [lines.on(ax) for lines in named]
+        if beam is not None:
+            there.append(ax.add_artist(beam))
         try:
             for lines in named:
                 lines.draw_named(renderer)
         finally:
-            for lines in named:
-                lines.remove()
-            for lines in own:
-                lines.set_visible(True)
+            for artist in there:
+                artist.remove()
+            for artist in own:
+                artist.set_visible(True)
 
     def _drawn_over(self):
         """What the drawing has over the image and is not of the image: the
@@ -265,7 +288,8 @@ class Curtain:
         pane.scale_colorbar(numbers, scale, stretch, *picture.range)
         _copy_ticks(_axis_along(numbers), line)
         line.draw(pane.canvas.get_renderer())
-        self._numbers = numbers, line, bare, self._pixels_of(line)
+        # (with the bar itself: the ticks between the two are in neither's box)
+        self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
         self._bar = picture
 
     def _bar_without_numbers(self, scale):
@@ -294,13 +318,15 @@ class Curtain:
         return numbers, line, bare, pixels
 
     # ---------------------------------------------------------- the canvas
-    def _pixels_of(self, artist):
-        """The rows and columns of the canvas ``artist`` is drawn in."""
+    def _pixels_of(self, artist, *more):
+        """The rows and columns of the canvas ``artist`` is drawn in, and
+        those of the boxes ``more``."""
         canvas = self._pane.canvas
         box = artist.get_tightbbox(canvas.get_renderer())
         height, width = np.asarray(canvas.buffer_rgba()).shape[:2]
         if box is None or not np.all(np.isfinite(box.extents)):
             return slice(0, 0), slice(0, 0)
+        box = Bbox.union([box, *more])
         x0, y0, x1, y1 = box.extents
         return (
             slice(int(np.clip(height - y1 - 1, 0, height)), int(np.clip(height - y0 + 2, 0, height))),
