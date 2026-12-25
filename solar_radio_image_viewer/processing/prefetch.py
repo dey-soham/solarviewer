@@ -61,7 +61,7 @@ class ImagePrefetcher:
                 threshold,
                 tuple(rms_box),
                 target_size,
-                None,
+                "I",  # (for one that lacks the product, as when it is opened)
                 sun_radius,
                 plane,
                 of_planes,
@@ -128,6 +128,11 @@ class ImagePrefetcher:
                     with self._lock:
                         self._jobs.pop(key, None)
                     self._executor = None
+                except Exception as e:
+                    # What went wrong reading ahead (the file was not there yet,
+                    # say) says nothing of now: the caller reads the file
+                    if not future.done() or e is not future.exception():
+                        raise  # (the wait was cancelled)
 
     def take(
         self,

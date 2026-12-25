@@ -483,11 +483,13 @@ class SolarRadioImageTab(
         return given[1], given[2]
 
     def with_range_note(self, message):
-        """``message`` (the image is loaded), with why it is no difference
-        and why the kept range was not kept if they were to be, that the image
-        is blank if it is, what is the matter with its contours and its
-        composite, and why it has no coordinates where there is no CASA."""
+        """``message`` (the image is loaded), with why it is another Stokes
+        product than before, why it is no difference and why the kept range
+        was not kept if they were to be, that the image is blank if it is, what
+        is the matter with its contours and its composite, and why it has no
+        coordinates where there is no CASA."""
         notes = (
+            self.stokes_note,
             self.difference_note(),
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
