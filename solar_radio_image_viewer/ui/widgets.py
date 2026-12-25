@@ -446,6 +446,11 @@ class NumberEdit(QLineEdit):
     def value(self):
         return self._value
 
+    def says_number(self):
+        """Whether the text is a number, value() then: while it is typed it
+        can be none."""
+        return self._number(self.text()) is not None
+
     def setValue(self, value):
         value = float(value)
         changed = value != self._value

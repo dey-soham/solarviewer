@@ -24,7 +24,6 @@ from matplotlib.transforms import Bbox
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.pictures import Place, pixel_box
-from ..processing.sun_artists import NamedLines
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -182,11 +181,15 @@ class Curtain:
     def _draw_own(self, picture):
         """The picture's beam and Sun, where the pane shows its own."""
         pane, ax = self._pane, self._pane.image_plot.axes
-        artists, named = [], []
+        artists, named, beam = [], [], None
         if picture.beam is not None and pane.show_beam_checkbox.isChecked():
-            artists.append(pane.beam_ellipse(ax, *picture.beam))
+            beam = pane.beam_ellipse(ax, *picture.beam)
+            artists.append(beam)
         sun = picture.sun and np.subtract(picture.sun, (*picture.shift, 0))
-        disk = sun if pane.solar_disk_auto_compute else (*pane.solar_disk_center, pane.disk_radius())
+        disk = sun
+        # (where the user has put it, or the pane for want of better)
+        if not pane.solar_disk_auto_compute or (sun is None and pane._solar_disk_guess):
+            disk = (*pane.solar_disk_center, pane.disk_radius())
         if disk is not None and pane.show_solar_disk_checkbox.isChecked():
             artists += pane.disk_artists(*disk)
             frequency = plane_frequency(picture.header or None, picture.csys_record)
@@ -204,24 +207,27 @@ class Curtain:
             artist.set_transform(ax.transData)
             artist.set_clip_path(ax.patch)
             artist.draw(renderer)
-        self._draw_named([lines for lines in named if lines is not None], renderer)
+        self._draw_named([lines for lines in named if lines is not None], beam, renderer)
 
-    def _draw_named(self, named, renderer):
+    def _draw_named(self, named, beam, renderer):
         """Draw NamedLines of a picture: their names find room on the axes as
-        those of the pane's own image do, which are not there meanwhile."""
+        those of the pane's own image do, beside the picture's ``beam`` (None
+        if it has none) and not that of the pane's."""
         ax = self._pane.image_plot.axes
-        own = [artist for artist in ax.artists if isinstance(artist, NamedLines)]
-        for lines in own:
-            lines.set_visible(False)
-        named = [lines.on(ax) for lines in named]
+        own = [artist for artist in (*ax.artists, *ax.patches) if self._own(artist) and artist.get_visible()]
+        for artist in own:
+            artist.set_visible(False)
+        there = [lines.on(ax) for lines in named]
+        if beam is not None:
+            there.append(ax.add_artist(beam))
         try:
             for lines in named:
                 lines.draw_named(renderer)
         finally:
-            for lines in named:
-                lines.remove()
-            for lines in own:
-                lines.set_visible(True)
+            for artist in there:
+                artist.remove()
+            for artist in own:
+                artist.set_visible(True)
 
     def _drawn_over(self):
         """What the drawing has over the image and is not of the image: the

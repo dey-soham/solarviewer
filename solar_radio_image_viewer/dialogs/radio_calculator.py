@@ -8,7 +8,8 @@ The sums are in processing/plasma.py, radio_calculator.py and maps.py.
 
 import math
 import os
-from datetime import datetime
+import re
+from datetime import datetime, timezone
 
 from PyQt5.QtCore import QEvent, QObject, QSize, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -37,7 +38,7 @@ from ..processing.plasma import (
     plasma_frequency,
     speed_text,
 )
-from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, sun_on
+from ..processing.radio_calculator import JANSKYS_IN_SFU, resolution, seconds_between, seconds_of, sun_on
 from ..ui.busy import busy
 from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.errors import IMAGE_NEEDED
@@ -51,6 +52,10 @@ from .solar_disk_style import density_model_combo, density_times_spin
 LONGEST = "Brightness temperature"  # of the rows' names: their fields line up on all tabs
 COPY_ICON, COPY_WIDTH = 15, 30  # a copy button's icon, and its own width
 DAY_FORMAT = "%Y-%m-%d"
+# The sums take values from here to here: far more than there are in radio
+# astronomy, and none of their results is too large for a number
+LEAST, MOST = 1e-30, 1e30
+_BEGUN = re.compile(r"[+-]?\d*\.?\d*([eE][+-]?\d*)?")  # a number, or what is typed on the way to one
 
 FORMULARY = "NRL Plasma Formulary"
 _DENSITY_TIP = f"Electrons in a cm³, from f = 8.98 kHz × √n ({FORMULARY})"
@@ -86,15 +91,6 @@ def _rows(layout, title=None, copied=True):
 def _listed(names):
     """"frequency, beam and date"."""
     return " and ".join([", ".join(names[:-1]), names[-1]] if names[1:] else names)
-
-
-def _above_zero(edit):
-    """The number in ``edit``, NaN if it is not above zero: no value on
-    these tabs can be. The field is then outlined as wrong."""
-    value = edit.value()
-    wrong = value <= 0
-    set_tone(edit, "error" if wrong else None)
-    return math.nan if wrong else value
 
 
 def _either(options, chosen):
@@ -161,6 +157,7 @@ class _Page(QWidget):
         self._layout.setSpacing(SPACE_M)
         self._grid = None
         self._copiers = {}  # what shows a value -> its button
+        self._unread = set()  # the fields that hold no value the sums take
 
     def heading(self, title, copied=True):
         """The rows that follow are under ``title`` (see _rows)."""
@@ -183,7 +180,23 @@ class _Page(QWidget):
         if unit:
             inline_unit(edit, unit)
         edit.textEdited.connect(lambda _text: typed())
+        # (text that is no number goes back to the last one as the field is left)
+        edit.editingFinished.connect(lambda: typed() if edit in self._unread else None)
         return edit
+
+    def read(self, edit, signed=False):
+        """The value typed in ``edit``: a number above zero, or any if it can
+        be ``signed``. If there is none the field is outlined as wrong, unless
+        one is being typed, and NaN is what follows from it."""
+        is_number = edit.says_number()
+        value = edit.value() if is_number else math.nan
+        taken = LEAST <= value <= MOST or signed and abs(value) <= MOST
+        begun = not is_number and _BEGUN.fullmatch(edit.text().strip())
+        set_tone(edit, None if taken or begun else "error")
+        (self._unread.discard if taken else self._unread.add)(edit)
+        if edit in self._copiers:
+            self._can_copy(edit, taken)
+        return value if taken else math.nan
 
     def number(self, name, unit, tip, typed, value=math.nan, figures=4):
         """A row with one :meth:`edit`, and a button to copy it."""
@@ -222,6 +235,8 @@ class _Page(QWidget):
         """Show ``value`` in ``edit``; where it is NaN, ``instead``."""
         edit.setValue(value)
         edit.setPlaceholderText(instead)
+        set_tone(edit, None)
+        self._unread.discard(edit)
         self._can_copy(edit, not math.isnan(value))
 
     def say(self, label, text, instead="—"):
@@ -276,11 +291,10 @@ class _Plasma(_Page):
     def _follow(self, given=None):
         """Work out what follows from the value ``given``, or if it is the
         model or the emission that changed, from the one given last."""
-        for edit in (self.frequency, self.density, self.height, self.altitude):
-            set_tone(edit, None)
         given = self._given = given or self._given
         model, times, harmonic = self._corona.model, self._corona.times, self._emission.checkedId()
-        value, height, instead = _above_zero(given), None, ""
+        # (0 above the surface is on it; what is below it is dealt with further on)
+        value, height, instead = self.read(given, signed=given is self.altitude), None, ""
         if given is self.frequency:
             density = density_at(value, harmonic)
         elif given is self.density:
@@ -304,14 +318,11 @@ class _Plasma(_Page):
         ):
             if edit is not given:
                 self.fill(edit, value, words)
-        self._can_copy(given, True)
 
     def _gyrate(self, given):
         other = self.gyration if given is self.field else self.field
-        set_tone(other, None)
-        value = _above_zero(given)
+        value = self.read(given)
         self.fill(other, value * GYRO_MHZ if given is self.field else value / GYRO_MHZ)
-        self._can_copy(given, True)
 
     def take_frequency(self, frequency):
         self.frequency.setValue(frequency)
@@ -349,7 +360,7 @@ class _Drift(_Page):
                 grids[-1].addWidget(field_label(name), row, 0)
             self._ways.addWidget(page)
         self.times, self.frequencies = [], []
-        for row, (name, time, frequency) in enumerate((("Start", "0", 80.0), ("End", "5", 40.0))):
+        for row, (name, time, frequency) in enumerate((("Start", "13:25:00", 80.0), ("End", "13:25:05", 40.0))):
             edit = QLineEdit(time)
             edit.setPlaceholderText("HH:MM:SS")
             edit.setAccessibleName(f"{name}: time")
@@ -389,15 +400,17 @@ class _Drift(_Page):
         self._ways.setCurrentIndex(way)
         corona = self._corona
         if way == self.RATE:
-            rate, frequency = self.rate.value(), _above_zero(self.frequency)
+            rate, frequency = self.read(self.rate, signed=True), self.read(self.frequency)
             speeds = {
                 number: drift_speed(rate, frequency, number, corona.name, corona.times) for number in self.speeds
             }
         else:
-            frequency, end = (_above_zero(edit) for edit in self.frequencies)
+            frequency, end = map(self.read, self.frequencies)
             seconds = seconds_between(*(edit.text() for edit in self.times))
-            for edit in self.times:
-                set_tone(edit, "error" if not seconds else None)
+            if seconds is not None and not LEAST <= abs(seconds) <= MOST:
+                seconds = 0.0
+            for edit in self.times:  # (both if it is the time between them that is wrong)
+                set_tone(edit, "error" if seconds == 0 or seconds_of(edit.text()) is None else None)
             drift = drift_rate(0.0, frequency, seconds or 0.0, end, corona.name, corona.times)
             rate, speeds = drift["rate"], {1: drift["v_f"], 2: drift["v_h"]}
         none = math.isnan(rate) or math.isnan(frequency)
@@ -456,28 +469,24 @@ class _Beam(_Page):
     def _resolve(self, given):
         self._resolved = given
         other = self.resolution if given is self.baseline else self.baseline
-        set_tone(other, None)
-        value, frequency = _above_zero(given), _above_zero(self.frequency)
         # (the same sum, whichever of the two is looked for)
-        self.fill(other, resolution(value, frequency))
-        self._can_copy(given, True)
+        self.fill(other, resolution(self.read(given), self.read(self.frequency)))
 
     def _heat(self, given):
         self._heated = given
-        beam = [_above_zero(axis) for axis in self.axes]
-        kelvin = kelvin_in_beam(_above_zero(self.frequency) * 1e6, *beam)
+        kelvin = kelvin_in_beam(self.read(self.frequency) * 1e6, *map(self.read, self.axes))
+        value = self.read(given, signed=True)  # (as Stokes Q, U and V are)
         if given is self.flux:
-            self.fill(self.temperature, self.flux.value() * kelvin)
+            self.fill(self.temperature, value * kelvin)
         else:
-            self.fill(self.flux, self.temperature.value() / kelvin)
-        self._can_copy(given, True)
+            self.fill(self.flux, value / kelvin)
 
     def _weigh(self, given):
+        value = self.read(given, signed=True)
         if given is self.sfu:
-            self.fill(self.jansky, self.sfu.value() * JANSKYS_IN_SFU)
+            self.fill(self.jansky, value * JANSKYS_IN_SFU)
         else:
-            self.fill(self.sfu, self.jansky.value() / JANSKYS_IN_SFU)
-        self._can_copy(given, True)
+            self.fill(self.sfu, value / JANSKYS_IN_SFU)
 
     def take_frequency(self, frequency):
         self.frequency.setValue(frequency)
@@ -495,7 +504,7 @@ class _Sun(_Page):
     def __init__(self):
         super().__init__()
         self.heading("Date", copied=False)
-        self.date = set_mono(QLineEdit(datetime.utcnow().strftime(TIME_FORMAT)), small=True)
+        self.date = set_mono(QLineEdit(datetime.now(timezone.utc).strftime(TIME_FORMAT)), small=True)
         self.date.setAccessibleName("Date and time")
         self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM:SS, or the day alone (Alt+Down: calendar)")
         self.date.textEdited.connect(self._work_out)
@@ -504,10 +513,12 @@ class _Sun(_Page):
         self.heading("Seen from the Earth")
         self.distance = self.result("Distance", _BY_SUNPY)
         self.radius = self.result("Angular radius", f"{_BY_SUNPY}: the size of the solar disk on an image")
-        self.p = self.result("P", "The position angle of the Sun's north pole, from celestial north to the east")
-        self.b0 = self.result("B0", "The heliographic latitude of the centre of the disk")
-        self.l0 = self.result("L0", "The Carrington longitude of the centre of the disk")
-        self.rotation = self.result("Carrington rotation", "Its number, and how much of it has passed")
+        self.p = self.result(
+            "P", f"The position angle of the Sun's north pole, from celestial north to the east.\n{_BY_SUNPY}"
+        )
+        self.b0 = self.result("B0", f"The heliographic latitude of the centre of the disk.\n{_BY_SUNPY}")
+        self.l0 = self.result("L0", f"The Carrington longitude of the centre of the disk.\n{_BY_SUNPY}")
+        self.rotation = self.result("Carrington rotation", f"Its number, and how much of it has passed.\n{_BY_SUNPY}")
         self.heading("Lengths on the Sun")
         self.angle = self.number("Angle", "arcsec", _LENGTH_TIP, lambda: self._measure(self.angle), 1.0)
         self.length = self.number("Length", "km", _LENGTH_TIP, lambda: self._measure(self.length))
@@ -552,11 +563,10 @@ class _Sun(_Page):
         radius = self._sun.radius if self._sun else math.nan
         # (each edit, and how much of its unit a solar radius is)
         units = {self.angle: radius, self.length: R_SUN_KM, self.radii: 1.0}
-        radii = given.value() / units[given]
+        radii = self.read(given, signed=True) / units[given]
         for edit, unit in units.items():
             if edit is not given:
                 self.fill(edit, radii * unit)
-        self._can_copy(given, True)
 
     def take_date(self, when):
         """``when`` is a datetime, or a date where the time is not known."""
@@ -625,12 +635,13 @@ class RadioCalculatorDialog(QDialog):
 
     @staticmethod
     def _name(pane):
-        return os.path.basename(str(pane.source_path() or "").rstrip("/")) or "the image"
+        return os.path.basename(str(pane.image_on_screen()[0] or "").rstrip("/")) or "the image"
 
     def fill_from_image(self):
         """The frequency, the beam and the date of the image shown, as many
         of them as it says, on every tab that has a place for them."""
         pane = self._viewer.tab_widget.currentWidget()
+        pane.page.player.hold()  # (the pane may show another than its own while images are played)
         frequency, when = pane.image_frequency(), pane._observation_datetime()
         beam = beam_arcsec(pane.psf) if pane.psf else None
         if frequency is not None:
