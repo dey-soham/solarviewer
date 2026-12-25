@@ -303,6 +303,8 @@ class PaneTimeline(QObject):
         track."""
         series, step = self._series, self._on_screen()
         index = None if step is None else series.index_of(step)
+        if index is None:  # (the filter leaves that out: those at its frequency)
+            index = next(iter(series.times(self._frequency)), None)
         self._frequency = None if index is None else series.frequency_of(index)
         self._line = self._line_at(self._frequency)
         self._show_track()
@@ -435,7 +437,7 @@ class PaneTimeline(QObject):
         if self._of is None:
             return None
         curve = self._curve.of(self._of, self.steps)
-        return curve.values["max"], curve.done
+        return curve.values["tb" if self._in_kelvin() else "max"], curve.done
 
     def ask_peaks(self, asked):
         """Have them measured, whether the strip shows a curve or not."""
@@ -486,11 +488,14 @@ class PaneTimeline(QObject):
         """What the curve shows: in K where the images are turned to that (a
         ratio stays one)."""
         values, self._unit = curve.values[self._quantity], curve.unit_of(self._quantity)
-        if self._kelvin and self._quantity in ("max", "mean", "rms") and not uses_rms(self._of.settings.stokes):
+        if self._quantity in ("max", "mean", "rms") and self._in_kelvin():
             self._unit = "K"
             with np.errstate(divide="ignore", invalid="ignore"):  # (by the beam of each)
                 values = values * (curve.values["tb"] / curve.values["max"])
         return values
+
+    def _in_kelvin(self):
+        return self._kelvin and not uses_rms(self._of.settings.stokes)
 
     def _region_name(self):
         """What of the images is measured, in two words."""

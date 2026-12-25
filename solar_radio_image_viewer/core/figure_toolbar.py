@@ -301,7 +301,6 @@ class FigureToolbarMixin:
         self._playlist_btn = self._nav_button("File list", self._show_playlist_dialog)
         self._overview_btn = self._nav_button("Overview", self.toggle_overview)
         self._overview_btn.setCheckable(True)
-        self._overview_btn.setFocusPolicy(Qt.NoFocus)  # (the pictures take the keys)
         self._overview_btn.setProperty(APART, True)
         for button, icon in (
             (self._filter_btn, "filter.svg"), (self._playlist_btn, "fd_list.svg"), (self._overview_btn, "overview.svg"),

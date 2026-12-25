@@ -619,6 +619,7 @@ class PictureGrid(QAbstractScrollArea):
         number = self._picture_at(event.pos())
         if event.button() == Qt.LeftButton and number >= 0:
             self._press = None
+            self.select(())  # (it was not for this that the first click picked it)
             self.opened.emit(number)
 
     def _look_at(self, number):

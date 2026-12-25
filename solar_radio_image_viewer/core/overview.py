@@ -179,8 +179,9 @@ class Overview(QWidget):
         self._dated = set()  # the images whose captions have the date
         self._decimals = 0  # and the digits of a second in all of them
         # How the pictures are made: the pictures.Reading, what of the Look
-        # changes the values that are drawn, and the small_pictures.View
-        self._reading = self._made_in = self._view = None
+        # changes the values that are drawn, the differences.Difference they
+        # are of, and the small_pictures.View
+        self._reading = self._made_in = self._difference = self._view = None
         self._elsewhere = set()  # whose pixels are not those of the view (see _shares_pixels)
         self._sky_asked = None  # what the sky of the view was asked for
         self._jobs = {}  # number -> what makes its picture that way (for PictureStore)
@@ -248,7 +249,7 @@ class Overview(QWidget):
         self._times, self._both = QPushButton("Times"), QPushButton("Times and frequencies")
         for button in (self._times, self._both):
             button.setCheckable(True)
-            button.setFocusPolicy(Qt.NoFocus)  # (the pictures keep the keys)
+            button.setFocusPolicy(Qt.TabFocus)  # (clicked, it leaves the keys to the pictures)
             self._ways.addButton(button)
         self._times.setChecked(True)
         self._times.setToolTip("The images at the frequency of the one on screen, one after the other")
@@ -259,7 +260,7 @@ class Overview(QWidget):
         self._order_button.setObjectName("NavButton")
         self._order_button.setProperty("opens", "true")
         self._order_button.setAccessibleName("Order")
-        self._order_button.setFocusPolicy(Qt.NoFocus)
+        self._order_button.setFocusPolicy(Qt.TabFocus)
         menu = QMenu(self._order_button)
         menu.setToolTipsVisible(True)
         orders = QActionGroup(menu)
@@ -275,7 +276,7 @@ class Overview(QWidget):
 
         self._one_range = QCheckBox("One range")
         self._one_range.setObjectName("Switch")
-        self._one_range.setFocusPolicy(Qt.NoFocus)
+        self._one_range.setFocusPolicy(Qt.TabFocus)
         self._one_range.setChecked(settings.value(*ONE_RANGE, type=bool))
         self._one_range.toggled.connect(self._choose_range)
         layout.addWidget(self._one_range)
@@ -285,7 +286,7 @@ class Overview(QWidget):
         self._left_out.setObjectName("Meta")
         layout.addWidget(self._left_out)
         self._size = QSlider(Qt.Horizontal)
-        self._size.setFocusPolicy(Qt.NoFocus)
+        self._size.setFocusPolicy(Qt.TabFocus)
         self._size.setAccessibleName("Size of the pictures")
         self._size.setToolTip("The size of the pictures (Ctrl and the mouse wheel)")
         self._size.setFixedWidth(96)
@@ -318,11 +319,11 @@ class Overview(QWidget):
              lambda _paths: ""),
         ]
         for button, _tip, _why_not in self._deeds:
-            button.setFocusPolicy(Qt.NoFocus)
+            button.setFocusPolicy(Qt.TabFocus)
             layout.addWidget(button)
         layout.addStretch()
         clear = link_button("Clear", lambda: self.grid.select(()))
-        clear.setFocusPolicy(Qt.NoFocus)
+        clear.setFocusPolicy(Qt.TabFocus)
         clear.setToolTip("Select none of them")
         layout.addWidget(clear)
         foot.optional = [[clear]]
@@ -381,6 +382,7 @@ class Overview(QWidget):
         others = pane._file_list is not self._files
         self._steps, self._files = pane.timeline.steps, pane._file_list
         if others:
+            self._jobs.clear()  # (what a difference is of may be another image)
             self._look_for_others()
         if not self._waits:
             self._arrange()
@@ -555,8 +557,8 @@ class Overview(QWidget):
             return
         look, reading = pane.look(pane._shown_display()), pane.reading()._replace(sun=False, grid="")
         made = Look(radial=look.radial, centre=look.centre if look.radial != "off" else None, subtract=look.subtract)
-        if (reading, made) != (self._reading, self._made_in):  # the values are others
-            self._reading, self._made_in = reading, made
+        if (reading, made, pane.difference) != (self._reading, self._made_in, self._difference):
+            self._reading, self._made_in, self._difference = reading, made, pane.difference
             self._forget_values()
         self._follow_view()
         self.grid.set_size(self._picture_size())
@@ -564,8 +566,8 @@ class Overview(QWidget):
         self._want()
 
     def _forget_values(self):
-        """The images are read another way now, or are others under the same
-        names."""
+        """The values are others now: the images are read another way, or are
+        others under the same names."""
         for of_images in (self._jobs, self._known, self._norms, self._painted):
             of_images.clear()
         self._find_all_ranges()
@@ -652,7 +654,7 @@ class Overview(QWidget):
                 view = view._replace(sky=None)
             elif view.sky is None:
                 return None
-            if self._pane.difference is not None:
+            if self._difference is not None:
                 known, against = self._compared_with(path)
                 if not known:
                     return None
@@ -669,14 +671,16 @@ class Overview(QWidget):
         if pane.place_in_list(path) >= 0:
             known = pane._known_beside(path)
             return known, pane._against(path, pane.plane, ahead=True) if known else None
+        if self._table is None:
+            return False, None  # (one of the folder before, which goes in a moment)
         if self._beside is None:
             self._beside = Beside([frame.path for frame in self._table.series.frames], self._table.series)
         other = none = ""
         try:
-            other = self._beside.image_for(path, pane.difference)
+            other = self._beside.image_for(path, self._difference)
         except NotAlike as e:
             none = str(e)
-        return True, Against(pane.difference, other, none, file_signature(other) if other else None)
+        return True, Against(self._difference, other, none, file_signature(other) if other else None)
 
     def _want(self):
         """Have the pictures made that are missing: first those in sight, from
@@ -959,11 +963,18 @@ class Overview(QWidget):
     # ------------------------------------------------------ in sight, and gone
     def showEvent(self, event):
         super().showEvent(event)
-        if self._files is None or self._pane._file_list is not self._files:
+        files = self._pane._file_list
+        if files is not self._files:
             self._waits = True
             self._wait.start()
+            if self._numbers.keys().isdisjoint(files):  # (they are not of another folder meanwhile)
+                self.grid.arrange(np.empty(0, int), self._picture_size())
         self._take_images()
         self.follow()
+
+    def begin(self):
+        """It was opened: at the image on screen. (Shown again with its tab it
+        is where the user left it.)"""
         self.grid.centre_on(self._on_screen())
 
     def hideEvent(self, event):
@@ -1072,10 +1083,16 @@ class OverviewMixin:
             self._overview = Overview(self)
             self._overview.closed.connect(self.close_overview)
             self._canvas_stack.addWidget(self._overview)
+            self._canvas_stack.currentChanged.connect(self._overview_came_or_went)
             for tool in self._tool_tips:  # (they work on the image)
                 tool.triggered.connect(lambda _on: self.close_overview())
         self._canvas_stack.setCurrentWidget(self._overview)
-        self.canvas.setFocusProxy(self._overview.grid)  # (who gives the keys back to the image means these)
+        self._overview.begin()
+
+    def _overview_came_or_went(self, _index):
+        shown = self.overview_open()
+        # (who gives the keys back to the image means the pictures, then)
+        self.canvas.setFocusProxy(self._overview.grid if shown else None)
         self.canvas.setFocus()
         self._refresh_overview_button()
 
@@ -1084,9 +1101,6 @@ class OverviewMixin:
         if not self.overview_open():
             return
         self._canvas_stack.setCurrentIndex(1)
-        self.canvas.setFocusProxy(None)
-        self.canvas.setFocus()
-        self._refresh_overview_button()
         if path and path != self.image_on_screen()[0]:
             if self.place_in_list(path) >= 0:
                 self.page.player.go_to(self, path)
