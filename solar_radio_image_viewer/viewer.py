@@ -1291,10 +1291,8 @@ class SolarRadioImageViewerApp(
         need the window on screen (and the splash, always on top, gone)."""
         paths, self._start_paths = self._start_paths, []
         self.start_keeping_session()
-        if paths:
+        if not self.reopen_at_start(paths) and paths:
             self.open_paths(paths)
-        else:
-            self.reopen_at_start()
 
     def _place_tab_strip(self):
         """The tab strip at the right end of the menu bar; on macOS, where
@@ -1636,8 +1634,9 @@ class SolarRadioImageViewerApp(
             self.close()
 
     def restart(self):
-        """Close, and start SolarViewer again as it was started: for a new UI
-        scale, or an update. Not if the closing is called off."""
+        """Close, and start SolarViewer again as it was started, with what is
+        open now: for a new UI scale, or an update. Not if the closing is
+        called off."""
         self._restarting = True
         if not self.close() and not self._closing_after:
             self._restarting = False

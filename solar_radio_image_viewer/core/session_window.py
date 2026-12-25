@@ -40,8 +40,9 @@ from .session_panes import open_as_kept, open_waiting, wait_for_server
 logger = logging.getLogger(__name__)
 
 SESSION_FILTER = f"SolarViewer sessions (*{SUFFIX});;All files (*)"
-# The settings' name for whether SolarViewer starts with the last session
-REOPEN_AT_START = "startup/reopen_last_session"
+# In the environment of a SolarViewer that was started again, by itself, with
+# images open: they come back
+STARTED_AGAIN = "SOLARVIEWER_STARTED_AGAIN"
 # How often what is open is kept, if it changed
 KEEP_EVERY_MS = 60_000
 NAMED = 8  # how many of a session's files are named in a tooltip
@@ -85,7 +86,7 @@ class SessionsMixin:
     Host attributes/methods used:
 
     ``add_new_tab``, ``all_panes``, ``close_tab``, ``remote_connection``,
-    ``say_unopened``, ``tab_widget``, ``tabs``
+    ``_restarting``, ``say_unopened``, ``tab_widget``, ``tabs``
     """
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
@@ -510,14 +511,22 @@ class SessionsMixin:
             return
         self._keep_timer.stop()
         try:
-            self.kept_sessions.close(self.session_state(Files()))
+            state = self.session_state(Files())
+            self.kept_sessions.close(state)
         except Exception:
             logger.warning("The last session could not be kept", exc_info=True)
+            return
+        if self._restarting and state is not None:
+            os.environ[STARTED_AGAIN] = "1"
 
-    def reopen_at_start(self):
-        """The last session, if the user wants to start with it. Not one that
-        was cut short: something in it may be why (the welcome page offers
-        it)."""
-        wanted = QSettings("SolarViewer", "SolarViewer").value(REOPEN_AT_START, False, type=bool)
-        if wanted and not self.kept_sessions.cut_short and self.kept_sessions.last.exists():
-            self.reopen_last_session()
+    def reopen_at_start(self, paths):
+        """What was open last, if SolarViewer was started again by itself; or
+        if the user wants to start with it, unless this one is started with
+        ``paths``. Not one that was cut short: something in it may be why (the
+        welcome page offers it). Whether it was reopened."""
+        again = os.environ.pop(STARTED_AGAIN, None) is not None
+        wanted = not paths and QSettings("SolarViewer", "SolarViewer").value(REOPEN_AT_START, False, type=bool)
+        last = self.kept_sessions.last
+        if not last.exists() or not (again or (wanted and not self.kept_sessions.cut_short)):
+            return False
+        return bool(self.reopen_session(last))
