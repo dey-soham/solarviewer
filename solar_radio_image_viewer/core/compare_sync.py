@@ -799,9 +799,12 @@ class CursorValues(QFrame):
             cell_layout.addWidget(badge)
             tag = tags[pane]
             if len(tag) > 14:  # (room for the value beside it: its last part, then)
-                tag = tag.split(" · ")[-1][:14]
+                tag = tag.split(" · ")[-1]
+            if len(tag) > 14:  # ("13:25:05 −…", of a difference)
+                tag = f"{tag[:11].rstrip()}…"
             caption = QLabel(tag)
             caption.setObjectName("Meta")
+            caption.setToolTip(tags[pane])
             cell_layout.addWidget(caption)
             cell_layout.addStretch()
             value = QLabel("—")
