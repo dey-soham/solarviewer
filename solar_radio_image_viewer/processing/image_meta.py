@@ -278,13 +278,13 @@ def _coordsys(ia_tool):
     """The coordinate system of the image open in ``ia_tool``. CASA leaves out
     the CROTA of axes in plain numbers, the roll of a LASCO or Hinode image in
     SOLAR-X: it is put in here, so that all who ask where a pixel is agree."""
-    csys = ia_tool.coordsys()
-    if not str(csys.names()[0]).upper().startswith("SOLAR"):
+    csys, path = ia_tool.coordsys(), ia_tool.name(strippath=False)
+    if not (str(csys.names()[0]).upper().startswith("SOLAR") and is_fits(path)):
         return csys
     from ..coordinates.sky_grid import sky_wcs
 
     try:
-        own = sky_wcs(fits_header(ia_tool.name(strippath=False))).wcs
+        own = sky_wcs(fits_header(path)).wcs
         if own.has_crota() and not own.has_cd():
             turn = np.array(csys.lineartransform("linear"))  # (of all its axes)
             turn[:2, :2] = own.get_pc().T
