@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.errors import message_box, show_error, show_warning
+from ..ui.errors import message_box, show_error
 from ..ui.styles import theme_manager
 from ..ui.recent_files import remember_image
 
@@ -155,16 +155,6 @@ class ExternalToolsMixin:
         from ..utils.own_process import own_environment
 
         name = NAMES[tool]
-        if tool == "caltable_visualizer":
-            # It needs python-casacore, which is not installed with SolarViewer
-            # on a Mac: said here, not left to a process that ends as it starts
-            from ..pipeline import caltable_missing_text
-
-            missing = caltable_missing_text()
-            if missing:
-                show_warning(self, f"{_capital(name)} cannot start", missing)
-                return False
-
         starting = self.__dict__.setdefault("_tools_starting", set())
         if path is None and tool in starting:
             self.statusBar().showMessage(f"{_capital(name)} is still starting", 3000)
