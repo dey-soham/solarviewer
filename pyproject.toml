@@ -61,6 +61,8 @@ dev = ["pytest", "black", "isort", "ruff"]
 # python-casacore where it is not installed by default (macOS), for a Mac
 # that has the casacore libraries to build it against
 casacore = ["python-casacore"]
+# to have the passwords of servers remembered, in the system's keyring
+keyring = ["keyring"]
 
 [project.scripts]
 solarviewer = "solar_radio_image_viewer.main:main"

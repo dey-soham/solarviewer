@@ -56,6 +56,14 @@ pip install .
 
 After this step, you can run the application from the terminal using `solarviewer` or `sv` **while the environment is active**.
 
+### Optional: Remembered Passwords
+
+SolarViewer can remember a server's password or a key's passphrase, in the system's keyring and nowhere else, if the `keyring` package is installed too:
+
+```bash
+pip install "solarviewer[keyring]"
+```
+
 ### macOS (Apple Silicon)
 
 **Use Python 3.12.** CASA (`casatools`) publishes its Apple Silicon builds for Python 3.12 on macOS 14 (Sonoma) or newer, and for Python 3.13 only on macOS 15 or newer. With another Python, pip finds no CASA to install.
