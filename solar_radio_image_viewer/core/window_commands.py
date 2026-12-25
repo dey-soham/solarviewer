@@ -102,7 +102,8 @@ def _plain(text):
 
 def _said(tip):
     """The lines of a tooltip, as words."""
-    return [" ".join(re.sub("<[^>]+>", "", line).split()) for line in tip.strip().splitlines()]
+    lines = tip.replace("<br>", "\n").strip().splitlines()
+    return [" ".join(re.sub("<[^>]+>", "", line).split()) for line in lines]
 
 
 # --------------------------------------------------------------- the menu bar

@@ -9,6 +9,7 @@ keeps of a pane.
 import logging
 import os
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -18,8 +19,9 @@ from PyQt5.QtWidgets import QFileDialog, QMessageBox
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy
+from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
-from ..ui.recent_files import forget_image, last_image_folder, remember_image
+from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_image
 from ..version import __version__
 from .session import (
     FORMAT,
@@ -42,6 +44,7 @@ SESSION_FILTER = f"SolarViewer sessions (*{SUFFIX});;All files (*)"
 REOPEN_AT_START = "startup/reopen_last_session"
 # How often what is open is kept, if it changed
 KEEP_EVERY_MS = 60_000
+NAMED = 8  # how many of a session's files are named in a tooltip
 
 LAST_SESSION = "the last session"
 NO_LAST_SESSION = "There is no last session yet: it is kept when SolarViewer is closed with an image open"
@@ -63,6 +66,17 @@ def _read(path, kept):
     return session, files
 
 
+def _told(path):
+    """(what the session in the file ``path`` has, the names of its files,
+    when it was written), or None if it cannot be read."""
+    try:
+        session, written = read_session(path), os.path.getmtime(path)
+    except (SessionError, OSError):
+        return None
+    names = [os.path.basename(str(named.get("path", "")).rstrip("/")) for named in images_in(session)]
+    return summary(session), names, written
+
+
 class SessionsMixin:
     """Saves what is open in the window, and opens it again.
 
@@ -77,6 +91,7 @@ class SessionsMixin:
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
     _keep_timer = None  # running from when the window is up
     _kept = None  # what was kept last
+    _restoring = False  # a session is being opened: not all of it is there
     _session_path = None  # the session saved or opened last
 
     # ------------------------------------------------------------- the commands
@@ -136,10 +151,10 @@ class SessionsMixin:
     def reopen_last_session(self):
         """File > Reopen last session: what was open when SolarViewer was last
         closed, or when it was cut short."""
-        self.reopen_session(next(iter(self.sessions_to_reopen()), None))
+        self.reopen_session(next(iter(self.kept_sessions.to_reopen()), None))
 
     def reopen_session(self, path):
-        """Open one of ``sessions_to_reopen``."""
+        """Open one of those that SolarViewer kept (``KeptSessions``)."""
         if path is None:
             self.statusBar().showMessage(NO_LAST_SESSION)
             return False
@@ -149,21 +164,42 @@ class SessionsMixin:
             logger.warning(f"The session kept in {path}: {e}")
             show_error(self, "Could not reopen the session", str(e))
             opened = False
-        if opened is not None:
+        if opened:
             self.kept_sessions.taken(path)
+            self.refresh_welcome()
         return opened
 
-    def sessions_to_reopen(self):
-        """The paths of what was open last, the newest first: the sessions
-        that were cut short, and that of the last closing."""
+    def refresh_welcome(self):
+        """What the welcome pages list has changed."""
+        for pane in self.all_panes():
+            pane.empty_canvas.refresh()
+
+    def sessions_offered(self):
+        """What was open last, for the welcome page, but for what is open
+        again."""
         kept = self.kept_sessions
-        last = [kept.last] if kept.last.exists() else []
-        return [*kept.cut_short, *last]
+        paths = [path for path in kept.to_reopen() if path not in kept.open_again]
+        told = ask_disk(_told, paths)
+        offered = []
+        for path in paths:
+            if told.get(path) is None:
+                continue
+            has, names, written = told[path]
+            if path in kept.cut_short:
+                text, line = "Restore what was open", f"After a crash · {has}"
+                tip = "SolarViewer did not get to closing. What was open then, or a minute before:"
+            else:
+                text, line, tip = "Last session", has, "What was open when SolarViewer was last closed:"
+            listed = [*names[:NAMED], f"and {len(names) - NAMED} more"] if len(names) > NAMED + 1 else names
+            offered.append(LastSession(
+                str(path), text, line, f"{when(written)} {time.strftime('%H:%M', time.localtime(written))}",
+                "\n".join([tip, *listed])))
+        return offered
 
     def offer_sessions(self):
         """The commands of the File menu that have what they need."""
         any_image = any(pane.current_image_data is not None for pane in self.all_panes())
-        some_last = bool(self.sessions_to_reopen())
+        some_last = bool(self.kept_sessions.to_reopen())
         for action, offered, why in (
             (self.save_session_act, any_image, IMAGE_NEEDED),
             (self.reopen_session_act, some_last, NO_LAST_SESSION),
@@ -250,7 +286,11 @@ class SessionsMixin:
             here = self._ask_open_here(name, session)
             if here is None:
                 return None
-        return self._restore(session, files, here, name)
+        self._restoring = True
+        try:
+            return self._restore(session, files, here, name)
+        finally:
+            self._restoring = False
 
     def _ask_open_here(self, name, session):
         """Whether the ``session`` replaces what is open (True), or its tabs
@@ -335,9 +375,10 @@ class SessionsMixin:
         ``states``, by their slots, still empty."""
         page = self.add_new_tab(str(tab.get("name") or "Tab"), place=place).page
         panes = page.arrange(tab.get("layout"), list(states), tab.get("axes"), tab.get("colorbar"))
-        for pane in panes.values():
+        for slot, pane in panes.items():
             pane.linked = False  # (until all are there: no pane follows one that opens)
-            pane.prepare_unseen()
+            if "server" not in states[slot]["file"]:
+                pane.prepare_unseen()
         # As large as it will be seen: its images are drawn for that size
         page.setGeometry(self.tab_widget.currentPage().geometry())
         page.grab(QRect(0, 0, 1, 1))  # (which lays a hidden widget out)
@@ -439,7 +480,7 @@ class SessionsMixin:
 
     # ------------------------------------------------- the one kept by itself
     def start_keeping_session(self):
-        """From now on (the window is up) what is open is kept: every minute
+        """From now on (the window is up) what is open is kept: every minute,
         if it changed, and when SolarViewer is closed."""
         self._keep_timer = QTimer(self)
         self._keep_timer.timeout.connect(self._keep_session)
@@ -447,6 +488,8 @@ class SessionsMixin:
 
     def _keep_session(self):
         """Keep what is open, on a thread, if it is not as it was kept last."""
+        if self._restoring:
+            return
         state = self.session_state(Files())
         now = state and (state["active_tab"], state["tabs"])
         if state is None or now == self._kept:

@@ -27,7 +27,8 @@ from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
-from ..ui.recent_files import forget_image, remember_image
+from ..ui.previews import drawer
+from ..ui.recent_files import forget_image, keep_picture, remember_image
 from .session import SESSION, SUFFIX
 
 logger = logging.getLogger(__name__)
@@ -254,6 +255,7 @@ class FileNavigationMixin:
             loaded = self._open_from(path)
             if loaded:
                 remember_image(path)
+                keep_picture(path, drawer(self.image_plot))
                 self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
                 ))

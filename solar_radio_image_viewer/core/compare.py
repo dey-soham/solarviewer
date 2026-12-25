@@ -944,12 +944,8 @@ class ImagePage(QWidget):
         self._editing_name = _ElidedLabel("PaneName", least=6)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        button = link_button("Apply to all panes", self.apply_display_to_all)
-        button.setToolTip(
-            "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match"
-        )
-        layout.addWidget(button)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        layout.addWidget(self._editing_apply)
         row.hide()
         return row
 
@@ -962,7 +958,13 @@ class ImagePage(QWidget):
         self._editing_badge.setText(letter)
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
-        self._editing_name.setFullText(pane_name(pane) or "No image")
+        name = pane_name(pane)
+        self._editing_name.setFullText(name or "No image")
+        self._editing_apply.setEnabled(bool(name))
+        self._editing_apply.setToolTip(
+            "Give every pane this pane's colormap, stretch, gamma and overlays, "
+            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+        )
 
     # ----------------------------------------------------------- panes
     def _chrome(self, pane):

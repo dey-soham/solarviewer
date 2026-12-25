@@ -152,7 +152,8 @@ TOKENS = {
 #   SectionHeader   a QPushButton heading a collapsible section
 #   KeyValue        a QTableWidget of label/value rows, no frame or header
 #   DocumentTabs    the QTabBar of the main window's image tabs
-#   RecentRow       a clickable QFrame row of the empty canvas's recent files
+#   StartRow        a clickable QFrame row of the welcome page: something to start with
+#   RecentRow       one of its recent files, or a session to reopen
 #   PaneFrame       a QFrame round one pane of a compare page (accent when active)
 #   PaneHeader      the row over a pane: its badge, name, meta and buttons
 #   PaneBadge       a QLabel with a pane's letter, on that pane's colour
@@ -235,6 +236,7 @@ ROLES = (
     "SectionHeader",
     "KeyValue",
     "DocumentTabs",
+    "StartRow",
     "RecentRow",
     "PaneFrame",
     "PaneHeader",
@@ -453,6 +455,7 @@ def get_stylesheet(palette, is_dark=True):
     )
     arrow_up = f"{assets}/spinbox_up{suffix}.png"
     arrow_down = f"{assets}/spinbox_down{suffix}.png"
+    arrow_off = f"{assets}/spinbox_down_off{suffix}.png"
     switch_on = f"{assets}/switch_on{suffix}.svg"
     switch_off = f"{assets}/switch_off{suffix}.svg"
     check_on = f"{assets}/check_on{suffix}.svg"
@@ -787,16 +790,13 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_PALETTE['link']};
     }}
-    QFrame#RecentRow {{
+    QFrame#StartRow, QFrame#RecentRow {{
         background-color: transparent;
         border: none;
-        border-radius: {RADIUS}px;
+        border-radius: {RADIUS_LG}px;
     }}
-    QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
-        background-color: {p['surface']};
-    }}
-    QFrame#RecentRow QLabel {{
-        background-color: transparent;
+    QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
+        background-color: {p['hover']};
     }}
 
     /* The remote browser: its path bar, places column, file list, details */
@@ -1026,6 +1026,10 @@ def get_stylesheet(palette, is_dark=True):
     QWidget#Segmented QToolButton:disabled, QFrame#Segmented QToolButton:disabled {{
         color: {p['disabled']};
         background-color: transparent;
+    }}
+    QWidget#Segmented QPushButton:checked:disabled, QFrame#Segmented QPushButton:checked:disabled,
+    QWidget#Segmented QToolButton:checked:disabled, QFrame#Segmented QToolButton:checked:disabled {{
+        border-color: {p['border_light']};
     }}
     QWidget#Segmented QLabel {{
         color: {p['text_secondary']};
@@ -1445,6 +1449,9 @@ def get_stylesheet(palette, is_dark=True):
         image: url({arrow_down});
         width: 10px;
         height: 6px;
+    }}
+    QComboBox::down-arrow:disabled {{
+        image: url({arrow_off});
     }}
     QSpinBox::up-button, QDoubleSpinBox::up-button,
     QDateEdit::up-button, QTimeEdit::up-button, QDateTimeEdit::up-button {{

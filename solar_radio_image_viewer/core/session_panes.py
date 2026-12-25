@@ -49,6 +49,7 @@ def wait_for_server(pane, state):
     once SolarViewer is connected to that (``open_waiting``)."""
     pane.session_waiting = state
     pane.dir_entry.setText(place_of(state))
+    pane.empty_canvas.refresh()
 
 
 def place_of(state):
@@ -64,6 +65,7 @@ def open_waiting(pane, connection, files):
     copy = pane._load_remote_file(path, connection)
     if not copy:
         return copy
+    pane.prepare_unseen()
     loaded = open_as_kept(pane, state, copy, files, ServerImage.of(connection, path, copy))
     if loaded:
         pane._remote_file_list = []

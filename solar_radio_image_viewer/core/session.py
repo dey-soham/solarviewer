@@ -32,6 +32,8 @@ SUFFIX = ".svsession"
 SESSION = "session"  # what kind of file it is (file_navigation.what_to_open)
 # A line of the file is no longer than this, where it can be broken
 LINE = 100
+# Of the sessions that were cut short, so many are offered, for so long (s)
+OFFERED, OFFERED_FOR = 3, 7 * 86400
 
 
 class SessionError(Exception):
@@ -213,15 +215,16 @@ def write_session(path, session):
         raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
 
 
-def as_text(value, indent=0):
+def as_text(value, indent=0, before=0):
     """``value`` as JSON to be read: an entry to a line, and on one line what
-    fits there."""
+    fits there after the ``before`` characters it has already."""
     line = json.dumps(value, ensure_ascii=False, allow_nan=False)
-    if len(line) + indent <= LINE or not value or not isinstance(value, (dict, list)):
+    if indent + before + len(line) < LINE or not value or not isinstance(value, (dict, list)):
         return line
     pad = " " * (indent + 2)
     if isinstance(value, dict):
-        rows = [f"{json.dumps(key, ensure_ascii=False)}: {as_text(item, indent + 2)}" for key, item in value.items()]
+        named = ((f"{json.dumps(key, ensure_ascii=False)}: ", item) for key, item in value.items())
+        rows = [name + as_text(item, indent + 2, len(name)) for name, item in named]
     else:
         rows = [as_text(item, indent + 2) for item in value]
     start, end = ("{", "}") if isinstance(value, dict) else ("[", "]")
@@ -249,46 +252,53 @@ def summary(session):
 class KeptSessions:
     """What SolarViewer keeps by itself, in ``folder``:
 
-    - ``last.svsession``, what was open when it was last closed;
+    - ``last.svsession``, what was open when it was last closed, and
+      ``last-2.svsession``, that of another SolarViewer that ran at the same
+      time and was closed before;
     - for each SolarViewer running, ``<process>.svsession``, what is open in
       it now. It holds the lock of ``<process>.lock`` for as long as it runs,
       whichever way it ends: a session nobody holds the lock of is one that
-      was cut short (a crash, a power cut), and is offered to the next one
-      started, which takes its lock over.
+      was cut short (a crash, a power cut). It is offered, until it is opened
+      again or old, to the next one started, which takes its lock over.
 
     ``keep`` may be called from a thread."""
 
     def __init__(self, folder):
         self.folder = Path(folder)
+        self.last, self.last_too = (self.folder / f"{stem}{SUFFIX}" for stem in ("last", "last-2"))
+        self._since = time.time()
         self._writing = threading.Lock()
         self._held = {}  # stem -> its open lock file, or None where there are no locks
         self._own = None  # this one's stem, once there is a file of it
-        self._over = set()  # the stems of those that were cut short and are open again
         self._closed = False
         self.cut_short = []  # the paths of the sessions to offer, the newest first
-
-    @property
-    def last(self):
-        return self.folder / f"last{SUFFIX}"
+        self.open_again = set()  # the paths of those that were opened since
 
     def take_over(self):
         """Find the sessions that were cut short, and hold them."""
         for path in self.folder.glob(f"*{SUFFIX}"):
-            if path == self.last or path.stem in self._held or not self._hold(path.stem):
-                continue
-            self.cut_short.append(path)
+            if path not in (self.last, self.last_too) and path.stem not in self._held and self._hold(path.stem):
+                self.cut_short.append(path)
         for lock in self.folder.glob("*.lock"):
             # (one that ended before it had anything to keep)
             if lock.stem not in self._held and not lock.with_suffix(SUFFIX).exists() and self._hold(lock.stem):
                 self._let_go(lock.stem, remove=True)
         self.cut_short.sort(key=_written_at, reverse=True)
+        for path in self.cut_short[:]:
+            if self.cut_short.index(path) >= OFFERED or time.time() - _written_at(path) > OFFERED_FOR:
+                self.cut_short.remove(path)
+                self._let_go(path.stem, remove=True)
+
+    def to_reopen(self):
+        """The paths of what was open last: the sessions that were cut short,
+        the newest first, and those of the last closing."""
+        return [*self.cut_short, *(path for path in (self.last, self.last_too) if path.exists())]
 
     def taken(self, path):
-        """The session in the file ``path`` is open again: it is not offered
-        any more."""
+        """The session in the file ``path`` is open again: it was not lost."""
+        self.open_again.add(path)
         if path in self.cut_short:
             self.cut_short.remove(path)
-            self._over.add(path.stem)
 
     def keep(self, session):
         """``session`` is what is open now."""
@@ -304,15 +314,19 @@ class KeptSessions:
 
     def close(self, session=None):
         """SolarViewer is closed, with ``session`` open: that is the last one
-        now. With None, nothing was open: the one before stays, and what was
-        cut short is offered again."""
+        now. With None, nothing was open: the one before stays."""
         with self._writing:
             self._closed = True
             if session is not None:
                 self.folder.mkdir(parents=True, exist_ok=True)
+                if _written_at(self.last) > self._since:
+                    os.replace(self.last, self.last_too)  # (another one's, closed while this one ran)
+                else:
+                    self.last_too.unlink(missing_ok=True)
                 write_session(self.last, session)
+            done_with = {self._own, *(path.stem for path in self.open_again)}
             for stem in list(self._held):
-                self._let_go(stem, remove=session is not None or stem in {self._own, *self._over})
+                self._let_go(stem, remove=stem in done_with)
 
     def _hold(self, stem):
         """Take the lock of the session ``stem``. False if the SolarViewer it

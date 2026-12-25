@@ -66,7 +66,7 @@ from ..ui.styles import (
     themed,
 )
 from ..ui.cursor_readout import CursorReadout
-from ..ui.empty_canvas import EmptyCanvas
+from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
@@ -718,17 +718,16 @@ class MainWindow(
 
         # No spectrum: how to open one, with those opened lately; else the
         # plot, the time bar and the overview
+        starts = [
+            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file on this computer",
+                  lambda: self.openFile(), "Ctrl+O"),
+            Start("start_server.svg", "Open from server…", "A FITS file, of which only the part shown is fetched",
+                  self.openRemote, "Ctrl+Shift+O"),
+        ]
         self.emptyCanvas = EmptyCanvas(
-            kicker_text="No spectrum",
-            headline="Drop a dynamic spectrum anywhere on this window.",
-            note="Its times, cleaning and the cursor readout come alive once a spectrum is open.",
-            open_tip="Open a dynamic spectrum (Ctrl+O)",
-            recent=recent_spectra,
-            extra_buttons=[
-                ("Open from server…", self.openRemote, "Open a FITS file on an SSH server (Ctrl+Shift+O)"),
-            ],
+            lambda: starts, "Or drop a file anywhere",
+            recent=recent_spectra, icon_of=lambda path: "start_spectrum.svg",
         )
-        self.emptyCanvas.openRequested.connect(lambda: self.openFile())
         self.emptyCanvas.pathRequested.connect(self.openFile)
         self.emptyCanvas.allRecentRequested.connect(
             lambda: self.recentMenu.exec_(QCursor.pos())

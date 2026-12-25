@@ -426,7 +426,11 @@ class MenusMixin:
         menu.addSeparator()
         clear = menu.addAction("Clear list")
         clear.setToolTip("Forget these files; the files themselves stay")
-        clear.triggered.connect(clear_recent_images)
+        clear.triggered.connect(self._clear_recent)
+
+    def _clear_recent(self):
+        clear_recent_images()
+        self.refresh_welcome()
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open Recent)."""

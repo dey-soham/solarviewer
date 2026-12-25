@@ -177,9 +177,7 @@ def toggle_row(switch, settings_button=None, parent=None):
     that a click on the name switches it too) and, at the right, its
     settings button. The name and the gear are brighter while it is on
     (never the switch's hue alone)."""
-    from PyQt5.QtGui import QIcon
-
-    from .icons import themed_icon
+    from .icons import launcher_icon
 
     row = QWidget(parent)
     layout = QHBoxLayout(row)
@@ -193,7 +191,7 @@ def toggle_row(switch, settings_button=None, parent=None):
 
     def follow(on):
         if settings_button is not None:
-            settings_button.setIcon(QIcon(themed_icon("gear_on.svg" if on else "gear_off.svg")))
+            settings_button.setIcon(launcher_icon("gear_on.svg" if on else "gear_off.svg"))
 
     switch.toggled.connect(follow)
     row.refresh = lambda: follow(switch.isChecked())  # (after a theme change)
@@ -277,6 +275,11 @@ class ElidedLabel(QLabel):
         self.updateGeometry()
         self._elide()
 
+    def setMode(self, mode):
+        """Where the text is shortened from now on."""
+        self._mode = mode
+        self._elide()
+
     def setToolTip(self, text):
         """A tooltip of its own, in place of the whole text; an empty one
         gives the whole text's back."""
@@ -298,12 +301,16 @@ class ElidedLabel(QLabel):
         self._elide()
         super().resizeEvent(event)
 
+    def elided(self, mode, width):
+        """The text as it is shown in ``width`` pixels, shortened as ``mode``
+        says."""
+        room = max(0, width - 2)
+        if mode == "path":
+            return elided_path(self.fontMetrics(), self._full, room)
+        return self.fontMetrics().elidedText(self._full, mode, room)
+
     def _elide(self):
-        room = max(0, self.width() - 2)
-        if self._mode == "path":
-            shown = elided_path(self.fontMetrics(), self._full, room)
-        else:
-            shown = self.fontMetrics().elidedText(self._full, self._mode, room)
+        shown = self.elided(self._mode, self.width())
         self.setText(shown)
         if self._own_tip:  # (the whole text, only while some of it is hidden)
             super().setToolTip(self._full if shown != self._full else "")

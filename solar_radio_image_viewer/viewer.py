@@ -38,7 +38,7 @@ from .ui.styles import (
 )
 from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
-from .ui.icons import get_resource_path, launcher_icon, themed_icon
+from .ui.icons import launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
@@ -994,14 +994,15 @@ class SolarRadioImageTab(
         zscale finds its own range in the image, whatever Min and Max say,
         and without an image there is no range to set."""
         stretch = self.stretch_combo.currentText()
+        loaded = self.current_image_data is not None
         is_power = stretch == "power"
         for widget in (self.gamma_slider, self.gamma_entry):
-            widget.setEnabled(is_power)
+            widget.setEnabled(loaded and is_power)
             widget.setToolTip(
-                "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
+                "Open an image first" if not loaded
+                else "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
                 if is_power else "Only the Power stretch has a gamma"
             )
-        loaded = self.current_image_data is not None
         uses_range = loaded and stretch != "zscale"
         note = (
             f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
@@ -1014,19 +1015,13 @@ class SolarRadioImageTab(
 
     def _on_theme_change(self, theme):
         """Handle theme change - update icons"""
-        from .ui.styles import get_icon_path
-
         # Update ruler icon
         if hasattr(self, "ruler_action"):
-            self.ruler_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('ruler.png')}"))
-            )
+            self.ruler_action.setIcon(launcher_icon("ruler.png"))
 
         # Update profile icon
         if hasattr(self, "profile_action"):
-            self.profile_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('profile.png')}"))
-            )
+            self.profile_action.setIcon(launcher_icon("profile.png"))
 
         # The overlay rows' gears, in the theme's tones
         for row in getattr(self, "_overlay_rows", ()):
@@ -1166,11 +1161,11 @@ class SolarRadioImageTab(
         if hasattr(self, "reset_view_action"):
             self.reset_view_action.setIcon(launcher_icon("reset.png"))
         if hasattr(self, "pan_action"):
-            self.pan_action.setIcon(QIcon(themed_icon("pan.png")))
+            self.pan_action.setIcon(launcher_icon("pan.png"))
         if hasattr(self, "rect_action"):
-            self.rect_action.setIcon(QIcon(themed_icon("rectangle_selection.png")))
+            self.rect_action.setIcon(launcher_icon("rectangle_selection.png"))
         if hasattr(self, "ellipse_action"):
-            self.ellipse_action.setIcon(QIcon(themed_icon("ellipse_selection.png")))
+            self.ellipse_action.setIcon(launcher_icon("ellipse_selection.png"))
         if hasattr(self, "info_action"):
             self.info_action.setIcon(QIcon(themed_icon("icons8-info-90.png")))
         if hasattr(self, "noaa_events_btn"):
@@ -1181,9 +1176,7 @@ class SolarRadioImageTab(
         if hasattr(self, "colormap_selector") and hasattr(
             self.colormap_selector, "search_button"
         ):
-            self.colormap_selector.search_button.setIcon(
-                QIcon(themed_icon("search.png"))
-            )
+            self.colormap_selector.search_button.setIcon(launcher_icon("search.png"))
 
 
 class SolarRadioImageViewerApp(

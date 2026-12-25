@@ -25,7 +25,7 @@ from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.open_image import SPECTRUM_FILTER
-from ..ui.recent_files import forget_spectrum, last_image_folder, recent_spectra, remember_spectrum
+from ..ui.recent_files import forget_spectrum, keep_picture, last_image_folder, recent_spectra, remember_spectrum
 from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
 
 logger = logging.getLogger(__name__)
@@ -955,6 +955,7 @@ class SpectraFilesMixin:
         self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
         if remote is None:
             remember_spectrum(fileName)
+            keep_picture(fileName, self.minimap.drawer())
 
     def _name_window(self):
         """The window's title names the file shown; the metadata window, if

@@ -1,7 +1,8 @@
 """
 The images opened recently (File > Open Recent), and the folder the last one
 came from, kept in the application's settings between sessions; and, in a
-list of their own, the dynamic spectra opened in the spectrum viewer.
+list of their own, the dynamic spectra opened in the spectrum viewer. A small
+picture of each may be kept with them (ui/previews.py).
 """
 
 import os
@@ -9,7 +10,11 @@ import threading
 
 from PyQt5.QtCore import QSettings
 
+from . import previews
+
 MAX_RECENT = 30
+# The setting, true or false, that SolarViewer starts with what was open last
+REOPEN_AT_START = "startup/reopen_last_session"
 # How long to wait for the disks the files are on (s)
 LOOK_FOR = 0.3
 
@@ -100,11 +105,30 @@ def forget_image(path):
 
 def clear_recent_images():
     _settings().remove("recent_images")
+    previews.keep_only(_listed())
+
+
+def _listed():
+    """The files of both lists: those a picture is kept of."""
+    return _stored("recent_images") + _stored("recent_spectra")
+
+
+def keep_picture(path, draw):
+    """Keep the small picture of the file ``path`` that ``draw()`` makes (on a
+    thread; None: nothing to draw), for as long as it is in a list."""
+    path = os.path.abspath(path.rstrip("/\\") or path)
+    if draw is not None and path in _listed():
+        previews.keep_preview(path, draw, _listed)
 
 
 def recent_spectra():
     """The dynamic spectra opened recently that still exist, most recent first."""
     return _there(_stored("recent_spectra"))
+
+
+def is_recent_spectrum(path):
+    """Whether ``path`` was opened as a dynamic spectrum lately."""
+    return path in _stored("recent_spectra")
 
 
 def remember_spectrum(path):
@@ -122,6 +146,7 @@ def forget_spectrum(path):
 
 def clear_recent_spectra():
     _settings().remove("recent_spectra")
+    previews.keep_only(_listed())
 
 
 def last_image_folder():
