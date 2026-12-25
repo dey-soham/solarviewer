@@ -303,6 +303,7 @@ class SolutionsTab(PlotTab):
         label = QLabel(name)
         label.setObjectName("Hint")
         combo = QComboBox()
+        combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)  # (the next table's can be longer)
         combo.setToolTip(tip)
         combo.currentIndexChanged.connect(lambda _: self.redraw())
         for widget in (label, combo):
