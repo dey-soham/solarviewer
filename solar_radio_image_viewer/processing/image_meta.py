@@ -16,6 +16,7 @@ import re
 import threading
 import warnings
 from collections import OrderedDict
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import numpy as np
@@ -159,6 +160,40 @@ def file_signature(path):
         return (os.path.abspath(path), stat.st_mtime_ns, stat.st_size)
     except (OSError, TypeError):
         return None
+
+
+_asked = threading.local()  # .files: path -> its signature, within disk_asked_once
+
+
+@contextmanager
+def disk_asked_once():
+    """While the window loads and draws an image, on its thread: the disk is
+    asked once what is in each file, not again at every look at its header. A
+    CASA image has many files, and a network disk can be slow to answer."""
+    outer = getattr(_asked, "files", None)
+    _asked.files = {} if outer is None else outer
+    try:
+        yield
+    finally:
+        _asked.files = outer
+
+
+def known_signature(path):
+    """file_signature, without asking the disk again within disk_asked_once."""
+    files = getattr(_asked, "files", None)
+    if files is None or not path:
+        return file_signature(path)
+    path = os.path.abspath(path)
+    if path not in files:
+        files[path] = file_signature(path)
+    return files[path]
+
+
+def note_signature(signature):
+    """The file was just read, with this ``signature``."""
+    files = getattr(_asked, "files", None)
+    if files is not None and signature is not None:
+        files[signature[0]] = signature
 
 
 def _cache_get(cache, signature):
@@ -341,7 +376,7 @@ def casa_info(imagename):
 
     Raises whatever opening the image raises.
     """
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     info = _cache_get(_casa_infos, signature)
     if info is None:
         from .dependencies import IA
@@ -370,7 +405,7 @@ def fits_header(imagename):
     Same as ``fits.getheader(readable_image_path(imagename))``, but the file
     is opened only on a cache miss. Raises whatever opening it raises.
     """
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
         from astropy.io import fits
@@ -401,7 +436,7 @@ def image_header(imagename):
     that of fits_header (but for how the values are stored), read without
     unpacking a compressed image. For many files, whose copies would fill the
     disk."""
-    signature = file_signature(imagename)
+    signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
         header = file_header(imagename)

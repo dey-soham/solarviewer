@@ -102,7 +102,7 @@ from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
-from .processing.image_meta import flux_scale
+from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
@@ -620,7 +620,7 @@ class SolarRadioImageTab(
             return False
 
         label = self.load_label(path) if reload_data else "Updating the display…"
-        with busy(label, self):
+        with busy(label, self), disk_asked_once():
             return self._update_visualization(colormap_name, dir_load, reload_data, path)
 
     def _update_visualization(self, colormap_name, dir_load, reload_data, path=None):

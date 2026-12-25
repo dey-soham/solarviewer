@@ -15,7 +15,7 @@ import threading
 from concurrent.futures.process import BrokenProcessPool
 
 from .image_data import read_image
-from .image_meta import file_signature
+from .image_meta import known_signature
 from .stokes import SUN_RADIUS_ARCMIN, sun_limit
 from .workers import process_pool_executor
 
@@ -165,7 +165,7 @@ class ImagePrefetcher:
             return None
         except Exception:
             return None
-        if read.signature is None or read.signature != file_signature(imagename):
+        if read.signature is None or read.signature != known_signature(imagename):
             return None
         read.remember()
         return read

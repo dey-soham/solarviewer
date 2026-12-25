@@ -22,6 +22,7 @@ from .image_meta import (
     coordsys_from_record,
     file_signature,
     fits_header,
+    note_signature,
     remember_casa_info,
     remember_fits_header,
     sky_axes,
@@ -80,6 +81,7 @@ class ImageRead(NamedTuple):
         viewer's header and coordinate readers need not open the file again."""
         if self.signature is None:
             return
+        note_signature(self.signature)
         if self.info is not None:
             remember_casa_info(self.signature, self.info)
         if self.header is not None:
