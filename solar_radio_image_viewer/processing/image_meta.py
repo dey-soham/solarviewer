@@ -130,9 +130,10 @@ def brightness_unit(path):
 
 def flux_scale(unit):
     """Which of the units the viewer converts between the brightness ``unit``
-    is: "jy" (Jy/beam), "k", or None for any other."""
-    unit = (unit or "").strip().lower()
-    return "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
+    is: "jy" (Jy/beam, or mJy/beam), "k", or None for any other."""
+    from .maps import is_kelvin, jansky_per_beam
+
+    return "k" if is_kelvin(unit) else None if jansky_per_beam(unit) is None else "jy"
 
 
 def own_view(path):

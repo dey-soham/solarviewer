@@ -49,8 +49,11 @@ def jansky_per_beam(unit):
     0.001), or None if it is not a flux density per beam."""
     from astropy import units as u
 
-    # (astropy knows Jy and beam, but not in capitals, as many images have them)
-    unit = re.sub("beam", "beam", re.sub("jy", "Jy", str(unit or ""), flags=re.I), flags=re.I)
+    # (astropy knows Jy and beam, but not in capitals, as many images have them:
+    # MJY is a thousandth there, not a million)
+    unit = re.sub(r"beam|\bbm\b", "beam", str(unit or ""), flags=re.I)
+    unit = re.sub(r"\b([MUK]?)JY\b", lambda found: f"{found[1].lower()}Jy", unit)
+    unit = re.sub(r"jy", "Jy", unit, flags=re.I)
     try:
         return float(u.Unit(unit.strip()).to(u.Jy / u.beam))
     except (TypeError, ValueError):

@@ -20,9 +20,11 @@ from ..processing.image_meta import (
     casa_info,
     coordsys_from_record,
     fits_header,
+    own_view,
     plane_frequency,
     sky_shape,
 )
+from ..processing.maps import beam_arcsec
 from ..processing.planes import header_of, info_of
 from ..processing.prefetch import image_prefetcher
 from ..processing.ranges import compute_range
@@ -40,6 +42,18 @@ logger = logging.getLogger(__name__)
 
 BEAM_TIP = "The restoring beam, in the lower left corner"
 NO_BEAM = "This image has no beam information"
+
+
+def _casa_header(info, beam):
+    """What the viewer asks of the header of an image, for a CASA image:
+    from its ``info`` (as casa_info has it) and its ``beam``."""
+    header = {"BUNIT": info.brightness_unit}
+    if beam and "major" in beam:
+        header["BMAJ"], header["BMIN"] = (size / 3600 for size in beam_arcsec(beam))
+    frequency = plane_frequency(None, info.csys_record)
+    if frequency is not None:
+        header["CRVAL3"] = frequency
+    return header
 
 
 class LoadingMixin:
@@ -310,137 +324,18 @@ class LoadingMixin:
                 logger.error(f"Error showing image stats: {e}")
                 self.show_status_message(f"Error showing image stats: {e}")
 
-        # Store the FITS header for TB calculation
         try:
             if is_fits(imagename):
                 self.current_header = dict(header_of(fits_header(imagename), read.planes, read.plane))
-                bunit = self.current_header.get("BUNIT", "").lower()
-                self._current_bunit = self.current_header.get("BUNIT", "")
-
-                # Enable TB/Flux button if units are Jy/beam or K
-                if hasattr(self, "tb_btn"):
-                    is_jy_beam = "jy" in bunit and "beam" in bunit
-                    is_kelvin = bunit.strip().lower() == "k"
-                    self.tb_btn.setEnabled(is_jy_beam or is_kelvin)
-
-                    if is_kelvin:
-                        self.tb_btn.setText("FLUX")
-                        self.tb_btn.setToolTip("Convert to flux (Jy/beam) view")
-                    elif is_jy_beam:
-                        self.tb_btn.setText("TB")
-                        self.tb_btn.setToolTip(
-                            "Convert to brightness temperature (K)"
-                        )
-                    else:
-                        self.tb_btn.clear()  # (neither of its units)
-
-                # Update HPC button based on coordinate system
-                if hasattr(self, "hpc_btn"):
-                    ctype1 = self.current_header.get("CTYPE1", "").upper()
-                    ctype2 = self.current_header.get("CTYPE2", "").upper()
-                    is_hpc = (
-                        "HPLN" in ctype1 or "HPLT" in ctype2 or "SOLAR" in ctype1
-                    )
-                    # (nothing to convert without a sky frame)
-                    self.hpc_btn.setEnabled(is_hpc or "RA" in ctype1 or "DEC" in ctype2)
-
-                    if is_hpc:
-                        self.hpc_btn.setText("RA/DEC")
-                        self.hpc_btn.setToolTip("Convert to RA/DEC coordinates")
-                    else:
-                        self.hpc_btn.setText("HPC")
-                        self.hpc_btn.setToolTip("Convert to helioprojective view")
             else:
-                # Try to get header from CASA image
-                try:
-                    # Get CASA image info
-                    info = info_of(casa_info(imagename), read.planes, read.plane)
-                    csys = info.coordsys()
-
-                    # Build header dict from CASA info
-                    self.current_header = {}
-
-                    # Get beam info
-                    beam = self.psf
-                    if beam and "major" in beam:
-                        self.current_header["BMAJ"] = (
-                            beam["major"]["value"] / 3600
-                            if beam["major"]["unit"] == "arcsec"
-                            else beam["major"]["value"]
-                        )
-                        self.current_header["BMIN"] = (
-                            beam["minor"]["value"] / 3600
-                            if beam["minor"]["unit"] == "arcsec"
-                            else beam["minor"]["value"]
-                        )
-
-                    # Get frequency
-                    frequency = plane_frequency(None, info.csys_record)
-                    if frequency is not None:
-                        self.current_header["CRVAL3"] = frequency
-
-                    # Get units
-                    bunit = info.brightness_unit
-                    self.current_header["BUNIT"] = bunit
-                    self._current_bunit = bunit
-
-                    # Get coordinate names for HPC detection (before closing ia)
-                    dimension_names = [n.upper() for n in csys.names()]
-
-                    # Enable TB/Flux button if units are Jy/beam or K
-                    if hasattr(self, "tb_btn"):
-                        is_jy_beam = "jy" in bunit.lower() and "beam" in bunit.lower()
-                        is_kelvin = bunit.strip().lower() == "k"
-                        self.tb_btn.setEnabled(is_jy_beam or is_kelvin)
-
-                        if is_kelvin:
-                            self.tb_btn.setText("FLUX")
-                            self.tb_btn.setToolTip("Convert to flux (Jy/beam) view")
-                        elif is_jy_beam:
-                            self.tb_btn.setText("TB")
-                            self.tb_btn.setToolTip(
-                                "Convert to brightness temperature (K)"
-                            )
-                        else:
-                            self.tb_btn.clear()  # (neither of its units)
-
-                    # Update HPC button based on coordinate system
-                    if hasattr(self, "hpc_btn"):
-                        is_hpc = (
-                            "SOLAR-X" in dimension_names
-                            or "HPLN-TAN" in dimension_names
-                        )
-                        self.hpc_btn.setEnabled(is_hpc or "RIGHT ASCENSION" in dimension_names)
-
-                        if is_hpc:
-                            self.hpc_btn.setText("RA/DEC")
-                            self.hpc_btn.setToolTip("Convert to RA/DEC coordinates")
-                        else:
-                            self.hpc_btn.setText("HPC")
-                            self.hpc_btn.setToolTip("Convert to helioprojective view")
-
-                except Exception as casa_err:
-                    logger.warning(f"The image's header could not be read: {casa_err}")
-                    self.show_status_message(
-                        f"The image's header could not be read: {casa_err}"
-                    )
-                    self.current_header = None
-                    self._current_bunit = ""
-                    if hasattr(self, "tb_btn"):
-                        self.tb_btn.setEnabled(False)
-
+                self.current_header = _casa_header(info_of(casa_info(imagename), read.planes, read.plane), self.psf)
+            self._current_bunit = str(self.current_header.get("BUNIT") or "")
         except Exception as e:
-            logger.error(f"Error loading header: {e}")
+            logger.warning(f"The image's header could not be read: {e}")
             self.show_status_message(f"The image's header could not be read: {e}")
             self.current_header = None
             self._current_bunit = ""
-            if hasattr(self, "tb_btn"):
-                self.tb_btn.setEnabled(False)
-
-        if self.current_wcs is None and hasattr(self, "hpc_btn"):
-            # No coordinates: no sky frame to name, nor to convert to
-            self.hpc_btn.clear()
-            self.hpc_btn.setEnabled(False)
+        self._offer_conversions(imagename)
 
         # Without a beam its switch is greyed, but stays as the user left it:
         # the next image may have one
@@ -453,6 +348,19 @@ class LoadingMixin:
         if hasattr(self, "helioviewer_btn"):
             self.helioviewer_btn.setEnabled(True)
         return read.stokes
+
+    def _offer_conversions(self, path):
+        """What the image ``path`` can be converted to, in the two switches of
+        the inspector's header: nothing where the file does not say in which
+        unit or coordinates it is."""
+        frame, unit = own_view(path)
+        self.tb_btn.setEnabled(unit is not None)
+        if unit is not None:
+            self.tb_btn.setText("FLUX" if unit == "k" else "TB")
+        frame = frame if self.current_wcs is not None else None
+        self.hpc_btn.setEnabled(frame is not None)
+        if frame is not None:
+            self.hpc_btn.setText("RA/DEC" if frame == "solar" else "HPC")
 
     def on_stokes_changed(self, stokes):
         if not self.imagename:

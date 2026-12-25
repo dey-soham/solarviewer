@@ -16,6 +16,7 @@ import math
 
 import numpy as np
 
+from ..processing.maps import jansky_per_beam
 from ..processing.stokes import unit_name
 
 logger = logging.getLogger(__name__)
@@ -120,12 +121,13 @@ def curve_value(values, quantity):
 
 def sum_scale(header, wcs=None):
     """(factor, unit) of a sum of pixel values of an image with ``header``
-    (and ``wcs``, else its own): for a Jy/beam image the integrated flux in
-    Jy (the sum divided by the beam area in pixels), else the plain sum."""
+    (and ``wcs``, else its own): for an image in Jy/beam (or mJy/beam) the
+    integrated flux in Jy (the sum divided by the beam area in pixels), else
+    the plain sum."""
     header = header or {}
     unit = str(header.get("BUNIT", "") or "").strip()
-    compact = unit.lower().replace(" ", "").replace(".", "")
-    if compact in ("jy/beam", "jybeam-1", "jy/bm"):
+    flux = jansky_per_beam(unit)
+    if flux is not None:
         try:
             if wcs is None:
                 from astropy.wcs import WCS
@@ -137,7 +139,7 @@ def sum_scale(header, wcs=None):
             bmaj, bmin = float(header["BMAJ"]), float(header["BMIN"])
             beam_pixels = math.pi * bmaj * bmin / (4 * math.log(2)) / (sx * sy)
             if beam_pixels > 0:
-                return 1.0 / beam_pixels, "Jy"
+                return flux / beam_pixels, "Jy"
         except Exception:
             pass
     return 1.0, f"{unit_name(unit)} × pixels" if unit else ""

@@ -14,7 +14,7 @@ from typing import NamedTuple
 import numpy as np
 
 from ..processing.fits_io import fits_image_path
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, flux_scale
 from ..processing.radial_filter import MODES, apply
 from ..processing.stokes import (
     SUN_RADIUS_ARCMIN,
@@ -78,19 +78,10 @@ def why_no_product(stokes, available):
     return f"has no Stokes {' or '.join(missing)} plane {only}, which {stokes} is made from"
 
 
-def unit_kind(unit):
-    """"k" for brightness temperature, "jy" for a flux density per beam, else
-    None: the two the main window converts between."""
-    unit = str(unit or "").strip().lower()
-    if unit == "k":
-        return "k"
-    return "jy" if "jy" in unit and "beam" in unit else None
-
-
 def why_no_unit(unit, own):
     """Why an image in the unit ``own`` cannot be shown in ``unit`` (of
     UNITS), as a FrameError says it; "" if it can."""
-    if unit == "native" or unit_kind(own):
+    if unit == "native" or flux_scale(own):
         return ""
     if own:
         return f"is in {own}, which cannot be converted to {UNITS[unit]}"
@@ -114,7 +105,7 @@ def unit_factor(path, unit):
     why = why_no_unit(unit, own)
     if why:
         raise FrameError(why)
-    if unit_kind(own) == unit:
+    if flux_scale(own) == unit:
         return 1.0, own
     convert = generate_tb_map if unit == "k" else generate_flux_map
     one, reason = convert(source, None, np.ones((1, 1)))

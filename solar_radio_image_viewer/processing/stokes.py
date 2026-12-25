@@ -215,6 +215,8 @@ def unit_name(unit):
     """``unit`` (a file's BUNIT) as it is written: "JY/BEAM" reads
     "Jy/beam". A unit not known here is left as the file has it."""
     unit = str(unit or "").strip()
+    if unit == "MJY/BEAM":
+        return "mJy/beam"  # (in capitals, a prefix is one too)
     return _UNIT_NAMES.get(unit.upper(), unit)
 
 
