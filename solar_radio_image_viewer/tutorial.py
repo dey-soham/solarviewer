@@ -415,8 +415,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
-             "they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
+             "themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),

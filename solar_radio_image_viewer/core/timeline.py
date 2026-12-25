@@ -130,6 +130,7 @@ class PaneTimeline(QObject):
         self._measure_soon.timeout.connect(self._measure)
         self._watch = FolderWatch(self)
         self._watch.changed.connect(lambda: pane.refresh_file_list())
+        self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
         self._newest_soon.timeout.connect(self._show_newest)
@@ -237,6 +238,9 @@ class PaneTimeline(QObject):
         before, self._files = self._files, pane._file_list
         if self.following and (pane._is_remote_mode or pane._file_base_dir != self._watch.folder):
             self._follow_it(False)
+        if self._to_follow and pane._can_look_again():
+            self._to_follow = False
+            self._follow_it(True)
         if self._series is None or set(before).isdisjoint(self._files):
             self._series = self._line = None
             self._lines = {}
@@ -464,14 +468,18 @@ class PaneTimeline(QObject):
         return f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
 
     def state(self):
-        """What its curve shows, as a session keeps it."""
-        return {"curve": self._quantity, "of_region": self._by_region} if self.wanted else None
+        """What its curve shows and whether the folder is followed, as a
+        session keeps it."""
+        if not (self.wanted or self.following):
+            return None
+        return {"curve": self._quantity, "of_region": self._by_region, "following": self.following}
 
     def restore(self, state):
         """Show it, once there are images. What is not in ``state`` stays."""
         if state.get("curve") in CURVES:
             self._quantity = state["curve"]
         self._by_region = bool(state.get("of_region", self._by_region))
+        self._to_follow = bool(state.get("following"))
 
     def _choose_curve(self, name):
         self._quantity = name
