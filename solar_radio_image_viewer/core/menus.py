@@ -16,11 +16,13 @@ from ..ui.errors import (
     ANNOTATION_NEEDED,
     ANNOTATIONS_NEEDED,
     CUBE_NEEDED,
+    FREQUENCIES_NEEDED,
     IMAGE_NEEDED,
     IN_KELVIN,
     IN_SOLAR_XY,
     NOT_ON_SERVER,
     REGION_NEEDED,
+    SERIES_NEEDED,
     show_error,
 )
 from ..ui.qt_exit import before_qt_exit
@@ -48,6 +50,8 @@ NEEDS = {
     IMAGE_NEEDED: lambda pane: pane.current_image_data is not None,
     # (one selected, and on the image)
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
+    SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
+    FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
@@ -126,7 +130,7 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
+    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``,
     ``tabs``, ``toggle_theme``
     """
 
@@ -173,11 +177,21 @@ class MenusMixin:
             else:
                 act.setShortcut(shortcut)
         act.setStatusTip(tip)
+        act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
         act.triggered.connect(slot)
         menu.addAction(act)
         if needs:
             self.needs(act, needs)
         return act
+
+    def settle_player(self, ends):
+        """Before a command: while other images pass before a pane's own
+        (core/playback.py), the pane goes over to the one on its screen, for
+        the command to find. It ``ends`` a movie, or only holds it."""
+        pane = self.tab_widget.currentWidget()
+        if pane is not None and pane.current_image_data is not None:
+            player = pane.page.player
+            (player.stop if ends else player.hold)()
 
     def _switch(self, menu, text, setting, tip):
         """Add a switch to ``menu``, on at first, kept in the settings as
@@ -306,10 +320,10 @@ class MenusMixin:
             menu, "Timeline", TIMELINE,
             "The images of a folder in time under the image, to play and to go through",
         ).toggled.connect(self._show_timelines)
-        self._action(
+        overview = self._action(
             menu, "Overview", lambda: self.tab_widget.currentWidget().toggle_overview(),
-            "All the images of the folder at a glance, as small pictures in the place of the image", "O",
-            NOT_ON_SERVER)
+            "All the images of the folder at a glance, as small pictures in the place of the image", "O")
+        self.needs(overview, NOT_ON_SERVER)  # (it ends no movie)
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
@@ -336,6 +350,20 @@ class MenusMixin:
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
         self._create_plane_menu(menu)
+
+        menu.addSeparator()
+        # (as the timeline under the image has them)
+        play = QAction("Play the images of its folder", self)
+        play.setStatusTip("Show them one after another, or stop (Space)")
+        play.triggered.connect(lambda: self.tab_widget.currentWidget().page.player.toggle())
+        menu.addAction(play)
+        self.needs(play, SERIES_NEEDED)
+        for name, key, way in (("higher", "Alt+Up", 1), ("lower", "Alt+Down", -1)):
+            self._action(
+                menu, f"Same time, {name} frequency",
+                lambda _on=False, way=way: self.tab_widget.currentWidget().timeline.step_frequency(way),
+                f"Go to the image taken at the time of this one at the next {name} frequency",
+                key, FREQUENCIES_NEEDED)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
@@ -430,8 +458,10 @@ class MenusMixin:
                      "View, search and follow a log: of the SIMPL pipeline, CASA, SolarViewer or any program")
 
     def _create_help_menu(self, menubar):
-        """Help: shortcuts, updates, about."""
+        """Help: what is new, shortcuts, updates, about."""
         menu = menubar.addMenu("&Help")
+        self._action(menu, "What's new", self.show_whats_new,
+                     "The main things new in this version, with a link to try each")
         self._action(menu, "Keyboard shortcuts", self.show_keyboard_shortcuts,
                      "Every key and mouse gesture of this window, with a field to find one", "F1")
         self._action(menu, "Check for updates…", self.show_update_dialog,

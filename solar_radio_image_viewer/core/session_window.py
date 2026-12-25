@@ -259,6 +259,7 @@ class SessionsMixin:
             "colorbar": page.colorbar,
             "linked_by": dict(page.sync.on),
             "inspector": page.inspector_tabs.tabText(page.inspector_tabs.currentIndex()),
+            "playing": page.player.state(files),
             "panes": panes,
         }
 
@@ -272,7 +273,7 @@ class SessionsMixin:
         if image is not None:
             named = {"server": image.account, "path": image.path}
         else:
-            named = files.name(pane.source_path())
+            named = files.name(pane.image_on_screen()[0])  # (while a series plays, that of the moment)
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening
@@ -370,7 +371,7 @@ class SessionsMixin:
                     cancelled = not self._open_pane(
                         page, panes[slot], states[slot], files, refused, work, (done, total)
                     )
-                if not self._finish_page(page, tab, panes):
+                if not self._finish_page(page, tab, panes, files):
                     if cancelled:
                         break
                     continue
@@ -435,7 +436,7 @@ class SessionsMixin:
             pane.batch_position = pane.batch_refused = None
         return True
 
-    def _finish_page(self, page, tab, panes):
+    def _finish_page(self, page, tab, panes, files):
         """``page`` has the images it will have: the rest of ``tab``. False if
         there is none, and then the page is gone."""
         there = {
@@ -459,6 +460,7 @@ class SessionsMixin:
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
         for slot, pane in there.items():
             pane.linked = tab["panes"][slot].get("linked", True) is not False
+        page.player.restore(tab.get("playing") or {}, files)
         self._renew_region_keys(page)
         page.refresh_sync()
         page.update_title()

@@ -7,6 +7,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
 
 from ..dialogs import AboutDialog, ShortcutsDialog, UpdateDialog
+from ..dialogs.whats_new import WhatsNewDialog
 
 
 class HelpMixin:
@@ -17,7 +18,7 @@ class HelpMixin:
     Host attributes/methods used:
 
     ``_commands``, ``_open_dialogs``, ``connect_remote_act``, ``menuBar``,
-    ``theme_action``, ``update_btn``
+    ``refresh_welcome``, ``theme_action``, ``update_btn``
     """
 
     def _show_one(self, kind, make=None):
@@ -58,6 +59,11 @@ class HelpMixin:
     def show_about_dialog(self):
         self._show_one(AboutDialog)
 
+    def show_whats_new(self):
+        """What is new in this version, beside this window."""
+        self._show_one(WhatsNewDialog)
+        self.refresh_welcome()  # (which points to it till it has been opened)
+
     def show_keyboard_shortcuts(self):
         """The keys of the image and of the menus, with what they do."""
         self._show_one(ShortcutsDialog, lambda: ShortcutsDialog(self._shortcut_columns(), self))
@@ -91,7 +97,7 @@ class HelpMixin:
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),
-        ("Space  or  Enter", "Redraw the image"),
+        ("Enter", "Redraw the image"),
     ]
 
     TOOL_KEYS = [
@@ -105,12 +111,13 @@ class HelpMixin:
         ("Enter", "Change the selected annotation (Annotate tool)"),
         (
             "Esc",
-            "Leave a text field (the keys above then work again); deselect the region or annotation; "
-            "give up a half-drawn ruler or profile line",
+            "Stop the images that play; leave a text field (the keys above then work again); deselect "
+            "the region or annotation; give up a half-drawn ruler or profile line",
         ),
     ]
 
     FILE_KEYS = [
+        ("Space", "Play the images of the folder, or stop"),
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
@@ -136,6 +143,9 @@ class HelpMixin:
         ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
         ("Shift-drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
         ("Right-click", "What can be done with the annotation under the pointer (Annotate tool)"),
+        ("Click  or  Drag on the timeline", "Go to that image; the images pass while it is dragged"),
+        ("Scroll on the timeline", "Step from image to image"),
+        ("Shift-drag on the timeline", "Mark a part to play alone; a double-click takes the marking away"),
     ]
 
     def _shortcut_columns(self):

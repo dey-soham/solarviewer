@@ -30,7 +30,6 @@ from collections import namedtuple
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
-    QAbstractButton,
     QDialog,
     QFrame,
     QGridLayout,
@@ -47,9 +46,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .dialogs.try_it import ARROW, TryIt, action_name, find_action, find_target  # noqa: F401  (some used by the tests)
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, key_caps, kicker, link_button, rule
+from .ui.widgets import empty_note, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -115,7 +115,8 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]].",
+        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]]. With "
+        "several images in the folder, the [[timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -150,10 +151,10 @@ _IMAGE_KEYS = (
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
     (("Delete", "Backspace"), "Delete the selected region or annotation"),
-    (("Space", "Enter"), "Redraw the image; with the **Annotate** tool, `Enter` changes the selected "
-                         "annotation"),
-    ("Esc", "Leave a text field, so that the keys above reach the image; deselect; give up a "
-            "half-drawn ruler or profile line"),
+    ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
+    ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
+            "deselect; give up a half-drawn ruler or profile line"),
+    ("Space", "Play the images of the folder, or stop"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -175,6 +176,8 @@ _MENU_KEYS = (
     ("Ctrl+K", "{View → Command palette…}"),
     ("Ctrl+L", "{View → Log console}"),
     ("Ctrl+M", "{Image → Image metadata…}"),
+    ("Alt+Up", "{Image → Same time, higher frequency}"),
+    ("Alt+Down", "{Image → Same time, lower frequency}"),
     ("F5", "{Image → Display presets → Auto}"),
     ("F6", "{Image → Display presets → 1–99%}"),
     ("F7", "{Image → Display presets → 0.1–99.9%}"),
@@ -262,7 +265,8 @@ SECTIONS = (
             "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
-            "before, with the same view. More in [[opening]].",
+            "before, with the same view, and `Space` plays them all. More in [[opening]] and "
+            "[[timeline]].",
             Item("Save a figure: {File → Export figure…|Ctrl+S} saves the image as it is shown, as PNG "
                  "or PDF. More in [[exporting]].", "File → Export figure…"),
         )),
@@ -336,6 +340,8 @@ SECTIONS = (
             "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
             "radial filter instead, for a time series ([[display]]).",
         )),
+        Para("The [[timeline]] under the image shows them all in time, plays them, and goes to any "
+             "of them with a click."),
         Heading("Tabs"),
         Bullets((
             "Each tab holds an image, with its own folder, Stokes product, display settings, regions "
@@ -358,6 +364,53 @@ SECTIONS = (
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
         )),
+    )),
+    Section("timeline", "Images", "The timeline", (
+        Para("With several images in its folder, the image has a timeline under it: every image at the "
+             "time it was taken, with a light curve of them, and the image on screen marked. Images "
+             "without a time are counted instead."),
+        Heading("Go to an image"),
+        Bullets((
+            "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
+            "time and its value.",
+            "Click to go to that image, or drag along: the images pass as you go. The wheel steps "
+            "from one to the next, as `[` and `]` do.",
+            "A stretch without images is a gap in the curve; one too long to be shown at its length "
+            "is cut, with two strokes across the line.",
+        )),
+        Heading("Play"),
+        Bullets((
+            "The round button, or `Space`, plays the images and stops. The menu beside it sets how "
+            "many are shown a second.",
+            "The intensity range of the image you start from is kept for all of them, so that "
+            "brightness can be compared; **Reset** gives the image you stop on its own.",
+            "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
+            "go on that way. A tool, a menu command or `Esc` stops them at the image on screen.",
+            "`Shift`+drag on the timeline marks a part to play alone; a double-click takes the marking "
+            "away.",
+            "The **…** menu sets what comes after the last image: **Loop**, **Back and forth** or "
+            "**Once**.",
+        )),
+        Heading("The light curve"),
+        Bullets((
+            "It is measured while you work, and grows as it is. The **…** menu chooses what it shows: "
+            "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
+            "**Statistics** tab gives them for each image.",
+            "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
+            "say what it shows.",
+            "Files that cannot be read are left out: rest the pointer on the position at the right "
+            "(\"14 of 59\") to see which.",
+        )),
+        Heading("Several frequencies"),
+        Para("In a folder with images at several frequencies the timeline has those at the frequency "
+             "on screen. The menu at its right end chooses another; {Image → Same time, higher "
+             "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
+             "the same time there."),
+        Heading("While images are written"),
+        Para("**Follow the folder**, in the **…** menu, adds images to the timeline as they are "
+             "written, and shows each new one while the last is on screen."),
+        Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
+            "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
@@ -748,7 +801,7 @@ SECTIONS = (
             "The link button in the bar under the image names the panes that follow each other. "
             "Click it to choose what they share: **Zoom & pan** and **Cursor crosshair** at first. "
             "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to step every linked pane "
-            "through its own folder, and **Intensity range** for a range set in one pane to go to the "
+            "through its own folder (and to play them together, see [[timeline]]), and **Intensity range** for a range set in one pane to go to the "
             "panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
             "back in.",
             "The link button in a pane's header lets that pane go its own way.",
@@ -1252,7 +1305,6 @@ _MARKUP = re.compile(
     r"|\{(?:(?P<scope>[a-z]+):)?(?P<menu>[^{}|]+?)(?:\|(?P<keys>[^{}]+))?\}"
     r"|\[\[(?P<link>[a-z0-9-]+)(?:\|(?P<label>[^\]]+))?\]\]"
 )
-ARROW = "→"
 
 
 def section_by_id(section_id):
@@ -1431,68 +1483,6 @@ def section_text(section):
         if isinstance(block, Keys):
             words += [" ".join(keys) for keys, _ in block_keys(block)]
     return "\n".join(words)
-
-
-# ---------------------------------------------------------------------------
-# Finding the main window's commands
-# ---------------------------------------------------------------------------
-
-_CACHE_SIZE = re.compile(r" \([\d.,]+ ?[KMGT]?i?B\)(?=…$)")
-_ALIASES = {"Switch to dark mode": "Switch to light mode"}
-
-
-def action_name(action):
-    """``action``'s text as the tutorial writes it: no mnemonic, no
-    changing parts (the cache's size; the theme's name; a connection)."""
-    text = _CACHE_SIZE.sub("", action.text().replace("&", ""))
-    if text.startswith("Connected: "):
-        return "Connect…"
-    return _ALIASES.get(text, text)
-
-
-def find_action(window, path):
-    """The QAction at menu ``path`` ("Image → Fit 2D Gaussian") of
-    ``window``'s menu bar, hidden or not, or None."""
-    if window is None or not hasattr(window, "menuBar"):
-        return None
-    names = [name.strip() for name in path.split(ARROW)]
-    actions = window.menuBar().actions()
-    for depth, name in enumerate(names):
-        found = next((a for a in actions if not a.isSeparator() and action_name(a) == name), None)
-        if found is None:
-            return None
-        if depth == len(names) - 1:
-            return found
-        if found.menu() is None:
-            return None
-        actions = found.menu().actions()
-    return None
-
-
-def find_button(window, name):
-    """The icon-only button of ``window``'s current image tab that is called
-    ``name`` (the gears of the inspector), or None."""
-    tabs = getattr(window, "tab_widget", None)
-    tab = tabs.currentWidget() if tabs is not None else None
-    if tab is None:
-        return None
-    # The tab's own controls, wherever they are shown (the inspector of a
-    # page of several images is the page's, not the tab's)
-    owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    return next((b for b in owned + tab.findChildren(QAbstractButton) if b.accessibleName() == name), None)
-
-
-def find_target(window, target):
-    """The QAction or button ``target`` (a menu path or ("button", name)) names, or None."""
-    if isinstance(target, tuple) and target and target[0] == "button":
-        return find_button(window, target[1])
-    return find_action(window, target)
-
-
-def _target_words(target):
-    if isinstance(target, tuple):
-        return f"the {target[1].lower()} button of the inspector"
-    return target
 
 
 # ---------------------------------------------------------------------------
@@ -1794,7 +1784,7 @@ _SECTION_ROLE = Qt.UserRole
 _GROUP_ROLE = Qt.UserRole + 1
 
 
-class TutorialDialog(QDialog):
+class TutorialDialog(TryIt, QDialog):
     """The tutorial, beside the main window (``parent``), whose commands
     its Try it links run. Opens on ``section`` (an id), else on the one
     read last."""
@@ -1932,13 +1922,6 @@ class TutorialDialog(QDialog):
         if role:
             label.setObjectName(role)
         return label
-
-    def _try_button(self, target, text="Try it"):
-        button = link_button(text, lambda: self.run(target))
-        button.setAutoDefault(False)  # (Enter in the search field is not a click)
-        button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self._try_links.append((button, target))
-        return button
 
     def _row(self, marker, text, target=None):
         """A line of a list: its marker (a number or a bullet), its text and
@@ -2163,40 +2146,6 @@ class TutorialDialog(QDialog):
             self.show_section(found)
 
     # -- Try it
-    def run(self, target):
-        """Do ``target`` in the main window: trigger its menu action, or
-        click its button."""
-        found = find_target(self._main, target)
-        if found is None or not found.isEnabled():
-            self.refresh_try_links()
-            return False
-        if isinstance(found, QAbstractButton):
-            found.click()
-        else:
-            found.trigger()
-        return True
-
-    def refresh_try_links(self):
-        """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled, with the reason."""
-        alive = []
-        for button, target in self._try_links:
-            try:
-                found = find_target(self._main, target)
-                hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
-                button.setVisible(not hidden)
-                button.setEnabled(not hidden and found.isEnabled())
-                # (a greyed menu command says in its status tip what it lacks)
-                button.setToolTip(
-                    f"Does it in the main window: {_target_words(target)}"
-                    if button.isEnabled() or hidden
-                    else found.statusTip() or found.toolTip()
-                )
-                alive.append((button, target))
-            except RuntimeError:  # (its page was rebuilt)
-                pass
-        self._try_links = alive
-
     def changeEvent(self, event):
         # Back from the main window: what can be done there may have changed
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():

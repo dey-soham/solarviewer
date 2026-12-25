@@ -24,6 +24,7 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
+from ..processing.plot_style import clear_figure
 from .canvas import READOUT_HINT
 from .presets import display_range
 from ..processing.sky_view import (
@@ -86,21 +87,14 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-def _pixel_rotation(csys, header):
+def _pixel_rotation(csys):
     """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
     turned against the sky, as LASCO's is by its roll), or None when it is
     the identity or cannot be read. The reference pixel, value and increment
     of ``csys`` say nothing of it, so a display WCS built from them alone
-    needs it too. ``header`` is that of a FITS image, or None: a CROTA of
-    axes in plain numbers is not in ``csys``."""
-    from ..coordinates.sky_grid import sky_wcs
-
+    needs it too."""
     try:
         pc = pixel_turn(csys)
-        if header and str(header["CTYPE1"]).upper().startswith("SOLAR"):
-            own = sky_wcs(header).wcs
-            if own.has_crota() and not own.has_cd():
-                pc = own.get_pc()
     except Exception as e:
         logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
@@ -173,7 +167,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``
+    ``sun_on_image``, ``text_annotations``, ``_view_target``
     """
 
     def _get_render_state(self):
@@ -627,8 +621,8 @@ class RenderingMixin:
         stored_ylim = None
         if preserve_view and self.figure.axes:
             try:
-                stored_xlim = self.figure.axes[0].get_xlim()
-                stored_ylim = self.figure.axes[0].get_ylim()
+                # (where it is going, if it glides: the axes it does that on are gone)
+                stored_xlim, stored_ylim = self._view_target(self.figure.axes[0])
             except Exception:
                 stored_xlim = None
                 stored_ylim = None
@@ -653,14 +647,9 @@ class RenderingMixin:
         # compare page may set the pane compact then), and a drawing
         # recorded as what it is not would never be done again
         state = self._get_render_state()
-        self.figure.clear()
+        clear_figure(self.figure)
         # Fresh norm for the new image (the one above may be attached to the old one)
         norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
-
-        # Monkey patch removal if present
-        if hasattr(self.figure, "_monkey_patched"):
-            del self.figure._monkey_patched
-            self.figure.clear = self.figure._original_clear
 
         wcs_obj = self._get_wcs_object(fits_flag, header, csys, summary)
 
@@ -887,8 +876,7 @@ class RenderingMixin:
             wcs = None
         return KeptView(
             self.current_image_data.shape[:2],
-            ax.get_xlim(),
-            ax.get_ylim(),
+            *self._view_target(ax),
             turned,
             wcs_kind(wcs),
             wcs,
@@ -1120,7 +1108,7 @@ class RenderingMixin:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
-        rotation = _pixel_rotation(csys_tool, header if fits_flag else None)
+        rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
             wcs_obj.wcs.pc = rotation
         return wcs_obj
@@ -1171,7 +1159,7 @@ class RenderingMixin:
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
                 self.show_status_message(f"Error setting up WCS axes: {e}")
-                self.figure.clear()  # (the WCS axes may have been made)
+                clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
                     transposed_data,

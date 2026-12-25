@@ -59,6 +59,7 @@ from ..processing.small_pictures import (
     place_shown,
     small_picture,
 )
+from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
@@ -525,11 +526,9 @@ class Overview(QWidget):
 
     def _say_left_out(self, files):
         """That some files of the folder have no picture here, and why."""
-        names = [f"{os.path.basename(path)}: {why}" for path, why in files[:NAMED]]
-        if len(files) > NAMED:
-            names.append(f"and {len(files) - NAMED:,} more")
+        more = [f"and {len(files) - NAMED:,} more"] if len(files) > NAMED else []
         self._left_out.setText(f"{len(files):,} not shown" if files else "")
-        self._left_out.setToolTip("\n".join(names))
+        self._left_out.setToolTip("\n".join(files[:NAMED] + more))
         self._bar.fit()
 
     def _on_screen(self):
@@ -1058,11 +1057,7 @@ class OverviewMixin:
     def why_no_overview(self):
         """Why there can be none of the images stepped through, "" if there
         can."""
-        if self.current_image_data is None:
-            return "Open an image first"
-        if self._is_remote_mode:
-            return "These images are on a server: all of them would have to be fetched"
-        return ""
+        return IMAGE_NEEDED if self.current_image_data is None else NOT_ON_SERVER if self._is_remote_mode else ""
 
     def toggle_overview(self):
         """The overview, or the image again."""
