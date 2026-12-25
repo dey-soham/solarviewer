@@ -50,6 +50,11 @@ DEFAULT_SOLAR_DISK_STYLE = {
     "linewidth": 1.8,
     "alpha": 0.6,
     "show_center": False,
+    # Circles where the plasma frequency is the image's frequency (1) and
+    # half of it (2), in one of plasma.MODELS, so many times as dense
+    "plasma_levels": [],
+    "density_model": "Newkirk",
+    "density_times": 1.0,
 }
 
 DEFAULT_BEAM_STYLE = {

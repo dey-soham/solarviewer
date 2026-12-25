@@ -1,12 +1,15 @@
 """
 What is drawn of the Sun's geometry over an image, as Matplotlib artists: the
-Sun grid with its labels, the scale bar with its compass, the plasma levels.
+Sun grid with its labels, the scale bar with its compass, the plasma levels
+with their names.
 
-The labels and the scale bar go by what is on screen: where the view is and
-how large the Sun is in it. They find that out each time they are drawn, so
-that a zoom, a smaller pane or a file of another resolution needs nothing
-more. An artist of the axes that is not to be drawn over is marked
-``_keep_clear`` (the beam and a legend are kept clear of without that).
+All of them go by what is on screen: where the view is and how large the Sun
+is in it. They find that out when they are drawn, so that a zoom, a smaller
+pane or a file of another resolution needs nothing more.
+
+Nothing is written on a place that is taken: by a beam, a legend, a text on
+the image or any artist of the axes marked ``_keep_clear``; then the scale bar
+finds its place, then the names of the plasma levels, then those of the grid.
 
 No Qt here: the frames of videos are drawn with them in worker processes.
 """
@@ -17,19 +20,18 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.collections import LineCollection
 from matplotlib.colors import to_rgba
+from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
-from matplotlib.patches import Ellipse
+from matplotlib.patches import Circle, Ellipse
+from matplotlib.path import Path
 from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
-from matplotlib.transforms import Bbox, IdentityTransform
+from matplotlib.transforms import IdentityTransform
 
 from ..coordinates.sun_globe import R_SUN_M, globe_grid, latitude_name, longitude_name
+from .plasma import HARMONICS, emission_height
 
 LABEL_PT = 7.5  # the size of what is written on the image
-# Under the contours (2), which are of the data; the scale bar over all but a
-# legend (10)
-GRID_ZORDER = 1.5
-BAR_ZORDER = 6
 
 
 def _over(colors, ground):
@@ -38,9 +40,13 @@ def _over(colors, ground):
     return colors[..., :3] * alpha + ground * (1 - alpha)
 
 
+def _luminance(color):
+    return np.dot(color[:3], (0.2126, 0.7152, 0.0722))
+
+
 def outline_of(color):
     """Black or white, whichever a line in ``color`` stands out against."""
-    return "black" if np.dot(to_rgba(color)[:3], (0.2126, 0.7152, 0.0722)) > 0.4 else "white"
+    return "black" if _luminance(to_rgba(color)) > 0.4 else "white"
 
 
 def ground_at(ax, points):
@@ -69,69 +75,116 @@ def _halo(color, width, alpha=0.55):
     return [withStroke(linewidth=width, foreground=outline_of(color), alpha=alpha)]
 
 
-def _add(ax, artist, zorder):
-    """``artist``, one of those below, on ``ax``: it is known as such, to be
-    taken away again, and leaves the figure's margins as they are."""
-    artist.set_zorder(zorder)
-    artist.set_in_layout(False)
-    artist._sun_overlay = True
-    return artist
+def _in_the_way(artist):
+    """Whether nothing is to be written on ``artist``: a beam (the ellipses
+    the user drew are marked), a text, or what is marked to be kept clear."""
+    if getattr(artist, "_keep_clear", False):
+        return True
+    if isinstance(artist, Text):
+        return bool(artist.get_text())
+    beam = isinstance(artist, Ellipse) and not isinstance(artist, Circle)
+    return beam and not getattr(artist, "_shape_annotation", False)
 
 
-def remove_sun_overlays(ax):
-    """Take the Sun grid and the scale bar off ``ax``."""
-    for artist in list(ax.artists):
-        if getattr(artist, "_sun_overlay", False):
-            artist.remove()
+def taken_before(asking, renderer):
+    """The boxes (x0, y0, x1, y1) on screen that the OnScreen artist
+    ``asking`` must not write on: of what is in the way on its axes, and of
+    its own kind those that find their places before it."""
+    ax, boxes = asking.axes, []
+    for artist in (*ax.patches, *ax.texts, *ax.artists, ax.get_legend()):
+        if artist is None or artist is asking or not artist.get_visible():
+            continue
+        if isinstance(artist, OnScreen):
+            boxes += artist.boxes(renderer) if artist.turn < asking.turn else []
+        elif isinstance(artist, Legend) or _in_the_way(artist):
+            boxes.append(tuple(artist.get_window_extent(renderer).extents))
+    return boxes
 
 
-class _OnScreen(Artist):
+def _is_clear(box, taken):
+    """Whether ``box`` (x0, y0, x1, y1) overlaps none of those ``taken``."""
+    x0, y0, x1, y1 = box
+    return all(x1 <= a or x0 >= c or y1 <= b or y0 >= d for a, b, c, d in taken)
+
+
+class OnScreen(Artist):
     """An artist that puts lines and words where they belong on screen, in
-    pixels of what it is drawn to."""
+    pixels of what it is drawn to. Where that is, ``_settle`` says; it is
+    asked again only for another view or size, or with other places taken."""
 
-    def _draw_text(self, renderer, text, x, y, **style):
+    zorder = 2
+    turn = 0  # the lower ones find their places first
+
+    _settled_for = None  # (what for, the answer)
+
+    def on(self, ax):
+        """This artist, on ``ax``: it leaves the figure's margins as they are."""
+        self.set_in_layout(False)
+        return ax.add_artist(self)
+
+    def _settle(self, renderer, taken):
+        """Where everything goes, clear of the boxes ``taken``."""
+        raise NotImplementedError
+
+    def _settled(self, renderer):
+        ax, taken = self.axes, taken_before(self, renderer)
+        view = renderer.points_to_pixels(1.0), ax.bbox.bounds, ax.get_xlim(), ax.get_ylim(), taken
+        if self._settled_for is None or self._settled_for[0] != view:
+            self._settled_for = view, self._settle(renderer, taken)
+        return self._settled_for[1]
+
+    def boxes(self, renderer):
+        """The boxes (x0, y0, x1, y1) on screen of what it writes."""
+        return []
+
+    def _text(self, text, x, y, **style):
         words = Text(x, y, text, transform=IdentityTransform(), **style)
         words.set_figure(self.get_figure(root=False))
         words.set_clip_box(self.axes.bbox)
-        words.draw(renderer)
+        return words
+
+    def _size_of(self, renderer, text, **style):
+        box = self._text(text, 0, 0, **style).get_window_extent(renderer)
+        return box.width, box.height
 
     def _draw_line(self, renderer, xs, ys, **style):
         line = Line2D(xs, ys, transform=IdentityTransform(), **style)
         line.set_figure(self.get_figure(root=False))
         line.draw(renderer)
 
-    def _size_of(self, renderer, text, **style):
-        words = Text(0, 0, text, transform=IdentityTransform(), **style)
-        words.set_figure(self.get_figure(root=False))
-        box = words.get_window_extent(renderer)
-        return box.width, box.height
-
 
 # ------------------------------------------------------------- the Sun grid
 # How far apart the lines are, in degrees, where that is left to the grid: by
 # the disk's radius on screen, up to so many points
-AUTO_SPACING = ((60, 30), (250, 15), (math.inf, 10))
+AUTO_SPACING = ((60, 30), (250, 15), (1200, 10), (math.inf, 5))
 # The least radius, in points, of a disk with labels on it
 LEAST_LABELLED = 45
 
 
-class SunGrid(_OnScreen):
+class SunGrid(OnScreen):
     """Lines of heliographic longitude and latitude on the Sun's disk, and
-    its limb. The longitudes are written along one of the parallels and the
-    latitudes along one of the meridians: the equator and the meridian 0 if
-    they are well in view, else those nearest to the middle of it."""
+    its limb. Each line has its name on it, halfway between two lines that
+    cross it: those of the meridians in a row and those of the parallels in a
+    column, as near to the middle of what is in view as can be. A name whose
+    place is taken, or out of view, stands at the next along its line."""
+
+    zorder = 1.5  # (under the contours, which are of the data)
+    turn = 2
 
     def __init__(self, globe, place, style, zero=0.0, limb=True):
         """``globe`` is a sun_globe.Globe and ``place`` gives the pixels of
-        its points on the image; ``zero`` is as in sun_globe.globe_grid."""
+        its points on the image; ``style`` is as DEFAULT_SUN_GRID_STYLE of
+        plot_style, and ``zero`` as in sun_globe.globe_grid."""
         super().__init__()
         self._globe, self._place, self._zero = globe, place, zero
         self._style, self._limb = style, limb
-        self._grids = {}  # by their spacing: (GlobeGrid, its LineCollection, its crossings)
+        self._grids = {}  # by their spacing: (GlobeGrid, its LineCollection, the pixels of its places)
         self._words = dict(
             color=style["color"],
             alpha=min(1.0, style["alpha"] + 0.35),
             fontsize=LABEL_PT,
+            ha="center",
+            va="center",
             path_effects=_halo(style["color"], 1.6),
         )
 
@@ -150,81 +203,108 @@ class SunGrid(_OnScreen):
             )
             drawn.set_figure(self.get_figure(root=False))
             drawn.set_clip_box(self.axes.bbox)
-            self._grids[spacing] = grid, drawn, self._place(grid.crossings)
+            self._grids[spacing] = grid, drawn, self._place(grid.lon_places), self._place(grid.lat_places)
         return self._grids[spacing]
 
-    def _radius(self, renderer):
-        """The disk's on screen, in points."""
-        ends = np.array([[self._globe.distance, 0.0, 0.0], [self._globe.distance, 0.0, 1.0]])
-        centre, pole = self.axes.transData.transform(self._place(ends))
-        return math.hypot(*(pole - centre)) / renderer.points_to_pixels(1.0)
+    def _on_screen(self, pixels):
+        """``pixels`` (..., 2) of the image where they are on screen."""
+        return self.axes.transData.transform(pixels.reshape(-1, 2)).reshape(pixels.shape)
 
     def draw(self, renderer):
-        radius = self._radius(renderer)
-        if not self.get_visible() or not math.isfinite(radius):
-            return
+        if self.get_visible():
+            for drawn in self._settled(renderer):
+                drawn.draw(renderer)
+
+    def _settle(self, renderer, taken):
+        """The lines, open where a name stands on them, and the names."""
+        ends = np.array([[self._globe.distance, 0.0, 0.0], [self._globe.distance, 0.0, 1.0]])
+        centre, pole = self._on_screen(self._place(ends))
+        radius = math.hypot(*(pole - centre))
+        points = radius / renderer.points_to_pixels(1.0)
+        if not math.isfinite(points):
+            return []
         spacing = self._style["spacing"]
         if spacing == "auto":
-            spacing = next(apart for most, apart in AUTO_SPACING if radius <= most)
-        grid, lines, crossings = self._grid(spacing)
-        lines.draw(renderer)
-        if self._style["labels"] and radius >= LEAST_LABELLED:
-            self._draw_labels(renderer, grid, crossings)
+            spacing = next(apart for most, apart in AUTO_SPACING if points <= most)
+        grid, lines, *places = self._grid(spacing)
+        names, boxes = [], list(taken)
+        if self._style["labels"] and points >= LEAST_LABELLED:
+            carrington = self._style["frame"] == "carrington"
+            lons = [longitude_name(lon, carrington) for lon in grid.lons]
+            lats = [latitude_name(lat) for lat in grid.lats]
+            places = [self._on_screen(pixels) for pixels in places]
+            view = self.axes.bbox
+            seen = [at[((at > view.min) & (at < view.max)).all(axis=-1)] for at in places]
+            if any(map(len, seen)):
+                middle = np.concatenate(seen).mean(axis=0)
+                for at, values, words in zip(places, (grid.lons, grid.lats), (lons, lats)):
+                    names += self._name(renderer, at, np.array(values), words, spacing, middle, (centre, radius), boxes)
+        lines.set_clip_path(_all_but(self.axes.bbox, boxes[len(taken):]), IdentityTransform())
+        return [lines, *names]
 
-    def _draw_labels(self, renderer, grid, crossings):
-        at = self.axes.transData.transform(crossings.reshape(-1, 2)).reshape(crossings.shape)
-        box = self.axes.bbox
-        with np.errstate(invalid="ignore"):
-            seen = (at > (box.x0, box.y0)).all(axis=-1) & (at < (box.x1, box.y1)).all(axis=-1)
-        if not seen.any():
-            return
-        at[~seen] = np.nan
-        i, j = _labelled_lines(at, seen, np.array(grid.lons), np.array(grid.lats))
-        carrington = self._style["frame"] == "carrington"
-        lons = [longitude_name(lon, carrington) for lon in grid.lons]
-        lats = [latitude_name(lat) for lat in grid.lats]
-        if lats[j] == lons[i]:
-            lats[j] = ""  # (one "0°" where the two cross)
-        gap = renderer.points_to_pixels(2.0)
-        self._write(renderer, at[:, j], lons, i, (gap, -gap), ha="left", va="top")
-        self._write(renderer, at[i], lats, j, (gap, gap), ha="left", va="bottom")
-
-    def _write(self, renderer, along, names, start, offset, **aligned):
-        """The ``names`` of the points ``along`` a line, both ways from the
-        one at ``start``, as far as there is room between them: for every one,
-        or every second, third... one of them."""
-        room = 1.25 * np.array(self._size_of(renderer, "W30", fontsize=LABEL_PT))
-        steps = np.abs(np.diff(along, axis=0)) / room
+    def _name(self, renderer, at, values, words, spacing, middle, disk, boxes):
+        """The ``words`` of the lines at the ``values``, each at one of the
+        places ``at`` (line, place, 2; four from one crossing line to the next)
+        of its line on screen; ``boxes`` are taken, and get theirs. All of the
+        lines have a name if there is room, or every second, third... of them,
+        at round degrees."""
+        view, gap = self.axes.bbox, renderer.points_to_pixels(1.5)
+        sizes = np.array([self._size_of(renderer, word, fontsize=LABEL_PT) for word in words]) + 2 * gap
+        room = sizes.max(axis=0)
+        away = np.hypot(*np.moveaxis(at - middle, -1, 0))
+        in_view = ((at - room / 2 >= view.min) & (at + room / 2 <= view.max)).all(axis=-1)
+        in_view[:, ::4] = False  # (the crossings)
+        if not in_view.any():
+            return []
+        order = np.arange(at.shape[1])
+        halfway = order % 4 == 2
+        good = in_view & halfway if in_view[:, halfway].any() else in_view
+        row = np.where(good, away, np.inf).min(axis=0).argmin()
+        order = order[np.lexsort((np.abs(order - row), ~halfway))]
+        steps = (np.abs(np.diff(at[:, row], axis=0)) / room).max(axis=-1)
         widest = np.nanmax(steps) if np.isfinite(steps).any() else 1.0
         every = next((n for n in (1, 2, 3) if n * widest >= 1), 6)
-        for way in (range(start, len(along), every), range(start, -1, -every)):
-            last = np.full(2, np.nan)
-            for index in way:
-                if not np.isfinite(along[index]).all() or (np.abs(along[index] - last) < room).all():
-                    break  # (the edge of the view, or the limb where they crowd)
-                last = along[index]
-                if index != start or way.step > 0:
-                    self._draw_text(renderer, names[index], *(last + offset), **aligned, **self._words)
+
+        # A name has room where the disk's edge and the next lines are clear
+        # of it, and on one side at least the next name, too. (Halfway between
+        # them the lines that cross its own are as far as they can be.)
+        centre, radius = disk
+        has_room = np.hypot(*np.moveaxis(np.abs(at - centre) + room / 2, -1, 0)) < radius
+        if every == 1:
+            clear = ~(np.abs(np.diff(at, axis=0)) < room / 2).all(axis=-1)
+            has_room[1:] &= clear
+            has_room[:-1] &= clear
+        roomy = (np.abs(at[every:] - at[:-every]) >= room).any(axis=-1)
+        beside = np.zeros_like(has_room)
+        beside[every:] |= roomy
+        beside[:-every] |= roomy
+        has_room &= beside
+        for q in (1, 3):
+            for crossing in (at[:, :-1:4], at[:, 4::4]):
+                in_view[:, q::4] &= ~(np.abs(at[:, q::4] - crossing) < room / 2).all(axis=-1)
+
+        names = []
+        for i in np.argsort(away[:, row]):
+            if values[i] % (every * spacing) or in_view[i, row] and not has_room[i, row]:
+                continue  # (they crowd at the disk's edge: the lines beside it say enough)
+            for k in order:
+                (x, y), (width, height) = at[i, k], sizes[i]
+                box = x - width / 2, y - height / 2, x + width / 2, y + height / 2
+                if has_room[i, k] and in_view[i, k] and _is_clear(box, boxes):
+                    boxes.append(box)
+                    names.append(self._text(words[i], x, y, **self._words))
+                    break
+        return names
 
 
-def _labelled_lines(at, seen, lons, lats):
-    """The indices of the meridian and of the parallel to write along, of
-    those crossing at the points ``at`` on screen, where ``seen``."""
-    away = np.hypot(*np.moveaxis(at - at[seen].mean(axis=0), -1, 0))
-    away[~seen] = np.inf
-    chosen = []
-    for values, axis in ((lons, 1), (lats, 0)):
-        nearest = away.min(axis=axis)
-        zero = np.flatnonzero(values == 0)
-        well_in = len(zero) and nearest[zero[0]] < 0.5 * away[seen].max()
-        chosen.append(int(zero[0]) if well_in else int(nearest.argmin()))
-    return chosen
-
-
-def draw_sun_grid(ax, globe, place, style, zero=0.0, limb=True):
-    """A SunGrid (see there) on ``ax``, in ``style`` (as
-    plot_style.DEFAULT_SUN_GRID_STYLE)."""
-    ax.add_artist(_add(ax, SunGrid(globe, place, style, zero, limb), GRID_ZORDER))
+def _all_but(view, boxes):
+    """The ``view`` (a Bbox) without the ``boxes`` (x0, y0, x1, y1) in it, as
+    a path to clip to."""
+    x0, y0, x1, y1 = view.extents
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+    for a, b, c, d in boxes:  # (the other way round: they are holes)
+        corners += [(a, b), (a, d), (c, d), (c, b), (a, b)]
+    return Path(corners, [Path.MOVETO, Path.LINETO, Path.LINETO, Path.LINETO, Path.CLOSEPOLY] * (len(boxes) + 1))
 
 
 # ------------------------------------------- the scale bar and its compass
@@ -268,18 +348,22 @@ def round_length(most, unit, radius=None):
     return length / 3600, f"{_number(length)} arcsec"
 
 
-class ScaleBar(_OnScreen):
+class ScaleBar(OnScreen):
     """A bar of a round length on the sky in a corner of the view, and a
     compass over it with the sky's north and east at the middle of the view."""
 
+    zorder = 6
     # Of the view's width, at most; between it and the corner, as the beam's
     LONGEST = 0.22
     MARGIN = 0.05
+    LETTERS_PT = LABEL_PT + 1
+    GAP_PT = 3
 
     def __init__(self, degrees, compass, style, radius=None, axis=None):
         """``degrees`` a pixel is wide; ``compass(x, y)`` gives the directions
-        (dx, dy) of north and east at a pixel, on the image; ``radius`` is the
-        Sun's in degrees and ``axis`` the direction of its north, if known."""
+        (dx, dy) of north and east at a pixel, on the image; ``style`` is as
+        DEFAULT_SCALE_BAR_STYLE of plot_style; ``radius`` is the Sun's in
+        degrees and ``axis`` the direction of its north, if known."""
         super().__init__()
         self._degrees, self._compass = degrees, compass
         self._radius, self._axis = radius, axis
@@ -292,49 +376,35 @@ class ScaleBar(_OnScreen):
         """The colour to draw in, over the ``box`` on screen."""
         if self._color != "auto":
             return self._color
-        xs, ys = np.meshgrid(np.linspace(box.x0, box.x1, 7), np.linspace(box.y0, box.y1, 7))
+        x0, y0, x1, y1 = box
+        xs, ys = np.meshgrid(np.linspace(x0, x1, 7), np.linspace(y0, y1, 7))
         points = self.axes.transData.inverted().transform(np.column_stack([xs.ravel(), ys.ravel()]))
-        return outline_of(np.clip(ground_at(self.axes, points).mean(axis=0), 0, 1))
+        # (white unless what is there is bright: with its outline it is seen
+        # on half tones too, and does not change from frame to frame there)
+        return "black" if _luminance(ground_at(self.axes, points).mean(axis=0)) > 0.6 else "white"
 
     def _line(self, renderer, xs, ys, ink, width, **more):
         self._draw_line(
             renderer, xs, ys, color=ink, linewidth=width, path_effects=_halo(ink, width + 1.4), **more
         )
 
-    def _obstacles(self, renderer):
-        """The boxes on screen of what the bar must not stand on."""
-        ax = self.axes
-        clear = [
-            patch for patch in ax.patches
-            if isinstance(patch, Ellipse)  # (the beam: the other ellipses are marked)
-            and not any(getattr(patch, mark, False) for mark in ("_solar_disk", "_shape_annotation"))
-        ]
-        clear += [artist for artist in ax.get_children() if getattr(artist, "_keep_clear", False)]
-        if ax.get_legend() is not None:
-            clear.append(ax.get_legend())
-        return [artist.get_window_extent(renderer) for artist in clear if artist.get_visible()]
-
-    def _place(self, renderer, width, height):
+    def _place(self, renderer, width, height, taken):
         """The lower left corner of the ``width`` x ``height`` that is drawn:
-        in its corner of the view, or as little beside it as leaves what is
+        in its corner of the view, or as near to that as leaves what is
         there clear."""
-        box = self.axes.bbox
-        margin = self.MARGIN * box.width, self.MARGIN * box.height
+        view = self.axes.bbox
         up, right = self._corner.startswith("upper"), self._corner.endswith("right")
-        x = box.x1 - margin[0] - width if right else box.x0 + margin[0]
-        y = box.y1 - margin[1] - height if up else box.y0 + margin[1]
+        margin = self.MARGIN * view.width, self.MARGIN * view.height
+        x = view.x1 - margin[0] - width if right else view.x0 + margin[0]
+        y = view.y1 - margin[1] - height if up else view.y0 + margin[1]
         gap = renderer.points_to_pixels(6.0)
-        for other in self._obstacles(renderer):
-            here = Bbox.from_bounds(x - gap, y - gap, width + 2 * gap, height + 2 * gap)
-            if not here.overlaps(other):
-                continue
-            above = other.y0 - gap - height if up else other.y1 + gap
-            beside = other.x0 - gap - width if right else other.x1 + gap
-            fits = box.y0 <= above and above + height <= box.y1
-            if fits and abs(above - y) <= abs(beside - x):
-                y = above
-            else:
-                x = beside
+        beside = [x, *(x0 - gap - width if right else x1 + gap for x0, _y0, x1, _y1 in taken)]
+        above = [y, *(y0 - gap - height if up else y1 + gap for _x0, y0, _x1, y1 in taken)]
+        near = gap - 0.01  # (so far from the next is far enough)
+        for _away, a, b in sorted((abs(a - x) + abs(b - y), a, b) for a in beside for b in above):
+            inside = view.x0 <= a and a + width <= view.x1 and view.y0 <= b and b + height <= view.y1
+            if inside and _is_clear((a - near, b - near, a + width + near, b + height + near), taken):
+                return a, b
         return x, y
 
     def _needles(self, renderer):
@@ -358,54 +428,152 @@ class ScaleBar(_OnScreen):
                 found.append((name, on_screen / long, size))
         return found
 
-    def draw(self, renderer):
-        ax, box = self.axes, self.axes.bbox
-        shown = abs(ax.get_xlim()[1] - ax.get_xlim()[0])
-        if not self.get_visible() or not (shown > 0 and box.width > 0):
-            return
+    def _settle(self, renderer, taken):
+        """All that is drawn, and where: (its box on screen, the length of the
+        bar in pixels, the words over it, half of what they take together,
+        the needles of the compass as [(name, where its line ends, where its
+        name is), ...] from the point the last item is)."""
+        box, xlim = self.axes.bbox, self.axes.get_xlim()
         pt = renderer.points_to_pixels(1.0)
-        on_screen = box.width / (shown * self._degrees)  # pixels in a degree
+        on_screen = box.width / (abs(xlim[1] - xlim[0]) * self._degrees)  # pixels in a degree
         degrees, words = round_length(self.LONGEST * box.width / on_screen, self._unit, self._radius)
         length = degrees * on_screen
-        text_width, text_height = self._size_of(renderer, words, fontsize=LABEL_PT + 1)
+        text_width, text_height = self._size_of(renderer, words, fontsize=self.LETTERS_PT)
 
         # The compass's lines from (0, 0), and the box they take with their names
-        needles, letter = self._needles(renderer), 0.5 * (LABEL_PT + 4) * pt
-        tips = np.array([way * size for _name, way, size in needles] or [(0.0, 0.0)])
-        names = np.array([way * (size + letter) for _name, way, size in needles] or [(0.0, 0.0)])
+        letter = 0.5 * (self.LETTERS_PT + 3) * pt
+        needles = [(name, way * size, way * (size + letter)) for name, way, size in self._needles(renderer)]
+        names = np.array([at for _name, _tip, at in needles] or [(0.0, 0.0)])
         low = np.minimum(names.min(axis=0) - letter * 0.8, 0)
         high = np.maximum(names.max(axis=0) + letter * 0.8, 0)
         compass_width, compass_height = high - low if needles else (0.0, 0.0)
 
         width = max(length, text_width, compass_width)
-        gap = 3 * pt
-        height = 2 * pt + gap + text_height + (gap + compass_height if needles else 0)
-        x, y = self._place(renderer, width, height)
-        ink = self._ink(Bbox.from_bounds(x, y, width, height))
-        text = dict(color=ink, fontsize=LABEL_PT + 1, path_effects=_halo(ink, 1.8))
+        under = (2 + self.GAP_PT) * pt + text_height  # (the bar and its words)
+        height = under + (self.GAP_PT * pt + compass_height if needles else 0)
+        x, y = self._place(renderer, width, height, taken)
         right = self._corner.endswith("right")
-        middle = x + width - max(length, text_width) / 2 if right else x + max(length, text_width) / 2
+        start = np.array([
+            x + width - high[0] if right else x - low[0], y + under + self.GAP_PT * pt - low[1]
+        ])
+        return (x, y, x + width, y + height), length, words, max(length, text_width) / 2, needles, start
+
+    def boxes(self, renderer):
+        return [self._settled(renderer)[0]]
+
+    def draw(self, renderer):
+        if not self.get_visible():
+            return
+        pt = renderer.points_to_pixels(1.0)
+        box, length, words, half, needles, start = self._settled(renderer)
+        ink = self._ink(box)
+        text = dict(color=ink, fontsize=self.LETTERS_PT, path_effects=_halo(ink, 1.8), ha="center")
+        # (the bar and its words are at the corner's side, the words' middle over the bar's)
+        x0, y0, x1, _y1 = box
+        middle = x1 - half if self._corner.endswith("right") else x0 + half
         self._line(
-            renderer, [middle - length / 2, middle + length / 2], [y + pt, y + pt], ink, 2.0,
+            renderer, [middle - length / 2, middle + length / 2], [y0 + pt, y0 + pt], ink, 2.0,
             solid_capstyle="butt",
         )
-        self._draw_text(renderer, words, middle, y + 2 * pt + gap, ha="center", va="bottom", **text)
-        if not needles:
-            return
-        start = np.array([
-            (x + width - high[0]) if right else (x - low[0]),
-            y + 2 * pt + 2 * gap + text_height - low[1],
-        ])
-        for (name, _way, _size), tip, at in zip(needles, tips, names):
+        self._text(words, middle, y0 + (2 + self.GAP_PT) * pt, va="bottom", **text).draw(renderer)
+        for name, tip, at in needles:
             thin = name == "☉"
             self._line(
                 renderer, *zip(start, start + tip), ink, 0.9 if thin else 1.4,
                 linestyle=(0, (3, 1.5)) if thin else "-",
             )
-            self._draw_text(renderer, name, *(start + at), ha="center", va="center", **text)
+            self._text(name, *(start + at), va="center", **text).draw(renderer)
 
 
-def draw_scale_bar(ax, degrees, compass, style, radius=None, axis=None):
-    """A ScaleBar (see there) on ``ax``, in ``style`` (as
-    plot_style.DEFAULT_SCALE_BAR_STYLE)."""
-    ax.add_artist(_add(ax, ScaleBar(degrees, compass, style, radius, axis), BAR_ZORDER))
+# ------------------------------------------------------- the plasma levels
+def level_name(frequency, harmonic, height, model, times):
+    """What is written at a plasma level: "110.7 MHz F · 1.21 R☉ · Newkirk ×1"."""
+    letter = next(letter for number, letter, _name in HARMONICS if number == harmonic)
+    decimals = max(0, 3 - math.floor(math.log10(frequency)))
+    return f"{frequency:.{decimals}f} MHz {letter} · {height:.2f} R☉ · {model} ×{times:g}"
+
+
+def draw_plasma_levels(ax, centre, radius, frequency, style):
+    """Circles about the Sun's ``centre``, whose disk has that ``radius``
+    (both in pixels of the image), where the plasma radiates at ``frequency``
+    (MHz), in the ``style`` of the disk (as DEFAULT_SOLAR_DISK_STYLE of
+    plot_style). Returns the circles."""
+    model, times = style["density_model"], style["density_times"]
+    circles, names = [], []
+    for harmonic in style["plasma_levels"]:
+        height = emission_height(frequency, harmonic, model, times)
+        if height is not None:
+            circles.append(ax.add_patch(Circle(
+                centre, radius * height, fill=False, edgecolor=style["color"], alpha=style["alpha"],
+                linewidth=0.6 * style["linewidth"], linestyle="-" if harmonic == 1 else ":",
+            )))
+            names.append(level_name(frequency, harmonic, height, model, times))
+    if circles:
+        LevelNames(circles, names, style).on(ax)
+    return circles
+
+
+class LevelNames(OnScreen):
+    """The names of circles, each beside its own where there is room for it."""
+
+    zorder = 3
+    turn = 1
+
+    def __init__(self, circles, names, style):
+        super().__init__()
+        self._named = list(zip(circles, names))
+        self._words = dict(
+            color=style["color"], alpha=min(1.0, style["alpha"] + 0.35), fontsize=LABEL_PT, va="center",
+            path_effects=_halo(style["color"], 1.6),
+        )
+
+    def _settle(self, renderer, taken):
+        """The names that have a place, as [(its box, the text), ...]."""
+        taken, found = list(taken), []
+        for number, (circle, name) in enumerate(self._named):
+            # (one above the other, however near the circles are)
+            place = self._free_place(renderer, circle, name, 20 + 30 * number, taken)
+            if place is not None:
+                box, x, side = place
+                taken.append(box)
+                found.append((box, self._text(name, x, (box[1] + box[3]) / 2, ha=side, **self._words)))
+        return found
+
+    def boxes(self, renderer):
+        return [box for box, _words in self._settled(renderer)]
+
+    def draw(self, renderer):
+        if self.get_visible():
+            for _box, words in self._settled(renderer):
+                words.draw(renderer)
+
+    def _free_place(self, renderer, circle, name, first, taken):
+        """Where the ``name`` fits in the view beside its ``circle``, clear of
+        the boxes ``taken``: (its box, the x its end nearest the circle has,
+        which end that is). Outside of the circle if it can be, and as near as
+        can be to ``first`` degrees up from the right. None if it fits nowhere."""
+        view, gap = self.axes.bbox, renderer.points_to_pixels(4.0)
+        width, height = self._size_of(renderer, name, fontsize=LABEL_PT)
+        turns = [first + sign * 10 * n for n in range(19) for sign in (1, -1)]
+        around = np.radians(turns)
+        points = self.axes.transData.transform(
+            np.add(circle.center, circle.radius * np.column_stack([np.cos(around), np.sin(around)]))
+        )
+        for outside in (True, False):
+            for angle, (x, y) in zip(around, points):
+                rightward = (math.cos(angle) >= 0) == outside
+                x += gap if rightward else -gap
+                x0 = x if rightward else x - width
+                box = x0, y - height / 2, x0 + width, y + height / 2
+                across = view.x0 + gap <= box[0] and box[2] <= view.x1 - gap
+                if across and view.y0 + gap <= box[1] and box[3] <= view.y1 - gap and _is_clear(box, taken):
+                    return box, x, "left" if rightward else "right"
+        return None
+
+
+def remove_from(ax, *kinds):
+    """Take the artists of these ``kinds`` (SunGrid, ScaleBar, LevelNames)
+    off ``ax``; all of them if none is named."""
+    for artist in list(ax.artists):
+        if isinstance(artist, kinds or OnScreen):
+            artist.remove()

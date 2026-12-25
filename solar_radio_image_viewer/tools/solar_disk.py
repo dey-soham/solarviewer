@@ -9,8 +9,9 @@ import matplotlib.pyplot as plt
 
 from ..coordinates.sun_globe import sun_radius
 from ..dialogs.form import settings_applied
-from ..processing.image_meta import casa_obs_time
+from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.plot_style import USUAL_DIAMETER
+from ..processing.sun_artists import LevelNames, draw_plasma_levels, remove_from
 from ..shape_annotations import pixel_scales_deg
 from ..ui.errors import say_image_needed
 
@@ -26,8 +27,9 @@ class SolarDiskMixin:
 
     Host attributes/methods used:
 
-    ``_cached_csys``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``canvas``, ``current_image_data``, ``current_wcs``,
+    ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
+    ``_cached_fits_header``, ``_cached_summary``, ``canvas``,
+    ``current_image_data``, ``current_wcs``,
     ``_draw_sun_overlays``, ``_get_wcs_object``, ``imagename``,
     ``_is_already_hpc``, ``_nav_axes``, ``radial_filter``,
     ``_refresh_metadata_cache``, ``schedule_plot``, ``settings_window``,
@@ -91,6 +93,14 @@ class SolarDiskMixin:
             return Time(str(date))
         return casa_obs_time(self.current_wcs) if self.current_wcs else None
 
+    def image_frequency(self):
+        """The radio frequency (MHz) of the image shown, or None if it is not
+        at one or does not say."""
+        self._refresh_metadata_cache()
+        header = self._cached_fits_header if self._cached_fits_flag else None
+        frequency = plane_frequency(header, self._cached_csys_record)
+        return None if frequency is None else frequency / 1e6
+
     def _compute_solar_disk_center(self, shape):
         """Place the solar disk where the Sun is on the image (of ``shape``),
         in its size on that day. Where that is not known it goes to the
@@ -149,6 +159,7 @@ class SolarDiskMixin:
             window.show_image()
         for artist in [a for a in (*ax.patches, *ax.lines) if getattr(a, "_solar_disk", False)]:
             artist.remove()
+        remove_from(ax, LevelNames)
         x, y = self.solar_disk_center
         if not self.show_solar_disk_checkbox.isChecked():
             return
@@ -171,6 +182,8 @@ class SolarDiskMixin:
                 arm = radius / 20
                 for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
                     drawn += ax.plot(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"])
+            if style["plasma_levels"] and (frequency := self.image_frequency()):
+                drawn += draw_plasma_levels(ax, (x, y), radius, frequency, style)
             for artist in drawn:
                 artist._solar_disk = True
             self._say_if_disk_is_a_guess()

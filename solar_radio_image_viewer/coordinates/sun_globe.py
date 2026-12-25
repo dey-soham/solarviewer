@@ -22,7 +22,7 @@ from ..processing.sky_view import unit_scales, wcs_kind
 R_SUN_M = 6.957e8  # (the IAU's, and sunpy's)
 AU_M = 1.495978707e11
 ECLIPTIC_KEYS = ("HEC_X", "HEC_Y", "HEC_Z")  # where SOHO's EIT has itself, in km
-SPACINGS = (10, 15, 30)
+SPACINGS = (5, 10, 15, 30)
 STEP = 1.0  # between the points of a line, in degrees
 
 
@@ -149,6 +149,23 @@ def pixels_of(wcs, points, axes=None):
     return np.stack([px, py], axis=-1).reshape(*lon.shape, 2)
 
 
+def globe_on(image, header, when, wcs):
+    """The :class:`Globe` that the image with ``header`` and the 2D ``wcs``
+    (the file ``image``, or None) saw at ``when``, and what gives the pixels
+    of its points on it: a function of points as from_observer has them."""
+    from .observer import sun_axes
+
+    axes = None if wcs_kind(wcs) == "solar" else sun_axes(image, header, when)
+    return globe_seen(header, when), lambda points: pixels_of(wcs, points, axes)
+
+
+def north_of(place):
+    """The direction (dx, dy) on an image of the Sun's north, from what gives
+    the pixels of a globe's points on it (globe_on)."""
+    centre, north = place(np.array([[AU_M / R_SUN_M, 0.0, 0.0], [AU_M / R_SUN_M, 0.0, 1.0]]))
+    return tuple(north - centre)
+
+
 def compass_at(wcs, x, y):
     """The directions (dx, dy) on the image with the 2D ``wcs`` of north and
     of east at its pixel (x, y): the sky's, in Solar X/Y the Sun's. At the
@@ -198,8 +215,10 @@ class GlobeGrid(NamedTuple):
     limb: np.ndarray  # (n, 3)
     lons: list  # the longitudes with a meridian, in the grid's own frame
     lats: list  # the latitudes with a parallel
-    # Where meridian i meets parallel j: (i, j, 3), NaN where that is not seen
-    crossings: np.ndarray
+    # Four places on each line for every one that crosses it, from a crossing
+    # on (its name may stand at the others): (line, place, 3), NaN if not seen
+    lon_places: np.ndarray
+    lat_places: np.ndarray
 
 
 def globe_grid(globe, spacing, zero=0.0):
@@ -221,14 +240,21 @@ def globe_grid(globe, spacing, zero=0.0):
     parallels = [(lat, _parallel(globe, lat, edge)) for lat in lats]
     lines += [from_observer(globe, seen, lat) for lat, seen in parallels if len(seen)]
 
-    crossings = from_observer(globe, np.array(lons, dtype=float)[:, None] - zero, np.array(lats, dtype=float))
-    crossings[globe.distance - crossings[..., 0] <= edge] = np.nan
+    def places(lon, lat):
+        points = from_observer(globe, np.subtract(lon, zero), lat)
+        points[globe.distance - points[..., 0] <= edge] = np.nan
+        return points
+
+    # (on the side facing the observer, that is where there is room for names)
+    near = [lon for lon in all_lons if abs(lon - zero - globe.lon) <= 90]
+    lon_places = places(np.reshape(lons, (-1, 1)), np.arange(4 * len(lats) - 3) * spacing / 4 + lats[0])
+    lat_places = places(np.arange(4 * len(near) - 3) * spacing / 4 + near[0], np.reshape(lats, (-1, 1)))
     around, size = np.radians(np.arange(0, 360 + STEP, STEP)), math.asin(edge)
     limb = np.stack(
         [np.full(len(around), math.cos(size)), math.sin(size) * np.sin(around), math.sin(size) * np.cos(around)],
         axis=-1,
     )
-    return GlobeGrid(lines, limb, lons, lats, crossings)
+    return GlobeGrid(lines, limb, lons, lats, lon_places, lat_places)
 
 
 def longitude_name(lon, carrington=False):
