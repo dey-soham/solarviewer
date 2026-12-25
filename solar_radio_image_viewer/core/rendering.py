@@ -15,8 +15,8 @@ from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import difference_norm, stretch_norm
-from ..processing.image_meta import casa_info, fits_header
-from ..processing.image_meta import header_time, plane_frequency, record_time
+from ..processing.image_meta import beam_in_pixels, casa_info, fits_header
+from ..processing.image_meta import header_time, pixel_steps, plane_frequency, record_time
 from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
@@ -91,33 +91,45 @@ _WCS_KEYS = re.compile(
 )
 
 
-def _pixel_rotation(header):
-    """The 2x2 PC matrix of a FITS ``header``'s first two axes (how the
-    pixel grid is turned against the sky, as LASCO's is by its roll), or
-    None when it is the identity or cannot be read. The reference pixel,
-    value and increment say nothing of it, so a display WCS built from
-    them alone needs it too. ``header`` may be a plain dict: only the
-    coordinate keywords are read, so odd values elsewhere do no harm."""
-    import warnings
+def _pixel_turn(csys, header):
+    """The 2x2 PC matrix of an image's first two axes (how the pixel grid is
+    turned against the sky, as LASCO's is by its roll), or None when it is
+    the identity or cannot be read. The reference pixel, value and increment
+    say nothing of it, so a display WCS built from them alone needs it too.
 
+    It is the one that goes with the increments of the CASA coordinate system
+    ``csys``: those need not be the header's (of a CD matrix it has none, and
+    of oblong pixels that are turned CASA makes its own). Of linear axes, for
+    which CASA leaves a CROTA2 out, it is that of the FITS ``header``."""
     try:
-        from astropy.io import fits
-        from astropy.wcs import WCS
-
-        keys = fits.Header()
-        for key, value in dict(header).items():
-            if _WCS_KEYS.match(str(key)) and isinstance(value, (int, float, str)):
-                keys[key] = value
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            pc = np.asarray(WCS(keys).sub([1, 2]).wcs.get_pc(), dtype=float)
-    except Exception:
+        if "Direction" in [str(kind) for kind in csys.coordinatetype()]:
+            pc = np.array(csys.lineartransform("direction"), dtype=float).T[:2, :2]  # (it is by columns)
+        else:
+            pc = _header_pc(header or {})
+    except Exception as e:
+        logger.info("How the pixels are turned could not be read: %s", e)
         return None
-    if pc.shape != (2, 2) or not np.all(np.isfinite(pc)):
-        return None
-    if np.allclose(pc, np.eye(2), atol=1e-9):
+    if pc.shape != (2, 2) or not np.all(np.isfinite(pc)) or np.allclose(pc, np.eye(2), atol=1e-9):
         return None
     return pc
+
+
+def _header_pc(header):
+    """The PC matrix of the first two axes of a FITS ``header``. It may be a
+    plain dict: only the coordinate keywords are read, so odd values elsewhere
+    do no harm."""
+    import warnings
+
+    from astropy.io import fits
+    from astropy.wcs import WCS
+
+    keys = fits.Header()
+    for key, value in dict(header).items():
+        if _WCS_KEYS.match(str(key)) and isinstance(value, (int, float, str)):
+            keys[key] = value
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return np.asarray(WCS(keys).sub([1, 2]).wcs.get_pc(), dtype=float)
 
 
 def _strip_above(ax, gap_pt, height_pt):
@@ -1096,9 +1108,6 @@ class RenderingMixin:
                         header["CTYPE1"],
                         header["CTYPE2"],
                     ]
-                    rotation = _pixel_rotation(header)
-                    if rotation is not None:
-                        wcs_obj.wcs.pc = rotation
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
                     self.show_status_message(
@@ -1127,6 +1136,10 @@ class RenderingMixin:
                     f"Unsupported projection: {projection}"
                 )
                 wcs_obj = None
+
+            turn = _pixel_turn(csys_tool, header)
+            if wcs_obj is not None and turn is not None:
+                wcs_obj.wcs.pc = turn
 
         except Exception as e:
             logger.error(f"Error getting projection: {e}")
@@ -1452,19 +1465,15 @@ class RenderingMixin:
                     minor_deg = float(self.psf["minor"]["value"]) / 3600.0
 
                 if isinstance(self.psf["positionangle"]["value"], list):
-                    pa_deg = float(self.psf["positionangle"]["value"][0]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"][0])
                 else:
-                    pa_deg = float(self.psf["positionangle"]["value"]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"])
 
-                if self.current_wcs:
-                    from ..shape_annotations import pixel_scales_deg
-
-                    dx_deg = pixel_scales_deg(self.current_wcs)[0]
-                else:
-                    dx_deg = 1.0 / 3600
-
-                major_pix = major_deg / dx_deg
-                minor_pix = minor_deg / dx_deg
+                # (without coordinates a pixel counts as an arcsecond)
+                steps = pixel_steps(self.current_wcs) if self.current_wcs else np.diag([-1, 1]) / 3600
+                major_pix, minor_pix, pa_deg = beam_in_pixels(
+                    major_deg, minor_deg, pa_deg, steps, wcs_kind(getattr(ax, "wcs", None)) == "solar"
+                )
 
                 ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
                 self.beam_properties = {
