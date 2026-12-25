@@ -1149,6 +1149,7 @@ class RenderingMixin:
         # Plot with or without WCS
         if wcs_obj is not None:
             try:
+                wcs_obj.pixel_shape = transposed_data.shape[::-1]
                 ax = self.figure.add_subplot(111, projection=wcs_obj)
                 # Matplotlib's imshow directly: WCSAxes.imshow only adds
                 # handling for PIL images, behind a version check that scans
