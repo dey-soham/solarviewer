@@ -11,10 +11,10 @@ import argparse
 import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
-from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path
+from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path, write_with_beams
 from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
-from ..processing.image_parts import STORAGE_KEYS, take_stokes, write_with_beams
+from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
 from ..processing.layer_geometry import _to_j2000
 from ..processing.outputs import complete, output_name
 from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
@@ -140,6 +140,7 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
         header, data = hdul[0].header, hdul[0].data
         if shift.get("grid") is not None:
             _check_like(header, shift)
+        place = None if stokes is None else stokes_place(header, stokes)
         if stokes is not None:
             header, data = take_stokes(header, data, stokes)
         ra, dec = float(shift["true_ra"]), float(shift["true_dec"])
@@ -156,7 +157,7 @@ def write_shifted(imagename, outfile, shift, stokes=None, centre=False):
             data = centred(data, header)
         for key in STORAGE_KEYS:
             header.remove(key, ignore_missing=True)
-        write_with_beams(outfile, header, data, hdul, stokes)
+        write_with_beams(hdul, outfile, data, header, place)
 
 
 def _shift_file(task):
@@ -856,7 +857,7 @@ def _write_centred(imagename):
     output = os.path.join(os.path.dirname(imagename), f"{image_stem(imagename)}_centered.fits")
     with as_fits(imagename, f"{output}.whole.fits") as path, fits.open(path) as hdul:
         header, data = hdul[0].header, hdul[0].data
-        write_with_beams(output, header, centred(data, header), hdul)
+        write_with_beams(hdul, output, centred(data, header), header)
     print(f"Created a visually centred image: {output}")
 
 

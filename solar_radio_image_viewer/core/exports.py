@@ -10,6 +10,7 @@ Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
 
+import math
 import os
 import shutil
 import tempfile
@@ -22,11 +23,12 @@ from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
 from ..processing.stokes import get_available_stokes, unit_name
 from ..processing.workers import reason
+from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
@@ -223,15 +225,24 @@ def _is_box(region):
     return region is None or (region.shape == "rect" and not region.angle)
 
 
+def _square_pixels(tab):
+    """Whether the pixels of ``tab``'s image are as wide as high on the sky."""
+    csys = getattr(tab, "current_wcs", None)
+    return csys is None or math.isclose(*pixel_scales_deg(csys), rel_tol=1e-6)
+
+
 def _crtf_line(tab):
     """The CRTF line of ``tab``'s region, in the pixels of the image shown."""
     region = tab.selected_region
     if _is_box(region):
         return _crtf_box(*tab.roi_at_full_resolution())
     factor = getattr(tab, "_downsample", 1) or 1  # (Fast mode shows fewer)
-    if region.shape == "rect":
-        # Not rotbox: its sense of turning changes with the sign of CDELT1
-        points = [(x * factor, y * factor) for x, y in region.outline()]
+    if region.shape == "rect" or not _square_pixels(tab):
+        # Not rotbox: its sense of turning changes with the sign of CDELT1. And
+        # an ellipse is one in square pixels alone: CASA takes no turned one in
+        # others, and of one upright the first size in pixels of the y axis
+        outline = box_outline(region.corners, region.angle, region.shape == "ellipse", points=360)
+        points = [(x * factor, y * factor) for x, y in outline]
         return "poly[" + ", ".join(f"[{x:.3f}pix, {y:.3f}pix]" for x, y in points) + "]"
     x1, y1, x2, y2 = (v * factor for v in region.corners)
     # An ellipse's angle runs from the y axis, a region's from the x axis
@@ -296,15 +307,17 @@ def _has_other_planes(tab):
 def _all_planes(tab, alone):
     """What to say of an export of ``tab``'s image with all its Stokes planes,
     and of a cube all planes (or ``alone`` the one shown), if that is more
-    than the user sees, or less than the file has."""
+    than the user sees, or less than the file has or than a composite shows."""
     if tab.compared is not None:
         what = f"Stokes {tab.stokes_combo.currentText()}, {tab.difference_title()}"
         return f"It is the {tab.difference_name()} shown: {what}."
     more = ["all the Stokes planes"] if _has_other_planes(tab) else []
     if tab.plane_count > 1 and not alone:
         more.insert(0, f"all {tab.plane_count:,} planes of the cube")
+    composite = tab.shown_composite() is not None
     return " ".join(
-        ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
+        ([f"It is the image of the tab, {tab.own_name()}, without the others of its composite."] if composite else [])
+        + ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
         + ([f"It holds {' and '.join(more)}, not only what is shown."] if more else [])
     )
 
@@ -356,49 +369,56 @@ class ExportsMixin:
         return tab
 
     def _ask_where(self, tab, title, name, *kinds, also=()):
+        """The path alone of ``ask_where_and_how``."""
+        return self.ask_where_and_how(tab, title, name, *kinds, also=also)[0]
+
+    def ask_where_and_how(self, tab, title, name, *kinds, also=(), parent=None):
         """Ask where to save an export of ``tab``'s image: beside its file and
-        called ``name``, unless the user says otherwise. Returns the path, or
-        None. A name without an extension of ``kinds`` (or ``also``) gets
-        that of the kind chosen."""
+        called ``name``, unless the user says otherwise. Returns the path and
+        which of ``kinds`` was chosen, or (None, None). A name without an
+        extension of ``kinds`` (or ``also``) gets that of the kind chosen.
+        ``parent`` is the window that asks, if it is not this one."""
+        parent = parent or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
-            self,
+            parent,
             title,
             os.path.join(tab.source_folder(), name),
             ";;".join([*filters, "All files (*)"]),
         )
         if not path:
-            return None
+            return None, None
         typed = path
+        how = next(
+            (kind for kind, text in zip(kinds, filters) if text == chosen),
+            next((kind for kind in kinds if f"*{kind.extensions[0]}" in chosen), kinds[0]),
+        )
         if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
             # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
-            path += next(
-                (kind.extensions[0] for kind in kinds if f"*{kind.extensions[0]}" in chosen),
-                kinds[0].extensions[0],
-            )
+            path += how.extensions[0]
         if os.path.realpath(path) == os.path.realpath(tab.source_path()):
             QMessageBox.warning(
-                self, "Same file", f"{_name(path)} is the image itself. Choose another name."
+                parent, "Same file", f"{_name(path)} is the image itself. Choose another name."
             )
-            return None
+            return None, None
         if os.path.isdir(path) and not is_casa_image(path):
             QMessageBox.warning(
-                self, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
+                parent, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
             )
-            return None
+            return None, None
         # The dialog has asked about a file of the name typed, not about a
         # CASA image, which is a folder
         if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
             answer = QMessageBox.question(
-                self,
+                parent,
                 "Replace it?",
                 f"{_name(path)} is there already. Replace it?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
             if answer != QMessageBox.Yes:
-                return None
-        return path
+                return None, None
+        return path, how
 
     @contextmanager
     def _saving(self, tab, what):
@@ -423,14 +443,15 @@ class ExportsMixin:
         tab = self._tab_to_export()
         if tab is None:
             return
-        name = _export_name(tab, *tab.converted_to(), alone=True) + _product_suffix(tab)
+        name = _export_name(tab, *tab.converted_to(), alone=True)
+        name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
         others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
         path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
         if path is None:
             return
         with self._saving(tab, "the figure"):
             # The figure is the window's: it cannot be drawn on another thread
-            with busy(f"Saving {_name(path)}…", self):
+            with busy(f"Saving {_name(path)}…", self), tab.figure_to_save():
                 tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
             self._saved("Figure", path)
 

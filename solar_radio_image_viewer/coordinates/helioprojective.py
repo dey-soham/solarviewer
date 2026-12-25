@@ -61,6 +61,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     extract_telescope_position,
     get_Earthlocation,
     image_time,
+    in_space,
     itrf_to_geodetic,
     radec_of,
     solar_axes,
@@ -108,7 +109,7 @@ def _observer_of(fits_file, header, obstime, lat, long, height, observatory):
     if observatory is not None or None not in (lat, long, height):
         place = get_Earthlocation(fits_file, lat, long, height, observatory)
         if place is not None:
-            return SkyCoord(place.get_gcrs(obstime)), observatory or header.get("TELESCOP")
+            return in_space(place, obstime), observatory or header.get("TELESCOP")
     return _seen_from(fits_file, header, obstime)
 
 

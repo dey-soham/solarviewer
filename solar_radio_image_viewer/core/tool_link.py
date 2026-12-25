@@ -6,12 +6,13 @@ learns the socket's name from SOLARVIEWER_LINK in its environment.
 Messages are JSON lines. From a tool: {"hello": "<tool>", "pid": n} as it
 starts, keeping its socket open for what follows; {"show_time": "<UTC ISO
 time>", "freq_mhz": f} shows, in the current tab, the image nearest that
-time (of those, the one nearest frequency ``f``, if given): of its folder,
-or of the frequency folder beside it nearest ``f`` (pipelines writing
-final_images/FREQ_*MHz/), and brings this window to the front; not so with
-"passing": true, one of many as a time is dragged along, or false, where it is
-let go. {"open_image": path} opens an image here, and {"open_spectrum": path}
-a dynamic spectrum in the dynamic spectrum viewer. To a tool that said hello:
+time (of those, the one nearest frequency ``f``, if given): of the cube it
+shows, if that has times about then, of its folder, or of the frequency folder
+beside it nearest ``f`` (pipelines writing final_images/FREQ_*MHz/), and
+brings this window to the front; not so with "passing": true, one of many as a
+time is dragged along, or false, where it is let go. {"open_image": path}
+opens an image here, and {"open_spectrum": path} a dynamic spectrum in the
+dynamic spectrum viewer. To a tool that said hello:
 {"open": path, "raise": true} (the dynamic spectrum viewer), {"raise": true},
 {"theme": "light"}, {"close": true} (all of them), and to the dynamic spectrum
 viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
@@ -26,6 +27,7 @@ import json
 import os
 import posixpath
 import time
+from contextlib import suppress
 from datetime import datetime
 from typing import NamedTuple
 
@@ -48,17 +50,27 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
 REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
+SERVER_LISTING_S = 60  # how long the listing of a server's folder serves (each takes a round trip or more)
 
 
 class _Times(QThread):
-    """Observation times of a tab's files, read in the background."""
+    """Observation times of a tab's files, read in the background. Kept until
+    it has ended, whatever becomes of its window: it has said ``done`` a
+    moment before, and Qt ends the application when a thread's object goes
+    while it runs."""
 
     done = pyqtSignal(object)
     progress = pyqtSignal(int, int)  # done, total
+    _running: set = set()
 
-    def __init__(self, work, parent=None):
-        super().__init__(parent)
+    def __init__(self, work):
+        super().__init__()
         self._work = work
+        self.finished.connect(lambda: _Times._running.discard(self))
+
+    def start(self):
+        _Times._running.add(self)
+        super().start()
 
     def run(self):
         try:
@@ -90,10 +102,9 @@ class ToolLink(QObject):
         self.main_window = main_window
         # One name per window: a process may make more than one
         self.name = f"solarviewer-{os.getpid()}-{next(_link_numbers)}"
-        self._times = {}  # (remote, folder files) -> (times, frequencies)
-        self._listings = {}  # (kind, remote, folder) -> listing
+        self._times = {}  # (remote, folder files) -> (times, frequencies), of the last few
+        self._listings = {}  # (what lists it, remote, folder) -> (stamp, listing)
         self._request = 0  # the latest request (earlier ones are dropped)
-        self._jobs = []
         self._showing = False  # an image is being opened for one, waiting in an event loop
         self._dragged = None  # the pane and the step a time dragged along in a tool is at
         self._rests = QTimer(self, singleShot=True, interval=REST_MS)
@@ -108,6 +119,7 @@ class ToolLink(QObject):
         self._telling.timeout.connect(self._tell_images)
         QLocalServer.removeServer(self.name)  # left by a crashed run
         self.server = QLocalServer(self)
+        self.server.setSocketOptions(QLocalServer.UserAccessOption)  # (nobody else on this computer)
         if not self.server.listen(self.name):
             raise OSError(self.server.errorString())
         self.server.newConnection.connect(self._accept)
@@ -232,9 +244,11 @@ class ToolLink(QObject):
         messages = []
         while not sip.isdeleted(socket) and socket.canReadLine():
             try:
-                messages.append(json.loads(bytes(socket.readLine()).decode()))
+                message = json.loads(bytes(socket.readLine()).decode())
             except ValueError:
                 continue
+            if isinstance(message, dict):
+                messages.append(message)
         # Handled once back in the event loop: showing an image may fetch it
         # (with a progress dialog running events), during which this socket
         # is deleted when the tool disconnects
@@ -257,6 +271,9 @@ class ToolLink(QObject):
 
     def _open_image(self, path):
         """Show an image a tool was given (it belongs here), in front."""
+        if is_busy():  # in the middle of opening another, or a session
+            QTimer.singleShot(50, functools.partial(self._open_image, path))
+            return
         window = self.main_window
         if os.path.exists(path):
             window.open_path(path)
@@ -272,16 +289,29 @@ class ToolLink(QObject):
 
     def show_time(self, iso, freq_mhz=None, passing=None):
         """Show the image nearest UTC ``iso`` (and of those, nearest
-        ``freq_mhz``): of the current tab's folder, or, when the folders
-        beside it are one per frequency (e.g. final_images/FREQ_36.81MHz/),
-        of the one nearest ``freq_mhz``. ``passing``: the time is dragged
-        along in the tool (True), or was let go there (False); without it the
-        window comes to the front."""
+        ``freq_mhz``): of the cube in the current tab, if it is of about then,
+        of the tab's folder, or, when the folders beside it are one per
+        frequency (e.g. final_images/FREQ_36.81MHz/), of the one nearest
+        ``freq_mhz``. ``passing``: the time is dragged along in the tool
+        (True), or was let go there (False); without it the window comes to
+        the front."""
         try:
             target = datetime.fromisoformat(iso)
         except ValueError:
             return
         tab = self.main_window.tab_widget.currentWidget()
+        plane = self._plane_about(tab, target, freq_mhz)
+        if plane is not None:
+            self._request += 1
+            if is_busy():
+                again = functools.partial(self._show_time_again, self._request, iso, freq_mhz, passing)
+                QTimer.singleShot(50, again)
+                return
+            if not self._drag(tab, plane, bool(passing)):
+                tab.go_to_plane(plane)
+            shown = tab.planes()[plane]
+            self._say_shown(shown.label, abs((shown.time - target).total_seconds()), target, passing)
+            return
         if self._use_server_folder(tab, iso, freq_mhz, passing):
             return  # (asked again once the server's folder is listed)
         files = list(getattr(tab, "_file_list", None) or [])
@@ -303,18 +333,35 @@ class ToolLink(QObject):
         job = _Times(
             lambda progress: self._candidates(
                 remote, files, reference, freq_mhz, progress, lambda: request != self._request
-            ),
-            self,
+            )
         )
         task = track_thread(job, "Finding the image…", self.main_window)
         job.progress.connect(
             lambda done, total: task.update(label="Reading the images' times…", done=done, total=total)
         )
         job.done.connect(
-            lambda result: self._on_candidates(job, request, tab, files, target, freq_mhz, passing, result)
+            lambda result: self._show_nearest(request, tab, files, target, freq_mhz, passing, result)
         )
-        self._jobs.append(job)
         job.start()
+
+    @staticmethod
+    def _plane_about(tab, target, freq_mhz):
+        """The plane nearest the time ``target``, and of those nearest
+        ``freq_mhz``, of the cube of times ``tab`` shows; None without one, or
+        where it ends before that, or begins after it."""
+        timeline = getattr(tab, "timeline", None)
+        if timeline is None or not timeline.along_planes:
+            return None
+        planes, plane = tab.planes(), None
+        with suppress(ValueError):
+            plane = planes.find(target.isoformat(), tab.plane)
+            plane = planes.find(f"{freq_mhz} MHz", plane)  # (raises where there is one frequency)
+        return plane
+
+    def _show_time_again(self, request, *asked):
+        """Another image was being opened, which would have come last."""
+        if request == self._request and not sip.isdeleted(self):
+            self.show_time(*asked)
 
     def _use_server_folder(self, tab, iso, freq_mhz, passing=None):
         """When the tab shows a cached copy of a server image but steps
@@ -368,12 +415,14 @@ class ToolLink(QObject):
         if not images:
             return folder, [], [], []
         key = (remote, tuple(images))
-        if key not in self._times:
-            times = self._read_times(remote, images, reference, progress, superseded)
+        known = self._times.get(key)
+        if known is None:
+            known = self._read_times(remote, images, reference, progress, superseded)
             if superseded():
                 return folder, [], [], []  # (some times unread: not to keep)
-            self._times[key] = times
-        times, freqs = self._times[key]
+            # (a folder that is being written to is another with every image)
+            self._times = {**dict(list(self._times.items())[-7:]), key: known}
+        times, freqs = known
         # Images without a frequency of their own have their folder's
         folder_freq = name_frequency(path.basename(folder))
         freqs = [folder_freq if f is None else f for f in freqs]
@@ -381,21 +430,22 @@ class ToolLink(QObject):
 
     def _frequency_folders(self, remote, parent):
         """[(MHz, folder)] of the folders in ``parent`` named for a frequency."""
-        key = ("folders", remote, parent)
-        if key not in self._listings:
-            self._listings[key] = frequency_folders(parent, self._listdir(remote))
-        return self._listings[key]
+        return self._listed(frequency_folders, remote, parent)
 
     def _images_in(self, remote, folder):
         """The images (FITS files, CASA images) in ``folder``, sorted."""
-        key = ("images", remote, folder)
-        if key not in self._listings:
-            self._listings[key] = images_in(folder, self._listdir(remote))
-        return self._listings[key]
+        return self._listed(images_in, remote, folder)
 
-    def _listdir(self, remote):
-        """What lists a folder, here or on the server: [(name, path, is_dir)]."""
-        return self._server_files().listdir if remote else list_folder
+    def _listed(self, find, remote, folder):
+        """What ``find`` (one of the two above) has of ``folder``: as it was
+        found before, unless something was written there since (on the server:
+        unless that is a while ago)."""
+        stamp = int(time.monotonic() / SERVER_LISTING_S) if remote else os.stat(folder).st_mtime_ns
+        kept, found = self._listings.get((find, remote, folder), (None, None))
+        if kept != stamp:
+            found = find(folder, self._server_files().listdir if remote else list_folder)
+            self._listings[find, remote, folder] = stamp, found
+        return found
 
     def _read_times(self, remote, files, reference, progress, superseded):
         """(times, frequencies) of ``files``: from their names when every
@@ -446,15 +496,10 @@ class ToolLink(QObject):
 
     # ---------- Back here ----------
 
-    def _on_candidates(self, job, *found):
-        self._jobs.remove(job)
-        job.deleteLater()
-        self._show_nearest(*found)
-
     def _show_nearest(self, request, tab, files, target, freq_mhz, passing, result):
         """Show the image nearest ``target`` of those found (``result``)."""
-        if request != self._request:
-            return  # a later click came in
+        if request != self._request or sip.isdeleted(self):
+            return  # a later click came in, or the window is closed
         if self._showing or is_busy():
             # In the middle of opening another, which would then come last
             again = (request, tab, files, target, freq_mhz, passing, result)
@@ -463,8 +508,8 @@ class ToolLink(QObject):
         if isinstance(result, Exception):
             self._status(f"Could not find the image: {result}")
             return
-        if getattr(tab, "_file_list", None) != files:
-            return  # the tab moved on meanwhile
+        if sip.isdeleted(tab) or getattr(tab, "_file_list", None) != files:
+            return  # the tab moved on meanwhile, or was closed (a session opened in its place)
         folder, images, times, freqs = result
         known = [(abs((t - target).total_seconds()), i) for i, t in enumerate(times) if t]
         if not known:
@@ -481,13 +526,18 @@ class ToolLink(QObject):
         self._showing = True
         try:
             if images is not files:
-                self._open_in_folder(tab, folder, images, index)
+                tab.open_in_folder(folder, images, index)
             elif not self._drag(tab, images[index], passing) and index != tab._file_list_index:
                 tab._load_file_index(index, stepping=passing is not None)
         finally:
             self._showing = False
-        name = os.path.basename(images[index])
         freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
+        self._say_shown(os.path.basename(images[index]), gap, target, passing, freq)
+
+    def _say_shown(self, name, gap, target, passing, freq=""):
+        """The image ``name`` is on screen, ``gap`` seconds from the time
+        asked for: said, and the window is in front unless one is dragged
+        along."""
         self._status(f"{name}: {gap:.0f} s from {target:%H:%M:%S}{freq}")
         if passing is None:
             window = self.main_window
@@ -518,21 +568,7 @@ class ToolLink(QObject):
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
-        if is_busy():
+        if is_busy() or tab.page.player.going_over:
             self._rests.start()
         else:
             tab.page.player.let_go(tab, step)
-
-    def _open_in_folder(self, tab, folder, images, index):
-        """Load ``images[index]`` in ``tab``, which then steps through ``folder``."""
-        tab._file_list, tab._file_list_index = list(images), -1  # (till one of them shows)
-        if getattr(tab, "_is_remote_mode", False):
-            tab._load_file_index(index)
-            # The tab's own listing (for its filter and playlist) of the folder
-            # of the image it shows now: the one before, if this did not come
-            tab._remote_base_dir = posixpath.dirname(tab._server_image.path)
-            tab._populate_remote_file_list()
-        else:
-            tab._file_base_dir = folder
-            tab._load_file_index(index)
-            tab._scan_directory_files(rescan_only=True)

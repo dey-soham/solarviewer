@@ -8,20 +8,26 @@ Arrays are [row, column], rows from the bottom up; positions are pixels
 
 import logging
 import math
+import os
 import threading
+import weakref
 from collections import OrderedDict
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from functools import cached_property
+from tempfile import TemporaryDirectory
 from typing import Optional
 
 import numpy as np
 
 from .fits_io import fits_image_path, is_casa_image
 from .image_meta import file_signature, header_time, image_header, plane_frequency, utc_time
+from .image_parts import write_plane
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
 from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
+from .planes import header_of, header_planes, image_planes
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, why
@@ -34,6 +40,7 @@ from .stokes import (
     stokes_product,
     uses_rms,
 )
+from .temp_files import session_id
 
 logger = logging.getLogger(__name__)
 
@@ -86,9 +93,9 @@ class LayerImage:
         return value if math.isfinite(value) else None
 
     def kelvin(self, frequency):
-        """(what makes a brightness temperature in K of its values, "") or
-        (None, why that is not known, as the end of "The image ..."). A plane of
-        a cube is at the ``frequency`` given."""
+        """(what makes a brightness temperature in K of its values at this
+        ``frequency``, "") or (None, why that is not known, as the end of "The
+        image ...")."""
         if is_kelvin(self.unit):
             return 1.0, ""
         flux = jansky_per_beam(self.unit)
@@ -105,11 +112,14 @@ class LayerImage:
 
 
 class _Kept:
-    """What was read or worked out last, up to ``most`` bytes of it."""
+    """What was read or worked out last, up to ``most`` bytes of it, and every
+    image that something else holds: a composite of many large ones would else
+    read them all again at each change, and have them twice."""
 
     def __init__(self, most):
         self._most, self._bytes = most, 0
         self._values = OrderedDict()  # key -> (value, its bytes)
+        self._held = weakref.WeakValueDictionary()  # key -> an image
         self._used = set()  # the keys asked for since keep_only_used()
         self._lock = threading.Lock()
 
@@ -117,7 +127,7 @@ class _Kept:
         """The value of the ``key``, None if it is not here."""
         with self._lock:
             if key not in self._values:
-                return None
+                return self._held.get(key)
             self._values.move_to_end(key)
             self._used.add(key)
             return self._values[key][0]
@@ -129,6 +139,8 @@ class _Kept:
             self._bytes += size - self._values.pop(key, (None, 0))[1]
             self._values[key] = value, size
             self._used.add(key)
+            if isinstance(value, LayerImage):
+                self._held[key] = value
             while self._bytes > self._most and len(self._values) > 1:
                 self._drop(next(iter(self._values)))
         return value
@@ -153,6 +165,7 @@ class _Kept:
     def clear(self):
         with self._lock:
             self._values.clear()
+            self._held.clear()
             self._used.clear()
             self._bytes = 0
 
@@ -248,13 +261,17 @@ def _read_file(path, stokes, plane, filter):
     export, which CASA makes. Raises what reading raises."""
     from astropy.io import fits
 
-    source = fits_image_path(path)
-    with fits.open(source) as hdul:
-        header, data = hdul[0].header, hdul[0].data
-        if data is None or data.ndim < 2:
-            raise ValueError("There is no image in the file")
-        rows = _plane(header, data, stokes, plane)
-    place = place_of(header, path=source)
+    with _fits_of(path, plane) as (source, number):
+        with fits.open(source) as hdul:
+            header = hdul[0].header
+            if len(hdul[0].shape) < 2:
+                raise ValueError("There is no image in the file")
+            # (.data of a cube of scaled whole numbers is all of it, unpacked)
+            rows, planes = _plane(header, hdul[0].section, stokes, number), header_planes(header)
+            beam = _beam(hdul, planes.channel(number))
+        # (in a cube of times the Sun moves on, against the stars)
+        header = header_of(header, planes, number)
+        place = place_of(header, path=source)
     if filter:
         from .radial_filter import apply
 
@@ -266,9 +283,9 @@ def _read_file(path, stokes, plane, filter):
         pyramid=Pyramid(rows),
         place=place,
         time=utc_time(header_time(header)),
-        frequency=plane_frequency(header) if plane == 0 else None,
+        frequency=planes[number].frequency or plane_frequency(header),
         unit=product_unit(stokes, header.get("BUNIT")),
-        beam=_beam(header),
+        beam=beam,
         name=short_name(header, path),
         colormap=colormap_of(*instrument) if instrument else "",
         browse=is_browse_image(header),
@@ -276,15 +293,29 @@ def _read_file(path, stokes, plane, filter):
     )
 
 
+@contextmanager
+def _fits_of(path, plane):
+    """(the FITS file to read for an image, the number of the ``plane`` in it):
+    of a cube of CASA's a copy of that plane alone, as it may have thousands."""
+    if not is_casa_image(path) or len(image_planes(path)) < 2:
+        yield fits_image_path(path), plane
+        return
+    # (named as the window's copies are, for what a killed process leaves behind)
+    with TemporaryDirectory(prefix=f"solarviewer_unpacked_temp_{session_id()}_") as folder:
+        copy = os.path.join(folder, "plane.fits")
+        write_plane(path, copy, plane)
+        yield copy, 0
+
+
 def _plane(header, data, stokes, plane):
     """The ``stokes`` product of one plane of a FITS image, [row, column]."""
     if uses_rms(stokes):
         raise ValueError(f"{stokes} is a ratio or an angle, which a composite cannot show")
     labels, stokes_axis = fits_stokes_labels(header), fits_stokes_axis(header)
-    at, rest = {}, plane
-    for axis in range(3, data.ndim + 1):
+    count, at, rest = len(data.shape), {}, plane
+    for axis in range(3, count + 1):
         if axis != stokes_axis:
-            rest, at[axis] = divmod(rest, data.shape[data.ndim - axis])
+            rest, at[axis] = divmod(rest, data.shape[count - axis])
     if rest:
         raise ValueError(f"The image has no plane {plane + 1}")
 
@@ -292,21 +323,30 @@ def _plane(header, data, stokes, plane):
         place = {**at, stokes_axis: index}
         with np.errstate(over="ignore"):
             # (numpy has the axes of the file the other way round)
-            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+            rows = np.array(data[tuple(place[axis] for axis in range(count, 2, -1))], dtype=np.float32)
         rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
         return rows
 
     return stokes_product(stokes, read_planes(labels, stokes, read_plane), 0, None)
 
 
-def _beam(header):
+def _beam(hdul, channel):
+    """The LayerImage.beam of a FITS image. One with a beam for each
+    ``channel``, as tclean makes them, has a table of them."""
+    from astropy import units as u
+
+    header, wanted = hdul[0].header, (("BMAJ", u.arcsec), ("BMIN", u.arcsec), ("BPA", u.deg))
     try:
-        major, minor, angle = (float(header.get(key, 0)) for key in ("BMAJ", "BMIN", "BPA"))
-    except (TypeError, ValueError):
+        if "BMAJ" not in header and "BEAMS" in hdul:
+            beams = hdul["BEAMS"]
+            row = beams.data[beams.data["CHAN"] == channel][0]
+            beam = [float(row[key]) * u.Unit(beams.columns[key].unit).to(unit) for key, unit in wanted]
+        else:
+            beam = [float(header.get(key, 0)) * u.deg.to(unit) for key, unit in wanted]
+    except (KeyError, IndexError, TypeError, ValueError):
         return None
-    if not (0 < major < math.inf and 0 < minor < math.inf and math.isfinite(angle)):
-        return None
-    return 3600 * major, 3600 * minor, angle
+    major, minor, angle = beam
+    return (major, minor, angle) if 0 < major < math.inf and 0 < minor < math.inf and math.isfinite(angle) else None
 
 
 # ------------------------------------------------------- measured in an image
@@ -340,7 +380,7 @@ def _span(image, ring):
     return low, high, float(np.median(disk)) if disk.size else math.nan
 
 
-def most_polarised(i, v, clear):
+def most_polarized(i, v, clear):
     """The largest |V/I| of Stokes ``i`` and ``v`` of an image, where I is above
     a tenth of its peak and V above ``clear`` times its noise; 0 if it is
     nowhere."""
@@ -351,7 +391,7 @@ def most_polarised(i, v, clear):
             seen = (light > 0.1 * i.peak) & (part > clear * v.sigma)
         return float((part[seen] / light[seen]).max()) if seen.any() else 0.0
 
-    return worked_out.get(("polarised", i.key, v.key, clear), measure)
+    return worked_out.get(("polarized", i.key, v.key, clear), measure)
 
 
 def contour(image, level):

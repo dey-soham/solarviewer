@@ -8,7 +8,7 @@ import tempfile
 
 import numpy as np
 
-from .fits_io import as_fits, is_fits
+from .fits_io import as_fits, is_fits, write_with_beams
 from .image_meta import casa_info, fits_header, header_frequency, plane_frequency
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
@@ -112,17 +112,15 @@ def convert_unit(imagename, outfile, unit, cube=None):
         header, data = hdul[0].header.copy(), np.array(hdul[0].data)
         was = str(header.get("BUNIT", "")).strip()
         factor = unit_factor(path, header, unit, cube)
-        beams = [hdul["BEAMS"].copy()] if "BEAMS" in hdul else []  # (of a cube with one for each plane)
-
-    # (how the old values were stored, and their extremes)
-    for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
-        header.remove(key, ignore_missing=True)
-    header["BUNIT"] = unit
-    frequency = header_frequency(header)
-    if "RESTFRQ" not in header and frequency is not None:  # (the conversions of coordinates drop the frequency axis)
-        header["RESTFRQ"] = frequency
-    header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
-    fits.HDUList([fits.PrimaryHDU(data * factor, header), *beams]).writeto(outfile, overwrite=True)
+        # (how the old values were stored, and their extremes)
+        for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
+            header.remove(key, ignore_missing=True)
+        header["BUNIT"] = unit
+        frequency = header_frequency(header)
+        if "RESTFRQ" not in header and frequency is not None:  # (the conversions of coordinates drop the frequency axis)
+            header["RESTFRQ"] = frequency
+        header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
+        write_with_beams(hdul, outfile, data * factor, header)
     return factor
 
 

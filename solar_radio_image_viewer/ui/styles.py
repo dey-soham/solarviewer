@@ -10,7 +10,7 @@ indicator images.
 
 import os
 from PyQt5.QtGui import QFontDatabase, QFont
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from .icons import PACKAGE_DIR, get_resource_path
@@ -147,6 +147,10 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   DocumentTabs    the QTabBar of the main window's image tabs
 #   StartRow        a clickable QFrame row of the welcome page: something to start with
 #   RecentRow       one of its recent files, or a session to reopen
+#   ChoiceRow       a QFrame row of the card that starts a composite (live="true":
+#                   it can be made)
+#   LayerRow        a QFrame row of an image in a composite (own="true": that of the pane)
+#   RowButton       a small icon button in such a row, no border or fill until hovered
 #   PaneFrame       a QFrame round one pane of a compare page (accent when active)
 #   PaneHeader      the row over a pane: its badge, name, meta and buttons
 #   PaneBadge       a QLabel with a pane's letter, on that pane's colour
@@ -233,6 +237,9 @@ ROLES = (
     "DocumentTabs",
     "StartRow",
     "RecentRow",
+    "ChoiceRow",
+    "LayerRow",
+    "RowButton",
     "PaneFrame",
     "PaneHeader",
     "PaneBadge",
@@ -273,6 +280,14 @@ PANE_COLORS_LIGHT = (
     ("#bf4a28", "#ffffff"),
     ("#2b6d45", "#ffffff"),
     ("#443683", "#ffffff"),
+)
+# The regions of the Time series window, each curve in the colour its outline
+# has on the image: told apart by colour-blind eyes too, given out in this order
+CURVE_COLORS_DARK = (
+    "#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263",
+)
+CURVE_COLORS_LIGHT = (
+    "#257de0", "#e0591a", "#00a17f", "#c98500", "#e0609a", "#008a17", "#6a4ce2", "#d93a3f",
 )
 
 # ===== Palettes =====
@@ -358,6 +373,7 @@ DARK_PALETTE = {
     "button_gradient_end": "#9b8fdc",
     "shadow": "rgba(0, 0, 0, 0.55)",
     "pane_colors": PANE_COLORS_DARK,
+    "curve_colors": CURVE_COLORS_DARK,
 }
 
 # The light theme: the colours of Claude Design's light suggestion
@@ -432,6 +448,7 @@ LIGHT_PALETTE = {
     "button_gradient_end": "#6a5fb8",
     "shadow": "rgba(29, 31, 43, 0.12)",
     "pane_colors": PANE_COLORS_LIGHT,
+    "curve_colors": CURVE_COLORS_LIGHT,
 }
 
 
@@ -801,6 +818,44 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
         background-color: {p['hover']};
+    }}
+    QFrame#ChoiceRow {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: {RADIUS}px;
+    }}
+    QFrame#ChoiceRow[live="true"]:hover {{
+        background-color: {p['hover']};
+    }}
+    QFrame#ChoiceRow:focus {{
+        background-color: {p['highlight_soft']};
+        border-color: {p['highlight']};
+    }}
+    QFrame#LayerRow {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: {RADIUS}px;
+    }}
+    QFrame#LayerRow:hover {{
+        background-color: {p['hover']};
+    }}
+    QFrame#LayerRow[own="true"] {{
+        background-color: {p['highlight_soft']};
+    }}
+    QFrame#LayerRow:focus {{
+        border-color: {p['highlight']};
+    }}
+    QFrame#LayerRow[own="true"] QLabel:disabled {{
+        color: {p['text_secondary']};
+    }}
+    QToolButton#RowButton {{
+        background-color: transparent;
+        border: none;
+        border-radius: 4px;
+        padding: 0px;
+    }}
+    QToolButton#RowButton:hover {{
+        background-color: {p['button_hover']};
     }}
 
     /* The remote browser: its path bar, places column, file list, details */
@@ -2056,8 +2111,7 @@ class ThemeManager:
         ``owner`` (a QObject; for a bound method, its object) exists."""
         if owner is None:
             owner = getattr(callback, "__self__", None)
-        # (those of a window closed since would hold on to all it had, until the next theme change)
-        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+        self.forget_deleted()
         if all(registered != callback for registered, _ in self._callbacks):
             self._callbacks.append((callback, owner))
 
@@ -2069,10 +2123,20 @@ class ThemeManager:
         """Unregister every callback registered for ``owner``."""
         self._callbacks = [(c, o) for c, o in self._callbacks if o is not owner]
 
+    def forget_deleted(self):
+        """Drop the callbacks of what Qt has deleted (closed windows, tabs):
+        each holds on to all its window had."""
+        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+
+    def forget_with(self, widget):
+        """The callbacks of ``widget``, which is about to be deleted, and of
+        all in it are dropped once it is gone, not only with the next one
+        registered: what was in it, an image say, may be large."""
+        widget.destroyed.connect(lambda: QTimer.singleShot(0, self.forget_deleted))  # (its children go after it)
+
     def _notify_callbacks(self):
         """Notify all registered callbacks of theme change."""
-        # Callbacks of widgets deleted since (closed tabs, dialogs) go
-        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+        self.forget_deleted()
         for callback, _owner in list(self._callbacks):
             try:
                 callback(self._current_theme)

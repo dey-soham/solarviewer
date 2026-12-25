@@ -4,6 +4,7 @@ the bar under the image, which is there for cubes only.
 """
 
 import os
+import re
 import tempfile
 from contextlib import contextmanager
 
@@ -21,6 +22,17 @@ from ..ui.widgets import vrule
 from .session import pane_entry
 
 
+def _ever_shorter(label):
+    """What may stand for the ``label`` of a plane where there is less and
+    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64"."""
+    facts = label.split(" · ")
+    for count in range(len(facts), 0, -1):
+        text = " · ".join(facts[:count])
+        yield text
+        if count > 1:
+            yield text.partition(" ")[2]  # (without the word before the number)
+
+
 class _PlaneText(QToolButton):
     """The plane shown, "Channel 3 / 64 · 102.30 MHz", or as much of that as
     the bar has room for (the image's title has the rest)."""
@@ -30,29 +42,32 @@ class _PlaneText(QToolButton):
         self.setAutoRaise(True)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._texts = [""]  # the whole, then ever less of it
-        self._widest = "", ""  # the least of it, the whole
+        self._ends = [("", "")]  # the least and the whole of it, of the first plane and the last ones
 
     def show_plane(self, planes, plane):
-        facts = planes[plane].label.split(" · ")
-        self._texts = [" · ".join(facts[:n]) for n in range(len(facts), 0, -1)]
-        # Room for the widest, or the button beside it would move as one steps
-        ends = [planes[0], planes[len(planes) // 2], planes[-1]]
-        self._widest = max((end.name for end in ends), key=len), max((end.label for end in ends), key=len)
+        self._texts = list(_ever_shorter(planes[plane].label))
+        self._ends = [(planes[at].name, planes[at].label) for at in (0, len(planes) // 2, -1)]
         self.updateGeometry()
         self._fit()
 
     def _width_of(self, text):
         return self.fontMetrics().horizontalAdvance(text) + 12
 
+    def _room_for(self, texts):
+        """The room for the longest of ``texts`` whatever its digits are: the
+        button beside it would move as one steps if it were less."""
+        widest = max("0123456789", key=self.fontMetrics().horizontalAdvance)
+        return max(self._width_of(re.sub(r"\d", widest, text)) for text in texts)
+
     def _fit(self):
         fitting = (text for text in self._texts if self._width_of(text) <= self.width())
         self.setText(next(fitting, self._texts[-1]))
 
     def sizeHint(self):
-        return QSize(self._width_of(self._widest[1]), super().sizeHint().height())
+        return QSize(self._room_for(whole for _least, whole in self._ends), super().sizeHint().height())
 
     def minimumSizeHint(self):
-        return QSize(self._width_of(self._widest[0]), super().sizeHint().height())
+        return QSize(self._room_for(least for least, _whole in self._ends), super().sizeHint().height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -176,8 +191,9 @@ class PlanesMixin:
 
     plane = 0  # the number of the one shown, from 0
     _planes = Planes()  # those of the file opened
-    # The one to be read, while that is another: (its number, of how many)
-    _plane_asked = None
+    # The one to be read, while that is another: (its number, of how many), and
+    # the range it is to be shown in, if that is kept (the boxes round it)
+    _plane_asked = _plane_range = None
     # The planes of the file read, and which was: a view converted to Solar XY
     # is a file of the one plane
     _plane_read = Planes(), 0
@@ -250,29 +266,30 @@ class PlanesMixin:
             self._planes = read.planes
         if self.plane_stepper is not None:
             self.plane_stepper.show_planes(self._planes, self.plane)
+        self.timeline.take_planes()
 
-    def show_plane(self, index):
+    def show_plane(self, index, display=None):
         """Show the plane of the image with the number ``index`` (from 0), as
         the image is looked at now: its view, marks and display stay, and a
-        range that was found from the pixels is found anew. Returns whether
-        it is shown: if it cannot be read, or the user cancels (None), the
-        plane stays."""
+        range that was found from the pixels is found anew, unless ``display``
+        (a _shown_display) is the one to keep. Returns whether it is shown:
+        if it cannot be read, or the user cancels (None), the plane stays."""
         if self.current_image_data is None or not 0 <= index < self.plane_count:
             return False
-        if index == self.plane:
+        if index == self.plane and display in (None, self._shown_display()):
             return True
         # The range a linked pane hands over, or the one to be kept, is no
         # longer one found from the pixels
-        rule, shown = self.range_rule, self._shown_display()
-        held = self._taken_range() or (shown[1:] if self.range_locked and shown is not None else None)
+        rule, shown = self.range_rule, display or (self._shown_display() if self.range_locked else None)
+        held = self._taken_range() or (shown and shown[1:])
         if held is not None:
             self.show_range(*held)
             self.show_range_preset(None)
-        self._plane_asked = index, self.plane_count
+        self._plane_asked, self._plane_range = (index, self.plane_count), held
         try:
             done = self._show_plane_asked()
         finally:
-            self._plane_asked = None
+            self._plane_asked = self._plane_range = None
         if done:
             self.show_status_message(self.plane_shown().label)
             QTimer.singleShot(0, self._prefetch_neighbour_files)
@@ -345,4 +362,14 @@ def _restore_plane(pane, saved, _files):
     pane._plane_asked = int(saved["number"]), int(saved["of"])
 
 
-pane_entry("plane", _save_plane, _restore_plane)
+def _say_other_planes(pane, saved, files):
+    """The file was written anew since the session was saved, with other
+    planes: which of them is the one it had cannot be told."""
+    now, before = pane.plane_count, int(saved["of"])
+    if now != before:
+        files.notes.append(
+            f"{pane.shown_name()} has {now} plane{'' if now == 1 else 's'} now, not {before}: its first is shown."
+        )
+
+
+pane_entry("plane", _save_plane, _restore_plane, _say_other_planes)

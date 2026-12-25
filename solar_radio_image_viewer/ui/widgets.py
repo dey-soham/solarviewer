@@ -17,6 +17,7 @@ Pieces every window is built from, so they all read the same way.
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
 - ``NumberEdit``: a line edit for a number of any size, kept in full
+- ``PercentEdit``: one for a part of something in per cent, or several
 - ``inline_unit``: a unit in the right end of a line edit
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
@@ -25,9 +26,10 @@ Pieces every window is built from, so they all read the same way.
 """
 
 import math
+import re
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
+from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QRegExpValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -49,6 +51,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .geometry import fit_width_to_text
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
 
@@ -446,6 +449,11 @@ class NumberEdit(QLineEdit):
     def value(self):
         return self._value
 
+    def says_number(self):
+        """Whether the text is a number, value() then: while it is typed it
+        can be none."""
+        return self._number(self.text()) is not None
+
     def setValue(self, value):
         value = float(value)
         changed = value != self._value
@@ -472,6 +480,91 @@ class NumberEdit(QLineEdit):
             self.setText(self._written())
         # A long number would otherwise show its end, hiding sign and digits
         self.setCursorPosition(0)
+
+
+class PercentEdit(QLineEdit):
+    """A field for a part of something in per cent, from ``low`` to ``high``, or
+    for ``several`` of them with commas between: typed, or changed by ``step``
+    with the wheel and the arrow keys (Page Up and Page Down: ten times that)."""
+
+    changed = pyqtSignal(tuple)  # by the user: the numbers in it
+
+    def __init__(self, low, high, step=1, several=False, parent=None):
+        super().__init__(parent)
+        self._low, self._high, self._step, self._several = low, high, step, several
+        self._values, self._turned = (), 0
+        self.setValidator(QRegExpValidator(QRegExp(r"[\d., ]*"), self))
+        self.setAlignment(Qt.AlignRight)
+        inline_unit(self, "%")
+        self._write()
+        self.editingFinished.connect(self._typed)
+
+    def values(self):
+        return self._values
+
+    def set_values(self, values):
+        if tuple(values) != self._values:
+            self._values = tuple(values)
+            self._write()
+
+    def _write(self):
+        """The numbers as text, of more than two the first and the last while
+        the keyboard is elsewhere."""
+        numbers = [f"{value:.3g}" for value in self._values]
+        text = ", ".join(numbers)
+        if len(numbers) > 2 and not self.hasFocus():
+            text = f"{numbers[0]}…{numbers[-1]}"
+        self.setText(text)
+        self.setCursorPosition(0)
+        fit_width_to_text(self, "00…00 %" if len(numbers) > 1 else "00.0 %" if "." in text else "00 %")
+
+    def _typed(self):
+        text = self.text() if self._several else self.text().replace(",", ".")
+        if "…" not in text:  # (else nothing was typed)
+            parts = re.findall(r"\d*\.?\d+", text)[: None if self._several else 1]
+            self._take(round(min(max(float(part), self._low), self._high), 1) for part in parts)
+        self._write()
+
+    def _take(self, values):
+        values = tuple(sorted(set(values)))
+        if values and values != self._values:
+            self._values = values
+            self._write()
+            self.changed.emit(values)
+
+    def _turn(self, steps):
+        """All of them higher by so many steps, as far as each can go."""
+        moved = [round(value + steps * self._step, 1) for value in self._values]
+        if moved and self._low <= moved[0] and moved[-1] <= self._high:
+            self._take(moved)
+        elif len(moved) == 1:
+            self._take([min(max(moved[0], self._low), self._high)])
+
+    def wheelEvent(self, event):
+        self._turned += event.angleDelta().y()
+        steps = int(self._turned / 120)
+        self._turned -= 120 * steps
+        if steps:
+            self._turn(steps)
+        event.accept()
+
+    def keyPressEvent(self, event):
+        steps = {Qt.Key_Up: 1, Qt.Key_Down: -1, Qt.Key_PageUp: 10, Qt.Key_PageDown: -10}.get(event.key())
+        if steps is None:
+            super().keyPressEvent(event)
+            return
+        self._typed()  # (what was typed so far counts)
+        self._turn(steps)
+
+    def focusInEvent(self, event):
+        super().focusInEvent(event)
+        self._write()
+        if event.reason() != Qt.MouseFocusReason:
+            self.selectAll()
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        self._write()
 
 
 class _UnitPlacer(QObject):
@@ -545,7 +638,7 @@ class ScrollPage(QScrollArea):
     While there is something to scroll the wheel scrolls, whatever it is
     over: the values of the controls that come under the pointer keep."""
 
-    TURNED = (QComboBox, QAbstractSpinBox, QSlider)  # what the wheel gives another value
+    TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
 
     def __init__(self, body):
         super().__init__()

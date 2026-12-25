@@ -415,13 +415,15 @@ def _sun_in_hour(hour, site):
     every ten minutes of the ``hour`` (since 1970), its end too, at ``site``
     (geocentric x, y, z), as observer.solar_axes and sunpy have them."""
     from astropy import units as u
+    from astropy.coordinates import EarthLocation
     from astropy.time import Time
     from sunpy.coordinates import HeliographicStonyhurst
 
+    from ..coordinates.observer import in_space
     from ..coordinates.sun_seen import suns_from
 
     times = Time((hour + np.linspace(0, 1, _NODES)) * _HOUR, format="unix")
-    observer = _in_space(site or (0, 0, 0), times)
+    observer = in_space(EarthLocation.from_geocentric(*site, unit=u.m) if site else None, times)
     axes = []
     for sun in suns_from(observer, times):
         towards = _unit(*np.radians([sun.ra, sun.dec]))
@@ -432,24 +434,6 @@ def _sun_in_hour(hour, site):
         axes.append([towards, np.cross(towards, north), north])
     place = observer.transform_to(HeliographicStonyhurst(obstime=times))
     return np.array(axes), np.column_stack([place.lon.rad, place.lat.rad, place.radius.to_value(u.m)])
-
-
-def _in_space(site, times):
-    """Where the ``site`` on the Earth (geocentric x, y, z) is at ``times``, a
-    SkyCoord in GCRS with its velocity. EarthLocation.get_gcrs reads the table
-    of the Earth's rotation first, 0.7 s in each process: this takes UTC for
-    UT1 instead, up to 400 m or 0.0006 arcsec of where the Sun is."""
-    import erfa
-    from astropy import units as u
-    from astropy.coordinates import CartesianDifferential, CartesianRepresentation, GCRS, SkyCoord
-
-    tt = times.tt.jd1, times.tt.jd2
-    sky = erfa.pnm06a(*tt)
-    earth = erfa.rz(erfa.gst06(times.utc.jd1, times.utc.jd2, *tt, sky), sky)
-    place = np.array(site, dtype=float) @ earth  # (the inverse turn of each time)
-    speed = np.cross(7.292115e-5 * earth[:, 2], place)
-    moving = CartesianDifferential(speed.T, unit=u.m / u.s)
-    return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m, differentials=moving), obstime=times))
 
 
 # ------------------------------------------------------- from one to the other

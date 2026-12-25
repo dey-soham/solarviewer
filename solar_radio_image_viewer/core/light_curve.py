@@ -6,7 +6,8 @@ the background by the series engine (processing/series.py).
 import logging
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -40,27 +41,37 @@ class Of(NamedTuple):
     # The region is drawn on an image turned to other coordinates: it stays at
     # its place on the Sun, and its corners are from the middle of that image
     turned: bool = False
+    cube: str = ""  # the file they are planes of, if they are
 
 
 class Curve:
-    """What is known of the images ``steps`` (paths), in their order."""
+    """What is known of the images ``steps`` (paths, or the numbers of a
+    cube's planes), in their order."""
 
     def __init__(self, steps, before=None):
         self.steps = steps
         self.values = {name: np.full(len(steps), np.nan) for name in CURVES}
         self.done = np.zeros(len(steps), bool)  # (an image that cannot be measured is done, too)
-        self.unit = ""  # of the images' values
+        self.units = [None] * len(steps)  # of the values of each image, None until they are known
         if before is not None:  # the curve of the same, before there were other images
-            self.unit = before.unit
             places = {step: place for place, step in enumerate(before.steps)}
             for place, step in enumerate(steps):
                 if step in places:
                     self.done[place] = before.done[places[step]]
+                    self.units[place] = before.units[places[step]]
                     for name, values in self.values.items():
                         values[place] = before.values[name][places[step]]
 
     def unit_of(self, name):
-        return QUANTITIES[name].unit(self.unit)
+        """The unit of ``name``, by that of most images' values."""
+        known = Counter(unit for unit in self.units if unit is not None)
+        return QUANTITIES[name].unit(known.most_common(1)[0][0] if known else "")
+
+    def in_one_unit(self, name):
+        """The values of ``name`` in its one unit: NaN for an image in another,
+        such as a map in K exported beside the images in Jy/beam."""
+        unit, own = self.unit_of(name), QUANTITIES[name].unit
+        return np.where([of is None or own(of) == unit for of in self.units], self.values[name], np.nan)
 
 
 class LightCurve(QObject):
@@ -101,7 +112,7 @@ class LightCurve(QObject):
         missing = np.flatnonzero(~curve.done)
         run = self._run = object() if len(missing) else None
         if run is not None:
-            order = missing[_spread(len(missing))].tolist()
+            order = missing[spread(len(missing))].tolist()
             threading.Thread(
                 target=self._measure, args=(run, what, curve, order, turned), name="light-curve", daemon=True
             ).start()
@@ -135,9 +146,9 @@ class LightCurve(QObject):
             if drawn_on is not None and row.note.startswith("Not moved"):
                 lost.append(place)  # (it is not known where the region is in it)
             elif row.values is not None:
+                curve.units[place] = row.unit
                 for name, value in row.values[0].items():
                     curve.values[name][place] = np.nan if value is None else value
-                curve.unit = row.unit
             curve.done[place] = True
             if time.monotonic() - told > TELL_S:
                 told = time.monotonic()
@@ -147,13 +158,25 @@ class LightCurve(QObject):
             if self._run is run and not sip.isdeleted(self):
                 self.grown.emit(curve)
 
+        def measure(paths, settings, took, workers):
+            if self._run is run:
+                measure_series(
+                    paths, settings, [region], tuple(CURVES),
+                    reference=drawn_on, follow_sun=drawn_on is not None,
+                    workers=workers, on_result=took, cancelled=lambda: self._run is not run,
+                )
+
+        def measure_plane(index):
+            settings = what.settings._replace(plane=curve.steps[order[index]])
+            measure([what.cube], settings, lambda _at, row: took(index, row), 1)
+
+        at_once = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
         try:
-            # (a process stays free, for the pictures of the images)
-            measure_series(
-                [curve.steps[place] for place in order], what.settings, [region], tuple(CURVES),
-                reference=drawn_on, follow_sun=drawn_on is not None,
-                workers=max(1, WORKERS - 1), on_result=took, cancelled=lambda: self._run is not run,
-            )
+            if what.cube:
+                with ThreadPoolExecutor(at_once, "light-curve") as planes:
+                    list(planes.map(measure_plane, range(len(order))))
+            else:
+                measure([curve.steps[place] for place in order], what.settings, took, at_once)
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
         if lost and file_signature(drawn_on) != drawn:
@@ -162,7 +185,7 @@ class LightCurve(QObject):
             self._ended.emit(run, curve)
 
 
-def _spread(count):
+def spread(count):
     """The numbers from 0 to below ``count`` in an order in which its
     beginning, however short, is spread over all of them."""
     step = 1 << max(0, (count - 1).bit_length() - 5)

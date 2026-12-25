@@ -5,6 +5,38 @@ window's and the videos'.
 
 import numpy as np
 
+from .regions import statistics
+from .rms import noise_box
+
+PERCENTILES = {"p01_999": (0.1, 99.9), "p1_99": (1, 99), "p5_95": (5, 95)}
+LARGE = 1_000_000  # pixels: from as many on the percentiles are found the quicker way
+
+
+def _percentiles(data, percents):
+    """The ``percents`` of ``data``, as np.nanpercentile has them. To put a
+    large image in order takes that a quarter of a second: here it is done
+    with the ends alone, which a sample of the pixels says where to begin."""
+    data = np.asarray(data)
+    if data.size < LARGE:
+        return tuple(np.nanpercentile(data, percents))
+    data = data.ravel(order="K")
+    count = data.size - np.count_nonzero(np.isnan(data))
+    sample = data[:: data.size // 100_003]
+    found = []
+    for percent in percents:
+        low = percent < 50
+        near = np.nanpercentile(sample, 2 * percent if low else 2 * percent - 100)
+        end = data[data <= near] if low else data[data >= near]
+        # The place it has among those, between two of them
+        place = percent / 100 * (count - 1) - (0 if low else count - end.size)
+        below = int(place)
+        if not 0 <= place < end.size - 1:  # (the sample misled)
+            return tuple(np.nanpercentile(data, percents))
+        end.partition((below, below + 1))
+        one, next_one = float(end[below]), float(end[below + 1])
+        found.append(one + (next_one - one) * (place - below))
+    return tuple(found)
+
 
 def compute_range(data, mode):
     """Return ``(vmin, vmax)`` for ``data`` using a named range mode.
@@ -23,18 +55,31 @@ def compute_range(data, mode):
         return 0.0, float(np.nanmax(data))
     if mode == "zero_p99.5":
         # 99.5 percentile avoids hot pixels
-        return 0.0, float(np.nanpercentile(data, 99.5))
-    if mode == "p1_99":
-        return np.nanpercentile(data, 1), np.nanpercentile(data, 99)
-    if mode == "p01_999":
-        return np.nanpercentile(data, 0.1), np.nanpercentile(data, 99.9)
-    if mode == "p5_95":
-        return np.nanpercentile(data, 5), np.nanpercentile(data, 95)
+        return 0.0, float(_percentiles(data, (99.5,))[0])
+    if mode in PERCENTILES:
+        return _percentiles(data, PERCENTILES[mode])
     if mode == "median_rms":
         median_val = np.nanmedian(data)
         rms_val = np.sqrt(np.nanmean((data - median_val) ** 2))
         return median_val - 3 * rms_val, median_val + 3 * rms_val
     raise ValueError(f"Unknown range mode: {mode!r}")
+
+
+def range_found(data, mode, rms_box):
+    """(vmin, vmax) of ``data`` by a compute_range ``mode`` as the window has
+    it, and what it was found by: one in σ takes the noise in the ``rms_box``,
+    as all else in σ ("box_rms"), or without any there the spread of the whole
+    image; one with nothing between its ends is the whole range ("minmax")."""
+    if mode == "median_rms":
+        box = noise_box(data, rms_box)[0]
+        noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
+        if noise:
+            median = float(np.nanmedian(data))
+            return median - 3 * noise, median + 3 * noise, "box_rms"
+    vmin, vmax = compute_range(data, mode)
+    if vmax <= vmin:
+        return *compute_range(data, "minmax"), "minmax"
+    return vmin, vmax, mode
 
 
 def about_no_change(vmin, vmax, ratio=False, stretch="linear"):

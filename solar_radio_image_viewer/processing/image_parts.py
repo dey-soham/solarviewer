@@ -19,6 +19,7 @@ from .fits_io import (
     is_fits,
     readable_image_path,
     repacking,
+    write_with_beams,
 )
 from .image_meta import beam_shown, casa_info, header_frequency, set_time
 from .maps import beam_arcsec
@@ -53,24 +54,11 @@ def take_stokes(header, data, stokes):
     return header, plane
 
 
-def write_with_beams(outfile, header, data, hdul, stokes=None):
-    """Write the FITS file ``outfile`` of an image made of that of the open
-    file ``hdul``, pixel by pixel: all its planes, or its ``stokes`` plane
-    alone. Where each plane has a beam of its own (a cube of tclean), the
-    header says no more than that there is a table of them (CASAMBM), which
-    comes along: without it the image has no beam."""
-    from astropy.io import fits
-
-    written = fits.HDUList([fits.PrimaryHDU(data, header)])
-    if "BEAMS" in hdul:
-        beams = hdul["BEAMS"].copy()
-        if stokes is not None and "POL" in beams.columns.names:
-            labels = fits_stokes_labels(hdul[0].header) or []
-            rows = beams.data[beams.data["POL"] == (labels.index(stokes) if stokes in labels else 0)]
-            beams = fits.BinTableHDU(rows, beams.header)
-            beams.data["POL"], beams.header["NPOL"] = 0, 1
-        written.append(beams)
-    written.writeto(outfile, overwrite=True)
+def stokes_place(header, stokes):
+    """Which plane along the Stokes axis of the image is its ``stokes``, from
+    0; the first, if it is made from others."""
+    labels = fits_stokes_labels(header)
+    return labels.index(stokes) if stokes in labels else 0
 
 
 def write_as_fits(imagename, outfile, stokes=None):
@@ -80,7 +68,8 @@ def write_as_fits(imagename, outfile, stokes=None):
 
     if stokes is not None:
         with as_fits(imagename, f"{outfile}.whole.fits") as path, fits.open(path) as hdul:
-            write_with_beams(outfile, *take_stokes(hdul[0].header, hdul[0].data, stokes), hdul, stokes)
+            header, data = take_stokes(hdul[0].header, hdul[0].data, stokes)
+            write_with_beams(hdul, outfile, data, header, stokes_place(hdul[0].header, stokes))
     elif is_casa_image(imagename):
         export_casa_image(imagename, outfile)
     elif not is_fits(imagename):
@@ -224,4 +213,4 @@ def cut_region(imagename, outfile, box, region=None):
         for key in STORAGE_KEYS:
             header.remove(key, ignore_missing=True)
         header.add_history(f"Pixels {xlow + 1} to {xhigh}, {ylow + 1} to {yhigh} cut out with SolarViewer")
-        write_with_beams(outfile, header, part, hdul)
+        write_with_beams(hdul, outfile, part, header)

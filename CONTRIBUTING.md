@@ -27,6 +27,7 @@ lists every folder. In short:
 | `viewer.py` | The main window and the image tab, which combines the mixins below |
 | `core/` | The tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
 | `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar X/Y and K views, solar disk |
+| `analysis/` | The Time series window: a page is a module of its own; the numbers come from `processing/series.py` |
 | `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, measuring a series of images, CASA tasks |
 | `dialogs/`, `ui/` | Dialogs, one module each; shared widgets, themes and helpers |
 | `coordinates/`, `video/`, `remote/` | Helioprojective conversion and phase shift; Create video; SSH/SFTP access |
@@ -84,7 +85,12 @@ images in one picture are a composite, whose engine has no Qt:
 `composite_images.py` (reading them), `composite_rules.py` (from which value to
 which each is drawn), `composite_words.py` (what is written about it, always
 from the numbers it was drawn with) and `composite_look.py` (all that as
-Matplotlib artists).
+Matplotlib artists). In the window (`core/composite.py`) `pane.composite` is None or
+a composite, which never changes: `pane.set_composite()` puts another in its
+place. The pane keeps one image of its own, and the cursor, statistics,
+regions, fits and data exports are of that one. What needs the colours of the
+one image asks `pane.why_no_colours()`, or needs `ONE_IMAGE_NEEDED` in the
+menus.
 
 **What a pane is set to** comes back with a session. A feature that keeps
 something new about a pane registers it with `core/session.pane_entry()`: how
@@ -112,7 +118,10 @@ thread (drawing, building windows) goes in `ui/busy.busy("Drawing…", self)`,
 which gives the wait cursor and a pill saying what is happening; a small
 process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
 thread is held up. For work in a QThread use `begin_activity(blocking=False)`
-or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`.
+or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`. Keep
+the QThread itself (in a set of its class, say) until its `finished` signal,
+not until its own signal that the work is done: Qt aborts the application when
+the object is deleted while the thread still runs.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Abort works at once.

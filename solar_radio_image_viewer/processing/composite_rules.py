@@ -14,7 +14,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .composite_images import LayerImage, most_polarised, span
+from .composite_images import LayerImage, most_polarized, span
 from .layer_geometry import source_pixels
 from .maps import jansky_per_beam
 
@@ -82,7 +82,7 @@ class Facts(NamedTuple):
         """The numbers of the layers that give colour. Without any the pictures
         have their own colours, not grey."""
         shown = self.shown
-        if not self.composite.colour or (self.composite.kind == "polarisation" and 0 not in shown):
+        if not self.composite.colour or (self.composite.kind == "polarization" and 0 not in shown):
             return []  # (without Stokes I there is no light)
         return shown
 
@@ -98,7 +98,7 @@ def facts_of(composite, images, place, time=None):
     ``time`` is the one for its title, None that of the last layer: the
     highest frequency."""
     count = len(composite.layers)
-    problems = [_problem(image, place, composite.kind == "polarisation" and i == 1) for i, image in enumerate(images)]
+    problems = [_problem(image, place, composite.kind == "polarization" and i == 1) for i, image in enumerate(images)]
     images = [None if problem else image for image, problem in zip(images, problems)]
     held = composite.held if composite.held and len(composite.held) == len(images) else [None] * len(images)
     held = [Range(*values) if values and np.isfinite(values).all() else None for values in held]
@@ -124,7 +124,7 @@ def facts_of(composite, images, place, time=None):
         if image is None:
             layers.append(Drawn(error=problems[i], frequency=layer.frequency))
             continue
-        of_v = composite.kind == "polarisation" and i == 1
+        of_v = composite.kind == "polarization" and i == 1
         shown = _typed(layer, held[i] or ranges[i])
         layers.append(
             _drawn(
@@ -220,14 +220,14 @@ def _ranges(composite, images, frequencies, over):
         highest = max(tops[i] * factors[i] for i in shown)
         tops = [highest / factor if factor else top for factor, top in zip(factors, tops)]
     ranges = [image and _to_the_top(composite, image, top, over) for image, top in zip(images, tops)]
-    if kind == "polarisation" and len(images) > 1 and images[1]:
+    if kind == "polarization" and len(images) > 1 and images[1]:
         ranges[1] = _of_v(*images[:2])
     return ranges, one_scale
 
 
 def _to_the_top(composite, image, top, over):
     """The Range of a radio image that is full at ``top``."""
-    of_i = composite.kind == "polarisation"
+    of_i = composite.kind == "polarization"
     gamma = STOKES_I_GAMMA if of_i else 1.0
     if composite.floor is not None:
         return Range(composite.floor * top, top, gamma)
@@ -257,7 +257,7 @@ def _balanced(layer, image):
 
 def _of_v(i, v):
     """The Range of Stokes ``v`` beside Stokes ``i``: V/I at full colour."""
-    most = most_polarised(i, v, ABOVE_NOISE) if i else 0.0
+    most = most_polarized(i, v, ABOVE_NOISE) if i else 0.0
     full = next((full for full in FULL if full >= most), FULL[-1])
     return Range(-full, full)
 
@@ -267,10 +267,11 @@ def _levels(composite, image, high, of_v):
     parts = composite.levels
     if not composite.contours or (parts is None and composite.kind in ("times", "channels")):
         return ()
-    if composite.kind == "polarisation":
+    if composite.kind == "polarization":
         if not (of_v and image.sigma):
             return ()
         return tuple(sign * part * image.sigma for part in parts or (ABOVE_NOISE,) for sign in (-1, 1))
     if parts is None:
         parts = LEVELS_OF_ONE if sum(layer.shown for layer in composite.layers) == 1 else LEVELS
-    return tuple(part * high for part in parts if part * high >= CLEAR * image.sigma)
+    # (a level of 0 is that of the empty sky)
+    return tuple(part * high for part in parts if part * high >= CLEAR * image.sigma and part * high > 0)

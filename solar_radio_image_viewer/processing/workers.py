@@ -8,6 +8,7 @@ process with no Qt in it. That is also Python 3.14's default on Linux.
 Other platforms keep their default ('spawn' on macOS and Windows).
 """
 
+import logging
 import multiprocessing
 import multiprocessing.connection
 import os
@@ -15,7 +16,38 @@ import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
 
+logger = logging.getLogger(__name__)
+
 _started = None  # in a worker: the jobs_started of its pool, if it has any
+
+# What the main window's workers all use, loaded once in the process they are
+# forked from: each has it at once then, in memory they share. Not CASA, which
+# starts threads as it loads: they would not be there in a process forked then,
+# and whatever waits for them would wait for ever. (numpy sees to its own.)
+SHARED = (
+    "numpy",
+    "astropy.io.fits",
+    "astropy.wcs",
+    "astropy.time",
+    "astropy.coordinates",
+    "matplotlib.figure",
+    "matplotlib.backends.backend_agg",
+)
+
+
+def start_fork_server():
+    """Have the process that workers are forked from start and load SHARED,
+    while the window is still being built: it returns at once. Nothing where
+    workers are not forked from one."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        from multiprocessing import forkserver
+
+        process_context(SHARED)
+        forkserver.ensure_running()
+    except Exception as e:  # (the first worker starts it, then)
+        logger.info("The process for the workers could not be started ahead: %s", e)
 
 
 def process_context(preload=()):
@@ -105,12 +137,18 @@ def call_function(module, name, *args, **kwargs):
 
 # What astropy, numpy and CASA say of a file that is no FITS file, or was cut
 # short (a copy or download that was stopped)
+DAMAGED = "It is not a FITS file, or a damaged one"
 _DAMAGED = (
     "No SIMPLE card found",
     "Empty or corrupt FITS file",
     "buffer is too small for requested array",
     "Error reading from FITS image",
 )
+
+
+def is_damaged(said):
+    """Whether what an error ``said`` means DAMAGED."""
+    return any(words in said for words in _DAMAGED)
 
 
 def reason(error, image=None):
@@ -125,8 +163,8 @@ def reason(error, image=None):
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
     said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
-    if any(words in said for words in _DAMAGED):
-        return "It is not a FITS file, or a damaged one"
+    if is_damaged(said):
+        return DAMAGED
     if isinstance(error, OSError) and error.strerror:
         return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
     if said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception):

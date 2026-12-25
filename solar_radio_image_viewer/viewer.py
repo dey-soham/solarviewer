@@ -73,6 +73,9 @@ from .core import (
     RemoteModeMixin,
 )
 from .core.compare import ImagePage
+from .core.composite import CompositeMixin
+from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
+from .core.composite_layers import CompositeLayersMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -90,7 +93,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy
+from .ui.busy import busy, is_busy
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE
@@ -107,6 +110,7 @@ from .processing.plot_style import (
     DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
     DEFAULT_SUN_GRID_STYLE,
+    clear_figure,
     default_style,
 )
 
@@ -172,8 +176,13 @@ class SolarRadioImageTab(
     ImageStatsMixin,
     SolarEventsMixin,
     PlaybackMixin,
+    CompositeMixin,
+    CompositeControlsMixin,
+    CompositeLayersMixin,
     QWidget,
 ):
+    content_changed = pyqtSignal()  # its files, how it reads them or its regions may be others
+
     def __init__(self, parent=None, tab_name="", on_stage=None):
         super().__init__(parent)
         self.setObjectName(tab_name)
@@ -251,9 +260,10 @@ class SolarRadioImageTab(
 
         # Of the session its image came with (core/session.py): the entries
         # nothing here knows, with that image; and, while the image waits for
-        # a connection to its server, all there is of it
+        # a connection to its server, all there is of it, and where the other
+        # files that names are (core/session.py's Files)
         self.session_unknown = None, {}
-        self.session_waiting = None
+        self.session_waiting = self.session_files = None
 
         # How the image, its differences and its ratios were shown last
         self._looks = {}  # (core/difference.py's Look, by their kind)
@@ -472,13 +482,14 @@ class SolarRadioImageTab(
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why it is no difference
         and why the kept range was not kept if they were to be, that the image
-        is blank if it is, what is the matter with its contours, and why it
-        has no coordinates where there is no CASA."""
+        is blank if it is, what is the matter with its contours and its
+        composite, and why it has no coordinates where there is no CASA."""
         notes = (
             self.difference_note(),
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
             self.contour_note(),
+            self.composite_note(),
             "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
         )
         return " · ".join([message, *filter(None, notes)])
@@ -555,7 +566,7 @@ class SolarRadioImageTab(
         """plot_image with the current parameters."""
         vmin_val, vmax_val = self._range_in_boxes()
         if vmin_val is None:
-            self.apply_auto_range("minmax")  # in the boxes too
+            self.apply_auto_range(self.usual_range())  # in the boxes too
         else:
             self.plot_image(
                 vmin_val,
@@ -628,7 +639,7 @@ class SolarRadioImageTab(
         threshold = self.threshold()
 
         try:
-            vmin_val, vmax_val = self._range_in_boxes()
+            vmin_val, vmax_val = self._plane_range or self._range_in_boxes()
 
             try:
                 gamma = float(self.gamma_entry.text())
@@ -708,6 +719,7 @@ class SolarRadioImageTab(
                 # be cancelled: the draw below only draws
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
+                self.follow_composite()
             if dir_load:
                 self._range_note = ""
                 held = None
@@ -746,7 +758,7 @@ class SolarRadioImageTab(
             elif another_look:
                 self.show_in_its_look(kept)
             elif vmin_val is None or vmax_val is None:
-                self.apply_auto_range("minmax")
+                self.apply_auto_range(self.usual_range())
             elif reload_data and self.range_rule:
                 # Other pixels may be there now (another threshold, RMS box
                 # or resolution): a range found from them is found again
@@ -811,8 +823,9 @@ class SolarRadioImageTab(
         last one to read or to press. ``for_now``: a converted copy of it was
         to be loaded, and what converted it shows the image again (show_view)."""
         self.current_image_data = None
-        self.figure.clear()
+        clear_figure(self.figure)
         if not for_now:
+            self.forget_composite()
             self._reset_hpc_state()
             self.forget_difference()
             self.imagename = None
@@ -824,14 +837,13 @@ class SolarRadioImageTab(
             self.levels.set_data(None)
             if self.page is not None:
                 self.page.pane_renamed(self, "")
-        self.show_empty_hint()
-        self.canvas.draw_idle()
+        self.show_empty_state()
 
     def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
-        instrument's preset or from its minimum to its maximum; in the
-        range a linked pane handed it for its step, if any. A difference has
-        a look of its own, which no preset is for."""
+        instrument's preset or in its usual_range; in the range a linked pane
+        handed it for its step, if any. A difference has a look of its own,
+        which no preset is for."""
         mw = self.window()
         difference = self.compared is not None
         auto_presets = (
@@ -853,9 +865,10 @@ class SolarRadioImageTab(
                 stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
-                vmin_val, vmax_val, _note = self.range_by("minmax")
+                rule = self.usual_range()
+                vmin_val, vmax_val, _note = self.range_by(rule)
                 self.set_range(vmin_val, vmax_val)
-                self.show_range_preset("minmax")
+                self.show_range_preset(rule)
             else:
                 vmin_val, vmax_val = given
                 self.show_range(vmin_val, vmax_val)
@@ -1147,8 +1160,13 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        self.forget_composite()
+        self.leave_composite_server()
         self._drop_copies()
-        self.figure.clear()
+        zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
+        if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
+            zoom_box.disconnect_events()
+        clear_figure(self.figure)
         self.image_plot = None
         self.current_image_data = None
         self._cached_transposed = None
@@ -1210,6 +1228,7 @@ class SolarRadioImageViewerApp(
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
+    CompositeCommandsMixin,
     FittingMixin,
     ExportsMixin,
     ExternalToolsMixin,
@@ -1218,6 +1237,8 @@ class SolarRadioImageViewerApp(
     RemoteModeMixin,
     QMainWindow,
 ):
+    pane_changed = pyqtSignal()  # another pane is the active one, or it has another image
+
     def __init__(self, start=None, fast_preview=False, on_stage=None):
         """``start``, a path or a list of them, is opened by
         :meth:`open_start_image`, once the window is up. ``on_stage(text,
@@ -1246,6 +1267,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
+        self.tab_widget.currentChanged.connect(self._keyboard_to_image)
         self.tab_widget.renamed.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
@@ -1358,15 +1380,17 @@ class SolarRadioImageViewerApp(
         if event.mimeData().hasUrls():
             urls = event.mimeData().urls()
 
-            # Use QTimer to delay processing slightly so the drag operation completes properly
-            from PyQt5.QtCore import QTimer
-
+            # (a moment later, for the drag to end properly)
             QTimer.singleShot(10, lambda: self._process_dropped_urls(urls))
 
             event.acceptProposedAction()
 
     def _process_dropped_urls(self, urls):
-        """Open the files and folders dropped on the window."""
+        """Open the files and folders dropped on the window: one after the
+        other, for a drop comes through while another file is being opened."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
+            return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
         if paths:
             self.open_paths(paths)
@@ -1397,6 +1421,7 @@ class SolarRadioImageViewerApp(
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
+            theme_manager.forget_with(page)
             page.deleteLater()
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
@@ -1425,6 +1450,7 @@ class SolarRadioImageViewerApp(
             self.tabs.append(page)
             self.tab_widget.addTab(page, name)
             self.tab_widget.setCurrentWidget(page)
+            pane.dir_entry.setFocus()  # (a path can be typed at once)
         else:
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
@@ -1440,6 +1466,16 @@ class SolarRadioImageViewerApp(
     def all_panes(self):
         """Every pane of every tab."""
         return [pane for page in self.tabs for pane in page.panes]
+
+    def _keyboard_to_image(self, _index):
+        """The keyboard has come along to the tab that is shown now: its image
+        has it, for Space, the arrows and the letters. (Qt gives it to the
+        first field of a page never seen, as those of a session are.)"""
+        pane, field = self.tab_widget.currentWidget(), self.focusWidget()
+        if pane is None or pane.current_image_data is None or field is None:
+            return
+        if pane.page.isAncestorOf(field):  # (it is not in the tab strip, say)
+            pane.canvas.setFocus()
 
     def set_tab_title(self, page, title, caption=""):
         """Name ``page``'s tab (``caption``: what stands for a name too long
@@ -1464,6 +1500,7 @@ class SolarRadioImageViewerApp(
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.images_changed()
+        self.pane_changed.emit()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""

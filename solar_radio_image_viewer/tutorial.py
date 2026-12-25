@@ -30,7 +30,6 @@ from collections import namedtuple
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
-    QAbstractButton,
     QDialog,
     QFrame,
     QGridLayout,
@@ -47,9 +46,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .dialogs.try_it import ARROW, TryIt, action_name, find_action, find_target  # noqa: F401  (some used by the tests)
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, key_caps, kicker, link_button, rule
+from .ui.widgets import empty_note, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -115,8 +115,8 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]]. With "
-        "several images in the folder, the [[timeline]] is above it.",
+        "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
+        "for [[composites]]. With several images in the folder, the [[timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -141,6 +141,7 @@ _MAIN_WINDOW_LEGEND = (
 _IMAGE_KEYS = (
     ("R", "Reset the view: the whole image"),
     ("1", "Zoom to 1° × 1° about the middle of the view (an image with sky coordinates)"),
+    ("C", "Composite of several images; with one, the image alone or the composite again"),
     (("+", "="), "Zoom in"),
     ("-", "Zoom out"),
     ("Arrow keys", "Move the view"),
@@ -190,6 +191,7 @@ _MENU_KEYS = (
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
     ("Ctrl+Shift+S", "{Image → Export region as sub-image…}"),
     ("Ctrl+R", "{Image → Export region as CASA region…}"),
+    ("Ctrl+Shift+T", "{Tools → Time series…}"),
     ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
@@ -279,10 +281,10 @@ SECTIONS = (
         Figure("main-window", _MAIN_WINDOW_LEGEND),
         Heading("Find a command by its name"),
         Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
-             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
-             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
-             "recent files, and the images of the open folder by a part of their names. What cannot be "
-             "used now is greyed, and says why."),
+             "you look for and press `Enter`. It finds the commands of the menus, the tools and the "
+             "timeline under the image, the inspector's switches and numbers, the Stokes products, "
+             "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
+             "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
         Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
@@ -368,7 +370,7 @@ SECTIONS = (
     Section("timeline", "Images", "The timeline", (
         Para("With several images in its folder, the image has a timeline under it: every image at the "
              "time it was taken, with a light curve of them, and the image on screen marked. Images "
-             "without a time are counted instead."),
+             "without a time are counted instead. A cube of times has one of those ([[planes]])."),
         Heading("Go to an image"),
         Bullets((
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
@@ -397,7 +399,8 @@ SECTIONS = (
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
             "**Statistics** tab gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
-            "say what it shows.",
+            "say what it shows. For the curves of several regions, and their numbers, see "
+            "[[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
         )),
@@ -415,8 +418,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
-             "they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
+             "themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -425,7 +428,7 @@ SECTIONS = (
                  "File → Open session…"),
             "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
             "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
-            "keeps what has opened so far.",
+            "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
             "Saved in the folder of its images, a session can be moved or given to others together "
@@ -603,6 +606,8 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
+            "the light curve is theirs.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
         Heading("Difference images"),
@@ -617,8 +622,9 @@ SECTIONS = (
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
-            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
-            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "The range is as wide below zero as above it, and leaves the few pixels that changed most "
+            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
             "In **K** and **Solar XY** both images are converted first, and then compared.",
@@ -627,6 +633,56 @@ SECTIONS = (
         )),
         Tip("In RA/Dec the Sun itself moves, by about 2.5′ an hour: for a base from much earlier, "
             "switch to **Solar XY**, where the two are laid on each other by the Sun."),
+    )),
+    Section("composites", "Images", "Composite images", (
+        Para("A composite shows several images in one picture, each in a colour of its own: where a "
+             "burst is at every frequency, seen at once."),
+        Steps((
+            "Open the image of one frequency and press `C`, or the button with the three circles at the "
+            "right end of the bar under the image. A card says what can be made of the image, and with "
+            "which others.",
+            "Press `Enter` for **All frequencies at this time**. The others come from the image's folder, "
+            "or from the FREQ_…MHz folders beside it: of each frequency the image nearest in time. "
+            "**Other folder…** looks elsewhere. The channels of a cube are found in it.",
+            "`C` shows the tab's own image alone, and the composite again. "
+            "{Image → Composite → Close composite} ends it.",
+        )),
+        Heading("What the picture says"),
+        Bullets((
+            "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
+            "peak on, the brighter the nearer to the peak, and a contour at 50 %.",
+            "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
+            "the key beside the picture has the peaks. **One scale** draws all of them up to one "
+            "brightness temperature instead, where every beam and frequency is known.",
+            "The dashed circle is the Sun's limb. The dashed ellipses at the lower left are the largest "
+            "and the smallest beam.",
+            "An image taken a little earlier or later than the title says has its offset beside its "
+            "name (+0.7 s). A frequency without an image near in time is not drawn, and says **no "
+            "image**.",
+        )),
+        Heading("The images one by one"),
+        Para("**Layers**, in the **Display** tab, lists the images with their peaks; with the pointer on "
+             "the image, with their values there."),
+        Bullets((
+            "The eye hides an image, and with `Alt` held down all the others. A click on its colour "
+            "offers more colours, a right-click everything there is to do with it.",
+            "A click on a row makes its image the tab's own, the one highlighted. The cursor, the "
+            "statistics, the regions and a fit are of that image, the same as without a composite.",
+            "**Colour from** and **Contours at** set from what part of its peak an image is seen, and "
+            "where its contours lie: type them (30, 50, 70 for three contours), or turn the mouse "
+            "wheel over them. Their switches leave out the colours or the contours.",
+            "**Add image…** goes back to the card, to tick other frequencies in the list at the right "
+            "of a row: up to eight in colour, twelve as contours. **Reset** undoes what was changed.",
+        )),
+        Heading("Contours over the image"),
+        Para("{Image → Composite → Contours of every frequency} leaves the image as it is, in its own "
+             "colormap and range, and draws a contour of every frequency over it."),
+        Bullets((
+            "`[` and `]` take every image of a composite to its next time, with the view, the colours "
+            "and what is hidden as they are.",
+            "Colormap, stretch and range are those of the one image: they are greyed while the colours "
+            "are on. Images without sky coordinates cannot be put together, nor can differences.",
+        )),
     )),
     Section("navigation", "Images", "Moving around the image", (
         Heading("With the mouse"),
@@ -679,7 +735,8 @@ SECTIONS = (
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. A region that falls "
-             "off the new image is removed."),
+             "off the new image is removed. The [[time-series|Time series window]] measures all the "
+             "images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
@@ -728,6 +785,57 @@ SECTIONS = (
         Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
             "until you choose another tool (`H` for **Pan** clears them)."),
     )),
+    Section("time-series", "Measure and annotate", "Light curves and spectra", (
+        Para("The **Time series** window measures all the images of the folder: a curve for each region "
+             "and one for the whole image. It stays open beside the main window, and the two follow "
+             "each other."),
+        Steps((
+            "Open an image of the folder, and draw a region round each source ([[regions]]).",
+            Item("{Tools → Time series…|Ctrl+Shift+T} opens the window. It measures while you go on "
+                 "working, and again by itself when you draw, move or delete a region, choose another "
+                 "Stokes product, or go to another folder, pane or tab.",
+                 "Tools → Time series…"),
+            "Choose under **Quantity** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
+            "brightness temperature**, **RMS**, where the peak is, and more. The regions on the image "
+            "have the colours and the names of their curves meanwhile.",
+        )),
+        Heading("Light curves"),
+        Bullets((
+            "The mark is at the image on screen. Drag it along, or click a point, and the main window "
+            "goes to that image. The left and right arrow keys step from image to image, `Home` and "
+            "`End` go to the first and the last, and `Space` plays them.",
+            "Rest the pointer on the plot for the values of all the curves there. The tick before a "
+            "curve's name hides it, or shows it again.",
+            "Drag over the plot, turn the wheel, or type a time at the top, and only the images of that "
+            "time are measured and shown. **Whole range**, or a double-click on the plot, takes them "
+            "all again.",
+            "**÷ median** divides each curve by its median over the time shown, to compare how much "
+            "they change.",
+            "**Regions follow the Sun**: the Sun moves through images in RA/Dec, and each region with "
+            "it. Off, the regions stay at the same pixels.",
+        )),
+        Heading("Several frequencies"),
+        Bullets((
+            "Images at several frequencies have a curve for each, of the region chosen under "
+            "**Region**. The menu at the top chooses one of the frequencies.",
+            "Where each frequency has a folder of its own beside the others, named for it "
+            "(FREQ_110.74MHz), that menu measures them all together.",
+            "**Spectrum** shows the quantity against frequency, in the images of the time on screen or "
+            "as the **Mean** over the time range, with a **Power law** through the points and its index "
+            "under each curve's name. Drag over the plot, or type two frequencies, for the band it "
+            "goes through.",
+            "A cube has a spectrum of its channels; click one to show it ([[planes]]).",
+        )),
+        Heading("Save the numbers, or a figure"),
+        Bullets((
+            "**Save data…** writes the numbers shown, or those of every quantity, as a table (CSV) "
+            "whose first lines say what was measured, in which files and how.",
+            "**Export figure…** draws the plot for a paper, as PNG, PDF or SVG.",
+            "**Copy** (`Ctrl+C`) puts the numbers shown on the clipboard, for a spreadsheet.",
+        )),
+        Tip("The images are measured as the main window reads them: with **Fast load** on, at its "
+            "reduced resolution. Of a difference, the images themselves are measured."),
+    ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
             "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
@@ -787,7 +895,7 @@ SECTIONS = (
              "images side by side in one tab."),
         Heading("Side by side"),
         Steps((
-            "Choose a layout at the right end of the bar under the image: **One image**, **Two images "
+            "Choose a layout near the right end of the bar under the image: **One image**, **Two images "
             "side by side**, **Up to four images in a grid** or **Up to six images in two rows of "
             "three**.",
             "An empty pane offers **Add image…**, or takes a file dropped on it.",
@@ -826,7 +934,8 @@ SECTIONS = (
         Heading("A figure"),
         Bullets((
             Item("{File → Export figure…|Ctrl+S|Ctrl+E} saves the image as it is shown, with its axes, "
-                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG.",
+                 "colorbar, contours, overlays and annotations, as PNG (300 dpi), PDF or SVG; a "
+                 "composite with all of its key.",
                  "File → Export figure…"),
             "Regions are not drawn in it. The ruler's and the profile's lines are, while their tool "
             "is chosen ([[measuring]]).",
@@ -840,7 +949,8 @@ SECTIONS = (
         Bullets((
             "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
-            "on, the converted image is saved; of a difference, the difference shown.",
+            "on, the converted image is saved; of a difference, the difference shown; of a composite, "
+            "the tab's own image.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
@@ -1305,7 +1415,6 @@ _MARKUP = re.compile(
     r"|\{(?:(?P<scope>[a-z]+):)?(?P<menu>[^{}|]+?)(?:\|(?P<keys>[^{}]+))?\}"
     r"|\[\[(?P<link>[a-z0-9-]+)(?:\|(?P<label>[^\]]+))?\]\]"
 )
-ARROW = "→"
 
 
 def section_by_id(section_id):
@@ -1484,68 +1593,6 @@ def section_text(section):
         if isinstance(block, Keys):
             words += [" ".join(keys) for keys, _ in block_keys(block)]
     return "\n".join(words)
-
-
-# ---------------------------------------------------------------------------
-# Finding the main window's commands
-# ---------------------------------------------------------------------------
-
-_CACHE_SIZE = re.compile(r" \([\d.,]+ ?[KMGT]?i?B\)(?=…$)")
-_ALIASES = {"Switch to dark mode": "Switch to light mode"}
-
-
-def action_name(action):
-    """``action``'s text as the tutorial writes it: no mnemonic, no
-    changing parts (the cache's size; the theme's name; a connection)."""
-    text = _CACHE_SIZE.sub("", action.text().replace("&", ""))
-    if text.startswith("Connected: "):
-        return "Connect…"
-    return _ALIASES.get(text, text)
-
-
-def find_action(window, path):
-    """The QAction at menu ``path`` ("Image → Fit 2D Gaussian") of
-    ``window``'s menu bar, hidden or not, or None."""
-    if window is None or not hasattr(window, "menuBar"):
-        return None
-    names = [name.strip() for name in path.split(ARROW)]
-    actions = window.menuBar().actions()
-    for depth, name in enumerate(names):
-        found = next((a for a in actions if not a.isSeparator() and action_name(a) == name), None)
-        if found is None:
-            return None
-        if depth == len(names) - 1:
-            return found
-        if found.menu() is None:
-            return None
-        actions = found.menu().actions()
-    return None
-
-
-def find_button(window, name):
-    """The icon-only button of ``window``'s current image tab that is called
-    ``name`` (the gears of the inspector), or None."""
-    tabs = getattr(window, "tab_widget", None)
-    tab = tabs.currentWidget() if tabs is not None else None
-    if tab is None:
-        return None
-    # The tab's own controls, wherever they are shown (the inspector of a
-    # page of several images is the page's, not the tab's)
-    owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    return next((b for b in owned + tab.findChildren(QAbstractButton) if b.accessibleName() == name), None)
-
-
-def find_target(window, target):
-    """The QAction or button ``target`` (a menu path or ("button", name)) names, or None."""
-    if isinstance(target, tuple) and target and target[0] == "button":
-        return find_button(window, target[1])
-    return find_action(window, target)
-
-
-def _target_words(target):
-    if isinstance(target, tuple):
-        return f"the {target[1].lower()} button of the inspector"
-    return target
 
 
 # ---------------------------------------------------------------------------
@@ -1847,7 +1894,7 @@ _SECTION_ROLE = Qt.UserRole
 _GROUP_ROLE = Qt.UserRole + 1
 
 
-class TutorialDialog(QDialog):
+class TutorialDialog(TryIt, QDialog):
     """The tutorial, beside the main window (``parent``), whose commands
     its Try it links run. Opens on ``section`` (an id), else on the one
     read last."""
@@ -1985,13 +2032,6 @@ class TutorialDialog(QDialog):
         if role:
             label.setObjectName(role)
         return label
-
-    def _try_button(self, target, text="Try it"):
-        button = link_button(text, lambda: self.run(target))
-        button.setAutoDefault(False)  # (Enter in the search field is not a click)
-        button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self._try_links.append((button, target))
-        return button
 
     def _row(self, marker, text, target=None):
         """A line of a list: its marker (a number or a bullet), its text and
@@ -2216,40 +2256,6 @@ class TutorialDialog(QDialog):
             self.show_section(found)
 
     # -- Try it
-    def run(self, target):
-        """Do ``target`` in the main window: trigger its menu action, or
-        click its button."""
-        found = find_target(self._main, target)
-        if found is None or not found.isEnabled():
-            self.refresh_try_links()
-            return False
-        if isinstance(found, QAbstractButton):
-            found.click()
-        else:
-            found.trigger()
-        return True
-
-    def refresh_try_links(self):
-        """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled, with the reason."""
-        alive = []
-        for button, target in self._try_links:
-            try:
-                found = find_target(self._main, target)
-                hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
-                button.setVisible(not hidden)
-                button.setEnabled(not hidden and found.isEnabled())
-                # (a greyed menu command says in its status tip what it lacks)
-                button.setToolTip(
-                    f"Does it in the main window: {_target_words(target)}"
-                    if button.isEnabled() or hidden
-                    else found.statusTip() or found.toolTip()
-                )
-                alive.append((button, target))
-            except RuntimeError:  # (its page was rebuilt)
-                pass
-        self._try_links = alive
-
     def changeEvent(self, event):
         # Back from the main window: what can be done there may have changed
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():

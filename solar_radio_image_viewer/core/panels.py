@@ -34,6 +34,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
+from ..dialogs import whats_new
 from ..dialogs.form import readable_number
 from ..processing.regions import STATISTICS
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
@@ -459,6 +460,7 @@ class PanelsMixin:
         self.offer_tools(loaded)
         if not loaded:
             self.show_image_summary()
+        self.show_layers()
         self.observation_time = time if loaded else None
         if getattr(self, "page", None) is not None:
             self.page.pane_changed(self)
@@ -473,7 +475,9 @@ class PanelsMixin:
         layout.setContentsMargins(14, 16, 14, 6)
         layout.setSpacing(20)
         layout.addWidget(self._overlays_block())
-        layout.addWidget(self._intensity_block())
+        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
+        self.intensity_block = self._intensity_block()
+        layout.addWidget(self.intensity_block)
         layout.addWidget(self._image_block())
         layout.addStretch()
         return page
@@ -509,7 +513,8 @@ class PanelsMixin:
         """``size`` (what says how large the image is) and, of its
         statistics by name ``found``, those the summary has; nothing
         without an image."""
-        self.image_summary_meta.setText(size)
+        self._image_size = size
+        self.name_image_summary()
         if not size:
             self.image_summary_meta.setToolTip("")
         for name, value in self.image_summary_values.items():
@@ -520,7 +525,7 @@ class PanelsMixin:
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
-        self.plot_style_btn.setToolTip("The figure's title, labels, fonts, colours and margins")
+        self.plot_style_btn.setToolTip("The figure's title, the labels of its axes and colorbar, fonts, colours, ticks and margins")
         block, layout, _ = _block("Overlays", actions=[self.plot_style_btn])
         layout.setSpacing(6)
         grid = QGridLayout()
@@ -995,6 +1000,9 @@ class PanelsMixin:
                                 window.show_remote_connection_dialog, "Ctrl+Shift+R"))
         starts.append(Start("start_download.svg", "Download solar data…", "SDO, SOHO, STEREO, GOES, IRIS",
                             window.launch_data_downloader_gui))
+        if whats_new.unread():
+            starts.append(Start("start_new.svg", f"What's new in {whats_new.VERSION}",
+                                "The main things, each with a link to try it", window.show_whats_new))
         return starts
 
     def _export_sub_image(self):

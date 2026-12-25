@@ -528,6 +528,8 @@ class PaneSync:
         the same Stokes product in the same unit take it."""
         if leader is self._joining or leader is self._stepping or not leader.linked:
             return
+        if leader.painted_composite() is not None:
+            return  # (its image, whose range that is, is not on screen)
         panes = [pane for pane in self.page.panes if pane is not leader and pane.linked]
         self._give_range(vmin, vmax, leader.range_key(), panes)
 
@@ -553,7 +555,7 @@ class PaneSync:
 
     @staticmethod
     def _needs_range(pane, vmin, vmax, key):
-        if pane.current_image_data is None or pane.range_key() != key:
+        if pane.current_image_data is None or pane.range_key() != key or pane.painted_composite() is not None:
             return False
         shown = getattr(pane, "_last_norm_params", None)
         return shown is None or not np.allclose(shown[:2], (vmin, vmax), rtol=1e-9, atol=0)
@@ -813,8 +815,11 @@ class CursorValues(QFrame):
         from .compare import pane_tags
 
         for pane, tag in pane_tags(list(self._captions)).items():
+            self._captions[pane].setToolTip(tag)
             if len(tag) > 14:  # (room for the value beside it: its last part, then)
-                tag = tag.split(" · ")[-1][:14]
+                tag = tag.split(" · ")[-1]
+            if len(tag) > 14:  # ("13:25:05 −…", of a difference)
+                tag = f"{tag[:11].rstrip()}…"
             self._captions[pane].setText(tag)
 
     def show_values(self, values):
