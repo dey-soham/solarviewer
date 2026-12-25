@@ -108,12 +108,12 @@ class HelpMixin:
         ("L", "Ruler tool (measure a distance)"),
         ("P", "Profile tool (the values along a line)"),
         ("A", "Annotate tool (text, arrows and shapes on the image)"),
-        ("Delete  or  Backspace", "Delete the selected region or annotation"),
+        ("Delete  or  Backspace", "Delete the selected region (Rectangle, Ellipse) or annotation (Annotate tool)"),
         ("Enter", "Change the selected annotation (Annotate tool)"),
         (
             "Esc",
-            "Stop the images that play; leave a text field (the keys above then work again); deselect "
-            "the region or annotation; give up a half-drawn ruler or profile line",
+            "Stop the images that play; leave a text field (the keys above then work again); with its "
+            "tool, deselect the region or annotation, or give up a half-drawn ruler or profile line",
         ),
     ]
 
