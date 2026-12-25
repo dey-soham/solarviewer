@@ -506,7 +506,7 @@ class _Sun(_Page):
         self.heading("Date", copied=False)
         self.date = set_mono(QLineEdit(datetime.now(timezone.utc).strftime(TIME_FORMAT)), small=True)
         self.date.setAccessibleName("Date and time")
-        self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM:SS, or the day alone (Alt+Down: calendar)")
+        self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM[:SS], or the day alone (Alt+Down: calendar)")
         self.date.textEdited.connect(self._work_out)
         attach_date_picker(self.date, self._work_out)
         self.add("UTC", self.date)
@@ -536,7 +536,7 @@ class _Sun(_Page):
     def _moment(self):
         """The date typed, or None if it is not one."""
         text = self.date.text().strip().replace("T", " ")
-        for form in (TIME_FORMAT, DAY_FORMAT):
+        for form in (TIME_FORMAT, "%Y-%m-%d %H:%M", DAY_FORMAT):
             try:
                 return datetime.strptime(text, form)
             except ValueError:
