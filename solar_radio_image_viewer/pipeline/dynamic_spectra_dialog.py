@@ -2361,6 +2361,8 @@ class DynamicSpectraDialog(QDialog):
         if self._state != IDLE:
             self._sync_run_on_buttons()
             return
+        if kind == self._last_view and (kind == "local" or self._conn is not None):
+            return  # (what was entered and found there stays)
         if kind == "local":
             self._drop_connect_attempt()  # or its answer would bring the Server view back
         if kind == "server":
@@ -2526,7 +2528,7 @@ class DynamicSpectraDialog(QDialog):
                 self._signed_in_again(conn, followed)
         elif conn is not None:
             self._connected_ok(conn)
-        elif self._conn is None:
+        elif self._conn is None and self._is_server():
             self._switch_view("local")
             self._scan_soon()
 
