@@ -1403,6 +1403,7 @@ class SolarRadioImageViewerApp(
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
+            theme_manager.forget_with(page)
             page.deleteLater()
             # (closing the current tab moves on without always saying so)
             self.update_window_title()

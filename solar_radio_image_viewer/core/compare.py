@@ -1055,6 +1055,7 @@ class ImagePage(QWidget):
         index = self.slots.index(pane)
         self.slots[index] = None
         frame = self.frames.pop(pane)
+        self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
@@ -1069,6 +1070,7 @@ class ImagePage(QWidget):
         pane.cleanup()
         self._grid.removeWidget(frame)
         frame.setParent(None)
+        theme_manager.forget_with(frame)
         frame.deleteLater()
         self._place_panes()
         self.refresh_timelines()

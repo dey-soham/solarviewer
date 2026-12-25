@@ -10,7 +10,7 @@ indicator images.
 
 import os
 from PyQt5.QtGui import QFontDatabase, QFont
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QApplication, QWidget
 
 from .icons import PACKAGE_DIR, get_resource_path
@@ -2056,8 +2056,7 @@ class ThemeManager:
         ``owner`` (a QObject; for a bound method, its object) exists."""
         if owner is None:
             owner = getattr(callback, "__self__", None)
-        # (those of a window closed since would hold on to all it had, until the next theme change)
-        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+        self.forget_deleted()
         if all(registered != callback for registered, _ in self._callbacks):
             self._callbacks.append((callback, owner))
 
@@ -2069,10 +2068,20 @@ class ThemeManager:
         """Unregister every callback registered for ``owner``."""
         self._callbacks = [(c, o) for c, o in self._callbacks if o is not owner]
 
+    def forget_deleted(self):
+        """Drop the callbacks of what Qt has deleted (closed windows, tabs):
+        each holds on to all its window had."""
+        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+
+    def forget_with(self, widget):
+        """The callbacks of ``widget``, which is about to be deleted, and of
+        all in it are dropped once it is gone, not only with the next one
+        registered: what was in it, an image say, may be large."""
+        widget.destroyed.connect(lambda: QTimer.singleShot(0, self.forget_deleted))  # (its children go after it)
+
     def _notify_callbacks(self):
         """Notify all registered callbacks of theme change."""
-        # Callbacks of widgets deleted since (closed tabs, dialogs) go
-        self._callbacks = [(c, o) for c, o in self._callbacks if not _qt_deleted(o)]
+        self.forget_deleted()
         for callback, _owner in list(self._callbacks):
             try:
                 callback(self._current_theme)
