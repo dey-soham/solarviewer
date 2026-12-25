@@ -21,6 +21,7 @@ from .image_meta import (
     remember_casa_info,
     remember_fits_header,
     sky_axes,
+    sky_frame,
 )
 from .stokes import (
     SUN_RADIUS_ARCMIN,
@@ -212,7 +213,8 @@ def get_pixel_values_from_image(
     finally:
         ia_tool.close()
 
-    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius)
+    solar = uses_rms(stokes) and sky_frame(imagename) == "solar"
+    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, solar)
     return pix, csys, info.beam
 
 

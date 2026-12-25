@@ -245,14 +245,15 @@ def sun_limit(radius_arcmin):
 
 
 def stokes_product(
-    stokes, planes, thres, rms_box, csys=None, sun_radius_arcmin=SUN_RADIUS_ARCMIN
+    stokes, planes, thres, rms_box, csys=None, sun_radius_arcmin=SUN_RADIUS_ARCMIN, solar=False
 ):
     """The ``stokes`` product from ``planes`` ({label: [x, y] array}, those
     named by ``planes_needed``).
 
     A ratio or the polarization angle is given only where it was measured:
     where its numerator (or the polarized intensity) reaches ``thres`` times
-    its RMS in ``rms_box`` and, given the image's coordinate system ``csys``,
+    its RMS in ``rms_box`` and, given the image's coordinate system ``csys``
+    (with ``solar`` one in Solar X/Y, which CASA's may not say: rms.sun_pixel),
     within ``sun_radius_arcmin`` of the Sun's centre (0 or None: anywhere in
     the image, for emission far from the disk or a Sun that is not where the
     ephemeris has it). Every other pixel is blank (NaN), as is a ratio over a
@@ -266,7 +267,7 @@ def stokes_product(
         radius = sun_limit(sun_radius_arcmin)
         if csys is None or not radius:
             return pix
-        return remove_pixels_away_from_sun(pix, csys, radius)
+        return remove_pixels_away_from_sun(pix, csys, radius, solar)
 
     def ratio(numerator, denominator):
         """``numerator`` over ``denominator`` where the numerator reaches the

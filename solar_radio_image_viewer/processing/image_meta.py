@@ -14,6 +14,8 @@ import os
 import threading
 from collections import OrderedDict
 
+import numpy as np
+
 from .fits_io import _image_hdu_index, is_fits, readable_image_path
 
 logger = logging.getLogger(__name__)
@@ -207,11 +209,23 @@ def axis_degrees(csys):
     return [(marks.get(unit) or u.Unit(unit)).to(u.deg) for unit in csys.units()[0:2]]
 
 
+def pixel_steps(csys):
+    """How far one pixel along x and one along y go on the sky, in degrees
+    along its two axes, by the CASA coordinate system ``csys``: a 2x2 matrix
+    of which each is a column. The increments of an image whose pixel grid is
+    turned against the sky are not the sizes of its pixels unless they are
+    square: the turn holds the rest."""
+    increments = csys.increment()["numeric"][0:2]
+    on_sky = "Direction" in [str(kind) for kind in csys.coordinatetype()]
+    # (CASA gives the matrix by its columns; a linear one is of all its axes)
+    turn = np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
+    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ turn
+
+
 def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
-    increments = csys.increment()["numeric"][0:2]
-    return [abs(float(v) * unit) for v, unit in zip(increments, axis_degrees(csys))]
+    return [float(v) for v in np.hypot(*pixel_steps(csys))]
 
 
 def world_degrees(csys, x, y):
