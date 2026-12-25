@@ -816,10 +816,6 @@ class LogTableModel:
 
     # ---------------------------------------------------------------- lines
 
-    def add_log(self, log_record):
-        """Add a new log record to the model."""
-        self.add_logs([log_record])
-
     def add_logs(self, log_records, unfinished=0):
         """Add new log records to the model, in one update of the table. The
         last ``unfinished`` of them are of a line without its end: the next
