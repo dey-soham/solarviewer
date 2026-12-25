@@ -33,10 +33,19 @@ from .spectra_common import (
 )
 logger = logging.getLogger(__name__)
 
+MARK = "#00f2ff"  # what is marked on the spectrum: a drift, a time, a sample
+
+
+def mark_colour(light):
+    """MARK, or on a ``light`` image a darker one that shows on it."""
+    return "#00708c" if light else MARK
+
 
 def tick_font():
     """A plot's tick values: monospace, in the meta size."""
     font = QFont(MONO_FAMILY, FONT_META)
+    # (a painter would take the families of the widget's style sheet otherwise)
+    font.setFamilies([MONO_FAMILY])
     font.setStyleHint(QFont.TypeWriter)
     return font
 
@@ -361,6 +370,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
     samplePicked = pyqtSignal(float, float)
     # The view moved or zoomed along time
     timesInView = pyqtSignal()
+    # The spectrum was drawn (again), or taken off
+    drawn = pyqtSignal()
 
     AXIS_WIDTH = 52  # of the frequency axis (the time bar lines up with it)
     AXIS_HEIGHT = 30  # of the time axis
@@ -783,6 +794,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._align_share_plot()
         self._mark_profile()
         self._read_again()
+        self.drawn.emit()
 
     # Values sampled for the percentile limits (enough for stable limits)
     LIMIT_SAMPLES = 1_000_000
@@ -1201,7 +1213,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 start_pos.x(), start_pos.y(), 0, 0
             )
             # Neon Cyan main line
-            self._roi_rect_item.setPen(pg.mkPen("#00f2ff", width=2.5))
+            self._roi_rect_item.setPen(pg.mkPen(MARK, width=2.5))
 
             # Clip the ViewBox so child items don't paint outside
             from PyQt5.QtWidgets import QGraphicsItem
@@ -1308,7 +1320,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """The line of the measurement, from the start clicked to (x, y)."""
         x1, y1 = self._drift_points[0]
         if self._drift_line is None:
-            self._drift_line = pg.PlotDataItem(pen=pg.mkPen("#00f2ff", width=1.5, style=Qt.DashLine))
+            self._drift_line = pg.PlotDataItem(pen=pg.mkPen(MARK, width=1.5, style=Qt.DashLine))
             self.plot_item.vb.addItem(self._drift_line, ignoreBounds=True)
             self._drift_items.append(self._drift_line)
         self._drift_line.setData([x1, x], [y1, y])
@@ -1319,15 +1331,15 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._drift_points.append((x, y))
         (t1, f1) = self._drift_points[0]
         if len(self._drift_points) == 1:
-            dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=pg.mkBrush("#00f2ff"), pen=None)
+            dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=pg.mkBrush(MARK), pen=None)
             self.plot_item.vb.addItem(dot)
             self._drift_items.append(dot)
             return
         (t2, f2) = self._drift_points[1]
         self._clear_drift()
         line = pg.PlotDataItem(
-            [t1, t2], [f1, f2], pen=pg.mkPen("#00f2ff", width=2.5),
-            symbol="o", symbolSize=9, symbolBrush="#00f2ff", symbolPen=None,
+            [t1, t2], [f1, f2], pen=pg.mkPen(MARK, width=2.5),
+            symbol="o", symbolSize=9, symbolBrush=MARK, symbolPen=None,
         )
         self.plot_item.vb.addItem(line)
         self._drift_items.append(line)
@@ -1340,7 +1352,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self._time_marker = None
         if t is not None:
             self._time_marker = pg.InfiniteLine(
-                pos=t, angle=90, pen=pg.mkPen("#00f2ff", width=1.5, style=Qt.DashLine)
+                pos=t, angle=90, pen=pg.mkPen(MARK, width=1.5, style=Qt.DashLine)
             )
             self.plot_item.vb.addItem(self._time_marker)
 
@@ -1427,7 +1439,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         x_low, width, y_low, height = self._extent
         if x_low <= x <= x_low + width and y_low <= y <= y_low + height:
             self._profile_mark = pg.ScatterPlotItem(
-                [x], [y], symbol="+", size=15, brush=pg.mkBrush("#00f2ff"), pen=pg.mkPen("#001133", width=0.5),
+                [x], [y], symbol="+", size=15, brush=pg.mkBrush(MARK), pen=pg.mkPen("#001133", width=0.5),
             )
             self.plot_item.vb.addItem(self._profile_mark, ignoreBounds=True)
 
@@ -1561,6 +1573,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._cursor_at = None
         self._leave_sample()
         self.date_label.setText("")
+        self.drawn.emit()
 
     def _theme_palette(self):
         parent = self.parent()
@@ -1646,6 +1659,7 @@ class OverviewStrip(QWidget):
         self._view = (0.0, 1.0)  # the part shown, as fractions of the file
         self._drag = None  # while dragging: True (moving), "left" or "right" (an edge)
         self._span = ""  # "12.5 h", "3 days"
+        self._image_times = []  # (fraction of the file, whether it is the active one) of each
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click or drag to go to a time. Drag an edge of the outline to show more or less")
@@ -1665,6 +1679,13 @@ class OverviewStrip(QWidget):
                     self._span = f"{round(seconds / length, 1):g} {unit}"
                     break
         self.update()
+
+    def set_image_times(self, marks):
+        """A thin line where each image on screen in SolarViewer is: ``marks``
+        of (its place, a fraction of the file, whether it is the active one)."""
+        if marks != self._image_times:
+            self._image_times = marks
+            self.update()
 
     def set_full_data(self, data_downsampled, freqs=None):
         """The file's overview, (freq, time), its channels at ``freqs`` (the
@@ -1771,6 +1792,12 @@ class OverviewStrip(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(x0 + 1, rect.top() + 1, x1 - x0 - 2, rect.height() - 2))
             painter.setClipPath(clip)
+
+        # Where the images are, the active one's line over the others'
+        for place, active in sorted(self._image_times, key=lambda mark: mark[1]):
+            colour = QColor(MARK)
+            colour.setAlphaF(1.0 if active else 0.5)
+            painter.fillRect(QRectF(round(rect.left() + place * rect.width()), rect.top(), 1, rect.height()), colour)
 
         # The kicker
         if self._image is not None:

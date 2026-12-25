@@ -1412,7 +1412,7 @@ class SolarRadioImageViewerApp(
 
     def update_window_title(self, *args):
         """Window title: the current tab's image, then the app name. The
-        menus follow the image too."""
+        menus follow the image too, and the tools are told of it."""
         tab = self.tab_widget.currentWidget()
         if tab is not None and getattr(tab, "imagename", None):
             name = self.tab_widget.tabText(self.tab_widget.currentIndex())
@@ -1420,6 +1420,9 @@ class SolarRadioImageViewerApp(
         else:
             self.setWindowTitle("SolarViewer")
         self.refresh_commands()
+        link = getattr(self, "_tool_link", None)
+        if link is not None:
+            link.images_changed()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""

@@ -69,6 +69,7 @@ from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
 from ..ui.widgets import ElidedLabel, ScrollPage, kicker, kicker_row, link_button, segmented, vrule
+from .image_position import ImagePositionMixin
 from .spectra_common import (
     PERCENTILES,
     _channel_medians,
@@ -274,6 +275,7 @@ class Cleaning(NamedTuple):
 
 
 class MainWindow(
+    ImagePositionMixin,
     SpectraFilesMixin,
     SpectraMasksMixin,
     SpectraNavigationMixin,
@@ -295,8 +297,8 @@ class MainWindow(
 
         # To the SolarViewer window that launched this, if one did: it
         # shows images at the times clicked here, and sends spectra to open
+        # and where its images are (listened to once this window is made)
         self.link = ViewerLink("dynamic_spectrum_viewer", self)
-        self.link.message.connect(self._on_link_message)
 
         # Data placeholders
         self.hdul = None  # Store FITS handle to keep memmap alive
@@ -400,6 +402,8 @@ class MainWindow(
         themed(self, self._restyle)
         self.setAcceptDrops(True)
         self._updateNavigationStats()  # Ensure initial navigation state is correct
+        self.link.lost.connect(self._link_lost)
+        self.link.listen(self._on_link_message)
 
         # Gamma debouncer
         self._gamma_timer = QTimer()
@@ -558,6 +562,7 @@ class MainWindow(
             self.prevPageAct, self.nextPageAct, self.gotoAct, self.rangeAct, None,
             self._build_image_menu, self._build_frequency_axis_menu, self.swapAct, self.smoothAct, None,
             self._build_overview_contrast_menu, self.overviewAct, None,
+            self._build_image_position, None,
             self.viewMetaAct,
         )
 
@@ -780,6 +785,7 @@ class MainWindow(
         self.canvas.regionClicked.connect(self._select_region_at)
         self.canvas.why_blank = self._why_blank
         self.canvas.timesInView.connect(self._on_view_moved)
+        self._build_image_marks()
 
     def _time_bar(self, inset):
         """All | Pages | Range, the page length and the pager (or, in Range,
@@ -2425,14 +2431,16 @@ class MainWindow(
         )
 
     def _on_link_message(self, message):
-        """Do as SolarViewer says: open a spectrum, come to the front, take
-        its theme, or close with it."""
+        """Do as SolarViewer says: open a spectrum, come to the front, mark
+        its images, take its theme, or close with it."""
         if self._working and ("open" in message or message.get("close")):
             # (work is waited for in an event loop: this comes after it)
             QTimer.singleShot(100, lambda: self._on_link_message(message))
             return
         if "open" in message:
             self.openFile(message["open"])
+        if "images" in message:
+            self._on_images(message["images"])
         if message.get("raise"):
             if self.isMinimized():
                 self.showNormal()

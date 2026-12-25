@@ -271,7 +271,8 @@ class SpectraFilesMixin:
 
     ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_bandpass_scope``,
     ``_cache_page``, ``_completeLoad``, ``_data_cache``, ``_display_data``,
-    ``_forget_measurements``, ``_get_slice_data``, ``_is_bandpass_enabled``,
+    ``_follow_image``, ``_forget_measurements``, ``_get_slice_data``,
+    ``_is_bandpass_enabled``,
     ``_previewing``, ``_redisplay``, ``_remote_reads``, ``_restore_masks``,
     ``_select_region``, ``_total_pages``, ``_updateNavigationStats``,
     ``_update_mask_summary``, ``_update_status_summary``,
@@ -944,6 +945,7 @@ class SpectraFilesMixin:
         restored = self._restore_masks()
         self._scale_open = not self._scale_chosen
         self._show_view(file.view, choose_mode=True)
+        self._follow_image()
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
