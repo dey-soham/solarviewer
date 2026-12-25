@@ -73,17 +73,21 @@ class WindowDialogsMixin:
             )
             from ..dialogs import ImageInfoDialog
 
-            # (what is shown may be the file converted)
+            # (what is shown may be the file converted, and of a cube is one plane)
             views = [
                 {"solar": "Solar XY", "radec": "RA/Dec", "k": "K", "jy": "Jy/beam"}[view]
                 for view in current_tab.converted_to()
                 if view
             ]
+            plane = current_tab.plane_shown().label
+            shown = [f"is {plane}"] if plane else []
+            if views:
+                shown.append(f"converted to {' and '.join(views)}")
             dialog = ImageInfoDialog(
                 self,
                 metadata=metadata,
                 imagename=current_tab.source_path().rstrip("/"),
-                note=f"Shown converted to {' and '.join(views)}: this is the file itself" if views else "",
+                note=f"Shown {', '.join(shown)}: this is the file itself" if shown else "",
             )
             self._show_and_keep(dialog)
         except Cancelled:
@@ -100,7 +104,9 @@ class WindowDialogsMixin:
         """Show the dialog for moving the Sun of images to its true position"""
         from ..dialogs import PhaseShiftDialog
 
-        self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode))
+        pane = self.tab_widget.currentWidget()
+        plane = pane.plane_shown() if pane else None
+        self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode, plane=plane))
 
     def show_create_video_dialog(self):
         """Show the dialog for creating videos from FITS files: the one that is

@@ -4,8 +4,9 @@ CASA image, its region.
 
 The image is saved as it is shown: its file, or the copy of it in K or in
 Solar XY (tools/converted_view.py), with every Stokes plane it has. Only the
-helioprojective FITS is of the product shown alone. The dialogs start beside
-the file the user opened, with a name made from its.
+helioprojective FITS is of the product shown alone. Of a cube that is all its
+planes, but for what is of one sky frame made from another: the plane shown.
+The dialogs start beside the file the user opened, with a name made from its.
 """
 
 import os
@@ -265,10 +266,18 @@ def _crtf_on_the_sky(tab):
     return f"poly[{points}], coord=J2000"
 
 
-def _export_name(tab, frame, unit):
+def _one_plane(tab):
+    """Whether the image ``tab`` shows holds but the plane shown of a cube:
+    one converted to another sky frame does."""
+    return tab.plane_count > 1 and tab.converted_to()[0] is not None
+
+
+def _export_name(tab, frame, unit, alone):
     """The name, without extension, of ``tab``'s image converted to the sky
-    ``frame`` and the ``unit`` (None: as in its file)."""
-    return image_stem(tab.source_path()) + CONVERTED.get(frame, "") + CONVERTED.get(unit, "")
+    ``frame`` and the ``unit`` (None: as in its file). ``alone``: of the plane
+    shown of a cube, which it names."""
+    part = tab.shown_suffix() if alone else ""
+    return image_stem(tab.source_path()) + part + CONVERTED.get(frame, "") + CONVERTED.get(unit, "")
 
 
 def _has_other_planes(tab):
@@ -276,10 +285,17 @@ def _has_other_planes(tab):
     return len(get_available_stokes(tab.imagename)) > 1
 
 
-def _all_planes(tab):
-    """What to say of an export of ``tab``'s whole image, if that is more
-    than the user sees."""
-    return "It holds all the Stokes planes, not only what is shown." if _has_other_planes(tab) else ""
+def _all_planes(tab, alone):
+    """What to say of an export of ``tab``'s image with all its Stokes planes,
+    and of a cube all planes (or ``alone`` the one shown), if that is more
+    than the user sees, or less than the file has."""
+    more = ["all the Stokes planes"] if _has_other_planes(tab) else []
+    if tab.plane_count > 1 and not alone:
+        more.insert(0, f"all {tab.plane_count:,} planes of the cube")
+    return " ".join(
+        ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
+        + ([f"It holds {' and '.join(more)}, not only what is shown."] if more else [])
+    )
 
 
 def _export_failed(parent, tab, what, error):
@@ -397,7 +413,7 @@ class ExportsMixin:
         if tab is None:
             return
         product = tab.stokes_combo.currentText().replace("/", "_")
-        name = _export_name(tab, *tab.converted_to()) + (f"_{product}" if product != "I" else "")
+        name = _export_name(tab, *tab.converted_to(), alone=True) + (f"_{product}" if product != "I" else "")
         others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
         path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
         if path is None:
@@ -414,7 +430,8 @@ class ExportsMixin:
         tab = self._tab_to_export()
         if tab is None:
             return
-        name = _export_name(tab, *tab.converted_to())
+        alone = _one_plane(tab)
+        name = _export_name(tab, *tab.converted_to(), alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path():
             name += "_copy"  # (its own name is taken)
         path = self._ask_where(tab, "Export as FITS", f"{name}.fits", FITS)
@@ -422,7 +439,7 @@ class ExportsMixin:
             return
         with self._saving(tab, "the FITS file"):
             self._write_fits(tab, path)
-            self._saved("FITS file", path, _all_planes(tab))
+            self._saved("FITS file", path, _all_planes(tab, alone))
 
     def _write_fits(self, tab, path):
         """``tab``'s image as it is shown, all of it, as the FITS file ``path``."""
@@ -449,7 +466,8 @@ class ExportsMixin:
             return
         frame, unit = tab.converted_to()
         from_solar = tab.native_view[0] == "solar"
-        name = _export_name(tab, "radec" if from_solar else None, unit)
+        alone = _one_plane(tab) and from_solar  # (else it is made from the file)
+        name = _export_name(tab, "radec" if from_solar else None, unit, alone)
         if is_casa_image(tab.source_path()) and unit is None and not from_solar:
             name += "_copy"  # (its own name is taken)
         path = self._ask_where(tab, "Export as CASA image", f"{name}.image", CASA_IMAGE)
@@ -497,7 +515,7 @@ class ExportsMixin:
                     fitsimage=os.path.abspath(readable_image_path(source)),
                     overwrite=True,
                 )
-            self._saved("CASA image", path, note, _all_planes(tab))
+            self._saved("CASA image", path, note, _all_planes(tab, alone))
 
     def save_tb_map_as_fits(self):
         """File > Export image as > Brightness temperature FITS: the image in
@@ -515,7 +533,8 @@ class ExportsMixin:
                 f"{'is in ' + unit_name(tab._current_bunit) if tab._current_bunit else 'names no unit'}.",
             )
             return
-        name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None)
+        alone = _one_plane(tab)
+        name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
             name += "_copy"
         path = self._ask_where(tab, "Export as brightness temperature FITS", f"{name}.fits", FITS)
@@ -533,8 +552,9 @@ class ExportsMixin:
                         tab.imagename,
                         partial,
                         "K",
+                        tab.source_path() if alone else None,  # (one factor for the planes of a cube)
                     )
-            self._saved("Brightness temperature map", path, _all_planes(tab))
+            self._saved("Brightness temperature map", path, _all_planes(tab, alone))
 
     def export_as_hpc_fits(self):
         """File > Export image as > Helioprojective FITS: the Stokes product
@@ -543,7 +563,9 @@ class ExportsMixin:
         if tab is None:
             return
         product = tab.stokes_combo.currentText()
-        name = _export_name(tab, "solar" if tab.native_view[0] != "solar" else None, tab.converted_to()[1])
+        name = _export_name(
+            tab, "solar" if tab.native_view[0] != "solar" else None, tab.converted_to()[1], alone=True
+        )
         if product != "I" or tab.native_view[0] == "solar":
             name += f"_{product.replace('/', '_')}"
         path = self._ask_where(tab, "Export as helioprojective FITS", f"{name}.fits", FITS)
@@ -552,6 +574,7 @@ class ExportsMixin:
         # A ratio, or the angle, as it is on screen
         threshold, sun_radius = tab._loaded_threshold, tab.sun_limit()
         rms_box = tab.roi_at_full_resolution(tab.current_rms_box)
+        cube = tab.plane_count > 1 and not _one_plane(tab)
         with self._saving(tab, "the helioprojective FITS file"):
             with _written(self, path) as partial:
                 if tab._view_kind()[0] == "solar":
@@ -565,6 +588,7 @@ class ExportsMixin:
                         threshold,
                         rms_box,
                         sun_radius,
+                        tab.plane if cube else 0,
                     )
                 else:
                     _reproject(
@@ -577,12 +601,17 @@ class ExportsMixin:
                         thres=threshold,
                         rms_box=rms_box,
                         sun_radius_arcmin=sun_radius,
+                        plane=tab.plane if cube else None,
                     )
-            others = _has_other_planes(tab)
+            others = [
+                *(["planes of the cube"] if tab.plane_count > 1 else []),
+                *(["Stokes planes"] if _has_other_planes(tab) else []),
+            ]
+            shown = ", ".join(filter(None, [product, tab.plane_shown().label]))
             self._saved(
                 "Helioprojective FITS file",
                 path,
-                f"It holds what is shown ({product}), not the other Stokes planes." if others else "",
+                f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else "",
             )
 
     # ------------------------------------------------------------ the region
@@ -597,7 +626,8 @@ class ExportsMixin:
         kinds = [FITS, CASA_IMAGE] if as_fits else [CASA_IMAGE, FITS]
         if tab._view_kind()[0] == "solar":
             kinds.remove(CASA_IMAGE)  # (see export_as_casa_image)
-        name = _export_name(tab, *tab.converted_to()) + "_region" + kinds[0].extensions[0]
+        alone = _one_plane(tab)
+        name = _export_name(tab, *tab.converted_to(), alone) + "_region" + kinds[0].extensions[0]
         path = self._ask_where(tab, "Export region as sub-image", name, *kinds)
         if path is None:
             return
@@ -621,7 +651,7 @@ class ExportsMixin:
                 "Sub-image",
                 path,
                 "" if _is_box(region) else "Its pixels outside the region are blank.",
-                _all_planes(tab),
+                _all_planes(tab, alone),
             )
 
     def export_casa_region(self):
