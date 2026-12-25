@@ -20,6 +20,7 @@ from typing import NamedTuple
 import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
 from ..processing.image_meta import fits_header
@@ -45,12 +46,7 @@ class FileKind(NamedTuple):
 FITS = FileKind("FITS files", (".fits", ".fit", ".fts", ".fits.gz"))
 CASA_IMAGE = FileKind("CASA images", (".image", ".im"))
 CASA_REGION = FileKind("CASA regions", (".crtf",))
-FIGURES = (
-    FileKind("PNG files", (".png",)),
-    FileKind("PDF files", (".pdf",)),
-    FileKind("SVG files", (".svg",)),
-)
-FIGURE_DPI = 300
+FIGURES = {kind: FileKind(f"{kind} files", extensions) for kind, extensions in figure_files.KINDS.items()}
 
 # What the sky frame or unit an image is converted to adds to its name
 CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
@@ -329,6 +325,17 @@ def _export_failed(parent, tab, what, error):
     )
 
 
+def shown_panes(page):
+    """The panes of ``page`` that have an image, brought to the ones on their
+    screens and drawn as their controls are: pane -> (row, column)."""
+    page.player.hold()
+    panes = {pane: place for pane, place in page.places().items() if pane.current_image_data is not None}
+    for pane in panes:
+        if pane._plot_pending() and not pane._plot_put_off():
+            pane.plot_from_controls()
+    return {pane: place for pane, place in panes.items() if pane.image_plot is not None}
+
+
 class ExportsMixin:
     """Save what the current tab shows, in various formats.
 
@@ -355,14 +362,16 @@ class ExportsMixin:
             return None
         return tab
 
-    def _ask_where(self, tab, title, name, *kinds, also=()):
+    def _ask_where(self, tab, title, name, *kinds, also=(), over=None):
         """Ask where to save an export of ``tab``'s image: beside its file and
         called ``name``, unless the user says otherwise. Returns the path, or
         None. A name without an extension of ``kinds`` (or ``also``) gets
-        that of the kind chosen."""
+        that of the kind chosen. ``over`` is the window that asks, if it is
+        another than this one."""
+        over = over or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
-            self,
+            over,
             title,
             os.path.join(tab.source_folder(), name),
             ";;".join([*filters, "All files (*)"]),
@@ -378,19 +387,19 @@ class ExportsMixin:
             )
         if os.path.realpath(path) == os.path.realpath(tab.source_path()):
             QMessageBox.warning(
-                self, "Same file", f"{_name(path)} is the image itself. Choose another name."
+                over, "Same file", f"{_name(path)} is the image itself. Choose another name."
             )
             return None
         if os.path.isdir(path) and not is_casa_image(path):
             QMessageBox.warning(
-                self, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
+                over, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
             )
             return None
         # The dialog has asked about a file of the name typed, not about a
         # CASA image, which is a folder
         if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
             answer = QMessageBox.question(
-                self,
+                over,
                 "Replace it?",
                 f"{_name(path)} is there already. Replace it?",
                 QMessageBox.Yes | QMessageBox.No,
@@ -401,15 +410,15 @@ class ExportsMixin:
         return path
 
     @contextmanager
-    def _saving(self, tab, what):
-        """While ``what`` of ``tab``'s image is saved: say so if that fails,
-        or is cancelled."""
+    def _saving(self, tab, what, over=None):
+        """While ``what`` of ``tab``'s image is saved: say so (``over`` the
+        window that saves it) if that fails, or is cancelled."""
         try:
             yield
         except Cancelled:
             self.statusBar().showMessage("Export cancelled")
         except Exception as e:
-            _export_failed(self, tab, what, e)
+            _export_failed(over or self, tab, what, e)
 
     def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
@@ -419,20 +428,46 @@ class ExportsMixin:
 
     # ------------------------------------------------------------ the figure
     def export_data(self):
-        """File > Export figure: the plot as it looks, as a picture."""
+        """File > Export figure…: the plot as a picture, for a paper, a slide
+        or as it is on the screen."""
         tab = self._tab_to_export()
         if tab is None:
             return
+        from ..dialogs.export_figure import ExportFigureDialog
+
+        dialog = ExportFigureDialog(self, tab, shown_panes(tab.page), self._save_figure)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def _save_figure(self, dialog):
+        """Save the figure drawn in the Export figure ``dialog``: asks for the
+        file, whose name says of which kind it is. Whether it is saved."""
+        panes, choices = list(dialog.panes()), dialog.choices
+        tab = panes[0]
         name = _export_name(tab, *tab.converted_to(), alone=True) + _product_suffix(tab)
-        others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
-        path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
+        if len(panes) > 1:
+            name += f"_{len(panes)}_images"
+        chosen = FIGURES[choices.kind]
+        others = [kind for kind in FIGURES.values() if kind is not chosen]
+        path = self._ask_where(
+            tab,
+            "Export figure",
+            name + chosen.extensions[0],
+            chosen,
+            *others,
+            also=tuple(end for ends in figure_files.ALSO.values() for end in ends),
+            over=dialog,
+        )
         if path is None:
-            return
-        with self._saving(tab, "the figure"):
-            # The figure is the window's: it cannot be drawn on another thread
-            with busy(f"Saving {_name(path)}…", self):
-                tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+            return False
+        saved = False
+        with self._saving(tab, "the figure", over=dialog):
+            with busy(f"Saving {_name(path)}…", dialog):
+                dialog.page.write(path, figure_files.kind_of(path), choices.dpi, choices.transparent)
+            saved = True
+        if saved:
             self._saved("Figure", path)
+        return saved
 
     # ------------------------------------------------------------- the image
     def export_as_fits(self):

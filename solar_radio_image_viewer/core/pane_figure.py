@@ -35,6 +35,26 @@ class Shown(NamedTuple):
 
 
 AS_ON_SCREEN = Shown()
+BEAM = "show_beam_checkbox"
+
+
+def _switches(pane):
+    """The switches of the pane's beam and overlays, by the names of their attributes."""
+    return {name: box for name, box in vars(pane).items() if name.startswith("show_") and name.endswith("_checkbox")}
+
+
+def there_is(pane):
+    """What of Shown ``pane`` has to show: a beam there is and is switched on,
+    any overlay that is on, a region."""
+    marks = pane.shape_annotations, pane.text_annotations, pane.arrow_annotations, pane._ruler_ends, pane._profile_cut
+    return Shown(
+        title=pane.plot_settings["title"] != " ",
+        beam=bool(pane.psf) and pane.show_beam_checkbox.isChecked(),
+        overlays=any(marks) or any(
+            box.isEnabled() and box.isChecked() for name, box in _switches(pane).items() if name != BEAM
+        ),
+        regions=bool(pane.regions),
+    )
 
 
 @contextmanager
@@ -102,10 +122,9 @@ class _StandIn:
         self.plot_settings = dict(pane.plot_settings)
         if not shown.title:
             self.plot_settings["title"] = " "  # (as one is left out in the plot style)
-        for name in vars(pane):
-            if name.startswith("show_") and name.endswith("_checkbox"):
-                wanted = shown.beam if name == "show_beam_checkbox" else shown.overlays
-                setattr(self, name, _Switch(wanted and getattr(pane, name).isChecked()))
+        for name, box in _switches(pane).items():
+            wanted = shown.beam if name == BEAM else shown.overlays
+            setattr(self, name, _Switch(wanted and box.isChecked()))
         # The pane's own marks are on its own axes, and have to stay there
         self._ruler_marks, self._profile_marks = [], []
         if not shown.overlays:
@@ -121,6 +140,9 @@ class _StandIn:
         if isinstance(made, FunctionType) and name not in vars(pane):
             return MethodType(made, self)
         return getattr(pane, name)
+
+    def _fit_title(self, title):
+        return title  # (whoever lays the figure out breaks it: core/figure_page.py)
 
     def show_status_message(self, *_args, **_kwargs):
         pass

@@ -1155,6 +1155,10 @@ class ImagePage(QWidget):
         """The panes, in the order of their slots."""
         return [pane for pane in self.slots if pane is not None]
 
+    def places(self):
+        """Where the panes are in the grid: pane -> (row, column)."""
+        return {pane: place for pane, place in zip(self.slots, _positions(self.layout_size)) if pane is not None}
+
     def letter(self, pane):
         """The letter of ``pane``'s slot (its badge)."""
         return LETTERS[self.slots.index(pane)]
