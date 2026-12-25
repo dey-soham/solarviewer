@@ -317,11 +317,11 @@ class FigureToolbarMixin:
             nav.addWidget(widget)
         layout.addLayout(nav)
         # Of a cube, its planes too
-        self.plane_stepper = PlaneStepper(
-            self._nav_button("Previous plane", lambda: self.step_plane(-1), NAV_MARKS["prev"]),
-            self._nav_button("Next plane", lambda: self.step_plane(1), NAV_MARKS["next"]),
-            self,
-        )
+        plane_buttons = [
+            self._nav_button("Previous plane", lambda: self.step_by_button("prev", "plane"), NAV_MARKS["prev"]),
+            self._nav_button("Next plane", lambda: self.step_by_button("next", "plane"), NAV_MARKS["next"]),
+        ]
+        self.plane_stepper = PlaneStepper(*plane_buttons, self)
         layout.addWidget(self.plane_stepper)
         layout.addStretch()
 
@@ -365,7 +365,7 @@ class FigureToolbarMixin:
         ]
         layout.addWidget(segmented(zoom_buttons))
         # A movie goes on while the view is changed; a step sees to it itself
-        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn):
+        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn, *plane_buttons):
             button.setProperty(APART, True)
         # What goes first in a narrow window: the keys { } and 1 do the same
         bar.optional = [

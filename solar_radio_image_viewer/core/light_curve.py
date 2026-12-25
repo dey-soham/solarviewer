@@ -36,10 +36,12 @@ class Of(NamedTuple):
     settings: Settings  # as the viewer shows them
     region: Optional[RegionSpec]  # None: the whole image
     frequency: Optional[float]  # of the images
+    cube: str = ""  # the file they are planes of, if they are
 
 
 class Curve:
-    """What is known of the images ``steps`` (paths), in their order."""
+    """What is known of the images ``steps`` (paths, or the numbers of a
+    cube's planes), in their order."""
 
     def __init__(self, steps, before=None):
         self.steps = steps
@@ -123,12 +125,21 @@ class LightCurve(QObject):
             if self._run is run and not sip.isdeleted(self):
                 self.grown.emit(curve)
 
-        try:
+        def measure(paths, settings, took):
             # (a process stays free, for the pictures of the images)
             measure_series(
-                [curve.steps[place] for place in order], what.settings, [what.region], tuple(CURVES),
+                paths, settings, [what.region], tuple(CURVES),
                 workers=max(1, WORKERS - 1), on_result=took, cancelled=lambda: self._run is not run,
             )
+
+        try:
+            if not what.cube:
+                measure([curve.steps[place] for place in order], what.settings, took)
+            for index, place in enumerate(order if what.cube else ()):
+                if self._run is not run:
+                    break
+                of_plane = what.settings._replace(plane=curve.steps[place])
+                measure([what.cube], of_plane, lambda _at, row, index=index: took(index, row))
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
         tell()

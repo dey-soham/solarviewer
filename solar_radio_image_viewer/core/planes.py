@@ -191,8 +191,9 @@ class PlanesMixin:
 
     plane = 0  # the number of the one shown, from 0
     _planes = Planes()  # those of the file opened
-    # The one to be read, while that is another: (its number, of how many)
-    _plane_asked = None
+    # The one to be read, while that is another: (its number, of how many), and
+    # the range it is to be shown in, if that is kept (the boxes round it)
+    _plane_asked = _plane_range = None
     # The planes of the file read, and which was: a view converted to Solar XY
     # is a file of the one plane
     _plane_read = Planes(), 0
@@ -265,29 +266,30 @@ class PlanesMixin:
             self._planes = read.planes
         if self.plane_stepper is not None:
             self.plane_stepper.show_planes(self._planes, self.plane)
+        self.timeline.take_planes()
 
-    def show_plane(self, index):
+    def show_plane(self, index, display=None):
         """Show the plane of the image with the number ``index`` (from 0), as
         the image is looked at now: its view, marks and display stay, and a
-        range that was found from the pixels is found anew. Returns whether
-        it is shown: if it cannot be read, or the user cancels (None), the
-        plane stays."""
+        range that was found from the pixels is found anew, unless ``display``
+        (a _shown_display) is the one to keep. Returns whether it is shown:
+        if it cannot be read, or the user cancels (None), the plane stays."""
         if self.current_image_data is None or not 0 <= index < self.plane_count:
             return False
-        if index == self.plane:
+        if index == self.plane and display in (None, self._shown_display()):
             return True
         # The range a linked pane hands over, or the one to be kept, is no
         # longer one found from the pixels
-        rule, shown = self.range_rule, self._shown_display()
-        held = self._taken_range() or (shown[1:] if self.range_locked and shown is not None else None)
+        rule, shown = self.range_rule, display or (self._shown_display() if self.range_locked else None)
+        held = self._taken_range() or (shown and shown[1:])
         if held is not None:
             self.show_range(*held)
             self.show_range_preset(None)
-        self._plane_asked = index, self.plane_count
+        self._plane_asked, self._plane_range = (index, self.plane_count), held
         try:
             done = self._show_plane_asked()
         finally:
-            self._plane_asked = None
+            self._plane_asked = self._plane_range = None
         if done:
             self.show_status_message(self.plane_shown().label)
             QTimer.singleShot(0, self._prefetch_neighbour_files)

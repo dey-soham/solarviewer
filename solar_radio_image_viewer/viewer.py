@@ -628,7 +628,7 @@ class SolarRadioImageTab(
         threshold = self.threshold()
 
         try:
-            vmin_val, vmax_val = self._range_in_boxes()
+            vmin_val, vmax_val = self._plane_range or self._range_in_boxes()
 
             try:
                 gamma = float(self.gamma_entry.text())

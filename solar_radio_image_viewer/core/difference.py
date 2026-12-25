@@ -196,7 +196,7 @@ class DifferenceMixin:
         path = self.source_path(imagename)
         if self.difference is None or not self._keeps_difference(path):
             return None
-        if ahead and path == self.source_path() and self._compared_by is not None:
+        if ahead and self._is_compared(path):
             return self._compared_by._replace(source=self._source_of(imagename, plane))
         other = none = ""
         try:
@@ -273,7 +273,15 @@ class DifferenceMixin:
     def _known_beside(self, path):
         """Whether what the image ``path`` is compared with can be told
         without reading anything first (to read it ahead)."""
-        return self.difference is None or (self._beside is not None and self._beside.knows(path))
+        if self.difference is None or self._is_compared(path):
+            return True
+        return self._beside is not None and self._beside.knows(path)
+
+    def _is_compared(self, path):
+        """Whether ``path`` is the file of the image shown, and that has been
+        read as the difference asked for: so are the other planes of a cube."""
+        by = self._compared_by
+        return by is not None and by.difference == self.difference and path == self.source_path()
 
     def _take_comparison(self, read, against):
         """``read``, an ImageRead made ``against`` another image or None, is
