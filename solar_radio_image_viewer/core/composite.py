@@ -30,7 +30,7 @@ from .session import pane_entry
 
 logger = logging.getLogger(__name__)
 
-KEY_EDGE = 10  # pixels between the key, or an image that has none beside it, and the canvas's edge
+KEY_EDGE_PT = 7  # between the key, or an image that has none beside it, and the canvas's edge
 OVERVIEW_PIXELS = 512  # a side of the coarse picture round the view, for a pan
 REST_MS = 300  # after the last turn of the wheel the whole figure is drawn
 
@@ -554,7 +554,7 @@ class CompositeMixin:
         if inside:
             key.fit(**margins)
             return margins
-        edge = 1 - KEY_EDGE / max(self.figure.bbox.width, 1)
+        edge = 1 - KEY_EDGE_PT * self.figure.dpi / 72 / max(self.figure.bbox.width, 1)
         if not self.plot_settings["use_tight_layout"]:
             edge = min(edge, margins["right"])
         return {**margins, "right": key.fit(**{**margins, "right": edge})}
