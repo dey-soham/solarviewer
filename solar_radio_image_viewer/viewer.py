@@ -73,6 +73,7 @@ from .core import (
     RemoteModeMixin,
 )
 from .core.compare import ImagePage
+from .core.copying import CopyingMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -1212,6 +1213,7 @@ class SolarRadioImageViewerApp(
     AnnotationCommandsMixin,
     FittingMixin,
     ExportsMixin,
+    CopyingMixin,
     ExternalToolsMixin,
     PresetMenuMixin,
     DifferenceMenuMixin,

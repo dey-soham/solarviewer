@@ -109,7 +109,8 @@ class MenusMixin:
     ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_copy_commands``,
+    ``create_session_commands``,
     ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
@@ -331,7 +332,8 @@ class MenusMixin:
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
-        display presets and filter, annotations, fits."""
+        display presets and filter, annotations, fits, copies of what it
+        shows."""
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
@@ -356,6 +358,9 @@ class MenusMixin:
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
                      "Fit a 2D Gaussian to the selected region", "Ctrl+G", REGION_NEEDED)
+
+        menu.addSeparator()
+        self.create_copy_commands(menu)
 
     def _create_plane_menu(self, image_menu):
         """Image > Plane of the cube: the control under the image, for the

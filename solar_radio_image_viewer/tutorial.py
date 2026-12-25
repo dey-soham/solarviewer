@@ -187,6 +187,7 @@ _MENU_KEYS = (
     ("Ctrl+Z", "{Image → Annotate → Undo}"),
     (("Ctrl+Shift+Z", "Ctrl+Y"), "{Image → Annotate → Redo}"),
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
+    ("Ctrl+C", "{Image → Copy picture}"),
     ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
@@ -263,7 +264,8 @@ SECTIONS = (
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
             "before, with the same view. More in [[opening]].",
             Item("Save a figure: {File → Export figure…|Ctrl+S} shows it as it will be, for a paper or a "
-                 "slide, and saves it. More in [[exporting]].", "File → Export figure…"),
+                 "slide, and saves it. {Image → Copy picture|Ctrl+C} copies the image as you see it. More "
+                 "in [[exporting]].", "File → Export figure…"),
         )),
         Tip("While you type in a field, the keys go to the field: press `Esc` to give them back to "
             "the image."),
@@ -741,8 +743,9 @@ SECTIONS = (
             "Click a pane to make it the active one: the top bar and the inspector then show and set "
             "its image, and `[` `]` step through its folder.",
         )),
-        Para("The menus work on the active pane too: {Image → Fit 2D Gaussian} fits in it. "
-             "{File → Export figure…} saves that pane, or all of them as one figure ([[exporting]])."),
+        Para("The menus work on the active pane too: {Image → Fit 2D Gaussian} fits in it, and "
+             "{Image → Copy picture} copies it. {File → Export figure…} saves that pane, or all of "
+             "them as one figure ([[exporting]])."),
         Heading("What is kept in step"),
         Bullets((
             "The link button in the bar under the image names the panes that follow each other. "
@@ -792,6 +795,18 @@ SECTIONS = (
             "one figure, with **Letters** in the corners if you like. What the images share is there "
             "once: the names of the axes, the numbers of the same field, and the colorbar where their "
             "ranges agree.",
+        )),
+        Heading("To the clipboard"),
+        Bullets((
+            Item("{Image → Copy picture|Ctrl+C} copies the image of the active pane as you see it, with "
+                 "its regions and twice as sharp as on the screen, to paste into a mail or a slide. "
+                 "**Copy** in the window of {File → Export figure…} copies the figure as chosen there.",
+                 "Image → Copy picture"),
+            "{Image → Copy as Python} copies a short script that draws the same figure from the file, "
+            "with astropy and Matplotlib: the Stokes product, the range, stretch and colormap, the "
+            "part in view, the beam, the contours and the annotations. It is there to be changed. "
+            "Of a CASA image it needs casatools too. Where a script cannot draw what is shown, such "
+            "as a difference, a converted view or the Sun grid, the command is greyed and says so.",
         )),
         Heading("The image's data"),
         Para("{File → Export image as} writes the image as a new file, beside the one it was opened "

@@ -69,6 +69,7 @@ class ContoursMixin:
     _contours_drawing = False  # draw_contours is running
     _contours_loading = False  # layers are being loaded, waiting in an event loop
     _contour_notes = ()  # what to say of the contours as they are drawn
+    contours_drawn = ()  # (layer, how ax.contour was told to draw it) of each set of lines
 
     def contour_note(self):
         """Which contours are not on the image, or not where they belong,
@@ -263,6 +264,7 @@ class ContoursMixin:
 
         handles = []
         self._contour_notes = []
+        self.contours_drawn = []
         self._contours_drawing = True
         try:
             with busy("Drawing contours…", self) as task:
@@ -446,6 +448,7 @@ class ContoursMixin:
             # run in the middle of drawing)
             with view_kept(ax):
                 cs = ax.contour(*args, **kwargs, **style)
+            self.contours_drawn.append((layer, style))
 
             # Add contour labels if enabled
             labels = ax.clabel(cs, inline=True, fontsize=8, fmt="%.2g") if layer.get("show_labels", False) else []

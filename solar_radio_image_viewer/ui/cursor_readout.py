@@ -3,12 +3,29 @@ The cursor readout pinned at the foot of the inspector: the pixel under
 the mouse, its world coordinates and its value, each on its own line.
 """
 
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt
+from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QFrame, QGridLayout, QLabel
 
 from .widgets import kicker_row
 
 BLANK = "—"
+
+
+class _Value(QLabel):
+    """A value, to be selected with the mouse. While some of it is, Ctrl+C is
+    its own: it is a command of the main window (core/copying.py) otherwise."""
+
+    def __init__(self):
+        super().__init__(BLANK)
+        self.setObjectName("Mono")
+        self.setTextInteractionFlags(Qt.TextSelectableByMouse)
+
+    def event(self, event):
+        if event.type() == QEvent.ShortcutOverride and event.matches(QKeySequence.Copy) and self.hasSelectedText():
+            event.accept()
+            return True
+        return super().event(event)
 
 
 class CursorReadout(QFrame):
@@ -33,9 +50,7 @@ class CursorReadout(QFrame):
             label.setObjectName("Hint")
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance("Solar XY"))
             self._labels[name] = label
-            value = QLabel(BLANK)
-            value.setObjectName("Mono")
-            value.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            value = _Value()
             value.setMinimumWidth(value.fontMetrics().horizontalAdvance("0") * 14)
             grid.addWidget(label, row, 0)
             grid.addWidget(value, row, 1)
