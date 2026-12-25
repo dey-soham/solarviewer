@@ -52,6 +52,7 @@ ISSUES_PAGE = f"{PROJECT_PAGE}/issues"  # where problems are reported
 CHECK_AT_STARTUP = "updates/check_at_startup"  # the settings: whether to look when SolarViewer starts,
 SKIPPED = "updates/skipped"  # and the version the user asked not to be told of again
 NOTES_FILE = "RELEASE_NOTES.md"
+NOTES_PAGE = f"{PROJECT_PAGE}/blob/HEAD/{NOTES_FILE}"
 PYPI_JSON = "https://pypi.org/pypi/{package}/json"
 RAW_FILE = "https://raw.githubusercontent.com/{repository}/{ref}/{file}"
 COMMITS_API = "https://api.github.com/repos/{repository}/commits"

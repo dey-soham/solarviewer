@@ -112,7 +112,10 @@ thread (drawing, building windows) goes in `ui/busy.busy("Drawing…", self)`,
 which gives the wait cursor and a pill saying what is happening; a small
 process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
 thread is held up. For work in a QThread use `begin_activity(blocking=False)`
-or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`.
+or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`. Keep
+the QThread itself (in a set of its class, say) until its `finished` signal,
+not until its own signal that the work is done: Qt aborts the application when
+the object is deleted while the thread still runs.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Abort works at once.
