@@ -105,6 +105,19 @@ def _deleted(obj):
     return sip.isdeleted(obj)
 
 
+def list_folder(connection, folder):
+    """What is in the server's ``folder``, listed on this thread as by a
+    ListDirectoryThread. Raises RuntimeError, saying why it could not be."""
+    listing = ListDirectoryThread(connection, folder, sizes=False)
+    listed, wrong = [], []
+    listing.finished.connect(listed.extend, Qt.DirectConnection)
+    listing.error.connect(wrong.append, Qt.DirectConnection)
+    listing.run()
+    if wrong:
+        raise RuntimeError(wrong[0])
+    return listed
+
+
 class ListDirectoryThread(QThread):
     """Lists a folder of the server without blocking UI: everything in it
     (hidden files too), folders first. ``sizes``: a CASA image has the size
