@@ -18,8 +18,6 @@ from ..ui.errors import say_image_needed
 
 logger = logging.getLogger(__name__)
 
-DATE_KEYS = ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS", "DATE")  # (DATE is when the file was written)
-
 
 class SolarDiskMixin:
     """Solar disk overlay: centre/diameter detection, settings dialog and drawing.
@@ -94,15 +92,10 @@ class SolarDiskMixin:
     def _observed_at(self, header):
         """When the image was observed (a Time; the start of the day if it
         gives the day alone), or None if it does not say."""
-        from astropy.time import Time
+        from ..coordinates.observer import observed_at
 
-        from ..processing.image_meta import header_time
-        from ..processing.series_frames import utc_time
-
-        date = header_time(header) or next((header[key] for key in DATE_KEYS if header.get(key)), None)
-        if date is not None:
-            return Time(utc_time(date) or str(date).replace("/", "-"))
-        return casa_obs_time(self.current_wcs) if self.current_wcs else None
+        when = observed_at(header)
+        return casa_obs_time(self.current_wcs) if when is None and self.current_wcs else when
 
     def image_frequency(self):
         """The radio frequency (MHz) of the image shown, or None if it is not
@@ -111,15 +104,6 @@ class SolarDiskMixin:
         header = self._cached_fits_header if self._cached_fits_flag else None
         frequency = plane_frequency(header, self._cached_csys_record)
         return None if frequency is None else frequency / 1e6
-
-    def image_date(self):
-        """When the image shown was observed (a Time), or None if it does not
-        say, or not in words that can be read."""
-        self._refresh_metadata_cache()
-        try:
-            return self._observed_at(self._cached_fits_header or {})
-        except ValueError:
-            return None
 
     def _compute_solar_disk_center(self, shape):
         """Place the solar disk where the Sun is on the image (of ``shape``),

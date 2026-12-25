@@ -43,13 +43,14 @@ from ..ui.date_picker import TIME_FORMAT, attach_date_picker
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import launcher_icon
-from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_tone, themed
+from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor, set_mono, set_tone, themed
 from ..ui.widgets import ElidedLabel, NumberEdit, button_bar, dialog_layout, inline_unit, segmented
 from .form import field_label, form_block, readable_number
 from .solar_disk_style import density_model_combo, density_times_spin
 
 LONGEST = "Brightness temperature"  # of the rows' names: their fields line up on all tabs
 COPY_ICON, COPY_WIDTH = 15, 30  # a copy button's icon, and its own width
+DAY_FORMAT = "%Y-%m-%d"
 
 FORMULARY = "NRL Plasma Formulary"
 _DENSITY_TIP = f"Electrons in a cm³, from f = 8.98 kHz × √n ({FORMULARY})"
@@ -494,7 +495,7 @@ class _Sun(_Page):
     def __init__(self):
         super().__init__()
         self.heading("Date", copied=False)
-        self.date = QLineEdit(datetime.utcnow().strftime(TIME_FORMAT))
+        self.date = set_mono(QLineEdit(datetime.utcnow().strftime(TIME_FORMAT)), small=True)
         self.date.setAccessibleName("Date and time")
         self.date.setToolTip("UTC, as YYYY-MM-DD HH:MM:SS, or the day alone (Alt+Down: calendar)")
         self.date.textEdited.connect(self._work_out)
@@ -524,7 +525,7 @@ class _Sun(_Page):
     def _moment(self):
         """The date typed, or None if it is not one."""
         text = self.date.text().strip().replace("T", " ")
-        for form in (TIME_FORMAT, "%Y-%m-%d"):
+        for form in (TIME_FORMAT, DAY_FORMAT):
             try:
                 return datetime.strptime(text, form)
             except ValueError:
@@ -558,7 +559,8 @@ class _Sun(_Page):
         self._can_copy(given, True)
 
     def take_date(self, when):
-        self.date.setText(when.strftime(TIME_FORMAT))
+        """``when`` is a datetime, or a date where the time is not known."""
+        self.date.setText(when.strftime(TIME_FORMAT if isinstance(when, datetime) else DAY_FORMAT))
         self.date.setCursorPosition(0)
         self._sun = None
         if self.isVisible():
@@ -629,7 +631,7 @@ class RadioCalculatorDialog(QDialog):
         """The frequency, the beam and the date of the image shown, as many
         of them as it says, on every tab that has a place for them."""
         pane = self._viewer.tab_widget.currentWidget()
-        frequency, when = pane.image_frequency(), pane.image_date()
+        frequency, when = pane.image_frequency(), pane._observation_datetime()
         beam = beam_arcsec(pane.psf) if pane.psf else None
         if frequency is not None:
             for page in (self.plasma, self.drift, self.beam):
@@ -637,7 +639,7 @@ class RadioCalculatorDialog(QDialog):
         if beam is not None:
             self.beam.take_beam(*beam)
         if when is not None:
-            self.sun.take_date(when.datetime)
+            self.sun.take_date(when)
         facts = {"frequency": frequency, "beam": beam, "date": when}
         said = [name for name, fact in facts.items() if fact is not None]
         unsaid = _listed([f"no {name}" for name in facts if name not in said])
