@@ -4,9 +4,11 @@ compare page, is to look in a file, with the file itself as the preview.
 """
 
 import json
+import os
 from dataclasses import asdict, dataclass, field, fields
+from tempfile import TemporaryDirectory
 
-from PyQt5.QtCore import QRectF, QSettings, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSettings, QSizeF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
@@ -24,7 +26,7 @@ from PyQt5.QtWidgets import (
 from ..core.figure_page import INCH, NoRoom, draw_page
 from ..core.pane_figure import Shown, there_is
 from ..processing.figure_files import KINDS, MOST_PIXELS, OF_PIXELS
-from ..ui.busy import is_busy
+from ..ui.busy import busy, is_busy
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, palette_for, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import button_bar, dialog_layout, segmented
@@ -44,8 +46,10 @@ SIZES = {
     OTHER: ("Other size", None, None, None),
 }
 RESOLUTIONS = (150, 300, 600)
+MIME = {"PDF": "application/pdf", "SVG": "image/svg+xml"}
 
-PAUSE_MS = 150  # before the preview follows what is typed
+PAUSE_MS = 150  # before the preview follows a choice
+TYPING_MS = 500  # and what is typed
 CHEQUERS = 8  # px, of what shows through a transparent ground
 
 SHOWN = (
@@ -201,15 +205,13 @@ class ExportFigureDialog(QDialog):
             self.size_combo.addItem(name, key)
         self.size_combo.setToolTip("How large the figure is; the text has a size that suits it")
         self.size_combo.activated.connect(lambda _index: self._choose_size(self.size_combo.currentData()))
-        self.width_spin, self.height_spin, self.text_spin = QDoubleSpinBox(), QDoubleSpinBox(), QDoubleSpinBox()
+        self.width_spin = SideSpinBox(lambda: self.page and self.page.width * INCH)
+        self.height_spin = SideSpinBox(lambda: self.page and self.page.height * INCH)
+        self.text_spin = QDoubleSpinBox()
         for spin, name, tip in (
             (self.width_spin, "Width", "Auto: the image is as large as on the screen"),
             (self.height_spin, "Height", "Auto: as tall as the image needs"),
         ):
-            spin.setRange(0, 1000)
-            spin.setDecimals(1)
-            spin.setSuffix(" mm")
-            spin.setSpecialValueText("Auto")
             spin.setToolTip(tip)
             spin.setAccessibleName(name)
             spin.valueChanged.connect(self._sides_typed)
@@ -273,10 +275,10 @@ class ExportFigureDialog(QDialog):
         grid.addWidget(field_label(LONGEST), 1, 0)
         grid.addWidget(self.dpi_combo, 1, 1)
 
-    def _choose(self, name, value):
+    def _choose(self, name, value, pause=PAUSE_MS):
         """Another choice that the figure is drawn anew for."""
         setattr(self.choices, name, value)
-        self._draw_page_soon()
+        self._draw_page_soon(pause)
 
     def _choose_what(self, whole_page):
         self.letters_box.setEnabled(whole_page)
@@ -285,8 +287,9 @@ class ExportFigureDialog(QDialog):
 
     def _choose_size(self, size):
         if size == OTHER and self.choices.size != OTHER:
-            # It starts as the one before
-            self.choices.width, self.choices.height = self._sides()
+            # It starts as the one before, with a width to change
+            width, self.choices.height = self._sides()
+            self.choices.width = width or (round(self.page.width * INCH) if self.page else 0)
             self.choices.text[OTHER] = self._text()
         self._choose("size", size)
         self._show_size()
@@ -297,12 +300,12 @@ class ExportFigureDialog(QDialog):
             if self.choices.size != OTHER:
                 self.choices.text[OTHER] = self._text()
             self.choices.width, self.choices.height = width, height
-            self._choose("size", OTHER)
+            self._choose("size", OTHER, TYPING_MS)
             self._show_size()
 
     def _text_typed(self, points):
         self.choices.text[self.choices.size] = points
-        self._draw_page_soon()
+        self._draw_page_soon(TYPING_MS)
 
     def _choose_transparent(self, on):
         self.choices.transparent = on
@@ -437,13 +440,42 @@ class ExportFigureDialog(QDialog):
             self.accept()
 
     def copy(self):
-        """The figure on the clipboard, as it would be in the file."""
+        """The figure on the clipboard, as it would be in the file: of a PDF or
+        an SVG that, and the picture for a program that takes no such thing."""
         if self._up_to_date() is None:
             return
-        rgba = self.page.pixels(self.choices.dpi, self.choices.transparent)
-        QApplication.clipboard().setImage(as_image(rgba, self.choices.dpi))
+        kind, dpi, transparent = self.choices.kind, self.choices.dpi, self.choices.transparent
+        data = QMimeData()
+        with busy("Copying the figure…", self):
+            data.setImageData(as_image(self.page.pixels(dpi, transparent), dpi))
+            if kind not in OF_PIXELS:
+                with TemporaryDirectory() as folder:
+                    path = os.path.join(folder, "figure")
+                    self.page.write(path, kind, dpi, transparent)
+                    with open(path, "rb") as file:
+                        data.setData(MIME[kind], file.read())
+        QApplication.clipboard().setMimeData(data)
         self.choices.keep()
         self.size_label.setText(f"{self.size_label.text()} · Copied")
+
+
+class SideSpinBox(QDoubleSpinBox):
+    """A side of the page in mm; at 0 it is "Auto". A step from there starts at
+    ``present()``, the length it has then."""
+
+    def __init__(self, present):
+        super().__init__()
+        self._present = present
+        self.setRange(0, 1000)
+        self.setDecimals(1)
+        self.setSuffix(" mm")
+        self.setSpecialValueText("Auto")
+
+    def stepBy(self, steps):
+        if self.value() == 0 and self._present():
+            self.setValue(round(self._present()) + steps)
+        else:
+            super().stepBy(steps)
 
 
 def as_image(rgba, dpi=None):
@@ -498,11 +530,13 @@ class FigurePreview(QLabel):
         painter.setBrush(QColor(palette["surface"]))
         painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
         if self._picture is not None:
-            room, size = self._room(), self._picture.size()
+            room, ratio = self._room(), self.devicePixelRatioF()
+            size = QSizeF(self._picture.size()) / ratio
             scale = min(room.width() / size.width(), room.height() / size.height())
-            shown = QRectF(0, 0, size.width() * scale, size.height() * scale)
+            # (pixel for pixel, but while the window is being resized)
+            shown = QRectF(room.topLeft(), size if 0.99 < scale < 1.01 else size * scale)
             shown.moveCenter(room.center())
-            shown = QRectF(shown.toAlignedRect())  # (whole pixels: a sharp edge)
+            shown.moveTopLeft(QPointF(*(round(at * ratio) / ratio for at in (shown.left(), shown.top()))))
             if self._chequers is not None:
                 self._paint_chequers(painter, shown)
             painter.setRenderHint(QPainter.SmoothPixmapTransform)

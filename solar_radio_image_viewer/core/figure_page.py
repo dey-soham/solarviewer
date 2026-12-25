@@ -11,6 +11,7 @@ written once. The page is written larger or smaller for text of the size wanted
 """
 
 import itertools
+import re
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
@@ -35,6 +36,10 @@ TALLEST = 250 / INCH  # a page whose height nobody chose, as it is written
 # What stands round an image in the usual style (as _Panel.measure has it): with
 # this for a first guess it is measured at nearly the size it ends up in
 USUAL = np.array([44, 69.4, 17.6, 38.9, 0]) / 72
+TICKS = 3 / 72  # what is left at a side without numbers
+MEASURED = 0.2  # inches: no image is placed smaller to be measured
+
+WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
 
 class NoRoom(Exception):
@@ -146,22 +151,21 @@ class _Panel:
             boxes.append(self.colorbar.ax.get_tightbbox(renderer))
         left, right = min(box.x0 for box in boxes), max(box.x1 for box in boxes)
         low, high = min(box.y0 for box in boxes), max(box.y1 for box in boxes)
-        title = self.axes.title.get_window_extent(renderer).width if self.axes.get_title() else 0
-        out = np.array([image.x0 - left, right - image.x1, high - image.y1, image.y0 - low, title])
-        return np.maximum(out, 0) / self.part.dpi
+        out = np.array([image.x0 - left, right - image.x1, high - image.y1, image.y0 - low]) / self.part.dpi
+        return np.maximum([*out, self.size_of_title(renderer)[0]], 0)
 
     def fit_title(self, width, renderer):
         """Write the title on as many lines as it takes to be no wider than
         ``width`` inches: broken between its facts, and a fact that is too wide
-        itself between its words. Whether that changed it."""
-        title, before = self.axes.title, self.axes.get_title()
+        itself between its words. Returns its (width, height)."""
+        title = self.axes.title
 
         def too_wide(text):
             title.set_text(text)
             return title.get_window_extent(renderer).width > width * self.part.dpi
 
         def parts(fact):
-            words = fact.split(" ")
+            words = WORDS.split(fact)
             if len(words) < 2 or not too_wide(fact):
                 return [fact]
             halves = [(" ".join(words[:at]), " ".join(words[at:])) for at in range(1, len(words))]
@@ -178,7 +182,11 @@ class _Panel:
                     lines.append(first)
                 lines += others
         title.set_text("\n".join(lines))
-        return title.get_text() != before
+        return self.size_of_title(renderer)
+
+    def size_of_title(self, renderer):
+        box = self.axes.title.get_window_extent(renderer)
+        return np.array([box.width, box.height]) / self.part.dpi if self.axes.get_title() else np.zeros(2)
 
     def names(self):
         """What is written at the axes, by the side of the image: "b", "l"."""
@@ -280,12 +288,12 @@ class _Layout:
         """Measure and place them, until what stands round the images (which
         depends a little on their size) has the room it takes."""
         image = self._place(np.array([USUAL] * (len(self.panels) + bool(self.bar))))
-        for again in range(4):
+        for again in range(5):
             out, before = self._measure(), image
-            if not again and self._share_names() | self._fit_titles(out):
-                out = self._measure()
+            changed = not again and self._share_names(out)
+            changed |= self._fit_titles(out)
             image = self._place(out)
-            if abs(image - before) < before / 100:
+            if abs(image - before) <= before / 100 and not changed:
                 break
         if image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
@@ -294,36 +302,46 @@ class _Layout:
         renderer = self.figure.canvas.get_renderer()
         return np.array([part.measure(renderer) for part in (*self.panels, *([self.bar] if self.bar else []))])
 
-    def _share_names(self):
+    def _share_names(self, out):
         """The name of an axis that all the panels have is written once for
         them all, and the numbers that a panel shares with the one below it, or
-        at its left, there alone. Whether there was such a name."""
+        at its left, there alone. ``out`` follows, nearly. Whether there was
+        such a name."""
         names, at = [panel.names() for panel in self.panels], {(panel.row, panel.column): panel for panel in self.panels}
         for side in "bl" if len(self.panels) > 1 else "":
             name = names[0].get(side)
             if not name or any(others.get(side) != name for others in names):
                 continue
-            for panel in self.panels:
-                nearer = at.get((panel.row + 1, panel.column) if side == "b" else (panel.row, panel.column - 1))
-                panel.leave_out(side, numbers=nearer is not None and panel.shows_field_of(nearer))
-            drawing = self.panels[0].drawing
+            size = self.panels[0].drawing.plot_settings["axis_label_fontsize"]
             self.names[side] = self.figure.text(
-                0, 0, name, fontsize=drawing.plot_settings["axis_label_fontsize"], color=self.panels[0].axes.title.get_color(),
+                0, 0, name, fontsize=size, color=self.panels[0].axes.title.get_color(),
                 **({"ha": "center", "va": "bottom"} if side == "b" else {"ha": "left", "va": "center", "rotation": 90}),
             )
+            for panel, takes in zip(self.panels, out):
+                nearer = at.get((panel.row + 1, panel.column) if side == "b" else (panel.row, panel.column - 1))
+                numbers = nearer is not None and panel.shows_field_of(nearer)
+                panel.leave_out(side, numbers)
+                place = "lrtb".index(side)
+                takes[place] = TICKS if numbers else max(takes[place] - 1.5 * size / 72, TICKS)
         return bool(self.names)
 
     def _fit_titles(self, out):
         """Break the titles that are wider than there is room for over their
-        image: all by the same width, so that they look alike. Whether any
-        changed."""
-        out = out * (1, 1, 1, 1, 0)
-        image = self._width_of_images(out)
-        lefts, rights, *_ = self._round(out, image)
-        blank = max(self.wide - self._page(out, image), 0) if self.wide else 0
+        image: all by the same width, so that they look alike. ``out`` follows,
+        nearly. Whether any changed."""
+        bare = out * (1, 1, 1, 1, 0)
+        image = self._width_of_images(bare)
+        lefts, rights, *_ = self._round(bare, image)
+        blank = max(self.wide - self._page(bare, image), 0) if self.wide else 0
         room = image + 2 * min(*lefts, *rights) + blank / self.columns
         renderer = self.figure.canvas.get_renderer()
-        return any([panel.fit_title(room, renderer) for panel in self.panels])
+        changed = False
+        for panel, takes in zip(self.panels, out):
+            _wide, before = panel.size_of_title(renderer)
+            takes[4], tall = panel.fit_title(room, renderer)
+            takes[2] += tall - before
+            changed |= tall != before
+        return changed
 
     def _size_of_name(self, side):
         """(how much of the page's side it takes, how long it is) of the name
@@ -376,8 +394,9 @@ class _Layout:
 
     def _place(self, out):
         """Put the panels on a page of just their size, or in the middle of the
-        one chosen. Returns how wide their images are."""
-        image = self._width_of_images(out)
+        one chosen. Returns how wide there is room for their images to be."""
+        room = self._width_of_images(out)
+        image = max(room, MEASURED)  # (without room it can be measured, but nothing else)
         lefts, rights, tops, bottoms = self._round(out, image)
         widths, heights = lefts + image + rights, tops + image * self.shapes + bottoms
         needed = np.array([widths.sum() + (self.columns - 1) * GAP, heights.sum() + (self.rows - 1) * GAP]) + 2 * EDGE
@@ -412,4 +431,4 @@ class _Layout:
             at = np.zeros(2)
             at[along], at[across] = np.clip(middle, half, max(size[along] - half, half)), margin[across]
             text.set_position(at / size)
-        return image
+        return room
