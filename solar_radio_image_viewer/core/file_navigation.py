@@ -25,6 +25,7 @@ from ..processing.fits_io import (
     still_being_written,
 )
 from ..processing.image_meta import file_signature
+from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
@@ -304,7 +305,7 @@ class FileNavigationMixin:
         self.invalidate_contours()
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
-        self.figure.clear()
+        clear_figure(self.figure)
         self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
