@@ -4,7 +4,7 @@ Removing SolarViewer's leftover temporary files.
 Each window session writes temporary images (HPC / RA-Dec views, Tb and
 flux maps, video frame conversions) and deletes them when it closes; a
 crash or a killed process leaves them behind, and the shared cache of
-readable FITS copies (fits_io.CACHE_DIR) is never emptied. Versions before
+readable FITS copies (fits_io.CACHE_DIR) is not emptied. Versions before
 1.4 wrote converted contour images too. clean_temp_files removes files of
 SolarViewer processes that are no longer running, and keeps the cache
 within an age and a size.
@@ -149,8 +149,22 @@ def clean_temp_files(
             removed += 1
             freed += size
 
-    # The cache: one folder per source file, used when its file was last
-    # read (fits_io touches it)
+    copies, unpacked = trim_cache(cache_dir, cache_max_age_days, cache_max_bytes, now)
+    removed, freed = removed + copies, freed + unpacked
+    if removed:
+        logger.info(f"Removed {removed} leftover temporary files ({freed / 1024**2:.0f} MB)")
+    return removed, freed
+
+
+def trim_cache(cache_dir, max_age_days=CACHE_MAX_AGE_DAYS, max_bytes=CACHE_MAX_BYTES, now=None, spare=None):
+    """Remove the entries of the cache of readable copies that were not used for
+    ``max_age_days`` and, the least recently used first, those beyond
+    ``max_bytes``, but not the entry ``spare``. Returns (entries removed,
+    bytes freed)."""
+    now = time.time() if now is None else now
+    removed = freed = 0
+    # One folder per source file, used when its file was last read (fits_io
+    # touches it)
     entries = []
     try:
         for name in os.listdir(cache_dir):
@@ -170,14 +184,12 @@ def clean_temp_files(
     entries.sort()  # least recently used first
     total = sum(size for _, size, _ in entries)
     for used, size, path in entries:
-        if now - used > cache_max_age_days * 86400 or total > cache_max_bytes:
+        if path != spare and (now - used > max_age_days * 86400 or total > max_bytes):
             freed_here = _remove(path)
             if freed_here or not os.path.exists(path):
                 removed += 1
                 freed += freed_here
                 total -= size
-    if removed:
-        logger.info(f"Removed {removed} leftover temporary files ({freed / 1024**2:.0f} MB)")
     return removed, freed
 
 

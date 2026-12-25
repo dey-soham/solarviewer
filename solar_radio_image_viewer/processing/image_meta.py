@@ -29,6 +29,7 @@ logger = logging.getLogger(__name__)
 _MAX_ENTRIES = 32
 _lock = threading.Lock()
 _fits_headers = OrderedDict()
+_extension_headers = OrderedDict()  # (of a file's own, which its readable copy's is not)
 _casa_infos = OrderedDict()
 
 # The sky axes as CASA names them (it also names helioprojective FITS axes,
@@ -439,9 +440,10 @@ def image_header(imagename):
     signature = known_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
+        header = _cache_get(_extension_headers, signature)
+    if header is None:
         header = file_header(imagename)
-        if "XTENSION" not in header:  # (of an extension the copy's is another)
-            _cache_put(_fits_headers, signature, header)
+        _cache_put(_extension_headers if "XTENSION" in header else _fits_headers, signature, header)
     return header.copy()
 
 

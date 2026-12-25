@@ -22,7 +22,7 @@ from .image_meta import (
     OTHER_SPECTRAL_AXES,
     casa_info,
     channel_frequencies,
-    fits_header,
+    image_header,
     header_time,
     record_time,
     set_time,
@@ -255,7 +255,7 @@ def _typed(text, axis, now):
 def image_planes(imagename):
     """The :class:`Planes` of the image ``imagename``, a FITS file or a CASA
     image, from its header. Raises what reading that raises."""
-    return header_planes(fits_header(imagename)) if is_fits(imagename) else casa_planes(casa_info(imagename))
+    return header_planes(image_header(imagename)) if is_fits(imagename) else casa_planes(casa_info(imagename))
 
 
 def plane_to_show(imagename, plane, of_planes=None):

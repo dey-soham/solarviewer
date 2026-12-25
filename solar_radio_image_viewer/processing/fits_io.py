@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
 
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "solarviewer_fits_cache")
+_CACHE = CACHE_DIR  # (temp_files.copies_for_now has them go elsewhere for a while)
+_unpacked = 0  # the bytes put into it since it was last kept to its size
 
 # (abspath, mtime_ns, size, gunzip) -> path returned for it, so an unchanged
 # file is not reopened on every call
@@ -123,6 +125,7 @@ def readable_image_path(path, gunzip=True):
         if resolved == signature[0]:
             return path
         if os.path.exists(resolved):
+            _touch(resolved)
             return resolved
 
     resolved = _resolve(path, stat, gunzip)
@@ -181,6 +184,7 @@ def _resolve(path, stat, gunzip=True):
                 with gzip.open(path, "rb") as packed, open(tmp, "wb") as plain:
                     shutil.copyfileobj(packed, plain, 1 << 20)
             os.replace(tmp, cached)
+            _keep_to_size(cached)
             return cached
     except Exception as e:
         logger.warning(f"Could not prepare {path} for reading: {e}")
@@ -249,9 +253,23 @@ def _write_renamed(path, copy):
         hdul.writeto(copy, overwrite=True, output_verify="ignore")
 
 
+def _keep_to_size(cached):
+    """The cache, which ``cached`` was just put into, holds no more than it may
+    while one steps through images, too: an hour of AIA's are 20 GB unpacked.
+    (A copy that is wanted again after it went is made again.)"""
+    global _unpacked
+    from .temp_files import CACHE_MAX_BYTES, trim_cache
+
+    if CACHE_DIR == _CACHE:
+        _unpacked += os.path.getsize(cached)
+        if _unpacked > CACHE_MAX_BYTES // 8:
+            _unpacked = 0
+            trim_cache(CACHE_DIR, max_bytes=CACHE_MAX_BYTES, spare=os.path.dirname(cached))
+
+
 def _touch(path):
     """Mark a cache file as used now (old and unused ones are removed, see
-    temp_files.clean_temp_files)."""
+    temp_files.trim_cache)."""
     try:
         os.utime(path)
     except OSError:
@@ -446,6 +464,7 @@ def fits_image_path(path):
         tmp = f"{cached}.{os.getpid()}.part.fits"
         export_casa_image(path, tmp, stokeslast=False)
         os.replace(tmp, cached)
+        _keep_to_size(cached)
     _exported[signature] = cached
     return cached
 
