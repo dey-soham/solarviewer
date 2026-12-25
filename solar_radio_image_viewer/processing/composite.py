@@ -52,7 +52,7 @@ from .colour_mixing import (
 from .composite_images import bright_part, contour, read_images, worked_out
 from .composite_rules import Range, facts_of
 from .image_meta import image_header
-from .instruments import detect_instrument, is_browse_image, is_coronagraph
+from .instruments import MAGNETOGRAPHS, detect_instrument, is_browse_image, is_coronagraph
 from .layer_geometry import beam_on, onto, place_of, source_pixels
 from .resampling import level_of, radii, resample
 
@@ -173,7 +173,7 @@ def pictures_of(paths):
             picture = Picture(path, CORONAGRAPHS.get(variant, (None, None)), gamma=1.0, top=0.75, filter=filter)
         else:
             ring = (None, _whole_disk(place)) if instrument else (None, None)
-            picture = Picture(path, ring, gamma=1.0 if instrument in ("HMI", "GONG") else 0.5)
+            picture = Picture(path, ring, gamma=1.0 if instrument in MAGNETOGRAPHS else 0.5)
         pixel = np.linalg.norm(np.diff(place.directions([0, 1], [0, 0]), axis=0))
         found.append((float(pixel), picture))
     return tuple(picture for _, picture in sorted(found, key=lambda item: item[0]))

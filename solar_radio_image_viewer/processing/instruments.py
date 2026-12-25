@@ -17,6 +17,9 @@ WAVELENGTHS = {
     "SUVI": (94, 131, 171, 195, 284, 304),
 }
 
+# What they show is not told by a wavelength: see magnetograph_shows
+MAGNETOGRAPHS = "HMI", "MDI", "GONG"
+
 
 def colormap_of(instrument, variant):
     """The name of sunpy's colormap for the images of an instrument, as
@@ -135,8 +138,9 @@ def short_name(header, filename):
     took it."""
     instrument, variant = detect_instrument(header, filename) or ("", None)
     wavelength = _wavelength(header)
-    if instrument in ("HMI", "MDI", "GONG"):
-        return f"{instrument} {variant.lower()}"  # (its wavelength is that of the line it measures)
+    if instrument in MAGNETOGRAPHS:
+        # (the wavelength is that of the line it measures in, but GONG has a filter for H-alpha too)
+        return f"{instrument} {'H-alpha' if wavelength in (6562, 6563) else variant.lower()}"
     if instrument == "LASCO":
         return f"LASCO {variant}"
     if instrument == "STEREO":
