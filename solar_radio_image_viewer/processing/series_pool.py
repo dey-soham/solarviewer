@@ -133,10 +133,26 @@ class SeriesPool:
             for job in running:
                 job.cancel()
 
+    def submit(self, module, name, *args):
+        """The future of one call of the function ``name`` of ``module`` in
+        one of the processes: for what is wanted at once, by itself, which
+        is there soon if the runs that go on leave a process free
+        (``workers`` less than WORKERS). A call whose process ended raises
+        BrokenProcessPool; the next one has new ones."""
+        future, executor = self._submit(self._shutdowns, WORKERS, _call, module, name, args)
+        future.add_done_callback(lambda done: self._let_go(done, executor))
+        return future
+
+    def _let_go(self, future, executor):
+        """No more is sent to the processes one of which has ended."""
+        if not future.cancelled() and isinstance(future.exception(), BrokenProcessPool):
+            self._drop(executor)
+
     def _submit(self, shutdowns, workers, *job):
         """The future of ``job``, and the executor it is in: one with at
         least ``workers`` processes. Raises _ShutDown for a run begun before
         the last shutdown (it must not start the processes again)."""
+        size = max(workers, WORKERS)  # (they start as they are needed)
         for attempt in (1, 2):
             with self._lock:
                 if self._shutdowns != shutdowns:
@@ -144,8 +160,8 @@ class SeriesPool:
                 if self._executor is None or self._size < workers:
                     if self._executor is not None:
                         self._executor.shutdown(wait=False)  # (its jobs still end)
-                    self._executor = process_pool_executor(workers)
-                    self._size = workers
+                    self._executor = process_pool_executor(size)
+                    self._size = size
                 executor = self._executor
             try:
                 return executor.submit(*job), executor
@@ -174,12 +190,23 @@ series_pool = SeriesPool()
 _gave_way = False
 
 
-def _work(module, name, part, shared):
-    """In a worker: the results of ``part``, and the seconds they took."""
+def _give_way():
+    """In a worker: the window's own process goes first."""
     global _gave_way
     if not _gave_way and hasattr(os, "nice"):
-        os.nice(5)  # (the window's own process goes first)
+        os.nice(5)
     _gave_way = True
+
+
+def _call(module, name, args):
+    """In a worker: what the function ``name`` of ``module`` returns."""
+    _give_way()
+    return getattr(importlib.import_module(module), name)(*args)
+
+
+def _work(module, name, part, shared):
+    """In a worker: the results of ``part``, and the seconds they took."""
+    _give_way()
     function = getattr(importlib.import_module(module), name)
     begun = time.perf_counter()
     results = function(part, *shared)

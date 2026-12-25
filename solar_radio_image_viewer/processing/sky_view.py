@@ -189,7 +189,7 @@ def _sky_map(view, wcs, header):
     return move
 
 
-def _nearby_size(view, shape):
+def nearby_size(view, shape):
     """Whether an image of ``shape`` is within a pixel or two in a
     hundred of the size of the one ``view`` was of."""
     return all(abs(new - old) <= 0.02 * old for new, old in zip(shape, view.shape))
@@ -244,7 +244,7 @@ def limits_for(view, shape, wcs=None, header=None):
         return _same_sky(view, shape, wcs, header or {})
     if shape == old_shape:
         return view.xlim, view.ylim
-    if view.turned and _nearby_size(view, shape):
+    if view.turned and nearby_size(view, shape):
         dx, dy = (shape[0] - old_shape[0]) / 2, (shape[1] - old_shape[1]) / 2
         return (
             (view.xlim[0] + dx, view.xlim[1] + dx),
@@ -272,7 +272,7 @@ def marks_map(view, shape, wcs=None, header=None):
         if view.turned:
             return PASSING
         return _sky_map(view, wcs, header or {}) if view.wcs is not None else None
-    if shape != old_shape and view.turned and _nearby_size(view, shape):
+    if shape != old_shape and view.turned and nearby_size(view, shape):
         dx, dy = (shape[0] - old_shape[0]) / 2, (shape[1] - old_shape[1]) / 2
         return lambda xs, ys: (np.asarray(xs, dtype=float) + dx, np.asarray(ys, dtype=float) + dy)
     return None

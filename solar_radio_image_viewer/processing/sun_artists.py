@@ -168,6 +168,7 @@ class _NamesOf(Artist):
     """The names of a NamedLines artist, which are drawn later than it."""
 
     zorder = 2.5  # (over the contours: a line through a name makes it hard to read)
+    _solar_disk = True  # (see NamedLines)
 
     def __init__(self, lines):
         super().__init__()
@@ -187,6 +188,7 @@ class NamedLines(OnScreen):
     """Lines that have names, and are open where one stands on them."""
 
     zorder = 1.5  # (under the contours, which are of the data)
+    _solar_disk = True  # (they lie where the image has the Sun: core/curtain.py)
 
     def __init__(self, style):
         """``style`` has their "color" and "alpha"."""
@@ -227,6 +229,11 @@ class NamedLines(OnScreen):
         if self.get_visible():
             for line in self._settled(renderer)[0]:
                 line.draw(renderer)
+
+    def draw_named(self, renderer):
+        """Draw the lines and their names."""
+        self.draw(renderer)
+        self._names.draw(renderer)
 
 
 # ------------------------------------------------------------- the Sun grid
