@@ -52,6 +52,8 @@ class PreviewMixin:
     def _on_plan_status(self, request_id, text, done, total):
         if request_id != self._plan_request:
             return
+        if not self.frames_table.rowCount():  # (the images are chosen, but not listed yet)
+            self.frames_summary_label.setText(text)
         if self._scanning:
             self.files_found_label.start(text)
         else:
@@ -71,7 +73,7 @@ class PreviewMixin:
         self._facts = plan.facts
         self._offer_products(plan.facts)
         self._offer_conversions(plan.facts)
-        self._offer_coronagraph_rows(plan.coronagraph, any(one.background for one in plan.facts))
+        self._offer_for_instrument(plan.instrument, any(one.background for one in plan.facts))
         self._follow_region_choices()
 
     def _offer_video(self, problem=""):

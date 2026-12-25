@@ -5,6 +5,7 @@ whole file.
 """
 
 import contextlib
+import functools
 import logging
 import warnings
 import numpy as np
@@ -20,7 +21,16 @@ from ..ui.busy import busy
 from ..ui.styles import FONT_META, MONO_FAMILY, palette_for as get_palette
 import pyqtgraph as pg
 
-from .spectra_common import PERCENTILES, _channel_medians, clock, digits_apart, utc, value_texts
+from .spectra_common import (
+    PERCENTILES,
+    _channel_medians,
+    clock,
+    dark_in_linear,
+    digits_apart,
+    log_steepness,
+    utc,
+    value_texts,
+)
 logger = logging.getLogger(__name__)
 
 
@@ -91,6 +101,25 @@ def log_ticks(low, high, size, apart=22):
     # (dozens of decades: every few-th power of ten)
     every = int(np.ceil(apart / per_decade))
     return [10.0**k for k in decades if k % every == 0 and low <= k <= high]
+
+
+@functools.lru_cache(maxsize=1)
+def opengl_works():
+    """Whether the plot can be drawn with OpenGL. Over ssh -X, and on some
+    virtual machines, no context can be made, or only one of an OpenGL too
+    old, and the plot would stay blank."""
+    from PyQt5.QtGui import QGuiApplication, QOffscreenSurface, QOpenGLContext
+
+    if QGuiApplication.platformName() in ("offscreen", "minimal"):
+        return False  # (they paint no OpenGL surface)
+    context, surface = QOpenGLContext(), QOffscreenSurface()
+    surface.create()
+    if not (context.create() and context.makeCurrent(surface)):
+        logger.info("The spectrum is drawn without OpenGL: there is none here")
+        return False
+    version = context.format().version()
+    context.doneCurrent()
+    return version >= (2, 0)
 
 
 class _AxisLayout:
@@ -400,7 +429,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """Configure PyQtGraph settings for optimal performance."""
         pg.setConfigOptions(
             antialias=False,  # Faster rendering
-            useOpenGL=True,  # GPU acceleration
+            useOpenGL=opengl_works(),  # GPU acceleration
             enableExperimental=False,
         )
 
@@ -582,7 +611,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
             # (its 0 to 255): those whose colours are there in the scaling shown
             along = np.linspace(0, 1, 5)
             if self._scale_mode == "Log":
-                part = (10.0**along - 1) / 9
+                steep = log_steepness(self._vmin, self._vmax)
+                part = np.expm1(along * np.log1p(steep)) / steep
             else:
                 part = along ** (1 / max({"Sqrt": 0.5, "Gamma": self._gamma}.get(self._scale_mode, 1.0), 0.01))
             tick_values = self._vmin + part * (self._vmax - self._vmin)
@@ -765,21 +795,24 @@ class PyQtGraphSpectrumCanvas(QWidget):
         data = self._data
         if self._smart_scale == "Manual" and self._vmin_manual is not None and self._vmax_manual is not None:
             return self._vmin_manual, self._vmax_manual
-        flat = data.reshape(-1)
         percent = PERCENTILES.get(self._smart_scale, (0.0, 100.0))  # (Manual without values)
         if percent == (0.0, 100.0):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)  # all NaN
-                low, high = np.nanmin(flat), np.nanmax(flat)
+                low, high = np.nanmin(data), np.nanmax(data)
             return (0.0, 1.0) if not np.isfinite(low) else (float(low), float(high))
-        if flat.size > self.LIMIT_SAMPLES:
-            pick = np.random.default_rng(0).integers(0, flat.size, self.LIMIT_SAMPLES)
-            flat = flat[pick]
-        flat = flat[np.isfinite(flat)]
+        flat = self._sample()
         if flat.size == 0:
             return 0.0, 1.0
         low, high = np.percentile(flat, percent)
         return float(low), float(high)
+
+    def _sample(self):
+        """The finite values, or of large data a random sample of them."""
+        flat = self._data.reshape(-1)
+        if flat.size > self.LIMIT_SAMPLES:
+            flat = flat[np.random.default_rng(0).integers(0, flat.size, self.LIMIT_SAMPLES)]
+        return flat[np.isfinite(flat)]
 
     def _to_lut_indices(self, data):
         """``data`` scaled to LUT indices: 1-255 for values, 0 (transparent)
@@ -1013,9 +1046,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         data_norm = (data_clipped - vmin) / (vmax - vmin)
 
         if self._scale_mode == "Log":
-            # Avoid log(0)
-            data_norm = np.clip(data_norm, 1e-10, 1)
-            data_norm = np.log10(data_norm * 9 + 1) / np.log10(10)
+            steep = log_steepness(vmin, vmax)
+            data_norm = np.log1p(steep * data_norm) / np.log1p(steep)
         elif self._scale_mode == "Sqrt":
             data_norm = np.sqrt(data_norm)
         elif self._scale_mode == "Gamma":
@@ -1040,6 +1072,11 @@ class PyQtGraphSpectrumCanvas(QWidget):
             except (OverflowError, ValueError) as e:
                 self.logger.warning(f"The times are no dates: {e}")
         self._style_date_label()
+
+    def suited_scale(self):
+        """The scale the data opens in: "Linear", or "Log" where that would
+        leave it black."""
+        return "Log" if dark_in_linear(self._sample(), *self._limits()) else "Linear"
 
     def set_scale_mode(self, mode):
         """Set the intensity scaling mode."""
@@ -1633,7 +1670,8 @@ class OverviewStrip(QWidget):
         """The file's overview, (freq, time), its channels at ``freqs`` (the
         highest at the top, whichever way the file lists them): each channel
         relative to its median, percentile limits (1-99 unless
-        set_percentiles), linear, in inferno; no more columns than 2000,
+        set_percentiles), linear (or logarithmic where that would leave it
+        black), in inferno; no more columns than 2000,
         each the maximum of those it stands for (so short bursts stay)."""
         self._image = None
         if data_downsampled is not None and data_downsampled.size:
@@ -1681,6 +1719,8 @@ class OverviewStrip(QWidget):
                 vmax = vmin + 1e-9
             with np.errstate(invalid="ignore"):
                 norm = np.clip((data - vmin) / (vmax - vmin), 0, 1)
+            if dark_in_linear(finite, vmin, vmax):
+                norm = np.log1p(log_steepness(vmin, vmax) * norm) / np.log1p(log_steepness(vmin, vmax))
             norm = np.nan_to_num(norm, nan=0.0)
             lut = (plt.get_cmap("inferno")(np.linspace(0, 1, 256))[:, :3] * 255).astype(np.uint8)
             rgb = np.ascontiguousarray(lut[(norm[::-1] * 255).astype(np.uint8)])

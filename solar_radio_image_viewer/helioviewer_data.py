@@ -157,10 +157,6 @@ class Plan:
         """The frames that need their own download: duplicates are left out."""
         return [frame for frame in self.frames if frame.duplicate_of is None]
 
-    @property
-    def observed_times(self) -> List[datetime]:
-        return [frame.observed for frame in self.frames]
-
     def order(self, at: Optional[datetime] = None) -> List[Frame]:
         """The downloads, nearest to ``at`` first (the first frame if None)."""
         frames = self.downloads

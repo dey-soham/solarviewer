@@ -326,7 +326,9 @@ class DayBand(QWidget):
             painter.drawLine(QPointF(x, self.RULER - 2), QPointF(x, bottom))
             if cursor_x is None or abs(x - cursor_x) > TICK_ROOM:  # its own label goes there
                 painter.setPen(QColor(palette["text_dim"]))
-                painter.drawText(QRectF(x - 28, 2, 56, 15), Qt.AlignCenter, _clock(hour))
+                # (24:00, at the end of the lanes, would touch the window's edge)
+                middle = min(x, self.width() - SPACE_S - painter.fontMetrics().horizontalAdvance("24:00") / 2)
+                painter.drawText(QRectF(middle - 28, 2, 56, 15), Qt.AlignCenter, _clock(hour))
             hour += step
         painter.setFont(self._font(FONT_SMALL))
         painter.setPen(QColor(palette["text_secondary"]))

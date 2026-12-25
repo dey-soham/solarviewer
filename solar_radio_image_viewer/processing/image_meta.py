@@ -100,6 +100,27 @@ def header_frame(header):
     return "radec" if "RA" in axes[0] or "DEC" in axes[1] else None
 
 
+def magnetograph_shows(header, filename=""):
+    """What an image of HMI, MDI or GONG shows: "magnetogram", "velocity" or
+    "continuum" (the brightness), by its unit, else by what its header or
+    the name of its file calls it."""
+    unit = str(header.get("BUNIT") or "").lower().replace(" ", "")
+    if unit in ("g", "t", "mt") or unit.startswith(("gauss", "mx/", "tesla")):
+        return "magnetogram"
+    if unit in ("m/s", "cm/s", "km/s"):
+        return "velocity"
+    named = [str(header.get(key) or "") for key in ("CONTENT", "DPC_OBSR")] + [os.path.basename(filename)]
+    named = " ".join(named).lower()
+    for shows, words in (
+        ("magnetogram", ("magnet",)),
+        ("velocity", ("doppler", "velocity")),
+        ("continuum", ("continuum", "intensity", "ic_", "halpha", "h-alpha")),
+    ):
+        if any(word in named for word in words):
+            return shows
+    return "continuum" if unit.startswith(("dn", "ct", "count", "adu")) else "magnetogram"
+
+
 def sky_frame(path):
     """As header_frame, for the image ``path`` (None too if it cannot be read)."""
     try:

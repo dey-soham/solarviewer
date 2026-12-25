@@ -39,13 +39,13 @@ from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import figure_toolbar, style_figure
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, theme_manager, themed
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, kicker, vrule
+from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note, empty_page, kicker, vrule
 from . import caltable_missing_text, caltables
 from . import caltable_plots as plots
 from .spectra_icons import icon as spectra_icon
 
 PLOT_MIN_HEIGHT = 360  # a 3x3 page of plots still reads at this height
-LAST_FOLDER = "caltable/last_folder"  # (setting) where Load… starts
+LAST_FOLDER = "caltable/last_folder"  # (setting) where Open… starts
 
 
 @dataclass
@@ -103,7 +103,7 @@ HELP = (
             ("1", "Bandpass tab"),
             ("2", "Crossphase tab"),
             ("3", "Selfcal tab"),
-            ("Ctrl+O", "Load into the tab shown"),
+            ("Ctrl+O", "Open a table in the tab shown"),
             ("F1", "This help"),
             ("Ctrl+Q", "Close the window"),
         ), "Key"),
@@ -143,10 +143,10 @@ def read_table(parent, path):
 
 
 class PlotTab(QWidget):
-    """What the tabs share: the path of what is shown, with Load…, over a
+    """What the tabs share: the path of what is shown, with Open…, over a
     plot, and the plot's toolbar and the tab's controls under it."""
 
-    def __init__(self, nothing, note, load_tip):
+    def __init__(self, nothing, note, open_tip):
         super().__init__()
         self.path = None  # of what is shown
 
@@ -156,13 +156,17 @@ class PlotTab(QWidget):
 
         self.path_label = ElidedLabel(nothing, role="DetailMono", mode="path")
         self.path_label.setProperty("muted", "true")
-        self.load_button = QPushButton("Load…")
-        self.load_button.setToolTip(f"{load_tip} (Ctrl+O)")
-        self.load_button.clicked.connect(self.choose)
+        # Beside the path of what is shown; until there is something, in the
+        # middle of the empty page
+        self.open_button, self.first_button = QPushButton("Open…"), QPushButton("Open…")
+        for button in (self.open_button, self.first_button):
+            button.setToolTip(f"{open_tip} (Ctrl+O)")
+            button.clicked.connect(self.choose)
+        self.open_button.hide()
         self.top_row = QHBoxLayout()
         self.top_row.setSpacing(SPACE_S)
         self.top_row.addWidget(self.path_label, 1)
-        self.top_row.addWidget(self.load_button)
+        self.top_row.addWidget(self.open_button)
         layout.addLayout(self.top_row)
         self.facts_label = ElidedLabel(role="Meta", mode=Qt.ElideRight)
         self.facts_label.hide()
@@ -178,7 +182,7 @@ class PlotTab(QWidget):
         self.note = empty_note(note)
         self.stack = QStackedWidget()  # the note, until there is something to plot
         self.stack.setMinimumHeight(PLOT_MIN_HEIGHT)
-        self.stack.addWidget(self.note)
+        self.stack.addWidget(empty_page(self.note, self.first_button))
         self.stack.addWidget(self.canvas)
         layout.addWidget(self.stack, 1)
 
@@ -205,6 +209,8 @@ class PlotTab(QWidget):
     def show_source(self, path, facts):
         """``path`` as the one shown, with ``facts`` about it."""
         self.path = str(path)
+        self.open_button.show()
+        self.first_button.hide()
         QSettings("SolarViewer", "SolarViewer").setValue(
             LAST_FOLDER, os.path.dirname(os.path.abspath(self.path))
         )
@@ -233,7 +239,7 @@ class PlotTab(QWidget):
             view(self.figure, *args, theme_manager.palette)
         except caltables.NotShown as reason:
             self.note.setText(str(reason))
-            self.stack.setCurrentWidget(self.note)
+            self.stack.setCurrentIndex(0)  # (the note's page)
             self.toolbar.setEnabled(False)
             return
         style_figure(self.figure)
@@ -253,8 +259,8 @@ class SolutionsTab(PlotTab):
     """The gains of a calibration table: the spectral window and the solution
     shown, and the views of them, some with their antennas on pages."""
 
-    def __init__(self, views, note, load_tip):
-        super().__init__("No table loaded", note, load_tip)
+    def __init__(self, views, note, open_tip):
+        super().__init__("No table open", note, open_tip)
         self.table = None
         self.what = "Amplitude"  # or "Phase"
         self.page = 0
@@ -292,7 +298,7 @@ class SolutionsTab(PlotTab):
         self._update_controls()
 
     def _chooser(self, name, tip):
-        """A menu beside Load…, there when a table has several of ``name``."""
+        """A menu beside Open…, there when a table has several of ``name``."""
         label = QLabel(name)
         label.setObjectName("Hint")
         combo = QComboBox()
@@ -300,7 +306,7 @@ class SolutionsTab(PlotTab):
         combo.currentIndexChanged.connect(lambda _: self.redraw())
         for widget in (label, combo):
             widget.hide()
-            self.top_row.insertWidget(self.top_row.indexOf(self.load_button), widget)
+            self.top_row.insertWidget(self.top_row.indexOf(self.open_button), widget)
         return label, combo
 
     def _pager(self):
@@ -338,7 +344,7 @@ class SolutionsTab(PlotTab):
     # ------------------------------------------------------------- loading
 
     def choose(self):
-        folder = QFileDialog.getExistingDirectory(self, "Load a calibration table", self.last_folder())
+        folder = QFileDialog.getExistingDirectory(self, "Open a calibration table", self.last_folder())
         if folder:
             self.load(folder)
 
@@ -440,7 +446,7 @@ class SolutionsTab(PlotTab):
             (self.view_combo, True, view.tip, ""),
         ):
             control.setEnabled(loaded and usable)
-            control.setToolTip((tip if usable else why) if loaded else "Load a table first")
+            control.setToolTip((tip if usable else why) if loaded else "Open a table first")
 
     def picture_name(self):
         name = super().picture_name()[: -len(".png")]
@@ -452,7 +458,7 @@ class SolutionsTab(PlotTab):
 class BandpassTab(SolutionsTab):
     def __init__(self):
         super().__init__(
-            BANDPASS_VIEWS, "Load a calibration table to see its solutions",
+            BANDPASS_VIEWS, "Open a calibration table to see its solutions",
             "Open the folder of a bandpass table",
         )
 
@@ -465,7 +471,7 @@ class BandpassTab(SolutionsTab):
 class SelfcalTab(SolutionsTab):
     def __init__(self):
         super().__init__(
-            SELFCAL_VIEWS, "Load a self-calibration table to see its solutions",
+            SELFCAL_VIEWS, "Open a self-calibration table to see its solutions",
             "Open the folder of a gain table",
         )
 
@@ -485,14 +491,14 @@ class SelfcalTab(SolutionsTab):
 class CrossphaseTab(PlotTab):
     def __init__(self):
         super().__init__(
-            "No file loaded", "Load a crossphase file to see its fit",
+            "No file open", "Open a crossphase file to see its fit",
             "Open a crossphase file (.kcross or .npy)",
         )
         self.crossphase = None  # as caltables.read_crossphase gives it
 
     def choose(self):
         file, _ = QFileDialog.getOpenFileName(
-            self, "Load a crossphase file", self.last_folder(),
+            self, "Open a crossphase file", self.last_folder(),
             "Crossphase files (*.kcross *.npy);;All files (*)",
         )
         if file:

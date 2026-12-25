@@ -16,11 +16,13 @@ import tempfile
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 
 try:
+    import paramiko.config as _config
     from paramiko.config import SSHConfig
 except ImportError:  # (nothing connects without paramiko)
-    SSHConfig = None
+    _config = SSHConfig = None
 
 logger = logging.getLogger(__name__)
 
@@ -28,10 +30,39 @@ _INCLUDE = re.compile(r"^\s*include(?:\s*=\s*|\s+)(.+)$", re.IGNORECASE)
 _BLOCK = re.compile(r"^\s*(?:host|match)\b", re.IGNORECASE)
 _INCLUDES_WITHIN = 16  # files that include files, as deep as ssh goes
 
+# The criteria of a Match that paramiko evaluates
+_MATCH = re.compile(r"^\s*match(?:\s*=\s*|\s+)(.+)$", re.IGNORECASE)
+_CRITERIA = {"all", "canonical", "final", "host", "originalhost", "user", "localuser", "exec"}
+_EXEC = re.compile(r"^\s*match\b.*\bexec\b.*$", re.IGNORECASE | re.MULTILINE)
+_EXEC_LIMIT = 10.0  # seconds its command may take
+
 # [user@]host[:port], one of the servers of a ProxyJump
 _HOP = re.compile(
     r"^(?:ssh://)?(?:(?P<user>.+)@)?(?P<host>\[[^\]]+\]|[^:@]+)(?::(?P<port>\d+))?/?$"
 )
+
+
+class _Commands:
+    """Runs the command of a "Match exec" for paramiko. (It has the package
+    invoke do that, which may not be there, and which reads what is typed in
+    the terminal the application was started from.)"""
+
+    @staticmethod
+    def run(command, **_how):
+        nothing = subprocess.DEVNULL
+        try:
+            ended = subprocess.run(
+                [os.environ.get("SHELL") or "/bin/sh", "-c", command],
+                stdin=nothing, stdout=nothing, stderr=nothing, timeout=_EXEC_LIMIT,
+            )
+        except (OSError, subprocess.TimeoutExpired) as e:
+            logger.warning(f"[SSH] A Match of ~/.ssh/config is taken as not met: {e}")
+            return SimpleNamespace(ok=False)
+        return SimpleNamespace(ok=ended.returncode == 0)
+
+
+if _config is not None:
+    _config.invoke = _Commands
 
 
 @dataclass
@@ -63,11 +94,32 @@ def read_config():
     return text
 
 
+def _evaluated(line):
+    """The line that begins a block, for paramiko, which refuses the whole
+    file for a "Match final all", and takes a criterion it does not know, or
+    one in capitals, as met."""
+    match = _MATCH.match(line)
+    if match is None:
+        return line
+    criteria, words = [], iter(shlex.split(match.group(1)))
+    for word in words:
+        word = word.lower()
+        kind = word.lstrip("!")
+        if kind not in _CRITERIA:
+            return "Host !*"  # (never met)
+        if kind not in ("all", "canonical", "final"):
+            word += " " + shlex.quote(next(words, ""))
+        criteria.append(word)
+    if "final" in criteria:
+        criteria = ["host *" if word == "all" else word for word in criteria]
+    return "Match " + " ".join(criteria)
+
+
 def _lines(path, within=0):
     block = "Host *"  # what the lines after an Include belong to
     for line in path.read_text(encoding="utf-8").splitlines():
         if _BLOCK.match(line):
-            block = line
+            block = line = _evaluated(line)
         included = _INCLUDE.match(line)
         if included is None:
             yield line
@@ -85,7 +137,9 @@ def _lines(path, within=0):
 def host_names(text):
     """The servers named in a config's ``text``, in alphabetical order (its
     patterns are for others)."""
-    names = SSHConfig.from_text(text).get_hostnames()
+    # (paramiko's get_hostnames fails on a Match, which names none)
+    hosts = "\n".join(line for line in text.splitlines() if re.match(r"\s*host\b", line, re.IGNORECASE))
+    names = SSHConfig.from_text(hosts).get_hostnames()
     return sorted((n for n in names if not re.search(r"[*?!]", n)), key=str.lower)
 
 
@@ -93,6 +147,8 @@ def look_up(text, name, port=None, user=None, hostname=None):
     """The Target that ``name`` is for a config's ``text``; the others, if
     given, count before the config's, as for ssh. Raises what paramiko does for
     a Match it cannot evaluate."""
+    if not _fit(name, user, hostname):
+        text = _EXEC.sub("Host !*", text)  # (never met)
     given = (("Port", port), ("User", user), ("HostName", hostname))
     given = "".join(f"  {key} {value}\n" for key, value in given if value)
     # (the first value of each counts, also for %p and %r in the others)
@@ -129,11 +185,15 @@ def hops(jump):
     return found
 
 
+def _fit(*names):
+    """Whether the names can stand in a command of the config: a shell reads
+    it, and a pasted name may hold anything."""
+    return all(re.fullmatch(r"(?!-)[\w.:%+@\[\]-]+", name) for name in names if name)
+
+
 def fit_for_a_command(target):
-    """Whether the server's and user's names can stand in the ProxyCommand:
-    a shell reads it, and a pasted name may hold anything."""
-    names = [target.name, target.hostname] + ([target.user] if target.user else [])
-    return all(re.fullmatch(r"(?!-)[\w.:%+@\[\]-]+", name) for name in names)
+    """Whether the server's and user's names can stand in its ProxyCommand."""
+    return _fit(target.name, target.hostname, target.user)
 
 
 class ProxyProcess:

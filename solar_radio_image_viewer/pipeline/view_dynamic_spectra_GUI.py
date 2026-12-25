@@ -351,6 +351,8 @@ class MainWindow(
         self._data_cache = {}  # cache of {page_index: (data, time_axis)}
         self._cache_limit = 2  # Reduced from 10 for memory efficiency
         self._pending_page = -1  # Track page undergoing full-res load
+        self._load = None  # the load of a page last asked for
+        self._unread = None  # what the status bar says of a page that could not be read
         self._full_lowres_data = None  # Downsampled full spectrum in RAM
         # (every k-th sample at first; then the mean of every block of k,
         # with its maximum for the overview strip: _start_overview_stats)
@@ -403,6 +405,8 @@ class MainWindow(
         # The limits set by hand, for each kind of values, and the kind in use
         self._limits_set = {}
         self._limits_of = None
+        self._scale_chosen = False  # by hand: a file opened keeps it then
+        self._scale_open = False  # to be chosen for the file being shown
 
         self._setupLogger()
         self._createActions()
@@ -1134,7 +1138,7 @@ class MainWindow(
         group = QButtonGroup(block)
         for mode, tip in (
             ("Linear", "Colours in proportion to the values"),
-            ("Log", "Brings out faint emission the most"),
+            ("Log", "Equal ratios of the values in equal steps of colour: brings out faint emission the most"),
             ("Sqrt", "Brings out faint emission"),
             ("Gamma", "The values to a power you set: below 1 brings out faint emission, above 1 the bright"),
         ):
@@ -1906,6 +1910,7 @@ class MainWindow(
             popup.close()
         self.canvas.release_gl()
         self._bin_timer.stop()
+        self._rfi_timer.stop()
         self._stop_remote_reads(wait=True)
         self.hdul = None  # (a page about to be read, or just read, starts no reading any more)
         if self._remote_files is not None:
@@ -2041,6 +2046,8 @@ class MainWindow(
         self.canvas.set_data(
             self._original_data, self._time_axis, self._freq_axis, filename=self.current_filename
         )
+        if self._scale_open:
+            self._suit_scale()
         self.canvas.draw_spectrum(fast=fast)
         self.levels.set_data(self._original_data, self.canvas._vmin, self.canvas._vmax)
         if not fast:
@@ -2247,6 +2254,14 @@ class MainWindow(
             else f"Averaged: every {binning[0]} time samples × {binning[1]} channels", 5000
         )
 
+    def _apply_set(self):
+        """Averaging or a sensitivity just set, applied now and not in a
+        moment: what is saved or compared has it, all of it."""
+        for timer, apply in ((self._bin_timer, self._apply_binning), (self._rfi_timer, self._rfi_settings_changed)):
+            if timer.isActive():
+                timer.stop()
+                apply()
+
     def _redisplay_bandpass(self, enabled, scope, method=None):
         """Show the page with bandpass normalisation ``enabled`` (the median
         over ``scope``, divided or subtracted by ``method``)."""
@@ -2268,9 +2283,19 @@ class MainWindow(
     # ----------------------- Scale / Colormap Controls --------------------------
     @pyqtSlot(str)
     def onScaleModeChanged(self, mode):
+        """The scale chosen by hand, which the files opened next keep."""
+        self._scale_chosen = True
         self._scaleButtons[mode].setChecked(True)
         self.canvas.set_scale_mode(mode)
         self._show_row(self.gammaLabel, self.gammaRow, mode == "Gamma")
+
+    def _suit_scale(self):
+        """The file just opened is drawn in the Log scale if the Linear one
+        would leave it black."""
+        self._scale_open = False
+        mode = self.canvas.suited_scale()
+        self._scaleButtons[mode].setChecked(True)
+        self.canvas._scale_mode = mode
 
     @pyqtSlot(int)
     def onGammaChanged(self, sliderValue):

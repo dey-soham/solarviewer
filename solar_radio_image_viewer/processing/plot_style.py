@@ -131,16 +131,18 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
 
     # Apply custom labels and fontsizes
     # For WCS axes, we need to re-set the label to apply fontsize
+    if hasattr(ax, "coords"):
+        # (by the axis: for set_xlabel and get_xlabel a WCSAxes works all its
+        # ticks out anew, each time)
+        for coord in (ax.coords[0], ax.coords[1]):
+            coord.set_axislabel(coord.get_axislabel(), **label_kwargs)
+    else:
+        ax.set_xlabel(ax.get_xlabel(), **label_kwargs)
+        ax.set_ylabel(ax.get_ylabel(), **label_kwargs)
     if ps.get("xlabel"):
         ax.set_xlabel(ps["xlabel"], **label_kwargs)
-    else:
-        # Get existing label and re-set with new fontsize
-        ax.set_xlabel(ax.get_xlabel(), **label_kwargs)
-
     if ps.get("ylabel"):
         ax.set_ylabel(ps["ylabel"], **label_kwargs)
-    else:
-        ax.set_ylabel(ax.get_ylabel(), **label_kwargs)
 
     if ps.get("title"):
         ax.set_title(ps["title"], **title_kwargs)

@@ -228,6 +228,19 @@ def empty_note(text, parent=None):
     return label
 
 
+def empty_page(note, button):
+    """A page for the place of what is not there yet: ``note`` (a label)
+    and under it the ``button`` that brings it."""
+    page = QWidget()
+    layout = QVBoxLayout(page)
+    layout.setSpacing(SPACE_M)
+    layout.addStretch()
+    layout.addWidget(note)
+    layout.addWidget(button, 0, Qt.AlignHCenter)
+    layout.addStretch()
+    return page
+
+
 def elided_path(metrics, path, width):
     """``path`` as it fits in ``width``: the name at its end whole, and of
     the folders before it as many of the last as fit, whole, with the first

@@ -140,6 +140,23 @@ PERCENTILES = {
 }
 
 
+def log_steepness(low, high):
+    """How steep the Log scale is between two limits: the a of
+    log(1 + a x) / log(1 + a), with x from 0 at ``low`` to 1 at ``high``.
+    Over more than a decade that is the logarithm of the values (equal ratios
+    are equal steps of colour); over less, and from zero or below, which have
+    none, the curve of one decade."""
+    return min(max(high / low - 1.0, 9.0), 1e6) if low > 0 else 9.0
+
+
+def dark_in_linear(values, low, high):
+    """Whether colours in proportion to the values, between two limits, would
+    leave most of ``values`` (none of them NaN) black: half of them in the
+    lowest fiftieth of the colours, as where interference is thousands of
+    times stronger than the Sun."""
+    return bool(0 < low < high and values.size and np.median(values) - low < 0.02 * (high - low))
+
+
 class _RemoteRead(QThread):
     """Reads ``work()`` from the server in the background."""
 

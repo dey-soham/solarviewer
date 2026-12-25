@@ -26,7 +26,7 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-from ...core.presets import is_coronagraph
+from ...core.presets import detect_instrument
 from ...processing.fits_io import is_casa_image
 from ...processing.image_meta import fits_header
 from ...processing.stokes import uses_rms
@@ -74,8 +74,8 @@ class PlanResult:
     and pattern gave on their own, with ``casa`` how many of those are CASA
     images, ``others`` how many files there are no images, and
     ``out_of_order`` whether they go back in time. ``facts`` are the ImageFacts
-    of the images, one for each kind of image there is, and ``coronagraph``
-    says that the first is a coronagraph's."""
+    of the images, one for each kind of image there is, and ``instrument`` is
+    that of the first as core.presets.detect_instrument tells it."""
 
     def __init__(self, problem=None, input_problem=None):
         self.problem = problem
@@ -88,7 +88,7 @@ class PlanResult:
         self.others = 0
         self.out_of_order = False
         self.facts = []
-        self.coronagraph = False
+        self.instrument = None
 
 
 class _Read(NamedTuple):
@@ -96,13 +96,13 @@ class _Read(NamedTuple):
 
     when: datetime = None  # when it was seen
     facts: ImageFacts = None  # (None: not known)
-    coronagraph: bool = False
+    instrument: tuple = None  # (detect_instrument's)
 
     @classmethod
     def of(cls, path, header, when):
         if not header:
             return cls(when)
-        return cls(when, image_facts(header), is_coronagraph(header, path))
+        return cls(when, image_facts(header), detect_instrument(header, path))
 
 
 def _casa_facts(paths):
@@ -439,7 +439,7 @@ class FramePlanner(QObject):
                 read[paths[0]] = _Read(facts=self._facts_of_casa(job, paths[0]))
         found = [read.get(path) or _Read() for path in paths]
         result.facts = list(dict.fromkeys(one.facts for one in found if one.facts is not None))
-        result.coronagraph = found[0].coronagraph
+        result.instrument = found[0].instrument
 
     @staticmethod
     def _why_not_shown(spec, facts, paths):

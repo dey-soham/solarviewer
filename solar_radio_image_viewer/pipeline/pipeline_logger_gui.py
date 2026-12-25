@@ -84,7 +84,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
-from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicker, vrule
+from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, empty_page, kicker, vrule
 from .log_lines import ERROR, LEVELS, LogLines, log_entry
 from .spectra_icons import icon as line_icon
 
@@ -1015,16 +1015,8 @@ class PipelineLoggerGUI(QMainWindow):
         self.open_button = QPushButton("Open…")
         self.open_button.setToolTip("Choose a log file (Ctrl+O)")
         self.open_button.clicked.connect(self._open_log_file)
-        empty_page = QWidget()
-        empty_layout = QVBoxLayout(empty_page)
-        empty_layout.setSpacing(SPACE_M)
-        empty_layout.addStretch()
-        empty_layout.addWidget(self.empty_label)
-        empty_layout.addWidget(self.open_button, 0, Qt.AlignHCenter)
-        empty_layout.addStretch()
-
         self.log_stack = QStackedWidget()
-        self.log_stack.addWidget(empty_page)
+        self.log_stack.addWidget(empty_page(self.empty_label, self.open_button))
         self.log_stack.addWidget(self.log_table)
         framed = QVBoxLayout()
         framed.setContentsMargins(14, 0, 14, SPACE_S)

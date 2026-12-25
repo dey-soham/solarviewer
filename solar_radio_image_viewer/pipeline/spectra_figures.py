@@ -14,7 +14,7 @@ import numpy.ma as ma
 from matplotlib.colors import FuncNorm, LinearSegmentedColormap, Normalize, PowerNorm
 from matplotlib.ticker import AutoLocator, FixedLocator, Formatter, FuncFormatter, Locator, NullFormatter
 
-from .spectra_common import PERCENTILES, rebin, utc, value_texts
+from .spectra_common import PERCENTILES, log_steepness, rebin, utc, value_texts
 from .spectrum_canvas import log_ticks
 
 DAY0 = mdates.date2num(utc(0))  # (MJD seconds -> Matplotlib's days)
@@ -162,10 +162,11 @@ class SpectrumPicture:
         if not high > low:  # (by enough to tell apart, however large)
             high = low + max(1e-9, abs(low) * 1e-9)
         if self.mode == "Log":
-            span = high - low
+            span, steep = high - low, log_steepness(low, high)
+            top = np.log1p(steep)
             return FuncNorm(
-                (lambda v: np.log10(9 * np.clip((np.asarray(v, np.float64) - low) / span, 0, 1) + 1),
-                 lambda y: low + (10 ** np.asarray(y, np.float64) - 1) / 9 * span),
+                (lambda v: np.log1p(steep * np.clip((np.asarray(v, np.float64) - low) / span, 0, 1)) / top,
+                 lambda y: low + np.expm1(np.asarray(y, np.float64) * top) / steep * span),
                 vmin=low, vmax=high,
             )
         gamma = {"Sqrt": 0.5, "Gamma": self.gamma}.get(self.mode)

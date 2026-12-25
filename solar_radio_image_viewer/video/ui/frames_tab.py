@@ -3,7 +3,7 @@ Frames tab: which frames make the video.
 """
 
 import os
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
@@ -260,35 +260,51 @@ class FramesTabMixin:
             self._name_ends(plan["times"])
         self._show_which_are_in(running)
 
+    @contextmanager
+    def _setting_items(self):
+        """While many of the table's items are set: its view hears of them
+        once, at the end. Of each, it measures the times' column anew, which
+        makes a window with thousands of frames stand still."""
+        table, model = self.frames_table, self.frames_table.model()
+        table.blockSignals(True)
+        model.blockSignals(True)
+        try:
+            yield
+        finally:
+            model.blockSignals(False)
+            if table.rowCount():
+                last = model.index(table.rowCount() - 1, table.columnCount() - 1)
+                model.dataChanged.emit(model.index(0, 0), last)
+            table.blockSignals(False)
+
     def _fill_frames_table(self, plan, rows):
         series = [
             layer for layer in plan["layers"] if layer.get("enabled", True) and "frame_files" in layer
         ]
         tenths = has_tenths(plan["times"])
         table = self.frames_table
-        table.blockSignals(True)
         table.setRowCount(len(rows))
-        for row, (driver, image, when) in enumerate(rows):
-            tick = QTableWidgetItem()
-            tick.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
-            tick.setCheckState(Qt.Checked)
-            tick.setData(Qt.UserRole, driver)
-            table.setItem(row, TICK, tick)
-            table.setItem(row, TIME, QTableWidgetItem(time_text(when, tenths) if when else "not known"))
-            name = QTableWidgetItem(file_name(image))
-            name.setToolTip(image)
-            table.setItem(row, IMAGE, name)
-            pairs = []
-            for layer in series:
-                gap = plan["gaps"].get(layer.get("id"), [None] * len(rows))[row]
-                pairs.append(
-                    file_name(layer["frame_files"][row]) + (f" ({gap_text(gap)})" if gap else "")
-                )
-            contours = QTableWidgetItem(", ".join(pairs))
-            contours.setToolTip("\n".join(pairs))
-            table.setItem(row, CONTOURS, contours)
+        with self._setting_items():
+            for row, (driver, image, when) in enumerate(rows):
+                tick = QTableWidgetItem()
+                tick.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+                tick.setCheckState(Qt.Checked)
+                tick.setData(Qt.UserRole, driver)
+                table.setItem(row, TICK, tick)
+                table.setItem(row, TIME, QTableWidgetItem(time_text(when, tenths) if when else "not known"))
+                name = QTableWidgetItem(file_name(image))
+                name.setToolTip(image)
+                table.setItem(row, IMAGE, name)
+                pairs = []
+                for layer in series:
+                    gap = plan["gaps"].get(layer.get("id"), [None] * len(rows))[row]
+                    pairs.append(
+                        file_name(layer["frame_files"][row]) + (f" ({gap_text(gap)})" if gap else "")
+                    )
+                contours = QTableWidgetItem(", ".join(pairs))
+                contours.setToolTip("\n".join(pairs))
+                table.setItem(row, CONTOURS, contours)
         table.setColumnHidden(CONTOURS, not series)  # contours with their own files only
-        table.blockSignals(False)
         self._subtracted_row = None
 
     def _preview_row(self, row):
@@ -300,28 +316,26 @@ class FramesTabMixin:
         """Tick the frames that are in the video, and count them."""
         table = self.frames_table
         ticks = [table.item(row, TICK) for row in range(table.rowCount())]
-        table.blockSignals(True)
         used = []
-        for row, tick in enumerate(ticks):
-            out = tick.data(Qt.UserRole) in self._excluded_frames
-            state = Qt.Unchecked if out else Qt.Checked
-            if tick.checkState() != state:
-                tick.setCheckState(state)
-            if not out:
-                used.append(row)
-        subtracted = used[0] if running and used else None
-        if subtracted != self._subtracted_row:
-            for row in (self._subtracted_row, subtracted):
-                if row is not None:
-                    name = file_name(self._shown_frame_rows[0][row][1])
-                    table.item(row, IMAGE).setText(
-                        f"{name} (only subtracted)" if row == subtracted else name
-                    )
-            self._subtracted_row = subtracted
-        for column, delegate in self._name_delegates.items():
-            delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
-        table.blockSignals(False)
-        table.viewport().update()
+        with self._setting_items():
+            for row, tick in enumerate(ticks):
+                out = tick.data(Qt.UserRole) in self._excluded_frames
+                state = Qt.Unchecked if out else Qt.Checked
+                if tick.checkState() != state:
+                    tick.setCheckState(state)
+                if not out:
+                    used.append(row)
+            subtracted = used[0] if running and used else None
+            if subtracted != self._subtracted_row:
+                for row in (self._subtracted_row, subtracted):
+                    if row is not None:
+                        name = file_name(self._shown_frame_rows[0][row][1])
+                        table.item(row, IMAGE).setText(
+                            f"{name} (only subtracted)" if row == subtracted else name
+                        )
+                self._subtracted_row = subtracted
+            for column, delegate in self._name_delegates.items():
+                delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
         self._rows_in = used[1:] if subtracted is not None else used
         text = f"{len(self._rows_in)} of {len(ticks)} frames in the video"
         if subtracted is not None:

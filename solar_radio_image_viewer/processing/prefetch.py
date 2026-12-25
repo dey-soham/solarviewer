@@ -20,6 +20,14 @@ from .stokes import SUN_RADIUS_ARCMIN, sun_limit
 from .workers import process_pool_executor
 
 
+def _read_ahead(imagename, *inputs):
+    """(In the worker.) A neighbour may be gone, or on the server the tab has
+    just left: no reader is to complain of a file nobody asked for."""
+    if not os.path.exists(imagename):
+        raise FileNotFoundError(imagename)
+    return read_image(imagename, *inputs)
+
+
 class ImagePrefetcher:
     """Keeps background reads of a few images, keyed by every read input."""
 
@@ -44,7 +52,7 @@ class ImagePrefetcher:
             self._executor = process_pool_executor(1)
         try:
             return self._executor.submit(
-                read_image,
+                _read_ahead,
                 imagename,
                 stokes,
                 threshold,

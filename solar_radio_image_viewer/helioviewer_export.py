@@ -1044,16 +1044,20 @@ class HelioviewerExportMixin:
             except Exception as e:
                 trouble.append(e)
                 raise
+            if cancelled():
+                return None
             partial = file_path + ".part"
             with open(partial, "w", encoding="utf-8") as f:
                 f.write(text)
             os.replace(partial, file_path)
             return file_path
 
-        outcome = run_with_dialog(self, "Science-data script", "Asking Helioviewer for the script…", work)
+        outcome = run_with_dialog(self, "Science-data script", "Asking Helioviewer for the script…", work, wait=False)
         if self._after_job():
             return
-        if outcome.error:
+        if outcome.cancelled:
+            self.say("Cancelled")
+        elif outcome.error:
             why = hv.explained(trouble[0]) if trouble else "The script could not be saved. Check the folder and its permissions."
             show_error(self, "Could not get the script" if trouble else "Could not save the script", why, outcome.error)
         elif outcome.result:

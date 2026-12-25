@@ -942,6 +942,7 @@ class SpectraFilesMixin:
         self._name_window()
         self._fill_image_menu()
         restored = self._restore_masks()
+        self._scale_open = not self._scale_chosen
         self._show_view(file.view, choose_mode=True)
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
@@ -1158,11 +1159,11 @@ class SpectraFilesMixin:
             read.deleteLater()
 
         def done(result):
-            if hdul is not self.hdul:
+            # (stopped: it came as the pages, or the range, became others)
+            if read.stopped or hdul is not self.hdul:
                 return
             self._cache_page(page_idx, *result)
             if page_idx == self._current_page:
-                self.statusBar().clearMessage()
                 self._completeLoad(page_idx, *result)
                 # The pages either side, ready for paging
                 # (from a server only the one ahead: the other is rarely
@@ -1173,14 +1174,15 @@ class SpectraFilesMixin:
                         self._read_page(near)
 
         def failed(message):
-            if hdul is not self.hdul:
+            if read.stopped or hdul is not self.hdul:
                 return
             self.logger.error(f"{self._reading(page_idx)} failed: {message}")
             if page_idx == self._current_page:
                 self._pending_page = -1  # (nothing more comes)
                 self._update_status_summary()
                 preview = ". This is only its preview" if self._previewing() else ""
-                self.statusBar().showMessage(f"{self._reading(page_idx)} failed: {message}{preview}")
+                self._unread = f"{self._reading(page_idx)} failed: {message}{preview}"
+                self.statusBar().showMessage(self._unread)
 
         def progress(done_bytes, total):
             if read is self._page_read and total:
@@ -1240,6 +1242,7 @@ class SpectraFilesMixin:
         for read in list(self._remote_reads.values()):
             stop(read)
         self._remote_reads.clear()
+        self._pending_page = -1  # (nor is one read that was about to be)
 
     def _close_file(self):
         """Forget the open file (e.g. when showing it failed)."""
