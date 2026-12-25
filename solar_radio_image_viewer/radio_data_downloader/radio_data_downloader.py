@@ -912,7 +912,7 @@ def ecallisto_spectra(
         except Cancelled:
             raise
         except Exception as e:
-            _say(progress, f"Could not download {item['name']}: {e}")
+            _say(progress, f"Could not download {item['name']}: {plain_reason(e)}")
             failure = e
             continue
         fetched += 1
@@ -933,7 +933,7 @@ def ecallisto_spectra(
             try:
                 times, freqs, data, _ = read_callisto(raw)
             except Exception as e:
-                _say(progress, f"Could not read {item['name']}: {e}")
+                _say(progress, f"Could not read {item['name']}: {plain_reason(e)}")
                 continue
             if crop:
                 inside = (times >= lo) & (times <= hi)
