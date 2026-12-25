@@ -30,9 +30,9 @@ def annotations_from_viewer(tab):
         try:
             from astropy.wcs.utils import proj_plane_pixel_scales
 
-            from ..processing.contour_mapping import transformable_wcs
+            from ..processing.layer_geometry import in_degrees
 
-            wcs = transformable_wcs(display_wcs, getattr(tab, "_cached_fits_header", None))
+            wcs = in_degrees(display_wcs)
             ctype = wcs.wcs.ctype[0].upper()
             kind = "hpc" if ctype.startswith("HPLN") else "radec" if ctype.startswith("RA") else None
             if kind:

@@ -61,7 +61,6 @@ class FrameContours:
 
         legend_options = options.get("contour_options") or {}
         scales = options.get("contour_level_scales") or {}
-        target_wcs = _image_wcs(image_header)
         handles = []
         for layer in options.get("contour_layers") or []:
             if not layer.get("enabled", True) or not layer_file(layer, frame_idx, image_path):
@@ -89,16 +88,9 @@ class FrameContours:
                     else "the image is blank"
                 )
                 continue
+            images = (header, layer_file(layer, frame_idx, image_path)), (image_header, image_path)
             drawn = self._draw_layer(
-                ax,
-                layer,
-                data,
-                _image_wcs(header),
-                target_wcs,
-                image_data.shape,
-                region_origin,
-                problem,
-                scales.get(layer.get("id")),
+                ax, layer, data, images, image_data.shape, region_origin, problem, scales.get(layer.get("id"))
             )
             if not legend_options.get("legend_show_negative", False):
                 drawn = [sign for sign in drawn if sign == "pos"]
@@ -116,9 +108,9 @@ class FrameContours:
     def layer_data(self, layer, frame_idx, image_path, header, image_data, options):
         """(data, header) of what ``layer`` contours on frame ``frame_idx``,
         whose image ``image_path`` was read as ``image_data`` and ``header``
-        with the video's ``options``: in the frame's coordinates, rows = y.
-        (None, None) if the layer has no image there; raises FrameError if it
-        can't be read."""
+        with the video's ``options``: of another image in its own coordinates,
+        rows = y. (None, None) if the layer has no image there; raises
+        FrameError if it can't be read."""
         path = layer_file(layer, frame_idx, image_path)
         if not path:
             return None, None
@@ -144,9 +136,6 @@ class FrameContours:
                 own = image_header(path)
             except Exception:
                 own = {}  # (load_frame_data says why)
-            target = coordinate_type(header)
-            if "other" not in (target, coordinate_type(own)):
-                asked["coordinates"] = target
             shape = own.get("NAXIS2", 0), own.get("NAXIS1", 0)
         asked["rms_box"] = _rms_box(layer, shape)
         return self._read(path, asked)
@@ -174,34 +163,21 @@ class FrameContours:
         ax,
         layer,
         data,
-        contour_wcs,
-        target_wcs,
+        images,
         target_shape,
         region_origin,
         problem,
         scale=None,
     ):
-        """Draw one layer; returns the signs ("pos"/"neg") drawn. Calls
-        ``problem(reason)`` if it can't be drawn."""
-        from astropy.wcs import WCSCOMPARE_ANCILLARY
+        """Draw one layer; returns the signs ("pos"/"neg") drawn. ``images``
+        are the (header, path) of what it contours and of the frame's image.
+        Calls ``problem(reason)`` if it can't be drawn."""
+        from ..processing.contour_mapping import draw_mapped_contours
 
-        from ..processing.contour_mapping import draw_mapped_contours, mapping_between
-
-        mapping = None
-        if target_wcs is not None and contour_wcs is not None:
-            same_grid = data.shape == tuple(target_shape) and target_wcs.wcs.compare(
-                contour_wcs.wcs, cmp=WCSCOMPARE_ANCILLARY, tolerance=1e-6
-            )
-            if not same_grid:
-                try:
-                    mapping = mapping_between(
-                        contour_wcs, target_wcs, (data.shape[1], data.shape[0])
-                    )
-                except Exception as e:
-                    problem(f"cannot place them on the image ({e})")
-                    return []
-        elif data.shape != tuple(target_shape):
-            problem("the images differ in size and have no coordinates to align them")
+        try:
+            mapping = _mapping(images, data.shape, target_shape)
+        except Exception as e:
+            problem(f"cannot place them on the image ({e})")
             return []
 
         # Trace large contour images on at most about 2048 x 2048 pixels
@@ -228,6 +204,28 @@ class FrameContours:
             except Exception as e:
                 problem(f"error drawing the {'negative' if sign == 'neg' else 'positive'} levels ({e})")
         return drawn
+
+
+def _mapping(images, shape, target_shape):
+    """The function that takes pixels of the contours to those of the frame's
+    image, None if they are the same. ``images``: see _draw_layer; the shapes
+    are (rows, columns). Raises, saying why, if there is none."""
+    from astropy.wcs import WCSCOMPARE_ANCILLARY
+
+    from ..processing.contour_mapping import mapping_by_frames, mapping_onto
+    from ..processing.layer_geometry import place_of
+
+    if "other" not in (coordinate_type(header) for header, _path in images):
+        return mapping_onto(*(place_of(header, path=path) for header, path in images))
+    contours, target = (_image_wcs(header) for header, _path in images)
+    same_size = shape == tuple(target_shape)
+    if contours is None or target is None:
+        if same_size:
+            return None
+        raise ValueError("the images differ in size and have no coordinates to align them")
+    if same_size and target.wcs.compare(contours.wcs, cmp=WCSCOMPARE_ANCILLARY, tolerance=1e-6):
+        return None
+    return mapping_by_frames(contours, target, shape[::-1])
 
 
 def layer_file(layer, frame_idx, image_path):
