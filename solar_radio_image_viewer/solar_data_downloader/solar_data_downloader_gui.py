@@ -1128,7 +1128,7 @@ class SolarDataViewerGUI(DownloadWindow):
             button.setToolTip(f"One image every {_cadence_text(seconds)}, of those the archive has" if usable
                               else f"{source.name} takes one every {_cadence_text(native)}: use Every image")
         chosen = [b for b in self.cadence_buttons if b.isChecked()]
-        if not chosen or not chosen[0].isEnabled():
+        if not chosen or not chosen[0].isEnabledTo(self.form):  # (all of the form is disabled during a download)
             self._pick(self.cadence_buttons, self.cadence_buttons[0])
         taken = f"{about}one every {_cadence_text(native)}" if native else ""
         self.instrument_note.setText(facts(" · ".join(part for part in (source.about, taken, source.years()) if part)))
