@@ -232,7 +232,7 @@ SECTIONS = (
             "From a terminal: %%solarviewer%% (or %%sv%%); with images or folders to open them at once, "
             "each in a tab, as in %%solarviewer image.fits%%; with a saved session ([[sessions]]) to open "
             "all that is in it.",
-            "%%--fast%% starts with **Fast load** on, %%--light%% in the light theme; %%--install%% "
+            "%%--fast%% starts with **Fast load** on, %%--theme light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
             "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
             "%%viewsolaractivity%%, %%heliobrowser%%, %%viewcaltable%% and %%viewlogs%%.",

@@ -9,6 +9,7 @@ Nothing here loads CASA or sunpy until it is used.
 """
 
 import logging
+from datetime import timedelta
 from typing import NamedTuple
 
 import astropy.units as u
@@ -26,6 +27,9 @@ _SITE_KEYS = (
 )
 _sites = {}  # those values (or a CASA image's) -> the telescope's EarthLocation, None if unknown
 _MOST_SITES = 64
+# Between two times this far apart (s) the Sun goes straight, to 0.01 arcsec
+_STRIDE_S = 600
+_strides = {}  # (where it was seen from, the start of a stride) -> its SunSeen then and at the end
 # How far north of the Sun's centre the point is that shows which way north is
 _NORTH_ARCSEC = 900.0
 
@@ -64,6 +68,27 @@ def suns_seen(images):
         for place, sun in zip(places, found):
             suns[place] = sun
     return suns
+
+
+def sun_seen(path, header, record, when):
+    """The :class:`SunSeen` of one image, given as to ``suns_seen``, or None:
+    for images that come one at a time. Those of a series share the work,
+    which is done for the start and the end of the ten minutes they are in."""
+    if names_its_observer(header):
+        return suns_seen([(path, header, record, when)])[0]
+    into = timedelta(seconds=(when.minute * 60 + when.second) % _STRIDE_S, microseconds=when.microsecond)
+    key = (_telescope(header, record), when - into)
+    if key not in _strides:
+        if len(_strides) >= _MOST_SITES:
+            _strides.pop(next(iter(_strides)))
+        ends = (when - into, when - into + timedelta(seconds=_STRIDE_S))
+        _strides[key] = suns_seen([(path, header, record, end) for end in ends])
+    first, last = _strides[key]
+    if first is None or last is None:
+        return None
+    part = into.total_seconds() / _STRIDE_S
+    ra, dec, north = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first, last))
+    return SunSeen(ra % 360, dec, north)
 
 
 def site_known(header):
@@ -158,6 +183,16 @@ def suns_from(observer, times):
             points.ra.deg[:count], points.dec.deg[:count], np.degrees(np.arctan2(east, north))
         )
     ]
+
+
+def axes_of(sun):
+    """The Sun's axes in RA/Dec (observer.solar_axes) with the Sun as ``sun``
+    (a SunSeen)."""
+    ra, dec, angle = np.radians(sun)
+    centre = np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
+    east = np.array([-np.sin(ra), np.cos(ra), 0.0])
+    north = np.cos(angle) * np.cross(centre, east) + np.sin(angle) * east
+    return np.array([centre, np.cross(centre, north), north])
 
 
 def _offsets(ra0, dec0, ra, dec):

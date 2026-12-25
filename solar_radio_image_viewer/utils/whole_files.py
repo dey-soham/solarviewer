@@ -14,6 +14,8 @@ from pathlib import Path
 from astropy.io import fits
 
 UNFINISHED = ".unfinished"  # ends the name of a file while it is written
+# How a CDF file (version 3) begins, as it is and packed as a whole
+CDF, PACKED_CDF = b"\xcd\xf3\x00\x01\x00\x00\xff\xff", b"\xcd\xf3\x00\x01\xcc\xcc\x00\x01"
 
 
 @contextmanager
@@ -49,9 +51,23 @@ def holds_its_data(hdus):
     return bool(ends) and max(ends) <= os.path.getsize(hdus.filename())
 
 
+def _end_of_cdf(file):
+    """Where a CDF file says that it ends. Its first record names the place
+    of the second, which holds the end or, in a packed file, is the last."""
+    packed = file.read(8) == PACKED_CDF
+    file.seek(20)
+    second = int.from_bytes(file.read(8), "big")
+    file.seek(second if packed else second + 36)
+    number = file.read(8)
+    if len(number) < 8:
+        return float("inf")
+    return int.from_bytes(number, "big") + (second if packed else 0)
+
+
 def check_whole(path):
     """Raise NotWhole if ``path`` (a FITS file, as it is or gzipped, a tar of
-    them, or a table) is cut off, or something else that came in its place."""
+    them, a CDF file, or a table) is cut off, or something else that came in
+    its place."""
     cut = NotWhole("it was cut off on the way")
     ending = final_name(path).suffix.lower()
     with open(path, "rb") as file:
@@ -65,6 +81,10 @@ def check_whole(path):
             with gzip.open(path) as file:
                 while file.read(1 << 20):
                     pass
+        elif start.startswith((CDF, PACKED_CDF)):
+            with open(path, "rb") as file:
+                if _end_of_cdf(file) > os.path.getsize(path):
+                    raise cut
         elif start[257:262] == b"ustar" or ending == ".tar":
             with tarfile.open(path) as tar:
                 tar.getmembers()

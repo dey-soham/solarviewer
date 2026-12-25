@@ -8,6 +8,7 @@ import os
 import posixpath
 import threading
 import time
+from itertools import islice
 from typing import NamedTuple
 
 from PyQt5 import sip
@@ -52,9 +53,18 @@ def _images_in_folder(folder, pattern, known=()):
     """The FITS files and CASA images in ``folder`` matching the glob
     ``pattern``, sorted. On a thread: a network disk can take its time.
     ``known`` are images found in it before, taken as such again."""
+    return sorted(_find_images(folder, pattern, known))
+
+
+def more_beside(path):
+    """Whether the folder of the image ``path`` has another one named like
+    it. On a thread, too."""
+    return len(list(islice(_find_images(os.path.dirname(path) or ".", _own_pattern(path)), 2))) > 1
+
+
+def _find_images(folder, pattern, known=()):
     import fnmatch
 
-    images = []
     with os.scandir(folder) as entries:
         for entry in entries:
             if not fnmatch.fnmatch(entry.name, pattern):
@@ -64,8 +74,7 @@ def _images_in_folder(folder, pattern, known=()):
             if entry.path in known or (
                 is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name)
             ):
-                images.append(entry.path)
-    return sorted(images)
+                yield entry.path
 
 
 # What opens the CASA tables that hold no image, by their type
@@ -251,6 +260,7 @@ class FileNavigationMixin:
         # In a page, the image opens to the frame and view of the panes it
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
+        self.timeline.look_beside(path)
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
@@ -274,6 +284,9 @@ class FileNavigationMixin:
         self._reset_hpc_state()
         self.imagename = path
         self.session_waiting = None
+        self.end_passing()
+        if self.page is not None:
+            self.page.player.went_over(self)
         if self._arriving is not None:
             self._note_server_image(self._arriving)
         else:
@@ -283,6 +296,7 @@ class FileNavigationMixin:
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
         self.figure.clear()
+        self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
     def _leave_server(self):
@@ -621,11 +635,12 @@ class FileNavigationMixin:
         )
 
     def _neighbours(self):
-        """The places in the file list before and after the image shown (-1
-        and the list's length where it has none). An image the list leaves
+        """The places in the file list before and after the image on screen
+        (-1 and the list's length where it has none). An image the list leaves
         out, by the filter, is between the two its name would be between."""
-        if self._file_list_index >= 0:
-            return self._file_list_index - 1, self._file_list_index + 1
+        place = self.place_on_screen()
+        if place >= 0:
+            return place - 1, place + 1
         # (a server's files are listed whatever the case of their names)
         order = str.lower if self._is_remote_mode else str
         name = order(os.path.basename(self._shown_path()))
@@ -638,7 +653,7 @@ class FileNavigationMixin:
         if not hasattr(self, "_prev_file_btn"):
             return
         total = len(self._file_list)
-        place = self._file_list_index
+        place = self.place_on_screen()
         before, after = self._neighbours()
         opened = bool(self._shown_path())
         # Nothing to step to while the server of the images is not connected
@@ -674,6 +689,7 @@ class FileNavigationMixin:
             button.setEnabled(opened)
             name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+        self.timeline.show_place()
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")
@@ -873,14 +889,15 @@ class FileNavigationMixin:
         if not run_in_thread(self, "Stopping the last download…", thread.wait, limit_ms):
             raise RuntimeError("the last download has not stopped yet, try again in a moment")
 
-    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False):
+    def _load_file_index(self, new_index, done="Loaded", kind=None, stepping=False, display=None):
         """Load file ``new_index`` of the file list (as next/previous do);
         once it is shown, the status bar says ``done`` and its name. A
         dynamic spectrum in the list goes to the Dynamic Spectrum Viewer and
         the tab keeps its image. ``kind``: what the file holds (fits_kind),
         where that has been read. ``stepping``: a dynamic spectrum, or a
         server's file that would not open before, is left alone, and
-        PASSED_OVER returned."""
+        PASSED_OVER returned. ``display``: the one it is kept in, lock or
+        none (a _shown_display)."""
         listed_path = new_path = self._file_list[new_index]
         server_image = None
         if self._is_remote_mode:
@@ -915,7 +932,7 @@ class FileNavigationMixin:
         # the file is and then converted)
         frame, unit = self.converted_to()
         self._step_view = self._view_shown(turned=frame is not None)
-        self._step_display = self._shown_display() if self.range_locked else None
+        self._step_display = display or (self._shown_display() if self.range_locked else None)
         # The file as it is stays unseen when a converted view follows it
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:
@@ -1029,14 +1046,15 @@ class FileNavigationMixin:
         image itself."""
         before, after = self._neighbours()
         total = len(self._file_list)
+        shown = self.place_on_screen()
         places = {
             "prev": range(before, -1, -1),
             "next": range(after, total),
             "first": range(total),
             "last": range(total - 1, -1, -1),
         }[kind]
-        if self._file_list_index in places:
-            places = places[: places.index(self._file_list_index)]
+        if shown in places:
+            places = places[: places.index(shown)]
         return places
 
     def _first_image(self, kind):
@@ -1128,12 +1146,25 @@ class FileNavigationMixin:
         let go."""
         if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
             return False
+        if self._step_at_once(kind):
+            return True
         try:
             return getattr(self, f"_on_{kind}_file")()
         finally:
             # (a timer of 0 ms fires once the input waiting has been handled)
             self._step_settling = True
             QTimer.singleShot(0, self._step_settled)
+
+    def step_by_button(self, kind):
+        """One of the buttons beside the position in the list: "prev" or
+        "next"."""
+        return self._step_at_once(kind) or getattr(self, f"_on_{kind}_file")()
+
+    def _step_at_once(self, kind):
+        """Take a step by a picture of the image it comes to, if that is
+        there already: it is on screen at once, and the image follows when
+        the steps rest (core/playback.py). Whether it was."""
+        return self.page is not None and self.page.player.step(self, kind)
 
     def _step_settled(self):
         self._step_settling = False

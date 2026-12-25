@@ -9,7 +9,9 @@ and lies on the solar disk: moved and sized with it, if the user placed that.
 
 import math
 
-from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, north_of
+import numpy as np
+
+from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of
 from ..processing.image_meta import pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
@@ -52,7 +54,9 @@ class SunOverlaysMixin:
             return words
         if diameter is None:
             return "the image has no observation date"
-        return "" if all(map(math.isfinite, centre)) else "the Sun is not on this image's sky"
+        if not all(map(math.isfinite, centre)):
+            return "the Sun is not on this image's sky"
+        return no_frame(self.sun_grid_style["frame"], self._cached_fits_header or {})
 
     def _globe(self):
         """The globe of the image shown (a sun_globe.Globe), what gives the
@@ -67,14 +71,17 @@ class SunOverlaysMixin:
             known = self._globe_found = (*key, (globe, place, zero))
         return known[3]
 
-    def _on_the_disk(self, place):
-        """``place`` (as _globe gives it), but on the solar disk where the
-        user moved and sized that."""
-        if self.solar_disk_auto_compute:
-            return place
-        centre, diameter, _words = self.sun_on_image()
-        size = self.solar_disk_diameter_arcmin / diameter
-        return lambda points: self.solar_disk_center + size * (place(points) - centre)
+    def sun_grid(self, globe, place, zero):
+        """The Sun grid of an image, whose ``globe`` and the rest are as
+        _globe gives them: on the solar disk where the user moved and sized
+        that."""
+        if not self.solar_disk_auto_compute:
+            true, centre = place, place(np.array([globe.distance, 0.0, 0.0]))
+            size = self.solar_disk_diameter_arcmin / (120 * math.degrees(math.asin(1 / globe.distance)))
+            place = lambda points: self.solar_disk_center + size * (true(points) - centre)  # noqa: E731
+        # (the solar disk has the limb, where that is drawn)
+        limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
+        return SunGrid(globe, place, dict(self.sun_grid_style), zero, limb)
 
     def _draw_sun_overlays(self, ax):
         """The Sun grid and the scale bar on ``ax``, those that are shown, in
@@ -90,10 +97,7 @@ class SunOverlaysMixin:
             switch.setEnabled(not why_not)
             switch.setToolTip(f"Not for this image: {why_not}" if why_not else tip)
         if not no_grid and self.show_sun_grid_checkbox.isChecked():
-            globe, place, zero = self._globe()
-            # (the solar disk has the limb, where that is drawn)
-            limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
-            SunGrid(globe, self._on_the_disk(place), dict(self.sun_grid_style), zero, limb).on(ax)
+            self.sun_grid(*self._globe()).on(ax)
         if not no_scale and self.show_scale_bar_checkbox.isChecked():
             self._draw_scale_bar(ax, not no_grid)
 

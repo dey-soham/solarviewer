@@ -13,14 +13,12 @@ import numpy as np
 from matplotlib.patches import Circle, Ellipse
 
 from ..coordinates.sky_grid import sky_wcs
-from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, north_of, sun_radius
+from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of, sun_radius
 from ..processing.image_meta import beam_in_pixels, plane_frequency
 from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
 from .coordinates import coordinate_type
 
 logger = logging.getLogger(__name__)
-
-_DATE_KEYS = ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS", "DATE")  # (DATE is when the file was written)
 
 
 def _header_wcs(header):
@@ -39,19 +37,21 @@ def _pixel_scale_deg(wcs):
 
 
 def _when_and_wcs(header):
-    """When the image with ``header`` was taken (a Time) and its WCS; raises
-    ValueError saying why the Sun cannot be found on it."""
-    from astropy.time import Time
+    """When the image with ``header`` was observed (a Time) and its WCS;
+    raises ValueError saying why the Sun cannot be found on it."""
+    from ..coordinates.observer import day_alone, observed_at
 
-    date = next((header.get(key) for key in _DATE_KEYS if header.get(key)), None)
-    if not date:
+    when = observed_at(header)
+    if when is None:
         raise ValueError("no observation date in the header")
     wcs = _header_wcs(header)
     if wcs is None:
         raise ValueError("no coordinates in the header")
-    when = Time(str(date))
-    if coordinate_type(header) == "other":
+    kind = coordinate_type(header)
+    if kind == "other":
         raise ValueError("coordinates neither helioprojective nor RA/Dec")
+    if kind == "radec" and day_alone(header):
+        raise ValueError("the header gives the day of the observation, but not the time")
     return when, wcs
 
 
@@ -176,6 +176,8 @@ def draw_sun_grid(ax, header, style, region_origin=(0, 0), limb=True, report=Non
         globe, place = globe_on(image, header, when, wcs)
         if not np.isfinite(north_of(place)).all():
             raise ValueError("the Sun is not in this image's field of view")
+        if why_not := no_frame(style["frame"], header):
+            raise ValueError(why_not)
         zero = meridian_zero(globe, when) if style["frame"] == "carrington" else 0.0
     except Exception as e:
         if report:

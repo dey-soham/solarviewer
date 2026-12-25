@@ -7,9 +7,10 @@ All of them go by what is on screen: where the view is and how large the Sun
 is in it. They find that out when they are drawn, so that a zoom, a smaller
 pane or a file of another resolution needs nothing more.
 
-Nothing is written on a place that is taken: by a beam, a legend, a text on
-the image or any artist of the axes marked ``_keep_clear``; then the scale bar
-finds its place, then the names of the plasma levels, then those of the grid.
+Nothing is written on a place that is taken: by a beam, a legend, a key or a
+text on the image or any artist of the axes marked ``_keep_clear`` (the beams
+of a composite are); then the scale bar finds its place, then the names of the
+plasma levels, then those of the grid.
 
 No Qt here: the frames of videos are drawn with them in worker processes.
 """
@@ -23,6 +24,7 @@ from matplotlib.collections import LineCollection
 from matplotlib.colors import to_rgba
 from matplotlib.legend import Legend
 from matplotlib.lines import Line2D
+from matplotlib.offsetbox import AnchoredOffsetbox
 from matplotlib.patches import Circle, Ellipse
 from matplotlib.path import Path
 from matplotlib.patheffects import withStroke
@@ -78,8 +80,9 @@ def _halo(color, width, alpha=0.55):
 
 def _in_the_way(artist):
     """Whether nothing is to be written on ``artist``: a beam (the ellipses
-    the user drew are marked), a text, or what is marked to be kept clear."""
-    if getattr(artist, "_keep_clear", False):
+    the user drew are marked), a legend, a key, a text, or what is marked to be
+    kept clear."""
+    if getattr(artist, "_keep_clear", False) or isinstance(artist, (Legend, AnchoredOffsetbox)):
         return True
     if isinstance(artist, Text):
         return bool(artist.get_text())
@@ -92,12 +95,12 @@ def taken_before(asking, renderer):
     ``asking`` must not write on: of what is in the way on its axes, and of
     its own kind those that find their places before it."""
     ax, boxes = asking.axes, []
-    for artist in (*ax.patches, *ax.texts, *ax.artists, ax.get_legend()):
+    for artist in (*ax.patches, *ax.lines, *ax.texts, *ax.artists, ax.get_legend()):
         if artist is None or artist is asking or not artist.get_visible():
             continue
         if isinstance(artist, OnScreen):
             boxes += artist.boxes(renderer) if artist.turn < asking.turn else []
-        elif isinstance(artist, Legend) or _in_the_way(artist):
+        elif _in_the_way(artist):
             boxes.append(tuple(artist.get_window_extent(renderer).extents))
     return boxes
 
@@ -167,7 +170,8 @@ def _all_but(view, boxes):
 class _NamesOf(Artist):
     """The names of a NamedLines artist, which are drawn later than it."""
 
-    zorder = 2.5  # (over the contours: a line through a name makes it hard to read)
+    zorder = 4  # (over the contours, a composite's too: a line through a name makes it hard to read)
+    _solar_disk = True  # (see NamedLines)
 
     def __init__(self, lines):
         super().__init__()
@@ -187,6 +191,7 @@ class NamedLines(OnScreen):
     """Lines that have names, and are open where one stands on them."""
 
     zorder = 1.5  # (under the contours, which are of the data)
+    _solar_disk = True  # (they lie where the image has the Sun: core/curtain.py)
 
     def __init__(self, style):
         """``style`` has their "color" and "alpha"."""
@@ -227,6 +232,11 @@ class NamedLines(OnScreen):
         if self.get_visible():
             for line in self._settled(renderer)[0]:
                 line.draw(renderer)
+
+    def draw_named(self, renderer):
+        """Draw the lines and their names."""
+        self.draw(renderer)
+        self._names.draw(renderer)
 
 
 # ------------------------------------------------------------- the Sun grid
