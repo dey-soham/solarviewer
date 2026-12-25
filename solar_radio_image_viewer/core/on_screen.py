@@ -5,6 +5,7 @@ where in the spectrum they are.
 """
 
 import logging
+import os
 from datetime import datetime
 
 from ..processing.fits_io import is_fits
@@ -25,14 +26,36 @@ def images_on_screen(page):
     """The images of the tab ``page``, the active pane's first: for each a
     dict of its "time" (UTC, ISO; None when it does not say) and, as far as
     they are known, its "freq_mhz", "bandwidth_mhz" and "exposure_s", with
-    the "letter" of its pane when there are several."""
+    the "letter" of its pane when there are several. The others of a composite
+    follow the image of their pane, each a "layer" of a "colour"."""
     panes = [pane for pane in page.panes if pane.source_path()]
     panes.sort(key=lambda pane: pane is not page.active_pane)
-    images = [_taken(pane) for pane in panes]
-    if len(panes) > 1:
-        for pane, image in zip(panes, images):
-            image["letter"] = page.letter(pane)
+    images = []
+    for pane in panes:
+        own = _taken(pane)
+        if len(panes) > 1:
+            own["letter"] = page.letter(pane)
+        images += [own, *_layers_beside(pane, own)]
     return images
+
+
+def _layers_beside(pane, own):
+    """The other images of the composite in ``pane``, those that say when and
+    at which frequency they were taken; ``own``, of the image that has the
+    pane, gets its colour in it."""
+    drawing = pane.shown_composite()
+    if drawing is None or pane.passing is not None or drawing.composite.kind == "polarization":
+        return []  # (the last: of one image)
+    layers, shown = [], (os.path.abspath(pane.source_path()), pane.plane)
+    for number in drawing.facts.shown:
+        layer, drawn = drawing.composite.layers[number], drawing.facts.layers[number]
+        if (os.path.abspath(layer.path), layer.plane) == shown:
+            own["colour"] = layer.colour
+        elif drawn.time is not None and drawn.frequency:
+            layers.append({
+                "time": drawn.time.isoformat(), "freq_mhz": drawn.frequency / 1e6, "colour": layer.colour, "layer": True,
+            })
+    return layers
 
 
 def _taken(pane):

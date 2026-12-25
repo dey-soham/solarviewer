@@ -5,7 +5,8 @@ A line at the time of each image and a mark at its frequency: a box as long
 as the exposure and as high as the band, or a ring where the header does not
 say or the box would be too small to see. The active image's line is bright
 and says its time, the others' are faint; with several, the letters of their
-panes stand at the marks. Where the active image is beyond the part shown, an
+panes stand at the marks. The images of a composite have rings in their
+colours. Where the active image is beyond the part shown, an
 arrow at that edge says so, and a click on it goes there. The line can be
 dragged: SolarViewer shows the image nearest to where it is.
 
@@ -39,6 +40,8 @@ class ShownImage(NamedTuple):
     bandwidth: Optional[float] = None  # MHz
     exposure: Optional[float] = None  # s
     letter: str = ""  # of its pane, with several
+    colour: str = ""  # "#rrggbb", in a composite
+    layer: bool = False  # another image of the composite its pane shows
 
 
 def read_images(told):
@@ -57,7 +60,11 @@ def read_images(told):
         except (KeyError, TypeError, ValueError):
             when = None
         numbers = (number(one.get(name)) for name in ("freq_mhz", "bandwidth_mhz", "exposure_s"))
-        images.append(ShownImage(when, *numbers, str(one.get("letter") or "")))
+        colour = str(one.get("colour") or "")
+        images.append(ShownImage(
+            when, *numbers, str(one.get("letter") or ""), colour if QColor.isValidColor(colour) else "",
+            one.get("layer") is True,
+        ))
     return images
 
 
@@ -188,16 +195,22 @@ class _Marks(pg.GraphicsObject):
             shaded.setAlphaF(alpha)
             return shaded
 
-        # The lines, each once however many images share it; the active last
-        for when in sorted({image.time for image in self.images}, key=lambda t: t == active.time):
+        # The lines, each once however many images share it; the active last. The
+        # images of a composite have one where it stands apart from the others
+        # (most were taken within seconds), in their colours
+        lines = {image.time: "" for image in self.images if not image.layer}
+        for image in self.images:
+            if image.layer and all(abs(to_px.m11() * (image.time - when)) > self.RING for when in lines):
+                lines[image.time] = image.colour
+        for when in sorted(lines, key=lambda t: t == active.time):
             x = to_px.map(QPointF(when, 0)).x()
             if not around.left() <= x <= around.right():
                 continue
             x = round(x)
-            strong = when == active.time
+            strong, its = when == active.time, QColor(lines[when] or colour)
             wide = 2 if strong and self._over else 1
             painter.fillRect(QRectF(x - 1, view.top(), wide + 2, view.height()), shade(0.35 if strong else 0.15, casing))
-            painter.fillRect(QRectF(x, view.top(), wide, view.height()), shade(1.0 if strong else 0.5))
+            painter.fillRect(QRectF(x, view.top(), wide, view.height()), shade(1.0 if strong else 0.5, its))
 
         painter.setRenderHint(QPainter.Antialiasing)
         low, high = canvas._extent[2], canvas._extent[2] + canvas._extent[3]
@@ -205,7 +218,8 @@ class _Marks(pg.GraphicsObject):
         for image in reversed(self.images):
             if image.frequency is None or not low <= canvas._y_of(image.frequency) <= high:
                 continue
-            strength = 1.0 if (image.time, image.frequency) == (active.time, active.frequency) else 0.6
+            bright = image.colour or (image.time, image.frequency) == (active.time, active.frequency)
+            strength, its = 1.0 if bright else 0.6, QColor(image.colour or colour)
             mark = self._box(image, to_px)
             draw = painter.drawRect
             if mark is not None:
@@ -216,7 +230,7 @@ class _Marks(pg.GraphicsObject):
                 draw = painter.drawEllipse
             if not mark.intersects(around):
                 continue
-            for pen in (QPen(shade(0.45 * strength, casing), 3.5), QPen(shade(strength), 1.5)):
+            for pen in (QPen(shade(0.45 * strength, casing), 3.5), QPen(shade(strength, its), 1.5)):
                 painter.setPen(pen)
                 draw(mark)
 
@@ -359,7 +373,8 @@ class ImagePositions(QObject):
         parts = [f"SolarViewer's image{letter}: {clock(image.time, 1, self._canvas._crosses_days())} UTC"]
         if image.frequency is not None:
             parts.append(frequency_text(image.frequency, 2))
-        return ", ".join(parts) + ".\nDrag the line, and SolarViewer shows the image nearest to it"
+        others = "\nThe rings in colour are the other images of its composite" * any(i.layer for i in self._images)
+        return ", ".join(parts) + f".{others}\nDrag the line, and SolarViewer shows the image nearest to it"
 
     def _place_arrow(self):
         """The arrow, while the active image is beyond the part shown."""
@@ -450,7 +465,7 @@ class ImagePositionMixin:
         self.imageMarks.show_images(images, span)
         self.minimap.set_image_times(
             [(float(np.searchsorted(times, image.time)) / len(times), image is images[0]) for image in images
-             if span[0] <= image.time <= span[1]]
+             if not image.layer and span[0] <= image.time <= span[1]]
         )
         away = "" if self.link.connected else "Shows where SolarViewer's image is: open this viewer from its Apps menu"
         set_usable(self.imagePositionAct, away)
