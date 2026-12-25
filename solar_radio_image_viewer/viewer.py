@@ -181,6 +181,8 @@ class SolarRadioImageTab(
     CompositeLayersMixin,
     QWidget,
 ):
+    content_changed = pyqtSignal()  # its files, how it reads them or its regions may be others
+
     def __init__(self, parent=None, tab_name="", on_stage=None):
         super().__init__(parent)
         self.setObjectName(tab_name)
@@ -1235,6 +1237,8 @@ class SolarRadioImageViewerApp(
     RemoteModeMixin,
     QMainWindow,
 ):
+    pane_changed = pyqtSignal()  # another pane is the active one, or it has another image
+
     def __init__(self, start=None, fast_preview=False, on_stage=None):
         """``start``, a path or a list of them, is opened by
         :meth:`open_start_image`, once the window is up. ``on_stage(text,
@@ -1496,6 +1500,7 @@ class SolarRadioImageViewerApp(
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.images_changed()
+        self.pane_changed.emit()
 
     def toggle_theme(self):
         """Toggle between dark and light themes."""

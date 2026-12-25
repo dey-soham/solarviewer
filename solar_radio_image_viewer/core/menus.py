@@ -134,7 +134,8 @@ class MenusMixin:
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
     ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
-    ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``, ``tab_widget``,
+    ``show_time_series``, ``show_unit_conversion_dialog``, ``show_update_dialog``, ``show_whats_new``,
+    ``tab_widget``,
     ``tabs``, ``toggle_theme``
     """
 
@@ -424,6 +425,8 @@ class MenusMixin:
         self._action(menu, "Convert image format…", self.show_format_conversion_dialog,
                      "Convert images between CASA image and FITS")
         menu.addSeparator()
+        self._action(menu, "Time series…", self.show_time_series,
+                     "Light curves and spectra of the images of the folder", "Ctrl+Shift+T")
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")
         self._action(menu, "Solar radio calculator…", self.show_radio_calculator,

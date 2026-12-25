@@ -60,7 +60,15 @@ def draw_as(image, get_drawing):
         left, bottom, _, _ = _whole_pixels(image.axes, magnification)
         return drawing.pixels(*view_of(image.axes, magnification)), left, bottom, Affine2D()
 
+    def seen_instead():
+        drawing = get_drawing()
+        if drawing is None or not drawing.paints:
+            return None
+        view, size = view_of(image.axes)
+        return drawing.pixels(view, size), view
+
     image.make_image = make_image
+    image.seen_instead = seen_instead  # (for sun_artists.ground_at: the colours on the screen, and their extent)
     image.set_interpolation("nearest")  # (with "none" a PDF would not say how fine it wants it)
 
 

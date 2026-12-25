@@ -78,8 +78,8 @@ class Line:
     @classmethod
     def of_series(cls, series, frequency, growing=()):
         """The images of ``series`` at ``frequency`` (None: those without
-        one). What is no image is not among them, nor are the files
-        ``growing``."""
+        one); its ``indices`` are their places in the series. What is no image
+        is not among them, nor are the files ``growing``."""
         frames = series.frames
         indices = series.times(frequency)
         if frequency is None and series.frequencies:
@@ -90,7 +90,9 @@ class Line:
         if any(time is not None for time in times):
             places = {index: place for place, index in enumerate(indices)}
             gaps = [places[after] - 1 for _before, after in series.gaps(frequency)]
-        return cls([frames[index].path for index in indices], times, gaps)
+        line = cls([frames[index].path for index in indices], times, gaps)
+        line.indices = np.array(indices, int)
+        return line
 
     def time_of(self, step):
         """When an image was taken, in seconds, or None."""
@@ -130,6 +132,7 @@ class PaneTimeline(QObject):
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
+        self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
         name = settings.value(*CURVE)
@@ -326,6 +329,12 @@ class PaneTimeline(QObject):
         if last and self.following:
             self._newest_after = self._on_screen()
         self._show_newest()
+        self._pane.content_changed.emit()
+
+    @property
+    def growing(self):
+        """The files, as the file list has them, that are not all there yet."""
+        return self._growing
 
     def _arrange(self):
         """Have the images at the frequency of the one on screen on the
@@ -342,7 +351,7 @@ class PaneTimeline(QObject):
             self._line = self._line_at(self._frequency)
         self._show_track()
         self.strip.set_frequencies(
-            _frequency_names(frequencies), -1 if self._frequency is None else frequencies.index(self._frequency)
+            frequency_names(frequencies), -1 if self._frequency is None else frequencies.index(self._frequency)
         )
 
     def _line_at(self, frequency):
@@ -462,6 +471,7 @@ class PaneTimeline(QObject):
         """The files may hold others than they did: what was made of them is
         made again."""
         pictures.clear()
+        self.written += 1
         self._curve.forget()
         self._of = None
         self.renew_curve()
@@ -681,9 +691,9 @@ class PaneTimeline(QObject):
         self._follow.setCheckable(True)
         self._follow.triggered.connect(self.follow)
         menu.addSeparator()
-        self._time_series = self._command(
+        self._command(
             menu, "Time series…", lambda: self._pane.window().show_time_series(),
-            "Light curves of several regions, spectra and more of these images, in a window of its own",
+            "Light curves of several regions, and spectra, of these images in a window of its own (Ctrl+Shift+T)",
         )
         self._to_video = self._command(
             menu, "Create video from these images…", lambda: self._pane.window().show_create_video_dialog(), ""
@@ -700,7 +710,6 @@ class PaneTimeline(QObject):
         """The menu is opened: it says how things are."""
         self._curves[self._quantity].setChecked(True)
         self._of_region.setChecked(self._by_region)
-        self._time_series.setVisible(hasattr(self._pane.window(), "show_time_series"))
         cube, can = self.along_planes, self._pane._can_look_again()
         self._follow.setEnabled(self.following or (can and not cube))
         self._follow.setChecked(self.following)
@@ -738,7 +747,7 @@ def _mhz(frequency, digits=2):
     return f"{frequency / 1e6:.{digits}f} MHz"
 
 
-def _frequency_names(frequencies):
+def frequency_names(frequencies):
     """The frequencies (Hz) in MHz, with as many digits as tell them apart
     (two at least, as the title has it)."""
     for digits in range(2, 7):

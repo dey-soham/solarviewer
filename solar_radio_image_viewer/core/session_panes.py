@@ -9,25 +9,41 @@ a feature of its own module arranges it adds there, with ``pane_entry``.
 """
 
 import copy
+import logging
+import math
 import os
 from dataclasses import asdict, fields
 
 from matplotlib.colors import is_color_like
 
+from ..coordinates.sun_globe import SPACINGS
+from ..dialogs.form import LINE_STYLES
 from ..processing.contour_layers import contour_layer_settings, default_contour_options, new_contour_layer
 from ..processing.differences import WORDS, Difference
-from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, default_style
+from ..processing.plasma import HARMONICS, MODELS
+from ..processing.plot_style import (
+    DEFAULT_BEAM_STYLE,
+    DEFAULT_GRID_STYLE,
+    DEFAULT_PLOT_SETTINGS,
+    DEFAULT_SCALE_BAR_STYLE,
+    DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
+    default_style,
+)
 from ..processing.sky_view import KeptView
+from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from ..ui.looks import DIFFERENCE_COLORMAPS
-from .compare import SHARED_OVERLAYS, overlay_box, overlay_style
+from .compare import overlay_box, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .panels import LARGEST
 from .presets import Preset
 from .session import pane_entry, restore_pane, unknown_entries
+
+logger = logging.getLogger(__name__)
 
 
 def open_as_kept(pane, state, path, files, image=None):
@@ -286,21 +302,60 @@ pane_entry("display", _save_display, _restore_display)
 
 
 # ------------------------------------------------------------------- the overlays
+USUAL_STYLES = {
+    "beam": DEFAULT_BEAM_STYLE,
+    "grid": DEFAULT_GRID_STYLE,
+    "solar_disk": DEFAULT_SOLAR_DISK_STYLE,
+    "sun_grid": DEFAULT_SUN_GRID_STYLE,
+    "scale_bar": DEFAULT_SCALE_BAR_STYLE,
+}
+# What there is to choose from in these, beside colours, numbers and switches
+CHOICES = {
+    "linestyle": [style for _name, style in LINE_STYLES],
+    "density_model": MODELS,
+    "frame": ("stonyhurst", "carrington"),
+    "spacing": ("auto", *SPACINGS),
+    "unit": ("auto", ARC, RADII, MEGAMETRES),
+    "corner": ("lower right", "lower left", "upper right", "upper left"),
+}
+
+
 def _save_overlays(pane, _files):
     saved = {
         name: {"on": overlay_box(pane, name).isChecked(), **overlay_style(pane, name)}
-        for name in SHARED_OVERLAYS
+        for name in USUAL_STYLES
     }
     if not pane.solar_disk_auto_compute and pane.solar_disk_center is not None:
         saved["solar_disk"].update(centre=pane.solar_disk_center, diameter=pane.solar_disk_diameter_arcmin)
     return saved
 
 
+def _can_be_drawn(key, value, usual):
+    """Whether an overlay's style can have this ``value`` for its ``key``:
+    a session of a later version may have others than there are here."""
+    try:
+        if key in CHOICES:
+            return value in CHOICES[key]
+        if key == "plasma_levels":
+            return set(value) <= {number for number, *_names in HARMONICS}
+        if isinstance(usual, str):
+            return value == usual or is_color_like(value)
+        return math.isfinite(value)
+    except TypeError:
+        return False
+
+
 def _restore_overlays(pane, saved, _files):
-    for name in SHARED_OVERLAYS:
-        kept, style = saved.get(name, {}), overlay_style(pane, name)
+    for name, usual in USUAL_STYLES.items():
+        kept = saved.get(name, {})
         _set_quietly(overlay_box(pane, name), kept.get("on"))
-        style.update({key: kept[key] for key in style if key in kept})
+        style = {key: kept.get(key, value) for key, value in usual.items()}
+        odd = {key: value for key, value in style.items() if not _can_be_drawn(key, value, usual[key])}
+        if odd:
+            # (Matplotlib would fail over it with every drawing of the image)
+            logger.warning(f"The {name} of a session's image has its usual style: it cannot be drawn with {odd}")
+            style = default_style(usual)
+        overlay_style(pane, name).update(style)
     disk = saved.get("solar_disk", {})
     if disk.get("centre"):
         pane.solar_disk_auto_compute = False

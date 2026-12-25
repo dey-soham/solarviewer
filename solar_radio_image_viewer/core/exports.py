@@ -369,49 +369,56 @@ class ExportsMixin:
         return tab
 
     def _ask_where(self, tab, title, name, *kinds, also=()):
+        """The path alone of ``ask_where_and_how``."""
+        return self.ask_where_and_how(tab, title, name, *kinds, also=also)[0]
+
+    def ask_where_and_how(self, tab, title, name, *kinds, also=(), parent=None):
         """Ask where to save an export of ``tab``'s image: beside its file and
-        called ``name``, unless the user says otherwise. Returns the path, or
-        None. A name without an extension of ``kinds`` (or ``also``) gets
-        that of the kind chosen."""
+        called ``name``, unless the user says otherwise. Returns the path and
+        which of ``kinds`` was chosen, or (None, None). A name without an
+        extension of ``kinds`` (or ``also``) gets that of the kind chosen.
+        ``parent`` is the window that asks, if it is not this one."""
+        parent = parent or self
         filters = [f"{kind.name} ({' '.join(f'*{e}' for e in kind.extensions)})" for kind in kinds]
         path, chosen = QFileDialog.getSaveFileName(
-            self,
+            parent,
             title,
             os.path.join(tab.source_folder(), name),
             ";;".join([*filters, "All files (*)"]),
         )
         if not path:
-            return None
+            return None, None
         typed = path
+        how = next(
+            (kind for kind, text in zip(kinds, filters) if text == chosen),
+            next((kind for kind in kinds if f"*{kind.extensions[0]}" in chosen), kinds[0]),
+        )
         if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
             # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
-            path += next(
-                (kind.extensions[0] for kind in kinds if f"*{kind.extensions[0]}" in chosen),
-                kinds[0].extensions[0],
-            )
+            path += how.extensions[0]
         if os.path.realpath(path) == os.path.realpath(tab.source_path()):
             QMessageBox.warning(
-                self, "Same file", f"{_name(path)} is the image itself. Choose another name."
+                parent, "Same file", f"{_name(path)} is the image itself. Choose another name."
             )
-            return None
+            return None, None
         if os.path.isdir(path) and not is_casa_image(path):
             QMessageBox.warning(
-                self, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
+                parent, "Name taken", f"There is a folder called {_name(path)}. Choose another name."
             )
-            return None
+            return None, None
         # The dialog has asked about a file of the name typed, not about a
         # CASA image, which is a folder
         if os.path.lexists(path) and (path != typed or os.path.isdir(path)):
             answer = QMessageBox.question(
-                self,
+                parent,
                 "Replace it?",
                 f"{_name(path)} is there already. Replace it?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
             )
             if answer != QMessageBox.Yes:
-                return None
-        return path
+                return None, None
+        return path, how
 
     @contextmanager
     def _saving(self, tab, what):

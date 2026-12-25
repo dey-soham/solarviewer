@@ -919,11 +919,14 @@ class RenderingMixin:
             logger.warning("Could not keep the regions and annotations on the sky", exc_info=True)
             self._marks_carried = view
 
+    marks_moved = 0  # how often: a region is the same one, in other pixels
+
     def _move_marks(self, move):
         """The regions, annotations, measured lines and the solar disk where
         ``move`` (a marks_map) puts them, turned and sized as the pixels
         under them are.
         One that cannot be placed stays as it is."""
+        self.marks_moved += 1
         self.forget_annotation_history()
         regions = list(getattr(self, "regions", []))
         boxes = [
