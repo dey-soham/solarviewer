@@ -3009,13 +3009,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
 
 def main():
+    """The command heliobrowser."""
     import sys
 
     from .ui.app import create_app
+    from .utils.command_line import command, utc
 
-    app = create_app()
-    window = HelioviewerBrowser()
-    window.show()
+    parser = command(
+        "Helioviewer browser: images of SDO, SOHO, STEREO and others around a time",
+        "  heliobrowser                     # Open it on the range last used\n"
+        "  heliobrowser 2023-03-10          # Images of that day\n"
+        "  heliobrowser 2023-03-10T13:25    # Images around that time",
+    )
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), whose images are loaded at once")
+    args = parser.parse_args()
+    app = create_app(args.theme)
+    asked = {"at": args.time}
+    if args.time is not None and not isinstance(args.time, datetime):
+        midnight = datetime.combine(args.time, time())
+        asked = {"start": midnight, "end": midnight + timedelta(days=1)}
+    window = open_helioviewer(**asked)  # noqa: F841 (kept, or it would go again)
     sys.exit(app.exec_())
 
 

@@ -1477,24 +1477,21 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
 
 
 def main():
-    import argparse
+    """The command viewsolaractivity."""
+    from ..ui.app import create_app
+    from ..utils.command_line import command, utc
 
-    # Parse command line arguments
-    parser = argparse.ArgumentParser(description="SolarViewer's Solar activity window")
-    parser.add_argument(
-        "--theme",
-        choices=["light", "dark"],
-        default=None,
-        help="Set application theme (light or dark; default: the one SolarViewer uses)",
+    parser = command(
+        "Solar activity: the flares, radio bursts, CMEs, spectra and images of a day",
+        "  viewsolaractivity                     # Open it on yesterday\n"
+        "  viewsolaractivity 2023-03-10          # Fetch what there is of that day\n"
+        "  viewsolaractivity 2023-03-10T13:25    # The same, the cursor at that time",
     )
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), to open on")
     args = parser.parse_args()
 
-    from ..ui.app import create_app
-
     app = create_app(args.theme)
-
-    viewer = NOAAEventsViewer()
-    viewer.show()
+    viewer = show_noaa_events_viewer(initial_date=args.time)  # noqa: F841 (kept, or it would go again)
     code = app.exec_()
     # What is left is waiting on a socket, and has nothing to save: Python would
     # wait for it, up to the longest timeout

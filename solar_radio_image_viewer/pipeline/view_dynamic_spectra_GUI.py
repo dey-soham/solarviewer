@@ -2506,14 +2506,12 @@ class MainWindow(
 
 
 def main():
-    """Entry point for viewds command."""
-    import argparse
-
+    """The command viewds."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
-    parser = argparse.ArgumentParser(description="Dynamic spectrum viewer")
-    parser.add_argument("file", nargs="?", default=None, help="spectrum to open")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Dynamic spectrum viewer: flag, clean, measure and save dynamic spectra")
+    parser.add_argument("file", nargs="?", help="A dynamic spectrum to open")
     args = parser.parse_args()
 
     app = create_app(args.theme)
