@@ -531,11 +531,18 @@ class SessionsMixin:
         if is_busy():
             QTimer.singleShot(100, self.open_waiting_images)
             return
+        waiting = [
+            pane for pane in self.all_panes()
+            if pane.session_waiting is not None
+            and pane.session_waiting["file"]["server"] == connection.connection_info
+        ]
+        if not waiting:
+            return
         self._fetching = True
         try:
-            for pane in self.all_panes():
-                state = pane.session_waiting
-                if state is not None and state["file"]["server"] == connection.connection_info:
+            # (busy: what is dropped, or sent by a tool, while they are fetched opens after them)
+            with busy(f"Opening the images on {connection.connection_info}…", self):
+                for pane in waiting:
                     files = pane.session_files
                     if open_waiting(pane, connection) is None:
                         return  # (cancelled: the others wait on)
