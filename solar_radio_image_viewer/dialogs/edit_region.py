@@ -13,7 +13,7 @@ from ..processing.region_files import degrees_text, hours_text
 from ..processing.regions import region_pixels, statistics
 from ..tools.roi_stats import LONGEST_NAME, free_name
 from ..ui.styles import set_hand_cursor, set_tone
-from ..ui.widgets import button_bar, dialog_layout, inline_unit, segmented
+from ..ui.widgets import button_bar, dialog_layout, inline_unit, segmented, take_comma, with_point
 from .form import field_label, form_block, readable_number
 
 # What the place is typed in, and the names of its two coordinates
@@ -25,15 +25,15 @@ SAID = {
     "pixels": ("X is a number (pixels, counted from 0)", "Y is a number (pixels, counted from 0)"),
 }
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
-# Between the two coordinates of a position pasted as one text, and the frame
-# that may be named before them
-_BETWEEN = re.compile(r"\s*[,;\t]\s*|(?<=[\d.smd″\"])\s+(?=[+-])")
+# Between the two coordinates of a position pasted as one text (a comma between
+# digits may be the decimal sign), and the frame that may be named before them
+_BETWEEN = re.compile(r"\s*[;\t]\s*|,\s+|,(?=[+-]|\d+[:hd°])|(?<=[\d.smd″\"])\s+(?=[+-])")
 _FRAME = re.compile(r"\s*(J2000|ICRS|FK5)\s+", re.IGNORECASE)
 
 
 def _number(text):
     """The one number in ``text``, which may name its unit."""
-    (found,) = _NUMBER.findall(text.replace(",", ""))
+    (found,) = _NUMBER.findall(with_point(text, 0)[0])
     return float(found)
 
 
@@ -127,6 +127,7 @@ class EditRegionDialog(QDialog):
             self.fields.append(edit)
             self._labels.append(label)
             self._units.append(inline_unit(edit, "°" if name == "Angle" else "px") if name else None)
+        take_comma(*self.fields[2:])  # (in the first two it may be between the coordinates)
         self.found_label = QLabel()
         layout.addWidget(self.found_label)
 
