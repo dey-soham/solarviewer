@@ -449,14 +449,15 @@ class PaneSync:
                 break
 
     # --------------------------------------------------------- frames
-    def stepping_with(self, leader):
-        """The panes that step to another file with ``leader``."""
+    def stepping_with(self, leader, can=lambda pane: pane._file_list):
+        """The panes that step to another file with ``leader``, or that
+        ``can`` step otherwise."""
         if not self.on["frames"] or not leader.linked:
             return []
         return [
             pane
             for pane in self.page.panes
-            if pane is not leader and pane.linked and pane._file_list
+            if pane is not leader and pane.linked and can(pane)
         ]
 
     @contextmanager
@@ -485,12 +486,22 @@ class PaneSync:
 
     def frame_stepped(self, leader, kind):
         """``leader`` stepped to another file: the linked panes step the
-        same way through their own folders, until one is cancelled (a step
-        returning None): Cancel stops the group, not one pane of it. With
-        the range shared, they open in the leader's range."""
+        same way through their own folders."""
+        self._step_too(leader, lambda pane: getattr(pane, f"_on_{kind}_file")())
+
+    def plane_stepped(self, leader, by):
+        """``leader`` went ``by`` planes on in its cube: the linked panes
+        that show a cube go as far in theirs."""
+        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: pane.plane_count > 1)
+
+    def _step_too(self, leader, step, *can):
+        """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
+        until one is cancelled (a step returning None): Cancel stops the
+        group, not one pane of it. With the range shared, they open in the
+        leader's range."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
-        panes = self.stepping_with(leader)
+        panes = self.stepping_with(leader, *can)
         shown = leader._shown_display() if self.on["range"] else None
         self._busy = True
         task = begin_activity(None, self.page, blocking=False)
@@ -499,7 +510,7 @@ class PaneSync:
                 task.update(label=f"Stepping the linked panes ({index} of {len(panes)})…")
                 pane._given_range = shown
                 try:
-                    if getattr(pane, f"_on_{kind}_file")() is None:
+                    if step(pane) is None:
                         break
                 finally:
                     pane._given_range = None

@@ -54,7 +54,6 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QTabWidget,
@@ -66,6 +65,7 @@ from PyQt5.QtWidgets import (
 from . import install_hint
 from .make_dynamic_spectra import (
     BYTES_PER_CELL,
+    FREQ_TOL_HZ,
     MANY_SUBBANDS,
     MAX_ARRAY_BYTES,
     MAX_COLUMNS,
@@ -81,7 +81,7 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, button_bar, dialog_layout, kicker, link_button, segmented
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -405,15 +405,17 @@ def full_time(text, first, last):
     return (_MJD_EPOCH + timedelta(seconds=at)).isoformat()
 
 
+def typed_path(text):
+    """The path that ``text``, typed or pasted, names: without the quotes a
+    shell or a file manager puts round it, a file:// address as its path. "~"
+    stays: it may be the server's home folder."""
+    text = text.strip().strip("'\"").strip()
+    return QUrl(text).toLocalFile() if text.startswith("file:") else text
+
+
 def split_paths(text):
-    """The paths in the Data field: separated by ";" or new lines, quotes and
-    blanks dropped."""
-    paths = []
-    for part in re.split(r"[;\n]", text or ""):
-        part = part.strip().strip("'\"").strip()
-        if part:
-            paths.append(part)
-    return paths
+    """The paths in the Data field, separated by ";" or new lines."""
+    return [path for path in map(typed_path, re.split(r"[;\n]", text or "")) if path]
 
 
 def is_ms_name(path):
@@ -479,7 +481,7 @@ def normalize_summary(raw):
     [(fmin, fmax, channels, correlation types), ...] of its spectral windows,
     tmin, tmax in MJD seconds, step (s) between its times, bytes, storage),
     nchan, nspw, fmin, fmax, tmin, tmax, bytes, rows, corr (the correlations
-    found). Missing facts are None, 0 or empty.
+    found), overlapping (names). Missing facts are None, 0 or empty.
     """
     raw = raw or {}
     entries = _first(raw, "ms", "ms_list", "items", "files", default=[]) or []
@@ -540,11 +542,35 @@ def normalize_summary(raw):
         "rows": int(_first(raw, "est_rows", "rows", "nrow", "total_rows",
                            default=sum(i["nrow"] for i in items)) or 0),
         "corr": [c for c in ("I", *PRODUCTS) if any(c in (e.get("corr") or ()) for e in entries)],
+        "overlapping": overlapping(items),
         "failed": [
             f"{os.path.basename(f['path'])}: {f['error'].replace(f['path'], os.path.basename(f['path']))}"
             for f in (raw.get("failed") or [])
         ],
     }
+
+
+def overlapping(items):
+    """The names of the Measurement Sets among ``items`` that cover channels and
+    times of another one, two that belong together first: a beam on a second
+    source or a copy in the same folder, which the engine averages in."""
+    windows = sorted((*w[:2], i["tmin"], i["tmax"], i["step"], n)
+                     for n, i in enumerate(items) if i["tmin"] is not None for w in i["windows"])
+    if not windows:
+        return []
+    fmin, fmax, start, end, step, ms = np.array(windows).T
+    pair, others = [], np.zeros(len(items), bool)
+    for k, stop in enumerate(np.searchsorted(fmin, fmax + FREQ_TOL_HZ / 1e6, "right")):  # (those that begin below its end)
+        near = slice(k + 1, stop)
+        shared = np.minimum(end[near], end[k]) - np.maximum(start[near], start[k])
+        same = (start[near] == start[k]) & (end[near] == end[k])
+        # (parts of one observation may share the time at which it was cut)
+        found = ms[near][(ms[near] != ms[k]) & (same | (shared > np.maximum(step[near], step[k])))].astype(int)
+        if len(found):
+            pair = pair or [int(ms[k]), int(found[0])]
+            others[found] = others[int(ms[k])] = True
+    others[pair] = False
+    return [items[n]["name"] for n in (*pair, *np.flatnonzero(others))]
 
 
 def effective_chanavg(freqres, spin_value):
@@ -720,6 +746,10 @@ def describe_summary(summary, p=None):
         n = len(summary["failed"])
         rows.append(("Skipped", f"{n} of {count + n} cannot be used and {'are' if n > 1 else 'is'} left out: "
                                 f"{summary['failed'][0]}" + (" …" if n > 1 else "")))
+    same = summary["overlapping"]
+    if same:
+        rows.append(("Overlap", f"{len(same)} of {count} cover the channels and times of another, and the spectrum "
+                                f"mixes them: {same[0]} and {same[1]}" + (" …" if len(same) > 2 else "")))
     if summary["fmin"] is not None and summary["fmax"] is not None:
         rows.append(("Frequency", f"{summary['fmin']:.3f} to {summary['fmax']:.3f} MHz"))
     if summary["tmin"] is not None and summary["tmax"] is not None:
@@ -1491,29 +1521,13 @@ class _SettingsTabs(QTabWidget):
         self.pages = []
 
     def add_page(self, page, name):
-        area = QScrollArea()
-        area.setWidget(page)
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        area.setFocusPolicy(Qt.NoFocus)  # (its fields take the focus, not the page)
         self.pages.append(page)
         page.installEventFilter(self)
-        self.addTab(area, name)
-
-    def guard_wheel(self, fields):
-        """The wheel over one of ``fields`` scrolls the page, and changes the
-        field only while it has the focus."""
-        for field in fields:
-            field.setFocusPolicy(Qt.StrongFocus)  # (not taken by the wheel itself)
-            field.installEventFilter(self)
+        self.addTab(ScrollPage(page), name)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched in self.pages:
             self.updateGeometry()  # (what the page holds has changed)
-        elif event.type() == QEvent.Wheel and watched not in self.pages and not watched.hasFocus():
-            event.ignore()  # it goes on to the page
-            return True
         return super().eventFilter(watched, event)
 
     def show_field(self, field):
@@ -1676,6 +1690,7 @@ class DynamicSpectraDialog(QDialog):
         return label
 
     def _setup_ui(self):
+        self.setAcceptDrops(True)
         self._show_title()
         self.resize(*self._default_size())
         self.setMinimumSize(*self.MIN_SIZE)
@@ -1777,8 +1792,10 @@ class DynamicSpectraDialog(QDialog):
         drow = QHBoxLayout()
         self.data_edit = PathEdit()
         self.data_edit.setPlaceholderText("Folder or Measurement Sets")
-        self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;")
+        self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;\n"
+                                  "On this computer, they can be dropped on the window too.")
         self.data_edit.setClearButtonEnabled(True)
+        self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
         drow.addWidget(self.data_edit, 1)
         self.browse_btn = QPushButton("Browse…")
         self.browse_menu = QMenu(self)
@@ -2096,7 +2113,6 @@ class DynamicSpectraDialog(QDialog):
         for field in self.tabs.findChildren(QComboBox):
             field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             field.setMinimumContentsLength(8)
-        self.tabs.guard_wheel(self.tabs.findChildren(QAbstractSpinBox) + self.tabs.findChildren(QComboBox))
 
         # all the forms' labels share one width, so the fields start at one place on every tab
         labels = [
@@ -2151,6 +2167,7 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.returnPressed.connect(self._scan_soon)
         self.output_edit.textEdited.connect(lambda t: setattr(self, "_output_touched", bool(t.strip())))
         self.output_edit.editingFinished.connect(self._complete_output)
+        self.download_edit.editingFinished.connect(self._complete_download)
         self.time_edit.textChanged.connect(self._show_limit)
         self.partition_combo.currentTextChanged.connect(self._show_limit)
         self.uv_all_check.toggled.connect(self._uv_all_toggled)
@@ -2240,6 +2257,7 @@ class DynamicSpectraDialog(QDialog):
         self.plot_check.setChecked(_get("saveplot", True, bool))
         self.download_check.setChecked(_get("download", True, bool))
         self.download_edit.setText(str(_get("download_dir", default_download_dir())))
+        self._complete_download()
         self._download_toggled(self.download_check.isChecked())
         self.mem_spin.setValue(num("slurm_mem", 0, int, 0, 4096))
         limit = str(_get("slurm_limit", ""))
@@ -2262,7 +2280,7 @@ class DynamicSpectraDialog(QDialog):
         _put("chunkmb", self.chunk_spin.value())
         _put("saveplot", self.plot_check.isChecked())
         _put("download", self.download_check.isChecked())
-        _put("download_dir", self.download_edit.text())
+        _put("download_dir", self._download_dir())
         _put("slurm_mem", self.mem_spin.value())
         _put("slurm_limit", self.time_edit.text().strip())
         _put("slurm_partition", self._partition() or self._pref_partition)
@@ -2871,7 +2889,7 @@ class DynamicSpectraDialog(QDialog):
             label, text = rows[r] if r < len(rows) else ("", "")
             name.setText(label)
             value.setText(text)
-            set_tone(value, "warning" if label in ("Skipped", "Blank") else None)
+            set_tone(value, "warning" if label in ("Skipped", "Overlap", "Blank") else None)
             value.setToolTip(self._row_tip(label, summary))
             name.setVisible(bool(label))
             value.setVisible(bool(label))
@@ -2884,6 +2902,10 @@ class DynamicSpectraDialog(QDialog):
     def _row_tip(label, summary):
         if label == "Skipped":
             return "\n".join(summary["failed"][:20]) + ("\n…" if len(summary["failed"]) > 20 else "")
+        if label == "Overlap":
+            names = summary["overlapping"]
+            return ("A beam on another source or a copy in the same folder, most likely. To leave it out, give only "
+                    "the Measurement Sets you want, separated by ;\n\n" + "\n".join(names[:20]) + ("\n…" if len(names) > 20 else ""))
         return {
             "Spectrum": "What the output will hold with the settings of the Spectrum tab.",
             "Blank": "Make the time bin longer, on the Spectrum tab.",
@@ -3012,7 +3034,7 @@ class DynamicSpectraDialog(QDialog):
     def _output_path(self):
         """The output as a whole path: a name alone goes to the folder of the
         one offered, and a folder ("/" at its end) gets that one's name."""
-        text = self.output_edit.text().strip()
+        text = typed_path(self.output_edit.text())
         if not text:
             return ""
         server = self._is_server()
@@ -3031,6 +3053,17 @@ class DynamicSpectraDialog(QDialog):
         path = self._output_path() if self._default_output else ""
         if path and path != self.output_edit.text():
             self.output_edit.setText(path)
+
+    def _download_dir(self):
+        """The folder for the copies as a whole path, "" if none is given: one
+        named alone goes into the one offered at first."""
+        text = typed_path(self.download_edit.text())
+        return text and os.path.abspath(os.path.join(default_download_dir(), os.path.expanduser(text)))
+
+    def _complete_download(self):
+        folder = self._download_dir()
+        if folder != self.download_edit.text():
+            self.download_edit.setText(folder)
 
     def _update_output_hint(self, *_):
         said = []
@@ -3178,6 +3211,23 @@ class DynamicSpectraDialog(QDialog):
                 _put("last_browse", os.path.dirname(chosen[0]))
                 self.data_edit.setText("; ".join(chosen))
 
+    # Measurement Sets dropped on the window, or the folder of them, are the data
+    def dragEnterEvent(self, event):
+        if self._state == IDLE and not self._is_server() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            event.acceptProposedAction()
+            self.take_data(paths)
+
+    def take_data(self, paths):
+        """These Measurement Sets on this computer, or the folder of them, are the data."""
+        self._set_run_on("local")
+        self.data_edit.setText("; ".join(paths))
+        self.tabs.show_field(self.data_edit)
+
     def _pick_on_server(self, title, start):
         """The folder picked on the server, "" if none. The browser opens at
         ``start``, the folder the field has now, or where it was last."""
@@ -3227,7 +3277,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _browse_download(self):
         d = QFileDialog.getExistingDirectory(
-            self, "Download the result to", self.download_edit.text() or os.path.expanduser("~")
+            self, "Download the result to", self._download_dir() or os.path.expanduser("~")
         )
         if d:
             self.download_edit.setText(d)
@@ -3267,7 +3317,7 @@ class DynamicSpectraDialog(QDialog):
             "time_limit": self.time_edit.text().strip() or self._auto_limit(),
             "most_time": self._most_time(),
             "download": self.download_check.isChecked(),
-            "download_dir": self.download_edit.text().strip(),
+            "download_dir": self._download_dir(),
         }
 
     def _can_create(self):
@@ -3981,7 +4031,7 @@ class DynamicSpectraDialog(QDialog):
             return
         self.retry_btn.setVisible(False)
         self._final_status = False
-        self._p["download_dir"] = self.download_edit.text().strip() or self._p.get("download_dir", "")
+        self._p["download_dir"] = self._download_dir() or self._p.get("download_dir", "")
         self._log("Downloading the result.")
         self._download(self._remote_result)
 
@@ -4413,7 +4463,7 @@ class DynamicSpectraDialog(QDialog):
         self._seed_elapsed = True  # Elapsed starts from the job's age on the server
         self._p = {
             "download": self.download_check.isChecked(),
-            "download_dir": self.download_edit.text().strip() or default_download_dir(),
+            "download_dir": self._download_dir() or default_download_dir(),
             "saveplot": bool(getattr(handle, "out_png", None)),
             "remote": True,
         }
@@ -4621,22 +4671,23 @@ class DynamicSpectraDialog(QDialog):
 
 
 def main():
-    """Main entry point for standalone dialog."""
-    import argparse
-
+    """The command createds."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
         if key in os.environ:
             del os.environ[key]
 
-    parser = argparse.ArgumentParser(description="Create dynamic spectra")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Create dynamic spectra from Measurement Sets, on this computer or on a server")
+    parser.add_argument("data", nargs="*", help="Measurement Sets on this computer, or a folder of them")
     args = parser.parse_args()
 
     app = create_app(args.theme)
     dialog = DynamicSpectraDialog(theme=theme_manager.current_theme)
     dialog.show()
+    if args.data:  # (once the window shows what it was left with)
+        QTimer.singleShot(0, lambda: dialog.take_data([os.path.abspath(typed_path(p)) for p in args.data]))
     sys.exit(app.exec_())
 
 

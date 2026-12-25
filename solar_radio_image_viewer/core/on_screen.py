@@ -10,11 +10,11 @@ from datetime import datetime
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import (
     casa_info,
-    casa_obs_time,
     channel_width,
     exposure_time,
     fits_header,
     plane_frequency,
+    record_time,
 )
 
 logger = logging.getLogger(__name__)
@@ -40,10 +40,10 @@ def _taken(pane):
         from ..video.creator import observation_time
 
         header, record = pane.passing.picture.header or None, pane.passing.picture.csys_record
-        at = casa_obs_time(record)
-        when = at.to_datetime() if at is not None else observation_time(header, pane.passing.path, plain_date=True)
+        when = record_time(record) or observation_time(header, pane.passing.path, plain_date=True)
+        frequency = None
     else:
-        path, when = pane.source_path(), pane._observation_datetime()
+        path, when, frequency = pane.source_path(), pane._observation_datetime(), pane.plane_shown().frequency
         try:
             if is_fits(path):
                 header = fits_header(path)
@@ -51,7 +51,7 @@ def _taken(pane):
                 record = casa_info(path).csys_record
         except Exception as e:  # (it shows, but its file has gone since)
             logger.debug("No header of the image on screen: %s", e)
-    frequency = plane_frequency(header, record)
+    frequency = frequency or plane_frequency(header, record)
     width = channel_width(header, record) if frequency is not None else None
     image = {"time": when.isoformat() if isinstance(when, datetime) else None}  # (a date alone is no time)
     for name, value in (

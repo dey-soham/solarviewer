@@ -17,6 +17,10 @@ SERIES_NEEDED = "This needs an image with others in its folder, on this computer
 FREQUENCIES_NEEDED = "This needs a folder with images at several frequencies"
 ANNOTATION_NEEDED = "Select an annotation first, with the Annotate tool (A)"
 ANNOTATIONS_NEEDED = "There are no annotations on this image"
+CUBE_NEEDED = "This image is no cube: it has one plane"
+ITSELF_NEEDED = "Not of a difference: show the image itself first, with Image > Difference > Off"
+IN_SOLAR_XY = "Of a difference: show it in Solar XY, then export it as FITS"
+IN_KELVIN = "Of a difference: show it in K, then export it as FITS"
 
 
 def word_details_button(box):

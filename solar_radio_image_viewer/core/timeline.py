@@ -377,7 +377,7 @@ class PaneTimeline(QObject):
         reading, usual = pane.reading(), Settings()
         settings = Settings(
             reading.stokes, reading.threshold, reading.rms_box if uses_rms(reading.stokes) else usual.rms_box,
-            reading.sun_radius, reading.target_size,
+            reading.sun_radius, reading.target_size, plane=pane.plane, of_planes=pane.plane_count,
         )
         region, turned = pane.selected_region if self._by_region else None, False
         if region is not None:

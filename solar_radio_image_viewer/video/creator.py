@@ -29,7 +29,7 @@ from ..processing.norms import (
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
     apply_plot_settings,
@@ -174,37 +174,15 @@ def create_error_frame(options, reason, frame_idx=0, name=""):
 def observation_time(header, filepath=None, plain_date=False):
     """Observation time of an image as a datetime (UTC), or None if unknown.
 
-    From the header (DATE-OBS and its variants, with a separate TIME-OBS if
-    the date has no time), else from a date in the file name, else from DATE,
-    which should say when the file was written. With ``plain_date``, a source
-    that gives no time gives a date, not its 00:00.
+    From its header (image_meta.header_time), else from a date in the file
+    name. With ``plain_date``, a source that gives no time gives a date, not
+    its 00:00.
     """
-    return (
-        _header_time(header, ("DATE-OBS", "DATE_OBS", "DATE-BEG", "STARTOBS"), plain_date)
-        or _name_time(filepath, plain_date)
-        or _header_time(header, ("DATE",), plain_date)
-    )
-
-
-def _header_time(header, keys, plain_date):
-    from astropy.time import Time
-
-    for key in keys:
-        value = (header or {}).get(key)
-        if not value:
-            continue
-        text = str(value).strip().rstrip("Z").replace("/", "-")
-        if "T" not in text and " " not in text:
-            time_obs = header.get("TIME-OBS") or header.get("TIME_OBS")
-            if time_obs:
-                text = f"{text}T{str(time_obs).strip()}"
-        try:
-            when = Time(text.replace(" ", "T")).to_datetime()
-        except Exception:
-            continue
-        timed = "T" in text or " " in text
-        return when.date() if plain_date and not timed else when
-    return None
+    text = header_time(header or {})
+    when, day = utc_time(text), utc_time(f"{text}T00:00")
+    if day is not None:  # (the header gives the day alone)
+        return day.date() if plain_date else day
+    return when or _name_time(filepath, plain_date)
 
 
 def _name_time(filepath, plain_date):

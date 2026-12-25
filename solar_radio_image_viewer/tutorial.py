@@ -358,8 +358,8 @@ SECTIONS = (
                  "frequency, beam and coordinates, and every line of the header under **Header**, with "
                  "a filter. **Copy** copies it all.",
                  "Image → Image metadata…"),
-            "Of an image with several frequency or time planes (a cube), the first plane is shown; "
-            "**Image metadata** lists its axes.",
+            "An image with several frequency or time planes (a cube) opens at its first; `,` and `.` "
+            "step through them ([[planes]]).",
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
         )),
@@ -589,6 +589,42 @@ SECTIONS = (
         Tip("For a value to keep, such as the exact peak of a source, draw a region round it: the "
             "**Statistics** tab gives its Max ([[regions]])."),
     )),
+    Section("planes", "Images", "Cubes and differences", (
+        Para("Two ways to choose what is shown of the data. Everything after it is of what is on "
+             "screen: the value under the cursor, the statistics, regions, profiles and fits."),
+        Heading("The planes of a cube"),
+        Bullets((
+            "An image with several channels or times (a cube) has a control of its own under it, "
+            "beside the file buttons: **Channel 3 / 64 · 102.30 MHz**. Its arrows, or `,` and `.`, "
+            "step to the previous and the next plane, with the view, the regions and the display as "
+            "they are.",
+            "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
+            "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "The next image (`]`) opens at the same plane, if it has as many.",
+        )),
+        Heading("Difference images"),
+        Para("{Image → Difference} shows what changed: the image minus another one."),
+        Bullets((
+            "{Image → Difference → Running} takes away the image before it in time, at the same "
+            "frequency; {Image → Difference → Running over…} the one so many images or seconds "
+            "before. In a cube of times that is the time before.",
+            "{Image → Difference → Base} takes away one and the same image: the first in time, or the "
+            "one you choose with {Image → Difference → Use this image as the base} or "
+            "{Image → Difference → Choose the base…}. {Image → Difference → Ratio to base} divides "
+            "by it. The file list marks the base.",
+            "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
+            "to difference, and {Image → Difference → Off} shows the image itself again.",
+            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
+            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
+            "image come back with it.",
+            "In **K** and **Solar XY** both images are converted first, and then compared.",
+            "An image that cannot be compared is shown itself, and the status bar says why: the "
+            "first one, or one of another size, unit or pointing, or without the Stokes product.",
+        )),
+        Tip("In RA/Dec the Sun itself moves, by about 2.5′ an hour: for a base from much earlier, "
+            "switch to **Solar XY**, where the two are laid on each other by the Sun."),
+    )),
     Section("navigation", "Images", "Moving around the image", (
         Heading("With the mouse"),
         Keys(_MOUSE[:4], "mouse"),
@@ -702,8 +738,8 @@ SECTIONS = (
             "**Layers**: up to 10 sets of contours at once. **Add**, **Duplicate** and **Remove** "
             "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
             "**Appearance**, **RMS box**) set the selected layer.",
-            "**Source**: the **Current image** or **Another image** (another frequency or "
-            "instrument, say), and its Stokes product.",
+            "**Source**: the **Current image** (of a difference, the image itself) or **Another "
+            "image** (another frequency or instrument, say), and its Stokes product.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
@@ -801,7 +837,7 @@ SECTIONS = (
         Bullets((
             "{File → Export image as → FITS…|Ctrl+Shift+F}: the image as FITS, with every Stokes "
             "plane and channel (a FITS file is copied as it is). With the **K** or **Solar XY** view "
-            "on, the converted image is saved.",
+            "on, the converted image is saved; of a difference, the difference shown.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
@@ -987,11 +1023,11 @@ SECTIONS = (
                  "opens **Connect to remote server**. Beside the buttons, **Change…** signs in to "
                  "another server, and **Sign in again…** is there when the connection was lost.",
                  "Apps → Create dynamic spectra…"),
-            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, or type or "
-            "paste the path and press `Enter`. The window reads what the data holds, and shows the size "
-            "of the spectrum your settings make of it and about how long the run takes.",
+            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
+            "window, or type or paste the path and press `Enter`. The window reads what the data holds, "
+            "and shows the size of the spectrum your settings make of it and about how long the run takes.",
             "In the **Data** tab's **Output**, the FITS file to write: a name alone goes into the "
-            "folder shown under it. **Also save a plot (PNG)** writes a picture beside it; on a "
+            "folder of the data. **Also save a plot (PNG)** writes a picture beside it; on a "
             "server, **Download the result to this computer when done** copies them to the folder "
             "given (Downloads at first).",
             "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "
@@ -1158,11 +1194,12 @@ SECTIONS = (
             "to noise, the phase between X and Y.",
             "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
             "antenna over time.",
-            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. Flagged "
-            "solutions are left blank.",
+            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
+            "Solutions appended at a time that the table had already are numbered (1 of 2). Flagged "
+            "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` loads a table for the tab shown, and **Help** "
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
             "(`F1`) lists the views and the keys.",
         )),
         Heading("Log viewer"),

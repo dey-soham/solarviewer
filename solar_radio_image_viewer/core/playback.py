@@ -42,6 +42,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
+from ..processing.planes import Planes
 from ..processing.series_frames import why
 from ..processing.series_pool import WORKERS, series_pool
 from ..ui.activity import begin_activity
@@ -296,7 +297,8 @@ class FolderPictures:
         if step not in self._words:
             pane = self._pane
             title, when = pane._title_and_time(
-                bool(picture.header), picture.header, picture.csys_record, os.path.basename(step.rstrip("/"))
+                bool(picture.header), picture.header, picture.csys_record, os.path.basename(step.rstrip("/")),
+                Planes(), 0, None,
             )
             self._words[step] = title, pane._full_title(title, pane.stokes_combo.currentText()), when
         return Passing(step, step, picture, *self._words[step], held)
@@ -379,6 +381,8 @@ class Player(QObject):
             return "These images are on a server: each has to be fetched before it is shown"
         if len(self.source(pane).steps()) < 2:
             return "There is no other image to play"
+        if pane.plane_count > 1 or pane.difference is not None:
+            return "The images of a cube, and differences, cannot be played"
         return ""
 
     def toggle(self):
@@ -777,6 +781,7 @@ class Player(QObject):
         return (
             pane is not None and pane.current_image_data is not None
             and pane.curtain.place is not None and not pane._is_remote_mode
+            and pane.plane_count == 1 and pane.difference is None
         )
 
     def go_to(self, pane, step):
