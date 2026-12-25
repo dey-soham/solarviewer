@@ -1143,11 +1143,12 @@ SECTIONS = (
             "to noise, the phase between X and Y.",
             "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
             "antenna over time.",
-            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. Flagged "
-            "solutions are left blank.",
+            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
+            "Solutions appended at a time that the table had already are numbered (1 of 2). Flagged "
+            "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` loads a table for the tab shown, and **Help** "
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
             "(`F1`) lists the views and the keys.",
         )),
         Heading("Log viewer"),
