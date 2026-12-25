@@ -272,6 +272,10 @@ class Model(QObject):
             return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
         return "" if plane.name and plane.frequency else names[0], rest
 
+    def images_of(self, track):
+        """Which images are on ``track``: (their folder, the plane of each)."""
+        return os.path.dirname(self.series.frames[track.places[0]].path), self.subject.settings.plane
+
     def choose_frequency(self, frequency):
         """Only the images at ``frequency`` (Hz); None: all."""
         if frequency != self.frequency:

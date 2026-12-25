@@ -26,6 +26,7 @@ class Speed(NamedTuple):
     start: tuple
     end: tuple
     steps: tuple  # how finely the two could be placed: seconds, and arcsec or pixels
+    images: tuple = ()  # which the map is of: (their folder, the plane of each)
 
     @property
     def value(self):

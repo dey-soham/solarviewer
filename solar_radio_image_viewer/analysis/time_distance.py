@@ -164,7 +164,7 @@ class TimeDistancePage(Page):
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
         self.levels = (0.0, 1.0)
-        self._selected = None  # the speed whose line was clicked last, a number
+        self._selected = None  # the Speed whose line was clicked last
         self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
         plot = self.plot
@@ -407,10 +407,17 @@ class TimeDistancePage(Page):
     @property
     def _speeds(self):
         """The speeds on the map shown."""
-        line, track = self._line, self._track
-        if line is None or track is None or not self.model.timed:
+        track = self._track
+        return self._speeds_on([track]) if track is not None else []
+
+    def _speeds_on(self, tracks):
+        """Those on the maps of the images on ``tracks``. (The line stays for
+        the next folder; what was read of the images of one is not theirs.)"""
+        model, line = self.model, self._line
+        if line is None or not model.timed:
             return []
-        return [speed for speed in line.speeds if speed.frequency == track.frequency]
+        maps = {(track.frequency, model.images_of(track)) for track in tracks}
+        return [speed for speed in line.speeds if (speed.frequency, speed.images) in maps]
 
     def _speed_of(self, ends):
         """The Speed of a line with those ends on the map, or None: no time
@@ -424,7 +431,8 @@ class TimeDistancePage(Page):
             max(plot.step, (view[1] - view[0]) / max(box.width(), 1)),
             max(usual_step(self.map.places), (reach[1] - reach[0]) / max(box.height(), 1)) * scale,
         )
-        return Speed(self._track.frequency, (x1, y1 * scale), (x2, y2 * scale), steps)
+        track = self._track
+        return Speed(track.frequency, (x1, y1 * scale), (x2, y2 * scale), steps, self.model.images_of(track))
 
     def _speed_said(self, speed):
         """"742 ± 31 km/s"."""
@@ -440,24 +448,22 @@ class TimeDistancePage(Page):
         if speed is not None:
             if which is None:
                 speeds.append(speed)
-                which = len(self._speeds) - 1
             else:
                 speeds[speeds.index(self._speeds[which])] = speed
-            self._selected = which
+            self._selected = speed
         self.show_anew()
 
     def _select(self, which):
-        self._selected = which
+        self._selected = self._speeds[which]
         self._show_speeds()
 
     def _remove_speed(self, which):
         self._line.speeds.remove(self._speeds[which])
-        self._selected = None
         self.show_anew()
 
     def take_key(self, key):
-        if key in (Qt.Key_Delete, Qt.Key_Backspace) and self._selected is not None and self._selected < len(self._speeds):
-            self._remove_speed(self._selected)
+        if key in (Qt.Key_Delete, Qt.Key_Backspace) and self._selected in self._speeds:
+            self._remove_speed(self._speeds.index(self._selected))
             return True
         return False
 
@@ -469,7 +475,7 @@ class TimeDistancePage(Page):
             said = self._speed_said(speed)
             streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), str(number), said))
             rows.append((str(number), said, in_radii(speed.value, speed.error, radius) if radius else ""))
-        self.plot.show_streaks(streaks, self._selected)
+        self.plot.show_streaks(streaks, speeds.index(self._selected) if self._selected in speeds else None)
         self.speed_list.show_speeds(rows)
         self._say_of_speeds()
 
@@ -501,7 +507,7 @@ class TimeDistancePage(Page):
     @property
     def _all_speeds(self):
         """The speeds along this line, on the maps of all frequencies."""
-        return self._line.speeds if self._line is not None and self.model.timed else []
+        return self._speeds_on(self.model.tracks)
 
     @property
     def copies(self):
