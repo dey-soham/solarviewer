@@ -454,9 +454,9 @@ class SpectraSavingMixin:
         partial = f"{fileName}.part"
         if os.path.exists(partial):
             os.remove(partial)
-        stream = fits.StreamingHDU(partial, header)
-        progress(stage="Saving the whole file…")
         try:
+            stream = fits.StreamingHDU(partial, header)
+            progress(stage="Saving the whole file…")
             try:
                 self._stream_chunks(stream, image, chunks, time_major, nf, total, settings, progress, cancelled)
             finally:

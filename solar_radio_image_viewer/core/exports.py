@@ -772,7 +772,7 @@ class ExportsMixin:
         on_the_sky = tab.converted_to()[0] is not None
         with self._saving(tab, "the region"):
             line = _crtf_on_the_sky(tab) if on_the_sky else _crtf_line(tab)
-            with open(path, "w") as f:
+            with _written(self, path) as partial, open(partial, "w") as f:
                 f.write(f"#CRTFv0\n{line}\n")
             self._saved(
                 "Region",

@@ -29,6 +29,7 @@ from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon, abandoned
 from ..ui.errors import show_error
+from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button
 
@@ -1172,8 +1173,6 @@ class ContextImagesTabMixin:
 
     def save_high_res_image(self, img_obj):
         """Save high resolution image as PNG."""
-        from PyQt5.QtWidgets import QFileDialog
-
         # Ask user for save location, in the archive's own format
         stamp = f"{self.shown_date:%Y%m%d}"
         moment = ci.image_moment(img_obj)
@@ -1183,14 +1182,10 @@ class ContextImagesTabMixin:
         title = re.sub(r"[^\w.-]+", "_", img_obj.title)  # a title can hold a ?
         default_name = f"{title}_{stamp}{suffix}"
 
-        file_path, _ = QFileDialog.getSaveFileName(self, "Save high-resolution image", default_name, kind)
+        file_path, _ = ask_save_path(self, "Save high-resolution image", default_name, kind, suffix)
 
         if not file_path:
             return  # User cancelled
-
-        # Ensure the extension
-        if not file_path.lower().endswith(suffix):
-            file_path += suffix
         if file_path in self.image_savers:
             return
 

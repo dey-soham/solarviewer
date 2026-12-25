@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMenu,
-    QMessageBox,
     QVBoxLayout,
     QWidget,
 )
@@ -40,9 +39,11 @@ from .ui.app import SETTINGS
 from .ui.busy import busy
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
+from .ui.saving import ask_save_path
 from .ui.segmented_control import SegmentedControl
 from .ui.styles import MONO_FAMILY, SPACE_S
 from .ui.widgets import button_bar, dialog_layout, kicker
+from .utils.whole_files import whole_file
 from .version import __version__
 from .video.ui.progress import run_with_dialog
 
@@ -115,24 +116,6 @@ def new_folder(parent, name):
     return path
 
 
-def ask_save_path(parent, title, name, filters, *suffixes):
-    """Where the user says to save, and the filter chosen; ``("", "")`` for
-    nowhere. A name without one of ``suffixes`` gets the first: the file
-    dialog has asked about the name as typed only, so this asks before a
-    file that bears the full one is replaced."""
-    while True:
-        path, chosen = QFileDialog.getSaveFileName(parent, title, name, filters)
-        if not path or path.lower().endswith(suffixes):
-            return path, chosen
-        path += suffixes[0]
-        if not os.path.exists(path) or QMessageBox.question(
-            parent, "Replace the file?", f"{os.path.basename(path)} is already in this folder. Replace it?",
-            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-        ) == QMessageBox.Yes:
-            return path, chosen
-        name = path
-
-
 def range_name(frames):
     """``20240514_160021-162933``: the first and last observed times."""
     first, last = frames[0].observed, frames[-1].observed
@@ -181,10 +164,8 @@ def sidecar(kind, path, frames, source, export=None, files=None, subtracted=None
 def write_sidecar(path, data):
     """Write ``data`` as the JSON beside ``path``; the sidecar's path."""
     target = sidecar_path(path)
-    partial = target.with_name(target.name + ".part")
-    with open(partial, "w", encoding="utf-8") as f:
+    with whole_file(str(target)) as unfinished, open(unfinished, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1, default=str)
-    os.replace(partial, target)
     return target
 
 
@@ -499,9 +480,8 @@ def write_frames(images, stamps, refs, folder, names, progress, cancelled, frame
     written = []
     total = len(images)
     for number, (arr, name) in enumerate(zip(composed_frames(images, frames, stamps, refs, overlay), names), 1):
-        partial = os.path.join(folder, f".{name}.part")
-        Image.fromarray(arr).save(partial, format="PNG")
-        os.replace(partial, os.path.join(folder, name))
+        with whole_file(os.path.join(folder, name)) as unfinished:
+            Image.fromarray(arr).save(unfinished, format="PNG")
         written.append(name)
         progress(f"Saving frames: {number} of {total}", number, total)
         if cancelled():  # (after the frame: a composed frame is kept, not thrown away)
@@ -1046,10 +1026,8 @@ class HelioviewerExportMixin:
                 raise
             if cancelled():
                 return None
-            partial = file_path + ".part"
-            with open(partial, "w", encoding="utf-8") as f:
+            with whole_file(file_path) as unfinished, open(unfinished, "w", encoding="utf-8") as f:
                 f.write(text)
-            os.replace(partial, file_path)
             return file_path
 
         outcome = run_with_dialog(self, "Science-data script", "Asking Helioviewer for the script…", work, wait=False)

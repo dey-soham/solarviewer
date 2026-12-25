@@ -86,6 +86,7 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, empty_page, kicker, vrule
 from .log_lines import ERROR, LEVELS, LogLines, log_entry
+from .spectra_common import write_replacing
 from .spectra_icons import icon as line_icon
 
 logger = logging.getLogger(__name__)
@@ -1681,12 +1682,13 @@ class PipelineLoggerGUI(QMainWindow):
         stop = threading.Event()
         try:
             run_in_thread(
-                self, f"Exporting to {os.path.basename(filename)}…", write_logs_csv, filename, logs, stop
+                self, f"Exporting to {os.path.basename(filename)}…",
+                write_replacing, filename, lambda name: write_logs_csv(name, logs, stop), stop.is_set,
             )
             self.status_bar.showMessage(f"{counted(len(logs))} exported to {filename}", 5000)
         except Cancelled:
             stop.set()
-            self.status_bar.showMessage(f"Cancelled: {filename} is incomplete", 5000)
+            self.status_bar.showMessage("Export cancelled", 5000)
         except Exception as e:
             why = "There is no such folder." if isinstance(e, FileNotFoundError) else why_not(e)
             show_error(self, f"Could not write {os.path.basename(filename)}", why, f"{filename}\n{e!r}")

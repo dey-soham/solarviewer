@@ -25,7 +25,9 @@ from ...processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
 )
 from ...ui.background import Cancelled
+from ...ui.saving import ask_save_path
 from ...ui.widgets import NumberEdit
+from ...utils.whole_files import whole_file
 from ..lightcurve import default_line_plot
 
 logger = logging.getLogger(__name__)
@@ -302,16 +304,15 @@ class PresetsMixin:
         """Save all settings, and the frames they give, as a JSON preset:
         load it here again, or make the same video with
         python -m solar_radio_image_viewer.video.creator --preset FILE OUTPUT"""
-        path, _ = QFileDialog.getSaveFileName(
+        path, _ = ask_save_path(
             self,
             "Save video settings",
             self.get_smart_start_directory(),
             "Video settings (*.json)",
+            ".json",
         )
         if not path:
             return
-        if not path.lower().endswith(".json"):
-            path += ".json"
         state = self._settings_state()
         options = self._video_options()
         try:
@@ -329,7 +330,7 @@ class PresetsMixin:
                 state["video"]["server"] = self.remote.label
         try:
             text = json.dumps(state, indent=1, default=_plain)
-            with open(path, "w") as f:
+            with whole_file(path) as unfinished, open(unfinished, "w") as f:
                 f.write(text)
         except (OSError, TypeError, ValueError) as e:
             QMessageBox.warning(self, "Could not save settings", str(e))

@@ -256,7 +256,9 @@ def add_contour_layer(opener, frame, name, whole=False, say=None, dialog_parent=
 
 def save_fits(opener, frame, name, whole=False, say=None, dialog_parent=None):
     """The frame's FITS copied where the user says; the path, or None."""
-    from .helioviewer_export import ask_save_path, show_in_folder
+    from .helioviewer_export import show_in_folder
+    from .ui.saving import ask_save_path
+    from .utils.whole_files import whole_file
 
     dialog_parent = _widget(dialog_parent, opener)
     default_name = f"{hv.safe_name(name)}_{frame.observed:%Y%m%d_%H%M%S}.fits"
@@ -267,9 +269,8 @@ def save_fits(opener, frame, name, whole=False, say=None, dialog_parent=None):
     if path is None:
         return None
     try:
-        partial = file_path + ".part"
-        shutil.copyfile(path, partial)
-        os.replace(partial, file_path)
+        with whole_file(file_path) as unfinished:
+            shutil.copyfile(path, unfinished)
     except OSError as e:
         show_error(dialog_parent, "Could not save the FITS file", f"The file could not be written:\n{file_path}", e)
         return None
