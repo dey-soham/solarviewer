@@ -467,15 +467,20 @@ def draw_marks(axes, drawing, beams=True, names=True, size=SIZE):
 
 def _draw_beams(axes, drawing, size):
     """The beams one in another, each in its layer's colour and turned as its
-    image is: all of up to three, the largest and the smallest of more."""
+    image is: all of up to three, the largest and the smallest of more. Those
+    of one size are one, and white if that is all there is."""
     from matplotlib.patheffects import Normal, Stroke
 
     layers, facts = drawing.composite.layers, drawing.facts
     beams = [i for i in _shown(facts) if facts.layers[i].beam]
     beams.sort(key=lambda i: -facts.layers[i].beam[0] * facts.layers[i].beam[1])
-    rings = [(drawing.beam(i), layers[i].colour) for i in beams]
-    if facts.composite.kind != "frequencies":
-        rings = [(ring, INK) for ring, _ in rings[:1]]  # (they are of one frequency)
+    rings = []
+    for i in beams:
+        ring = drawing.beam(i)
+        if not any(np.abs(ring - other).max() < 0.03 * np.ptp(other, axis=0).max() for other, _ in rings):
+            rings.append((ring, layers[i].colour))
+    if len(rings) < len(beams) and len(rings) == 1 or facts.composite.kind != "frequencies":
+        rings = [(ring, INK) for ring, _ in rings[:1]]  # (at one frequency they are nearly the same)
     (x0, x1), (y0, y1) = axes.get_xlim(), axes.get_ylim()
     rings = [ring for ring in rings if np.ptp(ring[0], axis=0).max() <= _MOST_BEAM * min(abs(x1 - x0), abs(y1 - y0))]
     if not rings:
