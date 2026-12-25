@@ -535,7 +535,9 @@ class FileNavigationMixin:
         place among them. Returns those that were not in the list before."""
         known = set(self._file_list)
         self._file_list = files
-        self._file_list_index = self._place_of(self._shown_path())
+        self._file_list_index = (
+            self.place_in_list(self._server_image.path) if self._is_remote_mode else self._place_of(self._shown_path())
+        )
         self._update_nav_buttons()
         return [path for path in files if path not in known]
 
@@ -554,6 +556,11 @@ class FileNavigationMixin:
         """Whether the files stepped through are a folder's of this
         computer, where more may have been written since it was listed."""
         return bool(self._file_base_dir) and not self._is_remote_mode and bool(self._shown_path())
+
+    def _steps_look_again(self):
+        """Whether a step past the last file looks at the folder again, for
+        images written to it since: at a server's too, while it is connected."""
+        return self._server_connection() is not None if self._is_remote_mode else self._can_look_again()
 
     def refresh_file_list(self, on_done=None):
         """Look at the folder again without waiting for it: images written
@@ -614,6 +621,8 @@ class FileNavigationMixin:
     def _look_again(self):
         """List the folder once more, waiting for it. Returns whether there
         are files that were not listed before. Raises Cancelled."""
+        if self._is_remote_mode:
+            return self._look_again_on_server()
         try:
             files = run_in_thread(
                 self,
@@ -627,6 +636,25 @@ class FileNavigationMixin:
             logger.warning(f"Could not list {self._file_base_dir}: {e}")
             return False
         return bool(self._take_file_list(files))
+
+    def _look_again_on_server(self):
+        """The same of the server's folder."""
+        from ..remote.remote_file_browser import list_folder
+
+        folder, known = self._remote_base_dir, set(self._file_list)
+        try:
+            entries = run_in_thread(
+                self, f"Looking for newer files in {self._folder_name()}…",
+                list_folder, self._server_connection(), folder,
+            )
+        except RuntimeError as e:
+            logger.warning(f"Could not list {folder} on the server: {e}")
+            return False
+        if folder != self._remote_base_dir:
+            return False
+        self._populate_thread = None  # (a listing begun before is older)
+        self._take_server_listing(entries)
+        return not known.issuperset(self._file_list)
 
     def _prefetch_neighbour_files(self):
         """Start reading the files either side of the current one, and before
@@ -693,8 +721,7 @@ class FileNavigationMixin:
         opened = bool(self._shown_path())
         # Nothing to step to while the server of the images is not connected
         away = self._why_away() if self._is_remote_mode and self._server_connection() is None else ""
-        # At the end of a folder of this computer, a step looks there again
-        looks = self._can_look_again()
+        looks = self._steps_look_again()  # ... at the end of the folder
         for button, key, there in (
             (self._first_file_btn, "{", total > 0 and place != 0),
             (self._prev_file_btn, "[", before >= 0),
@@ -1089,7 +1116,7 @@ class FileNavigationMixin:
         that finds nothing looks at the folder again, for images written to
         it since; one to the last file always does. Raises Cancelled."""
         forward = kind in ("next", "last")
-        may_look = forward and self._can_look_again()
+        may_look = forward and self._steps_look_again()
         if kind == "last" and may_look:
             self._look_again()
             may_look = False
@@ -1113,7 +1140,7 @@ class FileNavigationMixin:
                 f"No image {'after' if forward else 'before'} this one in {folder}: only "
                 "dynamic spectra, or files that could not be read"
             )
-        elif forward and self._can_look_again():
+        elif forward and self._steps_look_again():
             why = f"No newer file in {folder}"
         elif self._file_list:
             why = f"This is the {'last' if forward else 'first'} file in {folder}"

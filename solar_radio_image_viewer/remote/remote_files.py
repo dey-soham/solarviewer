@@ -81,6 +81,14 @@ def read_header(raw, gzipped=False):
     return image.tostring()
 
 
+def casa_header(folder):
+    """Header text of the CASA image in ``folder``, read in a worker process
+    (CASA's tools may not be used on two threads at once)."""
+    from ..processing.series_pool import series_pool
+
+    return series_pool.submit("solar_radio_image_viewer.processing.metadata", "casa_header_text", folder).result()
+
+
 class RemoteFiles:
     """The image files of an SSH server (``connection``, an SSHConnection)."""
 
@@ -291,10 +299,10 @@ class RemoteFiles:
     def header(self, path, cancelled=None):
         """The FITS header of image ``path`` on the server (with the image
         extension's cards when the image isn't in the primary HDU), read
-        without fetching the image; for a CASA image the header of its
-        fetched copy (which ``cancelled()`` returning True stops: raises
-        Cancelled). None if it can't be read; without the server it is not
-        known, and raises."""
+        without fetching the image; that of a CASA image takes its small
+        files (``cancelled()`` returning True stops that: raises Cancelled).
+        None if it can't be read; without the server it is not known, and
+        raises."""
         from astropy.io import fits
 
         try:
@@ -306,13 +314,7 @@ class RemoteFiles:
         text = self._headers.get(key)
         if text is None:
             try:
-                if is_dir:
-                    from ..processing.fits_io import fits_image_path
-
-                    local = self.fetch([path], cancelled=cancelled)[path]
-                    text = fits.getheader(fits_image_path(local)).tostring()
-                else:
-                    text = self._read_header(path)
+                text = self._read_casa_header(path, cancelled) if is_dir else self._read_header(path)
             except (Cancelled, SSHConnectionError):
                 raise
             except Exception as e:
@@ -326,6 +328,22 @@ class RemoteFiles:
         """Header text from the start of a FITS file on the server."""
         with self._sftp() as sftp, sftp.open(path, "rb") as raw:
             return read_header(raw, gzipped=path.lower().endswith(".gz"))
+
+    def _read_casa_header(self, path, cancelled=None):
+        """Header text of a CASA image on the server: from its copy if there
+        is one, else from its files without those of the pixels, which are
+        nearly all of it."""
+        copy = self.cached(path)
+        if copy is not None:
+            return casa_header(copy)
+        tables = partial_path(self.cache.get_cache_path(self.host, path))
+        os.makedirs(tables)
+        try:
+            with self.connection.transfer() as data, self._sftp() as sftp:
+                self._copy_tree(sftp, path, tables, lambda nbytes: data(), cancelled, pixels=False)
+            return casa_header(tables)
+        finally:
+            discard(tables)
 
     def headers(self, paths, progress=None, cancelled=None):
         """{path: header or None} of ``paths``, read in parallel.
@@ -495,7 +513,9 @@ class RemoteFiles:
             discard(partial)
             raise
 
-    def _copy_tree(self, sftp, path, target, report, cancelled):
+    def _copy_tree(self, sftp, path, target, report, cancelled, pixels=True):
+        """Copy what is in the CASA image, or folder of one, ``path`` into the
+        folder ``target``; without ``pixels``, all but the files of these."""
         for attr in sftp.listdir_attr(path):
             if cancelled and cancelled():
                 raise Cancelled()
@@ -503,8 +523,8 @@ class RemoteFiles:
             local = os.path.join(target, plain_name(attr.filename))
             if stat.S_ISDIR(attr.st_mode):
                 os.makedirs(local, exist_ok=True)
-                self._copy_tree(sftp, remote, local, report, cancelled)
-            else:
+                self._copy_tree(sftp, remote, local, report, cancelled, pixels)
+            elif pixels or "_TSM" not in attr.filename:
                 seen = [0]
 
                 def callback(transferred, _total, seen=seen):

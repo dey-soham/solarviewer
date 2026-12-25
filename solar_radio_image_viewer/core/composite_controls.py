@@ -13,7 +13,7 @@ import threading
 from PyQt5.QtCore import QObject, Qt, pyqtSignal
 from PyQt5.QtWidgets import QAction, QFileDialog
 
-from ..processing.companions import HERE, look
+from ..processing.companions import HERE, Away, look
 from ..processing.composite_choices import (
     ROWS,
     TITLES,
@@ -202,6 +202,9 @@ class CompositeControlsMixin:
         """The images of the other frequencies are in another folder, which the
         user chooses."""
         files, path = self.composite_files()
+        if isinstance(files, Away):
+            self.show_status_message(files.why)
+            return
         start = files.path.dirname(path)
         if files is HERE:
             folder = QFileDialog.getExistingDirectory(self, "Folder with the images of the other frequencies", start)

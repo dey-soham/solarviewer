@@ -363,13 +363,17 @@ class RemoteModeMixin:
         return self.remote_cache
 
     def _copies_in_use(self):
-        """The copies of servers' files that are on screen, as images or as
-        contours: read again when something about them changes, they stay when
-        the cache is cleared."""
+        """The copies of servers' files that are on screen, as images, as
+        contours, in a composite or as what an image is less: read again when
+        something about them changes, they stay when the cache is cleared."""
         shown = set()
         for pane in self.all_panes():
-            shown.add(pane.source_path())
+            shown.update((pane.source_path(), pane.base_chosen()[0]))
             shown.update(layer.get("external_image") for layer in pane.contour_layers)
+            if pane.composite is not None:
+                shown.update(image.path for image in (*pane.composite.layers, *pane.composite.pictures))
+            if pane.compared is not None:
+                shown.add(pane.compared.other.path)
         sources = [self.remote_cache.remote_source(path) for path in shown if path]
         return {self.remote_cache.copy_of(*source) for source in sources if source} - {None}
 

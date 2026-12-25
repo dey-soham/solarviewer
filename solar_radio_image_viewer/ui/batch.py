@@ -346,6 +346,7 @@ class BatchWindow(QDialog):
         self._done = self._failed = self._total = 0
         self._log_lines = []
         self._problem = None
+        self.start_note = ""  # why it does not start with the image on screen
         self._ran = False  # the side shows a finished run until the form changes
         self.output_folder = ""
         self.made_images = []  # by the last run, in the order of its images
@@ -1096,8 +1097,8 @@ class BatchWindow(QDialog):
         self.count_label.setText(count or "—")
         self.count_sub.setText(self._problem or info.get("sub", ""))
         # (to be asked for what is not given yet is no warning)
-        wrong = self._problem and not scanning and not self._problem.startswith(("Choose", "Name"))
-        set_tone(self.count_sub, "warning" if wrong else None)
+        asked = bool(self._problem) and self._problem.startswith(("Choose", "Name"))
+        set_tone(self.count_sub, "warning" if self._problem and not scanning and not asked else None)
         rows, tips = info.get("rows", {}), info.get("tips", {})
         for key, (name, value) in self.summary_values.items():
             text = rows.get(key)
@@ -1116,8 +1117,9 @@ class BatchWindow(QDialog):
             ]
             self._files_total = len(files)
             self._fit_files()
-        self.note_label.setText(info.get("note", ""))
-        self.note_label.setVisible(bool(info.get("note")))  # (its room to the rows above)
+        note = info.get("note") or (self.start_note if asked and not files else "")
+        self.note_label.setText(note)
+        self.note_label.setVisible(bool(note))  # (its room to the rows above)
         self.ok_button.setEnabled(self._problem is None)
         self.ok_button.setToolTip(self._problem or f"{self.STARTS} (Enter)")
         verb = info.get("verb")

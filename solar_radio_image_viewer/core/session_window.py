@@ -108,6 +108,7 @@ class SessionsMixin:
     _restoring = False  # a session is being opened: not all of it is there
     _before = None  # what was open before that
     _fetching = False  # the images of a session that waited for a server are
+    _not_fetched = None  # the connection over which the user stopped that
     _session_path = None  # the session saved or opened last
 
     # ------------------------------------------------------------- the commands
@@ -415,6 +416,7 @@ class SessionsMixin:
         if pages:
             self._give_image_the_keyboard()
         self._say_restored(name, session, refused, files, pages, cancelled)
+        self._not_fetched = None
         self.open_waiting_images()
         return True if pages else None if cancelled else False
 
@@ -559,18 +561,21 @@ class SessionsMixin:
             self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
-    def open_waiting_images(self):
+    def open_waiting_images(self, only=None):
         """Open the images of a session that wait for the server connected to
-        now, once nothing else is being opened."""
+        now, once nothing else is being opened: that of the pane ``only``, or
+        all, unless the user has cancelled that."""
         connection = self.remote_connection
         if connection is None or not connection.is_connected() or self._fetching:
             return  # (it is told of the connection more than once)
+        if only is None and connection is self._not_fetched:
+            return
         if is_busy():
-            QTimer.singleShot(100, self.open_waiting_images)
+            QTimer.singleShot(100, lambda: self.open_waiting_images(only))
             return
         waiting = [
             pane for pane in self.all_panes()
-            if pane.session_waiting is not None
+            if only in (None, pane) and pane.session_waiting is not None
             and pane.session_waiting["file"]["server"] == connection.connection_info
         ]
         if not waiting:
@@ -582,6 +587,7 @@ class SessionsMixin:
                 for pane in waiting:
                     files = pane.session_files
                     if open_waiting(pane, connection) is None:
+                        self._not_fetched = connection
                         return  # (cancelled: the others wait on)
                     if pane is self.tab_widget.currentWidget():
                         self._give_image_the_keyboard()

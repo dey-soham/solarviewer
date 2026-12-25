@@ -25,7 +25,14 @@ from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.open_image import SPECTRUM_FILTER
-from ..ui.recent_files import forget_spectrum, keep_picture, last_image_folder, recent_spectra, remember_spectrum
+from ..ui.recent_files import (
+    forget_spectrum,
+    in_own_cache,
+    keep_picture,
+    last_image_folder,
+    recent_spectra,
+    remember_spectrum,
+)
 from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
 
 logger = logging.getLogger(__name__)
@@ -733,13 +740,18 @@ class SpectraFilesMixin:
         finally:
             self._working -= 1
 
+    def _folder_here(self):
+        """The folder of the spectrum shown, "" for one on a server: also of
+        a whole copy of that, which is in the application's own cache."""
+        path = self.current_filename
+        here = path and self._remote is None and not in_own_cache(path)
+        return os.path.dirname(os.path.abspath(path)) if here else ""
+
     def _open_folder(self):
         """Where the Open dialog starts: the folder of the spectrum shown,
         else of the last one opened, else of the last image."""
-        if self.current_filename and self._remote is None:
-            return os.path.dirname(self.current_filename)
         lately = recent_spectra()
-        return os.path.dirname(lately[0]) if lately else last_image_folder()
+        return self._folder_here() or (os.path.dirname(lately[0]) if lately else last_image_folder())
 
     def _open(self, fileName, remote):
         """Read the file off the GUI thread (a file that can't be read, or

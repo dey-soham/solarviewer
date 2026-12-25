@@ -13,10 +13,15 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, show_error
+from ..ui.recent_files import in_own_cache
 
 logger = logging.getLogger(__name__)
 
 OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
+NOT_IN_A_FOLDER = (
+    "The image on screen is from a server, not in a folder of this computer. "
+    "Export it as FITS to work on it, or choose other images."
+)
 
 
 class WindowDialogsMixin:
@@ -46,6 +51,19 @@ class WindowDialogsMixin:
         """The image file open in the current tab, or None."""
         current_tab = self.tab_widget.currentWidget()
         return current_tab.source_path() if current_tab else None
+
+    def _show_batch(self, tool, **how):
+        """Open the batch ``tool`` (a BatchWindow), which starts with the image
+        on screen and its folder. Not with the copy the application keeps of
+        one from a server: beside that are only those looked at so far, and
+        what the tool wrote there would go with the cache."""
+        image = self._current_file()
+        away = bool(image) and (self.tab_widget.currentWidget()._is_remote_mode or in_own_cache(image))
+        dialog = tool(self, None if away else image, **how)
+        if away:
+            dialog.start_note = NOT_IN_A_FOLDER
+            dialog.update_summary()
+        self._show_and_keep(dialog)
 
     def show_log_console(self):
         """What SolarViewer prints and logs, in one window for the whole run."""
@@ -105,8 +123,7 @@ class WindowDialogsMixin:
         from ..dialogs import PhaseShiftDialog
 
         pane = self.tab_widget.currentWidget()
-        plane = pane.plane_shown() if pane else None
-        self._show_and_keep(PhaseShiftDialog(self, self._current_file(), batch_mode=batch_mode, plane=plane))
+        self._show_batch(PhaseShiftDialog, batch_mode=batch_mode, plane=pane.plane_shown() if pane else None)
 
     def show_create_video_dialog(self, only=None):
         """Show the dialog for creating videos from FITS files: the one that is
@@ -150,8 +167,7 @@ class WindowDialogsMixin:
         try:
             from ..dialogs import UnitConversionDialog
 
-            dialog = UnitConversionDialog(self, self._current_file())
-            self._show_and_keep(dialog)
+            self._show_batch(UnitConversionDialog)
         except Exception:
             logger.exception("Could not open Convert units")
             show_error(self, "Could not open Convert units", OPEN_FAILED, traceback.format_exc())
@@ -178,8 +194,7 @@ class WindowDialogsMixin:
         try:
             from ..dialogs import FormatConversionDialog
 
-            dialog = FormatConversionDialog(self, self._current_file())
-            self._show_and_keep(dialog)
+            self._show_batch(FormatConversionDialog)
         except Exception:
             logger.exception("Could not open Convert image format")
             show_error(self, "Could not open Convert image format", OPEN_FAILED, traceback.format_exc())
@@ -189,8 +204,7 @@ class WindowDialogsMixin:
         try:
             from ..dialogs import CoordinateTransformationDialog
 
-            dialog = CoordinateTransformationDialog(self, self._current_file())
-            self._show_and_keep(dialog)
+            self._show_batch(CoordinateTransformationDialog)
         except Exception:
             logger.exception("Could not open Transform coordinates")
             show_error(self, "Could not open Transform coordinates", OPEN_FAILED, traceback.format_exc())

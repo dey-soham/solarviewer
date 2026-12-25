@@ -4,7 +4,7 @@ those before and after it, for a composite of them (composite.py).
 
 They are looked for in the folder of the image or, if that is named for its
 frequency, in the folders beside it that are too (final_images/FREQ_36.81MHz/):
-on this computer (:data:`HERE`) or on a server (:class:`OnServer`).
+on this computer (:data:`HERE`) or on a server (:class:`OnServer`, :class:`Away`).
 :func:`look` reads the headers and gives an :class:`Around`, which says what can
 be made of the image and with which files; :meth:`Around.at` is the same for the
 next image of the series, as a rule without reading anything. They wait for the
@@ -105,18 +105,56 @@ class OnServer:
         return None  # (to ask takes as long as to list them)
 
     def frames(self, paths, cancelled=None):
-        headers = self.files.headers(paths, cancelled=cancelled)
-        return [
-            Frame(path, error=NOT_READ) if headers[path] is None else header_frame(path, headers[path])
-            for path in paths
-        ]
+        # (the header of a CASA image takes many trips: its name will do)
+        frames = {path: _by_name(path) for path in paths if not named_as_fits(path)}
+        rest = [path for path in paths if frames.get(path) is None]
+        for path, header in self.files.headers(rest, cancelled=cancelled).items():
+            frames[path] = Frame(path, error=NOT_READ) if header is None else header_frame(path, header)
+        return [frames[path] for path in paths]
 
     def copies(self, paths, progress=None, cancelled=None):
-        local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
+        """The same, fetched. Raises ValueError, in words for the user, if they
+        do not come."""
+        from ..remote.ssh_manager import ConnectionLost, SSHConnectionError  # (is there: files is of it)
+
+        try:
+            local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
+        except ConnectionLost as e:
+            raise ValueError(str(e)) from e
+        except (SSHConnectionError, OSError) as e:
+            connection = self.files.connection
+            if not connection.is_connected():
+                raise ValueError(f"Not connected to {connection.connection_info}, where these images are") from e
+            why = getattr(e, "strerror", None) or e
+            raise ValueError(f"The images could not be fetched from {connection.connection_info}: {why}") from e
         return [local[path] for path in paths]
 
 
+class Away:
+    """The files of a server that there is no connection to: ``why`` nothing is
+    known of them, which is raised by whatever asks."""
+
+    path = posixpath
+    most, thorough = OnServer.most, OnServer.thorough
+
+    def __init__(self, why):
+        self.why = why
+
+    def _asked(self, *_args, **_how):
+        raise ValueError(self.why)
+
+    listdir = changes = frames = copies = _asked
+
+
 HERE = Here()
+
+
+def _by_name(path):
+    """The Frame of the image ``path`` from its name and that of its folder,
+    None if they do not say its time and its frequency."""
+    when = observation_time(None, path)
+    mhz = name_frequency(path) or name_frequency(os.path.dirname(path))
+    return None if None in (when, mhz) else Frame(path, when, mhz * 1e6)
 
 
 def _changed(folder):

@@ -150,7 +150,8 @@ def is_recent_spectrum(path):
 
 def remember_spectrum(path):
     """Put the local dynamic spectrum ``path`` first in its recent list."""
-    _put_first(os.path.abspath(path), "recent_spectra")
+    if not in_own_cache(path):
+        _put_first(os.path.abspath(path), "recent_spectra")
 
 
 def forget_spectrum(path):

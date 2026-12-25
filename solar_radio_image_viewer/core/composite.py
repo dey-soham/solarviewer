@@ -29,7 +29,7 @@ import numpy as np
 from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QImage
 
-from ..processing.companions import HERE
+from ..processing.companions import HERE, Away
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
 from .session import pane_entry
@@ -525,6 +525,7 @@ class CompositeMixin:
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)
+        gone = gone and not isinstance(files, Away)
         following = None
         if other or gone:
             folder = None if stays and around is None else self.composite_folder
@@ -558,13 +559,16 @@ class CompositeMixin:
             self.plot_from_controls()
 
     def composite_files(self):
-        """(where the images of its series are: companions.HERE or OnServer;
-        the path there) of the image shown."""
+        """(where the images of its series are: companions.HERE, OnServer, or
+        Away while its server is not connected; the path there) of the image
+        shown."""
         from ..processing.companions import OnServer
 
-        connection = self._server_connection() if self._is_remote_mode else None
-        if connection is None:
+        if not self._is_remote_mode:
             return HERE, os.path.abspath(self.source_path())
+        connection = self._server_connection()
+        if connection is None:
+            return Away(self._why_away()), self._server_image.path
         if self._composite_server is None or self._composite_server.files.connection is not connection:
             from ..remote.remote_files import RemoteFiles
 

@@ -681,6 +681,9 @@ class PaneTimeline(QObject):
 
     def _mark_part(self, part):
         """Only the images from one place to another are played, or all."""
+        if part is not None and self._on_server:
+            self._pane.show_status_message(self._player.why_not(self._pane))
+            return
         self._player.set_part(part and tuple(self.steps[place] for place in part))
         if part is None:
             say = "All the images are played"
@@ -785,7 +788,8 @@ class PaneTimeline(QObject):
         self._follow.setToolTip(
             "These are the planes of a cube: a folder of images can be followed" if cube
             else "Add images to the timeline as they are written, and show each new one while the last is on screen"
-            if can else "These images are on a server: a folder of this computer can be followed"
+            if can else "These images are on a server, whose folder is not watched: "
+            "Next file (]) at the end of it looks there for newer ones"
         )
         self._to_video.setEnabled(not cube)
         self._to_video.setToolTip(

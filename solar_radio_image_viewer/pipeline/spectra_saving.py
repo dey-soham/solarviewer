@@ -67,7 +67,8 @@ class SpectraSavingMixin:
 
     ``_apply_keeps``, ``_apply_masks``, ``_apply_set``, ``_bandpass_method``,
     ``_bandpass_scope``, ``_bin``, ``_binned``, ``_binned_axes``,
-    ``_calculate_window_samples``, ``_channel_count``, ``_freq_axis``,
+    ``_calculate_window_samples``, ``_channel_count``, ``_folder_here``,
+    ``_freq_axis``,
     ``_full_freq_axis``, ``_full_time_axis``,
     ``_global_masked_freq_indices``, ``_header_of``,
     ``_image``, ``_image_index``, ``_image_label``, ``_image_name``,
@@ -85,12 +86,10 @@ class SpectraSavingMixin:
     # --------------------------- Where to save ----------------------------------
     def _save_folder(self):
         """Where a save dialog starts: the folder last saved to, else the
-        spectrum's own (for one on a server, of the last local one)."""
+        spectrum's own (for one on a server, that of the last local one)."""
         if self._saved_to and os.path.isdir(self._saved_to):
             return self._saved_to
-        if self.current_filename and self._remote is None:
-            return os.path.dirname(os.path.abspath(self.current_filename))
-        return next((os.path.dirname(path) for path in recent_spectra()), "")
+        return self._folder_here() or next((os.path.dirname(path) for path in recent_spectra()), "")
 
     def _shown_stem(self):
         """What files made from what is shown are named after: the spectrum,

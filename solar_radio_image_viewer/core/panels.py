@@ -989,15 +989,17 @@ class PanelsMixin:
         """What one can start with (the welcome page's rows)."""
         window = self.window()
         starts = []
-        waiting = self.session_waiting
-        if waiting is not None:  # (an image of a session, on a server)
-            starts.append(Start(
-                "start_server.svg", f"Connect to {waiting['file']['server']}…",
-                f"{os.path.basename(waiting['file']['path'])} opens then", window.show_remote_connection_dialog,
-                accent=True))
         connection = getattr(window, "remote_connection", None)
         # (while it is connected, the dialog shows the server's files)
         server = connection.connection_info if connection is not None and connection.is_connected() else ""
+        waiting = self.session_waiting
+        if waiting is not None:  # (an image of a session, on a server)
+            its = waiting["file"]["server"]
+            text, run = f"Connect to {its}…", window.show_remote_connection_dialog
+            if server == its:  # (it did not come: the user cancelled, or it could not be had)
+                text, run = f"Fetch it from {its}", lambda: window.open_waiting_images(self)
+            line = f"{os.path.basename(waiting['file']['path'])} opens then"
+            starts.append(Start("start_server.svg", text, line, run, accent=True))
         starts.append(Start(
             "start_image.svg", "Open image…", f"From {server}, or from this computer" if server
             else "A FITS file or a CASA image", self.select_file_or_directory, "Ctrl+O"))
