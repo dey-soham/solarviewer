@@ -37,6 +37,7 @@ class Subject(NamedTuple):
     files: tuple = ()
     settings: Optional[Settings] = None
     regions: tuple = ()  # of Region
+    selected: object = None  # the key of the one selected on the image
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
@@ -67,7 +68,8 @@ class Subjects:
             return Subject(why="server")
         files = tuple(pane._file_list) or (pane.source_path(),)
         unit = pane.converted_to()[1]
-        return Subject(files, _settings_of(pane), self._regions_of(pane), unit, pane.timeline.written)
+        selected = pane.selected_region.key if pane.selected_region is not None else None
+        return Subject(files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.timeline.written)
 
     def forget(self, pane, key):
         """The image the region ``key`` was drawn on is no longer known: it

@@ -5,6 +5,7 @@ here, and what is known of each image.
 """
 
 import logging
+import os
 import threading
 from typing import NamedTuple, Optional
 
@@ -14,7 +15,7 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
-from ..processing.image_meta import file_signature
+from ..processing.image_meta import file_signature, flux_scale
 from ..processing.series import QUANTITIES, measure_series
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
@@ -28,6 +29,7 @@ LOOK_MS = 60  # from a change in the pane to looking at it: several often come a
 AGAIN_MS = 300  # and from images that pass by to measuring again
 NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
 MJD_1970 = 40587 * 86400.0  # seconds: the plots' times are MJD seconds
+NAMED = 12  # images named in a tooltip, at most
 FOLLOW_SUN = "timeSeries/followSun", True
 
 
@@ -39,6 +41,15 @@ class Track(NamedTuple):
     places: np.ndarray  # in the series
     x: np.ndarray  # MJD seconds, or without times the images' numbers, from 1
     gaps: tuple  # the places in ``x`` after which images are missing
+
+
+def _between(track, part):
+    """Where in ``track`` the images of ``part`` of the axis are, a range:
+    (from, to), or None for all of it."""
+    if part is None:
+        return range(len(track.x))
+    low, high = part
+    return range(int(np.searchsorted(track.x, low, "left")), int(np.searchsorted(track.x, high, "right")))
 
 
 class Model(QObject):
@@ -64,7 +75,9 @@ class Model(QObject):
         self.stopped = False  # the user has stopped the measuring
         self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
         self._subjects = Subjects()
-        self._specs = {}  # Drawn on a copy in other coordinates -> its RegionSpec in the image itself
+        # Drawn on a copy in other coordinates -> its RegionSpec in the image
+        # itself; None: not found yet, False: there is none
+        self._specs = {}
         self._going = None  # the image to go to once the window is free
         self.measurer = Measurer(self)
         self.measurer.read.connect(self._take_series)
@@ -89,7 +102,7 @@ class Model(QObject):
         if pane is not self.pane:
             self._join(pane)
         before, self.subject = self.subject, self._subjects.of(pane)
-        if self.subject[:-1] != before[:-1] or self.subject.why != before.why:
+        if self.subject != before:
             self.stopped = False
             if self.subject.files != before.files or self.subject.written != before.written:
                 if not set(before.files) & set(self.subject.files):
@@ -170,24 +183,33 @@ class Model(QObject):
 
     def places_in(self, track):
         """Where in ``track`` the images of the part chosen are: a range."""
-        if self.part is None:
-            return range(len(track.x))
-        low, high = self.part
-        return range(int(np.searchsorted(track.x, low, "left")), int(np.searchsorted(track.x, high, "right")))
+        return _between(track, self.part)
+
+    @property
+    def count(self):
+        """How many images are chosen."""
+        return sum(len(self.places_in(track)) for track in self.chosen)
 
     def choose_frequency(self, frequency):
+        """Only the images at ``frequency`` (Hz); None: all."""
         if frequency != self.frequency:
             self.frequency = frequency
+            if not self.count:
+                self.part = None  # (it has none at those times)
             self._chosen_anew()
 
     def choose_part(self, part):
-        """Only the images from one time to another; None: all."""
+        """Only the images from one time to another; None: all. False, and
+        nothing changes, where there are none."""
         if part is not None:
             low, high = max(part[0], self.whole[0]), min(part[1], self.whole[1])
             part = (low, high) if (low, high) != self.whole else None
+        if not any(_between(track, part) for track in self.chosen):
+            return False
         if part != self.part:
             self.part = part
             self._chosen_anew()
+        return True
 
     def choose_follow(self, on):
         """Whether the regions follow the Sun."""
@@ -218,12 +240,12 @@ class Model(QObject):
             return Job(settings)
         drawn = region.drawn
         spec = drawn.spec if drawn.copy is None else self._specs.get(drawn)
-        return spec and Job(settings, spec, drawn.image if self.follow else None)
+        return Job(settings, spec, drawn.image if self.follow else None) if spec else None
 
     def table(self, region):
         """The Table of ``region`` in the images of ``series``, or None."""
         job = self.job(region) if self.series is not None else None
-        return job and self.measurer.table(job)
+        return self.measurer.table(job) if job else None
 
     def values(self, region, quantity):
         """(``quantity`` of ``region`` in each image, its unit): in the unit
@@ -235,7 +257,7 @@ class Model(QObject):
         if len(table.common) > 1:
             values = np.where(table.units == unit, values, np.nan)
         measure = QUANTITIES[quantity].unit
-        if self.subject.unit == "k" and measure(unit) == unit:
+        if self.subject.unit == "k" and flux_scale(unit) == "jy" and measure(unit) == unit:
             # (the pane shows K: a beam's K per Jy, from the highest value in both)
             with np.errstate(divide="ignore", invalid="ignore"):
                 values, unit = values * (table.values["tb"] / table.values["max"]), "K"
@@ -258,13 +280,36 @@ class Model(QObject):
         self.measurer.measure([self.job(region) for region in (None, *regions)], self._order())
         self.grown.emit()
 
-    def _order(self):
-        """The images chosen, the ones on screen first, then some spread over
-        the whole of them, then those between."""
+    def unmeasured(self):
+        """What to say of the images chosen that could not be measured, and
+        which they are and why; two empty texts if there is none."""
+        if self.series is None:
+            return "", ""
+        lost = [region.name for region in self.subject.regions if self._specs.get(region.drawn) is False]
+        errors, frames = self.table(None).errors, self.series.frames
+        chosen = self.wanted if errors else ()
+        why = {place: text for place, text in list(errors.items()) if chosen[place]}
+        why.update((place, frame.error) for place, frame in enumerate(frames) if frame.error)
+        said = [f"{os.path.basename(frames[place].path)}: {text}" for place, text in sorted(why.items())]
+        texts = [f"{len(said):,} image{'' if len(said) == 1 else 's'} could not be measured"] if said else []
+        texts += [f"{name} cannot be placed in the images' own pixels" for name in lost]
+        if len(said) > NAMED:
+            said[NAMED:] = [f"and {len(said) - NAMED:,} more"]
+        return " · ".join(texts), "\n".join(said)
+
+    @property
+    def wanted(self):
+        """Whether each image of ``series`` is one of those chosen."""
         wanted = np.zeros(len(self.series), bool)
         for track in self.chosen:
             places = self.places_in(track)
             wanted[track.places[places.start : places.stop]] = True
+        return wanted
+
+    def _order(self):
+        """The images chosen, the ones on screen first, then some spread over
+        the whole of them, then those between."""
+        wanted = self.wanted
         order = np.array(self.series.times(), int)
         order = order[wanted[order]]
         order = order[spread(len(order))] if len(order) else order
@@ -302,17 +347,16 @@ class Model(QObject):
             self._placed.emit(drawn, spec)
 
     def _take_placed(self, drawn, spec):
-        if spec is not None:
-            self._specs[drawn] = spec
-            self.measure()
-            self.renewed.emit()
+        self._specs[drawn] = spec or False
+        if spec is None and file_signature(drawn.copy[0]) != drawn.copy[1]:
+            # Another image has taken the place of the one it was drawn on
+            for region in self.subject.regions:
+                if region.drawn == drawn:
+                    self._subjects.forget(self.pane, region.key)
+                    self._look_soon.start()
             return
-        # Another image has taken the place of the one it was drawn on
-        del self._specs[drawn]
-        for region in self.subject.regions:
-            if region.drawn == drawn and file_signature(drawn.copy[0]) != drawn.copy[1]:
-                self._subjects.forget(self.pane, region.key)
-                self._look_soon.start()
+        self.measure()
+        self.renewed.emit()
 
     # ------------------------------------------------ the regions on the image
     @staticmethod
@@ -408,6 +452,13 @@ class Model(QObject):
         """The next image in time (1), or the one before (-1)."""
         if self.pane is not None and self.series is not None:
             self._player.step_along(self.pane, way)
+
+    def go_to_end(self, last):
+        """The first image of the time range shown, or the last."""
+        track = self.track_on_screen()
+        places = self.places_in(track) if track is not None else ()
+        if places:
+            self.go_to(int(track.places[places[-1 if last else 0]]))
 
     def step_frequency(self, way):
         """The image of the same time at the next frequency, up or down."""

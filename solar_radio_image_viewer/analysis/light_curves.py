@@ -12,10 +12,8 @@ from ..processing.series import QUANTITIES
 from ..ui.styles import theme_manager
 from ..ui.widgets import kicker
 from .output import Column, Drawing, Sheet
-from .page import SHOWN, Page, choice, frequency_colours
+from .page import SHOWN, WHOLE, Page, choice, frequency_colours
 from .plot import Curve, Reading, SeriesPlot
-
-WHOLE = "whole"  # the key of the whole image's curve
 
 
 class LightCurvesPage(Page):
@@ -26,7 +24,8 @@ class LightCurvesPage(Page):
 
     def __init__(self, model):
         self.logarithmic = self.divided = False
-        self._entries = []
+        self._entries = []  # (key, Curve) of each curve there is, shown or hidden
+        self._selected = None  # the region selected on the image when it was last looked at
         plot = SeriesPlot()
         super().__init__(model, plot)
         plot.tell = self._tell
@@ -47,7 +46,7 @@ class LightCurvesPage(Page):
         divide, _buttons = choice(
             (
                 (False, "As measured", "Each curve in its unit"),
-                (True, "/ median", "Each curve divided by its median over the time shown,\nto compare how much they change"),
+                (True, "÷ median", "Each curve divided by its median over the time shown,\nto compare how much they change"),
             ),
             lambda on: self._choose("divided", on),
         )
@@ -65,9 +64,6 @@ class LightCurvesPage(Page):
         self.draw()
 
     # ------------------------------------------------------- the curves
-    def entries(self):
-        return self._entries
-
     @property
     def _by_frequency(self):
         """Whether there is a curve for each frequency, of one region."""
@@ -100,18 +96,22 @@ class LightCurvesPage(Page):
 
     def _offer_regions(self, wanted):
         """The choice of a region, while there is a curve for each frequency
-        of one: the one selected on the image, unless another is chosen."""
+        of one. Selecting one on the image chooses it, too."""
         self._region_title.setVisible(wanted)
         self.region_box.setVisible(wanted)
-        names = [("Whole image", WHOLE), *((region.name, region.key) for region in self.model.subject.regions)]
-        box = self.region_box
+        subject, box = self.model.subject, self.region_box
+        names = [("Whole image", WHOLE), *((region.name, region.key) for region in subject.regions)]
+        keys = [key for _name, key in names]
         if [(box.itemText(at), box.itemData(at)) for at in range(box.count())] != names:
             before = box.currentData()
             box.clear()
             for name, key in names:
                 box.addItem(name, key)
-            keys = [key for _name, key in names]
-            box.setCurrentIndex(keys.index(before) if before in keys and before != WHOLE else len(names) - 1)
+            box.setCurrentIndex(keys.index(before) if before in keys else len(names) - 1)
+        if subject.selected != self._selected:
+            self._selected = subject.selected
+            if self._selected in keys:
+                box.setCurrentIndex(keys.index(self._selected))
 
     def _curve(self, track, region, name, colour, dashed=False, behind=False):
         values, _unit = self.model.values(region, self.quantity)
@@ -225,7 +225,7 @@ class LightCurvesPage(Page):
         model, plot = self.model, self.plot
         return Drawing(
             self._shown(self._find_entries(on_white=True)), plot.view, self._axis_name(), plot.values_label,
-            plot.power, self.logarithmic, timed=model.timed,
+            plot.power, self.logarithmic, timed=model.timed, of=self.region_box.currentText() if self._by_frequency else "",
         )
 
     def sheet(self, all_quantities=False):
@@ -252,20 +252,18 @@ class LightCurvesPage(Page):
             ]),
             Column("frequency_mhz", "Frequency (MHz)", np.array([(frame.frequency or np.nan) / 1e6 for frame in frames])),
         ]
-        for region in regions:
-            for quantity in quantities:
-                values, unit = model.values(region, quantity)
-                name = f"{region.name if region else 'Whole image'} {QUANTITIES[quantity].label}"
-                column = name.lower().replace(" ", "_")
-                said = QUANTITIES[quantity].label + (f" ({unit})" if unit else "")
-                if self.divided and not all_quantities:
-                    values = self._divided(region, values, medians)
-                    said, unit = f"{said}, divided by its median", ""
-                head.append(f"{column}: {said} of {self.said_of(region)}")
-                columns.append(Column(column, f"{name} ({unit})" if unit else name, values[places]))
+
+        def values_of(region, quantity):
+            values, unit = model.values(region, quantity)
+            if self.divided and not all_quantities:
+                values, unit = self._divided(region, values, medians), ""
+            return values[places], unit
+
+        said, measured = self.measured(regions, quantities, values_of)
+        head += said
         if medians:
-            head.append("The medians: " + ", ".join(medians))
-        return Sheet((*head, *self.said_last(regions, places)), tuple(columns))
+            head.append("Divided by the median over this time range: " + ", ".join(medians))
+        return Sheet((*head, *self.said_last(regions, places)), (*columns, *measured))
 
     def _divided(self, region, values, medians):
         """``values``, of all images, with those of each track over their

@@ -7,14 +7,23 @@ figure for a paper.
 import csv
 from typing import NamedTuple
 
+import matplotlib.dates as mdates
 import numpy as np
+from matplotlib.text import Text
+from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
+from ..dialogs.form import readable_number
+from ..pipeline.spectra_figures import DAY0, TEXT, light_figure, name_frequencies, name_times, plain, with_source
+from ..pipeline.spectra_profile import line_in_view
+from ..pipeline.spectrum_canvas import log_ticks
 from ..processing.plot_style import FONT_FAMILY, font_params
+from .plot import even_texts
 
 DPI = 300
 SIZE = 7.2, 4.4  # inches: the width of a page's text
 COLUMNS = 2400  # points in a curve that can be told apart in it, more or less
 FEW = 80  # images whose points are drawn, too
+ABOVE = 5, 84  # curves that are named above it, side by side, at most, and letters in all their names; others beside it
 
 
 class Column(NamedTuple):
@@ -68,17 +77,20 @@ class Drawing(NamedTuple):
     logarithmic: bool
     timed: bool = False  # the axis has MJD seconds
     frequencies: bool = False  # it has the log10 of MHz
+    of: str = ""  # what all the curves are of, if they are named otherwise
 
 
-def write_figure(path, drawing, title, source):
-    from matplotlib.text import Text
-    from matplotlib.ticker import FixedLocator, FuncFormatter, NullFormatter, ScalarFormatter
+class _Evenly(Formatter):
+    """The values as they are written on screen."""
 
-    from ..dialogs.form import readable_number
-    from ..pipeline.spectra_figures import DAY0, TEXT, light_figure, name_frequencies, name_times, plain, with_source
-    from ..pipeline.spectra_profile import line_in_view
-    from ..pipeline.spectrum_canvas import log_ticks
+    def format_ticks(self, values):
+        return even_texts(values, float(np.diff(values).min()) if len(values) > 1 else 0.0)
 
+    def __call__(self, value, _at=None):
+        return readable_number(value, 6)
+
+
+def write_figure(path, drawing, title):
     font_params()  # (Matplotlib knows the application's font from here on)
     d = drawing
 
@@ -90,7 +102,7 @@ def write_figure(path, drawing, title, source):
     low, high = d.view
     for depth, curve in enumerate(reversed(d.curves)):
         x, y = line_in_view(curve, d.view, COLUMNS) if curve.joined else (curve.positions, curve.values)
-        dots = not curve.joined or len(curve.between(low, high)) <= FEW
+        dots = curve.dotted and (not curve.joined or len(curve.between(low, high)) <= FEW)
         (line,) = ax.plot(
             place(x), y / 10.0**d.power, color=curve.colour, linewidth=1.0 if curve.behind else 1.4,
             linestyle="none" if not curve.joined else (0, (4, 2)) if curve.dashed else "-",
@@ -104,12 +116,12 @@ def write_figure(path, drawing, title, source):
         ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _at: readable_number(value, 6)))
         ax.yaxis.set_minor_formatter(NullFormatter())
     else:
-        ax.yaxis.set_major_formatter(ScalarFormatter(useOffset=False))
-        ax.ticklabel_format(axis="y", style="plain")
+        ax.yaxis.set_major_formatter(_Evenly())
     room = 0.01 * (high - low) or 0.5
     ax.set_xlim(*place([low - room, high + room]))
     if d.timed:
         name_times(ax)
+        ax.xaxis.set_major_locator(mdates.AutoDateLocator(minticks=3, maxticks=8))
     elif d.frequencies:
         name_frequencies(ax.xaxis, logarithmic=True)
     ax.set_xlabel(d.axis)
@@ -118,15 +130,17 @@ def write_figure(path, drawing, title, source):
     ax.set_axisbelow(True)
     plain([ax])
     named = [curve for curve in d.curves if curve.name]
-    if len(named) > 1:
+    if len(named) > 1 or named and named[0].name != "Whole image":
         handles = {line.get_label(): line for line in ax.lines}
         handles = [handles[curve.name] for curve in named]
-        beside = len(named) > 10  # (as many frequencies have a column of their own)
+        beside = len(named) > ABOVE[0]
+        across = max(1, ABOVE[1] // (6 + max(len(curve.name) for curve in named)))  # (6: the line, and room)
         ax.legend(
-            handles=handles, frameon=False, fontsize=TEXT - 1, labelcolor="black",
+            handles=handles, title=d.of or None, title_fontproperties={"size": TEXT - 1}, frameon=False,
+            fontsize=TEXT - 1, labelcolor="black", alignment="left",
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
-            ncols=1 + len(named) // 25 if beside else min(5, len(named)), borderaxespad=0.3,
+            ncols=1 + len(named) // 25 if beside else min(across, len(named)), borderaxespad=0.3,
         )
     for text in figure.findobj(Text):
-        text.set_family(FONT_FAMILY)
-    figure.savefig(path, metadata=with_source(path, title, source))
+        text.set(family=FONT_FAMILY, color="black")
+    figure.savefig(path, metadata=with_source(path, title, ""))

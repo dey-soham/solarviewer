@@ -6,6 +6,7 @@ while there is nothing to show, what to do about it.
 
 import os
 from collections import Counter
+from itertools import zip_longest
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
@@ -32,8 +33,10 @@ from ..processing.stokes import uses_rms
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, segmented
 from ..version import __version__
+from .output import Column
 
 SIDE = 252  # px, the column of controls
+WHOLE = "whole"  # the key of the whole image's curve
 
 # What a page can show, as QUANTITIES names it, and what a menu says of each
 SHOWN = {
@@ -68,8 +71,14 @@ def frequency_colours(count, on_white=None):
     return [colour.name() for colour in colours]
 
 
-def _images(count):
+def images(count):
+    """"59 images"."""
     return f"{count:,} image{'' if count == 1 else 's'}"
+
+
+def _column(name):
+    """The name of a file's column: "region_1_flux_density"."""
+    return name.lower().replace(" ", "_")
 
 
 def _dark_enough(colour):
@@ -135,15 +144,15 @@ class CurveList(QWidget):
         self._rows = QVBoxLayout()
         self._rows.setSpacing(2)
         layout.addLayout(self._rows)
-        self._made = []  # (box, value label) of each row there is
+        self._made = []  # (box, value, what else is known of it) of each row there is
 
     def show_curves(self, entries):
         """``entries``: (key, curve, whether it is shown) of each."""
         while len(self._made) < len(entries):
             self._add_row()
-        for at, (box, value) in enumerate(self._made):
+        for at, (box, _value, _note) in enumerate(self._made):
             there = at < len(entries)
-            box.parentWidget().setVisible(there)
+            box.parentWidget().parentWidget().setVisible(there)
             if not there:
                 continue
             key, curve, on = entries[at]
@@ -155,11 +164,14 @@ class CurveList(QWidget):
             box.setChecked(on)
             box.blockSignals(False)
 
-    def show_values(self, where, texts):
-        """``texts``, the value of each curve, are those at ``where``."""
+    def show_values(self, where, texts, notes=()):
+        """``texts``, the value of each curve, are those at ``where``;
+        ``notes`` stand under them."""
         self.where.setText(where)
-        for (_box, value), text in zip(self._made, texts):
+        for (_box, value, note), text, more in zip_longest(self._made, texts, notes, fillvalue=""):
             value.setText(text)
+            note.setText(more)
+            note.setVisible(bool(more))
 
     def _add_row(self):
         row = QWidget()
@@ -169,14 +181,23 @@ class CurveList(QWidget):
         box = QCheckBox()
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
-        value = QLabel()
+        value, note = QLabel(), QLabel()
         value.setObjectName("Mono")
         value.setToolTip("Its value in the image on screen")
+        note.setObjectName("Meta")
+        note.setAlignment(Qt.AlignRight)
+        note.hide()
         layout.addWidget(box)
         layout.addStretch()
         layout.addWidget(value)
-        self._rows.addWidget(row)
-        self._made.append((box, value))
+        whole = QWidget()
+        column = QVBoxLayout(whole)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(row)
+        column.addWidget(note)
+        self._rows.addWidget(whole)
+        self._made.append((box, value, note))
 
 
 class Page(QWidget):
@@ -247,9 +268,9 @@ class Page(QWidget):
             )
         return None
 
-    def entries(self):
-        """(key, Curve) of every curve, shown or hidden."""
-        return []
+    def has_numbers(self):
+        """Whether there is anything to take along."""
+        return not self._missing and any(np.isfinite(curve.values).any() for curve in self.plot.curves)
 
     # ------------------------------------------------------- what it shows
     @property
@@ -342,35 +363,49 @@ class Page(QWidget):
 
     def said_of(self, region):
         """What ``region`` is, for a file's head."""
-        if region is None:
-            return "the whole image"
-        model = self.model
-        spec, follows = model.job(region).region, model.follow and not model.why_not_follow()
-        x1, y1, x2, y2 = (f"{value:g}" for value in spec.corners)
-        shape = "the ellipse in the box" if spec.shape == "ellipse" else "the box"
-        turned = f", turned by {spec.angle:g} degrees" if spec.angle else ""
+        model, job = self.model, self.model.job(region)
+        if job is None:
+            return f"{region.name} cannot be placed in the images' own pixels"
+        x1, y1, x2, y2 = (f"{value:g}" for value in job.region.corners)
+        shape = "the ellipse in the box" if job.region.shape == "ellipse" else "the box"
+        turned = f", turned by {job.region.angle:g} degrees" if job.region.angle else ""
+        follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
         return (
-            f"{region.name}, {shape} from pixel ({x1}, {y1}) to ({x2}, {y2}){turned} of "
-            f"{os.path.basename(region.drawn.image)}, {'moved with the Sun' if follows else 'at the same pixels in every image'}"
+            f"{region.name}: {shape} from pixel ({x1}, {y1}) to ({x2}, {y2}){turned} of "
+            f"{os.path.basename(region.drawn.image)}, {follows}"
         )
+
+    def measured(self, regions, quantities, values):
+        """(the lines of a file's head about ``regions``, None for the whole
+        image, and about the units, a Column for each of ``quantities`` of
+        each region): ``values(region, quantity)`` gives them and their unit."""
+        columns, units = [], {}
+        for region in regions:
+            for quantity in quantities:
+                found, unit = values(region, quantity)
+                label = QUANTITIES[quantity].label
+                name = f"{region.name if region else 'Whole image'} {label}"
+                units[_column(label)] = unit
+                columns.append(Column(_column(name), f"{name} ({unit})" if unit else name, found))
+        lines = [self.said_of(region) for region in regions if region is not None]
+        lines.append("Units: " + ", ".join(f"{name} {unit or '1'}" for name, unit in units.items()))
+        return lines, columns
 
     def said_last(self, regions, places):
         """The last lines of the head: what is missing of ``regions`` in the
         images at ``places``, and why."""
-        said, failed = [], Counter()
+        said, among, whole = [], set(places), self.model.table(None)
         for region in regions:
             table = self.model.table(region)
-            notes = Counter(note for place in places for note in table.notes.get(place, ()))
+            found = list(table.notes.items()) if table is not None else ()
+            notes = Counter(note for place, notes in found if place in among for note in notes)
             name = region.name if region is not None else "The whole image"
-            said += [f"{name}, in {_images(count)}: {note[0].lower()}{note[1:]}" for note, count in notes.items()]
-        for place in places:
-            table = self.model.table(None)
-            if place in table.errors:
-                failed[table.errors[place]] += 1
-        said += [f"{_images(count)} could not be measured: {why}" for why, count in failed.items()]
-        missing = len(places) - int(np.count_nonzero(self.model.table(None).done[places]))
+            said += [f"{name}, in {images(count)}: {note[0].lower()}{note[1:]}" for note, count in notes.items()]
+        failed = Counter(why for place, why in list(whole.errors.items()) if place in among)
+        said += [f"{images(count)} could not be measured: {why}" for why, count in failed.items()]
+        missing = len(places) - int(np.count_nonzero(whole.done[places]))
         if missing:
-            said.append(f"{_images(missing)} had not been measured yet")
+            said.append(f"{images(missing)} had not been measured yet")
         return said
 
     # ------------------------------------------------------- how it is said
@@ -378,7 +413,7 @@ class Page(QWidget):
         """What is shown: "59 images · 2023-03-10 13:25:00–13:29:58 UT ·
         110.74 MHz · Stokes I"."""
         model = self.model
-        said = [_images(sum(len(model.places_in(track)) for track in model.chosen))]
+        said = [images(model.count)]
         if model.timed:
             first, last = (self.time_text(x, dated=True) for x in model.part or model.whole)
             said.append(f"{first}–{last[11:] if last[:10] == first[:10] else last} UT")
