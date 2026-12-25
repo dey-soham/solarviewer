@@ -20,7 +20,7 @@ import logging
 import math
 import os
 import threading
-from collections import OrderedDict, deque
+from collections import Counter, OrderedDict, deque
 from itertools import islice
 from typing import NamedTuple
 
@@ -45,6 +45,7 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import readable_number
 from ..processing.companions import Here, look
+from ..processing.composite_sorting import THREE
 from ..processing.differences import Against, Beside, NotAlike
 from ..processing.image_meta import file_signature
 from ..processing.layer_geometry import source_pixels
@@ -59,7 +60,7 @@ from ..processing.small_pictures import (
     place_shown,
     small_picture,
 )
-from ..ui.errors import IMAGE_NEEDED, NOT_ON_SERVER
+from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
@@ -316,6 +317,8 @@ class Overview(QWidget):
         self._deeds = [
             (link_button("Compare", self._compare), "Show them side by side in the panes of a new tab, as this pane "
              "shows its image", self._why_not_compare),
+            (link_button("Composite", self._make_composite), "Show them in one picture, each in a colour of its own: "
+             "several frequencies, or three times", self._why_no_composite),
             (link_button("Figure…", self._make_figure), "Make a figure of them for a paper or a slide, in the order "
              "they are shown", self.why_no_figure),
             (link_button("Create video…", self._create_video), "Make a video of them, in the order they were taken",
@@ -331,7 +334,9 @@ class Overview(QWidget):
         clear.setFocusPolicy(Qt.TabFocus)
         clear.setToolTip("Select none of them")
         layout.addWidget(clear)
-        foot.optional = [[clear]]
+        # What goes first in a narrow pane: a click beside the pictures, a key and two menus do the same
+        by_name = {button.text(): button for button, _tip, _why_not in self._deeds}
+        foot.optional = [[clear], [by_name["Copy names"]], [by_name["Create video…"]], [by_name["Figure…"]]]
         self._foot = foot
         return foot
 
@@ -930,9 +935,7 @@ class Overview(QWidget):
             self._said = ""
             return
         path = self._paths[number]
-        when, frequency = pane.timeline.time_of(path), pane.timeline.frequency
-        if self._table is not None:
-            when, frequency = self._table.facts.get(path, (when, frequency))
+        when, frequency = self._time_and_frequency(path)
         said = [os.path.basename(path.rstrip("/"))]
         if when is not None:
             said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UT")
@@ -945,6 +948,12 @@ class Overview(QWidget):
             said.append(f"peak {readable_number(known.peak)} {known.unit}".strip())
         self._said = " · ".join(said)
         pane.show_status_message(self._said, flush=False)
+
+    def _time_and_frequency(self, path):
+        """Of an image, in seconds and in Hz, each None if it is not known."""
+        timeline = self._pane.timeline
+        known = self._table.facts.get(path) if self._table is not None else None
+        return known or (timeline.time_of(path), timeline.frequency)
 
     # ------------------------------------------------------ what the user does
     def _open(self, number):
@@ -987,6 +996,39 @@ class Overview(QWidget):
             return None
         known, against = self._compared_with(path)
         return against if known else self._pane._against(path, self._pane.plane)
+
+    def _why_no_composite(self, paths):
+        from ..processing.composite import MOST_COLOURS
+
+        if self._pane.compared is not None:
+            return ITSELF_NEEDED
+        if len(paths) < 2:
+            return "Select the images of other frequencies, or of two other times, to show them with it"
+        of_each = Counter(self._time_and_frequency(path)[1] for path in paths)
+        if len(of_each) == 1:
+            return "At most three times can be told apart by colour" if len(paths) > THREE else ""
+        if len(of_each) > MOST_COLOURS:
+            return f"At most {MOST_COLOURS} frequencies can be told apart by colour"
+        return "Select one time of each frequency" if len(paths) > len(of_each) else ""
+
+    def _make_composite(self):
+        """The images selected in one picture. The pane goes to one of them, if
+        it does not show one: at its own frequency, and near in time."""
+        pane, paths = self._pane, self.selection()
+        pane.page.player.stop()
+        if pane.source_path() not in paths:
+            when, frequency = self._time_and_frequency(pane.source_path())
+
+            def away(path):
+                its_time, its_frequency = self._time_and_frequency(path)
+                apart = abs(its_time - when) if None not in (when, its_time) else math.inf
+                return its_frequency != frequency, apart
+
+            pane.close_overview(min(paths, key=away))
+            pane.page.player.settle()
+            if pane.source_path() not in paths:
+                return  # (it was not opened, and the status bar says why)
+        pane.composite_with(paths)
 
     @staticmethod
     def why_no_figure(paths):
@@ -1115,7 +1157,8 @@ class OverviewMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``canvas``, ``_canvas_stack``, ``converted_to``, ``current_image_data``, ``difference``,
+    ``_against``, ``canvas``, ``_canvas_stack``, ``compared``, ``composite_with``, ``converted_to``,
+    ``current_image_data``, ``difference``,
     ``_file_filter_pattern``, ``_file_list``, ``go_to_file``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
     ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``,
     ``place_in_list``, ``plane``, ``range_locked``, ``range_rule``, ``range_unit``, ``reading``,

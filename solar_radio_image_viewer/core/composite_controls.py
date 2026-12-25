@@ -381,8 +381,12 @@ class CompositeControlsMixin:
         """The image with files that the user chooses."""
         paths = choose_images(self, "Images for a composite", self.source_folder())
         if paths:
-            shown, around = self._shown_image(), self._around_known()
-            self._make("Composite", around, lambda: composite_of(in_files(paths), shown, around))
+            self.composite_with(paths)
+
+    def composite_with(self, paths):
+        """Make what the image and those in these files are together."""
+        shown, around = self._shown_image(), self._around_known()
+        self._make("Composite", around, lambda: composite_of(in_files(paths), shown, around))
 
     def _make(self, title, around, work, *args):
         """The pane has the composite that ``work(*args)`` gives on a thread,
