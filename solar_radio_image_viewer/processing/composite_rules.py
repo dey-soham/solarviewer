@@ -167,7 +167,7 @@ def why_not_one_scale(composite, images):
 def frequency_text(frequency, decimals=1):
     """A ``frequency`` (Hz) as "110.7 MHz", from 1 GHz on as "1.4 GHz"."""
     if frequency >= 1e9:
-        return f"{frequency / 1e9:.1f} GHz"
+        return f"{frequency / 1e9:.{decimals}f} GHz"
     return f"{frequency / 1e6:.{decimals}f} MHz"
 
 
