@@ -165,6 +165,8 @@ class PaneTimeline(QObject):
 
     def place_on_screen(self):
         """Where the image on screen is among them, or -1."""
+        if self._line is None:
+            return self._pane.place_on_screen()  # (known: nothing to look up)
         step = self._on_screen()
         return -1 if step is None else self.place(step)
 
