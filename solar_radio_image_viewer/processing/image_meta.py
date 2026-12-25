@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .fits_io import _image_hdu_index, is_fits, readable_image_path
+from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
 
@@ -343,10 +344,11 @@ def image_header(imagename):
         with fits.open(imagename, memmap=True) as hdul:
             index = _image_hdu_index(hdul)
             header = hdul[index or 0].header.copy()
-            if index is None:
-                _cache_put(_fits_headers, signature, header)
-            else:
+            if index is not None:
                 header.extend(hdul[0].header, unique=True)
+        use_standard_axes(header)
+        if index is None:
+            _cache_put(_fits_headers, signature, header)
     return header.copy()
 
 

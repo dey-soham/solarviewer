@@ -29,6 +29,7 @@ from .presets import display_range
 from ..processing.sky_view import (
     PASSING,
     KeptView,
+    label_sky_axes,
     limits_for,
     marks_map,
     moved_boxes,
@@ -151,15 +152,6 @@ COMPACT_CB_TICKS = 5  # at most this many values along it
 # The colorbar of a single image: its gap from the image and its width
 CB_GAP_PT = 9
 CB_WIDTH_PT = 13
-
-
-def _name_sky_axes(ax, first, second):
-    """Write ``first`` and ``second`` at the image's two sky axes, wherever
-    those stand (declination is along the bottom of an image turned on its
-    side). By the axis, not with set_xlabel: a WCSAxes works all its ticks
-    out anew for that, which takes longer than drawing the image."""
-    ax.coords[0].set_axislabel(first)
-    ax.coords[1].set_axislabel(second)
 
 
 def _drawn_range(norm, stretch, vmin, vmax):
@@ -1170,7 +1162,7 @@ class RenderingMixin:
                     interpolation=interpolation,
                 )
                 self.image_plot = im
-                _name_sky_axes(ax, *self._sky_axis_names(wcs_obj, fits_flag, header, csys_record))
+                label_sky_axes(ax, self._solar_unit(fits_flag, header, csys_record))
                 if (
                     hasattr(self, "show_grid_checkbox")
                     and self.show_grid_checkbox.isChecked()
@@ -1183,7 +1175,6 @@ class RenderingMixin:
                     )
                 else:
                     ax.coords.grid(False)
-                self._format_sky_axes(ax, wcs_obj)
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
@@ -1217,37 +1208,11 @@ class RenderingMixin:
         return ax, im
 
     @staticmethod
-    def _sky_axis_names(wcs_obj, fits_flag, header, csys_record):
-        """What the two sky axes of the image are called, its first one first."""
-        kind = header["CTYPE1"] if fits_flag else wcs_obj.wcs.ctype[0]
-        if fits_flag and kind == "HPLN-TAN":
-            units = ("arcsec", "arcsec")
-        elif kind != "SOLAR-X":
-            return "Right Ascension (J2000)", "Declination (J2000)"
-        elif fits_flag:
-            units = header.get("CUNIT1", "arcsec"), header.get("CUNIT2", "arcsec")
-        else:
-            unit = csys_record["linear0"]["units"][0]
-            if unit not in ("arcsec", "arcmin", "deg"):
-                return "Solar X", "Solar Y"
-            units = (unit, unit)
-        return f"Solar X ({units[0]})", f"Solar Y ({units[1]})"
-
-    @staticmethod
-    def _format_sky_axes(ax, wcs_obj):
-        """The tick labels of a sky image: right ascension in hours, Solar
-        X/Y in plain arcseconds, each no more precise than its ticks are
-        apart, whatever the zoom."""
-        import astropy.units as u
-
-        kind = str(wcs_obj.wcs.ctype[0])
-        for coord in (ax.coords[0], ax.coords[1]):
-            if coord.coord_type in ("longitude", "latitude"):
-                if kind.startswith("HPL"):
-                    coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
-                elif kind.startswith("RA") and coord.coord_type == "longitude":
-                    coord.set_format_unit(u.hourangle)
-            coord.set_ticklabel(exclude_overlapping=True)
+    def _solar_unit(fits_flag, header, csys_record):
+        """The unit of the image's axes, if they are Solar X/Y in plain numbers."""
+        if fits_flag:
+            return str(header.get("CUNIT1") or "arcsec").lower()
+        return csys_record["linear0"]["units"][0] if "linear0" in csys_record else ""
 
     @staticmethod
     def _title_time(time):

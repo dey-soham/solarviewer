@@ -10,7 +10,7 @@ size, the same part of the sky of one in the other sky frame.
 for what is marked on it (regions, annotations) to stay on the sky, and
 ``moved_boxes`` the marks moved by it. ``keeps_view`` wraps a method that
 replaces the image with a conversion of it. ``position_text`` writes the
-sky position under a pixel.
+sky position under a pixel, ``label_sky_axes`` what is written at the axes.
 """
 
 import logging
@@ -55,6 +55,43 @@ def wcs_kind(wcs):
     if ctype.startswith("HPLN") or ctype.startswith("SOLAR"):
         return "solar"
     return None
+
+
+def axis_names(kind, unit="arcsec"):
+    """What the two sky axes of an image are called, by the ``kind`` of the
+    first (its CTYPE); ``unit``: of Solar X/Y written as plain numbers."""
+    kind = str(kind).upper()
+    if kind.startswith(("HPLN", "SOLAR")):
+        names, unit = ("Solar X", "Solar Y"), "arcsec" if kind.startswith("HPLN") else unit
+    elif kind.startswith(("CRLN", "HGLN")):
+        whose = "Carrington" if kind.startswith("CRLN") else "Stonyhurst"
+        names, unit = (f"{whose} longitude", f"{whose} latitude"), "deg"
+    elif kind.startswith("GLON"):
+        return "Galactic longitude", "Galactic latitude"
+    else:
+        return "Right Ascension (J2000)", "Declination (J2000)"
+    return tuple(f"{name} ({unit})" for name in names) if unit in ("arcsec", "arcmin", "deg") else names
+
+
+def label_sky_axes(ax, unit="arcsec"):
+    """Write at the axes of the WCSAxes ``ax`` what they are, and their tick
+    labels: right ascension in hours, Solar X/Y in plain arcseconds, each no
+    more precise than its ticks are apart, whatever the zoom."""
+    import astropy.units as u
+
+    kind = str(ax.wcs.wcs.ctype[0]).upper()
+    for coord, name in zip(ax.coords, axis_names(kind, unit)):
+        # (by the axis, wherever it stands: declination is along the bottom of an
+        # image turned on its side. For set_xlabel all ticks are worked out anew)
+        coord.set_axislabel(name)
+        if coord.coord_type in ("longitude", "latitude"):
+            if kind.startswith("HPL"):
+                coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
+            elif kind.startswith(("CRL", "HGL")):
+                coord.set_format_unit(u.deg, decimal=True, show_decimal_unit=False)
+            elif kind.startswith("RA") and coord.coord_type == "longitude":
+                coord.set_format_unit(u.hourangle)
+        coord.set_ticklabel(exclude_overlapping=True)
 
 
 def unit_scales(wcs):
