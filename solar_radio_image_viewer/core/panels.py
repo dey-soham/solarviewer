@@ -34,6 +34,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
+from ..dialogs import whats_new
 from ..dialogs.form import readable_number
 from ..processing.regions import STATISTICS
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
@@ -995,6 +996,9 @@ class PanelsMixin:
                                 window.show_remote_connection_dialog, "Ctrl+Shift+R"))
         starts.append(Start("start_download.svg", "Download solar data…", "SDO, SOHO, STEREO, GOES, IRIS",
                             window.launch_data_downloader_gui))
+        if whats_new.unread():
+            starts.append(Start("start_new.svg", f"What's new in {whats_new.VERSION}",
+                                "The main things, each with a link to try it", window.show_whats_new))
         return starts
 
     def _export_sub_image(self):
