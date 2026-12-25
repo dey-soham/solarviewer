@@ -3238,8 +3238,13 @@ class DynamicSpectraDialog(QDialog):
         paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
         if paths:
             event.acceptProposedAction()
-            self.data_edit.setText("; ".join(paths))
-            self.tabs.show_field(self.data_edit)
+            self.take_data(paths)
+
+    def take_data(self, paths):
+        """These Measurement Sets on this computer, or the folder of them, are the data."""
+        self._set_run_on("local")
+        self.data_edit.setText("; ".join(paths))
+        self.tabs.show_field(self.data_edit)
 
     def _pick_on_server(self, title, start):
         """The folder picked on the server, "" if none. The browser opens at
@@ -4684,22 +4689,23 @@ class DynamicSpectraDialog(QDialog):
 
 
 def main():
-    """Main entry point for standalone dialog."""
-    import argparse
-
+    """The command createds."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
     for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
         if key in os.environ:
             del os.environ[key]
 
-    parser = argparse.ArgumentParser(description="Create dynamic spectra")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Create dynamic spectra from Measurement Sets, on this computer or on a server")
+    parser.add_argument("data", nargs="*", help="Measurement Sets on this computer, or a folder of them")
     args = parser.parse_args()
 
     app = create_app(args.theme)
     dialog = DynamicSpectraDialog(theme=theme_manager.current_theme)
     dialog.show()
+    if args.data:  # (once the window shows what it was left with)
+        QTimer.singleShot(0, lambda: dialog.take_data([os.path.abspath(typed_path(p)) for p in args.data]))
     sys.exit(app.exec_())
 
 

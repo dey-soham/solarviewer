@@ -664,14 +664,12 @@ class VisualizationApp(QMainWindow):
 
 
 def main():
-    """Entry point for viewcaltable command."""
-    import argparse
-
+    """The command viewcaltable."""
     from ..ui.app import create_app
+    from ..utils.command_line import command
 
-    parser = argparse.ArgumentParser(description="Calibration table visualizer")
-    parser.add_argument("table", nargs="?", default=None, help="calibration table or crossphase file to open")
-    parser.add_argument("--theme", choices=["dark", "light"], default=None)
+    parser = command("Calibration table visualizer: bandpasses, crossphases and self-calibration gains")
+    parser.add_argument("table", nargs="?", help="A calibration table or crossphase file to open")
     args = parser.parse_args()
 
     app = create_app(args.theme)
