@@ -618,8 +618,10 @@ def time_bins(summary, p):
     items = [i for i, _ in _plan(summary, p)[0] if i["tmin"] is not None and i["tmax"] is not None]
     if not items or not p.get("binwidth"):
         return None
+    if not any(_times_used(i["tmin"], i["tmax"], p) for i in items):  # (it may lie between those of two MS)
+        return 0
     used = _times_used(min(i["tmin"] for i in items), max(i["tmax"] for i in items), p)
-    return time_grid(*used, p["binwidth"])[1] if used else 0
+    return time_grid(*used, p["binwidth"])[1]
 
 
 def time_step(summary, p):
@@ -1037,8 +1039,10 @@ def validate_params(p, summary=None):
     if p.get("download") and remote and not (p.get("download_dir") or "").strip():
         err("download_dir", "Choose the folder to download the result to.")
     if summary and all(level != "error" for _, _, level in out):  # (before a wait in the queue, not after it)
-        channels, times = auto_freq_plan(summary, p)[0], time_bins(summary, p) or 0
-        if times * channels * BYTES_PER_CELL > MAX_ARRAY_BYTES:
+        channels, times = auto_freq_plan(summary, p)[0], time_bins(summary, p)
+        if not channels or times == 0:
+            err("tstart" if channels else "startfreq", f"The spectrum would be empty: {spectrum_text(summary, p)}.")
+        elif times and times * channels * BYTES_PER_CELL > MAX_ARRAY_BYTES:
             err("binwidth", f"The spectrum would be too large: {times:,} times × {channels:,} channels. "
                             "Make the time bin longer, or average the channels.")
     return out
