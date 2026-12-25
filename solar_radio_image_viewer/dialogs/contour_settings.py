@@ -16,7 +16,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -48,7 +47,7 @@ from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
 from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
-from ..ui.widgets import PathEdit, button_bar, dialog_layout, kicker, segmented
+from ..ui.widgets import DecimalSpinBox, PathEdit, button_bar, dialog_layout, kicker, segmented
 from .form import (
     BOX_NAMES,
     BOX_NOTE,
@@ -266,7 +265,7 @@ class ContourSettingsDialog(QDialog):
         self.stokes_combo.setItemDelegate(DisabledItemDelegate(self.stokes_combo))
         self.stokes_combo.setToolTip("The Stokes product to draw contours of; greyed: the image has no planes for it")
         self.threshold_label = _name("Threshold (σ)")
-        self.threshold_spin = QDoubleSpinBox()
+        self.threshold_spin = DecimalSpinBox()
         self.threshold_spin.setRange(0.0, 50.0)
         self.threshold_spin.setSingleStep(0.5)
         self.threshold_spin.setDecimals(1)
@@ -359,7 +358,7 @@ class ContourSettingsDialog(QDialog):
             for name, value in EXTRA_COLORS:
                 self._add_color_item(color, name, value)
             follow_swatches(color)
-            width = QDoubleSpinBox()
+            width = DecimalSpinBox()
             width.setRange(0.5, 5.0)
             width.setSingleStep(0.5)
             width.setDecimals(1)

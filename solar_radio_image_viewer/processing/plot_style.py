@@ -16,6 +16,26 @@ FONT_FAMILY = ["Inter", "DejaVu Sans"]  # (the second for the signs Inter has no
 _ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 _FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf")
 _font_params = None
+_settings_are_ours = False
+
+
+def reset_settings():
+    """Matplotlib's settings as it comes, and times in UT. What a user has put
+    into their matplotlibrc is for their own plots: LaTeX for every text,
+    markers on every line or the time of their country would come into ours."""
+    import matplotlib
+
+    matplotlib.rcdefaults()
+    matplotlib.rcParams["timezone"] = "UTC"  # (which rcdefaults leaves as it was)
+
+
+def leave_users_settings():
+    """:func:`reset_settings`, once in each process that draws, before it has
+    settings of its own (the theme's)."""
+    global _settings_are_ours
+    if not _settings_are_ours:
+        _settings_are_ours = True
+        reset_settings()
 
 
 def font_params():

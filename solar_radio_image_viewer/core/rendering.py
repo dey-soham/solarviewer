@@ -1684,21 +1684,22 @@ class RenderingMixin:
         ps = self.plot_settings
         width, height = self.figure.get_size_inches() * self.figure.dpi
         px = self.figure.dpi / 72.0  # pixels per point
+        edge = self.figure.dpi / 100.0  # pixels per one of a screen that is not scaled
         if self.compact_plot:
             # No title; the tick labels and axis labels only when the axes
             # are shown; over the image the colorbar strip and its values
             # when it is shown
             tick = ps.get("axis_tick_fontsize", 10)
             label = ps.get("axis_label_fontsize", 12)
-            left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12 if self.pane_axes else 6
-            bottom_px = self._axes_bottom_pt() * px + 3 if self.pane_axes else 6
-            top_px = 6
+            left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12 * edge if self.pane_axes else 6 * edge
+            bottom_px = self._axes_bottom_pt() * px + 3 * edge if self.pane_axes else 6 * edge
+            top_px = 6 * edge
             if self.pane_colorbar:
                 cb_tick = max(7, ps.get("colorbar_tick_fontsize", 10) - 2)
-                top_px += (COMPACT_CB_GAP_PT + COMPACT_CB_HEIGHT_PT + 2 + cb_tick * 1.4) * px + 2
+                top_px += (COMPACT_CB_GAP_PT + COMPACT_CB_HEIGHT_PT + 2 + cb_tick * 1.4) * px + 2 * edge
             return {
                 "pad_left": min(0.35, left_px / max(width, 1)),
-                "pad_right": max(0.6, 1 - 8 / max(width, 1)),
+                "pad_right": max(0.6, 1 - 8 * edge / max(width, 1)),
                 "pad_top": max(0.6, 1 - top_px / max(height, 1)),
                 "pad_bottom": min(0.4, bottom_px / max(height, 1)),
             }
@@ -1709,10 +1710,10 @@ class RenderingMixin:
         cb_label = ps.get("colorbar_label_fontsize", 10)
         axes = self.figure.axes[0] if self.figure.axes else None
         title_lines = axes.get_title().count("\n") + 1 if axes is not None else 1
-        top_px = title * 1.5 * title_lines * px + 10
-        bottom_px = (tick * 1.4 + label * 1.6) * px + 12
-        left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12
-        right_px = (CB_GAP_PT + CB_WIDTH_PT + cb_tick * 0.62 * 6 + cb_label * 1.8 + 6) * px + 8
+        top_px = title * 1.5 * title_lines * px + 10 * edge
+        bottom_px = (tick * 1.4 + label * 1.6) * px + 12 * edge
+        left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12 * edge
+        right_px = (CB_GAP_PT + CB_WIDTH_PT + cb_tick * 0.62 * 6 + cb_label * 1.8 + 6) * px + 8 * edge
         return {
             "pad_left": min(0.35, left_px / max(width, 1)),
             "pad_right": max(0.6, 1 - right_px / max(width, 1)),

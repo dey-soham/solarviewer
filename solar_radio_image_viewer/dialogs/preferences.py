@@ -12,7 +12,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -49,7 +48,7 @@ from ..ui.styles import (
     set_hand_cursor,
     theme_manager,
 )
-from ..ui.widgets import ScrollPage, button_bar, dialog_layout, segmented
+from ..ui.widgets import DecimalSpinBox, ScrollPage, button_bar, dialog_layout, segmented
 from ..utils.update_checker import CHECK_AT_STARTUP
 from .form import field_label, form_block
 
@@ -273,7 +272,7 @@ class PreferencesDialog(QDialog):
         self.stretch.setCurrentText(stretch)
         self.stretch.setToolTip("The stretch such an image opens with")
         self._keep(USUAL_STRETCH[0], self.stretch.currentText)
-        self.gamma = QDoubleSpinBox()
+        self.gamma = DecimalSpinBox()
         self.gamma.setRange(GAMMA_MIN, GAMMA_MAX)
         self.gamma.setSingleStep(0.1)
         self.gamma.setValue(gamma)

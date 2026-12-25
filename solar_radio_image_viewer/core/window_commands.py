@@ -49,6 +49,7 @@ ALSO = {
     "Copy as Python": "clipboard script code matplotlib",
     "Overview": "thumbnails gallery grid mosaic contact sheet all images",
     "Reopen last session": "restore crash",
+    "Rename tab…": "title caption",
     "Preferences…": "settings options",
     "Log console": "terminal messages",
     "Keyboard shortcuts": "keys",
@@ -408,7 +409,13 @@ def _of_tabs(window):
         entries.append(Entry(
             tabs.tabText(index), "Open tab", lambda page=page: tabs.setCurrentWidget(page), path,
             state="shown" if page is tabs.currentPage() else "", path=path, lasting=False))
-    return entries
+    # (what a right-click on the current one offers)
+    bar = tabs.tabBar()
+    return entries + [
+        Entry("Rename tab…", "Tabs", lambda: bar.ask_name(bar.currentIndex()), "Give this tab a name of your own"),
+        Entry("Close the other tabs", "Tabs", lambda: bar.close_others(bar.currentIndex()),
+              "Close all tabs but this one", why_not="" if len(window.tabs) > 1 else "No other tab is open"),
+    ]
 
 
 def _of_recent_files(window):

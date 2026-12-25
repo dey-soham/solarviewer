@@ -17,7 +17,6 @@ from PyQt5.QtWidgets import (
     QColorDialog,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLineEdit,
@@ -31,7 +30,7 @@ from PyQt5.QtWidgets import (
 
 from ..dialogs.form import color_combo, field_label, form_block, line_style_combo, swatch_icon
 from ..ui.styles import SPACE_XS, set_hand_cursor, themed
-from ..ui.widgets import button_bar, dialog_layout, empty_note, vrule
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, empty_note, vrule
 from .annotation_model import (
     ARROW,
     COLORS,
@@ -473,7 +472,7 @@ class TextEditor(QLineEdit):
 # ---------------------------------------------------------------------------
 
 def _spin(low, high, value, step=1.0, decimals=1):
-    box = QDoubleSpinBox()
+    box = DecimalSpinBox()
     box.setRange(low, high)
     box.setDecimals(decimals)
     box.setSingleStep(step)
@@ -670,7 +669,7 @@ class AnnotationProperties(QDialog):
     def _follow(self, field):
         if isinstance(field, QComboBox):
             field.activated.connect(self._changed)
-        elif isinstance(field, (QSpinBox, QDoubleSpinBox)):
+        elif isinstance(field, (QSpinBox, DecimalSpinBox)):
             field.valueChanged.connect(self._changed)
         elif isinstance(field, QCheckBox):
             field.toggled.connect(self._changed)

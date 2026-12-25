@@ -41,7 +41,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -81,7 +80,17 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, button_bar, dialog_layout, kicker, link_button, segmented
+from ..ui.widgets import (
+    DecimalSpinBox,
+    ElidedLabel,
+    PathEdit,
+    ScrollPage,
+    button_bar,
+    dialog_layout,
+    kicker,
+    link_button,
+    segmented,
+)
 from ..utils.own_process import own_environment
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
@@ -1755,7 +1764,7 @@ class DynamicSpectraDialog(QDialog):
             return grid
 
         def spin(lo, hi, value, decimals=1, suffix="", special=None, step=None):
-            w = QDoubleSpinBox()
+            w = DecimalSpinBox()
             w.setRange(lo, hi)
             w.setDecimals(decimals)
             w.setValue(value)

@@ -7,13 +7,12 @@ import time
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QLineEdit,
     QSpinBox,
     QWidget,
 )
 
-from ...ui.widgets import NumberEdit
+from ...ui.widgets import DecimalSpinBox, NumberEdit
 from ..titles import file_name
 from .preview import frame_point_to_region, zoom_region
 
@@ -302,9 +301,9 @@ class PreviewMixin:
                 widget.currentIndexChanged.connect(self.schedule_preview)
             elif isinstance(widget, QCheckBox):
                 widget.toggled.connect(self.schedule_preview)
-            elif isinstance(widget, (QSpinBox, QDoubleSpinBox, NumberEdit)):
+            elif isinstance(widget, (QSpinBox, DecimalSpinBox, NumberEdit)):
                 widget.valueChanged.connect(self.schedule_preview)
             elif isinstance(widget, QLineEdit) and not isinstance(
-                widget.parent(), (QSpinBox, QDoubleSpinBox, QComboBox)
+                widget.parent(), (QSpinBox, DecimalSpinBox, QComboBox)
             ):
                 widget.textChanged.connect(self.schedule_preview)

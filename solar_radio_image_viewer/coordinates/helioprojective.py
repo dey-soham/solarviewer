@@ -43,6 +43,7 @@ from ..processing.fits_io import is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import to_j2000
+from ..processing.plot_style import reset_settings
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -561,7 +562,9 @@ def plot_helioprojective_map(
     import matplotlib.pyplot as plt
 
     solar, _, _ = convert_to_hpc(fits_file, **kwargs)
-    with plt.rc_context({"axes.linewidth": 1.4, "font.size": 12}):
+    with plt.rc_context():
+        reset_settings()
+        plt.rcParams.update({"axes.linewidth": 1.4, "font.size": 12})
         # Create a figure with a specific size
         fig = plt.figure(figsize=figsize)
 

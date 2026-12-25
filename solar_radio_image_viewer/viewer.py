@@ -114,6 +114,7 @@ from .processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
     clear_figure,
     default_style,
+    leave_users_settings,
 )
 
 logger = logging.getLogger(__name__)
@@ -149,9 +150,7 @@ def update_matplotlib_theme():
     rcParams.update(theme_manager.matplotlib_params)
 
 
-# Initialize matplotlib with default theme
-rcParams["axes.linewidth"] = 1.4
-rcParams["font.size"] = 12
+leave_users_settings()
 update_matplotlib_theme()
 mplstyle.use("fast")
 
@@ -1275,6 +1274,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget.currentChanged.connect(self.update_window_title)
         self.tab_widget.currentChanged.connect(self._keyboard_to_image)
         self.tab_widget.renamed.connect(self.update_window_title)
+        self.tab_widget.moved.connect(lambda start, end: self.tabs.insert(end, self.tabs.pop(start)))
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")

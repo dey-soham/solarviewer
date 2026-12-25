@@ -1725,6 +1725,8 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
             plt.switch_backend(matplotlib.rcParamsDefault["backend"])
         except Exception:
             pass
+    # (a matplotlibrc with LaTeX for every text, say, would fail at the _ of a name)
+    matplotlib.rcdefaults()
 
     def blocks(edges, n):
         """The limits of blocks of n cells (the last block may be shorter)."""

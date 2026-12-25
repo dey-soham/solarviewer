@@ -183,6 +183,15 @@ process start with `create_app(theme)` like the main one. Dialogs end in
 `ui/widgets.button_bar`, the main action last. A place that has nothing to
 show yet says how to fill it (`ui/widgets.empty_page`).
 
+**Other people's computers.** Lengths on a figure are in points, or multiplied
+by `figure.dpi / 100`: on a scaled display a figure has more pixels to the
+inch, not more inches. What is drawn does not depend on the user's own
+matplotlibrc: a process that draws starts through
+`processing/workers.start_worker()` or calls `plot_style.reset_settings()`.
+A field for a number is a `ui/widgets.DecimalSpinBox`, or a line edit given to
+`take_comma()`: the decimal sign is a point whatever the system's language,
+and a typed comma becomes one.
+
 **Words.** Oxford English: colour, centre, metre and catalogue, but normalize
 and polarization; Matplotlib's own *colormap* and *colorbar*. Commands and
 labels in sentence case, tools by common nouns ("the dynamic spectrum

@@ -1813,6 +1813,7 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QTabBar#DocumentTabs::tab:selected {{
         color: {p['text']};
+        background: {p['surface']};  /* (it is dragged over the others) */
         border: 1px solid {p['highlight']};
     }}
     QTabBar#DocumentTabs::tab:hover:!selected {{
@@ -1829,6 +1830,11 @@ def get_stylesheet(palette, is_dark=True):
     QTabBar#DocumentTabs::close-button:hover {{
         background-color: {p['hover']};
         border-radius: {SPACE_XS}px;
+    }}
+    /* (the ends fade, and there is a list of all: ui/document_tabs.py) */
+    QTabBar#DocumentTabs::tear, QTabBar#DocumentTabs::scroller {{
+        border: none;
+        width: 0px;
     }}
 
     /* ===== Lists, trees, tables ===== */
