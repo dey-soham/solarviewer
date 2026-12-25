@@ -168,7 +168,8 @@ class ContoursMixin:
         )
 
     def load_contour_data(self, layer=None):
-        """Load the contour data of ``layer``, or of every enabled layer."""
+        """Load the contour data of ``layer``, or of every enabled layer. If
+        the user cancels, that one has none; of all, the switch goes off."""
         if self._contours_loading:
             return
         layers = [layer] if layer is not None else [
@@ -179,7 +180,8 @@ class ContoursMixin:
             for each in layers:
                 self._load_contour_layer(each)
         except Cancelled:
-            self._contours_cancelled()
+            if layer is None:
+                self._contours_cancelled()
         finally:
             self._contours_loading = False
 
