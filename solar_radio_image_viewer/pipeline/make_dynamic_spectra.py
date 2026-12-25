@@ -1373,11 +1373,11 @@ def _prepare(infos, args, rep):
             "nchan": len(dd["freq"]),
         }
     if skipped_pol:
-        rep.warn("polarisation %s not present in: %s" % (args["pol"], "; ".join(skipped_pol[:5])
+        rep.warn("polarization %s not present in: %s" % (args["pol"], "; ".join(skipped_pol[:5])
                                                          + (" ..." if len(skipped_pol) > 5 else "")))
     used = [i for i in infos if i["_plan"]]
     if not used:
-        raise EngineError("nothing to process: no data in the chosen frequency range / polarisation "
+        raise EngineError("nothing to process: no data in the chosen frequency range / polarization "
                           "(or every Measurement Set is empty)")
     # drop the columns that ended up unused (polarisation missing) and renumber
     cols_used = np.unique(np.concatenate([p["cols"] for i in used for p in i["_plan"].values()]))
@@ -1595,7 +1595,7 @@ def write_fits(times_s, spectrum, freq_hz, outfits, params, stats, overwrite=Fal
     hdr["AUTOCORR"] = (autocorr, "T = autocorrelations only, F = baselines only")
     hdr["NAUTOROW"] = (int(stats.get("autorows", 0)),
                        "autocorrelation rows used" if autocorr else "autocorrelation rows left out")
-    hdr["POL"] = (str(params["pol"]), "polarisation (I = mean of parallel hands)")
+    hdr["POL"] = (str(params["pol"]), "polarization (I = mean of parallel hands)")
     hdr["NMS"] = (int(stats["nms"]), "number of Measurement Sets used")
     hdr["NFAILED"] = (int(stats["failed"]), "inputs that failed (cells are NaN)")
     hdr["NFAILROW"] = (int(stats.get("failed_rows", 0)), "MS rows lost in failed tasks")

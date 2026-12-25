@@ -61,6 +61,7 @@ class SolarDiskMixin:
             when = self._observed_at(header)
         except ValueError:
             when, no_date = None, "the image's observation date cannot be read"
+            size = "The observation date cannot be read: the diameter is the usual one"
         try:
             if when is not None:
                 diameter = 2 * 60 * sun_radius(header, when)

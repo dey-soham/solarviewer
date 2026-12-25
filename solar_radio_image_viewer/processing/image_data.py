@@ -25,7 +25,7 @@ from .image_meta import (
     remember_fits_header,
     sky_axes,
 )
-from .planes import Planes, PlaneUnavailable, image_planes, place_of, plane_to_show, record_of
+from .planes import Planes, PlaneUnavailable, header_of, image_planes, place_of, plane_to_show, record_of
 from .stokes import (
     SUN_RADIUS_ARCMIN,
     StokesUnavailable,
@@ -178,7 +178,7 @@ def get_pixel_values_from_image(
         if target_size > 0:
             downsample = downsample_factor((shape[x_idx], shape[y_idx]), target_size)
 
-        csys = ia_tool.coordsys()
+        csys = info.coordsys()
         stokes_idx = (
             dimension_names.index("Stokes") if "Stokes" in dimension_names else None
         )
@@ -236,7 +236,9 @@ def get_pixel_values_from_image(
     finally:
         ia_tool.close()
 
-    header = fits_header(imagename) if uses_rms(stokes) and is_fits(imagename) else None
+    header = None
+    if uses_rms(stokes) and is_fits(imagename):  # (the Sun is where it was at the time of the plane)
+        header = header_of(fits_header(imagename), image_planes(imagename), plane)
     pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, header)
     return pix, csys, beam
 

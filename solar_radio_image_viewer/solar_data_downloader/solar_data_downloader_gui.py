@@ -948,7 +948,7 @@ class SolarDataViewerGUI(DownloadWindow):
         self.psf_checkbox.setToolTip("Sharpen with the instrument's point spread function.\nSlow: about a minute per image")
         self.degradation_checkbox = QCheckBox("Degradation correction")
         self.degradation_checkbox.setToolTip("Make up for the channel's loss of sensitivity since launch")
-        self.exposure_norm_checkbox = QCheckBox("Normalise to counts/s")
+        self.exposure_norm_checkbox = QCheckBox("Normalize to counts/s")
         self.exposure_norm_checkbox.setToolTip("Divide by the exposure time, so that images compare")
         self.keep_originals_checkbox = QCheckBox("Keep downloaded files")
         self.keep_originals_checkbox.setToolTip("Leave the files as the archive sent them next to the prepared ones")

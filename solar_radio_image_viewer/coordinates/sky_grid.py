@@ -11,6 +11,7 @@ or a CD matrix) and the projection. astropy reads that, so that a pixel lands
 where its header puts it, whichever way it is written.
 """
 
+import re
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 
@@ -26,18 +27,26 @@ THREADS = 4
 # How some headers write the units of the sky axes, which astropy does not read
 # ("ARCSEC" of LASCO is read in small letters)
 _UNITS = {"arcsecs": "arcsec", "arcseconds": "arcsec", "degree": "deg", "degrees": "deg"}
+# What a header says of the axes of an image
+_COORDINATES = re.compile(
+    r"(WCSAXES|(NAXIS|CTYPE|CRPIX|CRVAL|CDELT|CUNIT|CROTA)\d*|(PC|CD|PV)\d+_\d+|(PC|CD)\d{6}"
+    r"|LONPOLE|LATPOLE|RADESYS|RADECSYS|EQUINOX|EPOCH)$"
+)
 
 
 def sky_wcs(header):
     """The first two axes of an image as an astropy WCS in degrees.
 
-    SOLAR-X and SOLAR-Y, which are plain numbers to astropy, are read as
-    helioprojective. A sky axis without a unit is in degrees, as FITS has it,
-    but in arcseconds in a solar image, as those that leave it out are.
-    Raises ValueError for an image without sky coordinates."""
+    ``header`` may be a plain dict: only what it says of the axes is read
+    (all of it takes astropy several times as long). SOLAR-X and SOLAR-Y,
+    which are plain numbers to astropy, are read as helioprojective. A sky
+    axis without a unit is in degrees, as FITS has it, but in arcseconds in a
+    solar image, as those that leave it out are. Raises ValueError for an
+    image without sky coordinates."""
+    from astropy.io import fits
     from astropy.wcs import WCS, FITSFixedWarning
 
-    header = header.copy()
+    header = fits.Header([(key, value) for key, value in header.items() if _COORDINATES.match(key)])
     for axis, solar in ((1, "HPLN-TAN"), (2, "HPLT-TAN")):
         name = str(header.get(f"CTYPE{axis}", "")).strip().upper()
         unit = str(header.get(f"CUNIT{axis}", "")).strip().lower()

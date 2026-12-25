@@ -15,8 +15,8 @@ from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import difference_norm, stretch_norm
-from ..processing.image_meta import casa_info, fits_header
-from ..processing.image_meta import header_time, plane_frequency, record_time
+from ..processing.image_meta import beam_in_pixels, casa_info, fits_header
+from ..processing.image_meta import header_time, pixel_steps, pixel_turn, plane_frequency, record_time
 from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
@@ -24,11 +24,13 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
+from ..processing.plot_style import clear_figure
 from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
     PASSING,
     KeptView,
+    label_sky_axes,
     limits_for,
     marks_map,
     moved_boxes,
@@ -85,36 +87,18 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-_WCS_KEYS = re.compile(
-    r"^(CTYPE|CRPIX|CRVAL|CDELT|CUNIT|CROTA|LONPOLE|LATPOLE|PC\d_\d|CD\d_\d)"
-)
-
-
-def _pixel_rotation(header):
-    """The 2x2 PC matrix of a FITS ``header``'s first two axes (how the
-    pixel grid is turned against the sky, as LASCO's is by its roll), or
-    None when it is the identity or cannot be read. The reference pixel,
-    value and increment say nothing of it, so a display WCS built from
-    them alone needs it too. ``header`` may be a plain dict: only the
-    coordinate keywords are read, so odd values elsewhere do no harm."""
-    import warnings
-
+def _pixel_rotation(csys):
+    """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
+    turned against the sky, as LASCO's is by its roll), or None when it is
+    the identity or cannot be read. The reference pixel, value and increment
+    of ``csys`` say nothing of it, so a display WCS built from them alone
+    needs it too."""
     try:
-        from astropy.io import fits
-        from astropy.wcs import WCS
-
-        keys = fits.Header()
-        for key, value in dict(header).items():
-            if _WCS_KEYS.match(str(key)) and isinstance(value, (int, float, str)):
-                keys[key] = value
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            pc = np.asarray(WCS(keys).sub([1, 2]).wcs.get_pc(), dtype=float)
-    except Exception:
+        pc = pixel_turn(csys)
+    except Exception as e:
+        logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
-    if pc.shape != (2, 2) or not np.all(np.isfinite(pc)):
-        return None
-    if np.allclose(pc, np.eye(2), atol=1e-9):
+    if np.allclose(pc, np.eye(2), atol=1e-9) or not np.all(np.isfinite(pc)):
         return None
     return pc
 
@@ -153,15 +137,6 @@ CB_GAP_PT = 9
 CB_WIDTH_PT = 13
 
 
-def _name_sky_axes(ax, first, second):
-    """Write ``first`` and ``second`` at the image's two sky axes, wherever
-    those stand (declination is along the bottom of an image turned on its
-    side). By the axis, not with set_xlabel: a WCSAxes works all its ticks
-    out anew for that, which takes longer than drawing the image."""
-    ax.coords[0].set_axislabel(first)
-    ax.coords[1].set_axislabel(second)
-
-
 def _drawn_range(norm, stretch, vmin, vmax):
     """The range the image is drawn with: ZScale's own and a logarithm's,
     which has no zero, else ``vmin``-``vmax`` (the Min and Max of the
@@ -192,7 +167,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``, ``usual_range``
+    ``sun_on_image``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
 
     def _get_render_state(self):
@@ -645,8 +620,8 @@ class RenderingMixin:
         stored_ylim = None
         if preserve_view and self.figure.axes:
             try:
-                stored_xlim = self.figure.axes[0].get_xlim()
-                stored_ylim = self.figure.axes[0].get_ylim()
+                # (where it is going, if it glides: the axes it does that on are gone)
+                stored_xlim, stored_ylim = self._view_target(self.figure.axes[0])
             except Exception:
                 stored_xlim = None
                 stored_ylim = None
@@ -671,14 +646,9 @@ class RenderingMixin:
         # compare page may set the pane compact then), and a drawing
         # recorded as what it is not would never be done again
         state = self._get_render_state()
-        self.figure.clear()
+        clear_figure(self.figure)
         # Fresh norm for the new image (the one above may be attached to the old one)
         norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
-
-        # Monkey patch removal if present
-        if hasattr(self.figure, "_monkey_patched"):
-            del self.figure._monkey_patched
-            self.figure.clear = self.figure._original_clear
 
         wcs_obj = self._get_wcs_object(fits_flag, header, csys, summary)
 
@@ -905,8 +875,7 @@ class RenderingMixin:
             wcs = None
         return KeptView(
             self.current_image_data.shape[:2],
-            ax.get_xlim(),
-            ax.get_ylim(),
+            *self._view_target(ax),
             turned,
             wcs_kind(wcs),
             wcs,
@@ -1105,9 +1074,6 @@ class RenderingMixin:
                         header["CTYPE1"],
                         header["CTYPE2"],
                     ]
-                    rotation = _pixel_rotation(header)
-                    if rotation is not None:
-                        wcs_obj.wcs.pc = rotation
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
                     self.show_status_message(
@@ -1141,6 +1107,9 @@ class RenderingMixin:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
+        rotation = _pixel_rotation(csys_tool)
+        if wcs_obj is not None and rotation is not None:
+            wcs_obj.wcs.pc = rotation
         return wcs_obj
 
     def _draw_image_axes(
@@ -1158,6 +1127,7 @@ class RenderingMixin:
         # Plot with or without WCS
         if wcs_obj is not None:
             try:
+                wcs_obj.pixel_shape = transposed_data.shape[::-1]
                 ax = self.figure.add_subplot(111, projection=wcs_obj)
                 # Matplotlib's imshow directly: WCSAxes.imshow only adds
                 # handling for PIL images, behind a version check that scans
@@ -1171,7 +1141,7 @@ class RenderingMixin:
                     interpolation=interpolation,
                 )
                 self.image_plot = im
-                _name_sky_axes(ax, *self._sky_axis_names(wcs_obj, fits_flag, header, csys_record))
+                label_sky_axes(ax, self._solar_unit(fits_flag, header, csys_record))
                 if (
                     hasattr(self, "show_grid_checkbox")
                     and self.show_grid_checkbox.isChecked()
@@ -1184,12 +1154,11 @@ class RenderingMixin:
                     )
                 else:
                     ax.coords.grid(False)
-                self._format_sky_axes(ax, wcs_obj)
                 ax.tick_params(axis="both", which="major", labelsize=10)
             except Exception as e:
                 logger.error(f"Error setting up WCS axes: {e}")
                 self.show_status_message(f"Error setting up WCS axes: {e}")
-                self.figure.clear()  # (the WCS axes may have been made)
+                clear_figure(self.figure)  # (the WCS axes may have been made)
                 ax = self.figure.add_subplot(111)
                 im = ax.imshow(
                     transposed_data,
@@ -1218,37 +1187,11 @@ class RenderingMixin:
         return ax, im
 
     @staticmethod
-    def _sky_axis_names(wcs_obj, fits_flag, header, csys_record):
-        """What the two sky axes of the image are called, its first one first."""
-        kind = header["CTYPE1"] if fits_flag else wcs_obj.wcs.ctype[0]
-        if fits_flag and kind == "HPLN-TAN":
-            units = ("arcsec", "arcsec")
-        elif kind != "SOLAR-X":
-            return "Right Ascension (J2000)", "Declination (J2000)"
-        elif fits_flag:
-            units = header.get("CUNIT1", "arcsec"), header.get("CUNIT2", "arcsec")
-        else:
-            unit = csys_record["linear0"]["units"][0]
-            if unit not in ("arcsec", "arcmin", "deg"):
-                return "Solar X", "Solar Y"
-            units = (unit, unit)
-        return f"Solar X ({units[0]})", f"Solar Y ({units[1]})"
-
-    @staticmethod
-    def _format_sky_axes(ax, wcs_obj):
-        """The tick labels of a sky image: right ascension in hours, Solar
-        X/Y in plain arcseconds, each no more precise than its ticks are
-        apart, whatever the zoom."""
-        import astropy.units as u
-
-        kind = str(wcs_obj.wcs.ctype[0])
-        for coord in (ax.coords[0], ax.coords[1]):
-            if coord.coord_type in ("longitude", "latitude"):
-                if kind.startswith("HPL"):
-                    coord.set_format_unit(u.arcsec, decimal=True, show_decimal_unit=False)
-                elif kind.startswith("RA") and coord.coord_type == "longitude":
-                    coord.set_format_unit(u.hourangle)
-            coord.set_ticklabel(exclude_overlapping=True)
+    def _solar_unit(fits_flag, header, csys_record):
+        """The unit of the image's axes, if they are Solar X/Y in plain numbers."""
+        if fits_flag:
+            return str(header.get("CUNIT1") or "arcsec").lower()
+        return csys_record["linear0"]["units"][0] if "linear0" in csys_record else ""
 
     @staticmethod
     def _title_time(time):
@@ -1489,19 +1432,15 @@ class RenderingMixin:
                     minor_deg = float(self.psf["minor"]["value"]) / 3600.0
 
                 if isinstance(self.psf["positionangle"]["value"], list):
-                    pa_deg = float(self.psf["positionangle"]["value"][0]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"][0])
                 else:
-                    pa_deg = float(self.psf["positionangle"]["value"]) - 90
+                    pa_deg = float(self.psf["positionangle"]["value"])
 
-                if self.current_wcs:
-                    from ..shape_annotations import pixel_scales_deg
-
-                    dx_deg = pixel_scales_deg(self.current_wcs)[0]
-                else:
-                    dx_deg = 1.0 / 3600
-
-                major_pix = major_deg / dx_deg
-                minor_pix = minor_deg / dx_deg
+                # (without coordinates a pixel counts as an arcsecond)
+                steps = pixel_steps(self.current_wcs) if self.current_wcs else np.diag([-1, 1]) / 3600
+                major_pix, minor_pix, pa_deg = beam_in_pixels(
+                    major_deg, minor_deg, pa_deg, steps, wcs_kind(getattr(ax, "wcs", None)) == "solar"
+                )
 
                 ax.add_patch(self.beam_ellipse(ax, major_pix, minor_pix, pa_deg))
                 self.beam_properties = {

@@ -210,8 +210,16 @@ def remember_frame(signature, frame):
 # ---------------------------------------------------------------------------
 
 # Frequencies nearer than this part of themselves are one, written with other
-# digits; what is further apart is a step from one channel to another
+# digits; what is further apart in images of one time is a step from one
+# channel to another
 _ROUNDING = 1e-5
+# In images of different times it may still be one channel: CASA gives its
+# frequency as seen from the stars nearby (LSRK), and in the course of a year
+# the direction to the Sun shifts that by as much as this
+_SHIFT = 1.5e-4
+# Frequencies further apart than this part of themselves are never one, however
+# wide the only step is that images of one time show
+_ALIKE = 5e-4
 # Images further apart in time than this many cadences have a gap between them
 _GAP = 2.5
 _EPOCH = datetime(1970, 1, 1)
@@ -225,9 +233,11 @@ class Series:
     The rules:
 
     - Two images are at the same frequency when these agree to a tenth of the
-      smallest step between channels: the smallest difference between images
-      of one time, or between any two if no two are of one time. Differences
-      below 1e-5 of the frequency are no step but rounding. What
+      smallest step between channels, and to 5e-4 of themselves. The step is
+      the smallest difference between images of one time, or between any two if
+      no two are of one time. Differences below 1e-5 of the frequency are no
+      step but rounding, and between images of different times those below
+      1.5e-4 are none either: one channel can shift by as much. What
       ``frequencies`` has is the value most of them give.
     - Two images are at the same time when they are nearer than half the
       cadence, the median interval between images at the frequency of the one
@@ -393,13 +403,16 @@ def _by_frequency(frames):
         if frame.time is not None and frame.frequency is not None:
             when = round((frame.time - _EPOCH).total_seconds(), 3)
             of_one_time.setdefault(when, set()).add(frame.frequency)
-    steps = [_smallest_step(sorted(found)) for found in of_one_time.values() if len(found) > 1]
+    least = _ROUNDING
+    steps = [_smallest_step(sorted(found), least) for found in of_one_time.values() if len(found) > 1]
     step = min(steps, default=math.inf)
     if step == math.inf:
-        step = _smallest_step(values)
+        least = _SHIFT
+        step = _smallest_step(values, least)
 
     def near(frequency):
-        return step / 10 if step < math.inf else _ROUNDING * frequency
+        part = step / 10 if step < math.inf else 0.0
+        return max(least * frequency, min(part, _ALIKE * frequency))
 
     groups = []
     for value in values.tolist():
@@ -413,10 +426,10 @@ def _by_frequency(frames):
     return frequencies, [place.get(f) for f in given], near
 
 
-def _smallest_step(values):
+def _smallest_step(values, least):
     """The smallest difference between two of the sorted ``values`` that is
-    more than rounding, infinity if there is none."""
+    more than the part ``least`` of them, infinity if there is none."""
     values = np.asarray(values)
-    following = np.searchsorted(values, values * (1 + _ROUNDING), side="right")
+    following = np.searchsorted(values, values * (1 + least), side="right")
     steps = values[following[following < len(values)]] - values[following < len(values)]
     return float(steps.min()) if len(steps) else math.inf

@@ -7,12 +7,14 @@ import logging
 import threading
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple, Optional
 
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QObject, pyqtSignal
+from PyQt5.QtCore import QObject, Qt, pyqtSignal
 
+from ..processing.image_meta import file_signature
 from ..processing.series import QUANTITIES, RegionSpec, Settings, measure_series
 from ..processing.series_pool import WORKERS
 
@@ -36,6 +38,9 @@ class Of(NamedTuple):
     settings: Settings  # as the viewer shows them
     region: Optional[RegionSpec]  # None: the whole image
     frequency: Optional[float]  # of the images
+    # The region is drawn on an image turned to other coordinates: it stays at
+    # its place on the Sun, and its corners are from the middle of that image
+    turned: bool = False
     cube: str = ""  # the file they are planes of, if they are
 
 
@@ -68,11 +73,17 @@ class LightCurve(QObject):
     measured is kept, and gone on with where it was left."""
 
     grown = pyqtSignal(object)  # the Curve of which more is known
+    _ended = pyqtSignal(object, object)  # a run and its Curve, from a thread
 
     def __init__(self, parent):
         super().__init__(parent)
         self._curves = OrderedDict()  # Of -> its Curve, the one asked for last at the end
         self._run = None  # what stands for the measuring that goes on
+        self._ended.connect(self._finish, Qt.QueuedConnection)
+
+    @property
+    def measuring(self):
+        return self._run is not None
 
     def of(self, what, steps):
         """The Curve of ``what`` (an :class:`Of`) for the images ``steps``, as
@@ -85,15 +96,17 @@ class LightCurve(QObject):
             self._curves.popitem(last=False)
         return curve
 
-    def measure(self, what, steps):
-        """Find what is not known yet of a curve, and nothing else any more."""
+    def measure(self, what, steps, turned=None):
+        """Find what is not known yet of a curve, and nothing else any more.
+        For a region that is ``turned``: (the image it is drawn on, the middle
+        of that, in pixels)."""
         curve = self.of(what, steps)
         missing = np.flatnonzero(~curve.done)
         run = self._run = object() if len(missing) else None
         if run is not None:
             order = missing[_spread(len(missing))].tolist()
             threading.Thread(
-                target=self._measure, args=(run, what, curve, order), name="light-curve", daemon=True
+                target=self._measure, args=(run, what, curve, order, turned), name="light-curve", daemon=True
             ).start()
 
     def rest(self):
@@ -105,14 +118,26 @@ class LightCurve(QObject):
         self.rest()
         self._curves.clear()
 
-    def _measure(self, run, what, curve, order):
+    def _finish(self, run, curve):
+        if self._run is run:
+            self._run = None
+        self.grown.emit(curve)
+
+    def _measure(self, run, what, curve, order, turned):
         """On a thread: measure the images of ``curve`` at the places ``order``."""
-        told = time.monotonic()
+        told, region, drawn_on, lost = time.monotonic(), what.region, None, []
+        if turned is not None:
+            drawn_on, (x, y) = turned
+            x1, y1, x2, y2 = region.corners
+            region = region._replace(corners=(x1 + x, y1 + y, x2 + x, y2 + y))
+        drawn = drawn_on and file_signature(drawn_on)
 
         def took(index, row):
             nonlocal told
             place = order[index]
-            if row.values is not None:
+            if drawn_on is not None and row.note.startswith("Not moved"):
+                lost.append(place)  # (it is not known where the region is in it)
+            elif row.values is not None:
                 for name, value in row.values[0].items():
                     curve.values[name][place] = np.nan if value is None else value
                 curve.unit = row.unit
@@ -125,24 +150,31 @@ class LightCurve(QObject):
             if self._run is run and not sip.isdeleted(self):
                 self.grown.emit(curve)
 
-        def measure(paths, settings, took):
-            # (a process stays free, for the pictures of the images)
-            measure_series(
-                paths, settings, [what.region], tuple(CURVES),
-                workers=max(1, WORKERS - 1), on_result=took, cancelled=lambda: self._run is not run,
-            )
+        def measure(paths, settings, took, workers):
+            if self._run is run:
+                measure_series(
+                    paths, settings, [region], tuple(CURVES),
+                    reference=drawn_on, follow_sun=drawn_on is not None,
+                    workers=workers, on_result=took, cancelled=lambda: self._run is not run,
+                )
 
+        def measure_plane(index):
+            settings = what.settings._replace(plane=curve.steps[order[index]])
+            measure([what.cube], settings, lambda _at, row: took(index, row), 1)
+
+        at_once = max(1, WORKERS - 1)  # (a process stays free, for the pictures of the images)
         try:
-            if not what.cube:
-                measure([curve.steps[place] for place in order], what.settings, took)
-            for index, place in enumerate(order if what.cube else ()):
-                if self._run is not run:
-                    break
-                of_plane = what.settings._replace(plane=curve.steps[place])
-                measure([what.cube], of_plane, lambda _at, row, index=index: took(index, row))
+            if what.cube:
+                with ThreadPoolExecutor(at_once, "light-curve") as planes:
+                    list(planes.map(measure_plane, range(len(order))))
+            else:
+                measure([curve.steps[place] for place in order], what.settings, took, at_once)
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
-        tell()
+        if lost and file_signature(drawn_on) != drawn:
+            curve.done[lost] = False  # (another image was turned in the place of that one meanwhile)
+        if not sip.isdeleted(self):
+            self._ended.emit(run, curve)
 
 
 def _spread(count):

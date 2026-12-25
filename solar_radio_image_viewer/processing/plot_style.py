@@ -202,7 +202,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
                     coord.set_ticklabel(color=text_color)
         except Exception as e:
             if on_error:
-                on_error(f"Error setting WCSAxes tick colors: {e}")
+                on_error(f"Error setting WCSAxes tick colours: {e}")
 
     if cb is not None:
         # Apply colorbar settings with separate tick color
@@ -346,6 +346,16 @@ def strip_beside(ax, gap_pt, width_pt):
         return figure.transSubfigure.inverted().transform_bbox(strip)
 
     return locate
+
+
+def clear_figure(figure):
+    """``figure.clear()`` in a fraction of its time: Matplotlib first makes
+    each of the axes anew, with all their ticks, and then throws them away."""
+    for ax in list(figure.axes):
+        for image in list(ax.images):
+            image.remove()  # (the axes are in memory, with what is on them, till Python looks for cycles)
+        figure.delaxes(ax)
+    figure.clear()
 
 
 def drop_outside_ticks(cbar, vmin, vmax):
