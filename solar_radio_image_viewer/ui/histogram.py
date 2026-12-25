@@ -94,9 +94,10 @@ class LevelsHistogram(QWidget):
         self._draw()
 
     # ------------------------------------------------------------- the data
-    def set_data(self, data, vmin=None, vmax=None):
+    def set_data(self, data, vmin=None, vmax=None, nothing="No image"):
         """The image's values (any shape; NaNs and infinities ignored),
-        and the range shown with them (else the range stays as it was)."""
+        and the range shown with them (else the range stays as it was).
+        Without ``data``, ``nothing`` is said in its place."""
         if vmin is not None and vmax is not None:
             try:
                 vmin, vmax = float(vmin), float(vmax)
@@ -105,7 +106,7 @@ class LevelsHistogram(QWidget):
             except (TypeError, ValueError):
                 pass
         self._values = None
-        self._nothing = "No image"
+        self._nothing = nothing
         if data is not None:
             everything = np.asarray(data).ravel()
             values = everything[:: max(1, everything.size // SAMPLE)]

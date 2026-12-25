@@ -115,7 +115,8 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
-        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]].",
+        "files of the folder, the zoom, and the layouts for [[comparing|comparing images]]. With "
+        "several images in the folder, the [[timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -150,10 +151,10 @@ _IMAGE_KEYS = (
     ("P", "Profile tool: the values along a line"),
     ("A", "Annotate tool: text, arrows and shapes"),
     (("Delete", "Backspace"), "Delete the selected region or annotation"),
-    (("Space", "Enter"), "Redraw the image; with the **Annotate** tool, `Enter` changes the selected "
-                         "annotation"),
-    ("Esc", "Leave a text field, so that the keys above reach the image; deselect; give up a "
-            "half-drawn ruler or profile line"),
+    ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
+    ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
+            "deselect; give up a half-drawn ruler or profile line"),
+    ("Space", "Play the images of the folder, or stop"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -175,6 +176,8 @@ _MENU_KEYS = (
     ("Ctrl+K", "{View → Command palette…}"),
     ("Ctrl+L", "{View → Log console}"),
     ("Ctrl+M", "{Image → Image metadata…}"),
+    ("Alt+Up", "{Image → Same time, higher frequency}"),
+    ("Alt+Down", "{Image → Same time, lower frequency}"),
     ("F5", "{Image → Display presets → Auto}"),
     ("F6", "{Image → Display presets → 1–99%}"),
     ("F7", "{Image → Display presets → 0.1–99.9%}"),
@@ -262,7 +265,8 @@ SECTIONS = (
             "click the **Statistics** tab of the inspector: it gives the Min, Max, Mean, Std dev, Sum "
             "and RMS of the pixels inside. More in [[regions]].",
             "Go through the folder: `]` opens the next image of the same folder and `[` the one "
-            "before, with the same view. More in [[opening]].",
+            "before, with the same view, and `Space` plays them all. More in [[opening]] and "
+            "[[timeline]].",
             Item("Save a figure: {File → Export figure…|Ctrl+S} saves the image as it is shown, as PNG "
                  "or PDF. More in [[exporting]].", "File → Export figure…"),
         )),
@@ -336,6 +340,8 @@ SECTIONS = (
             "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
             "radial filter instead, for a time series ([[display]]).",
         )),
+        Para("The [[timeline]] under the image shows them all in time, plays them, and goes to any "
+             "of them with a click."),
         Heading("Tabs"),
         Bullets((
             "Each tab holds an image, with its own folder, Stokes product, display settings, regions "
@@ -358,6 +364,51 @@ SECTIONS = (
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
         )),
+    )),
+    Section("timeline", "Images", "The timeline", (
+        Para("With several images in its folder, the image has a timeline under it: every image at the "
+             "time it was taken, with a light curve of them, and the image on screen marked. Images "
+             "without a time are counted instead."),
+        Heading("Go to an image"),
+        Bullets((
+            "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
+            "time and its value.",
+            "Click to go to that image, or drag along: the images pass as you go. The wheel steps "
+            "from one to the next, as `[` and `]` do.",
+            "A stretch without images is a gap in the curve; one too long to be shown at its length "
+            "is cut, with two strokes across the line.",
+        )),
+        Heading("Play"),
+        Bullets((
+            "The round button, or `Space`, plays the images and stops. The menu beside it sets how "
+            "many are shown a second.",
+            "The intensity range of the image you start from is kept for all of them, so that "
+            "brightness can be compared; **Reset** gives the image you stop on its own.",
+            "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
+            "go on that way. A tool, a menu command or `Esc` stops them at the image on screen.",
+            "`Shift`+drag on the timeline marks a part to play alone; a double-click takes the marking "
+            "away.",
+            "The **…** menu sets what comes after the last image: **Loop**, **Back and forth** or "
+            "**Once**.",
+        )),
+        Heading("The light curve"),
+        Bullets((
+            "It is measured while you work, and grows as it is. The **…** menu chooses what it shows: "
+            "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
+            "**Statistics** tab gives them for each image.",
+            "Select a region ([[regions]]) and the curve is that of the region; the words in its "
+            "corner say what it shows.",
+        )),
+        Heading("Several frequencies"),
+        Para("In a folder with images at several frequencies the timeline has those at the frequency "
+             "on screen. The menu at its right end chooses another; {Image → Same time, higher "
+             "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
+             "the same time there."),
+        Heading("While images are written"),
+        Para("**Follow the folder**, in the **…** menu, adds images to the timeline as they are "
+             "written, and shows each new one while the last is on screen."),
+        Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
+            "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
@@ -748,7 +799,7 @@ SECTIONS = (
             "The link button in the bar under the image names the panes that follow each other. "
             "Click it to choose what they share: **Zoom & pan** and **Cursor crosshair** at first. "
             "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to step every linked pane "
-            "through its own folder, and **Intensity range** for a range set in one pane to go to the "
+            "through its own folder (and to play them together, see [[timeline]]), and **Intensity range** for a range set in one pane to go to the "
             "panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
             "back in.",
             "The link button in a pane's header lets that pane go its own way.",

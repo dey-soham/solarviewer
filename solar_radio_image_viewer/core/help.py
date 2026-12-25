@@ -90,7 +90,7 @@ class HelpMixin:
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),
-        ("Space  or  Enter", "Redraw the image"),
+        ("Enter", "Redraw the image"),
     ]
 
     TOOL_KEYS = [
@@ -104,12 +104,13 @@ class HelpMixin:
         ("Enter", "Change the selected annotation (Annotate tool)"),
         (
             "Esc",
-            "Leave a text field (the keys above then work again); deselect the region or annotation; "
-            "give up a half-drawn ruler or profile line",
+            "Stop the images that play; leave a text field (the keys above then work again); deselect "
+            "the region or annotation; give up a half-drawn ruler or profile line",
         ),
     ]
 
     FILE_KEYS = [
+        ("Space", "Play the images of the folder, or stop"),
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),
@@ -125,6 +126,9 @@ class HelpMixin:
         ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
         ("Shift-drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
         ("Right-click", "What can be done with the annotation under the pointer (Annotate tool)"),
+        ("Click  or  Drag on the timeline", "Go to that image; the images pass while it is dragged"),
+        ("Scroll on the timeline", "Step from image to image"),
+        ("Shift-drag on the timeline", "Mark a part to play alone; a double-click takes the marking away"),
     ]
 
     def _shortcut_columns(self):
