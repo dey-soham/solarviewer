@@ -54,7 +54,6 @@ from PyQt5.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QSpinBox,
     QTabWidget,
@@ -82,7 +81,7 @@ from ..ui.app import apply_theme
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ElidedLabel, PathEdit, button_bar, dialog_layout, kicker, link_button, segmented
+from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, button_bar, dialog_layout, kicker, link_button, segmented
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -1522,29 +1521,13 @@ class _SettingsTabs(QTabWidget):
         self.pages = []
 
     def add_page(self, page, name):
-        area = QScrollArea()
-        area.setWidget(page)
-        area.setWidgetResizable(True)
-        area.setFrameShape(QFrame.NoFrame)
-        area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        area.setFocusPolicy(Qt.NoFocus)  # (its fields take the focus, not the page)
         self.pages.append(page)
         page.installEventFilter(self)
-        self.addTab(area, name)
-
-    def guard_wheel(self, fields):
-        """The wheel over one of ``fields`` scrolls the page, and changes the
-        field only while it has the focus."""
-        for field in fields:
-            field.setFocusPolicy(Qt.StrongFocus)  # (not taken by the wheel itself)
-            field.installEventFilter(self)
+        self.addTab(ScrollPage(page), name)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.LayoutRequest and watched in self.pages:
             self.updateGeometry()  # (what the page holds has changed)
-        elif event.type() == QEvent.Wheel and watched not in self.pages and not watched.hasFocus():
-            event.ignore()  # it goes on to the page
-            return True
         return super().eventFilter(watched, event)
 
     def show_field(self, field):
@@ -2130,7 +2113,6 @@ class DynamicSpectraDialog(QDialog):
         for field in self.tabs.findChildren(QComboBox):
             field.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             field.setMinimumContentsLength(8)
-        self.tabs.guard_wheel(self.tabs.findChildren(QAbstractSpinBox) + self.tabs.findChildren(QComboBox))
 
         # all the forms' labels share one width, so the fields start at one place on every tab
         labels = [
