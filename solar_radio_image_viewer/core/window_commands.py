@@ -70,6 +70,9 @@ ALSO = {
 }
 # In the timeline's menu, but the menus of the window have them
 ELSEWHERE = ("Create video from these images…", "Hide timeline")
+# Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
+# done to the image one sees, as with the mouse (core/playback.py)
+WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
 
 
 class CommandPaletteMixin:
@@ -79,7 +82,8 @@ class CommandPaletteMixin:
 
     Host attributes/methods used:
 
-    ``menuBar``, ``open_recent_image``, ``recent_menu``, ``tab_widget``
+    ``_commands``, ``hold_movie``, ``menuBar``, ``open_recent_image``,
+    ``recent_menu``, ``_session_tips``, ``tab_widget``, ``tabs``
     """
 
     command_palette = None  # while it is open
@@ -97,9 +101,10 @@ class CommandPaletteMixin:
         self.command_palette = palette
         self.activateWindow()  # (to be typed in: the tutorial opens it from a window of its own)
 
-    @staticmethod
-    def _run_entry(entry):
+    def _run_entry(self, entry):
         """Do what was chosen in the palette, and remember it."""
+        if entry.place.split(" › ")[0] not in WHILE_IT_PLAYS:
+            self.hold_movie()
         if entry.lasting:
             settings = QSettings("SolarViewer", "SolarViewer")
             before = [key for key in settings.value(LAST_USED, [], type=list) if key != entry.key]

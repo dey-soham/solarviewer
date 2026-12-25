@@ -171,11 +171,20 @@ class MenusMixin:
             else:
                 act.setShortcut(shortcut)
         act.setStatusTip(tip)
+        if needs:
+            act.triggered.connect(self.hold_movie)  # (before what it does)
         act.triggered.connect(slot)
         menu.addAction(act)
         if needs:
             self.needs(act, needs)
         return act
+
+    def hold_movie(self):
+        """Something is about to be done with the image: a movie that plays
+        goes over to the one on the screen for it, and waits a moment."""
+        page = self.tab_widget.currentPage()
+        if page is not None:
+            page.player.hold()
 
     def _switch(self, menu, text, setting, tip):
         """Add a switch to ``menu``, on at first, kept in the settings as
