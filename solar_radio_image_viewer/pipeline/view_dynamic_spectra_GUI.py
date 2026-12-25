@@ -323,6 +323,7 @@ class MainWindow(
         # Navigation / Paging state
         self._nav_mode = "Full"  # "Full", "Windowed" or "Range"
         self._range = None  # (start, stop) rows of the file shown in Range mode
+        self._range_agreed = 0  # rows: the longest range the user has not refused
         self._current_page = 0
         self._total_pages = 1
         self._window_duration_min = 15.0

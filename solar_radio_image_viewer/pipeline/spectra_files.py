@@ -927,7 +927,7 @@ class SpectraFilesMixin:
         self._data_cache.clear()
         self._cached_bandpass_profile = None
         self._goto_time = None
-        self._range = None
+        self._range, self._range_agreed = None, 0
         self._current_page = self._page_origin = 0
         self._masks = []
         self._keeps = []

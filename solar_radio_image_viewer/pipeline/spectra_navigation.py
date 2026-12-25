@@ -484,11 +484,12 @@ class SpectraNavigationMixin:
     def _show_range(self, start, stop):
         """Show rows ``start``..``stop`` of the file (Time Range mode); False
         if the user would rather not (what is shown stays). A range no longer
-        than the last is not asked about again."""
-        longest = self._range[1] - self._range[0] if self._range is not None else 0
-        if stop - start > longest and not self._may_show(stop - start, "This range"):
-            self._updateNavigationStats()  # (the overview's outline, if dragged)
-            return False
+        than one agreed to is not asked about again."""
+        if stop - start > self._range_agreed:
+            if not self._may_show(stop - start, "This range"):
+                self._updateNavigationStats()  # (the overview's outline, if dragged)
+                return False
+            self._range_agreed = stop - start
         self._range = (start, stop)
         self._set_range_edits(start, stop)
         self._stop_remote_reads()
