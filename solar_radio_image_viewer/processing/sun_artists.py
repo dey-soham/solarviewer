@@ -451,9 +451,9 @@ class ScaleBar(OnScreen):
         )
 
     def _place(self, renderer, width, height, taken):
-        """The lower left corner of the ``width`` x ``height`` that is drawn:
-        in its corner of the view, or as near to that as leaves what is
-        there clear."""
+        """The lower left corner of the ``width`` x ``height`` that is drawn,
+        and whether that is clear of what is there: in its corner of the view,
+        or as near to that as is clear."""
         view = self.axes.bbox
         up, right = self._corner.startswith("upper"), self._corner.endswith("right")
         margin = self.MARGIN * view.width, self.MARGIN * view.height
@@ -466,28 +466,37 @@ class ScaleBar(OnScreen):
         for _away, a, b in sorted((abs(a - x) + abs(b - y), a, b) for a in beside for b in above):
             inside = view.x0 <= a and a + width <= view.x1 and view.y0 <= b and b + height <= view.y1
             if inside and _is_clear((a - near, b - near, a + width + near, b + height + near), taken):
-                return a, b
-        return x, y
+                return (a, b), True
+        return (x, y), False
 
-    def _needles(self, renderer):
-        """The compass: [(name, direction on screen, length in pixels)]."""
+    def _needles(self, renderer, letter):
+        """The compass, about where its lines meet: [(name, where its line
+        ends, where its name is), ...], on screen; ``letter`` is half of what
+        a name takes there."""
         if not self._with_compass:
             return []
-        ax = self.axes
-        length = min(renderer.points_to_pixels(20.0), 0.07 * min(ax.bbox.width, ax.bbox.height))
+        ax, pt = self.axes, renderer.points_to_pixels(1.0)
+        length = min(20 * pt, 0.07 * min(ax.bbox.width, ax.bbox.height))
         middle = sum(ax.get_xlim()) / 2, sum(ax.get_ylim()) / 2
-        needles = [("N", length), ("E", length)]
-        directions = list(self._compass(*middle))
+        needles = [*zip("NE", self._compass(*middle), (length, length))]
         if self._axis is not None:
-            needles.append(("☉", 1.25 * length))
-            directions.append(self._axis)
+            needles.append(("☉", self._axis, 1.25 * length))
         origin = ax.transData.transform(middle)
         found = []
-        for (name, size), direction in zip(needles, directions):
+        for name, direction, tip in needles:
             on_screen = ax.transData.transform(np.add(middle, direction)) - origin
             long = math.hypot(*on_screen)
-            if math.isfinite(long) and long > 0:
-                found.append((name, on_screen / long, size))
+            if not (math.isfinite(long) and long > 0):
+                continue
+            way, away = on_screen / long, tip + pt + letter
+            # (The Sun's north can be as good as the sky's, or beside it in a small
+            # pane: its name is then farther out, and its line ends at the "N")
+            for _name, _tip, at in found:
+                while np.abs(away * way - at).max() < 2 * letter:
+                    away += 0.5 * pt
+                if abs(way[0] * at[1] - way[1] * at[0]) < letter and way @ at > 0:
+                    tip = min(tip, way @ at - letter)
+            found.append((name, tip * way, away * way))
         return found
 
     def _settle(self, renderer, taken):
@@ -502,19 +511,21 @@ class ScaleBar(OnScreen):
         degrees, words = round_length(self.LONGEST * box.width / on_screen, self._unit, self._radius)
         length = degrees * on_screen
         text_width, text_height = self._size_of(renderer, words, fontsize=self.LETTERS_PT)
-
-        # The compass's lines from (0, 0), and the box they take with their names
-        letter = 0.5 * (self.LETTERS_PT + 3) * pt
-        needles = [(name, way * size, way * (size + letter)) for name, way, size in self._needles(renderer)]
-        names = np.array([at for _name, _tip, at in needles] or [(0.0, 0.0)])
-        low = np.minimum(names.min(axis=0) - letter * 0.8, 0)
-        high = np.maximum(names.max(axis=0) + letter * 0.8, 0)
-        compass_width, compass_height = high - low if needles else (0.0, 0.0)
-
-        width = max(length, text_width, compass_width)
         under = (2 + self.GAP_PT) * pt + text_height  # (the bar and its words)
-        height = under + (self.GAP_PT * pt + compass_height if needles else 0)
-        x, y = self._place(renderer, width, height, taken)
+        letter = 0.5 * (self.LETTERS_PT + 1) * pt
+
+        # (without the compass where only the bar has room beside a beam)
+        for needles in (self._needles(renderer, letter), []):
+            # The compass's lines are from (0, 0): the box they take with their names
+            names = np.array([at for _name, _tip, at in needles] or [(0.0, 0.0)])
+            low = np.minimum(names.min(axis=0) - letter, 0)
+            high = np.maximum(names.max(axis=0) + letter, 0)
+            compass_width, compass_height = high - low if needles else (0.0, 0.0)
+            width = max(length, text_width, compass_width)
+            height = under + (self.GAP_PT * pt + compass_height if needles else 0)
+            (x, y), clear = self._place(renderer, width, height, taken)
+            if clear:
+                break
         right = self._corner.endswith("right")
         start = np.array([
             x + width - high[0] if right else x - low[0], y + under + self.GAP_PT * pt - low[1]
@@ -524,7 +535,12 @@ class ScaleBar(OnScreen):
         )
 
     def boxes(self, renderer):
-        return [self._settled(renderer)[0]]
+        x0, y0, x1, y1 = box = self._settled(renderer)[0]
+        view = self.axes.bbox
+        # (what stood between it and its corner would look like words of its own)
+        x0, x1 = (x0, view.x1) if self._corner.endswith("right") else (view.x0, x1)
+        y0, y1 = (y0, view.y1) if self._corner.startswith("upper") else (view.y0, y1)
+        return [box, (x0, y0, x1, y1)]
 
     def draw(self, renderer):
         if not self.get_visible():
