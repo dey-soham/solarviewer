@@ -73,7 +73,7 @@ class DifferenceMixin:
     ``_place_of``, ``plane``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_key``, ``range_locked``, ``range_rule``,
-    ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_image``,
+    ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_in_file_list``, ``_show_new_image``, ``_shown_display``,
@@ -244,7 +244,7 @@ class DifferenceMixin:
     def _image_on_server(self, path):
         """The same of the copy ``path`` of a server's image. When those are
         of is known only of the ones fetched: the one before it in the list
-        is, or the first."""
+        is, or the first. Without the server its copy will do, if there is one."""
         asked = self.difference
         if asked.base:
             return asked.base
@@ -256,12 +256,16 @@ class DifferenceMixin:
         place = self._file_list.index(image.path) - asked.steps if asked.kind == "running" else 0
         if place < 0:
             raise NotAlike("there is no image before this one in the list")
-        name = os.path.basename(self._file_list[place])
-        copy = self._load_remote_file(self._file_list[place])
+        other = self._file_list[place]
+        copy = self._server_connection() is not None and self._load_remote_file(other)
         if copy is None:
             raise Cancelled()
+        if not copy and self._server_connection() is None:
+            copy = self.window().remote_cache.copy_of(image.server, other)
+            if copy is None:
+                raise NotAlike(f"{os.path.basename(other)} is on {image.account}, which is not connected")
         if not copy:
-            raise NotAlike(f"{name} could not be fetched")
+            raise NotAlike(f"{os.path.basename(other)} could not be fetched")
         return Beside([copy, path]).image_for(path, asked._replace(steps=1))
 
     def know_beside(self, files, series):
