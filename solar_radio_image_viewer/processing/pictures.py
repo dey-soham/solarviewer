@@ -37,10 +37,12 @@ from .image_meta import (
     pixel_steps,
     sky_shape,
 )
+from .image_parts import write_plane
 from .maps import beam_arcsec, convert_unit
-from .norms import stretch_norm
+from .norms import difference_norm, stretch_norm
+from .planes import Planes, header_of, plane_to_show
 from .plot_style import USUAL_DIAMETER
-from .ranges import compute_range, display_range
+from .ranges import about_no_change, compute_range, display_range
 from .series_frames import why
 from .sky_view import nearby_size
 from .stokes import SUN_RADIUS_ARCMIN, product_unit, uses_rms
@@ -64,6 +66,11 @@ class Reading(NamedTuple):
     view: tuple = (None, None)
     sun: bool = False  # whether to find the Sun on it, which takes as long as reading it
     grid: str = ""  # ...and its globe, for a Sun grid in this frame: "stonyhurst" or "carrington"
+    # Of a cube the plane of this number, one of so many: of an image with
+    # another number of them the first
+    plane: int = 0
+    of_planes: int = 1
+    against: Optional[tuple] = None  # what it is shown less, a differences.Against; None: itself
 
 
 class Look(NamedTuple):
@@ -112,6 +119,9 @@ class Picture(NamedTuple):
     csys_record: Optional[dict] = None
     stokes: str = "I"  # the product shown (Stokes I where the one asked for is missing)
     unit: str = ""  # of its values
+    planes: Planes = Planes()  # what a cube holds, and
+    plane: int = 0  # which of them it is
+    compared: Optional[tuple] = None  # of a difference: what it is of, a differences.Compared
     beam: Optional[tuple] = None  # width, height (pixels) and angle of its ellipse
     sun: Optional[tuple] = None  # x, y and radius in pixels, where asked for and known
     # What its Sun grid is of, where asked for and known: the globe
@@ -122,8 +132,14 @@ class Picture(NamedTuple):
     # There is no picture: the window has to draw the image itself (it is not
     # one for this Place)
     whole: bool = False
+    refused: str = ""  # ...as there is no difference to show, and why
     error: str = ""  # there is no picture: why the image is passed over
     coming: bool = False  # ...for now: the file is still being written
+
+    @property
+    def left_out(self):
+        """Why a movie goes on without it, "" if it does not."""
+        return self.error or self.refused
 
 
 def image_picture(path, reading, look, place):
@@ -137,15 +153,19 @@ def image_picture(path, reading, look, place):
             return Picture(path, error="it is still being written", coming=True)
         if fits_kind(path) == SPECTRUM:
             return Picture(path, error="it is a dynamic spectrum")
-        with copies_for_now(), _converted(path, reading.view) as (shown, factor):
-            return _picture(path, shown, factor, reading, look, place)
+        planes, plane = plane_to_show(path, reading.plane, reading.of_planes)
+        reading = reading._replace(plane=plane, of_planes=len(planes))
+        with copies_for_now(), _converted(path, reading) as (shown, factor):
+            return _picture(path, shown, factor, reading, look, place)._replace(planes=planes, plane=plane)
     except Exception as e:
         logger.info(f"No picture of {path}: {e}")
         return Picture(path, error=why(e))
 
 
 def _picture(path, shown, factor, reading, look, place):
-    read = _read(shown, reading)
+    read = _read(shown, reading, path)
+    if read.refused:
+        return Picture(path, whole=True, refused=read.refused)
     facts, frame = _facts(path, shown, read, reading.sun or look.radial != "off", reading.grid)
     shift = _shift(read.pix.shape, place)
     if shift is None or (place.frame is not None and frame != place.frame):
@@ -153,11 +173,11 @@ def _picture(path, shown, factor, reading, look, place):
     facts = facts._replace(shift=shift)
     if isinstance(look.range, str) and shown != path:
         # The window finds the range in the file as it is, then converts it
-        low, high = display_range(*compute_range(_read(path, reading).pix, look.range))
-        if not uses_rms(read.stokes):
+        low, high = _range(_read(path, reading, path).pix, look, read.compared)
+        if not (uses_rms(read.stokes) or _is_ratio(read.compared)):
             low, high = low * factor, high * factor
         look = look._replace(range=(low, high))
-    pixels, shown_range, norm = _draw(_drawn(shown, read, look, facts), look, place, shift)
+    pixels, shown_range, norm = _draw(_drawn(shown, read, look, facts), look, place, shift, read.compared)
     return facts._replace(pixels=pixels, place=place, range=shown_range, norm=norm)
 
 
@@ -171,20 +191,26 @@ def _shift(shape, place):
     return None
 
 
-def _read(path, reading):
+def _read(shown, reading, path):
+    """The ImageRead of ``shown``: of the image ``path``, or of a converted
+    copy of the plane that is to be shown."""
+    plane, against = reading.plane, reading.against
+    if shown != path:
+        against = against and against._replace(source=(path, plane))
+        plane = 0
     return read_new_image(
-        path, reading.stokes, reading.threshold, tuple(reading.rms_box), reading.target_size,
-        "I", reading.sun_radius,
+        shown, reading.stokes, reading.threshold, tuple(reading.rms_box), reading.target_size,
+        "I", reading.sun_radius, plane, against=against,
     )
 
 
 @contextmanager
-def _converted(path, view):
-    """The image ``path`` in the ``view`` asked for (a Reading's), and what
-    its values were multiplied by: itself, or a temporary copy of it, turned
-    first and then given its unit, as the window makes it
-    (tools/converted_view.py)."""
-    frame, unit = view
+def _converted(path, reading):
+    """The image ``path`` in the view asked for, and what its values were
+    multiplied by: itself, or a temporary copy of it, turned first and then
+    given its unit, as the window makes it (tools/converted_view.py). Of a
+    cube the copy holds the plane to be shown alone."""
+    frame, unit = reading.view
     if frame is None and unit is None:
         yield path, 1
         return
@@ -192,18 +218,22 @@ def _converted(path, view):
 
     # (named as the window's are, for what a killed process leaves behind)
     with tempfile.TemporaryDirectory(prefix=f"solarviewer_hpc_temp_{session_id()}_") as folder:
-        shown, factor = path, 1
+        shown, factor, of = path, 1, reading.plane if reading.of_planes > 1 else None
         if frame is not None:
             turned = os.path.join(folder, "turned.fits")
             turn = (
                 helioprojective.convert_and_save_hpc_all_stokes if frame == "solar"
                 else helioprojective.convert_hpc_to_radec
             )
-            turn(shown, turned)
+            turn(shown, turned, plane=of)
             shown = turned
+        elif of is not None:
+            shown = os.path.join(folder, "plane.fits")
+            write_plane(path, shown, of)
         if unit is not None:
             scaled = os.path.join(folder, "scaled.fits")
-            factor = convert_unit(shown, scaled, "K" if unit == "k" else "Jy/beam")
+            # (all the planes of a cube are multiplied by one factor)
+            factor = convert_unit(shown, scaled, "K" if unit == "k" else "Jy/beam", None if of is None else path)
             shown = scaled
         yield shown, factor
 
@@ -218,11 +248,11 @@ def _facts(path, shown, read, with_sun, grid):
     and the image's sky frame, as a Place has it."""
     from .series_measure import _Sky
 
-    header = dict(read.header) if read.header is not None else {}
+    header = header_of(dict(read.header), read.planes, read.plane) if read.header is not None else {}
     unit = header.get("BUNIT") if header else getattr(read.info, "brightness_unit", "")
     facts = Picture(
-        path, header=header, csys_record=read.csys_record, stokes=read.stokes,
-        unit=product_unit(read.stokes, unit),
+        path, header=header, csys_record=read.csys_record, stokes=read.stokes, compared=read.compared,
+        unit="" if _is_ratio(read.compared) else product_unit(read.stokes, unit),
     )
     if read.csys_record is None:
         return facts._replace(beam=_beam(read.psf, np.diag([-1, 1]) / 3600)), ""
@@ -323,19 +353,33 @@ def pixel_box(place):
     )
 
 
-def _draw(data, look, place, shift):
+def _is_ratio(compared):
+    return compared is not None and compared.kind == "ratio"
+
+
+def _range(data, look, compared):
+    """The range ``data`` is drawn in: the one ``look`` has, or finds. That of
+    a difference (``compared``) reaches as far to both sides of no change."""
+    low, high = compute_range(data, look.range)
+    if compared is not None and isinstance(look.range, str):
+        low, high = about_no_change(low, high, _is_ratio(compared), look.stretch)
+    return display_range(low, high)
+
+
+def _draw(data, look, place, shift, compared):
     """The pixels of the axes with the image in them, the range shown and the
     norm it is drawn with."""
     from matplotlib.backends.backend_agg import RendererAgg
     from matplotlib.figure import Figure
     from matplotlib.transforms import Bbox
 
-    vmin, vmax = display_range(*compute_range(data, look.range))
+    vmin, vmax = _range(data, look, compared)
     figure = Figure(figsize=place.size, dpi=place.dpi, facecolor=look.paper[0])
     ax = figure.add_axes(Bbox.from_extents(place.box))
     ax.patch.set(facecolor=look.paper[1], edgecolor=look.paper[2], linewidth=look.paper[3])
     _know(look.cmap)
-    norm = stretch_norm(look.stretch, vmin, vmax, look.gamma, data)
+    norm = look.stretch, vmin, vmax, look.gamma, data
+    norm = stretch_norm(*norm) if compared is None else difference_norm(*norm, _is_ratio(compared))
     image = ax.imshow(
         data.T, origin="lower", cmap=look.cmap, norm=norm, interpolation="nearest", aspect="auto"
     )

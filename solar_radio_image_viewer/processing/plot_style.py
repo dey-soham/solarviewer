@@ -315,6 +315,21 @@ def scaled_unit(cb, unit):
     return f"$10^{{{power}}}$ {unit}"
 
 
+def plain_numbers(cb):
+    """The numbers beside the logarithmic colorbar ``cb`` as those of a ratio
+    are said: "0.6" and "2", not "6 × 10⁻¹" and "2 × 10⁰"."""
+    from matplotlib.ticker import LogFormatter
+
+    if not isinstance(cb.formatter, LogFormatter):
+        return
+
+    class Plain(LogFormatter):  # (which of the ticks have a number is its own to say)
+        def _num_to_string(self, value, _low, _high):
+            return f"{value:g}"
+
+    cb.formatter, cb.minorformatter = Plain(), Plain()
+
+
 def strip_beside(ax, gap_pt, width_pt):
     """An axes locator: a strip ``width_pt`` wide and as tall as ``ax`` is
     drawn (the box its image settles into, once its aspect is applied),

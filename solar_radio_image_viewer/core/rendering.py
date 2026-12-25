@@ -855,7 +855,7 @@ class RenderingMixin:
     def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
         """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
         ``stretch`` from ``vmin`` to ``vmax``."""
-        from ..processing.plot_style import scaled_unit
+        from ..processing.plot_style import plain_numbers, scaled_unit
 
         # update_normal gives the colorbar its ticks afresh, so a compare
         # pane's strip is styled again, and the power of ten found again that
@@ -866,6 +866,8 @@ class RenderingMixin:
             return
         if not self.plot_style().get("colorbar_label"):
             bar.set_label(scaled_unit(bar, self.display_unit()))
+        if self.is_ratio():
+            plain_numbers(bar)
         if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             try:
                 from ..processing.plot_style import drop_outside_ticks
@@ -1275,13 +1277,15 @@ class RenderingMixin:
                 drop_outside_ticks(cb, vmin_val, vmax_val)
             self.colorbar = cb
             return cb
-        from ..processing.plot_style import drop_outside_ticks, strip_beside
+        from ..processing.plot_style import drop_outside_ticks, plain_numbers, strip_beside
 
         # Beside the image and as tall as it, whatever box its aspect gives
         # it in the window (its place in the figure is the locator's)
         cax = self.figure.add_axes([0.9, 0.1, 0.02, 0.8], label="colorbar")
         cax.set_axes_locator(strip_beside(ax, CB_GAP_PT, CB_WIDTH_PT))
         cb = self.figure.colorbar(im, cax=cax)
+        if self.is_ratio():
+            plain_numbers(cb)
         # For non-linear stretches, only the ticks within the range
         if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             drop_outside_ticks(cb, vmin_val, vmax_val)
