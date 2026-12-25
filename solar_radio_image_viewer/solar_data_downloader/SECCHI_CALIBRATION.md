@@ -59,9 +59,10 @@ All the routines named here are in
    `euvi_correction.pro`). Divided by the filter's transmission relative
    to the open position (171 and 195 Å: S1/S2 0.49, DBL 0.41; 284: 0.33,
    0.24; 304: 0.29, 0.22) and multiplied by `20060823_wav{λ}_fCeu[AB].fts`
-   (all ones today). The unit stays DN/s; `--photons` multiplies by
-   SolarSoft's `15 x 3.65 λ / (13.6 x 911)` detected photons per count
-   instead (BUNIT `photon/s`).
+   (all ones today). Divided by the pixels summed on board, so that images
+   of 1024 and 2048 pixels are on one scale. The unit stays DN/s;
+   `--photons` multiplies by SolarSoft's `15 x 3.65 λ / (13.6 x 911)`
+   detected photons per count instead (BUNIT `photon/s`).
 7. **COR: the triplet** (`cor_polariz.pro`, `cor_mueller.pro`). Each
    polarizer image at angle a sees `I/2 + Q cos(2a)/2 + U sin(2a)/2`. The
    three equations are inverted; for 0, 120 and 240 degrees the total

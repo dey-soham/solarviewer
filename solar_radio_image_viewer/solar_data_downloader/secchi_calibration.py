@@ -183,6 +183,11 @@ def _ipsum(header):
     return max(int(round(float(header.get("IPSUM", 1) or 1))), 1)
 
 
+def _summed_on_board(header):
+    """How many pixels the image processor added up into each of the image's."""
+    return 4.0 ** (_ipsum(header) - 1)
+
+
 def _summed(header):
     return max(int(round(float(header.get("SUMMED", 1) or 1))), 1)
 
@@ -363,11 +368,7 @@ def bias(header):
         return 0.0
     if float(header.get("OFFSETCR", 0) or 0) > 0:
         return 0.0
-    value = float(header.get("BIASMEAN", 0) or 0)
-    ipsum = _ipsum(header)
-    if ipsum > 1:
-        value *= (2.0 ** (ipsum - 1)) ** 2
-    return value
+    return float(header.get("BIASMEAN", 0) or 0) * _summed_on_board(header)
 
 
 def calibration_factor(header):
@@ -384,9 +385,7 @@ def calibration_factor(header):
     else:
         wavelength = float(header.get("WAVELNTH", 0) or 0)
         factor = EUVI_GAIN * (3.65 * wavelength) / (13.6 * 911)
-    ipsum = _ipsum(header)
-    if ipsum > 1:
-        factor /= (2.0 ** (ipsum - 1)) ** 2
+    factor /= _summed_on_board(header)
     if _polar(header) > 1000 and str(header.get("SEB_PROG", "")).strip().upper() != "DOUBLE":
         factor *= 2  # a total-brightness file made from polarizer images
     return factor
@@ -454,6 +453,10 @@ def calibrate(data, header, directory=None, photons=False):
             steps.append(f"Counts to detected photons: x {factor:.4f} photons per DN")
             cards["BUNIT"] = ("photon/s", "Detected photons per second")
         else:
+            summed = _summed_on_board(header)  # (the factor of the photons holds it)
+            if summed > 1:
+                image = image / summed
+                steps.append(f"Divided by the {summed:g} pixels summed on board")
             cards["BUNIT"] = ("DN/s", "Counts per second, open-filter equivalent")
     else:
         factor = calibration_factor(header)
