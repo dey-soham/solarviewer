@@ -310,15 +310,17 @@ def unwrapped_phase(gain):
 
 def median_difference(gain, what):
     """How far each antenna (first axis) is from the median of them all, in
-    each channel. The median phase is the direction of the median cosine and
-    sine, as a plain median is wrong where phases wrap at 180 degrees."""
+    each channel. The median phase is that about a first guess, the direction
+    of the median cosine and sine, as phases wrap at 180 degrees."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # (a channel all flagged)
         if what != "Phase":
             return np.abs(gain) - np.nanmedian(np.abs(gain), axis=0)
         unit = gain / np.abs(gain)
-        middle = np.nanmedian(unit.real, axis=0) + 1j * np.nanmedian(unit.imag, axis=0)
-        return np.angle(gain * np.conj(middle), deg=True)
+        guess = np.nanmedian(unit.real, axis=0) + 1j * np.nanmedian(unit.imag, axis=0)
+        about = np.angle(unit * np.conj(guess), deg=True)
+        difference = about - np.nanmedian(about, axis=0)
+        return 180 - (180 - difference) % 360  # (above -180, up to 180)
 
 
 def xy_phase(gain):
