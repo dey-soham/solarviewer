@@ -2,11 +2,12 @@
 Removing SolarViewer's leftover temporary files.
 
 Each window session writes temporary images (HPC / RA-Dec views, Tb and
-flux maps, converted contour images, video frame conversions) and deletes
-them when it closes; a crash or a killed process leaves them behind, and
-the shared cache of readable FITS copies (fits_io.CACHE_DIR) is never
-emptied. clean_temp_files removes files of SolarViewer processes that are
-no longer running, and keeps the cache within an age and a size.
+flux maps, video frame conversions) and deletes them when it closes; a
+crash or a killed process leaves them behind, and the shared cache of
+readable FITS copies (fits_io.CACHE_DIR) is never emptied. Versions before
+1.4 wrote converted contour images too. clean_temp_files removes files of
+SolarViewer processes that are no longer running, and keeps the cache
+within an age and a size.
 
 Session file names carry the process id ("p<pid>-"), see session_id.
 """

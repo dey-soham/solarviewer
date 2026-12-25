@@ -12,8 +12,9 @@ from PyQt5.QtWidgets import (
 )
 import matplotlib.pyplot as plt
 
-from ...core.presets import get_preset, of_coronagraph, resolve_cmap
+from ...core.presets import get_preset, resolve_cmap
 from ...processing.colormaps import ensure_solar_colormaps
+from ...processing.instruments import of_coronagraph
 from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
 from ...ui.looks import RADIO_COLORMAPS
@@ -86,7 +87,7 @@ class DisplayTabMixin:
         self.gamma_spinbox.setValue(1.0)
         form.addRow(hint("Gamma"), self.gamma_spinbox)
 
-        self._instrument = None  # the images', as core.presets.detect_instrument tells it
+        self._instrument = None  # the images', as processing.instruments.detect_instrument tells it
         self.preset_button = QPushButton()
         self.preset_button.setToolTip(
             "The colormap, the stretch and the range the main window draws these images\n"

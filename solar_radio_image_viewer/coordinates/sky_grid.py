@@ -23,6 +23,9 @@ MAP_STEP = 16
 # of Python's lock)
 BLOCK_ROWS = 256
 THREADS = 4
+# How some headers write the units of the sky axes, which astropy does not read
+# ("ARCSEC" of LASCO is read in small letters)
+_UNITS = {"arcsecs": "arcsec", "arcseconds": "arcsec", "degree": "deg", "degrees": "deg"}
 
 
 def sky_wcs(header):
@@ -37,6 +40,10 @@ def sky_wcs(header):
     header = header.copy()
     for axis, solar in ((1, "HPLN-TAN"), (2, "HPLT-TAN")):
         name = str(header.get(f"CTYPE{axis}", "")).strip().upper()
+        unit = str(header.get(f"CUNIT{axis}", "")).strip().lower()
+        unit = _UNITS.get(unit, unit)
+        if unit in ("arcsec", "deg"):
+            header[f"CUNIT{axis}"] = unit
         if name.startswith("SOLAR"):
             header[f"CTYPE{axis}"] = solar
         elif not name.startswith(("HPLN", "HPLT")):

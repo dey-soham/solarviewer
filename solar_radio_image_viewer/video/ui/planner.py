@@ -26,9 +26,9 @@ from typing import NamedTuple
 
 from PyQt5.QtCore import QObject, pyqtSignal
 
-from ...core.presets import detect_instrument
 from ...processing.fits_io import is_casa_image
 from ...processing.image_meta import fits_header
+from ...processing.instruments import detect_instrument
 from ...processing.stokes import uses_rms
 from ...processing.workers import process_pool_executor
 from ...ui.background import Cancelled
@@ -75,7 +75,7 @@ class PlanResult:
     images, ``others`` how many files there are no images, and
     ``out_of_order`` whether they go back in time. ``facts`` are the ImageFacts
     of the images, one for each kind of image there is, and ``instrument`` is
-    that of the first as core.presets.detect_instrument tells it."""
+    that of the first as processing.instruments.detect_instrument tells it."""
 
     def __init__(self, problem=None, input_problem=None):
         self.problem = problem

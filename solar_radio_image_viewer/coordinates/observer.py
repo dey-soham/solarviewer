@@ -39,8 +39,8 @@ OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 
 
 def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observatory=None):
-    if os.path.isdir(fits_file):
-        header = {}  # a CASA image: it has no OBSGEO keywords to read
+    if not fits_file or os.path.isdir(fits_file):
+        header = {}  # no file, or a CASA image: it has no OBSGEO keywords to read
     else:
         fits_file = readable_image_path(fits_file)
         header = fits.getheader(fits_file)
@@ -211,6 +211,21 @@ def telescope_site(fits_file, header):
     if POS is None:
         raise RuntimeError("The image does not say where the telescope was")
     return POS, observatory or _telescope_name(header, named)
+
+
+def site_in_header(header):
+    """Where the telescope was, if the FITS ``header`` says so well enough for
+    telescope_site to go by it: that place, without CASA; else None."""
+    name = str(header.get("TELESCOP") or "").strip()
+    if name.upper() in KNOWN_OBSERVATORIES:
+        return get_Earthlocation(observatory=name)
+    try:
+        x, y, z = (float(header[f"OBSGEO-{axis}"]) for axis in "XYZ")
+    except (KeyError, TypeError, ValueError):
+        return None
+    if min(abs(x), abs(y), abs(z)) <= 1e6:
+        return None  # (a station's place in its array, as LOFAR has it)
+    return EarthLocation.from_geocentric(x, y, z, unit=u.m)
 
 
 def solar_axes(observer, obstime):
