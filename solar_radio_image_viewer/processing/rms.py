@@ -77,6 +77,23 @@ def noise_box(data, rms_box):
     return None, "no measured pixels near the edges"
 
 
+def edge_noise(data):
+    """The noise of an image [x, y] that nobody set a box for: the RMS in the
+    quietest of the bands along its edges, as a burst may lie in one of them.
+    0 without measured pixels there."""
+    bands = []
+    for _, (x1, x2, y1, y2) in _edge_bands(data.shape):
+        # (some of the pixels of a large image say it as well as all)
+        step = max(1, int(np.sqrt((x2 - x1) * (y2 - y1) / 2e5)))
+        band = data[x1:x2:step, y1:y2:step]
+        bands.append(band[np.isfinite(band) & (band != 0)])  # (0 fills what was cut off)
+    most = max(band.size for band in bands)
+    if most < MIN_BOX_PIXELS:
+        return 0.0
+    # (nor does one count that is nearly blank, as an image turned north up leaves it)
+    return float(min(np.sqrt(np.mean(np.square(band, dtype=float))) for band in bands if band.size > most / 2))
+
+
 def sun_pixel(csys, shape):
     """Pixel (x, y) of the Sun's centre in an image with coordinate system
     ``csys`` and [x, y] ``shape``, or None if it is not inside the image (or

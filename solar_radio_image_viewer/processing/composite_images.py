@@ -18,13 +18,12 @@ from typing import Optional
 import numpy as np
 
 from .fits_io import fits_image_path, is_casa_image
-from .image_data import default_rms_box
 from .image_meta import file_signature, header_time, image_header, plane_frequency
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
 from .maps import KELVIN, is_kelvin, jansky_per_beam
 from .resampling import Pyramid, radii
-from .rms import noise_box
+from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, utc_time, why
 from .series_pool import series_pool
 from .stokes import (
@@ -32,7 +31,6 @@ from .stokes import (
     fits_stokes_labels,
     product_unit,
     read_planes,
-    rms_in_box,
     stokes_product,
     uses_rms,
 )
@@ -73,11 +71,8 @@ class LayerImage:
 
     @cached_property
     def sigma(self):
-        """Its noise, in the RMS box that a newly opened image has; 0 if there
-        is nothing there to measure it in."""
-        data = self.pyramid.rows.T  # ([x, y], as an RMS box counts)
-        box, _ = noise_box(data, default_rms_box(data.shape))
-        return 0.0 if box is None else float(rms_in_box(data, box))
+        """Its noise, 0 if there is nothing to measure it in."""
+        return edge_noise(self.pyramid.rows.T)
 
     def value_at(self, x, y):
         """Its value at the position (x, y); None outside, where it is blank,
