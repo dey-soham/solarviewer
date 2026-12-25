@@ -17,7 +17,14 @@ from PyQt5.QtWidgets import (
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
+from ..processing.image_meta import (
+    casa_info,
+    coordsys_from_record,
+    fits_header,
+    plane_frequency,
+    sky_shape,
+)
+from ..processing.planes import header_of, info_of
 from ..processing.prefetch import image_prefetcher
 from ..processing.image_data import (
     default_rms_box,
@@ -45,10 +52,11 @@ class LoadingMixin:
     ``_cached_imagename``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``schedule_plot``, ``set_range``,
+    ``noaa_events_btn``, ``plane_count``, ``_plane_to_read``,
+    ``schedule_plot``, ``set_range``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
-    ``source_path``, ``stokes_combo``, ``stokes_picker``, ``tb_btn``,
-    ``threshold``
+    ``source_path``, ``stokes_combo``, ``stokes_picker``,
+    ``_take_plane``, ``tb_btn``, ``threshold``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
@@ -160,17 +168,18 @@ class LoadingMixin:
         fallback_stokes,
         new_image=False,
     ):
-        """The :class:`ImageRead` of these inputs: read ahead by the
-        prefetcher, or now in the worker process (``new_image``: as
-        read_new_image does, in one job)."""
+        """The :class:`ImageRead` of these inputs, and of the plane shown (of
+        an image with as many): read ahead by the prefetcher, or now in the
+        worker process (``new_image``: as read_new_image does, in one job)."""
         label = self.load_label(imagename)
         # Let a background read of this file finish before reading it again
         image_prefetcher.settle(
             imagename, wait=lambda future: wait_for(self, label, future)
         )
         sun_radius = self.sun_limit()
+        plane = self._plane_to_read(), self.plane_count
         read = image_prefetcher.take(
-            imagename, stokes, threshold, rms_box, target_size, sun_radius
+            imagename, stokes, threshold, rms_box, target_size, sun_radius, *plane
         )
         if read is None:
             read = run_in_background(
@@ -184,6 +193,7 @@ class LoadingMixin:
                 target_size,
                 fallback_stokes,
                 sun_radius,
+                *plane,
             )
             read.remember()
         return read
@@ -242,6 +252,7 @@ class LoadingMixin:
         if on_read is not None:
             on_read()
         self.current_rms_box = list(rms_box)
+        self._take_plane(imagename, read)
         if fallback_stokes is not None:
             self._offer_available_stokes(read.available, stokes, read.stokes)
 
@@ -293,7 +304,7 @@ class LoadingMixin:
         # Store the FITS header for TB calculation
         try:
             if is_fits(imagename):
-                self.current_header = dict(fits_header(imagename))
+                self.current_header = dict(header_of(fits_header(imagename), read.planes, read.plane))
                 bunit = self.current_header.get("BUNIT", "").lower()
                 self._current_bunit = self.current_header.get("BUNIT", "")
 
@@ -334,14 +345,14 @@ class LoadingMixin:
                 # Try to get header from CASA image
                 try:
                     # Get CASA image info
-                    info = casa_info(imagename)
+                    info = info_of(casa_info(imagename), read.planes, read.plane)
                     csys = info.coordsys()
 
                     # Build header dict from CASA info
                     self.current_header = {}
 
                     # Get beam info
-                    beam = info.beam
+                    beam = self.psf
                     if beam and "major" in beam:
                         self.current_header["BMAJ"] = (
                             beam["major"]["value"] / 3600
@@ -355,11 +366,9 @@ class LoadingMixin:
                         )
 
                     # Get frequency
-                    refval = csys.referencevalue()["numeric"]
-                    for i, unit in enumerate(csys.units()):
-                        if unit == "Hz":
-                            self.current_header["CRVAL3"] = refval[i]
-                            break
+                    frequency = plane_frequency(None, info.csys_record)
+                    if frequency is not None:
+                        self.current_header["CRVAL3"] = frequency
 
                     # Get units
                     bunit = info.brightness_unit

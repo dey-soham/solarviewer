@@ -23,6 +23,7 @@ from ..tools import (
     RegionMode,
 )
 from ..tools.annotation_ui import tool_icon
+from .planes import PlaneStepper
 
 logger = logging.getLogger(__name__)
 
@@ -166,8 +167,10 @@ class FigureToolbarMixin:
     Host attributes/methods used:
 
     ``_on_first_file``, ``_on_last_file``,
-    ``_on_next_file``, ``_on_prev_file``, ``_show_filter_dialog``,
-    ``_show_playlist_dialog``, ``_toggle_annotate_mode``, ``_toggle_profile_mode``,
+    ``_on_next_file``, ``_on_prev_file``, ``plane_stepper``,
+    ``_show_filter_dialog``,
+    ``_show_playlist_dialog``, ``step_plane``,
+    ``_toggle_annotate_mode``, ``_toggle_profile_mode``,
     ``_toggle_ruler_mode``, ``reset_view``, ``set_region_mode``,
     ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
     """
@@ -314,6 +317,13 @@ class FigureToolbarMixin:
         ):
             nav.addWidget(widget)
         layout.addLayout(nav)
+        # Of a cube, its planes too
+        self.plane_stepper = PlaneStepper(
+            self._nav_button("Previous plane", lambda: self.step_plane(-1), NAV_MARKS["prev"]),
+            self._nav_button("Next plane", lambda: self.step_plane(1), NAV_MARKS["next"]),
+            self,
+        )
+        layout.addWidget(self.plane_stepper)
         layout.addStretch()
 
         # Zoom at the right: in, how far in, out, reset, one degree

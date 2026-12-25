@@ -464,16 +464,22 @@ class PaneSync:
 
     def frame_stepped(self, leader, kind):
         """``leader`` stepped to another file: the linked panes step the
-        same way through their own folders, until one is cancelled (a step
-        returning None): Cancel stops the group, not one pane of it. With
-        the range shared, they open in the leader's range."""
+        same way through their own folders."""
+        self._step_too(leader, lambda pane: pane._file_list, lambda pane: getattr(pane, f"_on_{kind}_file")())
+
+    def plane_stepped(self, leader, by):
+        """``leader`` went ``by`` planes on in its cube: the linked panes
+        that show a cube go as far in theirs."""
+        self._step_too(leader, lambda pane: pane.plane_count > 1, lambda pane: pane.step_plane(by))
+
+    def _step_too(self, leader, can, step):
+        """The linked panes that ``can`` do ``step`` after ``leader``, until
+        one is cancelled (a step returning None): Cancel stops the group, not
+        one pane of it. With the range shared, they open in the leader's
+        range."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
-        panes = [
-            pane
-            for pane in self.page.panes
-            if pane is not leader and pane.linked and pane._file_list
-        ]
+        panes = [pane for pane in self.page.panes if pane is not leader and pane.linked and can(pane)]
         shown = leader._shown_display() if self.on["range"] else None
         self._busy = True
         task = begin_activity(None, self.page, blocking=False)
@@ -482,7 +488,7 @@ class PaneSync:
                 task.update(label=f"Stepping the linked panes ({index} of {len(panes)})…")
                 pane._given_range = shown
                 try:
-                    if getattr(pane, f"_on_{kind}_file")() is None:
+                    if step(pane) is None:
                         break
                 finally:
                     pane._given_range = None

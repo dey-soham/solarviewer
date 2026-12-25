@@ -1,0 +1,318 @@
+"""
+Which plane of a cube a pane shows (processing/planes.py), and its control in
+the bar under the image, which is there for cubes only.
+"""
+
+import os
+import tempfile
+from contextlib import contextmanager
+
+from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QToolButton, QWidget
+
+from ..processing.contour_layers import forget_loaded
+from ..processing.image_parts import write_plane
+from ..processing.planes import Planes
+from ..tools.converted_view import CONVERTING, FAILED
+from ..ui.background import Cancelled, run_in_background
+from ..ui.busy import busy
+from ..ui.styles import SPACE_S, set_tone
+from ..ui.widgets import vrule
+
+
+class _PlaneText(QToolButton):
+    """The plane shown, "Channel 3 / 64 · 102.30 MHz", or as much of that as
+    the bar has room for (the image's title has the rest)."""
+
+    def __init__(self):
+        super().__init__()
+        self.setAutoRaise(True)
+        self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        self._texts = [""]  # the whole, then ever less of it
+        self._widest = "", ""  # the least of it, the whole
+
+    def show_plane(self, planes, plane):
+        facts = planes[plane].label.split(" · ")
+        self._texts = [" · ".join(facts[:n]) for n in range(len(facts), 0, -1)]
+        # Room for the widest, or the button beside it would move as one steps
+        ends = [planes[0], planes[len(planes) // 2], planes[-1]]
+        self._widest = max((end.name for end in ends), key=len), max((end.label for end in ends), key=len)
+        self.updateGeometry()
+        self._fit()
+
+    def _width_of(self, text):
+        return self.fontMetrics().horizontalAdvance(text) + 12
+
+    def _fit(self):
+        fitting = (text for text in self._texts if self._width_of(text) <= self.width())
+        self.setText(next(fitting, self._texts[-1]))
+
+    def sizeHint(self):
+        return QSize(self._width_of(self._widest[1]), super().sizeHint().height())
+
+    def minimumSizeHint(self):
+        return QSize(self._width_of(self._widest[0]), super().sizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._fit()
+
+
+class _PlaneField(QLineEdit):
+    """Where the plane to go to is typed. It takes Enter and Esc itself: the
+    window has uses of its own for them."""
+
+    entered = pyqtSignal(str)
+    left = pyqtSignal()
+
+    def __init__(self):
+        super().__init__()
+        self.setAlignment(Qt.AlignCenter)
+        self.setAccessibleName("Plane to go to")
+        self.textEdited.connect(lambda _text: set_tone(self, None))
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.entered.emit(self.text())
+        elif event.key() == Qt.Key_Escape:
+            self.left.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def focusOutEvent(self, event):
+        super().focusOutEvent(event)
+        if event.reason() != Qt.PopupFocusReason:  # (its own menu)
+            self.left.emit()
+
+
+class PlaneStepper(QWidget):
+    """The planes of a cube, beside the file buttons: back, the plane shown,
+    on. The plane pressed gives way to a field for the one to go to."""
+
+    def __init__(self, back, on, pane):
+        super().__init__()
+        self._pane = pane
+        self._back, self._on = back, on
+        self._text, self._field = _PlaneText(), _PlaneField()
+        self._text.clicked.connect(self.ask)
+        self._field.entered.connect(self._go)
+        self._field.left.connect(self._leave)
+        self._pages = QStackedWidget()
+        self._pages.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+        for page in (self._text, self._field):
+            self._pages.addWidget(page)
+        buttons = QHBoxLayout()
+        buttons.setSpacing(0)
+        for widget in (back, self._pages, on):
+            buttons.addWidget(widget)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACE_S)
+        layout.addWidget(vrule(16))
+        layout.addLayout(buttons)
+        self.hide()
+
+    def show_planes(self, planes, plane):
+        """``plane`` of ``planes`` is shown; the control goes with a cube."""
+        self.setVisible(len(planes) > 1)
+        if len(planes) < 2:
+            return
+        self._text.show_plane(planes, plane)
+        self._text.setToolTip(f"{planes[plane].label}\nPress to go to another: {planes.asked_for}")
+        self._text.setAccessibleName(f"{planes[plane].label}: go to another")
+        self._field.setToolTip(f"{planes.asked_for[0].upper()}{planes.asked_for[1:]}. Enter goes there, Esc does not")
+        kind = planes.kind.lower()
+        for button, way, key, there, end in (
+            (self._back, "Previous", ",", plane > 0, "first"),
+            (self._on, "Next", ".", plane < len(planes) - 1, "last"),
+        ):
+            button.setEnabled(there)
+            button.setAccessibleName(f"{way} {kind}")
+            button.setToolTip(f"{way} {kind} ({key})" + ("" if there else f": this is the {end}"))
+
+    def ask(self):
+        """The field, in the place of the plane shown."""
+        self._field.setText(str(self._pane.plane + 1))
+        set_tone(self._field, None)
+        self._pages.setCurrentWidget(self._field)
+        self._field.selectAll()
+        self._field.setFocus(Qt.OtherFocusReason)
+
+    def _go(self, text):
+        pane = self._pane
+        try:
+            plane = pane.planes().find(text, pane.plane)
+        except ValueError as e:
+            set_tone(self._field, "error")
+            pane.show_status_message(str(e))
+            return
+        self._leave()
+        pane.go_to_plane(plane)
+
+    def _leave(self):
+        if self._pages.currentWidget() is self._field:
+            self._pages.setCurrentWidget(self._text)
+            self._pane.canvas.setFocus()
+
+
+class PlanesMixin:
+    """The plane of a cube a pane shows: ``planes()`` lists them,
+    ``show_plane`` shows one.
+
+    Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
+
+    Host attributes/methods used:
+
+    ``contour_layers``, ``_conversion_failed``, ``converted_to``,
+    ``_copy_in``, ``current_image_data``, ``_drop_copies``, ``imagename``,
+    ``on_visualization_changed``, ``page``, ``_prefetch_neighbour_files``,
+    ``range_locked``, ``range_rule``, ``show_range``, ``show_range_preset``,
+    ``show_status_message``, ``_shown_display``, ``shown_name``,
+    ``source_path``, ``step_by_key``, ``_taken_range``, ``_view_kind``
+    """
+
+    plane = 0  # the number of the one shown, from 0
+    _planes = Planes()  # those of the file opened
+    _plane_asked = None  # the one to be read, while that is another
+    # The planes of the file read, and which was: a view converted to Solar XY
+    # is a file of the one plane
+    _plane_read = Planes(), 0
+    plane_stepper = None
+
+    def planes(self):
+        """The planes of the image shown, a sequence of
+        :class:`processing.planes.Plane` with each one's name, value,
+        frequency and time: a single one of an image that is no cube."""
+        return self._planes
+
+    @property
+    def plane_count(self):
+        return len(self._planes)
+
+    def plane_shown(self):
+        """The Plane shown."""
+        return self._planes[self.plane]
+
+    def shown_title(self):
+        """What the pane shows, for the heading of a window of it:
+        "sun.fits, Channel 3 / 64"."""
+        return ", ".join(filter(None, [self.shown_name(), self.plane_shown().name]))
+
+    def shown_suffix(self):
+        """What the name of a file of what is shown gets after the image's
+        own: "_channel3" of a cube."""
+        return f"_{self._planes.kind.lower()}{self.plane + 1}" if self.plane_count > 1 else ""
+
+    @contextmanager
+    def shown_as_file(self):
+        """What the pane shows for what works on a file (imfit): the image's
+        own, or of a cube one of the plane shown, gone afterwards."""
+        planes, plane = self._plane_read
+        if len(planes) < 2:
+            yield self.imagename
+            return
+        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+            path = os.path.join(folder, "plane.fits")
+            run_in_background(self, f"Reading {planes[plane].name}…", write_plane, self.imagename, path, plane)
+            yield path
+
+    def _plane_to_read(self):
+        return self.plane if self._plane_asked is None else self._plane_asked
+
+    def _take_plane(self, imagename, read):
+        """``read``, an ImageRead of ``imagename``, is what the pane shows
+        from now on."""
+        own = self.source_path(imagename) == imagename
+        plane = read.plane if own else self._plane_to_read()
+        if plane != self.plane:
+            for layer in self.contour_layers:  # (those of the image itself are of its plane)
+                if layer["source"] == "same":
+                    forget_loaded(layer)
+        self.plane = plane
+        self._plane_read = read.planes, read.plane
+        if own:
+            self._planes = read.planes
+        if self.plane_stepper is not None:
+            self.plane_stepper.show_planes(self._planes, self.plane)
+
+    def show_plane(self, index):
+        """Show the plane of the image with the number ``index`` (from 0), as
+        the image is looked at now: its view, marks and display stay, and a
+        range that was found from the pixels is found anew. Returns whether
+        it is shown: if it cannot be read, or the user cancels (None), the
+        plane stays."""
+        if self.current_image_data is None or not 0 <= index < self.plane_count:
+            return False
+        if index == self.plane:
+            return True
+        # The range a linked pane hands over, or the one to be kept, is no
+        # longer one found from the pixels
+        rule, shown = self.range_rule, self._shown_display()
+        held = self._taken_range() or (shown[1:] if self.range_locked and shown is not None else None)
+        if held is not None:
+            self.show_range(*held)
+            self.show_range_preset(None)
+        self._plane_asked = index
+        try:
+            done = self._show_plane_asked()
+        finally:
+            self._plane_asked = None
+        if done:
+            self.show_status_message(self.plane_shown().label)
+            QTimer.singleShot(0, self._prefetch_neighbour_files)
+        elif held is not None:
+            self.show_range_preset(rule)
+        return done
+
+    def _show_plane_asked(self):
+        """Read the plane asked for; what on_visualization_changed returns.
+        In another sky frame than the file's, that is turned first."""
+        view, before = self._view_kind(), self.imagename
+        if self.converted_to()[0] is None:
+            return self.on_visualization_changed()
+        with busy(CONVERTING[view[0]], self):
+            try:
+                self.imagename = self._copy_in(view, self.source_path())
+                done = self.on_visualization_changed()
+            except Cancelled:
+                self.show_status_message("Cancelled")
+                done = None
+            except Exception as e:
+                self._conversion_failed(FAILED[view[0]], e, quiet=False)
+                done = False
+            if not done:
+                self.imagename = before
+            self._drop_copies(view)
+        return done
+
+    def go_to_plane(self, index):
+        """The user goes to a plane: the panes that step with this one move
+        as far through theirs."""
+        by = index - self.plane
+        shown = self.show_plane(index)
+        if shown is not None and by and self.page is not None:
+            self.page.sync.plane_stepped(self, by)
+        return shown
+
+    def step_plane(self, by):
+        """Go ``by`` planes on (back if negative), as the keys , and . do."""
+        planes = self.planes()
+        if not 0 <= self.plane + by < len(planes):
+            kind = planes.kind.lower()
+            self.show_status_message(
+                f"This is the {'last' if by > 0 else 'first'} {kind}" if len(planes) > 1
+                else "This image is no cube: it has one plane"
+            )
+            return False
+        return self.go_to_plane(self.plane + by)
+
+    def step_plane_by_key(self, by):
+        """As the keys , and . step: not on and on after a held one is let
+        go (see step_by_key)."""
+        return self.step_by_key("next" if by > 0 else "prev", "plane")
+
+    def _on_prev_plane(self):
+        return self.step_plane(-1)
+
+    def _on_next_plane(self):
+        return self.step_plane(1)

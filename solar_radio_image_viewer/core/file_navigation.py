@@ -190,7 +190,8 @@ class FileNavigationMixin:
     ``contour_layers``, ``converted_to``, ``current_image_data``,
     ``dir_entry``, ``figure``, ``_file_pos_label``, ``_first_file_btn``,
     ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
-    ``on_visualization_changed``, ``_open_dialogs``, ``page``,
+    ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``plane``,
+    ``_plane_asked``, ``plane_count``, ``_plane_read``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
@@ -591,15 +592,20 @@ class FileNavigationMixin:
         return bool(self._take_file_list(files))
 
     def _prefetch_neighbour_files(self):
-        """Start reading the files either side of the current one in the
-        background, with the settings the next load will use."""
+        """Start reading the files either side of the current one, and before
+        them the planes either side in a cube, in the background, with the
+        settings the next load will use."""
         from ..processing.prefetch import image_prefetcher
 
         if getattr(self, "_scanning_folder", False):
             self._prefetch_after_scan = True  # (of the folder it is listing)
             return
         index = getattr(self, "_file_list_index", -1)
-        if getattr(self, "_is_remote_mode", False) or index < 0:
+        listed = index >= 0 and not getattr(self, "_is_remote_mode", False)
+        # (a view turned to another frame holds the one plane)
+        planes = range(len(self._plane_read[0]))
+        near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
+        if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
         if stokes == "Lfrac":
@@ -609,7 +615,7 @@ class FileNavigationMixin:
         except (ValueError, AttributeError):
             return
         passed_over = self._unreadable or {}
-        following = self._file_list[index + 1 :], reversed(self._file_list[:index])
+        following = (self._file_list[index + 1 :], reversed(self._file_list[:index])) if listed else ()
         neighbours = [next((path for path in files if path not in passed_over), None) for files in following]
         image_prefetcher.schedule(
             [path for path in neighbours if path],
@@ -618,6 +624,9 @@ class FileNavigationMixin:
             tuple(self.current_rms_box),
             self._load_target_size(),
             self.sun_limit(),
+            self.plane,
+            self.plane_count,
+            near,
         )
 
     def _neighbours(self):
@@ -921,7 +930,7 @@ class FileNavigationMixin:
         if held:
             self.canvas.setUpdatesEnabled(False)
         try:
-            shown = self._open_from(new_path, server_image)
+            shown = self._open_from(new_path, server_image, keep_plane=True)
             converted = not shown or self.show_view(frame, unit, quiet=True)
             if not shown and self.imagename == before[1]:
                 self._file_list_index = before[0]  # the image stayed
@@ -946,15 +955,17 @@ class FileNavigationMixin:
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
         return shown
 
-    def _open_from(self, path, server_image=None):
+    def _open_from(self, path, server_image=None, keep_plane=False):
         """Show the image at ``path``, the copy of ``server_image`` if it is
         one of a server's, in the place of the one shown; returns what
-        on_visualization_changed does."""
+        on_visualization_changed does. A cube opens at its first plane, or
+        with ``keep_plane`` at that of the one shown, if it has as many."""
         self._arriving = server_image
+        self._plane_asked = None if keep_plane else 0
         try:
             return self.on_visualization_changed(dir_load=True, path=path)
         finally:
-            self._arriving = None
+            self._arriving = self._plane_asked = None
 
     def _note_readable(self, listed_path, shown, path):
         """The file ``listed_path`` of the file list, at ``path`` here, opened
@@ -1121,15 +1132,16 @@ class FileNavigationMixin:
             logger.warning(f"Header of {path} on the server not read: {e}")
             return False  # (fetching it says what is wrong)
 
-    def step_by_key(self, kind):
+    def step_by_key(self, kind, through="file"):
         """One of the keys [ ] { }: a step ("prev", "next", "first" or
-        "last"), unless it came in behind the last one. The repeats of a held
+        "last"), or of , and . ``through`` the planes of a cube ("plane"),
+        unless it came in behind the last one. The repeats of a held
         key wait out a slow image, and would go on stepping long after it is
         let go."""
         if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
             return False
         try:
-            return getattr(self, f"_on_{kind}_file")()
+            return getattr(self, f"_on_{kind}_{through}")()
         finally:
             # (a timer of 0 ms fires once the input waiting has been handled)
             self._step_settling = True

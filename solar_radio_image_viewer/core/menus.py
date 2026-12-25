@@ -12,7 +12,14 @@ from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, REGION_NEEDED, show_error
+from ..ui.errors import (
+    ANNOTATION_NEEDED,
+    ANNOTATIONS_NEEDED,
+    CUBE_NEEDED,
+    IMAGE_NEEDED,
+    REGION_NEEDED,
+    show_error,
+)
 from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
     clear_recent_images,
@@ -39,6 +46,7 @@ NEEDS = {
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+    CUBE_NEEDED: lambda pane: pane.plane_count > 1,
 }
 
 # Opened at once, more files than this are asked about first. Of those that
@@ -305,6 +313,7 @@ class MenusMixin:
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
+        self._create_plane_menu(menu)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
@@ -332,6 +341,22 @@ class MenusMixin:
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
                      "Save the outline of the selected region as a CASA region file", "Ctrl+R",
                      REGION_NEEDED)
+
+    def _create_plane_menu(self, image_menu):
+        """Image > Plane of the cube: the control under the image, for the
+        keyboard."""
+        menu = image_menu.addMenu("Plane of the cube")
+        self.needs(menu.menuAction(), CUBE_NEEDED)
+        for text, by, key, tip in (
+            ("Previous plane", -1, ",", "One channel, or time, back in the cube shown"),
+            ("Next plane", 1, ".", "One channel, or time, on in the cube shown"),
+        ):
+            self._action(
+                menu, text, lambda _=False, by=by: self.tab_widget.currentWidget().step_plane_by_key(by), tip, key,
+                CUBE_NEEDED,
+            )
+        self._action(menu, "Go to plane…", lambda: self.tab_widget.currentWidget().plane_stepper.ask(),
+                     "Type the number, the frequency or the time of the plane to show", needs=CUBE_NEEDED)
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them, and

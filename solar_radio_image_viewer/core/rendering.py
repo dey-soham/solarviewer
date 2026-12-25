@@ -17,6 +17,7 @@ from matplotlib.patches import Ellipse
 from ..processing.norms import AsinhNorm, HistEqNorm, PowerNorm, SqrtNorm, ZScaleNorm, log_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
 from ..processing.image_meta import header_time, plane_frequency
+from ..processing.planes import header_of, info_of
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from .canvas import READOUT_HINT
@@ -784,7 +785,7 @@ class RenderingMixin:
 
                 try:
                     self._cached_fits_flag = True
-                    self._cached_fits_header = dict(fits_header(self.imagename))
+                    self._cached_fits_header = dict(header_of(fits_header(self.imagename), *self._plane_read))
                 except Exception:
                     try:
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
@@ -797,7 +798,7 @@ class RenderingMixin:
             # would take as long to say so again)
             if self._no_coordsys_for != self.imagename:
                 try:
-                    info = casa_info(self.imagename)
+                    info = info_of(casa_info(self.imagename), *self._plane_read)
                     self._cached_csys = info.coordsys()
                     self._cached_summary = info.summary
                     self._cached_csys_record = info.csys_record
@@ -1284,7 +1285,7 @@ class RenderingMixin:
 
                 frequency = plane_frequency(header if fits_flag else None, csys_record)
                 if frequency is not None:
-                    image_freq = f"{frequency * 1e-6:.2f} MHz"
+                    image_freq = self.planes().frequency_text(self.plane) or f"{frequency * 1e-6:.2f} MHz"
 
                 if not temp_flag:
                     t = casa_obs_time(csys_record)
@@ -1374,6 +1375,9 @@ class RenderingMixin:
                     title = f"{when} · {image_freq}"
                 else:
                     title = self.shown_name() or "No Image"
+                plane = self.planes().title(self.plane)
+                if plane:
+                    title = f"{title} · {plane}"
                 self.plot_title = title
                 product = self._title_product()
                 if product:  # (a figure of Stokes V, saved, must say so)

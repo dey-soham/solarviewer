@@ -35,8 +35,8 @@ class ImageStatsMixin:
     ``_downsample``, ``contour_layers``, ``current_image_data``,
     ``current_rms_box``, ``downsample_status``, ``image_info_label``,
     ``image_stats_table``, ``image_summary_meta``, ``on_visualization_changed``,
-    ``settings_window``, ``settings_windows``, ``show_image_summary``,
-    ``show_status_message``
+    ``plane_shown``, ``settings_window``, ``settings_windows``,
+    ``show_image_summary``, ``show_status_message``
     """
 
     def show_image_stats(self):
@@ -73,8 +73,13 @@ class ImageStatsMixin:
             f"X {x1} to {x2}, Y {y1} to {y2}.\nRMS box… in the Display tab shows it on the image."
         )
         blank = data.size - measured
+        plane = self.plane_shown().label  # (of a cube)
         self.image_info_label.setText(
-            size + (f", {blank:,} blank" if blank else "") + f" · {share}" + (f" ({note})" if note else "")
+            (f"{plane}\n" if plane else "")
+            + size
+            + (f", {blank:,} blank" if blank else "")
+            + f" · {share}"
+            + (f" ({note})" if note else "")
         )
         self.show_image_summary(f"{size} · {share}", found)
         for label in (self.image_info_label, self.image_summary_meta):

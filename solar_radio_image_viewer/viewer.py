@@ -78,6 +78,7 @@ from .core.help import HelpMixin
 from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
+from .core.planes import PlanesMixin
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
@@ -150,6 +151,7 @@ class SolarRadioImageTab(
     PanelsMixin,
     FigureToolbarMixin,
     LoadingMixin,
+    PlanesMixin,
     RenderingMixin,
     CanvasMixin,
     ContoursMixin,
