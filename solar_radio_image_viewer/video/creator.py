@@ -6,7 +6,6 @@ import re
 import numpy as np
 from bisect import bisect_left
 from contextlib import contextmanager, suppress
-from datetime import datetime
 import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import Normalize
@@ -29,7 +28,7 @@ from ..processing.norms import (
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
-from ..processing.image_meta import fits_header, header_time, utc_time
+from ..processing.image_meta import fits_header, observation_time
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
     apply_plot_settings,
@@ -170,41 +169,6 @@ def create_error_frame(options, reason, frame_idx=0, name=""):
         )
         canvas.draw()
         return canvas_to_rgb_array(canvas)
-
-
-def observation_time(header, filepath=None, plain_date=False):
-    """Observation time of an image as a datetime (UTC), or None if unknown.
-
-    From its header (image_meta.header_time), else from a date in the file
-    name. With ``plain_date``, a source that gives no time gives a date, not
-    its 00:00.
-    """
-    text = header_time(header or {})
-    when, day = utc_time(text), utc_time(f"{text}T00:00")
-    if day is not None:  # (the header gives the day alone)
-        return day.date() if plain_date else day
-    return when or _name_time(filepath, plain_date)
-
-
-def _name_time(filepath, plain_date):
-    filename = os.path.basename(filepath or "")
-    patterns = [
-        r"(\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2})",
-        r"(\d{8}[-_T]\d{6})",
-        r"(\d{4}[-_]\d{2}[-_]\d{2})",
-        r"(\d{8})",
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, filename)
-        if match:
-            digits = re.sub(r"\D", "", match.group(1))
-            timed = len(digits) == 14
-            try:
-                when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
-            except ValueError:
-                continue
-            return when.date() if plain_date and not timed else when
-    return None
 
 
 def _time_header(path):

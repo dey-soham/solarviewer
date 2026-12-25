@@ -427,7 +427,7 @@ def header_time(header):
         found = (str(header.get(key) or "").strip() for key in keys)
         return [text for text in found if text and not text.startswith(_CASA_DAY_0)]
 
-    scale = str(header.get("TIMESYS") or "").strip().upper()
+    scale = _scale_of(header)
     starts, clocks = texts(_START_KEYS), texts(_CLOCK_KEYS)
     joined = [f"{day}T{clock}" for day in starts for clock in clocks[:1]]
     for text in starts + joined + texts(_OTHER_KEYS):
@@ -442,6 +442,45 @@ def header_time(header):
     if days:
         return days[0].date().isoformat()
     return next(iter(starts + texts(_OTHER_KEYS)), None)
+
+
+def observation_time(header, path="", plain_date=False):
+    """When an image was taken as a naive UTC datetime, or None: by its FITS
+    ``header`` (header_time), else by a date in the name of the file
+    ``path``. A day alone is its 00:00, with ``plain_date`` a date."""
+    text = header_time(header or {})
+    when, day = utc_time(text), utc_time(f"{text}T00:00")
+    if day is not None:  # (the header gives the day alone)
+        return day.date() if plain_date else day
+    return when or _time_in_name(os.path.basename((path or "").rstrip("/")), plain_date)
+
+
+# Dates in file names, those with a time of day first
+_NAMED_TIMES = [re.compile(pattern) for pattern in (
+    r"\d{4}[-_]\d{2}[-_]\d{2}[-_T]\d{2}[-_]\d{2}[-_]\d{2}", r"\d{8}[-_T]\d{6}", r"\d{4}[-_]\d{2}[-_]\d{2}", r"\d{8}",
+)]
+
+
+def _time_in_name(name, plain_date):
+    for pattern in _NAMED_TIMES:
+        found = pattern.search(name)
+        if found is None:
+            continue
+        digits = re.sub(r"\D", "", found[0])
+        timed = len(digits) == 14
+        try:
+            when = datetime.strptime(digits, "%Y%m%d%H%M%S" if timed else "%Y%m%d")
+        except ValueError:
+            continue
+        return when.date() if plain_date and not timed else when
+    return None
+
+
+def _scale_of(header):
+    """The scale of time a FITS ``header`` names, "" for none. That GONG's
+    magnetograms have GPS time stands only in the comments of theirs."""
+    said = [str(header.get(key) or "").strip().upper() for key in ("TIMESYS", "TELESCOP", "IMTYPE", "DTYPE")]
+    return said[0] or ("GPS" if said[1].endswith("GONG") and said[2:] == ["MAGNETIC", "OBSERVE"] else "")
 
 
 def _in_utc(text, scale):

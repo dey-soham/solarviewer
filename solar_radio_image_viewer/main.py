@@ -11,6 +11,7 @@ os.environ["CASARC"] = "/dev/null"  # Prevent CASA config loading
 os.environ.setdefault("OPENSSL_CONF", "/dev/null")
 
 import sys
+from PyQt5 import sip
 from PyQt5.QtCore import QSettings, QTimer, QUrl
 
 # Import theme manager FIRST, before viewer
@@ -117,6 +118,24 @@ class LoaderThread(QThread):
             self.error.emit(error_details)
 
 
+def _in_the_background():
+    """What each start does on threads, once the window is up."""
+    import threading
+
+    from .processing.astropy_tables import refresh_in_background
+    from .processing.colormaps import ensure_solar_colormaps
+    from .processing.temp_files import clean_temp_files_in_background
+
+    # sunpy's solar colormaps, which take ~1 s to import (they load on first
+    # use anyway if something needs them sooner)
+    threading.Thread(target=ensure_solar_colormaps, name="solar-colormaps", daemon=True).start()
+    # Temporary files left by sessions that crashed or were killed, and cache
+    # entries long unused
+    clean_temp_files_in_background()
+    # Newer time tables for astropy, where its own are old (used from the next start)
+    refresh_in_background()
+
+
 def _arguments():
     """What was typed after ``solarviewer``."""
     parser = command(
@@ -196,6 +215,11 @@ def main():
     splash.show()
     app.processEvents()
 
+    # The processes that read images load their libraries beside the splash
+    from .processing.workers import start_fork_server
+
+    start_fork_server()
+
     # === Initialize Log Console ===
     # Everything printed or logged also goes to the log file
     from . import app_logging
@@ -235,6 +259,11 @@ def main():
     def on_finished(ViewerClass):
         # This runs in the main thread
         try:
+            # The process that reads the window's images, ready with the window
+            from .ui import background
+
+            background.warm_up()
+
             splash.step("Applying the theme…", 72)
 
             # Matplotlib is loaded now: give it the theme's colours too
@@ -267,32 +296,17 @@ def main():
                 logger.info(f"{headline}. {advice}")
                 win.statusBar().showMessage(f"{headline}. {casa_data.HOW_TO_STOP}", 30000)
 
-            # sunpy's solar colormaps take ~1 s to import; load them in the
-            # background now that the window is up (they load on first use
-            # anyway if something needs them sooner)
-            import threading
-
-            from .processing.colormaps import ensure_solar_colormaps
-
-            threading.Thread(
-                target=ensure_solar_colormaps, name="solar-colormaps", daemon=True
-            ).start()
-
-            # Temporary files left by sessions that crashed or were killed,
-            # and cache entries long unused (processing.temp_files)
-            from .processing.temp_files import clean_temp_files_in_background
-
-            clean_temp_files_in_background()
-
-            # Newer time tables for astropy, where its own are old (used from
-            # the next start)
-            from .processing.astropy_tables import refresh_in_background
-
-            refresh_in_background()
-
             # What the command line named: with the window up and the splash
-            # gone, so that what loading it says can be seen
-            QTimer.singleShot(0, win.open_start_image)
+            # gone, so that what loading it says can be seen. What can wait
+            # comes after it: beside it, the image took longer
+            def open_start_image():
+                try:
+                    win.open_start_image()
+                finally:
+                    if not sip.isdeleted(win) and win.isVisible():
+                        _in_the_background()
+
+            QTimer.singleShot(0, open_start_image)
 
         except Exception as e:
             import traceback
