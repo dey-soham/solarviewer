@@ -41,9 +41,15 @@ SPELLED_OUT = {
 ALSO = {
     "Play": "movie animate start space",
     "Pause": "movie stop space",
-    "Create video…": "movie animation",
+    "Create video…": "movie animation film mp4 gif",
+    "Open image…": "folder",
     "Export figure…": "save print picture",
+    "Export region as CASA region…": "crtf",
     "Reopen last session": "restore crash",
+    "Preferences…": "settings options",
+    "Log console": "terminal messages",
+    "Keyboard shortcuts": "keys",
+    "About SolarViewer": "version bug report",
     "Show the whole image": "reset zoom view fit home",
     "Show 1° × 1° of the sky, about the middle of the view": "zoom 1 degree",
     "First file in the folder": "image start",
@@ -53,12 +59,20 @@ ALSO = {
     "File list": "playlist",
     "Keep for next images": "lock the range",
     "Reload": "refresh",
-    "Image metadata…": "wcs",
+    "Image metadata…": "wcs info properties",
+    "Solar phase centre shift…": "center",
+    "Transform coordinates…": "convert",
+    "Convert image format…": "fits casa",
     "Solar radio calculator…": "ephemeris",
+    "Solar activity viewer": "goes x-ray",
+    "Rectangle": "box",
+    "Ellipse": "circle",
+    "Ruler": "distance length measure",
+    "Profile": "slice cut",
     "Solar disk": "limb",
-    "Two images side by side": "compare",
-    "Up to four images in a grid": "compare",
-    "Up to six images in two rows of three": "compare",
+    "Two images side by side": "compare split",
+    "Up to four images in a grid": "compare split",
+    "Up to six images in two rows of three": "compare split",
     "Switch to light mode": "dark theme",
     "Switch to dark mode": "light theme",
     "K · brightness temperature": "kelvin tb",
@@ -203,7 +217,10 @@ def _of_timeline(page, pane):
         "The images of the folder one after another, in time", "Space", why_not)]
     if not strip.isVisibleTo(page):
         return entries
-    entries += _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    speeds = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    for entry in speeds:
+        entry.also = "faster slower"
+    entries += speeds
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, "Timeline › Frequency")
     # ("Mean" alone does not say of what)
@@ -334,7 +351,7 @@ def _of_colormaps(pane):
     return [
         Entry(name, "Colormap", lambda name=name: pane.cmap_combo.setCurrentText(name),
               "The colours from the lowest value to the highest", why_not=needed,
-              state="in use" if name == now else "", colormap=name)
+              state="in use" if name == now else "", colormap=name, also="reversed" if name.endswith("_r") else "")
         for name in dict.fromkeys([*usual, *sorted(matplotlib.colormaps, key=str.lower)])
     ]
 

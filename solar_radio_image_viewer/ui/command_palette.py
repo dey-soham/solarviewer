@@ -33,6 +33,8 @@ ROWS_SHOWN = 11
 FILES_SHOWN = 50
 # The states of what is chosen already, of several
 CHOSEN = ("in use", "shown")
+# Typed between the words that tell, but no part of most names
+LITTLE_WORDS = ("a", "an", "of", "the")
 
 
 # --------------------------------------------------------------------- matching
@@ -123,8 +125,9 @@ def _starts_a_word(typed, text):
 def _points(words, entry):
     """(how well the ``words`` fit ``entry``, whether all of them are in it as
     they were typed); (0, False) if one of them does not fit. A word can also
-    be of its place ("colormap hot"), or one of those it is called by others."""
-    total, place, typed, of_its_place = 0, entry.place.lower(), True, True
+    be of its place ("colormap hot"), or one of those it is called by others;
+    a little one ("angle of polarization") need not be there."""
+    total, counted, place, typed, of_its_place = 0, 0, entry.place.lower(), True, True
     for word in words:
         points, letters = places_of(word, entry)
         if points < 50:  # (its letters in their order at most)
@@ -132,13 +135,18 @@ def _points(words, entry):
                 points = 70
             elif word in place:
                 points, letters = max(points, 42 if _starts_a_word(word, place) else 10), []
+            elif word in LITTLE_WORDS:
+                continue
             else:
                 typed = False
         if not points:
             return 0, False
         total += points
+        counted += 1
         of_its_place = of_its_place and not letters
-    points = total / len(words)
+    if not counted:
+        return 0, False
+    points = total / counted
     # The one with less in its name that was not asked for comes first. What a
     # place alone was asked for has stays in the order it has there
     return max(points - (0 if of_its_place else min(len(entry.text), 80) / 10), 0.1), typed

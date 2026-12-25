@@ -520,7 +520,7 @@ class PanelsMixin:
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
-        self.plot_style_btn.setToolTip("The figure's title, labels, fonts, colours and margins")
+        self.plot_style_btn.setToolTip("The figure's title, the labels of its axes and colorbar, fonts, colours, ticks and margins")
         block, layout, _ = _block("Overlays", actions=[self.plot_style_btn])
         layout.setSpacing(6)
         grid = QGridLayout()
