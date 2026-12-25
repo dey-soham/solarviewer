@@ -190,6 +190,7 @@ _MENU_KEYS = (
     ("Ctrl+G", "{Image → Fit 2D Gaussian}"),
     ("Ctrl+Shift+S", "{Image → Export region as sub-image…}"),
     ("Ctrl+R", "{Image → Export region as CASA region…}"),
+    ("Ctrl+Shift+T", "{Tools → Time series…}"),
     ("Ctrl+P", "{Tools → Solar phase centre shift…}"),
     ("F1", "{Help → Keyboard shortcuts}"),
 )
@@ -397,7 +398,8 @@ SECTIONS = (
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
             "**Statistics** tab gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
-            "say what it shows.",
+            "say what it shows. For the curves of several regions, and their numbers, see "
+            "[[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
         )),
@@ -679,7 +681,8 @@ SECTIONS = (
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
              "one box follows a source through a series; annotations stay too. A region that falls "
-             "off the new image is removed."),
+             "off the new image is removed. The [[time-series|Time series window]] measures all the "
+             "images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
@@ -728,6 +731,57 @@ SECTIONS = (
         Tip("The ruler's lines and the profile's cut stay on the image, and in an exported figure, "
             "until you choose another tool (`H` for **Pan** clears them)."),
     )),
+    Section("time-series", "Measure and annotate", "Light curves and spectra", (
+        Para("The **Time series** window measures all the images of the folder: a curve for each region "
+             "and one for the whole image. It stays open beside the main window, and the two follow "
+             "each other."),
+        Steps((
+            "Open an image of the folder, and draw a region round each source ([[regions]]).",
+            Item("{Tools → Time series…|Ctrl+Shift+T} opens the window. It measures while you go on "
+                 "working, and again by itself when you draw, move or delete a region, choose another "
+                 "Stokes product, or go to another folder, pane or tab.",
+                 "Tools → Time series…"),
+            "Choose under **Quantity** what the curves show: **Peak**, **Mean**, **Flux density**, **Peak "
+            "brightness temperature**, **RMS**, where the peak is, and more. The regions on the image "
+            "have the colours and the names of their curves meanwhile.",
+        )),
+        Heading("Light curves"),
+        Bullets((
+            "The mark is at the image on screen. Drag it along, or click a point, and the main window "
+            "goes to that image. The left and right arrow keys step from image to image, `Home` and "
+            "`End` go to the first and the last, and `Space` plays them.",
+            "Rest the pointer on the plot for the values of all the curves there. The tick before a "
+            "curve's name hides it, or shows it again.",
+            "Drag over the plot, turn the wheel, or type a time at the top, and only the images of that "
+            "time are measured and shown. **Whole range**, or a double-click on the plot, takes them "
+            "all again.",
+            "**÷ median** divides each curve by its median over the time shown, to compare how much "
+            "they change.",
+            "**Regions follow the Sun**: the Sun moves through images in RA/Dec, and each region with "
+            "it. Off, the regions stay at the same pixels.",
+        )),
+        Heading("Several frequencies"),
+        Bullets((
+            "Images at several frequencies have a curve for each, of the region chosen under "
+            "**Region**. The menu at the top chooses one of the frequencies.",
+            "Where each frequency has a folder of its own beside the others, named for it "
+            "(FREQ_110.74MHz), that menu measures them all together.",
+            "**Spectrum** shows the quantity against frequency, in the images of the time on screen or "
+            "as the **Mean** over the time range, with a **Power law** through the points and its index "
+            "under each curve's name. Drag over the plot, or type two frequencies, for the band it "
+            "goes through.",
+            "A cube has a spectrum of its channels; click one to show it ([[planes]]).",
+        )),
+        Heading("Save the numbers, or a figure"),
+        Bullets((
+            "**Save data…** writes the numbers shown, or those of every quantity, as a table (CSV) "
+            "whose first lines say what was measured, in which files and how.",
+            "**Export figure…** draws the plot for a paper, as PNG, PDF or SVG.",
+            "**Copy** (`Ctrl+C`) puts the numbers shown on the clipboard, for a spreadsheet.",
+        )),
+        Tip("The images are measured as the main window reads them: with **Fast load** on, at its "
+            "reduced resolution. Of a difference, the images themselves are measured."),
+    ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
             "Turn on **Contours** in the **Overlays** block of the **Display** tab: the image gets "
