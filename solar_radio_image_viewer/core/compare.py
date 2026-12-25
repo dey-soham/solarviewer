@@ -60,7 +60,7 @@ from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
 from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy
+from ..ui.busy import busy, is_busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
@@ -912,7 +912,7 @@ class ImagePage(QWidget):
 
         self._layout_actions = {}
         self._layout_group = self._build_layout_group()
-        self.sync_popover = SyncPopover(self)
+        self.sync_popover = SyncPopover(self, self)  # (it goes with the page)
         self._sync_button = sync_button(self)
         self._sync_button.hide()
         # The file-stepping keys, for the active pane ([ ] { })
@@ -1087,6 +1087,7 @@ class ImagePage(QWidget):
         index = self.slots.index(pane)
         self.slots[index] = None
         frame = self.frames.pop(pane)
+        self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
@@ -1101,6 +1102,7 @@ class ImagePage(QWidget):
         pane.cleanup()
         self._grid.removeWidget(frame)
         frame.setParent(None)
+        theme_manager.forget_with(frame)
         frame.deleteLater()
         self._place_panes()
         self.refresh_timelines()
@@ -1594,7 +1596,18 @@ class ImagePage(QWidget):
         target = self._target_at(event.pos())
         # Not in here: the application the files come from waits for this
         self._opening_drop = True
-        QTimer.singleShot(0, lambda: self._open_dropped(paths, target))
+        window = self.window()
+        QTimer.singleShot(0, lambda: self._open_when_free(paths, target, window))
+
+    def _open_when_free(self, paths, target, window):
+        """A drop comes through while another image loads: ``paths`` wait for
+        that. In tabs of the ``window`` if a session took this page's place."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
+        elif _qt_deleted(self):
+            window.open_paths(paths)
+        else:
+            self._open_dropped(paths, target)
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in

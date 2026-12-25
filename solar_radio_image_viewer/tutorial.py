@@ -280,10 +280,10 @@ SECTIONS = (
         Figure("main-window", _MAIN_WINDOW_LEGEND),
         Heading("Find a command by its name"),
         Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
-             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
-             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
-             "recent files, and the images of the open folder by a part of their names. What cannot be "
-             "used now is greyed, and says why."),
+             "you look for and press `Enter`. It finds the commands of the menus, the tools and the "
+             "timeline under the image, the inspector's switches and numbers, the Stokes products, "
+             "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
+             "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
         Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
@@ -416,8 +416,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
-             "they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
+             "themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -426,7 +426,7 @@ SECTIONS = (
                  "File → Open session…"),
             "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
             "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
-            "keeps what has opened so far.",
+            "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
             "Saved in the folder of its images, a session can be moved or given to others together "

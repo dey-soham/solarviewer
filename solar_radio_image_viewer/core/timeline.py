@@ -42,6 +42,9 @@ MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: with so many, it says how far it is
 WHOLE, CAPTION_WIDTH = "whole image", 16  # what is said of the curve, in lines of so many letters
 GROWING_MS = 1000  # a file still being written is looked at again after this long
+# How long an image waits to be drawn for word of others beside it (s): drawing
+# it a second time, in less room, would take three times that
+BESIDE_S = 0.05
 
 # (where a movie goes at its end, as playback.GOES; in the menu; its tip)
 AT_THE_END = (
@@ -124,7 +127,7 @@ class PaneTimeline(QObject):
         self._line = None  # the one on the track
         self._frequency = None  # and what it is of
         self._cube = None  # the cube of times the pane shows: (its file, of how many planes)
-        self._beside = None  # what is being found out for make_room
+        self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self._read.connect(self._take_series, Qt.QueuedConnection)
@@ -141,6 +144,7 @@ class PaneTimeline(QObject):
         self._measure_soon.timeout.connect(self._measure)
         self._watch = FolderWatch(self)
         self._watch.changed.connect(lambda: pane.refresh_file_list())
+        self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
         self._newest_soon.timeout.connect(self._show_newest)
@@ -212,9 +216,10 @@ class PaneTimeline(QObject):
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
         it is found out meanwhile, on a thread. None: it did not open."""
-        self._beside = beside = []
+        self._beside, self._looking = [], None
         if path is None:
             return
+        beside = self._beside
 
         def look():
             try:
@@ -222,11 +227,15 @@ class PaneTimeline(QObject):
             except OSError:
                 pass  # (listing the folder will tell)
 
-        threading.Thread(target=look, name="look-beside", daemon=True).start()
+        self._looking = threading.Thread(target=look, name="look-beside", daemon=True)
+        self._looking.start()
 
     def make_room(self):
         """The image to open is read, and drawn next: in the room the strip
         will leave it once its folder is listed, so that it is drawn once."""
+        if self._looking is not None:
+            self._looking.join(BESIDE_S)
+            self._looking = None
         if self._beside and self._player is not None:
             self._pane.page.refresh_timelines()
 
@@ -271,6 +280,9 @@ class PaneTimeline(QObject):
         before, self._files = self._files, pane._file_list
         if self.following and (pane._is_remote_mode or pane._file_base_dir != self._watch.folder):
             self._follow_it(False)
+        if self._to_follow and pane._can_look_again():
+            self._to_follow = False
+            self._follow_it(True)
         if self._series is None or set(before).isdisjoint(self._files):
             self._series, self._lines = None, {}
             self._arrange()
@@ -515,14 +527,18 @@ class PaneTimeline(QObject):
         return f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
 
     def state(self):
-        """What its curve shows, as a session keeps it."""
-        return {"curve": self._quantity, "of_region": self._by_region} if self.wanted else None
+        """What its curve shows and whether the folder is followed, as a
+        session keeps it."""
+        if not (self.wanted or self.following):
+            return None
+        return {"curve": self._quantity, "of_region": self._by_region, "following": self.following}
 
     def restore(self, state):
-        """Show it, once there are images."""
-        if state["curve"] in CURVES:
+        """Show it, once there are images. What is not in ``state`` stays."""
+        if state.get("curve") in CURVES:
             self._quantity = state["curve"]
-        self._by_region = bool(state["of_region"])
+        self._by_region = bool(state.get("of_region", self._by_region))
+        self._to_follow = bool(state.get("following"))
 
     def _choose_curve(self, name):
         self._quantity = name

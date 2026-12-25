@@ -93,7 +93,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy
+from .ui.busy import busy, is_busy
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE
@@ -258,9 +258,10 @@ class SolarRadioImageTab(
 
         # Of the session its image came with (core/session.py): the entries
         # nothing here knows, with that image; and, while the image waits for
-        # a connection to its server, all there is of it
+        # a connection to its server, all there is of it, and where the other
+        # files that names are (core/session.py's Files)
         self.session_unknown = None, {}
-        self.session_waiting = None
+        self.session_waiting = self.session_files = None
 
         # How the image, its differences and its ratios were shown last
         self._looks = {}  # (core/difference.py's Look, by their kind)
@@ -834,8 +835,7 @@ class SolarRadioImageTab(
             self.levels.set_data(None)
             if self.page is not None:
                 self.page.pane_renamed(self, "")
-        self.show_empty_hint()
-        self.canvas.draw_idle()
+        self.show_empty_state()
 
     def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
@@ -1161,6 +1161,9 @@ class SolarRadioImageTab(
         self.forget_composite()
         self.leave_composite_server()
         self._drop_copies()
+        zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
+        if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
+            zoom_box.disconnect_events()
         clear_figure(self.figure)
         self.image_plot = None
         self.current_image_data = None
@@ -1260,6 +1263,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
+        self.tab_widget.currentChanged.connect(self._keyboard_to_image)
         self.tab_widget.renamed.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
@@ -1372,15 +1376,17 @@ class SolarRadioImageViewerApp(
         if event.mimeData().hasUrls():
             urls = event.mimeData().urls()
 
-            # Use QTimer to delay processing slightly so the drag operation completes properly
-            from PyQt5.QtCore import QTimer
-
+            # (a moment later, for the drag to end properly)
             QTimer.singleShot(10, lambda: self._process_dropped_urls(urls))
 
             event.acceptProposedAction()
 
     def _process_dropped_urls(self, urls):
-        """Open the files and folders dropped on the window."""
+        """Open the files and folders dropped on the window: one after the
+        other, for a drop comes through while another file is being opened."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
+            return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
         if paths:
             self.open_paths(paths)
@@ -1411,6 +1417,7 @@ class SolarRadioImageViewerApp(
             self.tab_widget.removeTab(index)
             # A removed page is not deleted by Qt: free it and its images
             page.cleanup()
+            theme_manager.forget_with(page)
             page.deleteLater()
             # (closing the current tab moves on without always saying so)
             self.update_window_title()
@@ -1439,6 +1446,7 @@ class SolarRadioImageViewerApp(
             self.tabs.append(page)
             self.tab_widget.addTab(page, name)
             self.tab_widget.setCurrentWidget(page)
+            pane.dir_entry.setFocus()  # (a path can be typed at once)
         else:
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
@@ -1454,6 +1462,16 @@ class SolarRadioImageViewerApp(
     def all_panes(self):
         """Every pane of every tab."""
         return [pane for page in self.tabs for pane in page.panes]
+
+    def _keyboard_to_image(self, _index):
+        """The keyboard has come along to the tab that is shown now: its image
+        has it, for Space, the arrows and the letters. (Qt gives it to the
+        first field of a page never seen, as those of a session are.)"""
+        pane, field = self.tab_widget.currentWidget(), self.focusWidget()
+        if pane is None or pane.current_image_data is None or field is None:
+            return
+        if pane.page.isAncestorOf(field):  # (it is not in the tab strip, say)
+            pane.canvas.setFocus()
 
     def set_tab_title(self, page, title, caption=""):
         """Name ``page``'s tab (``caption``: what stands for a name too long

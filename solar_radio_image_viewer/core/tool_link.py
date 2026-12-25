@@ -271,6 +271,9 @@ class ToolLink(QObject):
 
     def _open_image(self, path):
         """Show an image a tool was given (it belongs here), in front."""
+        if is_busy():  # in the middle of opening another, or a session
+            QTimer.singleShot(50, functools.partial(self._open_image, path))
+            return
         window = self.main_window
         if os.path.exists(path):
             window.open_path(path)
@@ -505,8 +508,8 @@ class ToolLink(QObject):
         if isinstance(result, Exception):
             self._status(f"Could not find the image: {result}")
             return
-        if getattr(tab, "_file_list", None) != files:
-            return  # the tab moved on meanwhile
+        if sip.isdeleted(tab) or getattr(tab, "_file_list", None) != files:
+            return  # the tab moved on meanwhile, or was closed (a session opened in its place)
         folder, images, times, freqs = result
         known = [(abs((t - target).total_seconds()), i) for i, t in enumerate(times) if t]
         if not known:

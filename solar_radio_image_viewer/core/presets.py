@@ -26,7 +26,7 @@ from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
 from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
-from ..ui.errors import ITSELF_NEEDED, ONE_IMAGE_NEEDED
+from ..ui.errors import BACKGROUND_NEEDED, IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -426,7 +426,7 @@ class PresetMenuMixin:
 
     Host attributes/methods used:
 
-    ``needs``, ``tab_widget``
+    ``needs``, ``settle_player``, ``tab_widget``
     """
 
     def _apply_to_current_tab(self, method_name, *args):
@@ -477,6 +477,7 @@ class PresetMenuMixin:
         from .radial_filter import MODES
 
         radial_menu = menu.addMenu("Radial filter")
+        self.needs(radial_menu.menuAction(), IMAGE_NEEDED)
         group = QActionGroup(self)
         group.setExclusive(True)
         self.radial_filter_actions = {}
@@ -518,5 +519,7 @@ class PresetMenuMixin:
         for action in (*self.radial_filter_actions.values(), self.background_action):
             action.setEnabled(not why)
             action.setToolTip(why)
-        self.background_action.setEnabled(has and not why)
+        if not why and not has:
+            self.background_action.setEnabled(False)
+            self.background_action.setToolTip(BACKGROUND_NEEDED)
         self.background_action.setChecked(has and tab.background_subtracted)

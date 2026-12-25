@@ -1435,8 +1435,6 @@ class RenderingMixin:
                 self._apply_layout_settings()  # (its key is of the theme)
         else:
             self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
-            for text in self.figure.texts:
-                text.set_color(matplotlib.rcParams["text.color"])
         self.canvas.draw_idle()
 
     def _draw_beam(self, ax):
