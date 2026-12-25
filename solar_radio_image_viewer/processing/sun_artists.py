@@ -31,7 +31,7 @@ from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from matplotlib.transforms import IdentityTransform
 
-from ..coordinates.sun_globe import R_SUN_M, globe_grid, latitude_name, longitude_name
+from ..coordinates.sun_globe import EQUATOR, R_SUN_M, globe_grid, latitude_name, longitude_name
 from .plasma import HARMONICS, emission_height
 
 LABEL_PT = 7.5  # the size of what is written on the image
@@ -319,9 +319,12 @@ class SunGrid(NamedLines):
         at round degrees."""
         view, gap = self.axes.bbox, renderer.points_to_pixels(1.5)
         sizes = np.array([self._size_of(renderer, word, fontsize=LABEL_PT) for word in words]) + 2 * gap
-        room = sizes.max(axis=0)
+        # (Half of the room each has, wherever on its line. All have the widest's,
+        # for even rows, but the equator's long name: that does not thin out the rest)
+        usual = sizes[[word != EQUATOR for word in words]].max(axis=0)
+        half = np.maximum(sizes, usual)[:, None] / 2
         away = np.hypot(*np.moveaxis(at - middle, -1, 0))
-        in_view = ((at - room / 2 >= view.min) & (at + room / 2 <= view.max)).all(axis=-1)
+        in_view = ((at - half >= view.min) & (at + half <= view.max)).all(axis=-1)
         in_view[:, ::4] = False  # (the crossings)
         if not in_view.any():
             return []
@@ -330,7 +333,7 @@ class SunGrid(NamedLines):
         good = in_view & halfway if in_view[:, halfway].any() else in_view
         row = np.where(good, away, np.inf).min(axis=0).argmin()
         order = order[np.lexsort((np.abs(order - row), ~halfway))]
-        steps = (np.abs(np.diff(at[:, row], axis=0)) / room).max(axis=-1)
+        steps = (np.abs(np.diff(at[:, row], axis=0)) / (half[1:] + half[:-1])[:, 0]).max(axis=-1)
         widest = np.nanmax(steps) if np.isfinite(steps).any() else 1.0
         every = next((n for n in (1, 2, 3) if n * widest >= 1), 6)
 
@@ -338,19 +341,19 @@ class SunGrid(NamedLines):
         # of it, and on one side at least the next name, too. (Halfway between
         # them the lines that cross its own are as far as they can be.)
         centre, radius = disk
-        has_room = np.hypot(*np.moveaxis(np.abs(at - centre) + room / 2, -1, 0)) < radius
+        has_room = np.hypot(*np.moveaxis(np.abs(at - centre) + half, -1, 0)) < radius
         if every == 1:
-            clear = ~(np.abs(np.diff(at, axis=0)) < room / 2).all(axis=-1)
-            has_room[1:] &= clear
-            has_room[:-1] &= clear
-        roomy = (np.abs(at[every:] - at[:-every]) >= room).any(axis=-1)
+            apart = np.abs(np.diff(at, axis=0))  # (NaN beside a line that is not seen there)
+            has_room[1:] &= ~(apart < half[1:]).all(axis=-1)
+            has_room[:-1] &= ~(apart < half[:-1]).all(axis=-1)
+        roomy = (np.abs(at[every:] - at[:-every]) >= half[every:] + half[:-every]).any(axis=-1)
         beside = np.zeros_like(has_room)
         beside[every:] |= roomy
         beside[:-every] |= roomy
         has_room &= beside
         for q in (1, 3):
             for crossing in (at[:, :-1:4], at[:, 4::4]):
-                in_view[:, q::4] &= ~(np.abs(at[:, q::4] - crossing) < room / 2).all(axis=-1)
+                in_view[:, q::4] &= ~(np.abs(at[:, q::4] - crossing) < half).all(axis=-1)
 
         names = []
         for i in np.argsort(away[:, row]):
