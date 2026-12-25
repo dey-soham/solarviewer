@@ -61,6 +61,11 @@ class Settings(NamedTuple):
     rms_box: Optional[tuple] = None  # (x1, x2, y1, y2), ends excluded; None: each image's own first box
     sun_radius: float = SUN_RADIUS_ARCMIN  # arcmin round the Sun the ratios are given in, 0: everywhere
     target_size: int = 0  # downsample to about this many pixels along the longer side, 0: not
+    # Of cubes: the plane with this number (see planes.py), of images with
+    # ``of_planes`` of them; of one with another number the first. None: of
+    # any, and an image without this plane is not measured
+    plane: int = 0
+    of_planes: Optional[int] = None
 
 
 class RegionSpec(NamedTuple):

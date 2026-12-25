@@ -215,20 +215,26 @@ class FittingMixin:
             say_region_needed(self)
             return
 
-        imagename = current_tab.imagename
-
         # CASA imfit fits only the planes an image has: a derived product
         # (L, Lfrac, ...) on screen is fitted as Stokes I, and the user told so
         combo = getattr(current_tab, "stokes_combo", None)
         shown = combo.currentText() if combo is not None else "I"
         stokes = shown if shown in (*STANDARD_STOKES, *CORRELATIONS) else "I"
         notes = []
-        if shown != stokes:
+        difference = current_tab.difference_title()
+        if difference:
+            stokes = ""  # (the file of a difference holds what is shown alone)
+            notes.append(f"The fit is of the {current_tab.difference_name()} shown, {difference}.")
+        elif shown != stokes:
             notes.append(f"The image shows {shown}, which cannot be fitted: the fit uses Stokes I.")
         region = current_tab.selected_region
         if region.shape == "ellipse" or region.angle:  # (imfit takes an upright box)
             what = "an ellipse" if region.shape == "ellipse" else "a turned rectangle"
             notes.append(f"The region is {what}: the fit takes every pixel of the box around it.")
+
+        plane = current_tab.plane_shown().label
+        if plane and not difference:
+            notes.append(f"The fit is of the plane shown, {plane}.")
 
         # Ask user about zero-level offset
         dooff = ask_fit_offset(self, "\n".join(notes))
@@ -266,29 +272,30 @@ class FittingMixin:
 
             stop = threading.Event()
             try:
-                returncode, stdout, stderr = run_in_thread(
-                    self,
-                    "Fitting a Gaussian…",
-                    run_imfit_process,
-                    [
-                        sys.executable,
-                        "-m",
-                        "solar_radio_image_viewer.processing.imfit",
-                        os.path.abspath(readable_image_path(imagename)),
-                        box,
-                        os.path.abspath(result_file),
-                        str(dooff),
-                        stokes,
-                    ],
-                    env,
-                    (
-                        os.getcwd()
-                        if os.access(os.getcwd(), os.W_OK)
-                        else tempfile.gettempdir()
-                    ),
-                    stop,
-                    result_file,
-                )
+                with current_tab.shown_as_file() as imagename:
+                    returncode, stdout, stderr = run_in_thread(
+                        self,
+                        "Fitting a Gaussian…",
+                        run_imfit_process,
+                        [
+                            sys.executable,
+                            "-m",
+                            "solar_radio_image_viewer.processing.imfit",
+                            os.path.abspath(readable_image_path(imagename)),
+                            box,
+                            os.path.abspath(result_file),
+                            str(dooff),
+                            stokes,
+                        ],
+                        env,
+                        (
+                            os.getcwd()
+                            if os.access(os.getcwd(), os.W_OK)
+                            else tempfile.gettempdir()
+                        ),
+                        stop,
+                        result_file,
+                    )
             except Cancelled:
                 stop.set()
                 self.statusBar().showMessage("Gaussian fit cancelled", 3000)

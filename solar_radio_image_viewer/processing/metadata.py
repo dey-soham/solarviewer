@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 from .dependencies import IA
 from .fits_io import is_fits, readable_image_path
-from .image_meta import fits_header
+from .image_meta import fits_header, header_time, utc_time
 from .stokes import fits_stokes_labels, unit_name
 
 logger = logging.getLogger(__name__)
@@ -36,7 +36,11 @@ _OTHER_AXES = {
     "VELO": ("Velocity", "channel"),
     "VRAD": ("Velocity", "channel"),
     "VOPT": ("Velocity", "channel"),
+    "FELO": ("Velocity", "channel"),
+    "BETA": ("Velocity", "channel"),
+    "ZOPT": ("Redshift", "channel"),
     "WAVE": ("Wavelength", "channel"),
+    "AWAV": ("Wavelength", "channel"),
     "STOKES": ("Stokes", "plane"),
     "TIME": ("Time", "time"),
 }
@@ -190,20 +194,12 @@ def _observation(header):
 
 def _date_text(header):
     """When the image was observed, "2023-03-10 13:25:00.3 UTC", or None."""
-    when = next((str(header[key]).strip() for key in ("DATE-OBS", "DATE_OBS", "STARTOBS", "T_OBS") if header.get(key)), "")
-    if not when or when.startswith("1858-11-17"):  # (day 0 of CASA's dates: it has none)
-        return None
-    found = re.fullmatch(r"(\d{4}-\d\d-\d\d)(?:[T ]([\d:]+)(\.\d+)?Z?)?", when)
-    if not found:
-        return when
-    day, clock, fraction = found.groups()
-    if not clock:  # (SOHO keeps the two apart)
-        clock = str(header.get("TIME-OBS") or "").strip()
-    if not clock:
-        return day
-    if fraction and fraction.strip(".0"):
-        clock += fraction.rstrip("0")
-    return f"{day} {clock} {str(header.get('TIMESYS') or 'UTC').strip()}"
+    text = header_time(header)
+    if utc_time(text) is None:  # (the day alone, or nothing that can be read)
+        return text
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return f"{text.replace('T', ' ')} UTC"
 
 
 def _spectral(header, axes):

@@ -229,6 +229,16 @@ def _heads(items, suns):
     return heads
 
 
+def _beam(beam):
+    """The major and minor axis (FWHM, arcsec) and position angle (degrees)
+    of a CASA ``beam``, or None."""
+    try:
+        major, minor = beam_arcsec(beam)
+        return (major, minor, float(beam["positionangle"]["value"])) if major > 0 and minor > 0 else None
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 class _Image:
     """An image as the viewer shows it, and what turns its numbers into others."""
 
@@ -246,6 +256,8 @@ class _Image:
                 tuple(int(v) for v in box),
                 settings.target_size,
                 sun_radius=settings.sun_radius,
+                plane=settings.plane,
+                of_planes=settings.of_planes,
             )
         self.pix = read.pix
         # Every ``step``th pixel was read (one CASA cannot open is read whole)
@@ -280,16 +292,18 @@ class _Image:
     @cached_property
     def beam(self):
         """The major and minor axis (FWHM, arcsec) and position angle
-        (degrees) of its beam, None without one. Of an image with a beam for
-        each plane, the first."""
-        beam = self._read.psf
-        if beam and "beams" in beam:
-            beam = beam["beams"].get("*0", {}).get("*0")
-        try:
-            major, minor = beam_arcsec(beam)
-            return (major, minor, float(beam["positionangle"]["value"])) if major > 0 and minor > 0 else None
-        except (KeyError, TypeError, ValueError):
+        (degrees) of its beam, None without one."""
+        return _beam(self._read.psf)
+
+    @cached_property
+    def kelvin_per_jansky(self):
+        """The brightness temperature (K) of 1 Jy/beam, None where it is not
+        known: of a cube one for all its planes, by the first channel and its
+        beam, as the viewer converts it (processing/maps.py)."""
+        beam = _beam(self._read.info.beam) if self._read.info is not None else self.beam
+        if beam is None or not self.frame.frequency:
             return None
+        return kelvin_in_beam(self.frame.frequency, beam[0], beam[1])
 
     @cached_property
     def noise(self):
@@ -419,9 +433,8 @@ class Measured:
         """The brightness temperature in K of the maximum."""
         kind, scale = _brightness_unit(self.image.unit)
         peak = float(self.maximum) * scale
-        if kind == "beam" and self.image.beam and self.image.frame.frequency:
-            major, minor, _angle = self.image.beam
-            return peak * kelvin_in_beam(self.image.frame.frequency, major, minor)
+        if kind == "beam" and self.image.kelvin_per_jansky:
+            return peak * self.image.kelvin_per_jansky
         return peak if kind == "K" else None
 
     @property

@@ -30,15 +30,17 @@ def _files(count):
 
 
 class FileListWindow(QDialog):
-    """The files ``pane`` steps through, by name, the one shown in bold:
-    to find one and open it. It follows the pane (``refresh``): to another
-    folder or filter, to files written since, and to the image shown."""
+    """The files ``pane`` steps through, by name, the one shown in bold and
+    the base of a difference named so: to find one and open it. It follows
+    the pane (``refresh``): to another folder or filter, to files written
+    since, and to the image shown."""
 
     def __init__(self, pane):
         super().__init__(pane)
         self._pane = pane
         self._listed = []  # the paths in the list, in its order
         self._shown = None  # the path in bold ("" when the list leaves it out)
+        self._base = ""  # the path marked as the base of the difference shown
         self.setWindowTitle("File list")
         set_hand_cursor(self)
         self.setMinimumSize(440, 300)
@@ -106,6 +108,10 @@ class FileListWindow(QDialog):
         shown = files[place] if 0 <= place < len(files) else ""
         if shown != self._shown:
             self._mark(place, shown)
+        place = pane.base_place()
+        base = files[place] if place >= 0 else ""
+        if base != self._base:
+            self._name_base(base)
         folder = pane._remote_base_dir if pane._is_remote_mode else pane._file_base_dir
         self.folder.setFullText(folder or "")
         self._say()
@@ -134,6 +140,8 @@ class FileListWindow(QDialog):
         self._listed = list(files)
         if not kept:
             self._shown = None  # (all new: the image shown is to be found again)
+        if self._base not in kept:
+            self._base = ""
         self._search()
 
     def _mark(self, place, shown):
@@ -147,6 +155,15 @@ class FileListWindow(QDialog):
         if place >= 0 and not self.list.item(place).isHidden():
             self.list.setCurrentRow(place)
             self._scroll_to_current()
+
+    def _name_base(self, base):
+        """The image others are compared with is ``base``, or none ("")."""
+        for row, path in enumerate(self._listed):
+            if path in (base, self._base):
+                item, name = self.list.item(row), os.path.basename(path.rstrip("/"))
+                item.setText(f"{name} · base" if path == base else name)
+                item.setToolTip(f"{path}\nThe others are compared with this one" if path == base else path)
+        self._base = base
 
     def _scroll_to_current(self):
         """The file selected is in sight, with those around it."""

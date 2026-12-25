@@ -28,7 +28,7 @@ from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
 from ..ui.busy import busy
-from ..ui.errors import IMAGE_NEEDED
+from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -236,8 +236,8 @@ class PresetsMixin:
 
     Host attributes/methods used:
 
-    ``blank_product_note``, ``cmap_combo``, ``current_header``,
-    ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
+    ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
+    ``compared``, ``current_header``, ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
     ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``vmax_entry``, ``vmin_entry``
@@ -271,7 +271,13 @@ class PresetsMixin:
 
     def range_by(self, mode):
         """(vmin, vmax) of what is drawn, by a compute_range mode, and what
-        else is to be said of it. One in σ takes the noise in the RMS box,
+        else is to be said of it. That of a difference reaches as far to both
+        sides of no change."""
+        vmin, vmax, note = self._range_found(mode)
+        return *self.about_the_middle(vmin, vmax), note
+
+    def _range_found(self, mode):
+        """range_by's work, of the values as they are. One in σ takes the noise in the RMS box,
         as all else in σ, or without any there the spread of the whole
         image; one with nothing between its ends is the whole range."""
         data = self.display_data()
@@ -390,7 +396,7 @@ class PresetsMixin:
             )
             return
         match = None
-        if self._presets_automatic():
+        if self._presets_automatic() and self.compared is None:
             match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         if match is None:
             self._opened_display = Preset("", "minmax", stretch, cmap, None, self._current_gamma())
@@ -502,6 +508,7 @@ class PresetMenuMixin:
         )
         self.background_action.triggered.connect(lambda checked=False: self._apply_to_current_tab("set_background_subtraction", checked))
         radial_menu.addAction(self.background_action)
+        radial_menu.setToolTipsVisible(True)
         radial_menu.aboutToShow.connect(self._check_radial_filter_action)
 
     def _check_radial_filter_action(self):
@@ -513,5 +520,9 @@ class PresetMenuMixin:
         if action is not None:
             action.setChecked(True)
         has = bool(tab is not None and hasattr(tab, "has_background") and tab.has_background())
-        self.background_action.setEnabled(has)
+        itself = getattr(tab, "compared", None) is None
+        for action in (*self.radial_filter_actions.values(), self.background_action):
+            action.setEnabled(itself)
+            action.setToolTip("" if itself else ITSELF_NEEDED)
+        self.background_action.setEnabled(has and itself)
         self.background_action.setChecked(has and tab.background_subtracted)

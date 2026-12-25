@@ -36,6 +36,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.image_meta import header_time, utc_time
 from .activity import Spinner, activity
 from .date_picker import attach_date_picker
 from .download_parts import (
@@ -122,15 +123,10 @@ def _file_times(path):
             if not holds_its_data(hdul):
                 return None
             for hdu in hdul[:2]:  # (a compressed image's header is in the second)
-                times = []
-                for keys in (("DATE-OBS", "DATE_OBS", "DATE-BEG"), ("DATE-END", "DATE_END")):
-                    text = next((str(hdu.header[k]) for k in keys if hdu.header.get(k)), "")
-                    try:
-                        times.append(datetime.fromisoformat(text.strip().rstrip("Z").replace("/", "-")[:19]))
-                    except ValueError:
-                        times.append(None)
-                if times[0] is not None:
-                    return times[0], max(times[0], times[1] or times[0])
+                first = utc_time(header_time(hdu.header))
+                if first is not None:
+                    last = utc_time(hdu.header.get("DATE-END") or hdu.header.get("DATE_END"))
+                    return first, max(first, last or first)
     return None
 
 
