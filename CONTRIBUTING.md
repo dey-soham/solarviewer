@@ -52,7 +52,16 @@ by position: an image may hold only I and V. Derived products (L, Lfrac,
 Vfrac, ...) are computed once, in `stokes_product`.
 
 **FITS or CASA** is decided by `is_fits()` and `is_casa_image()` in
-`processing/fits_io.py`; don't test file extensions by hand.
+`processing/fits_io.py`; don't test file extensions by hand. Open a FITS image
+by its `readable_image_path()`: compressed files, and those whose axes have
+names or units of their own (`processing/solar_axes.py`), are read from a copy
+that CASA and astropy both understand.
+
+**What a header says** is read in one place for the whole application: when an
+image was taken by `processing/image_meta.header_time()`, its frequency by
+`plane_frequency()` there, what took it by
+`processing/instruments.image_source()`, the planes of a cube by
+`processing/planes.py`. No list of keywords of your own.
 
 **The file and its views.** Solar X/Y and K are views of the file the user
 opened (`tools/converted_view.py`). Name, save beside, or hand on
@@ -62,7 +71,14 @@ the temporary folder, or one fetched from a server
 
 **A series of images** is read and measured by `processing/series.py`, in
 worker processes: don't open the images of a folder one after the other in a
-feature of your own.
+feature of your own. While images are played, what passes over a pane are
+finished pictures (`processing/pictures.py`), the same to the pixel as the
+pane's own: whatever is new on an image has to be drawn in both, or
+`Player.why_not()` says why that image cannot be played.
+
+**What a pane is set to** comes back with a session. A feature that keeps
+something new about a pane registers it with `core/session.pane_entry()`: how
+it is saved, how it is put back.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
@@ -83,8 +99,8 @@ process of its own (`ui/indicator.py`) keeps the pill moving while the GUI
 thread is held up. For work in a QThread use `begin_activity(blocking=False)`
 or `track_thread()`, and inside a window `Spinner` or `ActivityLabel`.
 Batch work over many files runs in worker processes with
-`ui/batch.BatchRunner` (`BatchDialogMixin` for dialogs), so the window stays
-responsive and Abort works at once.
+`ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
+the window stays responsive and Abort works at once.
 
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
@@ -108,7 +124,15 @@ way has `work_to_stop()`, which says what closing it stops, and
 **Archives.** A list fetched from an archive (`solar_context/archives.py`) is
 `""` or empty when the archive has nothing for that day, and `None` when it
 could not be had. The two are told apart as far as the screen: "no flares" and
-"the list could not be fetched" are different news.
+"the list could not be fetched" are different news. The downloaders raise
+`ArchiveError` or `ArchiveUnreachable` for the second.
+
+**Files the user keeps** are written through
+`utils/whole_files.whole_file(path)`, which gives them their name once they are
+complete, and what a server sent is looked at with `check_whole()` before.
+
+**Commands in a terminal** take their options from
+`utils/command_line.command()`: one help, `--theme` and `--version` for all.
 
 **Exit.** At exit PyQt destroys the windows Python still owns, and Python
 code that runs during that teardown can crash it (`ui/qt_exit.py` says why).
@@ -119,7 +143,10 @@ pass its removal to `ui/qt_exit.before_qt_exit()`.
 widget by its class or a role (`setObjectName`), not with a stylesheet of its
 own or a literal colour. What cannot be a role (a painter, a plot, rich text)
 reads the palette through `themed(widget, style)`, so it follows a theme
-change; plots in a window use `ui/plot_theme.py`. Windows of their own
+change; plots in a window use `ui/plot_theme.py`. Numbers in columns are set in
+the monospace font with `set_mono(widget)`, or `mono_font(points)` where they
+are painted: a font set on a widget is overruled by the stylesheet. A page of
+controls that may need to scroll is a `ui/widgets.ScrollPage`. Windows of their own
 process start with `create_app(theme)` like the main one. Dialogs end in
 `ui/widgets.button_bar`, the main action last. A place that has nothing to
 show yet says how to fill it (`ui/widgets.empty_page`).
