@@ -73,10 +73,15 @@ class Facts(NamedTuple):
     one_scale: bool  # the layers are full at one value: all in one unit, or in K
 
     @property
+    def shown(self):
+        """The numbers of the layers to be seen."""
+        return [i for i, drawn in enumerate(self.layers) if self.composite.layers[i].shown and not drawn.error]
+
+    @property
     def coloured(self):
         """The numbers of the layers that give colour. Without any the pictures
         have their own colours, not grey."""
-        shown = [i for i, drawn in enumerate(self.layers) if self.composite.layers[i].shown and not drawn.error]
+        shown = self.shown
         if not self.composite.colour or (self.composite.kind == "polarisation" and 0 not in shown):
             return []  # (without Stokes I there is no light)
         return shown

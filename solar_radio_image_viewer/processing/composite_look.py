@@ -1,36 +1,32 @@
 """
-What is said and drawn over a composite (processing/composite.py): its title
-and its key, and the key, the contours with their names, the Sun's limb and
-the beams as Matplotlib artists on the axes of the image it is drawn in.
+A composite (processing/composite.py) in Matplotlib axes: its picture, its
+contours with their names, its key, the beams and the Sun's limb.
 
-The words are written from the numbers it is drawn with (``Drawing.facts``), so
-that they say what is seen. On the axes of an ``image`` (imshow's)::
+On the axes of an ``image`` (imshow's), which are those of the ``place`` that
+the ``drawing`` was made for::
 
     draw_as(image, lambda: drawing)   # the composite in the image's place
     draw_over(axes, drawing)          # the contours and the limb
+    axes.set_title(title(drawing.facts))   # (of composite_words)
     key = Key(axes, drawing, dark)
     right = key.fit(left, right, bottom, top)   # the margins of the axes
     marks = draw_marks(axes, drawing)
 
 The marks, names and beams, stand where the view puts them: when that has
 changed they are removed and drawn again, and ``key.settle()`` finds the key
-its place on the image. No Qt here.
+its place on the image. What the window has is what a file gets; there the key
+is whole (:meth:`Key.whole`). No Qt here.
 """
 
 import math
 from contextlib import contextmanager
 from functools import lru_cache
-from typing import NamedTuple
 
 import numpy as np
 
 from .colour_mixing import UNPOLARISED, Signed, Table, mix
 from .composite import CASING, CASING_ALPHA, DASHES
-from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
-
-NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
-SOON = 0.5  # seconds: what is no further from the title's time is not said to be
-FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
+from .composite_words import names_beside, short_number, words
 
 SIZE = 8.5  # of the key's text and of the names, in points
 INK, INK_SOFT = "#e9e9ed", "#a7aabd"  # of what lies on the image
@@ -42,343 +38,6 @@ _GAP, _EDGE = 12, 10  # points between the image and the key beside it, and the 
 _ENOUGH = 0.98  # of the image's size is left where the key stands beside it
 MOST_NAMES = 5  # contours have their names beside them up to so many
 _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
-
-
-# ------------------------------------------------------------------- the words
-
-
-class Row(NamedTuple):
-    """What is said of an image: in the key, in the list of the layers."""
-
-    name: str  # "110.7 MHz", "AIA 171 Å", "13:26:01.2", "Stokes V"
-    offset: str = ""  # its time against the title's: "+2.4 s"
-    value: str = ""  # its peak; of a picture the part of the sky it is seen in: "2.3–6.3 R☉"
-    far: bool = False  # its time is so far from the title's that this is a warning
-    drawn: bool = True
-
-
-class Words(NamedTuple):
-    """The key of a composite."""
-
-    pictures: tuple  # (the picture's number, Row) of those shown
-    heading: tuple  # over the names and over the values of the layers
-    layers: tuple  # (the layer's number, Row) of those shown, the highest frequency first
-    foot: tuple  # the lines under them: how the images are scaled
-    short: str  # that, where there is little room
-
-
-def title(facts, over="", tenths=None):
-    """The title of a composite: "2023-03-10 13:29:49.7 UT · 6 frequencies,
-    27.9–110.7 MHz over AIA 171 Å". ``over`` names the image shown where contours
-    alone lie over it. ``tenths`` of a second: None as the time has them, True
-    or False for the frames of a video, whose titles should keep their length."""
-    what, shown, when = _what(facts), _shown(facts), facts.time
-    if facts.composite.kind == "times":
-        days = sorted({facts.layers[i].time.date() for i in shown if facts.layers[i].time})
-        return " · ".join([" to ".join(dict.fromkeys(str(day) for day in (*days[:1], *days[-1:]))), what] if days else [what])
-    under = [facts.pictures[i].name or "an image" for i in facts.under] or ([over] if over else [])
-    if shown and under:
-        what += f" over {_listed(under)}"
-    return f"{when:%Y-%m-%d} {_clock(when, tenths)} UT · {what}" if when else what
-
-
-def tab_text(facts):
-    """The same for a tab: "13:29:49 · 6 frequencies"."""
-    what = _what(facts, short=True)
-    if len(_shown(facts)) == 1 and facts.under:
-        what += f" over {_listed([facts.pictures[i].name or 'an image' for i in facts.under])}"
-    return f"{facts.time:%H:%M:%S} · {what}" if facts.time else what
-
-
-def words(facts, kelvin=False):
-    """The :class:`Words` of a composite's key. ``kelvin``: peaks in K where
-    that is known (the viewer's switch to brightness temperature)."""
-    composite = facts.composite
-    kind, layers = composite.kind, [i for i, layer in enumerate(composite.layers) if layer.shown]
-    if kind == "frequencies":
-        layers.reverse()  # (as in a spectrum the highest is on top)
-    pictures = tuple((i, picture_row(facts, i)) for i, picture in enumerate(composite.pictures) if picture.shown)
-    heading, foot, short = ("", ""), (), ""
-    if layers:
-        heading = {"times": "UT"}.get(kind, ""), _heading(facts, kelvin)
-        foot, short = _FEET[kind](facts, kelvin)
-    elif len(pictures) > 1:
-        foot, short = ("Each on its own range",), "Each on its own range"
-    return Words(pictures, heading, tuple((i, layer_row(facts, i, kelvin)) for i in layers), tuple(foot), short)
-
-
-def layer_row(facts, number, kelvin=False):
-    """The :class:`Row` of a layer, shown or not."""
-    composite, drawn = facts.composite, facts.layers[number]
-    layer = composite.layers[number]
-    if composite.kind == "times" and drawn.time:
-        days = {other.time.date() for other in facts.layers if other.time}
-        tenths = any(other.time.microsecond for other in facts.layers if other.time)
-        name = (f"{drawn.time:%m-%d} " if len(days) > 1 else "") + _clock(drawn.time, tenths)
-    elif composite.kind == "times":
-        name = _offset(layer.offset) or "the title's time"
-    elif composite.kind == "polarisation":
-        name = f"Stokes {layer.stokes}"
-    elif drawn.frequency:
-        others = [other.frequency for other in facts.layers if other.frequency]
-        name = frequency_text(drawn.frequency, _decimals(others))
-    else:
-        name = drawn.name or f"Image {number + 1}"
-    if drawn.error:
-        return Row(name, "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
-    offset = "" if composite.kind == "times" else _offset_of(drawn, facts.time)
-    return Row(name, offset, _value(facts, number, kelvin))
-
-
-def picture_row(facts, number):
-    """The :class:`Row` of a picture under the colours, shown or not."""
-    drawn = facts.pictures[number]
-    if drawn.error:
-        return Row(drawn.name or "Image", "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
-    value, (inner, outer) = "", drawn.ring
-    if len(facts.under) > 1 and outer:
-        value = f"{_short(inner)}–{_short(outer)} R☉" if inner else f"to {_short(outer)} R☉"
-    limit = FAR if facts.composite.pictures[number].ring[0] is None else FAR_CORONA
-    far = bool(facts.time and drawn.time and abs((drawn.time - facts.time).total_seconds()) >= limit)
-    return Row(drawn.name or "Image", _offset_of(drawn, facts.time), value, far)
-
-
-def figure_text(value):
-    """A ``value`` to three figures, its thousands apart: "141 000",
-    "0.0123", from a million on "5.95 × 10⁶"."""
-    if not math.isfinite(value):
-        return "–"
-    mantissa, _, exponent = f"{abs(value):.2e}".partition("e")
-    power, sign = int(exponent), "−" if value < 0 else ""
-    if value and not -3 <= power < 6:
-        return f"{sign}{mantissa} × 10{str(power).translate(_RAISED)}"
-    # (rounded first: 999.6 is 1 000)
-    return sign + f"{float(f'{mantissa}e{power}'):,.{max(0, 2 - power) if value else 0}f}".replace(",", " ")
-
-
-_RAISED = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
-
-
-def _what(facts, short=False):
-    """What is shown, without the time and what it lies over."""
-    kind, shown = facts.composite.kind, _shown(facts)
-    drawn = [facts.layers[i] for i in shown]
-    if not drawn:
-        return _listed([facts.pictures[i].name or "an image" for i in facts.under]) or "No image"
-    names = [layer.name or "an image" for layer in drawn]
-    frequencies = sorted({layer.frequency for layer in drawn if layer.frequency})
-    one = frequency_text(frequencies[0]) if frequencies else names[0]
-    if kind == "polarisation":
-        said = [f"Stokes {_listed([facts.composite.layers[i].stokes for i in shown])}"]
-        return " · ".join(said if short or not frequencies else [one, *said])
-    if kind == "times":
-        times = f"{_number(len(drawn))} time{'s' if len(drawn) > 1 else ''}"
-        return times if short else f"{one} at {times}"
-    if kind == "channels":
-        words_ = [name.rpartition(" Å")[0].rpartition(" ") for name in names]
-        if len({before for before, _, _ in words_}) == 1 and all(wave for _, _, wave in words_):
-            return f"{words_[0][0]} {_listed([wave for _, _, wave in words_])} Å"
-        return _listed(names)
-    if len(drawn) == 1:
-        return one
-    if len(frequencies) < len(drawn):  # (some do not say, or two are of one frequency)
-        return f"{len(drawn)} images"
-    count = f"{len(drawn)} frequencies"
-    if short:
-        return count
-    low, high = (frequency_text(f, _decimals(frequencies)) for f in (frequencies[0], frequencies[-1]))
-    unit = " " + high.rpartition(" ")[2]
-    return f"{count}, {low.removesuffix(unit)}–{high}"
-
-
-def _shown(facts):
-    """The numbers of the layers that are shown and have an image."""
-    return [i for i, drawn in enumerate(facts.layers) if facts.composite.layers[i].shown and not drawn.error]
-
-
-def _heading(facts, kelvin):
-    """What the values of the layers are."""
-    kind, shown = facts.composite.kind, _shown(facts)
-    units = {_unit(facts.layers[i], kelvin) for i in shown if not facts.layers[i].browse}
-    if not units or kind == "polarisation":
-        return ""
-    unit = units.pop() if len(units) == 1 else ""
-    if kind == "channels":
-        return unit
-    return f"{'Peak' if _to_their_peaks(facts) or facts.one_scale else 'Full at'}{', ' if unit else ''}{unit}"
-
-
-def _value(facts, number, kelvin):
-    """What the key says of a layer beside its name: its peak, or where it is
-    full if that is not its peak. Nothing of a picture of 8 bits, whose values
-    were not measured."""
-    drawn, kind, shown = facts.layers[number], facts.composite.kind, _shown(facts)
-    if drawn.browse:
-        return ""
-    several = len({_unit(facts.layers[i], kelvin) for i in shown}) > 1
-    unit = f" {_unit(drawn, kelvin)}" if several or kind == "polarisation" else ""
-    if kind == "channels":
-        return f"to {_figure(drawn, drawn.range.high, kelvin)}{unit}"
-    own = kind == "polarisation" or facts.one_scale or _to_their_peaks(facts)
-    return _figure(drawn, drawn.peak if own else drawn.range.high, kelvin) + unit
-
-
-def _to_their_peaks(facts):
-    """Whether each layer is full at its own peak."""
-    return all(math.isclose(facts.layers[i].range.high, facts.layers[i].peak, rel_tol=1e-6) for i in _shown(facts))
-
-
-def _figure(drawn, value, kelvin):
-    return figure_text(value * drawn.kelvin if kelvin and drawn.kelvin else value)
-
-
-def _unit(drawn, kelvin):
-    return "K" if kelvin and drawn.kelvin else drawn.unit
-
-
-# --- the lines under the key
-
-
-def _foot_of_frequencies(facts, kelvin):
-    composite, shown = facts.composite, [facts.layers[i] for i in _shown(facts)]
-    if not shown:
-        return (), ""
-    # One scale: the value that is full, in K where they are in Jy/beam
-    in_kelvin = all(drawn.kelvin for drawn in shown) and (kelvin or len({drawn.unit for drawn in shown}) > 1 or facts.one_scale)
-    highs = [_figure(drawn, drawn.range.high, in_kelvin) for drawn in shown]
-    scale = ""
-    if len(shown) > 1:
-        scale = "Each to its own peak" if _to_their_peaks(facts) else "Each on its own range"
-        if facts.one_scale and len(set(highs)) == 1:
-            scale = f"One scale, to {highs[0]} {_unit(shown[0], in_kelvin)}".rstrip()
-    colour = lines = ""
-    if composite.colour:
-        colour = f"Colour from {_starts(shown)}"
-        if len(shown) == 1 and colour.endswith(" %") and _to_their_peaks(facts):
-            colour += " of the peak"
-    if composite.contours:
-        parts = [sorted(round(100 * level / drawn.range.high, 1) for level in drawn.levels) for drawn in shown]
-        every = sorted(set().union(*parts))
-        if every:
-            lines = f"line{'s' if len(every) > 1 else ''} at {_listed([_short(part) for part in every])} %"
-            if len(shown) > 1 and any(part != every for part in parts):
-                lines += " where clear of the noise"
-        else:
-            lines = "no lines, too close to the noise"
-    said = f"{colour}, {lines}"
-    if not (colour and lines) or len(shown) == 1 or len(said) > 36:
-        said = [colour, lines[:1].upper() + lines[1:]]
-    else:
-        said = [said]
-    return [line for line in (scale, *said) if line], scale.partition(",")[0]
-
-
-def _starts(layers):
-    """From where the ``layers`` have a colour, as the numbers have it: "10 %",
-    "5 σ", "10 % or 5 σ", and "5 to 20 %" where that was typed."""
-    parts, noise = set(), False
-    for drawn in layers:
-        if drawn.sigma and math.isclose(drawn.range.low, ABOVE_NOISE * drawn.sigma, rel_tol=1e-6):
-            noise = True
-        else:
-            parts.add(round(100 * drawn.range.low / drawn.range.high, 1) if drawn.range.high else 0.0)
-    said = [" to ".join(_short(part) for part in dict.fromkeys((min(parts), max(parts)))) + " %"] if parts else []
-    return " or ".join(said + ([f"{ABOVE_NOISE} σ"] if noise else []))
-
-
-def _foot_of_times(facts, kelvin):
-    shown = [facts.layers[i] for i in _shown(facts)]
-    if not shown:
-        return (), ""
-    if len({drawn.range for drawn in shown}) > 1:
-        scale = "Each on its own range"
-    else:
-        scale = "One scale"
-        if not any(drawn.browse for drawn in shown):
-            low, high = (_figure(shown[0], value, kelvin) for value in shown[0].range[:2])
-            scale += f", {low} to {high} {_unit(shown[0], kelvin)}".rstrip()
-        scale += ", square root"
-    return [scale] + (["Grey where nothing changed"] if len(shown) > 1 else []), scale.partition(",")[0]
-
-
-def _foot_of_channels(facts, kelvin):
-    count = len(_shown(facts))
-    if count < 2:
-        return (), ""
-    every = "both" if count == 2 else f"all {_number(count)}"
-    return (f"Each on its own range, {every}", "balanced to grey on the disk"), "Each on its own range"
-
-
-def _foot_of_stokes(facts, kelvin):
-    shown = _shown(facts)
-    if 0 not in shown:
-        return (), ""
-    i = facts.layers[0]
-    foot = [f"Brightness is Stokes I, to {_figure(i, i.range.high, kelvin)} {_unit(i, kelvin)}".rstrip()]
-    if 1 in shown and facts.layers[1].levels:
-        v = facts.layers[1]
-        at = _listed([_short(level / v.sigma) for level in sorted(v.levels) if level > 0])
-        foot.append(f"Lines where V reaches {at} σ, dashed where negative")
-    return foot, "Brightness is Stokes I"
-
-
-_FEET = {
-    "frequencies": _foot_of_frequencies,
-    "times": _foot_of_times,
-    "channels": _foot_of_channels,
-    "polarisation": _foot_of_stokes,
-}
-
-
-# --- small words
-
-
-def _clock(time, tenths=None):
-    tenths = time.microsecond if tenths is None else tenths
-    return f"{time:%H:%M:%S}" + (f".{time.microsecond // 100_000}" if tenths else "")
-
-
-def _offset_of(drawn, time):
-    if time is None:
-        return ""
-    return "no time" if drawn.time is None else _offset((drawn.time - time).total_seconds())
-
-
-def _offset(seconds):
-    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h"; "" for next to nothing."""
-    if abs(seconds) < SOON:
-        return ""
-    sign, tenths = "+" if seconds > 0 else "−", round(10 * abs(seconds))
-    if tenths < 600:
-        return f"{sign}{tenths / 10:.1f} s"
-    minutes, rest = divmod(round(abs(seconds)), 60)
-    if minutes < 60:
-        return f"{sign}{minutes} min {rest:02d} s"
-    hours, rest = divmod(round(abs(seconds) / 60), 60)
-    if hours < 24:
-        return f"{sign}{hours} h {rest:02d} min"
-    days, rest = divmod(round(abs(seconds) / 3600), 24)
-    return f"{sign}{days} d {rest:02d} h"
-
-
-def _listed(names):
-    """"a, b and c"."""
-    return " and ".join(part for part in (", ".join(names[:-1]), *names[-1:]) if part)
-
-
-def _number(count):
-    return NUMBERS[count] if count < len(NUMBERS) else str(count)
-
-
-def _short(value):
-    """A number without zeros at its end: "6.3", "30"."""
-    return f"{value:.4g}"
-
-
-def _decimals(frequencies, least=1):
-    """How many decimals tell the ``frequencies`` (Hz) apart in MHz or GHz."""
-    different = len(set(frequencies))
-    return next((n for n in range(least, 4) if len({frequency_text(f, n) for f in frequencies}) == different), 4)
 
 
 # ------------------------------------------------------------------ the picture
@@ -401,6 +60,7 @@ def draw_as(image, get_drawing):
         return drawing.pixels(*view_of(image.axes, magnification)), left, bottom, Affine2D()
 
     image.make_image = make_image
+    image.set_interpolation("nearest")  # (with "none" a PDF would not say how fine it wants it)
 
 
 def view_of(axes, magnification=1.0):
@@ -472,7 +132,7 @@ def _draw_beams(axes, drawing, size):
     from matplotlib.patheffects import Normal, Stroke
 
     layers, facts = drawing.composite.layers, drawing.facts
-    beams = [i for i in _shown(facts) if facts.layers[i].beam]
+    beams = [i for i in facts.shown if facts.layers[i].beam]
     beams.sort(key=lambda i: -facts.layers[i].beam[0] * facts.layers[i].beam[1])
     rings = []
     for i in beams:
@@ -497,40 +157,37 @@ def _draw_beams(axes, drawing, size):
     for ring, colour in rings:
         made += axes.plot(x + ring[:, 0], y + ring[:, 1], color="black", linewidth=2.4, alpha=0.45, **still)
         made += axes.plot(x + ring[:, 0], y + ring[:, 1], color=colour, linewidth=1.0, linestyle=(0, (3, 2)), **still)
-    made.append(axes.text(x, y0 + 9 * up, word, color="#d5d7e2", fontsize=size - 0.5, ha="center", va="baseline", zorder=5))
+    style = dict(color="#d5d7e2", fontsize=size - 0.5, ha="center", va="baseline", zorder=5)
+    made.append(axes.text(x, y0 + 9 * up, word, **style))
     made[-1].set_path_effects([Stroke(linewidth=2, foreground="black", alpha=0.5), Normal()])
     return made
 
 
 def _draw_names(axes, drawing, size):
-    """The frequency of each layer beside its contour, of all or of none: a
-    name missing among the others would look like a mistake."""
+    """The frequency of each layer beside its contour, of all those in the view
+    or of none: a name missing among the others would look like a mistake."""
     from matplotlib.patheffects import Stroke
 
-    facts, shown = drawing.facts, _shown(drawing.facts)
-    frequencies = [facts.layers[i].frequency for i in shown]
-    if facts.composite.kind != "frequencies" or not 1 < len(shown) <= MOST_NAMES or not all(frequencies):
+    names = names_beside(drawing.facts)
+    if not 1 < len(names) <= MOST_NAMES:
         return []
-    outlines = {i: [] for i in shown}
+    outlines = {}
     for line in drawing.lines():
         for path in line.paths:
             path = axes.transData.transform(path)
-            # (cut where the Sun hides it)
-            parts = np.split(path, np.flatnonzero(np.isnan(path).any(axis=1)))
-            outlines[line.layer] += [part[-len(part) + 1 :] if np.isnan(part[0]).any() else part for part in parts if len(part) > 8]
-    if not all(outlines.values()):
-        return []
-    # (whole MHz where they tell them apart)
-    whole = max(frequencies) < 1e9 and np.diff(sorted(frequencies)).min() >= 1.5e6
-    decimals = _decimals(frequencies, least=0 if whole else 1)
-    names = {i: frequency_text(facts.layers[i].frequency, decimals) for i in shown}
+            # (in parts, where the Sun hides some of it)
+            for part in np.split(path, np.flatnonzero(np.isnan(path).any(axis=1))):
+                part = part[~np.isnan(part).any(axis=1)]
+                if len(part) > 8:
+                    outlines.setdefault(line.layer, []).append(part)
     point = axes.figure.dpi / 72
     sizes = {i: np.array([_width(name, size, "medium"), size]) * point for i, name in names.items()}
     places = _places_beside(axes, drawing, outlines, sizes, point)
     made = []
     for i, place in places.items():
         x, y = axes.transData.inverted().transform(place)
-        style = dict(color=facts.composite.layers[i].colour, fontproperties=_font(names[i], size, "medium"), ha="center", va="center_baseline")
+        colour, font = drawing.composite.layers[i].colour, _font(names[i], size, "medium")
+        style = dict(color=colour, fontproperties=font, ha="center", va="center_baseline")
         # (the dark edge is a text of its own beneath: in a PDF the name stays a text)
         edge = axes.text(x, y, names[i], zorder=10.9, **style)
         edge.set_path_effects([Stroke(linewidth=2.6, foreground="black", alpha=0.75)])
@@ -539,8 +196,9 @@ def _draw_names(axes, drawing, size):
 
 
 def _places_beside(axes, drawing, outlines, sizes, point):
-    """{number: where its name of ``sizes`` has its middle}, on the screen;
-    empty if not every one has a place where its own contour is the nearest."""
+    """{number: where its name of ``sizes`` has its middle}, on the screen, of
+    the layers whose ``outlines`` are in the view; empty if there is not for
+    each a place where its own is the nearest."""
     from matplotlib.path import Path
 
     frame, light = axes.get_window_extent(), _light(axes, drawing)
@@ -551,16 +209,22 @@ def _places_beside(axes, drawing, outlines, sizes, point):
     if drawing.place.shows_the_sun:
         limb = _along(axes.transData.transform(np.column_stack(drawing.place.limb())), frame, 3 * point)
     points = {i: [_along(path, frame, 3 * point) for path in paths] for i, paths in outlines.items()}
-    wide = {i: [np.ptp(path, axis=0).prod() for path in paths] for i, paths in outlines.items()}
+    in_view = lambda along: ((along > frame.min) & (along < frame.max)).all(axis=1).any()
+    # The largest contour of each that is in the view: its name stands beside that
+    wide = {
+        i: max((np.ptp(path, axis=0).prod(), k) for k, path in enumerate(paths) if in_view(points[i][k]))
+        for i, paths in outlines.items()
+        if any(map(in_view, points[i]))
+    }
     placed, found = [], {}
     # How far a name is from the other contours and from its own, and whether it
     # is outside its source: less and less is asked, always that its own is the nearest
     for others, mine, outside in ((6, 2, True), (3, 2, False), (2, 0, False)):
-        for i in sorted(outlines, key=lambda i: -max(wide[i])):
-            own = int(np.argmax(wide[i]))
-            line = points[i][own]
-            if i in found or not len(line):
+        for i in sorted(wide, key=wide.get, reverse=True):
+            if i in found:
                 continue
+            own = wide[i][1]
+            line = points[i][own]
             line = line[:: -(-len(line) // 120)]
             away = line - outlines[i][own].mean(axis=0)
             away /= np.maximum(np.linalg.norm(away, axis=1), 1e-6)[:, None]
@@ -589,15 +253,14 @@ def _places_beside(axes, drawing, outlines, sizes, point):
                 fits &= ~inside(outlines[i][own])
             if not fits.any():
                 continue
-            low, high = (((edge - frame.min) / frame.size * cells).clip(0, cells - 1).astype(int) for edge in (at - half, at + half))
-            high += 1
-            (x0, y0), (x1, y1) = low.T, high.T
+            low, high = ((edge - frame.min) / frame.size * cells for edge in (at - half, at + half))
+            (x0, y0), (x1, y1) = low.clip(0, cells - 1).astype(int).T, high.clip(0, cells - 1).astype(int).T + 1
             under = (sums[y1, x1] - sums[y0, x1] - sums[y1, x0] + sums[y0, x0]) / ((x1 - x0) * (y1 - y0))
             worth = np.minimum(nearest, 40 * point) - 30 * point * covers - 40 * point * under
             best = at[np.argmax(np.where(fits, worth, -np.inf))]
             found[i] = best
             placed.append((best, half))
-    return found if len(found) == len(outlines) else {}
+    return found if len(found) == len(wide) else {}
 
 
 def _along(path, frame, step):
@@ -737,7 +400,8 @@ class Key:
         from matplotlib.offsetbox import AnchoredOffsetbox
 
         artist = AnchoredOffsetbox(
-            corner, child=self._box(1, INK, INK_SOFT, INK_SOFT, small=True), pad=0.75, borderpad=0.9, prop=dict(size=9)
+            corner, child=self._box(1, INK, INK_SOFT, INK_SOFT, small=True),
+            pad=0.75, borderpad=0.9, prop=dict(size=self.size + 0.5),
         )
         artist.patch.set(facecolor=_GROUND, edgecolor="none", alpha=0.74)
         artist.patch.set_boxstyle("round", pad=0, rounding_size=0.45)
@@ -796,10 +460,8 @@ class Key:
     def _widths(self, columns):
         """(of each column of the rows, of the whole box), in points."""
         rows, small = self._rows(), self.size - 0.5
-        widths = [
-            max((_width(texts[k], small if ramp is None else self.size, _WEIGHTS[k]) for ramp, texts, _ in rows), default=0)
-            for k in range(columns)
-        ]
+        wide = lambda ramp, text, k: _width(text, small if ramp is None else self.size, _WEIGHTS[k])
+        widths = [max((wide(ramp, texts[k], k) for ramp, texts, _ in rows), default=0) for k in range(columns)]
         lines = self.words.foot if columns == 3 else (self.words.short,)
         table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if rows else 0
         patch = _PATCH[0] if self._polarised() else 0
@@ -839,7 +501,8 @@ class Key:
                     at, side = (x, "left") if k == 0 else (x + width, "right")
                     colour = soft if ramp in (None, _NO_IMAGE_RAMP) else (warning if far else soft) if k == 1 else ink
                     font = _font(text, size - (ramp is None) * 0.5, _WEIGHTS[k])
-                    table.add_artist(Text(at, y, text, color=colour, fontproperties=font, ha=side, va="center_baseline"))
+                    style = dict(color=colour, fontproperties=font, ha=side, va="center_baseline")
+                    table.add_artist(Text(at, y, text, **style))
                 x += width + _COLUMN_GAP if width else 0
         return table
 
@@ -916,7 +579,7 @@ def _polarised_patch(full, ink, soft, size, small):
     colours = mix(values, Signed(Table(0, 1, UNPOLARISED), (0, 0), full), threads=False)
     area = DrawingArea(width + 4, height + 38)
     area.add_artist(_small_image(area, (0, 26, width, height), colours[..., :3]))
-    middle, end = width / 2, f"{_short(100 * full)} %"
+    middle, end = width / 2, f"{short_number(100 * full)} %"
     for x, y, text, colour, side in (
         (middle, height + 30, "V/I, light is I" if small else "V/I", soft, "center"),
         (0, 16, f"−{end}", ink, "left"),
