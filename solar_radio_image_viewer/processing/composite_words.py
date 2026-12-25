@@ -42,12 +42,12 @@ def title(facts, over="", tenths=None):
     alone lie over it. ``tenths`` of a second: None as the time has them, True
     or False for the frames of a video, whose titles should keep their length."""
     what, shown, when = _what(facts), facts.shown, facts.time
-    if facts.composite.kind == "times":
-        days = sorted({str(facts.layers[i].time.date()) for i in shown if facts.layers[i].time})
-        return " · ".join([" to ".join(dict.fromkeys(days[:1] + days[-1:])), what] if days else [what])
     under = [facts.pictures[i].name or "an image" for i in facts.under] or ([over] if over else [])
     if shown and under:
         what += f" over {_listed(under)}"
+    if facts.composite.kind == "times":
+        days = sorted({str(facts.layers[i].time.date()) for i in shown if facts.layers[i].time})
+        return " · ".join([" to ".join(dict.fromkeys(days[:1] + days[-1:])), what] if days else [what])
     return f"{when:%Y-%m-%d} {_clock(when, tenths)} UT · {what}" if when else what
 
 
