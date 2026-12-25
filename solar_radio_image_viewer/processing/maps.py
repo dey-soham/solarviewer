@@ -9,7 +9,7 @@ import tempfile
 import numpy as np
 
 from .fits_io import as_fits, is_fits, write_with_beams
-from .image_meta import casa_info, fits_header, header_frequency, plane_frequency
+from .image_meta import casa_info, fits_header, plane_frequency
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
 KELVIN = 1.222e6
@@ -70,7 +70,7 @@ def kelvin_per_jansky(imagename, header):
         major, minor = beam_arcsec(beam) if beam and "major" in beam else (0, 0)
     if not (major > 0 and minor > 0):
         raise ValueError("The image does not say how large its beam is (it has no BMAJ and BMIN)")
-    frequency = header_frequency(header)
+    frequency = plane_frequency(header)
     if frequency is None:
         raise ValueError("The image does not say what frequency it is at")
     return kelvin_in_beam(frequency, major, minor)
@@ -116,7 +116,7 @@ def convert_unit(imagename, outfile, unit, cube=None):
         for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
             header.remove(key, ignore_missing=True)
         header["BUNIT"] = unit
-        frequency = header_frequency(header)
+        frequency = plane_frequency(header)
         if "RESTFRQ" not in header and frequency is not None:  # (the conversions of coordinates drop the frequency axis)
             header["RESTFRQ"] = frequency
         header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")

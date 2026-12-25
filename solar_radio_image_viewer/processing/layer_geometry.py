@@ -223,7 +223,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if axis.startswith("HPLN"):
         return Place(wcs, "solar", shape, _named_observer(header) or _near_the_earth(header, when))
 
-    equinox = _to_j2000(wcs, when)
+    equinox = to_j2000(wcs, when)
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
@@ -295,7 +295,7 @@ def _wcs_of(numbers):
     return wcs
 
 
-def _to_j2000(wcs, when):
+def to_j2000(wcs, when):
     """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, an
     image taken at ``when``; None if they are that (old images can be of
     1950). ValueError for others."""

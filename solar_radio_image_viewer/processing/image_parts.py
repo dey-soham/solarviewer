@@ -21,7 +21,7 @@ from .fits_io import (
     repacking,
     write_with_beams,
 )
-from .image_meta import beam_shown, casa_info, header_frequency, set_time
+from .image_meta import beam_shown, casa_info, plane_frequency, set_time
 from .maps import beam_arcsec
 from .planes import casa_planes, header_of, header_planes
 from .regions import region_pixels
@@ -112,7 +112,7 @@ def write_plane(imagename, outfile, plane):
     if many_beams:
         _give_beam(header, imagename, planes.channel(plane))
     frequency = planes[plane].frequency
-    if frequency is not None and header_frequency(header) != frequency:
+    if frequency is not None and plane_frequency(header) != frequency:
         header["FREQ"], header["FREQUNIT"] = frequency, "Hz"  # (of an axis of velocities)
     for key in STORAGE_KEYS:
         header.remove(key, ignore_missing=True)
@@ -139,7 +139,7 @@ def _plane_header(header, stokes):
     """The FITS ``header`` for the ``stokes`` product of its image alone, a
     plane of two axes: the frequency is kept by its keyword."""
     plane = header.copy()
-    frequency = header_frequency(header)
+    frequency = plane_frequency(header)
     for key in list(plane):
         axes = re.fullmatch(
             r"(?:NAXIS|CTYPE|CRVAL|CDELT|CRPIX|CUNIT|CROTA)(\d)|(?:PC|CD)0*(\d)_0*(\d)", key

@@ -40,9 +40,9 @@ except ImportError:
     sunpy_imported = False
 
 from ..processing.fits_io import is_fits, readable_image_path
-from ..processing.image_meta import casa_info, header_frequency, header_time
+from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
-from ..processing.layer_geometry import _to_j2000
+from ..processing.layer_geometry import to_j2000
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -193,7 +193,7 @@ def convert_to_hpc_planes(
         ]
 
     obstime = image_time(header)
-    equinox = _to_j2000(source, obstime)
+    equinox = to_j2000(source, obstime)
     observer, telescope = _observer_of(
         fits_file, header, obstime, lat, long, height, observatory
     )
@@ -250,7 +250,7 @@ def _beam(header, psf=None):
 def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_angle):
     """The FITS header of an image with the ``header`` of an RA/Dec one, on
     the pixels ``grid`` (a WCS, with the image's ``shape``) in Solar X/Y."""
-    frequency = header_frequency(header)
+    frequency = plane_frequency(header)
     lon, lat = grid.wcs.crval
     solar_header = fits.Header(
         sunpy.map.make_fitswcs_header(
@@ -497,7 +497,7 @@ def convert_hpc_to_radec(
     if beam is not None:
         radec_header["BMAJ"], radec_header["BMIN"], angle = beam
         radec_header["BPA"] = angle + north_angle  # (from the north of the image's frame)
-    if "RESTFRQ" not in header and (frequency := header_frequency(header)) is not None:
+    if "RESTFRQ" not in header and (frequency := plane_frequency(header)) is not None:
         radec_header["RESTFRQ"] = frequency
     for axis in range(3, data.ndim + 1):
         for key in ("CTYPE", "CRVAL", "CDELT", "CRPIX", "CUNIT"):

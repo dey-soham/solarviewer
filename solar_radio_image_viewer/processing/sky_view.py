@@ -216,12 +216,12 @@ def _equinox(header):
     image are of 1950. Without a header (a CASA image) they are taken to be it."""
     from ..coordinates.sky_grid import sky_wcs
     from .image_meta import header_frame, header_time, utc_time
-    from .layer_geometry import _to_j2000
+    from .layer_geometry import to_j2000
 
     if not header or header_frame(header) != "radec":
         return None
     try:
-        return _to_j2000(sky_wcs(header), utc_time(header_time(header)))
+        return to_j2000(sky_wcs(header), utc_time(header_time(header)))
     except ValueError:  # (of the day, say, in which nothing here is converted)
         return None
 

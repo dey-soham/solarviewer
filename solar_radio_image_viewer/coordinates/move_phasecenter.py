@@ -15,7 +15,7 @@ from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_pa
 from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, stokes_place, take_stokes
-from ..processing.layer_geometry import _to_j2000
+from ..processing.layer_geometry import to_j2000
 from ..processing.outputs import complete, output_name
 from ..processing.stokes import StokesUnavailable, fits_stokes_axis, fits_stokes_labels, read_planes
 from . import sun_centre
@@ -101,7 +101,7 @@ def _in_2000(header, ra, dec, back=False):
     position in 2000 in those of the image."""
     if header_frame(header) != "radec":
         return ra, dec
-    turn = _to_j2000(sky_wcs(header), utc_time(header_time(header)))
+    turn = to_j2000(sky_wcs(header), utc_time(header_time(header)))
     if turn is None:
         return ra, dec
     ra, dec = turned(ra, dec, turn.T if back else turn)
