@@ -1345,7 +1345,7 @@ class SolarDataViewerGUI(DownloadWindow):
             text += ". " + link("register", "Register one")
         set_tone(self.note_label, "warning" if needed else None)
         if not needed and not nothing and est["native_count"]:
-            size = _size_text(est["native_size_mb"])
+            size = _size_text(est["native_size_mb"]).replace(" ", "\u00a0")  # (never "3.5" / "GB")
             text = _escape(f"Every image, {_cadence_text(est['native'])} apart, would be about "
                            f"{est['native_count']:,} · {size}. ") + link("native", "Use every image")
         self.note_label.setText(text)
