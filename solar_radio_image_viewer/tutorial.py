@@ -936,11 +936,11 @@ SECTIONS = (
                  "opens **Connect to remote server**. Beside the buttons, **Change…** signs in to "
                  "another server, and **Sign in again…** is there when the connection was lost.",
                  "Apps → Create dynamic spectra…"),
-            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, or type or "
-            "paste the path and press `Enter`. The window reads what the data holds, and shows the size "
-            "of the spectrum your settings make of it and about how long the run takes.",
+            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
+            "window, or type or paste the path and press `Enter`. The window reads what the data holds, "
+            "and shows the size of the spectrum your settings make of it and about how long the run takes.",
             "In the **Data** tab's **Output**, the FITS file to write: a name alone goes into the "
-            "folder shown under it. **Also save a plot (PNG)** writes a picture beside it; on a "
+            "folder of the data. **Also save a plot (PNG)** writes a picture beside it; on a "
             "server, **Download the result to this computer when done** copies them to the folder "
             "given (Downloads at first).",
             "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "

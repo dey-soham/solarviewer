@@ -408,10 +408,12 @@ def full_time(text, first, last):
 
 def split_paths(text):
     """The paths in the Data field: separated by ";" or new lines, quotes and
-    blanks dropped."""
+    blanks dropped, a file:// address as its path."""
     paths = []
     for part in re.split(r"[;\n]", text or ""):
         part = part.strip().strip("'\"").strip()
+        if part.startswith("file:"):
+            part = QUrl(part).toLocalFile()
         if part:
             paths.append(part)
     return paths
@@ -1705,6 +1707,7 @@ class DynamicSpectraDialog(QDialog):
         return label
 
     def _setup_ui(self):
+        self.setAcceptDrops(True)
         self._show_title()
         self.resize(*self._default_size())
         self.setMinimumSize(*self.MIN_SIZE)
@@ -1806,8 +1809,10 @@ class DynamicSpectraDialog(QDialog):
         drow = QHBoxLayout()
         self.data_edit = PathEdit()
         self.data_edit.setPlaceholderText("Folder or Measurement Sets")
-        self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;")
+        self.data_edit.setToolTip("A folder of Measurement Sets, one MS, or several separated by ;\n"
+                                  "On this computer, they can be dropped on the window too.")
         self.data_edit.setClearButtonEnabled(True)
+        self.data_edit.setAcceptDrops(False)  # (what is dropped on it is for the window)
         drow.addWidget(self.data_edit, 1)
         self.browse_btn = QPushButton("Browse…")
         self.browse_menu = QMenu(self)
@@ -3210,6 +3215,18 @@ class DynamicSpectraDialog(QDialog):
             if chosen:
                 _put("last_browse", os.path.dirname(chosen[0]))
                 self.data_edit.setText("; ".join(chosen))
+
+    # Measurement Sets dropped on the window, or the folder of them, are the data
+    def dragEnterEvent(self, event):
+        if self._state == IDLE and not self._is_server() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths = [url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            event.acceptProposedAction()
+            self.data_edit.setText("; ".join(paths))
+            self.tabs.show_field(self.data_edit)
 
     def _pick_on_server(self, title, start):
         """The folder picked on the server, "" if none. The browser opens at
