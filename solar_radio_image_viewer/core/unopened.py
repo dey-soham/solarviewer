@@ -1,0 +1,230 @@
+"""
+Images that no pane has open, for a figure of them: each as a pane would show it.
+
+A worker process reads what the pane would read of the image it opens
+(processing/opened_image.py), and :class:`Unopened` takes the place of the pane
+that has it: in the pane's look, with its overlays and what is marked on its
+own image, each where that is on this one. So what draws a pane on a figure
+(core/pane_figure.py) draws an image that is not open too, by the same rules.
+"""
+
+import copy
+import math
+from functools import partial
+
+from ..coordinates.sun_globe import pixels_of
+from ..processing.image_data import default_rms_box, downsample_factor
+from ..processing.image_meta import coordsys_from_record, pixel_scales_deg
+from ..processing.opened_image import Lines, Opened, opened_image
+from ..processing.pictures import Look
+from ..processing.planes import record_of
+from ..processing.series_frames import why
+from ..processing.series_pool import series_pool
+from ..processing.small_pictures import SmallPicture, View, grid_of
+from ..ui.background import Cancelled, one_wait, wait_for
+from .pane_figure import Stead
+
+MARKS = "regions", "shape_annotations", "text_annotations", "arrow_annotations", "_ruler_ends", "_profile_cut"
+MOST_IMAGES = 24  # of a figure
+# So many pixels come to the window for one, of all its images together (4 bytes
+# each): of 24 images all up to 1040 x 1040. More of them are thinned out: on a
+# page of paper they would stand closer than any printer's
+PIXELS = 26_000_000
+
+
+def read_images(pane, asked):
+    """The images ``asked`` for, [(path, what a difference is of, a
+    differences.Against, or None)], each an :class:`Opened` as ``pane`` would
+    have it. The window waits for them; raises Cancelled."""
+    job = _how_to_open(pane, math.isqrt(PIXELS // len(asked)))
+    futures = [series_pool.submit(*job(*one)) for one in asked]
+    opened, label = [], f"Reading {len(asked)} images…" if len(asked) > 1 else "Reading the image…"
+    try:
+        with one_wait(pane.window()) as work:
+            for (path, _against), future in zip(asked, futures):
+                work.part(label, len(opened), len(asked))
+                try:
+                    opened.append(wait_for(pane.window(), label, future))
+                except Cancelled:
+                    raise
+                except Exception as e:  # (its process ended, say)
+                    opened.append(Opened(path, SmallPicture(path, error=why(e))))
+    finally:
+        for future in futures:
+            future.cancel()
+    return opened
+
+
+def _how_to_open(pane, size):
+    """What gives the job of the worker that reads an image as ``pane`` would,
+    no more than ``size`` pixels wide or tall, from its path and what it is
+    compared with."""
+    look = pane.look(pane._shown_display())
+    made = Look(radial=look.radial, centre=look.centre if look.radial != "off" else None, subtract=look.subtract)
+    ax, header = pane._nav_axes(), pane._cached_fits_header
+    turned = pane.converted_to()[0] is not None
+    view = View(
+        (1, 1), tuple(map(float, ax.get_xlim())), tuple(map(float, ax.get_ylim())), tuple(pane.current_image_data.shape[:2]),
+        () if turned else grid_of(header, pane._cached_csys_record),
+    )
+    scale_bar, grid = pane.show_scale_bar_checkbox.isChecked(), pane.show_sun_grid_checkbox.isChecked()
+    reading = pane.reading()
+    reading = reading._replace(
+        sun=reading.sun or scale_bar or grid, grid=pane.sun_grid_style["frame"] if scale_bar or grid else ""
+    )
+    lines = tuple(
+        Lines(layer["stokes"], layer.get("threshold", 5.0), None if layer.get("use_default_rms_region", True) else layer["rms_box"])
+        for layer in own_layers(pane)
+    )
+
+    def job(path, against):
+        asked = path, reading._replace(against=against), size, made, view, (pane.imagename, header or {}), lines
+        return opened_image.__module__, opened_image.__name__, *asked
+
+    return job
+
+
+def own_layers(pane):
+    """The contours of the image itself, those that ``pane`` shows."""
+    if not pane.show_contours_checkbox.isChecked():
+        return []
+    return [layer for layer in pane.contour_layers if layer.get("enabled", True) and layer["source"] == "same"]
+
+
+class _Chosen:
+    """What is chosen in a control of the pane."""
+
+    def __init__(self, text):
+        self._text = text
+
+    def currentText(self):
+        return self._text
+
+
+class Unopened(Stead):
+    """``pane`` as it would be with the image ``opened`` (an Opened that is not
+    left out), in the colours of ``look`` (a pictures.Look) with the ``norm``,
+    which ``others`` have too or it has for itself."""
+
+    def __init__(self, pane, opened, look, norm, others=False):
+        super().__init__(pane)
+        self._look, self._norm = look, norm
+        self._take_image(opened)
+        if look.stretch == "histeq" and not others:  # (it goes by all the pixels, then)
+            self._norm = self._norm_for(look.stretch, norm.vmin, norm.vmax, look.gamma, self.current_image_data)
+        self._take_sun(opened)
+        self._take_lines(opened)
+        self._take_marks(opened)
+
+    def as_drawn(self):
+        """(For draw_pane.) What draw_plot is told: see pane_figure._as_drawn."""
+        vmin, vmax, stretch, _gamma = self._last_norm_params
+        return self._norm, self._look.cmap, stretch, vmin, vmax, self._limits
+
+    def shape(self):
+        """How many times as tall as wide what it shows of the image is."""
+        (x0, x1), (y0, y1) = self._limits or ((0, side) for side in self.current_image_data.shape[:2])
+        return abs((y1 - y0) / (x1 - x0))
+
+    def scale(self):
+        """What its colorbar says, for a comparison."""
+        return (self.display_unit(), *self._last_norm_params)
+
+    def facts(self):
+        """What the title of the image says, each for itself."""
+        header, record = self._cached_fits_header or {}, self._cached_csys_record or {}
+        asked = self.shown_name(), self.planes(), self.plane, self.compared
+        title, _time = self._title_and_time(self._cached_fits_flag, header, record, *asked)
+        return self._full_title(title, self.stokes_combo.currentText()).split(" · ")
+
+    def _take_image(self, opened):
+        """All that load_data and the first drawing find out about an image."""
+        read, look = opened.read, self._look
+        self.imagename = opened.shown
+        self._converted_from = opened.path
+        self._converted = {} if opened.shown == opened.path else {opened.native: opened.shown}
+        self.native_view = opened.native
+        self._planes, self.plane = opened.planes, opened.plane
+        self._plane_read = read.planes, read.plane
+        self.compared, self.not_compared = read.compared, read.refused
+        self.stokes_combo = _Chosen(read.stokes)
+
+        self.current_image_data = read.pix
+        self._cached_transposed = (read.pix if opened.drawn is None else opened.drawn).T
+        self.current_rms_box = default_rms_box(read.pix.shape)
+        self.psf = read.psf
+        self.current_header = self._cached_fits_header = opened.header
+        self._cached_fits_flag = opened.header is not None
+        self._current_bunit = (
+            opened.header.get("BUNIT", "") if opened.header else getattr(read.info, "brightness_unit", "")
+        )
+        self._cached_imagename = self.imagename
+        self._cached_wcs_obj = self._cached_wcs_of = None
+        self.current_wcs = self._cached_csys = self._cached_summary = self._cached_csys_record = None
+        self._full_image_shape, self._downsample = read.pix.shape, 1
+        self._no_coordsys_for = None if read.csys_record is not None else self.imagename
+        if read.csys_record is not None:
+            self.current_wcs = coordsys_from_record(read.csys_record)
+            self._cached_csys_record = record_of(read.info.csys_record, read.planes, read.plane)
+            self._cached_csys = coordsys_from_record(self._cached_csys_record)
+            self._cached_summary = read.info.summary
+            self._full_image_shape = opened.shape
+            self._downsample = downsample_factor(opened.shape, opened.target_size)
+
+        self._limits, self.closer = opened.limits, opened.closer
+        self._radial_filter = look.radial
+        self._subtract_background = look.subtract and self.has_background()
+        if self._subtract_background:  # (what it is does not matter any more, but that there was one)
+            self._background = self._background_key(), None if opened.drawn is None else opened.drawn
+        self._last_norm_params = float(self._norm.vmin), float(self._norm.vmax), look.stretch, look.gamma
+        self.composite = self._composite_drawing = self._composite_key = self.passing = None
+        self._composite_marks = self._composite_over = ()
+
+    def _take_sun(self, opened):
+        """Where the Sun is on it, as SolarDiskMixin and SunOverlaysMixin know it."""
+        if self.solar_disk_auto_compute:
+            self.solar_disk_center = None
+        self._solar_disk_guess = None
+        found = None, None, "the image does not say where the Sun is"
+        if opened.sun is not None:
+            x, y, radius = opened.sun
+            diameter = 120 * radius * pixel_scales_deg(self.current_wcs)[0]
+            found = (x, y), diameter if opened.dated else None, ""
+        self._sun_found = self.imagename, self.current_wcs, found
+        self._globe_found = None
+        if opened.globe is not None:
+            globe, axes, zero = opened.globe
+            wcs = self._get_wcs_object(
+                self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
+            )
+            place = partial(_on_globe, wcs, axes)
+            self._globe_found = self.imagename, self.current_wcs, self.sun_grid_style["frame"], (globe, place, zero)
+
+    def _take_lines(self, opened):
+        """The contours: those of the image itself are its own."""
+        self.contour_layers, read = [dict(layer) for layer in self.contour_layers], iter(opened.lines)
+        self.contours_drawn = ()
+        for layer in own_layers(self):
+            lines = next(read)
+            layer.update(contour_data=None, contour_wcs=None, loaded_path=None, why_not=None)
+            if isinstance(lines, str):
+                layer["why_not"] = lines
+                continue
+            pixels, record = lines
+            layer.update(contour_data=pixels, loaded_path=self.imagename)
+            if record is not None:
+                layer["contour_wcs"] = coordsys_from_record(record)
+
+    def _take_marks(self, opened):
+        """What is marked on the pane's image, where that is on this one."""
+        for name in MARKS:
+            setattr(self, name, copy.deepcopy(getattr(self, name)))
+        self._ruler_start = self._profile_start = self._profile_dialog = None  # (a line that is begun is not of it)
+        self._measured_image, self._passing_image = self.imagename, False
+        self._annot_undo, self._annot_redo = [], []
+        if opened.move is not None:
+            self._move_marks(opened.move)
+
+
+def _on_globe(wcs, axes, points):
+    return pixels_of(wcs, points, axes)

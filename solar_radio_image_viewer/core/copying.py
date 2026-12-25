@@ -36,8 +36,8 @@ class CopyingMixin:
         menu.aboutToShow.connect(self._check_copy_as_python)
 
     def copy_picture(self):
-        """Image > Copy picture: the active pane as it is on the screen, with
-        its regions, in more pixels than it has there."""
+        """Image > Copy picture: the image of the active pane as it is on the
+        screen, with its regions, in more pixels than it has there."""
         pane = self._tab_to_export()
         if pane is None or self._drawn_panes(pane) is None:
             return
@@ -50,7 +50,8 @@ class CopyingMixin:
             dpi = SHARPER * pane.figure.dpi
             picture = as_image(page.pixels(dpi), dpi)
         QApplication.clipboard().setImage(picture)
-        self.statusBar().showMessage(f"Copied the picture · {picture.width():,} × {picture.height():,} px", 8000)
+        what = f"the picture of {pane.shown_name()}" if pane.overview_open() else "the picture"  # (it is not in sight)
+        self.statusBar().showMessage(f"Copied {what} · {picture.width():,} × {picture.height():,} px", 8000)
 
     def copy_as_python(self):
         """Image > Copy as Python: a script that draws the figure of the

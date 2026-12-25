@@ -78,6 +78,21 @@ def pixels(figure, scale, dpi, transparent=False):
         return np.array(canvas.buffer_rgba())
 
 
+def pixels_in_steps(figure, scale, dpi, transparent=False):
+    """The same as a generator, which draws a part of the figure each time and
+    returns the bytes in the end."""
+    with _drawn_with(figure, dpi * scale * _ROUNDED, transparent):
+        canvas = FigureCanvasAgg(figure)
+        renderer = canvas.get_renderer()
+        renderer.clear()
+        figure.patch.draw(renderer)
+        parts = [part for part in figure.get_children() if part is not figure.patch]
+        for part in sorted(parts, key=lambda part: part.get_zorder()):
+            part.draw(renderer)
+            yield
+        return np.array(canvas.buffer_rgba())
+
+
 def write_figure(figure, path, kind, scale, dpi, transparent=False):
     """``figure`` as the file ``path`` of ``kind``. In one that is not of
     pixels ``dpi`` is of what cannot be kept as it is."""

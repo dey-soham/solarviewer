@@ -668,9 +668,9 @@ class PictureGrid(QAbstractScrollArea):
             return True
         return super().event(event)
 
-    @staticmethod
-    def _is_ours(event):
-        return event.matches(QKeySequence.SelectAll) or event.matches(QKeySequence.Copy)
+    def _is_ours(self, event):
+        # (with nothing selected Ctrl+C is the window's: it copies the image on screen)
+        return event.matches(QKeySequence.SelectAll) or bool(self.selected) and event.matches(QKeySequence.Copy)
 
     def keyPressEvent(self, event):
         """The keys that work on the pictures; the others are the window's."""
