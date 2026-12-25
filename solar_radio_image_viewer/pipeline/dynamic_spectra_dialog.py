@@ -4162,7 +4162,7 @@ class DynamicSpectraDialog(QDialog):
             parts.append(f"elapsed {format_clock(elapsed)}")
         if log.total > 0 and goes_on and not pending:
             eta = self._tracker.eta() if self._tracker else None
-            if eta is not None and log.done < log.total:
+            if eta is not None and eta >= 1:  # (0 while work is left: it takes longer than it seemed)
                 parts.append(f"about {format_duration(eta)} left")
         if log.warnings and not self._stopping:
             parts.append(f"{len(log.warnings)} warning{'s' if len(log.warnings) > 1 else ''} in the log")
