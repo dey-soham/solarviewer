@@ -11,6 +11,7 @@ from ..processing.rms import noise_box
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed
+from .roi_stats import pixels_left_out
 
 
 # What is listed of an image: of the whole of it, then of its RMS box and of
@@ -78,6 +79,7 @@ class ImageStatsMixin:
         self.image_info_label.setText(
             "".join(f"{line}\n" for line in what if line)
             + size
+            + pixels_left_out(self)
             + (f", {blank:,} blank" if blank else "")
             + f" · {share}"
             + (f" ({note})" if note else "")
