@@ -7,6 +7,7 @@ one plane is read (processing/planes.py), never the whole of it.
 """
 
 import logging
+import os
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -48,8 +49,8 @@ class ImageUnreadable(Exception):
 
 
 class ImageNotShown(ImageUnreadable):
-    """A file that is whole, but holds no image the viewer can show. Its text
-    says why, as a sentence for the user."""
+    """A file that cannot be opened at all, or that is whole but holds no image
+    the viewer can show. Its text says why, as a sentence for the user."""
 
 
 class ImageRead(NamedTuple):
@@ -309,6 +310,23 @@ def default_rms_box(shape):
     return [int(0.05 * nx), int(0.95 * nx), int(0.02 * ny), int(0.20 * ny)]
 
 
+def _why_closed(imagename):
+    """Why nothing can be read of the file or folder ``imagename``, whatever
+    is in it, as a sentence for the user; "" if it opens."""
+    try:
+        if os.path.isdir(imagename):
+            os.listdir(imagename)
+        else:
+            open(imagename, "rb").close()
+    except FileNotFoundError:
+        return "It is not there any more."
+    except PermissionError:
+        return "You have no permission to read it."
+    except OSError as e:
+        return f"It could not be opened: {e.strerror or e}."
+    return ""
+
+
 def read_new_image(
     imagename,
     stokes,
@@ -372,8 +390,8 @@ def read_image(
     are read with astropy, without coordinates or beam.
 
     Raises StokesUnavailable, PlaneUnavailable, ImageUnreadable if neither
-    reader can read it, ImageNotShown if there is no image to show in it, or
-    CasaMissing for a CASA image where there is no CASA.
+    reader can read it, ImageNotShown if it does not open or there is no image
+    to show in it, or CasaMissing for a CASA image where there is no CASA.
     """
     signature = file_signature(imagename)
     available = get_available_stokes(imagename)
@@ -397,6 +415,9 @@ def read_image(
         # showing another plane under this one's name
         raise
     except Exception as e:
+        closed = _why_closed(imagename)
+        if closed:
+            raise ImageNotShown(closed) from e
         if is_casa_image(imagename):
             if isinstance(e, CasaMissing):
                 raise

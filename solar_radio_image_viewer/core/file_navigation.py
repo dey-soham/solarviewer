@@ -101,8 +101,12 @@ def what_to_open(path):
     there is nothing to open, for the user). Reads folders and headers, so
     on a thread."""
     name = os.path.basename(path.rstrip("/")) or path
-    if not os.path.exists(path):
+    try:
+        os.stat(path)
+    except (FileNotFoundError, NotADirectoryError, ValueError):  # (the last: it can be no path)
         return None, f"{path} does not exist."
+    except OSError as e:  # (it is in a folder closed to the user)
+        return None, f"{path} could not be opened: {e.strerror or e}."
     if path.lower().endswith(SUFFIX) and not os.path.isdir(path):
         return SESSION, path
     if not os.path.isdir(path) or is_casa_image(path):
