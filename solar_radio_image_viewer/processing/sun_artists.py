@@ -31,7 +31,7 @@ from matplotlib.patheffects import withStroke
 from matplotlib.text import Text
 from matplotlib.transforms import IdentityTransform
 
-from ..coordinates.sun_globe import EQUATOR, R_SUN_M, globe_grid, latitude_name, longitude_name
+from ..coordinates.sun_globe import EQUATOR, R_SUN_M, from_observer, globe_grid, latitude_name, longitude_name
 from .plasma import HARMONICS, emission_height
 
 LABEL_PT = 7.5  # the size of what is written on the image
@@ -264,6 +264,11 @@ class SunGrid(NamedLines):
         self._globe, self._place, self._zero = globe, place, zero
         self._style, self._limb = style, limb
         self._grids = {}  # by their spacing: (GlobeGrid, its LineCollection, the pixels of its places)
+
+    def marks(self):
+        """The pixels on the image of three points of the globe, seen or not,
+        that turn with the grid: where they are the same, so is the grid."""
+        return self._place(from_observer(self._globe, np.subtract([0, 90, 0], self._zero), [0, 0, 90]))
 
     def _grid(self, spacing):
         if spacing not in self._grids:
