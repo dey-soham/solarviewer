@@ -254,13 +254,6 @@ def region_in(leader, region, pane):
     return corners, _snap(math.degrees(math.atan2(ay - cy, ax - cx)))
 
 
-class _Point:
-    """A mouse event's data position, for the region handlers."""
-
-    def __init__(self, xdata, ydata):
-        self.xdata, self.ydata = xdata, ydata
-
-
 # ---------------------------------------------------------------- the sync
 class PaneSync:
     """What keeps a page's panes together; the page calls it as things
