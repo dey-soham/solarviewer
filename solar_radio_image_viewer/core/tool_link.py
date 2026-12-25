@@ -254,6 +254,9 @@ class ToolLink(QObject):
 
     def _open_image(self, path):
         """Show an image a tool was given (it belongs here), in front."""
+        if is_busy():  # in the middle of opening another, or a session
+            QTimer.singleShot(50, functools.partial(self._open_image, path))
+            return
         window = self.main_window
         if os.path.exists(path):
             window.open_path(path)

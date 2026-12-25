@@ -90,7 +90,7 @@ from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
 from .ui.activity import hint
-from .ui.busy import busy
+from .ui.busy import busy, is_busy
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
 from .processing.dependencies import CASA_AVAILABLE
@@ -1358,15 +1358,17 @@ class SolarRadioImageViewerApp(
         if event.mimeData().hasUrls():
             urls = event.mimeData().urls()
 
-            # Use QTimer to delay processing slightly so the drag operation completes properly
-            from PyQt5.QtCore import QTimer
-
+            # (a moment later, for the drag to end properly)
             QTimer.singleShot(10, lambda: self._process_dropped_urls(urls))
 
             event.acceptProposedAction()
 
     def _process_dropped_urls(self, urls):
-        """Open the files and folders dropped on the window."""
+        """Open the files and folders dropped on the window: one after the
+        other, for a drop comes through while another file is being opened."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._process_dropped_urls(urls))
+            return
         paths = [url.toLocalFile() for url in urls if url.isLocalFile()]
         if paths:
             self.open_paths(paths)

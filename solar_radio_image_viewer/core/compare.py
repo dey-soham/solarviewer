@@ -60,7 +60,7 @@ from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
 from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy
+from ..ui.busy import busy, is_busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
@@ -1554,7 +1554,18 @@ class ImagePage(QWidget):
         target = self._target_at(event.pos())
         # Not in here: the application the files come from waits for this
         self._opening_drop = True
-        QTimer.singleShot(0, lambda: self._open_dropped(paths, target))
+        window = self.window()
+        QTimer.singleShot(0, lambda: self._open_when_free(paths, target, window))
+
+    def _open_when_free(self, paths, target, window):
+        """A drop comes through while another image loads: ``paths`` wait for
+        that. In tabs of the ``window`` if a session took this page's place."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
+        elif _qt_deleted(self):
+            window.open_paths(paths)
+        else:
+            self._open_dropped(paths, target)
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in
