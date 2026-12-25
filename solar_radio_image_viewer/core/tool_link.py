@@ -25,7 +25,6 @@ import itertools
 import json
 import os
 import posixpath
-import re
 import time
 from datetime import datetime
 from typing import NamedTuple
@@ -34,7 +33,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
-from ..processing.fits_io import is_fits
+from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
@@ -47,7 +46,6 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
-_FREQ_IN_NAME = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
 
 
 class _Times(QThread):
@@ -65,12 +63,6 @@ class _Times(QThread):
             self.done.emit(self._work(self.progress.emit))
         except Exception as e:
             self.done.emit(e)
-
-
-def _name_frequency(path):
-    """Frequency (MHz) in a file name, e.g. "..._FREQ_36.81MHz.fits", or None."""
-    match = _FREQ_IN_NAME.search(os.path.basename(path))
-    return float(match.group(1)) if match else None
 
 
 def _header_frequency(header):
@@ -362,7 +354,7 @@ class ToolLink(QObject):
         path = posixpath if remote else os.path
         folder = path.dirname(reference)
         images = files
-        if freq_mhz is not None and _name_frequency(path.basename(folder)) is not None:
+        if freq_mhz is not None and name_frequency(path.basename(folder)) is not None:
             siblings = self._frequency_folders(remote, path.dirname(folder))
             if siblings:
                 nearest = min(siblings, key=lambda item: abs(item[0] - freq_mhz))[1]
@@ -380,7 +372,7 @@ class ToolLink(QObject):
             self._times[key] = times
         times, freqs = self._times[key]
         # Images without a frequency of their own have their folder's
-        folder_freq = _name_frequency(path.basename(folder))
+        folder_freq = name_frequency(path.basename(folder))
         freqs = [folder_freq if f is None else f for f in freqs]
         return folder, images, times, freqs
 
@@ -388,33 +380,19 @@ class ToolLink(QObject):
         """[(MHz, folder)] of the folders in ``parent`` named for a frequency."""
         key = ("folders", remote, parent)
         if key not in self._listings:
-            entries = self._listdir(remote, parent)
-            self._listings[key] = [
-                (_name_frequency(name), p)
-                for name, p, is_dir in entries
-                if is_dir and _name_frequency(name) is not None
-            ]
+            self._listings[key] = frequency_folders(parent, self._listdir(remote))
         return self._listings[key]
 
     def _images_in(self, remote, folder):
         """The images (FITS files, CASA images) in ``folder``, sorted."""
         key = ("images", remote, folder)
         if key not in self._listings:
-            self._listings[key] = sorted(
-                p
-                for name, p, is_dir in self._listdir(remote, folder)
-                if (is_dir and name.endswith(".image")) or (not is_dir and is_fits(name))
-            )
+            self._listings[key] = images_in(folder, self._listdir(remote))
         return self._listings[key]
 
-    def _listdir(self, remote, folder):
-        """[(name, path, is_dir)] in local or server ``folder``."""
-        if remote:
-            return self._server_files().listdir(folder)
-        try:
-            return [(e.name, e.path, e.is_dir()) for e in os.scandir(folder)]
-        except OSError:
-            return []
+    def _listdir(self, remote):
+        """What lists a folder, here or on the server: [(name, path, is_dir)]."""
+        return self._server_files().listdir if remote else list_folder
 
     def _read_times(self, remote, files, reference, progress, superseded):
         """(times, frequencies) of ``files``: from their names when every
@@ -423,7 +401,7 @@ class ToolLink(QObject):
         from ..video.creator import observation_time
 
         names = [observation_time(None, p) for p in files]
-        freqs = [_name_frequency(p) for p in files]
+        freqs = [name_frequency(p) for p in files]
         if all(names):
             header = self._headers(remote, [reference]).get(reference)
             real = observation_time(header, None) if header is not None else None
