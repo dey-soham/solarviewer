@@ -22,6 +22,7 @@ from ..dialogs.form import readable_number
 from ..processing.fits_io import still_being_written
 from ..processing.series import QUANTITIES, RegionSpec, Settings
 from ..processing.series_frames import Series, read_frames
+from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
@@ -260,7 +261,9 @@ class PaneTimeline(QObject):
         new = [path for path in files if path not in known]
         try:
             growing = {path for path in new if still_being_written(path)}
-            read = dict(zip(new, read_frames(new, cancelled=lambda: self._files is not files)))
+            # (a process stays free, for the pictures of the images)
+            frames = read_frames(new, max(1, WORKERS - 1), cancelled=lambda: self._files is not files)
+            read = dict(zip(new, frames))
             series = Series([known.get(path) or read[path] for path in files])
         except Exception:
             logger.exception("The headers of the images could not be read")
@@ -308,10 +311,13 @@ class PaneTimeline(QObject):
     def _show_track(self):
         """The track is of other images."""
         line, frames = self._line, () if self._series is None else self._series.frames
-        self.strip.set_series(
-            len(self.steps), line and line.times, line.gaps if line else (),
-            "no times in the images" if line else "on a server" if self._pane._is_remote_mode else " ",
-        )
+        if line is not None:
+            timeless = "no times in the images"
+        elif self._pane._is_remote_mode:
+            timeless = "on a server"
+        else:  # (of few images they are known at once)
+            timeless = "reading the times…" if len(self.steps) >= MANY else " "
+        self.strip.set_series(len(self.steps), line and line.times, line.gaps if line else (), timeless)
         self.strip.set_left_out([
             f"{os.path.basename(frame.path.rstrip('/'))}: {frame.error}"
             for frame in frames if frame.error and frame.path not in self._growing
@@ -527,7 +533,10 @@ class PaneTimeline(QObject):
         player, strip = self._player, self.strip
         if player is None:
             return
-        strip.set_playing(player.playing and self._pane in player.panes())
+        playing = player.playing and self._pane in player.panes()
+        if playing and not strip.playing:
+            strip.track.look_away()  # (the bubble would be in front of the movie)
+        strip.set_playing(playing)
         strip.set_playable(player.why_not(self._pane))
         strip.set_fps(player.fps)
         for goes, action in self._goes.items():

@@ -1,0 +1,169 @@
+"""
+Help > What's new: the main things new in this version, a sentence each, with
+a link that does them in the main window; and what 1.3 gave wrong.
+
+``NEW`` and ``CHANGED`` are the text. What the main window does not have is
+left out. RELEASE_NOTES.md has all of it.
+"""
+
+from typing import NamedTuple, Union
+
+from PyQt5.QtCore import QEvent, QSettings, Qt, QUrl
+from PyQt5.QtGui import QDesktopServices
+from PyQt5.QtWidgets import QDialog, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..ui.app import SETTINGS
+from ..ui.geometry import fit_to_screen
+from ..ui.recent_files import recent_images
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS
+from ..ui.widgets import ScrollPage, button_bar, dialog_layout, kicker, link_button, rule
+from ..utils.update_checker import NOTES_PAGE
+from .try_it import TryIt, find_target
+
+VERSION = "1.4"  # the one this is about
+READ = "whats_new/read"  # the setting: the version whose page was opened last
+
+
+class Thing(NamedTuple):
+    name: str
+    line: str
+    command: Union[str, tuple]  # what "Try it" does (see try_it.find_target)
+    keys: str = ""  # its keys, where the menu does not have them
+
+
+NEW = (
+    ("Several images", (
+        Thing("Composite image", "Several images in one picture, each at its place on the Sun: every frequency in a "
+              "colour of its own, radio over EUV, three channels as red, green and blue.",
+              ("tool", "Composite"), "C"),
+        Thing("Overview", "All images of a folder at a glance, small, by time and frequency.", "View → Overview"),
+        Thing("Difference images", "The image minus the one before it, or minus a base; the next image brings the "
+              "next difference.", "Image → Difference → Running"),
+    )),
+    ("Through a folder", (
+        Thing("Play", "The images one after another in one range of values. The strip under the image has them all "
+              "in time, with their light curve: click in it, or drag along.",
+              "Image → Play the images of its folder", "Space"),
+        Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
+              "frequency, with spectra and fits.", "Tools → Time series…"),
+        Thing("Planes of a cube", "The channels or times of a cube, with a control under the image.",
+              "Image → Plane of the cube → Go to plane…", ",  and  ."),
+    )),
+    ("On the image", (
+        Thing("Sun grid", "Longitudes and latitudes on the disk, as the image's observer saw them. Beside it: a scale "
+              "bar, and the heights where the corona's plasma frequency is the image's.", ("switch", "Sun grid")),
+        Thing("Image in the dynamic spectrum", "The spectrum shows the time and frequency of the image. Drag the "
+              "line there, and the images pass.", "Apps → Dynamic spectrum viewer"),
+        Thing("Solar radio calculator", "Plasma frequency, density and height, drift speeds, Jy/beam and K, the Sun's "
+              "angles on a date: filled in from the image shown.", "Tools → Solar radio calculator…"),
+    )),
+    ("To keep and to publish", (
+        Thing("Export figure", "The file as it will be, before it is written: one or two columns or a slide, for "
+              "paper or screen, as PDF, PNG, SVG or TIFF.", "File → Export figure…"),
+        Thing("Sessions", "Tabs, panes, colours, contours and regions as you left them, in a file to open again or "
+              "to give to others. After a crash, the next start offers what was open.", "File → Save session…"),
+        Thing("Command palette", "A few letters find any command, switch, colormap, open tab or image of the folder.",
+              "View → Command palette…"),
+    )),
+)
+
+# What 1.3 gave wrong, for whoever measured with it
+CHANGED = (
+    "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar X/Y",
+    "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
+    "Brightness temperatures of images in mJy/beam",
+    "The brightness of EUVI and EIT images downloaded with 1.3: download them again",
+    "Times that the image gives in TAI or GPS: those of HMI were 37 s late",
+    "The channels at the ends of dynamic spectra made from a part of the frequencies",
+)
+
+
+def unread():
+    """Whether to point to it: SolarViewer was used before, and this
+    version's page has not been opened."""
+    return QSettings(*SETTINGS).value(READ, "") != VERSION and bool(recent_images())
+
+
+class WhatsNewDialog(TryIt, QDialog):
+    """Stays open beside the main window, its parent, while its links are tried."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("What's new")
+        self._main, self._try_links = parent, []
+        QSettings(*SETTINGS).setValue(READ, VERSION)
+
+        layout = dialog_layout(self)
+        title = QLabel(f"What's new in SolarViewer {VERSION}")
+        title.setObjectName("DialogTitle")
+        layout.addWidget(title)
+
+        body = QWidget()
+        rows = QVBoxLayout(body)
+        rows.setContentsMargins(0, 0, SPACE_M, 0)
+        rows.setSpacing(SPACE_M)
+        for heading, things in NEW:
+            here = [thing for thing in things if find_target(parent, thing.command) is not None or parent is None]
+            if here:
+                rows.addWidget(kicker(heading))
+                for thing in here:
+                    rows.addLayout(self._row(thing))
+                rows.addSpacing(SPACE_S)
+        rows.addWidget(rule())
+        rows.addSpacing(SPACE_XS)
+        rows.addWidget(kicker("Measured with 1.3?"))
+        rows.addWidget(self._text("These came out wrong there, and are different now:"))
+        for text in CHANGED:
+            row = QHBoxLayout()
+            row.setSpacing(SPACE_S)
+            row.addWidget(QLabel("•"), 0, Qt.AlignTop)
+            row.addWidget(self._text(text), 1)
+            rows.addLayout(row)
+        rows.addStretch()
+        layout.addWidget(ScrollPage(body), 1)
+
+        box, buttons = button_bar(secondary=("Close", self.reject))
+        self.notes_link = link_button("All changes on GitHub", lambda: QDesktopServices.openUrl(QUrl(NOTES_PAGE)))
+        self.notes_link.setAutoDefault(False)
+        foot = QHBoxLayout()
+        foot.addWidget(self.notes_link)
+        foot.addWidget(box, 1)
+        layout.addLayout(foot)
+        self.refresh_try_links()
+        fit_to_screen(self, 600, 720)
+        buttons["Close"].setFocus()
+
+    @staticmethod
+    def _text(text):
+        label = QLabel(text)
+        label.setObjectName("SecondaryText")
+        label.setWordWrap(True)
+        return label
+
+    def _row(self, thing):
+        """A thing: its name with its keys, and under it what it does; at the right, its link."""
+        action = find_target(self._main, thing.command)
+        words = QVBoxLayout()
+        words.setSpacing(SPACE_XS)
+        head = QHBoxLayout()
+        head.setSpacing(SPACE_S)
+        name = QLabel(thing.name)
+        name.setObjectName("SectionTitle")
+        head.addWidget(name)
+        keys = QLabel(thing.keys or (action.shortcut().toString() if hasattr(action, "shortcut") else ""))
+        keys.setObjectName("Meta")
+        head.addWidget(keys)
+        head.addStretch()
+        words.addLayout(head)
+        words.addWidget(self._text(thing.line))
+        row = QHBoxLayout()
+        row.setSpacing(SPACE_L)
+        row.addLayout(words, 1)
+        row.addWidget(self._try_button(thing.command), 0, Qt.AlignTop)
+        return row
+
+    def changeEvent(self, event):
+        # Back from the main window: what can be done there may have changed
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self.refresh_try_links()
+        super().changeEvent(event)
