@@ -41,7 +41,7 @@ except ImportError:
 
 from ..processing.fits_io import is_fits, readable_image_path
 from ..processing.image_meta import casa_info, header_frequency, header_time
-from ..processing.image_parts import take_stokes, write_plane
+from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import _to_j2000
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -63,6 +63,7 @@ from .observer import (  # noqa: F401  (they were here: old imports still find t
     image_time,
     in_space,
     itrf_to_geodetic,
+    observer_angles,
     radec_of,
     solar_axes,
     solar_north_angle,
@@ -380,7 +381,8 @@ def convert_and_save_hpc(
             rms_box=rms_box,
             sun_radius_arcmin=sun_radius_arcmin,
         )
-    fits.writeto(output_fits_file, solar.data, solar.fits_header, overwrite=overwrite)
+    header, data = with_stokes_axis(solar.fits_header, solar.data, Stokes)
+    fits.writeto(output_fits_file, data, header, overwrite=overwrite)
     return True
 
 
@@ -398,8 +400,8 @@ def convert_and_save_hpc_all_stokes(
 ):
     """
     Convert an image to helioprojective coordinates with all its Stokes
-    planes, and save it as a FITS file with its Stokes axis (one Stokes plane:
-    as :func:`convert_and_save_hpc` does, whose parameters these are).
+    planes, and save it as a FITS file with its Stokes axis (one of Stokes I
+    alone has none). The parameters are :func:`convert_and_save_hpc`'s.
     """
     with _as_fits(input_fits_file, f"temp_hpc_all{temp_suffix}", plane) as image:
         header = fits.getheader(image)
@@ -422,6 +424,8 @@ def convert_and_save_hpc_all_stokes(
         axis = fits_stokes_axis(header)
         for key in ("CRVAL", "CDELT", "CRPIX"):
             solar_header[f"{key}3"] = header.get(f"{key}{axis}", 1.0)
+    else:
+        solar_header, data = with_stokes_axis(solar_header, data, labels[0])
     fits.writeto(output_fits_file, data, solar_header, overwrite=overwrite)
     return True
 
@@ -485,6 +489,9 @@ def convert_hpc_to_radec(
     for key in _KEPT_KEYS:
         if key in header:
             radec_header[key] = header[key]
+    angles = observer_angles(header, obstime)
+    if angles is not None:  # (of SDO and SOHO too, which give their place in other ways)
+        radec_header.update(zip(OBSERVER_KEYS, angles))
     radec_header["DATE-OBS"] = header_time(header)
     beam = _beam(header)
     if beam is not None:

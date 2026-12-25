@@ -26,7 +26,7 @@ from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_im
 from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
-from ..processing.stokes import get_available_stokes, unit_name
+from ..processing.stokes import get_available_stokes, unit_name, uses_rms
 from ..processing.workers import reason
 from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -631,6 +631,10 @@ class ExportsMixin:
                         sun_radius,
                         tab.plane if cube else 0,
                     )
+                elif tab.converted_to()[0] == "radec" and not uses_rms(product):
+                    # The file is in Solar X/Y: not there and back again (but for a
+                    # ratio, which counts in the noise of a box in what is shown)
+                    self._write_from_file(tab, partial, product)
                 else:
                     _reproject(
                         self,
@@ -653,6 +657,28 @@ class ExportsMixin:
                 "Helioprojective FITS file",
                 path,
                 f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else "",
+            )
+
+    def _write_from_file(self, tab, path, product):
+        """The ``product`` of the file ``tab`` shows a view of, in the unit it
+        is shown in, as the FITS file ``path``: its pixels are the file's."""
+        source, unit = tab.source_path(), tab.converted_to()[1]
+        label = f"Writing {tab.shown_name()}"
+        job = write_shown, source, path, product, 0, (0, 1, 0, 1), 0, tab.plane
+        if unit is None:
+            run_in_background(self, f"{label}…", *job)
+            return
+        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+            plane = os.path.join(folder, "plane.fits")
+            run_in_background(self, f"{label} (step 1 of 2)…", *job[:2], plane, *job[3:])
+            run_in_background(
+                self,
+                f"{label} (step 2 of 2)…",
+                convert_unit,
+                plane,
+                path,
+                "K" if unit == "k" else "Jy/beam",
+                source if tab.plane_count > 1 else None,  # (one factor for the planes of a cube)
             )
 
     # ------------------------------------------------------------ the region

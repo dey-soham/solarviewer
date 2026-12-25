@@ -16,7 +16,14 @@ import os
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import GCRS, CartesianDifferential, CartesianRepresentation, EarthLocation, SkyCoord
+from astropy.coordinates import (
+    GCRS,
+    CartesianDifferential,
+    CartesianRepresentation,
+    EarthLocation,
+    HeliocentricMeanEcliptic,
+    SkyCoord,
+)
 from astropy.io import fits
 from astropy.time import Time
 
@@ -36,6 +43,11 @@ def IA():
 KNOWN_OBSERVATORIES = ("LOFAR", "MWA", "MEERKAT", "GMRT", "UGMRT")
 RADEC_HISTORY = "Converted from Helioprojective to RA/Dec with SolarViewer"
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
+_ECLIPTIC_KEYS = ("HAEX_OBS", "HAEY_OBS", "HAEZ_OBS")
+_CARRINGTON_KEYS = ("CRLN_OBS", "CRLT_OBS", "DSUN_OBS")
+_SUN_RADIUS = 6.957e8  # metres
+_SDO_AWAY = 0.03  # degrees: its orbit is within 0.017 of the Earth, as the Sun sees it
+_OLD_CARRINGTON = 0.0819  # degrees that Carrington's longitude is too high by in the headers of SDO's first years
 EARTH_TURNS = 7.292115e-5  # radians a second
 
 
@@ -148,19 +160,56 @@ def _at_rest(position, obstime):
     )
 
 
+def observer_angles(header, obstime):
+    """Where the observer of the image with the FITS ``header``, taken at
+    ``obstime``, was, if it says: its OBSERVER_KEYS (Stonyhurst's longitude and
+    latitude in degrees, the distance from the Sun in metres); else None.
+
+    SDO's place is best known by where in the ecliptic it is, as sunpy has it
+    too: the angles beside that, in images of AIA, put the Sun up to 50 arcsec
+    off in RA and Dec. Those of HMI, and AIA's synoptic ones, have Carrington's
+    longitude instead."""
+
+    def numbers(keys, far=lambda place: place[-1]):
+        """Those of the ``keys``, if they are there and ``far`` from the Sun."""
+        try:
+            place = [float(header[key]) for key in keys]
+        except (KeyError, TypeError, ValueError):
+            return None
+        return place if np.isfinite(place).all() and far(place) > _SUN_RADIUS else None
+
+    angles = numbers(OBSERVER_KEYS)
+    if not str(header.get("TELESCOP", "")).startswith("SDO"):
+        return angles
+    ecliptic, carrington = numbers(_ECLIPTIC_KEYS, np.linalg.norm), numbers(_CARRINGTON_KEYS)
+    if ecliptic:
+        from sunpy.coordinates import HeliographicStonyhurst
+
+        place = SkyCoord(CartesianRepresentation(*ecliptic, unit=u.m), frame=HeliocentricMeanEcliptic(obstime=obstime))
+        place = place.transform_to(HeliographicStonyhurst(obstime=obstime))
+        return [float(place.lon.deg), float(place.lat.deg), float(place.radius.to_value(u.m))]
+    if angles or not carrington:
+        return angles
+    from sunpy.coordinates import sun
+
+    # (it is that of T_OBS: the Sun turns by more than SDO is away in two minutes)
+    middle = utc_time(header_time({"T_OBS": header.get("T_OBS")}))
+    longitude = (carrington[0] - sun.L0(obstime if middle is None else Time(middle)).deg + 180) % 360 - 180
+    if longitude > _SDO_AWAY:
+        longitude -= _OLD_CARRINGTON
+    return [float(longitude), *carrington[1:]] if abs(longitude) < _SDO_AWAY else None
+
+
 def _observer_from_header(header, obstime):
-    """The observer of the HGLN_OBS, HGLT_OBS and DSUN_OBS in ``header`` in
-    GCRS, or None if they are not all there."""
-    if not all(key in header for key in OBSERVER_KEYS):
+    """The observer of the image with the FITS ``header`` in GCRS, or None if
+    it does not say where that was (see observer_angles)."""
+    angles = observer_angles(header, obstime)
+    if angles is None:
         return None
     from sunpy.coordinates import HeliographicStonyhurst
 
-    observer = SkyCoord(
-        header["HGLN_OBS"] * u.deg,
-        header["HGLT_OBS"] * u.deg,
-        header["DSUN_OBS"] * u.m,
-        frame=HeliographicStonyhurst(obstime=obstime),
-    )
+    lon, lat, distance = angles
+    observer = SkyCoord(lon * u.deg, lat * u.deg, distance * u.m, frame=HeliographicStonyhurst(obstime=obstime))
     return _at_rest(observer.transform_to(GCRS(obstime=obstime)).cartesian, obstime)
 
 
