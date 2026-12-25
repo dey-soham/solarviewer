@@ -213,7 +213,7 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
-        self.folder = os.path.commonpath({os.path.dirname(os.path.abspath(path)) for path in self.measurer.paths})
+        self.folder = os.path.commonpath([os.path.abspath(one) for one in set(map(os.path.dirname, self.measurer.paths))])
         self.on_screen = self._place_on_screen()
         self.measure()
         self.renewed.emit()
@@ -343,6 +343,20 @@ class Model(QObject):
         regions = [region for region in self.subject.regions if self.job(region)]
         self.measurer.measure([self.job(region) for region in (None, *regions)], self._order())
         self.grown.emit()
+
+    @property
+    def placing(self):
+        """The regions whose place in the images themselves is being found."""
+        return [region for region in self.subject.regions if self._specs.get(region.drawn, "") is None]
+
+    def lacks(self, quantity):
+        """Whether ``quantity`` is known of none of the images chosen, though
+        all of them are measured."""
+        tables = [self.table(region) for region in (None, *self.subject.regions)]
+        wanted = self.wanted
+        return tables[0].done[wanted].all() and not any(
+            np.isfinite(table.values[quantity][wanted]).any() for table in tables if table is not None
+        )
 
     def unmeasured(self):
         """What to say of the images chosen that could not be measured, and

@@ -53,6 +53,14 @@ SHOWN = {
 }
 
 
+# What some of them need, which not all images have
+NEEDS = {
+    "flux": "values in Jy/beam, Jy/pixel or K, and the size of the beam",
+    "tb": "values in Jy/beam, the size of the beam and the frequency",
+    "snr": "noise in the RMS box",
+}
+
+
 class Missing(NamedTuple):
     """Why a page has nothing to show, and what the user can do."""
 
@@ -206,6 +214,7 @@ class Page(QWidget):
 
     name = tip = ""
     turned_to = pyqtSignal(str)  # the user wants the page of that name
+    changed = pyqtSignal()  # the user has chosen something else to see on this one
 
     def __init__(self, model, plot):
         super().__init__()
@@ -251,7 +260,7 @@ class Page(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.addWidget(ScrollPage(self.controls))
         layout.addWidget(side)
-        self._quantity_chosen()
+        self.quantity_box.setToolTip(SHOWN[self.quantity])
 
     # ------------------------------------------------ for each page to say
     def build_controls(self, column):
@@ -280,24 +289,36 @@ class Page(QWidget):
 
     def _quantity_chosen(self):
         self.quantity_box.setToolTip(SHOWN[self.quantity])
-        if self.isVisible():
-            self.renew()
+        self.show_anew()
+
+    def show_anew(self):
+        """The user has chosen something else to see."""
+        self.renew()
+        self.changed.emit()
 
     def renew(self):
         """There may be something else to show."""
         self._missing = self.missing()
-        self._stack.setCurrentIndex(1 if self._missing else 0)
         self.controls.setEnabled(not self._missing)
-        if self._missing:
-            self._note.setText(self._missing.note)
-            self._remedy.setText(self._missing.button)
-            self._remedy.setVisible(bool(self._missing.button))
         self.grow()
 
     def grow(self):
         """More is known of what is shown."""
         self._show_follow()
         self.draw()
+        instead = self._missing or self._unknown()
+        self._stack.setCurrentIndex(1 if instead else 0)
+        if instead:
+            self._note.setText(instead.note)
+            self._remedy.setText(instead.button)
+            self._remedy.setVisible(bool(instead.button))
+
+    def _unknown(self):
+        """What to say where no image has the quantity chosen, or None."""
+        if self.model.series is None or self.quantity not in NEEDS or not self.model.lacks(self.quantity):
+            return None
+        label = QUANTITIES[self.quantity].label.lower()
+        return Missing(f"These images have no {label}: it takes {NEEDS[self.quantity]}.")
 
     def draw(self):
         """The curves, as far as they are known."""
@@ -308,7 +329,7 @@ class Page(QWidget):
     def _toggle(self, key):
         """The curve ``key`` is shown from now on, or hidden."""
         self.hidden ^= {key}
-        self.draw()
+        self.show_anew()
 
     def _show_follow(self):
         """Whether the regions follow the Sun, and why they cannot."""

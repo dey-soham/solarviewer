@@ -104,6 +104,7 @@ class TimeSeriesWindow(QDialog):
         for page in self.pages:
             self.stack.addWidget(page)
             page.turned_to.connect(lambda name: self.show_page([page.name for page in PAGES].index(name)))
+            page.changed.connect(self._page_changed)
         layout.addWidget(self.stack, 1)
         layout.addLayout(self._build_foot())
         set_hand_cursor(self)
@@ -229,6 +230,10 @@ class TimeSeriesWindow(QDialog):
         self.model.mark_regions()
         self._say_progress()
 
+    def _page_changed(self):
+        self._told = ""
+        self._say_progress()
+
     def _move(self):
         self.page.move()
         self.model.mark_regions()
@@ -320,6 +325,9 @@ class TimeSeriesWindow(QDialog):
             text = f"Stopped: {done:,} of {total:,} measured" if model.series is not None else "Stopped"
         elif measurer.failed:
             text = "The images could not be measured: the log (Help menu) says why"
+        elif model.placing:
+            names = " and ".join(region.name for region in model.placing)
+            text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"
         elif not text:
             text, tip = model.unmeasured()
             if not text and model.subject.differs:

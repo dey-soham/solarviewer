@@ -57,13 +57,13 @@ class LightCurvesPage(Page):
         self.region_box = QComboBox()
         self.region_box.setAccessibleName("Region")
         self.region_box.setToolTip("Which region the curves are of, one for each frequency")
-        self.region_box.activated.connect(lambda _index: self.draw())
+        self.region_box.activated.connect(lambda _index: self.show_anew())
         column.addWidget(self._region_title)
         column.addWidget(self.region_box)
 
     def _choose(self, name, on):
         setattr(self, name, on)
-        self.draw()
+        self.show_anew()
 
     # ------------------------------------------------------- the curves
     def missing(self):

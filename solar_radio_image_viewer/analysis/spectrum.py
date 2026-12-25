@@ -79,11 +79,11 @@ class SpectrumPage(Page):
 
     def _choose(self, name, on):
         setattr(self, name, on)
-        self.draw()
+        self.show_anew()
 
     def _law_switched(self, on):
         QSettings("SolarViewer", "SolarViewer").setValue(POWER_LAW[0], on)
-        self.draw()
+        self.show_anew()
 
     # -------------------------------------------------------- the band
     def _drag_band(self, part):
@@ -109,7 +109,7 @@ class SpectrumPage(Page):
         if band is not None and len(every) and band[0] <= every[0] and band[1] >= every[-1]:
             band = None
         self.band = band
-        self.draw()
+        self.show_anew()
 
     def _show_band(self):
         """The fields, and the plot, show the band."""

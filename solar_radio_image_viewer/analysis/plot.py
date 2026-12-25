@@ -222,19 +222,16 @@ class SeriesPlot(pg.PlotWidget):
             depth = -2 * at - (200 if curve.behind else 0)  # (the first on top)
             line.setZValue(depth)
             points.setZValue(depth + 1)
+            inside = slice(*(int(np.searchsorted(curve.positions, *end)) for end in ((low, "left"), (high, "right"))))
+            count = inside.stop - inside.start
+            x = y = np.array([])
             if curve.joined:
                 x, y = line_in_view(drawn, (low - room, high + room), columns)
                 # Piece by piece, as thick lines are drawn many times faster (the
                 # dashes need the whole of it). Several values in each column of
                 # pixels make a band, whose edge needs no smoothing
                 line.setSegmentedLineMode("off" if curve.dashed else "on")
-                line.setData(x, y, pen=self._pen(curve), antialias=len(x) <= 2 * columns)
-            else:
-                line.setData([], [])
-            inside = slice(
-                np.searchsorted(curve.positions, low, "left"), np.searchsorted(curve.positions, high, "right")
-            )
-            count = inside.stop - inside.start
+            line.setData(x, y, pen=self._pen(curve), antialias=count <= 2 * columns)
             if not curve.dotted:
                 points.setData([], [])
             elif not curve.joined or count * (POINT + 1) < columns:
@@ -243,9 +240,9 @@ class SeriesPlot(pg.PlotWidget):
                 points.setData(x[known], y[known], size=POINT, brush=pg.mkBrush(curve.colour))
             else:
                 # Those between two that are not known have no line to show them
-                known = np.isfinite(np.concatenate([[np.nan], drawn.values, [np.nan]]))
+                known = np.isfinite(np.concatenate([[np.nan], y, [np.nan]]))
                 alone = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
-                points.setData(drawn.positions[alone], drawn.values[alone], size=3, brush=pg.mkBrush(curve.colour))
+                points.setData(x[alone], y[alone], size=3, brush=pg.mkBrush(curve.colour))
         self._read_again()
 
     @staticmethod
