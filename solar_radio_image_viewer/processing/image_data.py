@@ -69,6 +69,10 @@ class ImageRead(NamedTuple):
     rms_box: Optional[tuple] = None  # the box chosen by read_new_image, if it did
     planes: Planes = Planes()  # what a cube holds
     plane: int = 0  # the one read, its number among them
+    # Of a difference: what the image was compared with, a differences.Compared,
+    # or why it was not and the pixels are its own
+    compared: Optional[tuple] = None
+    refused: str = ""
 
     def remember(self):
         """Cache the metadata read with the pixels in this process, so the
@@ -302,12 +306,13 @@ def read_new_image(
     sun_radius=SUN_RADIUS_ARCMIN,
     plane=0,
     of_planes=None,
+    against=None,
 ):
     """:func:`read_image` for a newly opened image, whose ratios are measured
     against its own RMS box: its shape is known only once read, so such a
     product is read again, in this one job (one wait, one Cancel)."""
     read = read_image(
-        imagename, stokes, threshold, rms_box, target_size, fallback_stokes, sun_radius, plane, of_planes
+        imagename, stokes, threshold, rms_box, target_size, fallback_stokes, sun_radius, plane, of_planes, against
     )
     if read.pix is None or not uses_rms(read.stokes):
         return read
@@ -315,7 +320,7 @@ def read_new_image(
     if box == list(rms_box):
         return read
     return read_image(
-        imagename, read.stokes, threshold, tuple(box), target_size, None, sun_radius, read.plane
+        imagename, read.stokes, threshold, tuple(box), target_size, None, sun_radius, read.plane, None, against
     )._replace(available=read.available, rms_box=tuple(box))
 
 
@@ -329,6 +334,7 @@ def read_image(
     sun_radius=SUN_RADIUS_ARCMIN,
     plane=0,
     of_planes=None,
+    against=None,
 ):
     """
     Read what the viewer shows of ``imagename``, as an :class:`ImageRead`:
@@ -341,6 +347,9 @@ def read_image(
     as fast as the first, and nothing else of it. With ``of_planes`` that is
     one of so many: of an image that has another number of them (the next of
     a series) the first is read.
+
+    With ``against``, a :class:`differences.Against`, the pixels are those of
+    the image less another one, where the two can be compared.
 
     Every file access of a load happens here, so that it can run in a worker
     process (see ``ui/background`` and ``processing/prefetch``). If the image
@@ -416,6 +425,11 @@ def read_image(
             header = fits_header(imagename)
         except Exception:
             pass
-    return ImageRead(
+    read = ImageRead(
         signature, stokes, available, pix, csys_record, psf, info, header, planes=planes, plane=plane
     )
+    if against is None:
+        return read
+    from .differences import compare
+
+    return compare(read, against, imagename, threshold, rms_box, target_size, sun_radius)

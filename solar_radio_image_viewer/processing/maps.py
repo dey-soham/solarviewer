@@ -75,34 +75,42 @@ def kelvin_per_jansky(imagename, header):
     return kelvin_in_beam(frequency, major, minor)
 
 
+def unit_factor(imagename, header, unit, cube=None):
+    """What the values of the image ``imagename``, whose FITS header is
+    ``header``, are multiplied by for ``unit``, "K" or "Jy/beam"; one that is
+    a plane of the image ``cube`` gets the one factor of that. Raises
+    ValueError, saying why in words for the user, if it cannot be converted."""
+    kelvin = unit == "K"
+    was = str(header.get("BUNIT", "")).strip()
+    if in_unit(was, unit):
+        raise ValueError(f"The image is in {was} already")
+    flux = jansky_per_beam(was)
+    if flux is not None and not kelvin:
+        return flux  # (of mJy/beam)
+    # (one that does not say its unit is taken to be in the other one)
+    if was and (flux is None if kelvin else not is_kelvin(was)):
+        raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
+    if cube is None:
+        factor = kelvin_per_jansky(imagename, header)
+    elif is_fits(cube):
+        factor = kelvin_per_jansky(cube, fits_header(cube))
+    else:
+        factor = kelvin_per_jansky(cube, {"FREQ": plane_frequency(None, casa_info(cube).csys_record)})
+    return factor * (flux or 1) if kelvin else 1 / factor
+
+
 def convert_unit(imagename, outfile, unit, cube=None):
     """Write the image ``imagename`` (a FITS file or a CASA image) in
-    ``unit``, "K" or "Jy/beam", to the FITS file ``outfile``, all its planes.
-    One that is a plane of the image ``cube`` gets the one factor of that.
-    Returns what its values were multiplied by. Raises ValueError, saying why
-    in words for the user, if it cannot be converted."""
+    ``unit``, "K" or "Jy/beam", to the FITS file ``outfile``, all its planes
+    (``cube``: see :func:`unit_factor`). Returns what its values were
+    multiplied by. Raises ValueError, saying why in words for the user, if it
+    cannot be converted."""
     from astropy.io import fits
 
-    kelvin = unit == "K"
     with as_fits(imagename, outfile + TEMP_EXPORT_SUFFIX) as path, fits.open(path) as hdul:
         header, data = hdul[0].header.copy(), np.array(hdul[0].data)
         was = str(header.get("BUNIT", "")).strip()
-        if in_unit(was, unit):
-            raise ValueError(f"The image is in {was} already")
-        flux = jansky_per_beam(was)
-        if flux is not None and not kelvin:
-            factor = flux  # (of mJy/beam)
-        # (one that does not say its unit is taken to be in the other one)
-        elif was and (flux is None if kelvin else not is_kelvin(was)):
-            raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
-        else:
-            if cube is None:
-                factor = kelvin_per_jansky(path, header)
-            elif is_fits(cube):
-                factor = kelvin_per_jansky(cube, fits_header(cube))
-            else:
-                factor = kelvin_per_jansky(cube, {"FREQ": plane_frequency(None, casa_info(cube).csys_record)})
-            factor = factor * (flux or 1) if kelvin else 1 / factor
+        factor = unit_factor(path, header, unit, cube)
         beams = [hdul["BEAMS"].copy()] if "BEAMS" in hdul else []  # (of a cube with one for each plane)
 
     # (how the old values were stored, and their extremes)
