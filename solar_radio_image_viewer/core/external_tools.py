@@ -107,17 +107,6 @@ class ExternalToolsMixin:
                 traceback.format_exc(),
             )
 
-    def _get_clean_qt_env(self):
-        """Get environment with Qt plugin paths cleared to avoid opencv conflicts."""
-        import os
-
-        env = os.environ.copy()
-        # Remove Qt plugin paths that opencv-python sets, which conflict with PyQt5
-        for key in ["QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"]:
-            if key in env:
-                del env[key]
-        return env
-
     def _tool_link_server(self):
         """The link the tools talk to this window over, made on first use;
         None if it can't be (a warning says why, once)."""
@@ -163,6 +152,7 @@ class ExternalToolsMixin:
 
         from ..app_logging import tool_log
         from ..pipeline.launch import NAMES
+        from ..utils.own_process import own_environment
 
         name = NAMES[tool]
         if tool == "caltable_visualizer":
@@ -185,7 +175,7 @@ class ExternalToolsMixin:
             return True
 
         try:
-            env = self._get_clean_qt_env()
+            env = own_environment()
             connection = getattr(self, "remote_connection", None)
             if connection is not None and connection.is_connected():
                 # The same server, for the tool's "Open from Server" (keys or

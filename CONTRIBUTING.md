@@ -84,6 +84,11 @@ it is saved, how it is put back.
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
 as JSON. Never build Python source or shell commands from file names.
 
+**Processes of our own** (a tool, a script that imports the package) are
+started with `utils/own_process.own_environment()`: they then run the same
+SolarViewer as the one that starts them, also from a checkout that is not the
+installed one.
+
 **Long work.** Everything that says the application is busy goes through
 `ui/activity.py`; add no spinners, wait cursors or polling loops of your own.
 Work that does not need the GUI thread leaves it. CPU and CASA work (reading
