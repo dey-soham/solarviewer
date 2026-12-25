@@ -17,6 +17,7 @@ from ..ui.errors import (
     ANNOTATIONS_NEEDED,
     COMPOSITE_NEEDED,
     IMAGE_NEEDED,
+    ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     show_error,
 )
@@ -48,6 +49,7 @@ NEEDS = {
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
+    ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
 }
 
 # Opened at once, more files than this are asked about first. Of those that

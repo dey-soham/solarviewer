@@ -1,0 +1,338 @@
+"""
+The Layers block of a pane's inspector (ui/layer_list.py): it says what is in
+the pane's composite (core/composite.py) and has it changed.
+
+Every change is a new Composite for ``set_composite``. While the wheel turns,
+only the picture is drawn, and the whole figure once it rests. What works on the
+colours of one image, which would change nothing on screen, is greyed as long as
+the composite is there in its place.
+"""
+
+import os
+
+from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import QColorDialog, QMenu
+
+from ..dialogs.form import swatch_icon
+from ..ui.errors import ONE_IMAGE_NEEDED
+from ..ui.layer_list import LayersBlock, Line
+from ..ui.styles import themed
+
+COLOURS = "Red", "Vermilion", "Amber", "Yellow", "Green", "Cyan", "Azure", "Blue"  # colour_mixing.PALETTE[8]
+
+
+class CompositeLayersMixin:
+    """The images of a pane's composite in its inspector.
+
+    Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
+
+    Host attributes/methods used:
+
+    ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
+    ``composite_images``, ``go_to_file``, ``image_summary_meta``,
+    ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
+    ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
+    ``_server_image``, ``set_composite``, ``show_composite``,
+    ``show_status_message``, ``shown_composite``, ``source_path``,
+    ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
+    ``turn_composite``, ``_update_stokes_combo_state``, ``_view_kind``, ``window``
+    """
+
+    layers_block = None
+    _image_size = ""  # what the Image block says of the size of the image
+    _stokes_held = False  # the Stokes products are greyed for the composite
+    _composite_state = False, False, False  # is there one, is it on screen, in the place of the image: as last told
+
+    def setup_layers_block(self):
+        block = self.layers_block = LayersBlock()
+        block.hide()
+        block.composite_wanted.connect(self.show_composite)
+        block.image_wanted.connect(self.go_to_layer)
+        block.eye_clicked.connect(self.hide_layer)
+        block.colour_wanted.connect(self._offer_colours)
+        block.menu_wanted.connect(self._offer_layer_menu)
+        block.remove_wanted.connect(self.remove_layer)
+        block.add_wanted.connect(self.offer_composites)
+        block.reset_wanted.connect(self.reset_composite)
+        block.changed.connect(self._draw_layers_otherwise)
+        return block
+
+    # ------------------------------------------------------- what it says
+    def show_layers(self):
+        """The block, and what else of the inspector depends on it, as the
+        composite and what is on screen are now: after every drawing."""
+        if self.layers_block is None:
+            return
+        drawing, painted = self.shown_composite(), self.painted_composite() is not None
+        self.layers_block.setVisible(self.composite is not None)
+        self.intensity_block.setVisible(not painted)
+        self._grey_the_colours(painted)
+        self.name_image_summary()
+        if self.composite is not None:
+            self.layers_block.show_which(drawing is not None)
+        if drawing is not None:
+            self._show_drawing(drawing)
+        state = self.composite is not None, drawing is not None, painted
+        if state != self._composite_state:
+            self._composite_state = state
+            self.window().refresh_commands()
+            self.page.player.changed.emit()  # (which leaves a composite alone)
+
+    def _show_drawing(self, drawing):
+        from ..processing.composite import MOST_COLOURS
+        from ..processing.composite_rules import COLOUR_FROM, COLOUR_FROM_OVER, LEVELS, LEVELS_OF_ONE, why_not_one_scale
+        from ..processing.composite_words import title
+
+        composite, facts = drawing.composite, drawing.facts
+        # (under contours alone the block of the image's range is there too)
+        folded = "" if drawing.paints else title(facts._replace(time=None))
+        self.layers_block.show_layers(self._layer_lines(), folded)
+        floor, levels = composite.floor, composite.levels
+        if floor is None:
+            floor = COLOUR_FROM_OVER if facts.under else COLOUR_FROM
+        if levels is None:
+            levels = LEVELS_OF_ONE if sum(layer.shown for layer in composite.layers) == 1 else LEVELS
+        many = len(composite.layers) > MOST_COLOURS
+        self.layers_block.show_drawing(
+            composite, floor, levels,
+            why_no_colour=f"At most {MOST_COLOURS} images can be told apart by colour" if many else "",
+            why_one=why_not_one_scale(composite, self.composite_images),
+            as_made=composite == self._as_made(composite),
+        )
+
+    def _layer_lines(self):
+        """The Line of each image, from the top down: the highest frequency
+        first, as in the key, and the pictures last."""
+        from ..processing.composite_words import layer_row, picture_row
+
+        facts, kelvin = self.shown_composite().facts, self._in_kelvin()
+        layers, pictures = facts.composite.layers, facts.composite.pictures
+        lines, own = [], self.own_layer()
+        for i, layer in enumerate(layers):
+            row, drawn = layer_row(facts, i, kelvin), facts.layers[i]
+            name = os.path.basename(layer.path)
+            if drawn.error:
+                tip = drawn.error
+            elif i == own:
+                tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
+            else:
+                tip = f"{name}\nClick to have it as the image of this tab"
+            lines.append(Line(i, row.name, row.offset, row.value, layer.colour, layer.shown, row.drawn, own=i == own, tip=tip))
+        if facts.composite.kind == "frequencies":
+            lines.reverse()
+        for i, picture in enumerate(pictures):
+            row, drawn = picture_row(facts, i), facts.pictures[i]
+            tip = drawn.error or os.path.basename(picture.path)
+            lines.append(
+                Line(len(layers) + i, row.name, row.offset, row.value, "", picture.shown, row.drawn, row.far, tip=tip)
+            )
+        return lines
+
+    def own_layer(self):
+        """The number of the layer that is the image of the pane, None if it is
+        not in its composite."""
+        own = os.path.abspath(self.source_path())
+        paths = [os.path.abspath(layer.path) if layer.path else "" for layer in self.composite.layers]
+        return paths.index(own) if own in paths else None
+
+    def _in_kelvin(self):
+        return self._view_kind()[1] == "k"
+
+    def show_layer_values(self, x=None, y=None):
+        """The rows say what each image is at the pixel (x, y) of the one shown,
+        and with none their peaks again."""
+        drawing = self.shown_composite()
+        if drawing is None or self.layers_block is None:
+            return
+        if x is None:
+            self.layers_block.show_values()
+            return
+        from ..processing.composite_words import figure_text
+
+        kelvin = self._in_kelvin()
+        texts = []
+        for value, drawn in zip(drawing.values_at(x, y), (*drawing.facts.layers, *drawing.facts.pictures)):
+            if value is not None and kelvin and drawn.kelvin:
+                value *= drawn.kelvin
+            texts.append("" if value is None else figure_text(value))
+        self.layers_block.show_values(texts)
+
+    def name_image_summary(self):
+        """The Image block says of which image it is beside a composite."""
+        size = self._image_size
+        named = size and self.shown_composite() is not None
+        self.image_summary_meta.setText(f"{self.own_name()} · {size}" if named else size)
+
+    def _grey_the_colours(self, painted):
+        """What changes the colours of the pane's image, or which of its Stokes
+        products is shown, greyed while the composite is there in its place.
+        (Each new drawing offers them first: show_image_context.)"""
+        if painted:
+            for control in (
+                self.stokes_combo, self.stretch_combo, self.cmap_combo, self.cmap_combo.search_button,
+                *self._threshold_controls,
+            ):
+                control.setEnabled(False)
+                control.setToolTip(ONE_IMAGE_NEEDED)
+            self.stokes_picker.offer_none(ONE_IMAGE_NEEDED)
+        elif self._stokes_held:
+            self._update_stokes_combo_state(self._available_stokes)
+        self._stokes_held = painted
+
+    def why_no_colours(self):
+        """Why the colours of the image cannot be changed, "" if they can."""
+        return ONE_IMAGE_NEEDED if self.painted_composite() is not None else ""
+
+    # ---------------------------------------------------------- the images
+    def go_to_layer(self, number):
+        """The image of a row is that of the pane from now on. The composite
+        stays as it is: only what is measured is another image."""
+        self.canvas.setFocus()
+        drawn = (*self.composite.layers, *self.composite.pictures)[number]
+        if number >= len(self.composite.layers) or number == self.own_layer():
+            return
+        if not drawn.path:
+            self.show_status_message(f"{self._name_of(number)}: no image at this time")
+            return
+        self.go_to_file(self.layer_files()[number])
+
+    def _name_of(self, number):
+        return next((line.name for line in self._layer_lines() if line.number == number), "")
+
+    def hide_layer(self, number, alone=False):
+        """Hide an image or show it again; ``alone``: show no other one, or
+        all of them again."""
+        composite = self.composite
+        images = [*composite.layers, *composite.pictures]
+        count = len(composite.layers)
+        # (a picture stays under a layer that is shown alone, and the other way round)
+        beside = range(count) if number < count else range(count, len(images))
+        shown = [image.shown for image in images]
+        if alone:
+            others = any(shown[i] for i in beside if i != number)
+            for i in beside:
+                shown[i] = i == number or not others
+        else:
+            shown[number] = not shown[number]
+        if not any(shown):
+            self.show_status_message("One of the images has to be seen: C shows the image of the tab alone")
+            return
+        images = [image._replace(shown=on) for image, on in zip(images, shown)]
+        self.set_composite(composite._replace(layers=tuple(images[:count]), pictures=tuple(images[count:])))
+
+    def colour_layer(self, number, colour):
+        """An image in another ``colour`` ("#rrggbb")."""
+        layers = list(self.composite.layers)
+        layers[number] = layers[number]._replace(colour=colour)
+        self.set_composite(self.composite._replace(layers=tuple(layers)))
+
+    def remove_layer(self, number):
+        """Take an image out. That of the pane can only be hidden, and one
+        alone is no composite."""
+        composite = self.composite
+        images, count = [*composite.layers, *composite.pictures], len(composite.layers)
+        if number == self.own_layer():
+            self.show_status_message("The image of this tab is always in its composite: hide it with its eye instead")
+            return
+        name = self._name_of(number)
+        images[number] = None
+        layers = tuple(image for image in images[:count] if image)
+        pictures = tuple(image for image in images[count:] if image)
+        if len(layers) + len(pictures) < 2:
+            self.set_composite(None)
+            self.show_status_message(f"{name} taken out: one image is left")
+        elif self.set_composite(composite._replace(layers=layers, pictures=pictures)):
+            self.show_status_message(f"{name} taken out")
+
+    def reset_composite(self):
+        """All images shown, in the colours and at the levels they had when it
+        was made."""
+        self.set_composite(self._as_made(self.composite))
+
+    @staticmethod
+    def _as_made(composite):
+        """The ``composite`` with nothing of what a user can set."""
+        from ..processing.composite import new_composite
+
+        return new_composite(
+            composite.kind,
+            [layer._replace(colour="", shown=True, low=None, high=None) for layer in composite.layers],
+            [picture._replace(shown=True, low=None, high=None) for picture in composite.pictures],
+            colour=composite.colour,
+        )
+
+    def _draw_layers_otherwise(self, field, value):
+        """The ``field`` of the composite is to be ``value``."""
+        composite = self.composite._replace(**{field: value})
+        if field in ("floor", "levels"):
+            self.turn_composite(composite)
+        else:
+            self.set_composite(composite)
+
+    # ------------------------------------------------------------ the menus
+    def _offer_colours(self, number, place):
+        menu = QMenu(self)
+        self._fill_with_colours(menu, number)
+        self._pop_up(menu, place)
+
+    def _pop_up(self, menu, place):
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.popup(place)
+
+    def _fill_with_colours(self, menu, number):
+        """``menu`` offers the colours that images can have."""
+        from ..processing.colour_mixing import palette
+
+        now = self.composite.layers[number].colour
+        for name, colour in zip(COLOURS, palette(len(COLOURS))):
+            action = menu.addAction(name)
+            action.setData(colour)
+            action.triggered.connect(lambda _on, colour=colour: self.colour_layer(number, colour))
+        menu.addSeparator()
+        menu.addAction("Other…").triggered.connect(lambda: self._other_colour(number, now))
+
+        def swatches(theme):
+            for action in menu.actions():
+                if action.data():
+                    action.setIcon(swatch_icon(action.data(), theme["text_faint"]))
+
+        themed(menu, swatches)
+
+    def _other_colour(self, number, now):
+        colour = QColorDialog.getColor(QColor(now), self.window(), f"Colour of {self._name_of(number)}")
+        if colour.isValid():
+            self.colour_layer(number, colour.name())
+
+    def _offer_layer_menu(self, number, place):
+        self._pop_up(self._layer_menu(number), place)
+
+    def _layer_menu(self, number):
+        """What can be done with an image of the composite."""
+        composite, menu = self.composite, QMenu(self)
+        menu.setToolTipsVisible(True)
+        image = (*composite.layers, *composite.pictures)[number]
+        own, of_layers = number == self.own_layer(), number < len(composite.layers)
+        menu.addAction("Hide" if image.shown else "Show").triggered.connect(lambda: self.hide_layer(number))
+        menu.addAction("It alone, or all again").triggered.connect(lambda: self.hide_layer(number, alone=True))
+        if of_layers:
+            self._fill_with_colours(menu.addMenu("Colour"), number)
+        menu.addSeparator()
+        opened = menu.addAction("Open in a new tab")
+        opened.setEnabled(bool(image.path))
+        opened.triggered.connect(lambda: self._open_layer_apart(number))
+        remove = menu.addAction("Take out")
+        remove.setEnabled(not own)
+        remove.setToolTip("The image of this tab is always in its composite" if own else "")
+        remove.triggered.connect(lambda: self.remove_layer(number))
+        return menu
+
+    def _open_layer_apart(self, number):
+        window, count = self.window(), len(self.composite.layers)
+        if number < count and self._is_remote_mode:
+            path = self.layer_files()[number]
+            pane = window.add_new_tab(os.path.basename(path))
+            pane.open_server_place(f"{self._server_image.account}:{path}")
+            return
+        path = (*self.composite.layers, *self.composite.pictures)[number].path
+        window.open_path(path, window.add_new_tab(os.path.basename(path)))

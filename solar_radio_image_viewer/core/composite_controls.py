@@ -252,11 +252,6 @@ class CompositeControlsMixin:
             what = "Composite" if composite.colour else "Contours"
             self.show_status_message(f"{what} of {len(composite.layers)} frequencies: C shows the image alone")
 
-    def composite_changed(self):
-        """The composite is another one, or on screen or not."""
-        if self.page is not None:
-            self.page.player.changed.emit()  # (which leaves a composite alone)
-
 
 class CompositeCommandsMixin:
     """Image > Composite in the main window: the rows of the card as commands of

@@ -28,7 +28,7 @@ from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
 from ..ui.busy import busy
-from ..ui.errors import IMAGE_NEEDED
+from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -447,7 +447,7 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
-            self.needs(action, IMAGE_NEEDED)
+            self.needs(action, ONE_IMAGE_NEEDED)
 
         for mode, auto in AUTO_RANGES.items():
             add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)
@@ -503,6 +503,7 @@ class PresetMenuMixin:
         self.background_action.triggered.connect(lambda checked=False: self._apply_to_current_tab("set_background_subtraction", checked))
         radial_menu.addAction(self.background_action)
         radial_menu.aboutToShow.connect(self._check_radial_filter_action)
+        radial_menu.setToolTipsVisible(True)
 
     def _check_radial_filter_action(self):
         """The Radial filter submenu marks the current tab's choices; the
@@ -512,6 +513,10 @@ class PresetMenuMixin:
         action = self.radial_filter_actions.get(mode)
         if action is not None:
             action.setChecked(True)
+        why = tab.why_no_colours() if tab else ""
+        for action in self.radial_filter_actions.values():
+            action.setEnabled(not why)
+            action.setToolTip(why)
         has = bool(tab is not None and hasattr(tab, "has_background") and tab.has_background())
-        self.background_action.setEnabled(has)
+        self.background_action.setEnabled(has and not why)
         self.background_action.setChecked(has and tab.background_subtracted)

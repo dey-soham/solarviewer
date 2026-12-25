@@ -201,7 +201,7 @@ class FileNavigationMixin:
     ``_first_file_btn``,
     ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``,
-    ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
+    ``place_in_list``, ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
     ``threshold_entry``, ``update_tab_name_from_path``, ``window``,
@@ -966,6 +966,40 @@ class FileNavigationMixin:
         self._update_nav_buttons()
         if shown and converted:  # (else it says why not)
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))
+        return shown
+
+    def go_to_file(self, path):
+        """The image ``path`` in the place of the one shown, as a step goes to
+        one (in its view, sky frame and unit), from any folder: that is the one
+        stepped through from then on. On the server it is one of that. Returns
+        what _load_file_index does."""
+        place = self.place_in_list(path) if self._is_remote_mode else self._place_of(path)
+        if place >= 0:
+            return self._load_file_index(place)
+        base, pattern, listed = self._file_base_dir, self._file_filter_pattern, self._file_list
+        if self._is_remote_mode:
+            files = [path]
+        else:
+            folder = os.path.dirname(path)
+            try:
+                files = run_in_thread(
+                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, _own_pattern(path)
+                )
+            except (Cancelled, OSError) as e:
+                why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"
+                self.show_status_message(f"{os.path.basename(folder)} {why}")
+                return None
+            self._file_base_dir = folder
+        self._file_filter_pattern = _own_pattern(path)
+        self._take_file_list(files)
+        shown = self._load_file_index(files.index(path)) if path in files else False
+        if not shown:
+            self._file_base_dir, self._file_filter_pattern = base, pattern
+            self._take_file_list(listed)
+        elif self._is_remote_mode:
+            self._remote_file_list = []
+            self._filter_server_images()
+            self._populate_remote_file_list()
         return shown
 
     def _open_from(self, path, server_image=None):

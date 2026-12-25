@@ -14,6 +14,7 @@ from PyQt5.QtWidgets import QLabel, QMessageBox
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
 COMPOSITE_NEEDED = "Make a composite first: press C over the image, or choose one in Image > Composite"
+ONE_IMAGE_NEEDED = "The composite has its own colours: choose One image (C) to change those of the image"
 ANNOTATION_NEEDED = "Select an annotation first, with the Annotate tool (A)"
 ANNOTATIONS_NEEDED = "There are no annotations on this image"
 

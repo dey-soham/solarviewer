@@ -832,6 +832,8 @@ class CanvasMixin:
     def _no_cursor(self):
         """Nothing to read out: the mouse is not over the image."""
         self._cursor_at = None
+        if self.composite is not None:
+            self.show_layer_values()
         self.cursor_readout.set_state(READOUT_HINT)
 
     def _show_zoom(self, ax):
@@ -932,6 +934,8 @@ class CanvasMixin:
         image (its border, a view wider than it) there are the coordinates
         alone."""
         self._cursor_at = x, y
+        if self.composite is not None:
+            self.show_layer_values(x, y)
         world = ""
         if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
             try:

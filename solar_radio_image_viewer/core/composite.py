@@ -21,6 +21,7 @@ import weakref
 from typing import NamedTuple
 
 import numpy as np
+from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QImage
 
 from ..ui.background import Cancelled, run_in_thread
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 KEY_EDGE = 10  # pixels between the key, or an image that has none beside it, and the canvas's edge
 OVERVIEW_PIXELS = 512  # a side of the coarse picture round the view, for a pan
+REST_MS = 300  # after the last turn of the wheel the whole figure is drawn
 
 _panes = weakref.WeakSet()  # the panes that have a composite
 
@@ -76,16 +78,10 @@ def _work_out(composite, place, picture, path, time, before, files, around, stop
     return _Made(composite, images, drawing, around, path)
 
 
-def _same_images(one, other):
-    """Whether two composites are of the same images."""
-
-    def images(composite):
-        return (
-            [(layer.path, layer.stokes, layer.plane) for layer in composite.layers],
-            [(picture.path, picture.filter) for picture in composite.pictures],
-        )
-
-    return one is not None and other is not None and images(one) == images(other)
+def _images_of(composite):
+    """What is read for each layer and then for each picture of a composite."""
+    layers = [(layer.path, layer.stokes, layer.plane) for layer in composite.layers]
+    return layers + [(picture.path, picture.filter) for picture in composite.pictures]
 
 
 def _within(sentence):
@@ -100,12 +96,14 @@ class CompositeMixin:
 
     Host attributes/methods used:
 
-    ``_cached_csys``, ``_cached_csys_record``, ``_cached_fits_flag``,
-    ``_cached_fits_header``, ``_cached_summary``, ``compact_plot``,
-    ``composite_changed``, ``current_image_data``, ``_end_look``, ``figure``, ``_full_title``,
+    ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
+    ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
+    ``_cached_summary``, ``compact_plot``, ``current_image_data``,
+    ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``_nav_axes``,
-    ``offer_composites``, ``page``, ``plot_from_controls``, ``plot_settings``,
-    ``_plots_put_off``, ``_refresh_metadata_cache``, ``_server_connection``,
+    ``offer_composites``, ``page``, ``plot_from_controls``, ``_plot_pending``,
+    ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
+    ``_refresh_metadata_cache``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
     ``_title_and_time``, ``_title_time``, ``_view_kind``
@@ -124,7 +122,9 @@ class CompositeMixin:
     _composite_view = None  # (the view before it, the view it began with)
     _composite_seen = None, None  # the (view, size) of the picture drawn last
     _composite_key = None
-    _composite_marks = ()
+    _composite_over = ()  # the artists of its contours, and of the limb
+    _composite_marks = ()  # and those of the beams and the names on it
+    _composite_turned = _composite_rest = None  # QTimers for its levels being turned through
 
     # ------------------------------------------------------- what is shown
     def shown_composite(self):
@@ -183,24 +183,80 @@ class CompositeMixin:
             return False
         if made is None or self.current_image_data is None or made.path != self.composite_files()[1]:
             return False  # (the pane was closed meanwhile, or went to another image)
+        self._end_turning()
         self._take_composite(made)
         self.composite_on = True
         if begins:
             self._begin_view()
         self.plot_from_controls()
-        self.composite_changed()
         return True
 
     def _made_again(self, composite):
-        """``composite`` drawn with the images there are; None if it is of
+        """``composite`` drawn with the images there are; None if it has
         others."""
         drawing = self._composite_drawing
-        if drawing is None or not _same_images(composite, self.composite):
+        if drawing is None:
+            return None
+        there = dict(zip(_images_of(self.composite), self.composite_images))
+        if not there.keys() >= set(_images_of(composite)):
             return None
         from ..processing.composite import Drawing
 
-        drawing = Drawing(composite, self.composite_images, drawing.place, drawing.facts.time)
-        return _Made(composite, self.composite_images, drawing, None, self._composite_at)
+        images = [there[image] for image in _images_of(composite)]
+        drawing = Drawing(composite, images, drawing.place, drawing.facts.time)
+        return _Made(composite, images, drawing, None, self._composite_at)
+
+    def turn_composite(self, composite):
+        """The levels of the composite are turned through with the wheel or the
+        keys: ``composite`` is drawn at once as far as the picture and the
+        contours go, and the whole figure when that rests."""
+        made = self._made_again(composite)
+        if made is None or self._plot_pending():
+            self.set_composite(composite)
+            return
+        self._take_composite(made)
+        if self._composite_rest is None:
+            self._composite_turned = self._single_shot(0, self._draw_turned)
+            self._composite_rest = self._single_shot(REST_MS, self._composite_rests)
+        if not self._composite_rest.isActive() and self.begin_range_preview():
+            # (what is off the image stays in the figure under it)
+            *figure, above = self._range_preview
+            off = self._composite_key.beside, self.image_plot.axes.title
+            self._range_preview = *figure, [artist for artist in above if artist not in off]
+        self._composite_rest.start()
+        self._composite_turned.start()  # (of several turns that wait, the last one is drawn)
+
+    def _single_shot(self, msec, slot):
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.setInterval(msec)
+        timer.timeout.connect(slot)
+        return timer
+
+    def _draw_turned(self):
+        """The picture and the contours as they are now, in the figure there is."""
+        if getattr(self, "_range_preview", None) is None:
+            return  # (it was drawn anew meanwhile)
+        full, extent, background, above = self._range_preview
+        others = [artist for artist in above if artist not in self._composite_over]
+        for artist in self._composite_over:
+            artist.remove()
+        self.draw_composite_over(self.image_plot.axes)
+        above = sorted([*others, *self._composite_over], key=lambda artist: artist.get_zorder())
+        self._range_preview = full, extent, background, above
+        self._blit_preview()
+
+    def _composite_rests(self):
+        self._end_turning()
+        self.plot_from_controls()
+
+    def _end_turning(self):
+        """The levels rest, or something else is drawn."""
+        for timer in (self._composite_turned, self._composite_rest):
+            if timer is not None and timer.isActive():
+                timer.stop()
+        if self._composite_rest is not None:
+            self.end_range_preview()
 
     def _worked_out(self, composite, files=None, around=None, before=None, view=None):
         """What :func:`_work_out` makes of ``composite``, the window drawing
@@ -238,6 +294,7 @@ class CompositeMixin:
         self._end_look()
         if self.composite is None:
             return
+        self._end_turning()
         self.composite = self.composite_images = self._composite_drawing = None
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._composite_seen = None, None
@@ -246,7 +303,6 @@ class CompositeMixin:
             from ..processing.composite_images import forget
 
             forget()
-        self.composite_changed()
 
     def _close_composite(self):
         """The image by itself again, in the view it had before the composite,
@@ -263,14 +319,13 @@ class CompositeMixin:
     def show_composite(self, on):
         """Have the composite on screen, or (``on`` False) the image alone, as
         it was."""
-        if self.composite is None or on == self.composite_on:
+        if self.composite is None or on == (self.shown_composite() is not None):
             return
         self.composite_on = on
         if on:
             self._composite_note = ""
             self.settle_composite(draw=False)
         self.plot_from_controls()
-        self.composite_changed()
         what = "Composite" if self.shown_composite() is not None else "One image"
         self.show_status_message(" · ".join(filter(None, (what, self._composite_note))))
 
@@ -280,7 +335,7 @@ class CompositeMixin:
         if self.composite is None:
             self.offer_composites()
         else:
-            self.show_composite(not self.composite_on)
+            self.show_composite(self.shown_composite() is None)
 
     # ------------------------------------------------- following the image
     def follow_composite(self):
@@ -323,7 +378,6 @@ class CompositeMixin:
         else:
             if made is not None:
                 self._take_composite(made)
-        self.composite_changed()
 
     def settle_composite(self, draw=True):
         """The composite of an image that was to be converted, and was not, or
@@ -348,6 +402,13 @@ class CompositeMixin:
 
             self._composite_server = OnServer(RemoteFiles(connection, self.window().remote_cache))
         return self._composite_server, self._server_image.path
+
+    def layer_files(self):
+        """The files of the composite's layers where the pane's own is: those on
+        the server, not their copies here."""
+        if self._is_remote_mode and self.composite_around is not None:
+            return self.composite_around.files_for(self.composite.layers)
+        return [layer.path for layer in self.composite.layers]
 
     def _place_of_axes(self):
         """The layer_geometry.Place of the image shown, of which the axes are."""
@@ -380,7 +441,7 @@ class CompositeMixin:
     def paint_composite(self, image):
         """Have ``image``, the AxesImage of a new drawing, show the picture of
         the composite while there is one."""
-        self._composite_key, self._composite_marks = None, ()  # (they went with the last drawing)
+        self._composite_key, self._composite_over, self._composite_marks = None, (), ()  # (gone with the last drawing)
         if self.shown_composite() is not None:
             from ..processing.composite_look import draw_as
 
@@ -437,7 +498,7 @@ class CompositeMixin:
             return
         from ..processing.composite_look import draw_over
 
-        draw_over(axes, drawing, limb=not self.show_solar_disk_checkbox.isChecked())
+        self._composite_over = draw_over(axes, drawing, limb=not self.show_solar_disk_checkbox.isChecked())
 
     def make_room_for_key(self, margins):
         """The key of the composite, beside the image where the colorbar of one

@@ -359,6 +359,11 @@ class Key:
         share = (axes.x1 - box.x0) / axes.width, (axes.y1 - box.y0) / axes.height
         self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share)]
 
+    @property
+    def beside(self):
+        """Its artist while it stands beside the image, None while on it."""
+        return self._artist if self.columns else None
+
     def remove(self):
         if self._artist is not None:
             self._artist.remove()

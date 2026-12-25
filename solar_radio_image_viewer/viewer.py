@@ -75,6 +75,7 @@ from .core import (
 from .core.compare import ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
+from .core.composite_layers import CompositeLayersMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -172,6 +173,7 @@ class SolarRadioImageTab(
     PlaybackMixin,
     CompositeMixin,
     CompositeControlsMixin,
+    CompositeLayersMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
