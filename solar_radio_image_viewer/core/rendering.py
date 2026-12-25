@@ -15,9 +15,11 @@ from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
 from ..processing.norms import difference_norm, stretch_norm
-from ..processing.image_meta import casa_info, casa_obs_time, fits_header
-from ..processing.image_meta import header_time, plane_frequency
+from ..processing.image_meta import casa_info, fits_header
+from ..processing.image_meta import header_time, plane_frequency, record_time
+from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
+from ..processing.stokes import product_title
 from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
@@ -1250,11 +1252,8 @@ class RenderingMixin:
 
     @staticmethod
     def _full_title(title, product):
-        """``title`` with the Stokes product shown, unless that is I (a
-        figure of Stokes V, saved, must say so)."""
-        if product in ("", "I"):
-            return title
-        return f"{title} · Stokes {product}" if product in ("Q", "U", "V") else f"{title} · {product}"
+        """``title`` with the Stokes product shown."""
+        return " · ".join(filter(None, [title, product_title(product)]))
 
     def _set_plot_title(self, ax, fits_flag, header, csys_record):
         """Title with observation time, frequency / instrument."""
@@ -1273,137 +1272,28 @@ class RenderingMixin:
         FITS header and CASA record these are, and its observation time
         (None if it has none). It is the ``plane`` of its ``planes``, and of
         a difference ``compared`` says of what."""
-        # Display the image time in UTC and freq in MHz as a title
-        if self.current_image_data is not None:
-            # Get the image time and frequency
-            try:
-                temp_flag = False
-                image_time = None
-                image_freq = None
-                if fits_flag:
-                    try:
-                        image_time = header_time(header)
-                        # Keep upto one decimal place if image_time seconds have more than one decimal place
-                        if image_time and "T" in str(image_time):
-                            date = image_time.split("T")[0]
-                            time_str = image_time.split("T")[1]
-                            time_parts = time_str.split(":")
-                            seconds = time_parts[-1]
-                            if "." in seconds:
-                                seconds = seconds[:4]
-                            image_time = (
-                                f"{date}T{time_parts[0]}:{time_parts[1]}:{seconds}"
-                            )
-                        temp_flag = True
-                    except Exception as e:
-                        logger.error(f"Error getting image time: {e}")
-                        self.show_status_message(f"Error getting image time: {e}")
-                        image_time = None
-
-                frequency = plane_frequency(header if fits_flag else None, csys_record)
-                if frequency is not None:
-                    image_freq = planes.frequency_text(plane) or f"{frequency * 1e-6:.2f} MHz"
-
-                if not temp_flag:
-                    t = casa_obs_time(csys_record)
-                    if t is not None:
-                        t.precision = 1
-                        image_time = t.iso
-                    else:
-                        image_time = None
-
-                when = self._title_time(image_time) if image_time else None
-                words = in_words(compared) if compared is not None else Words()
-                when, image_freq = words.times or when, words.frequencies or image_freq
-                if fits_flag:
-                    if (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "LASCO"
-                    ):
-                        title = f"{when} · {header['TELESCOP']} {header['INSTRUME']} {header.get('DETECTOR', '')}"
-                    elif (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "EIT"
-                    ):
-                        wl = header.get("WAVELNTH", "")
-                        title = (
-                            f"{when} · {header['TELESCOP']} {header['INSTRUME']} {wl} Å"
-                            if wl
-                            else f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
-                        )
-                    elif (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "MDI"
-                    ):
-                        title = (
-                            f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
-                        )
-                    elif header.get("TELESCOP") == "SDO/AIA":
-                        wl = header.get("WAVELNTH", "")  # (a converted image may lack it)
-                        title = f"{when} · {header['TELESCOP']} {wl} Å" if wl else f"{when} · {header['TELESCOP']}"
-                    elif header.get("TELESCOP") == "SDO/HMI":
-                        title = f"{when} · {header['TELESCOP']}"
-                    elif (
-                        header.get("INSTRUME") == "SJI"
-                        or header.get("TELESCOP") == "IRIS"
-                    ):
-                        # IRIS SJI
-                        wl = header.get("TWAVE1", header.get("WAVELNTH", ""))
-                        title = (
-                            f"{when} · IRIS SJI {wl} Å"
-                            if wl
-                            else f"{when} · IRIS SJI"
-                        )
-                    elif "SUVI" in str(header.get("INSTRUME", "")):
-                        # GOES SUVI
-                        sat = header.get("TELESCOP", "GOES")
-                        wl = header.get("WAVELNTH", "")
-                        title = (
-                            f"{when} · {sat} SUVI {wl} Å"
-                            if wl
-                            else f"{when} · {sat} SUVI"
-                        )
-                    elif "GONG" in str(header.get("TELESCOP", "")) or "GONG" in str(
-                        header.get("INSTRUME", "")
-                    ):
-                        # GONG
-                        title = f"{when} · GONG Magnetogram"
-                    elif (
-                        header.get("TELESCOP") == "STEREO"
-                        and header.get("INSTRUME") == "SECCHI"
-                    ):
-                        # STEREO SECCHI (COR1, COR2, EUVI)
-                        obs = header.get("OBSRVTRY", "STEREO").replace("_", "-")
-                        det = header.get("DETECTOR", "")
-                        title = f"{when} · {obs} {det}"
-
-                    elif image_time is not None and image_freq is not None:
-                        title = f"{when} · {image_freq}"
-                    elif image_time is not None and image_freq is None:
-                        title = when
-                    elif image_time is None and image_freq is not None:
-                        title = image_freq
-                    else:
-                        title = name or "No Image"
-
-                elif image_time is not None and image_freq is None:
-                    title = when
-                elif image_time is None and image_freq is not None:
-                    title = image_freq
-                elif image_time is not None and image_freq is not None:
-                    title = f"{when} · {image_freq}"
-                else:
-                    title = name or "No Image"
-                plane_name = words.planes or planes.title(plane)
-                if words.files:
-                    title = words.files if title == name else f"{title} · {words.files}"
-                if plane_name:
-                    title = f"{title} · {plane_name}"
-                return title, image_time
-            except Exception as e:
-                logger.error(f"Error getting title: {e}")
-                self.show_status_message(f"Error getting title: {e}")
-        return name or "No Image", None
+        if self.current_image_data is None:
+            return name or "No Image", None
+        try:
+            header = header if fits_flag else {}
+            image_time = header_time(header)
+            if not fits_flag and (when := record_time(csys_record)) is not None:
+                image_time = when.isoformat(timespec="milliseconds")
+            if image_time:
+                image_time = re.sub(r"(:\d\d\.\d)\d+$", r"\1", image_time)  # (to a tenth of a second)
+            frequency = plane_frequency(header, csys_record)
+            if frequency is not None:
+                frequency = planes.frequency_text(plane) or f"{frequency * 1e-6:.2f} MHz"
+            words = in_words(compared) if compared is not None else Words()
+            when = words.times or (self._title_time(image_time) if image_time else "")
+            source = image_source(header, words.frequencies or frequency or "")
+            title = " · ".join(filter(None, [when, source]))
+            facts = [title or ("" if words.files else name), words.files, words.planes or planes.title(plane)]
+            return " · ".join(filter(None, facts)) or "No Image", image_time
+        except Exception as e:
+            logger.error(f"Error getting title: {e}")
+            self.show_status_message(f"Error getting title: {e}")
+            return name or "No Image", None
 
     def _add_colorbar(self, ax, im, stretch, vmin_val, vmax_val):
         """Add the colorbar (dropping out-of-range ticks for non-linear

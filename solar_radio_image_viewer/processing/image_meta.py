@@ -508,7 +508,9 @@ def _in_hertz(values, unit):
 
     unit = str(unit or "").strip()
     try:
-        frequencies = np.asarray(values, dtype=float) * u.Unit(unit or "Hz").to(u.Hz)
+        # (6 for MHz: a power of ten, as the Nancay Radioheliograph has it)
+        scale = 10.0 ** int(unit) if unit.isdigit() else u.Unit(unit or "Hz").to(u.Hz)
+        frequencies = np.asarray(values, dtype=float) * scale
     except (TypeError, ValueError):
         return None
     return frequencies if np.all(frequencies > (0 if unit else 1e6)) else None  # (not so of NaN)
