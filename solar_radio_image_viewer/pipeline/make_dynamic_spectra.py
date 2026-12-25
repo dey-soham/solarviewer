@@ -1716,7 +1716,7 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.dates import UTC, AutoDateLocator, date2num, num2date
+    from matplotlib.dates import MINUTELY, SECONDLY, UTC, AutoDateLocator, date2num, num2date
     from matplotlib.ticker import FuncFormatter
     from astropy.time import Time
 
@@ -1747,13 +1747,16 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     length = (x[-1] - x[0]) * 86400
     first, last = (num2date(v, UTC).strftime("%Y-%m-%d") for v in (x[0], x[-2]))
     dates = first if first == last else "%s to %s" % (first, last)
-    if length >= 2 * 86400:
+    if length > 86400:  # (the same time of day comes again)
         clock, cut, dates = "%Y-%m-%d\n%H:%M", None, ""
     elif length >= 6:
         clock, cut = "%H:%M" if length >= 600 else "%H:%M:%S", None
     else:
         clock, cut = "%H:%M:%S.%f", -5 if length >= 1 else -3  # (of the microseconds)
-    ax.xaxis.set_major_locator(AutoDateLocator(UTC))
+    locator = AutoDateLocator(UTC, minticks=3, maxticks=8 if dates else 6)  # (as many labels as have room)
+    for unit in (MINUTELY, SECONDLY):
+        locator.intervald[unit] = [1, 2, 5, 10, 15, 30]
+    ax.xaxis.set_major_locator(locator)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: num2date(v, UTC).strftime(clock)[:cut]))
     ax.set_xlabel("Time (UTC)" + (", " + dates if dates else ""))
     if path:
