@@ -147,6 +147,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   DocumentTabs    the QTabBar of the main window's image tabs
 #   StartRow        a clickable QFrame row of the welcome page: something to start with
 #   RecentRow       one of its recent files, or a session to reopen
+#   ChoiceRow       a QFrame row of the card that starts a composite (live="true":
+#                   it can be made)
 #   PaneFrame       a QFrame round one pane of a compare page (accent when active)
 #   PaneHeader      the row over a pane: its badge, name, meta and buttons
 #   PaneBadge       a QLabel with a pane's letter, on that pane's colour
@@ -233,6 +235,7 @@ ROLES = (
     "DocumentTabs",
     "StartRow",
     "RecentRow",
+    "ChoiceRow",
     "PaneFrame",
     "PaneHeader",
     "PaneBadge",
@@ -801,6 +804,18 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
         background-color: {p['hover']};
+    }}
+    QFrame#ChoiceRow {{
+        background-color: transparent;
+        border: 1px solid transparent;
+        border-radius: {RADIUS}px;
+    }}
+    QFrame#ChoiceRow[live="true"]:hover {{
+        background-color: {p['hover']};
+    }}
+    QFrame#ChoiceRow:focus {{
+        background-color: {p['highlight_soft']};
+        border-color: {p['highlight']};
     }}
 
     /* The remote browser: its path bar, places column, file list, details */

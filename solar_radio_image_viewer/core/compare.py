@@ -1619,7 +1619,8 @@ class ImagePage(QWidget):
         """What the tab says: the image, or for several, "Compare:" and
         the date they share (else the first image's name)."""
         if len(self.panes) <= 1:
-            return self._pane_names.get(self._active, "") or self.objectName()
+            composite = self._active.composite_caption() if self._active is not None else ""
+            return composite or self._pane_names.get(self._active, "") or self.objectName()
         dates = [
             str(pane.observation_time)[:10] for pane in self.panes if pane.observation_time
         ]
@@ -1636,7 +1637,7 @@ class ImagePage(QWidget):
     def tab_caption(self):
         """The time and frequency of a tab's one image ("13:25:00 ·
         110.74 MHz"), which stand for a long file name."""
-        if len(self.panes) != 1:
+        if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
         return " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
 

@@ -93,9 +93,9 @@ def _whole_pixels(axes, magnification):
 # ------------------------------------------------------------------- the artists
 
 
-def draw_over(axes, drawing):
-    """The contours of a composite, and the Sun's limb on a picture that does
-    not show it. Returns the artists."""
+def draw_over(axes, drawing, limb=True):
+    """The contours of a composite, and the Sun's ``limb`` on a picture that
+    does not show it. Returns the artists."""
     from matplotlib.collections import LineCollection
     from matplotlib.patheffects import Normal, Stroke
 
@@ -111,7 +111,7 @@ def draw_over(axes, drawing):
     facts = drawing.facts
     disk_seen = any(facts.composite.pictures[i].ring[0] is None for i in facts.under)
     disk_seen |= any(not facts.layers[i].radio for i in facts.coloured)
-    if drawing.paints and drawing.place.shows_the_sun and not disk_seen:
+    if limb and drawing.paints and drawing.place.shows_the_sun and not disk_seen:
         style = dict(color="white", linestyle=(0, (5, 4)), linewidth=1.2, alpha=0.6, zorder=2.9)
         made += axes.plot(*drawing.place.limb(), scalex=False, scaley=False, **style)
     return made

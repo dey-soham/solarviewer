@@ -196,12 +196,13 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``converted_to``, ``current_image_data``,
-    ``dir_entry``, ``figure``, ``_file_pos_label``, ``_first_file_btn``,
+    ``composite_waits``, ``contour_layers``, ``converted_to``,
+    ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
+    ``_first_file_btn``,
     ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
-    ``_server_image``, ``show_status_message``, ``show_view``,
+    ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
     ``threshold_entry``, ``update_tab_name_from_path``, ``window``,
     ``with_range_note``
@@ -937,8 +938,10 @@ class FileNavigationMixin:
         held = (frame or unit) and self.canvas.updatesEnabled()
         if held:
             self.canvas.setUpdatesEnabled(False)
+        self.composite_waits = bool(frame or unit)
         try:
             shown = self._open_from(new_path, server_image)
+            self.composite_waits = False
             converted = not shown or self.show_view(frame, unit, quiet=True)
             if not shown and self.imagename == before[1]:
                 self._file_list_index = before[0]  # the image stayed
@@ -947,6 +950,7 @@ class FileNavigationMixin:
                 # (the folder was looked at meanwhile: other places)
                 self._file_list_index = self._place_of(new_path if shown else self._shown_path())
         finally:
+            self.composite_waits = False
             view, self._step_view = self._step_view, None
             self._step_display = None
             self._marks_carried = None
@@ -958,6 +962,7 @@ class FileNavigationMixin:
 
         if unconverted and shown:
             self._settle_marks(view)
+        self.settle_composite()
         self._update_nav_buttons()
         if shown and converted:  # (else it says why not)
             self.show_status_message(self.with_range_note(f"{done} {os.path.basename(new_path)}"))

@@ -210,13 +210,15 @@ class CanvasMixin:
     Host attributes/methods used:
 
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
-    ``annotation_picture_stale``, ``_annot_refresh``, ``init_annotations``,
-    ``cursor_readout``, ``image_plot``, ``init_region_editor``, ``_is_panning``,
-    ``_in_measurement_mode``, ``_on_measure_key``,
-    ``_profile_method``, ``_profile_mode``, ``profile_action``, ``ruler_action``,
-    ``_ruler_mode``,
+    ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
+    ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
+    ``image_plot``, ``init_annotations``, ``init_region_editor``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
+    ``_on_measure_key``, ``painted_composite``, ``_profile_method``,
+    ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
-    ``_update_beam_position``, ``_view_anim``, ``window``, ``_zoom_timer``
+    ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
+    ``_zoom_timer``
     """
 
     def setup_canvas(self, parent_layout):
@@ -429,14 +431,15 @@ class CanvasMixin:
         self.show_status_message("Showing 1° × 1°")
 
     def reset_view(self, show_status_message=True, animate=False):
-        """Reset the view to show the full image"""
+        """Reset the view to show the full image, of a composite the part it
+        began with."""
         ax = self._nav_axes()
         if ax is None:
             return
 
         # The image's pixels are centred on integers, so it spans N-1 + a pixel
         nx, ny = self.current_image_data.shape[:2]
-        xlim, ylim = (-0.5, nx - 0.5), (-0.5, ny - 0.5)
+        xlim, ylim = self.composite_field() or ((-0.5, nx - 0.5), (-0.5, ny - 0.5))
         if animate:
             self._animate_view(ax, xlim, ylim)
         else:
@@ -471,7 +474,7 @@ class CanvasMixin:
         return timer is not None and timer.isActive()
 
     def handle_view_key(self, event):
-        """Act on a view key (R, 1, +/-, arrows) or a tool key (TOOL_KEYS).
+        """Act on a view key (R, 1, C, +/-, arrows) or a tool key (TOOL_KEYS).
         True if it was one."""
         if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return False
@@ -480,6 +483,8 @@ class CanvasMixin:
             self.reset_view(animate=True)
         elif key == Qt.Key_1:
             self.zoom_60arcmin()
+        elif key == Qt.Key_C:
+            self.composite_or_image()
         elif key in (Qt.Key_Plus, Qt.Key_Equal):
             self.zoom_in()
         elif key == Qt.Key_Minus:
@@ -596,7 +601,8 @@ class CanvasMixin:
         if not (w > 0 and h > 0 and img_w > 0 and img_h > 0):
             return factor
         if factor > 1:
-            most = MAX_ZOOM_OUT / min(w / img_w, h / img_h)
+            left, right, bottom, top = self.whole_extent()
+            most = MAX_ZOOM_OUT / min(w / (right - left), h / (top - bottom))
             return min(factor, max(1.0, most))
         rows, cols = self.image_plot.get_size()
         least = MIN_VIEW_PIXELS * max(img_w / cols / w, img_h / rows / h)
@@ -604,7 +610,7 @@ class CanvasMixin:
 
     def _keep_image_in_view(self, xlim, ylim):
         """The limits shifted so that the image still covers part of the view."""
-        x1, x2, y1, y2 = self.image_plot.get_extent()
+        x1, x2, y1, y2 = self.whole_extent()
         return _keep_overlap(xlim, x1, x2), _keep_overlap(ylim, y1, y2)
 
     def _set_view(self, ax, xlim, ylim):
@@ -711,6 +717,8 @@ class CanvasMixin:
         # (nor of the image that is not the one on screen: core/playback.py)
         if A is None or A.ndim != 2 or im.origin != "lower" or self.passing is not None:
             return None, None
+        if self.painted_composite() is not None:
+            return self.composite_overview(ax)
         rows, cols = A.shape
         x1, x2, y1, y2 = im.get_extent()
         dx, dy = (x2 - x1) / cols, (y2 - y1) / rows
@@ -745,6 +753,7 @@ class CanvasMixin:
         The page hears of the settled view (the other panes may follow)."""
         self._settle_timer.stop()
         if self._view_preview.isVisible():
+            self.mark_composite()
             self.canvas.draw_idle()
         page = getattr(self, "page", None)
         if page is not None:

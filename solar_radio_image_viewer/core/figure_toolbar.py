@@ -23,6 +23,7 @@ from ..tools import (
     RegionMode,
 )
 from ..tools.annotation_ui import tool_icon
+from .composite_controls import BUTTON_TIP
 from .playback import APART
 
 logger = logging.getLogger(__name__)
@@ -342,6 +343,7 @@ class FigureToolbarMixin:
                 self.zoom_60arcmin_action,
             )
         }
+        composite = self.setup_composite_button()
         self.offer_tools(False)
         self.zoom_label = QLabel("—")
         self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
@@ -358,21 +360,23 @@ class FigureToolbarMixin:
         # A movie goes on while the view is changed; a step sees to it itself
         for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn):
             button.setProperty(APART, True)
-        # What goes first in a narrow window: the keys { } and 1 do the same
+        # What goes first in a narrow window: the keys { }, 1 and C do the same
         bar.optional = [
             [self._first_file_btn, self._last_file_btn],
             [zoom_buttons[-1], self.zoom_label],
+            [composite],
         ]
         # Room at the right end for the page's layout controls
         self.page_controls_slot = QHBoxLayout()
         self.page_controls_slot.setContentsMargins(0, 0, 0, 0)
         self.page_controls_slot.setSpacing(SPACE_S)
         layout.addLayout(self.page_controls_slot)
+        layout.addWidget(composite)
         return bar
 
     def offer_tools(self, offered):
-        """The tools and the zoom buttons, greyed while there is no image to
-        use them on."""
-        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items()):
+        """The tools, the zoom buttons and that for a composite, greyed while
+        there is no image to use them on."""
+        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items(), (self.composite_action, BUTTON_TIP)):
             action.setEnabled(offered)
             action.setToolTip(tip if offered else f"{tip}\nOpen an image first")

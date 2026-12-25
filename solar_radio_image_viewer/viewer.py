@@ -73,6 +73,8 @@ from .core import (
     RemoteModeMixin,
 )
 from .core.compare import ImagePage
+from .core.composite import CompositeMixin
+from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -168,6 +170,8 @@ class SolarRadioImageTab(
     ImageStatsMixin,
     SolarEventsMixin,
     PlaybackMixin,
+    CompositeMixin,
+    CompositeControlsMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
@@ -465,12 +469,13 @@ class SolarRadioImageTab(
     def with_range_note(self, message):
         """``message`` (the image is loaded), with why the kept range was
         not kept if it was not, that the image is blank if it is, what is
-        the matter with its contours, and why it has no coordinates where
-        there is no CASA."""
+        the matter with its contours and its composite, and why it has no
+        coordinates where there is no CASA."""
         notes = (
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
             self.contour_note(),
+            self.composite_note(),
             "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
         )
         return " · ".join([message, *filter(None, notes)])
@@ -695,6 +700,7 @@ class SolarRadioImageTab(
                 # be cancelled: the draw below only draws
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
+                self.follow_composite()
             if dir_load:
                 self._range_note = ""
                 held = None
@@ -798,6 +804,7 @@ class SolarRadioImageTab(
         self.current_image_data = None
         self.figure.clear()
         if not for_now:
+            self.forget_composite()
             self._reset_hpc_state()
             self.imagename = None
             self.current_wcs = self.psf = self.current_header = None
@@ -1131,6 +1138,7 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        self.forget_composite()
         self._drop_copies()
         self.figure.clear()
         self.image_plot = None
@@ -1194,6 +1202,7 @@ class SolarRadioImageViewerApp(
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
+    CompositeCommandsMixin,
     FittingMixin,
     ExportsMixin,
     ExternalToolsMixin,

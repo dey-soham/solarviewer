@@ -12,7 +12,14 @@ from PyQt5.QtWidgets import QAction, QApplication, QMessageBox, QWidget
 from ..processing.fits_io import IMAGE, SPECTRUM
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import ANNOTATION_NEEDED, ANNOTATIONS_NEEDED, IMAGE_NEEDED, REGION_NEEDED, show_error
+from ..ui.errors import (
+    ANNOTATION_NEEDED,
+    ANNOTATIONS_NEEDED,
+    COMPOSITE_NEEDED,
+    IMAGE_NEEDED,
+    REGION_NEEDED,
+    show_error,
+)
 from ..ui.qt_exit import before_qt_exit
 from ..ui.recent_files import (
     clear_recent_images,
@@ -40,6 +47,7 @@ NEEDS = {
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+    COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
 }
 
 # Opened at once, more files than this are asked about first. Of those that
@@ -103,7 +111,7 @@ class MenusMixin:
     ``launch_radio_data_downloader_gui``, ``offer_sessions``,
     ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
-    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
+    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``setup_composite_menu``, ``show_about_dialog``,
     ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
@@ -329,6 +337,9 @@ class MenusMixin:
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
+        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
+        self.needs(composite.menuAction(), IMAGE_NEEDED)
+        self.setup_composite_menu(composite)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
