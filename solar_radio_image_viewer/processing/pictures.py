@@ -21,10 +21,9 @@ from contextlib import contextmanager
 from typing import NamedTuple, Optional, Union
 
 import numpy as np
-from astropy.time import Time
 
-from ..coordinates.observer import image_time
-from ..coordinates.sun_globe import globe_seen, meridian_zero, sun_radius
+from ..coordinates.observer import day_alone, observed_at
+from ..coordinates.sun_globe import globe_seen, meridian_zero, no_frame, sun_radius
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
 from .image_data import read_background, read_new_image
@@ -246,7 +245,9 @@ def _sun(path, header, sky, scale, grid):
         else:
             from ..coordinates.sun_seen import axes_of, sun_seen
 
-            seen = sun_seen(path, header, record, when) if when is not None else None
+            # (the Sun moves by a degree in a day)
+            timed = when is not None and not day_alone(header)
+            seen = sun_seen(path, header, record, when.to_datetime()) if timed else None
             if seen is None:
                 return None, None
             lon, lat, axes = seen.ra, seen.dec, axes_of(seen)
@@ -255,8 +256,8 @@ def _sun(path, header, sky, scale, grid):
             return None, None
         if when is None:
             return (x, y, USUAL_DIAMETER / 120 / scale), None
-        globe, when = None, Time(when)
-        if grid:
+        globe = None
+        if grid and not no_frame(grid, header):
             globe = globe_seen(header, when)
             globe = globe, axes, meridian_zero(globe, when) if grid == "carrington" else 0.0
         return (x, y, sun_radius(header, when) / scale), globe
@@ -266,9 +267,13 @@ def _sun(path, header, sky, scale, grid):
 
 
 def _observed(header, record):
-    """When the image was observed, a datetime (UTC), or None."""
-    when = image_time(header) if header else casa_obs_time(record)
-    return when.to_datetime() if when is not None else None
+    """When the image was observed (a Time; the start of the day if it gives
+    the day alone), or None if it does not say or that cannot be read."""
+    try:
+        when = observed_at(header)
+    except ValueError:
+        return None
+    return casa_obs_time(record) if when is None else when
 
 
 # ---------------------------------------------------------------------------
