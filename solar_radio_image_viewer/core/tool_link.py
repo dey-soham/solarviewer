@@ -34,6 +34,7 @@ from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
 from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
+from ..processing.image_meta import observation_time, plane_frequency
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
@@ -68,8 +69,6 @@ class _Times(QThread):
 def _header_frequency(header):
     """Frequency (MHz) of an image from its header, or None: as in its title,
     that of the channel it shows."""
-    from ..processing.image_meta import plane_frequency
-
     frequency = plane_frequency(header)
     return None if frequency is None else frequency / 1e6
 
@@ -398,8 +397,6 @@ class ToolLink(QObject):
         """(times, frequencies) of ``files``: from their names when every
         name has a time that agrees with ``reference``'s header (reading
         thousands of headers over SSH takes minutes), else their headers."""
-        from ..video.creator import observation_time
-
         names = [observation_time(None, p) for p in files]
         freqs = [name_frequency(p) for p in files]
         if all(names):
