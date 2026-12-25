@@ -158,7 +158,7 @@ def _stokes(shown):
     if not {"I", "V"} <= set(shown.stokes):
         why = f"This image has Stokes {_listed(shown.stokes)} only" if shown.stokes else "This image has no Stokes V"
         return Choice("stokes", why, possible=False)
-    return Choice("stokes", "Its polarisation in red (+) and blue (−) over its brightness")
+    return Choice("stokes", "Its polarization in red (+) and blue (−) over its brightness")
 
 
 # ------------------------------------------------------------- made of a row

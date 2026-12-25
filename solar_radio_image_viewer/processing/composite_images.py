@@ -340,7 +340,7 @@ def _span(image, ring):
     return low, high, float(np.median(disk)) if disk.size else math.nan
 
 
-def most_polarised(i, v, clear):
+def most_polarized(i, v, clear):
     """The largest |V/I| of Stokes ``i`` and ``v`` of an image, where I is above
     a tenth of its peak and V above ``clear`` times its noise; 0 if it is
     nowhere."""
@@ -351,7 +351,7 @@ def most_polarised(i, v, clear):
             seen = (light > 0.1 * i.peak) & (part > clear * v.sigma)
         return float((part[seen] / light[seen]).max()) if seen.any() else 0.0
 
-    return worked_out.get(("polarised", i.key, v.key, clear), measure)
+    return worked_out.get(("polarized", i.key, v.key, clear), measure)
 
 
 def contour(image, level):

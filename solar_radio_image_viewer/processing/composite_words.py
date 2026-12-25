@@ -86,7 +86,7 @@ def layer_row(facts, number, kelvin=False):
         name = (f"{drawn.time:%m-%d} " if len(days) > 1 else "") + _clock(drawn.time, tenths)
     elif composite.kind == "times":
         name = (_offset(layer.offset) or "the title's time") if drawn.error else "no time"
-    elif composite.kind == "polarisation":
+    elif composite.kind == "polarization":
         name = f"Stokes {layer.stokes}"
     elif drawn.frequency:
         others = [other.frequency for other in facts.layers if other.frequency]
@@ -113,16 +113,16 @@ def picture_row(facts, number):
 
 
 def figure_text(value):
-    """A ``value`` to three figures, its thousands apart: "141 000",
-    "0.0123", from a million on "5.95 × 10⁶"."""
+    """A ``value`` to three figures: "0.0123", "141,000", from a million on
+    "5.95 × 10⁶"."""
     if not math.isfinite(value):
         return "–"
     mantissa, _, exponent = f"{abs(value):.2e}".partition("e")
     power, sign = int(exponent), "−" if value < 0 else ""
     if value and not -3 <= power < 6:
         return f"{sign}{mantissa} × 10{str(power).translate(_RAISED)}"
-    # (rounded first: 999.6 is 1 000)
-    return sign + f"{float(f'{mantissa}e{power}'):,.{max(0, 2 - power) if value else 0}f}".replace(",", " ")
+    # (rounded first: 999.6 is 1,000)
+    return sign + f"{float(f'{mantissa}e{power}'):,.{max(0, 2 - power) if value else 0}f}"
 
 
 _RAISED = str.maketrans("0123456789-", "⁰¹²³⁴⁵⁶⁷⁸⁹⁻")
@@ -154,7 +154,7 @@ def _what(facts, short=False):
     names = [layer.name or "an image" for layer in drawn]
     frequencies = sorted({layer.frequency for layer in drawn if layer.frequency})
     one = frequency_text(frequencies[0]) if frequencies else names[0]
-    if kind == "polarisation":
+    if kind == "polarization":
         said = [f"Stokes {_listed([facts.composite.layers[i].stokes for i in shown])}"]
         return " · ".join(said if short or not frequencies else [one, *said])
     if kind == "times":
@@ -181,7 +181,7 @@ def _heading(facts, kelvin):
     """What the values of the layers are."""
     kind, shown = facts.composite.kind, facts.shown
     units = {_unit(facts.layers[i], kelvin) for i in shown if not facts.layers[i].browse}
-    if not units or kind == "polarisation":
+    if not units or kind == "polarization":
         return ""
     unit = units.pop() if len(units) == 1 else ""
     if kind == "channels":
@@ -197,10 +197,10 @@ def _value(facts, number, kelvin):
     if drawn.browse:
         return ""
     several = len({_unit(facts.layers[i], kelvin) for i in shown}) > 1
-    unit = f" {_unit(drawn, kelvin)}" if several or kind == "polarisation" else ""
+    unit = f" {_unit(drawn, kelvin)}" if several or kind == "polarization" else ""
     if kind == "channels":
         return f"to {_figure(drawn, drawn.range.high, kelvin)}{unit}"
-    own = kind == "polarisation" or facts.one_scale or _to_their_peaks(facts)
+    own = kind == "polarization" or facts.one_scale or _to_their_peaks(facts)
     return _figure(drawn, drawn.peak if own else drawn.range.high, kelvin) + unit
 
 
@@ -247,11 +247,15 @@ def _foot_of_frequencies(facts, kelvin):
         else:
             lines = "no lines, too close to the noise"
     said = f"{colour}, {lines}"
+    lines = lines[:1].upper() + lines[1:]
     if not (colour and lines) or len(shown) == 1 or len(said) > 36:
-        said = [colour, lines[:1].upper() + lines[1:]]
+        said = [colour, lines]
     else:
         said = [said]
-    return [line for line in (scale, *said) if line], scale.partition(",")[0]
+    short = scale.partition(",")[0]
+    if not colour and lines.endswith("%") and _to_their_peaks(facts):
+        short = f"{lines} of {'each' if len(shown) > 1 else 'the'} peak"
+    return [line for line in (scale, *said) if line], short
 
 
 def _starts(layers):
@@ -307,7 +311,7 @@ _FEET = {
     "frequencies": _foot_of_frequencies,
     "times": _foot_of_times,
     "channels": _foot_of_channels,
-    "polarisation": _foot_of_stokes,
+    "polarization": _foot_of_stokes,
 }
 
 

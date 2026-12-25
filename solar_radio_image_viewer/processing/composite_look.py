@@ -24,7 +24,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .colour_mixing import MINUS, PLUS, UNPOLARISED, Signed, Table, at_its_brightest, mix
+from .colour_mixing import MINUS, PLUS, UNPOLARIZED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
 from .composite_words import names_beside, short_number, words
 
@@ -442,25 +442,25 @@ class Key:
         """[(what makes its colours or None for a heading, [name, offset, value], far)]"""
         words_ = self.words
         rows = [(self._picture_ramp(i), row[:3], row.far) for i, row in words_.pictures]
-        if self._polarised():
+        if self._polarized():
             return rows  # (the patch says what colour and light are)
         if any(words_.heading):
             rows.append((None, (words_.heading[0], "", words_.heading[1]), False))
         return rows + [(self._layer_ramp(i), row[:3], False) for i, row in words_.layers]
 
-    def _polarised(self):
+    def _polarized(self):
         """Whether both Stokes I and V of an image are drawn."""
         facts = self.drawing.facts
-        return facts.composite.kind == "polarisation" and facts.coloured == [0, 1]
+        return facts.composite.kind == "polarization" and facts.coloured == [0, 1]
 
     def _layer_ramp(self, i):
         facts = self.drawing.facts
         if i not in facts.shown:
             return _NO_IMAGE_RAMP
-        if facts.composite.kind == "polarisation":
-            return UNPOLARISED if i == 0 else (MINUS, PLUS)
-        colour = facts.composite.layers[i].colour or UNPOLARISED
-        return at_its_brightest(colour) if i in facts.coloured else colour
+        if facts.composite.kind == "polarization":
+            return UNPOLARIZED if i == 0 else (MINUS, PLUS)
+        colour = facts.composite.layers[i].colour or UNPOLARIZED
+        return at_its_brightest(colour) if i in facts.coloured else _Line(colour)
 
     def _picture_ramp(self, i):
         facts = self.drawing.facts
@@ -478,7 +478,7 @@ class Key:
         widths = [max((wide(ramp, texts[k], k) for ramp, texts, _ in rows), default=0) for k in range(columns)]
         lines = self.words.foot if columns == 3 else (self.words.short,)
         table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if rows else 0
-        patch = _PATCH[0] if self._polarised() else 0
+        patch = _PATCH[0] if self._polarized() else 0
         return widths, max([table, patch, *(_width(line, small) for line in lines)])
 
     def _box(self, columns, ink, soft, warning, small=False):
@@ -487,10 +487,10 @@ class Key:
         parts = []
         if self._rows():
             parts.append(self._table(columns, ink, soft, warning))
-        if self._polarised():
-            parts.append(_polarised_patch(self.drawing.facts.layers[1].range.high, ink, soft, self.size, small))
+        if self._polarized():
+            parts.append(_polarized_patch(self.drawing.facts.layers[1].range.high, ink, soft, self.size, small))
         foot = self.words.foot if columns == 3 else [self.words.short] if self.words.short else []
-        if foot and not (small and self._polarised()):  # (the small patch says it)
+        if foot and not (small and self._polarized()):  # (the small patch says it)
             style = dict(color=soft, fontsize=self.size - 0.5, linespacing=1.35)
             parts.append(TextArea("\n".join(foot), textprops=style))
         return VPacker(children=parts, align="left", pad=0, sep=6)
@@ -561,11 +561,14 @@ def _characters_of_medium(family):
 def _ramp(area, colour, y):
     """The colours of an image from its faintest to its brightest: from black
     to ``colour`` ("#rrggbb"), or a colormap; of one with a sign from the first
-    of two such colours through black to the second."""
+    of two such colours through black to the second. Of one that has contours
+    alone (a _Line) a piece of them."""
     from matplotlib import colormaps
     from matplotlib.colors import to_rgb
 
     t = np.linspace(0, 1, 64)
+    if isinstance(colour, _Line):
+        return _line(colour, y - 0.5)
     if isinstance(colour, tuple):
         below, above = map(to_rgb, colour)
         rgb = np.maximum(1 - 2 * t, 0)[:, None] * below + np.maximum(2 * t - 1, 0)[:, None] * above
@@ -574,6 +577,19 @@ def _ramp(area, colour, y):
     else:
         rgb = colormaps[colour if colour in colormaps else "gray"](t)[:, :3]
     return _small_image(area, (0, y - _RAMP[1] / 2 - 0.5, _RAMP[0], _RAMP[1]), np.broadcast_to(rgb, (2, 64, 3)))
+
+
+class _Line(str):
+    """The colour ("#rrggbb") of an image of which only contours are drawn."""
+
+
+def _line(colour, y):
+    from matplotlib.lines import Line2D
+    from matplotlib.patheffects import Normal, Stroke
+
+    line = Line2D((1, _RAMP[0] - 1), (y, y), color=str(colour), linewidth=1.8, solid_capstyle="round")
+    line.set_path_effects([Stroke(linewidth=1.8 * CASING, foreground="black", alpha=CASING_ALPHA), Normal()])
+    return line
 
 
 def _small_image(area, place, rgb):
@@ -587,7 +603,7 @@ def _small_image(area, place, rgb):
     return image
 
 
-def _polarised_patch(full, ink, soft, size, small):
+def _polarized_patch(full, ink, soft, size, small):
     """What the colours of Stokes I and V say: V/I from left to right, I upwards."""
     from matplotlib.offsetbox import DrawingArea
     from matplotlib.text import Text
@@ -595,7 +611,7 @@ def _polarised_patch(full, ink, soft, size, small):
     width, height = (96, 20) if small else (_PATCH[0] - 4, _PATCH[1])
     light, part = np.meshgrid(np.linspace(0, 1, 48), np.linspace(-full, full, 129), indexing="ij")
     values = [light.astype(np.float32), (light * part).astype(np.float32)]
-    colours = mix(values, Signed(Table(0, 1, UNPOLARISED), (0, 0), full), threads=False)
+    colours = mix(values, Signed(Table(0, 1, UNPOLARIZED), (0, 0), full), threads=False)
     area = DrawingArea(width + 4, height + 38)
     area.add_artist(_small_image(area, (0, 26, width, height), colours[..., :3]))
     middle, end = width / 2, f"{short_number(100 * full)} %"
