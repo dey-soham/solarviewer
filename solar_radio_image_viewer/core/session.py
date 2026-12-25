@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import socket
 import threading
 import time
 from pathlib import Path, PurePath
@@ -306,11 +307,12 @@ class KeptSessions:
     - ``last.svsession``, what was open when it was last closed, and
       ``last-2.svsession``, that of another SolarViewer that ran at the same
       time and was closed before;
-    - for each SolarViewer running, ``<process>.svsession``, what is open in
-      it now. It holds the lock of ``<process>.lock`` for as long as it runs,
-      whichever way it ends: a session nobody holds the lock of is one that
-      was cut short (a crash, a power cut). It is offered, until it is opened
-      again or old, to the next one started, which takes its lock over.
+    - for each SolarViewer running, ``<computer>-<process>.svsession``, what is
+      open in it now. It holds the lock of the ``.lock`` of that name for as
+      long as it runs, whichever way it ends: a session nobody holds the lock
+      of is one that was cut short (a crash, a power cut). It is offered, until
+      it is opened again or old, to the next one started, which takes its lock
+      over.
 
     ``keep`` may be called from a thread."""
 
@@ -360,7 +362,7 @@ class KeptSessions:
             try:
                 self.folder.mkdir(parents=True, exist_ok=True)
                 if self._own is None:
-                    stem = f"{os.getpid()}-{time.time_ns()}"
+                    stem = f"{socket.gethostname()}-{os.getpid()}-{time.time_ns()}"
                     self._hold(stem)
                     self._own = stem
                 _write(self.folder / f"{self._own}{SUFFIX}", session)
@@ -402,7 +404,7 @@ class KeptSessions:
                 if lock is not None:
                     lock.close()
                 lock = None
-        if lock is None and stem.split("-")[0] != str(os.getpid()) and _runs(stem.split("-")[0]):
+        if lock is None and _may_run(stem):
             return False
         self._held[stem] = lock
         return True
@@ -419,11 +421,16 @@ class KeptSessions:
             lock.close()
 
 
-def _runs(pid):
-    """Whether a process ``pid`` runs."""
+def _may_run(stem):
+    """Whether the SolarViewer that the session ``stem`` is of may run, as far
+    as can be told without its lock: one on another computer, which has the
+    same folder over the network, may."""
     import psutil
 
-    return pid.isdigit() and psutil.pid_exists(int(pid))
+    computer, _, pid = stem.rpartition("-")[0].rpartition("-")
+    if computer and computer != socket.gethostname():
+        return True
+    return pid.isdigit() and int(pid) != os.getpid() and psutil.pid_exists(int(pid))
 
 
 def _written_at(path):
