@@ -18,6 +18,7 @@ from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
+from .curtain import Curtain
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +258,8 @@ class CanvasMixin:
         # Moving views show a picture until they settle; see _ViewPreview
         self._view_preview = _ViewPreview(self.canvas)
         self.canvas.view_preview = self._view_preview  # (the ruler's line waits for it)
+        # Pictures of other images, passing before this one (core/playback.py)
+        self.curtain = Curtain(self)
         # The regions, over everything else on the canvas
         self._region_layer = RegionLayer(self)
         # ...and the Annotate tool's handles (tools/annotations.py)
@@ -735,6 +738,7 @@ class CanvasMixin:
     def _on_canvas_drawn(self, event):
         ax = self._nav_axes()
         self._drawn_view = (ax, ax.get_xlim(), ax.get_ylim()) if ax else None
+        self.curtain.redrawn()
         self._view_preview.hide()
         self.annotation_picture_stale()
         self._refresh_overlays()
