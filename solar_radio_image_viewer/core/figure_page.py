@@ -48,7 +48,10 @@ BETWEEN = 22 / 72, 17 / 72
 SNUG = 1.0
 HALF_A_PAGE = 120 / INCH  # how tall a page of many images is best, as it is written
 MEASURED = 0.2  # inches: no image is placed with a longer side smaller than this, to be measured
-CORNER = (7, -6)  # points: how far from the corner of its image a letter is
+CORNER = 0.58, -0.5  # how far from the corner of its image a letter is, of its size
+# What is in the corner of an image is written so much smaller for it to stay on
+# one line; and no smaller than this if a word alone is too long
+A_LITTLE_SMALLER, SMALLEST_TEXT = 0.85, 0.6
 
 WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
@@ -149,6 +152,7 @@ def page_in_steps(places, text, width, height, dark, shown, letters=False, compa
         # (with more than a letter to say, it says it smaller)
         size = "axis_tick_fontsize" if words else "axis_label_fontsize"
         panel.write_corner(letter, corners.get(pane, ()), panel.drawing.plot_settings[size])
+    _share_legends(panels)
     layout = _Layout(figure, panels, _share_colorbars(panels), wide, tall, on_screen, TALLEST / scale)
     layout.write_names(title, heads, sides)
     yield from layout.settle()
@@ -195,25 +199,27 @@ def _fit_text(text, title, width, renderer):
     text.set_text("\n".join(line for part in title.split("\n") for line in _in_lines(part.split(" · "), too_wide)))
 
 
-def columns_for(count, shape, wide, tall, scale):
+def columns_for(count, shape, wide, tall, scale, own_colorbars=False):
     """How many columns suit ``count`` images, ``shape`` times as tall as they
     are wide, on a page ``wide`` and ``tall`` (each 0 if it follows), in inches
     as it is drawn, ``scale`` times as large as it is written. On a page of a
     height chosen that is what makes them largest. On any other, what fills
     about half a page of paper and never more than one, with few places left
-    empty and no image so small that its text does not fit."""
+    empty and no image so small that its text does not fit. With
+    ``own_colorbars`` there is one beside each image."""
     left, right, top, bottom, _title = USUAL
     wide = wide or 1.5 * tall or 180 / INCH / scale
+    between = right + GAP + TICKS if own_colorbars else BETWEEN[0]
 
     def cost(columns):
         rows = math.ceil(count / columns)
         empty = (rows * columns - count) / columns
-        image = (wide - left - right - (columns - 1) * BETWEEN[0]) / columns
+        image = (wide - left - right - (columns - 1) * between) / columns
         around = top + bottom + (rows - 1) * BETWEEN[1]
         if tall:
             return -min(image, (tall - around) / rows / shape), empty
-        if image <= 0:
-            return math.inf, empty
+        if image < SMALLEST_IMAGE:
+            return math.inf, -image
         height = (rows * image * shape + around) * scale
         too_small = max(0, math.log(SNUG / image))
         return max(0, height - TALLEST), abs(math.log(height / HALF_A_PAGE)) + 1.2 * empty + 2 * too_small
@@ -233,45 +239,71 @@ class _Panel:
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
         self._title = self.axes.get_title().strip()
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
-        self._letter, self._facts, self._corner = "", (), None  # see write_corner
+        self._letter, self._facts, self.corner = "", (), None  # see write_corner
         self._without = {}  # side -> whether its numbers are left out, too
         # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
         self.axes.patch.set_in_layout(False)
+        if self.axes.get_legend() is not None:
+            self.axes.get_legend().set_in_layout(False)  # (it is on the image: see fit_legend)
         # That of a composite has a key for a colorbar (in a small pane it is on the image)
         self.key = None if drawing.compact_plot or not drawing.plot_colorbar else drawing._composite_key
 
     def write_corner(self, letter, facts, size):
         """The ``letter`` of the image and the ``facts`` on it in its corner, in
-        text of ``size``; see fit_corner."""
+        text of ``size``; see _Layout._fit_corners."""
         if not letter and not facts:
             return
         if self.key:
             self.key.corners = "upper right", "lower right"
         line, shadow = contrast_colors(self.drawing)
         self._letter, self._facts = letter, facts
-        self._corner = self.axes.annotate(
-            letter, (0, 1), xycoords="axes fraction", xytext=CORNER, textcoords="offset points", ha="left", va="top",
+        self.corner = self.axes.annotate(
+            f"{letter} {' · '.join(facts)}".strip(), (0, 1), xycoords="axes fraction",
+            xytext=np.multiply(CORNER, size), textcoords="offset points", ha="left", va="top",
             color=line, fontsize=size, path_effects=halo(shadow, 1.0), zorder=20,
         )
+        self.corner.set_in_layout(False)  # (it comes to be within the image)
 
-    def fit_corner(self, renderer, apart):
+    def break_corner(self, renderer, apart):
         """Write it on as many lines as its image is wide enough for, the letter
         on one of its own if it is to stand ``apart``. Whether that is needed."""
-        if self._corner is None:
-            return False
-        room = self.axes.bbox.width - 2 * CORNER[0] * self.part.dpi / 72
-
         def too_wide(text):
-            self._corner.set_text(text)
-            return self._corner.get_window_extent(renderer).width > room
+            self.corner.set_text(text)
+            return self.room_in_corner(renderer) < 1
 
         lines = _in_lines(self._facts, too_wide)
         if self._letter and lines and not apart and not too_wide(f"{self._letter} {lines[0]}"):
             lines[0] = f"{self._letter} {lines[0]}"
         elif self._letter:
             lines, apart = [self._letter, *lines], bool(lines)
-        self._corner.set_text("\n".join(lines))
+        self.corner.set_text("\n".join(lines))
         return apart
+
+    def room_in_corner(self, renderer):
+        """How much room there is for it, of its width."""
+        beside = 2 * CORNER[0] * self.corner.get_fontsize() * self.part.dpi / 72
+        return (self.axes.bbox.width - beside) / self.corner.get_window_extent(renderer).width
+
+    def fit_legend(self, renderer):
+        """Have the legend of the contours no wider than the image, and under
+        what is in the corner of that if it would lie over it."""
+        legend, image = self.axes.get_legend(), self.axes.bbox
+        if legend is None:
+            return
+        texts = legend.get_texts()
+        size = texts[0].get_fontsize()
+        around = 2 * legend.borderaxespad * size * self.part.dpi / 72
+        fits = image.width / (legend.get_window_extent(renderer).width + around)
+        if fits < 1:
+            over = legend.get_zorder()
+            legend = self.axes.legend(
+                legend.legend_handles, [text.get_text() for text in texts], loc=self.drawing.contour_options["legend_loc"],
+                fontsize=fits * size, framealpha=legend.get_frame().get_alpha(),
+            )
+            legend.set_zorder(over)
+        corner = self.corner.get_window_extent(renderer) if self.corner is not None else None
+        if corner is not None and corner.overlaps(legend.get_window_extent(renderer)):
+            legend.set_bbox_to_anchor((0, 0, 1, (corner.y0 - image.y0) / image.height), self.axes.transAxes)
 
     def measure(self, renderer):
         """What stands out from the image, in inches: at its left, right, top
@@ -345,12 +377,13 @@ class _Panel:
 
 
 class _TallBar:
-    """The one ``colorbar`` of several panels: right of all there is round the
-    images of the last column, of which ``beside`` is one, and as tall as the
-    rows ``first`` to ``last``, in which the axes ``along`` are."""
+    """The colorbar of the ``panel`` as the one of several: right of all there is
+    round the images of the last column, of which ``beside`` is one, and as tall
+    as the rows ``first`` to ``last``, in which the axes ``along`` are."""
 
-    def __init__(self, colorbar, beside, along, first, last):
-        self.axes, self._beside, self._along = colorbar.ax, beside, along
+    def __init__(self, panel, beside, along, first, last):
+        self.drawing, self.colorbar, self.axes = panel.drawing, panel.colorbar, panel.colorbar.ax
+        self._beside, self._along = beside, along
         self.first, self.last = first, last
         self.stand(0)
 
@@ -367,6 +400,17 @@ class _TallBar:
         box, strip = self.axes.get_tightbbox(renderer), self.axes.bbox
         out = np.array([0, box.x1 - strip.x0, box.y1 - strip.y1, strip.y0 - box.y0, 0])
         return np.maximum(out, 0) / self.axes.figure.dpi
+
+
+def _fit_numbers(part, renderer):
+    """Choose the numbers at the colorbar of ``part``, a _Panel or a _TallBar,
+    for the height it has. (Some stretches have theirs chosen as it is made.)"""
+    drawing, colorbar = part.drawing, part.colorbar
+    if colorbar is None or drawing.compact_plot:
+        return
+    colorbar.ax.apply_aspect(colorbar.ax.get_axes_locator()(colorbar.ax, renderer))
+    vmin, vmax, stretch, _gamma = drawing._last_norm_params
+    drawing.scale_colorbar(colorbar, drawing.image_plot, stretch, vmin, vmax)
 
 
 def _share_colorbars(panels):
@@ -386,10 +430,26 @@ def _share_colorbars(panels):
                 panel.colorbar.ax.remove()
                 panel.colorbar = None
         if len(rows) > 1:
-            colorbar, keeps.colorbar = keeps.colorbar, None
             at = [panel.row for panel in panels_of_one]
-            bars.append(_TallBar(colorbar, last.axes, [panel.axes for panel in panels_of_one], min(at), max(at)))
+            bars.append(_TallBar(keeps, last.axes, [panel.axes for panel in panels_of_one], min(at), max(at)))
+            keeps.colorbar = None
     return bars
+
+
+def _share_legends(panels):
+    """A legend of contours that says what one before it does is left out."""
+    said = set()
+    for panel in panels:
+        legend = panel.axes.get_legend()
+        if legend is None:
+            continue
+        says = tuple(
+            (text.get_text(), line.get_color(), line.get_linestyle(), line.get_linewidth())
+            for text, line in zip(legend.get_texts(), legend.get_lines())
+        )
+        if says in said:
+            legend.remove()
+        said.add(says)
 
 
 def _all_say_the_same(panels):
@@ -432,8 +492,8 @@ class _Layout:
         if title:
             self.names["t"] = self._write(title, settings["title_fontsize"], "center", "bottom")
         size = settings["axis_label_fontsize"]
-        self.heads = [self._write(head, size, "center", "bottom") for head in heads]
-        self.sides = [self._write(side, size, "left", "center", rotation=90) for side in sides]
+        self.heads = [self._write(head, size, "center", "bottom") for head in heads] if any(heads) else []
+        self.sides = [self._write(side, size, "left", "center", rotation=90) for side in sides] if any(sides) else []
         self._measure_names()
 
     def _write(self, text, size, ha, va, **how):
@@ -447,6 +507,9 @@ class _Layout:
         out = np.array([USUAL] * (len(self.panels) + len(self.bars)))
         self._fit_keys(out)
         image = self._place(out)
+        for part in (*self.panels, *self.bars) if len(self.panels) > 1 else ():
+            _fit_numbers(part, self.figure.canvas.get_renderer())
+        yield
         for again in range(5):
             before = image
             out = yield from self._measure()
@@ -457,13 +520,26 @@ class _Layout:
                 break
         if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
-        renderer = self.figure.canvas.get_renderer()
-        # (in all of them alike)
-        apart = any([panel.fit_corner(renderer, apart=False) for panel in self.panels])
+        self._fit_corners()
         for panel in self.panels:
-            if apart:
-                panel.fit_corner(renderer, apart=True)
             panel.drawing.mark_composite()  # (its names and beams stand where the size puts them)
+
+    def _fit_corners(self):
+        """What is in the corners of the images stays on one line, if need be a
+        little smaller, or is broken, as it takes: in all of them alike."""
+        renderer = self.figure.canvas.get_renderer()
+        panels = [panel for panel in self.panels if panel.corner is not None]
+        for broken in (False, True) if panels else ():
+            if broken and any([panel.break_corner(renderer, apart=False) for panel in panels]):
+                for panel in panels:
+                    panel.break_corner(renderer, apart=True)
+            fits = min(panel.room_in_corner(renderer) for panel in panels)
+            if fits >= A_LITTLE_SMALLER:
+                break
+        for panel in panels if panels and fits < 1 else ():
+            panel.corner.set_fontsize(max(fits, SMALLEST_TEXT) * panel.corner.get_fontsize())
+        for panel in self.panels:
+            panel.fit_legend(renderer)
 
     def _fit_keys(self, out):
         """How much the keys of composites say beside the images: all, but on a

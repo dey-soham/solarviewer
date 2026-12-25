@@ -58,6 +58,10 @@ def _parts(titles):
     """(what all the ``titles`` say, as one text; the facts that each says
     besides). Of a time the day is said once if it is the same, and no more
     digits than tell the images apart."""
+    titles = [tuple(title) for title in titles]
+    short = [tuple(FRACTION.sub(r"\1", fact) if TIME.fullmatch(fact) else fact for fact in title) for title in titles]
+    if len(set(short)) == len(set(titles)):
+        titles = short
     common = _in_common(titles)
     own = [tuple(fact for fact in title if fact not in common) for title in titles]
     times = [[match for match in map(TIME.fullmatch, facts) if match] for facts in own]
@@ -65,13 +69,7 @@ def _parts(titles):
     if not (all(times) and len(days) == 1):
         return " · ".join(common), own
     own = [tuple(match[2] if (match := TIME.fullmatch(fact)) else fact for fact in facts) for facts in own]
-    short = [tuple(FRACTION.sub(r"\1", fact) if CLOCK.match(fact) else fact for fact in facts) for facts in own]
-    if len(set(short)) == len(set(own)):
-        own = short
-    # (taken within the same second, at several frequencies)
-    same = _in_common(own)
-    own = [tuple(fact for fact in facts if fact not in same) for facts in own]
-    return " · ".join([" ".join([*days, *same, "UT"]), *common]), own
+    return " · ".join([f"{next(iter(days))} UT", *common]), own
 
 
 def _in_common(titles):

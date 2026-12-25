@@ -26,9 +26,10 @@ from .pane_figure import Stead
 
 MARKS = "regions", "shape_annotations", "text_annotations", "arrow_annotations", "_ruler_ends", "_profile_cut"
 MOST_IMAGES = 24  # of a figure
-# So many pixels are read for one, of all its images together (4 bytes each):
-# of 24 images that is every pixel up to 1600 x 1600
-PIXELS = 64_000_000
+# So many pixels come to the window for one, of all its images together (4 bytes
+# each): of 24 images all up to 1040 x 1040. More of them are thinned out: on a
+# page of paper they would stand closer than any printer's
+PIXELS = 26_000_000
 
 
 def read_images(pane, asked):
@@ -69,8 +70,7 @@ def _how_to_open(pane, size):
     scale_bar, grid = pane.show_scale_bar_checkbox.isChecked(), pane.show_sun_grid_checkbox.isChecked()
     reading = pane.reading()
     reading = reading._replace(
-        sun=reading.sun or scale_bar or grid, grid=pane.sun_grid_style["frame"] if scale_bar or grid else "",
-        target_size=min(reading.target_size or size, size),
+        sun=reading.sun or scale_bar or grid, grid=pane.sun_grid_style["frame"] if scale_bar or grid else ""
     )
     lines = tuple(
         Lines(layer["stokes"], layer.get("threshold", 5.0), None if layer.get("use_default_rms_region", True) else layer["rms_box"])
@@ -78,7 +78,7 @@ def _how_to_open(pane, size):
     )
 
     def job(path, against):
-        asked = path, reading._replace(against=against), made, view, (pane.imagename, header or {}), lines
+        asked = path, reading._replace(against=against), size, made, view, (pane.imagename, header or {}), lines
         return opened_image.__module__, opened_image.__name__, *asked
 
     return job
@@ -110,7 +110,7 @@ class Unopened(Stead):
         super().__init__(pane)
         self._look, self._norm = look, norm
         self._take_image(opened)
-        if not others:  # (ZScale and histogram equalization go by all its pixels, then)
+        if look.stretch == "histeq" and not others:  # (it goes by all the pixels, then)
             self._norm = self._norm_for(look.stretch, norm.vmin, norm.vmax, look.gamma, self.current_image_data)
         self._take_sun(opened)
         self._take_lines(opened)
@@ -125,6 +125,10 @@ class Unopened(Stead):
         """How many times as tall as wide what it shows of the image is."""
         (x0, x1), (y0, y1) = self._limits or ((0, side) for side in self.current_image_data.shape[:2])
         return abs((y1 - y0) / (x1 - x0))
+
+    def scale(self):
+        """What its colorbar says, for a comparison."""
+        return (self.display_unit(), *self._last_norm_params)
 
     def facts(self):
         """What the title of the image says, each for itself."""
@@ -167,7 +171,7 @@ class Unopened(Stead):
             self._full_image_shape = opened.shape
             self._downsample = downsample_factor(opened.shape, opened.target_size)
 
-        self._limits = opened.limits
+        self._limits, self.closer = opened.limits, opened.closer
         self._radial_filter = look.radial
         self._subtract_background = look.subtract and self.has_background()
         if self._subtract_background:  # (what it is does not matter any more, but that there was one)

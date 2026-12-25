@@ -10,12 +10,13 @@ functions. No Qt here, and nothing of the window.
 
 import logging
 import math
+from functools import partial
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
 
 from .casa_tasks import read_contour_stokes
-from .image_data import ImageRead, default_rms_box, read_image
+from .image_data import ImageRead, default_rms_box, downsample_factor, read_image
 from .image_meta import own_view, sky_shape
 from .pictures import _converted, _drawn, _facts, _observed, _read, unreadable
 from .planes import Planes, header_of, plane_to_show
@@ -49,6 +50,9 @@ class Opened(NamedTuple):
     read: Optional[ImageRead] = None
     shape: Optional[tuple] = None  # of the file, whose every n-th pixel is read
     target_size: int = 0  # ...for so many (a pictures.Reading's)
+    # Of an image thinned out more than the pane would: finer pixels of the part
+    # on the canvas, as they are drawn [y, x], and their extent in those read
+    closer: Optional[tuple] = None
     header: Optional[dict] = None  # of the plane read, None of a CASA image
     native: tuple = (None, None)  # the frame and the unit of the image itself (own_view)
     planes: Planes = Planes()  # what the file holds, and
@@ -68,11 +72,12 @@ class Opened(NamedTuple):
         return self.values.left_out
 
 
-def opened_image(path, reading, look, view, canvas, lines=()):
+def opened_image(path, reading, size, look, view, canvas, lines=()):
     """The :class:`Opened` of ``path``, read as ``reading`` (a pictures.Reading)
-    says and filtered as ``look`` (a pictures.Look) does. ``view`` (a
-    small_pictures.View) is what the canvas shows of its own image, the file
-    and the FITS header of which are ``canvas``. It never raises."""
+    says, but for no more than ``size`` pixels a side, and filtered as ``look``
+    (a pictures.Look) does. ``view`` (a small_pictures.View) is what the canvas
+    shows of its own image, the file and the FITS header of which are
+    ``canvas``. It never raises."""
     try:
         wrong = unreadable(path)
         if wrong:
@@ -80,7 +85,10 @@ def opened_image(path, reading, look, view, canvas, lines=()):
         planes, plane = plane_to_show(path, reading.plane, reading.of_planes)
         reading = reading._replace(plane=plane, of_planes=len(planes))
         with copies_for_now(), _converted(path, reading) as (shown, _factor):
-            opened = _opened(path, shown, reading, look, view, canvas, lines)
+            fewer = reading._replace(target_size=min(reading.target_size or size, size))
+            opened = _opened(path, shown, fewer, look, view, canvas, lines)
+            if opened.shape is not None and downsample_factor(opened.shape, size) > 1 and not reading.target_size:
+                opened = _by_all_pixels(path, shown, reading, size, look, view, canvas, opened)
             return opened._replace(planes=planes, plane=plane, native=own_view(path))
     except Exception as e:
         logger.info(f"{path} cannot be shown: {e}")
@@ -104,12 +112,49 @@ def _opened(path, shown, reading, look, view, canvas, lines):
     move, limits = _from_view(shown, read, header or {}, view, canvas)
     return Opened(
         path, values, shown, read, sky_shape(shown) if read.csys_record is not None else None,
-        reading.target_size, header,
+        reading.target_size, header=header,
         drawn=None if drawn is read.pix else drawn,
         move=move, limits=limits,
         sun=facts.sun, globe=facts.globe, dated=_observed(header or {}, read.csys_record) is not None,
         lines=tuple(_read_lines(shown, read, reading, layer) for layer in lines),
     )
+
+
+def _by_all_pixels(path, shown, reading, size, look, view, canvas, opened):
+    """``opened``, which has every n-th pixel of an image with more than ``size``
+    a side, with what goes by all of them: its ``values``, where it lies, and
+    what is ``closer``, if there are finer pixels among no more than ``size``."""
+    read = _read(shown, reading, path)
+    facts, _frame = _facts(path, shown, read, look.radial != "off", "")
+    drawn = _drawn(shown, read, look, facts)
+    sample, for_zscale, noise = _summed_up(drawn, read.rms_box or reading.rms_box)
+    step = downsample_factor(opened.shape, size)
+    move, limits = _from_view(shown, read, opened.header or {}, view, canvas)
+    opened = opened._replace(
+        values=opened.values._replace(sample=sample, for_zscale=for_zscale, noise=noise),
+        move=partial(_in_every, step, move),
+        limits=limits and tuple(tuple(at / step for at in ends) for ends in limits),
+    )
+    if limits is None:
+        return opened
+    parts = [
+        (max(0, math.floor(min(ends))), min(side, math.ceil(max(ends)) + 1)) for ends, side in zip(limits, opened.shape)
+    ]
+    every = downsample_factor([end - start for start, end in parts], size)
+    if every == step or any(start >= end for start, end in parts):  # (none, or it is beside the canvas)
+        return opened
+    pixels = np.ascontiguousarray(drawn[tuple(slice(start, end, every) for start, end in parts)].T)
+    extent = [
+        (start + (at - 0.5) * every) / step
+        for (start, _end), count in zip(parts, reversed(pixels.shape)) for at in (0, count)
+    ]
+    return opened._replace(closer=(pixels, tuple(extent)))
+
+
+def _in_every(step, move, x, y):
+    """Where ``move`` takes the pixels (x, y), None: nowhere else, among every
+    ``step``-th pixel."""
+    return tuple(np.divide(at, step) for at in (move(x, y) if move is not None else (x, y)))
 
 
 def _from_view(path, read, header, view, canvas):

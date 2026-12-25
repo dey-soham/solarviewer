@@ -85,6 +85,10 @@ def draw_in_look(pane, figure, dark, shown, compact):
     # (a norm of its own: it tells its image of every change; and a PDF or
     # SVG has the image in its own pixels)
     drawing.draw_plot(copy.deepcopy(norm), *how, interpolation="none")
+    if isinstance(pane, Stead) and pane.closer is not None:
+        pixels, extent = pane.closer
+        drawing.image_plot.set_data(pixels)
+        drawing.image_plot.set_extent(extent)
     if shown.regions:
         _draw_regions(drawing)
     _leave_out_of_view(drawing.image_plot.axes)

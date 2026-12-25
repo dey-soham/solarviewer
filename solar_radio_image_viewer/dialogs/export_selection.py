@@ -92,9 +92,10 @@ class ExportSelectionDialog(ExportFigureDialog):
         """How many columns the images are in, one after the other."""
         if self.columns_spin.value():
             return self.columns_spin.value()
-        width, height = self._sides()
-        size = self._text() / self.pane.plot_settings["axis_label_fontsize"]
-        return columns_for(len(self.images), self.images[0].shape(), width / INCH / size, height / INCH / size, size)
+        scale = self._text() / self.pane.plot_settings["axis_label_fontsize"]
+        wide, tall = (side / INCH / scale for side in self._sides())
+        own_colorbars = self.choices.shown["colorbar"] and len({image.scale() for image in self.images}) > 1
+        return columns_for(len(self.images), self.images[0].shape(), wide, tall, scale, own_colorbars)
 
     def panes(self):
         if self.by_frequency:
