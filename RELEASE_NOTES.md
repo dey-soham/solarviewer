@@ -21,6 +21,8 @@
 *   The dialogs that asked for an annotation's pixel coordinates are gone.
 
 ### Look and Layout
+*   **Sharp Text on Scaled Screens**: On GNOME with a scaled screen SolarViewer runs on Wayland, where its text is sharp. Preferences → Window system chooses.
+*   **UI Scale**: In Preferences, for the whole interface.
 *   **Small Windows**: The bar under the image keeps every button whole at the window's smallest size: its groups stand closer, then the buttons a key also does give way. The dialogs, the log viewer, the calibration table visualizer and the Connect dialog have a smallest size at which everything still shows.
 *   **Long Paths and Names**: A path field shows a long path as "/home/…/day/image.fits", the name whole and the full path in its tooltip, instead of its tail cut off. Long names in lists and labels are shortened with "…".
 *   **Units as Written**: "Jy/beam" on the colorbar, by the intensity range and in videos, for a file's "JY/BEAM".
@@ -78,7 +80,16 @@
 *   **Gaps**: Channels that widen steadily are drawn joined; the upper ones used to be stripes with blank gaps between them. A band or a time with no data is still left blank.
 *   **Open Spectrum from Solar Activity**: A spectrum downloaded through Solar Activity's "Get e-CALLISTO FITS…" opens in the Dynamic Spectrum Viewer when done; it used to fail with a line in the log.
 
+### Solar Activity
+*   **One Day on One Band**: The GOES X-ray curve, the flares, radio bursts, CMEs and the proton flux of a date stand over one UTC time axis. Its cursor and the part of the day in view are those of the tables and of the radio spectra below it.
+*   **Radio Spectra**: The dynamic spectra of the day, one under the other on that same axis: Learmonth, e-CALLISTO, EOVSA, OVRO-LWA and others. One whose time axis cannot be read for certain is shown as its archive drew it, not placed by guess.
+*   **Radio Images**: SunDish maps, EOVSA's daily maps, the Siberian Radioheliograph and OVRO-LWA's daily movie are among the context images.
+*   **More of the Day**: Protons, Kp and Hp30, Dst, the solar wind, the flare lists of EOVSA and STIX, and SWPC's forecast.
+*   **Final Event Lists**: The events are read from NOAA's archives, where the lists are final, and an early copy says that it is one.
+
 ### Helioviewer Browser
+*   **Around Your Image**: The browser opens on the time of the image in the viewer, marks it on a band of the frames and the flares under the picture, and draws the image's field on the frames.
+*   **OVRO-LWA**: Its daily movie plays there too, at the real times of its frames.
 *   **Start and End**: The browser takes a Start and an End time (UTC). The span buttons set the range about its middle, Custom keeps it as typed, and the arrows (Alt+Left, Alt+Right) move it by its own length. Frames outside the range are left out.
 *   **Nearest Image**: A range without images says how far off the nearest one is, and offers to go there.
 *   **Last Range**: With no image time to start from, the browser reopens on the last range used.
