@@ -49,14 +49,17 @@ def choose(prompt, options, default="1"):
         print(f"  {i}: {label}")
     while True:
         answer = input(f"\n{prompt} (1-{len(options)}) [default: {default}]: ").strip() or default
-        if answer.isdigit() and 1 <= int(answer) <= len(options):
+        if answer.isdecimal() and 1 <= int(answer) <= len(options):
             return options[int(answer) - 1][1]
         print(f"Invalid choice. Please enter a number between 1 and {len(options)}.")
 
 
 def yes(prompt, default=True):
-    answer = input(f"{prompt} (y/n) [default: {'y' if default else 'n'}]: ").strip().lower()
-    return default if not answer else answer in ("y", "yes")
+    while True:
+        answer = input(f"{prompt} (y/n) [default: {'y' if default else 'n'}]: ").strip().lower()
+        if answer in ("", "y", "yes", "n", "no"):
+            return answer.startswith("y") if answer else default
+        print("Please answer y or n.")
 
 
 def get_date_input(prompt, default=None):
@@ -68,9 +71,13 @@ def get_date_input(prompt, default=None):
         else:
             user_input = input(f"{prompt} (YYYY.MM.DD): ")
         try:
-            return datetime.strptime(user_input.strip(), "%Y.%m.%d").strftime("%Y.%m.%d")
+            day = datetime.strptime(user_input.strip(), "%Y.%m.%d")
         except ValueError:
             print("Error: Invalid date format. Please use YYYY.MM.DD.")
+            continue
+        if 1990 <= day.year < 3000:
+            return day.strftime("%Y.%m.%d")
+        print(f"Error: There are no images of the year {day.year}.")
 
 
 def get_time_input(prompt, default=None):
@@ -498,7 +505,7 @@ def main_menu():
         for i, (label, _) in enumerate(actions, 1):
             print(f"  {i}. {label}")
         choice = input(f"\nSelect an option (1-{len(actions)}): ").strip()
-        if choice.isdigit() and 1 <= int(choice) <= len(actions):
+        if choice.isdecimal() and 1 <= int(choice) <= len(actions):
             action = actions[int(choice) - 1][1]
             if action is None:
                 print("\nExiting Solar Data Downloader. Goodbye!")
