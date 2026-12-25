@@ -36,6 +36,7 @@ from ..ui.recent_files import (
     told_apart,
 )
 from ..ui.styles import theme_manager
+from .composite_controls import NOT_OF_THIS, needs_of
 from .file_navigation import what_to_open
 from .session import SESSION
 from .timeline import TIMELINE
@@ -59,6 +60,7 @@ NEEDS = {
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
     ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
     ITSELF_NEEDED: lambda pane: pane.compared is None,
+    **{why: needs_of(kind) for kind, why in NOT_OF_THIS.items()},
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
     # (what makes a new image of the file: of a difference that is another one)
     IN_SOLAR_XY: lambda pane: pane.compared is None,

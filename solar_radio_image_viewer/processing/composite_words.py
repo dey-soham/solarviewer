@@ -71,6 +71,7 @@ def words(facts, kelvin=False):
     that is known (the viewer's switch to brightness temperature)."""
     composite = facts.composite
     kind, layers = composite.kind, [i for i, layer in enumerate(composite.layers) if layer.shown]
+    layers = [i for i in layers if i in facts.shown or facts.layers[i].error]  # (Stokes I is seen in the colours alone)
     if kind == "frequencies":
         layers.reverse()  # (as in a spectrum the highest is on top)
     pictures = [i for i, picture in enumerate(composite.pictures) if picture.shown and picture.path]
@@ -100,7 +101,7 @@ def layer_row(facts, number, kelvin=False):
         others = [other.frequency for other in facts.layers if other.frequency]
         name = frequency_text(drawn.frequency, _decimals(others))
     else:
-        name = drawn.name or f"Image {number + 1}"
+        name = drawn.name or source_name(layer.source) or f"Image {number + 1}"
     if drawn.error:
         return Row(name, "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
     offset = "" if composite.kind == "times" else _offset_of(drawn, facts.time)
@@ -119,6 +120,33 @@ def picture_row(facts, number):
     limit = FAR if picture.ring[0] is None else FAR_CORONA
     far = bool(facts.time and drawn.time and abs((drawn.time - facts.time).total_seconds()) >= limit)
     return Row(_picture_name(drawn), _offset_of(drawn, facts.time), value, far)
+
+
+def column_text(facts, kelvin=False, pointer=False):
+    """What the values in the list of the layers are, the key's or those at the
+    ``pointer``: "Peak, Jy/beam", "At the pointer, Jy/beam"."""
+    kind, units = facts.composite.kind, {_unit(facts.layers[i], kelvin) for i in facts.shown if not facts.layers[i].browse}
+    if pointer:
+        unit = units.pop() if len(units) == 1 and kind != "polarization" else ""
+        return f"At the pointer{', ' if unit else ''}{unit}"
+    if not units:
+        return ""
+    if kind == "polarization":
+        return "Peak"
+    heading = _heading(facts, kelvin)
+    return f"Range{', ' if heading else ''}{heading}" if kind == "channels" else heading
+
+
+def pointer_text(facts, number, value, kelvin=False):
+    """The ``value`` that an image has at the pointer, by its number, the layers
+    before the pictures: with its unit where :func:`column_text` does not have
+    it. "" without a value."""
+    if value is None:
+        return ""
+    drawn, picture = (*facts.layers, *facts.pictures)[number], number >= len(facts.layers)
+    several = len({_unit(facts.layers[i], kelvin) for i in facts.shown}) != 1
+    unit = _unit(drawn, kelvin) if picture or several or facts.composite.kind == "polarization" else ""
+    return f"{_figure(drawn, value, kelvin)} {unit}".rstrip()
 
 
 def source_name(source):
@@ -308,7 +336,11 @@ def _foot_of_times(facts, kelvin):
             low, high = (_figure(shown[0], value, kelvin) for value in shown[0].range[:2])
             scale += f", {low} to {high} {_unit(shown[0], kelvin)}".rstrip()
         scale += ", square root"
-    return [scale] + (["Grey where nothing changed"] if len(shown) > 1 else []), scale.partition(",")[0]
+    foot = [scale] + (["Grey where nothing changed"] if len(shown) > 1 else [])
+    parts = sorted({round(100 * level / drawn.peak, 1) for drawn in shown for level in drawn.levels})
+    if parts:
+        foot.append(f"Line{'s' if len(parts) > 1 else ''} at {_listed([short_number(part) for part in parts])} % of each peak")
+    return foot, scale.partition(",")[0]
 
 
 def _foot_of_channels(facts, kelvin):

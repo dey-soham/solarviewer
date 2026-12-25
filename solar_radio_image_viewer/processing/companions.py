@@ -260,7 +260,7 @@ class Around:
         self.index = series.index_of(path)
         self._listing = listing
         self._part = part  # which files were read of a large folder: (about which, how many); None: all
-        self._channels, self._plane = [], 0
+        self._channels, self._plane, self._wavelengths = [], 0, None
 
     def at(self, path, cancelled=None):
         """The same around ``path``, the image that was stepped to. The folders
@@ -337,16 +337,70 @@ class Around:
         own = series.cadence(series.frequency_of(self.index))
         return (own or min((cadence for cadence in cadences if cadence), default=1.0)) / 2
 
+    # --- the other channels of its instrument
+
+    def wavelengths(self, cancelled=None):
+        """{the wavelength (Å): its image, a :class:`Found`} of the other
+        channels of the instrument that took it (AIA at 171 Å), each the nearest
+        in time and NEAR to it: of its folder, and of those beside it that are
+        named alike (aia_171, aia_193)."""
+        if self._wavelengths is None:
+            own = self.own.frequency is None and self.own.time and self.files is HERE and _instrument(self.path)
+            self._wavelengths = self._read_wavelengths(*own[0], cancelled) if own and own[0] else {}
+        return self._wavelengths
+
+    def _read_wavelengths(self, instrument, wavelength, cancelled):
+        beside, found = os.path.dirname(self.path), {}
+        parent, name = os.path.split(beside)
+        folders = [beside]
+        if str(wavelength) in name:
+            alike = re.compile(re.escape(name).replace(str(wavelength), r"\d+"))
+            folders += [path for other, path, is_dir in list_folder(parent) if is_dir and alike.fullmatch(other) and path != beside]
+        place = images_in(beside)
+        part = place.index(self.path) / len(place) if self.path in place else 0
+        for folder in folders:
+            images = images_in(folder)
+            group = _Group(None, images, images)
+            near = _about(group, group, round(part * len(images)), HERE.most // 2)
+            nearest = {}  # (what tells the instruments apart, in few headers of the many)
+            for frame in HERE.frames(near, cancelled):
+                if frame.time is not None and not frame.error and frame.frequency is None:
+                    seconds = (frame.time - self.own.time).total_seconds()
+                    if abs(seconds) <= NEAR and abs(seconds) < abs(nearest.get(frame.origin, (math.inf,))[0]):
+                        nearest[frame.origin] = seconds, frame.path
+            for seconds, path in nearest.values():
+                kind = _instrument(path)
+                if kind and kind[0] and kind[0][0] == instrument and kind[0][1] != wavelength:
+                    there = found.get(kind[0][1])
+                    if there is None or abs(seconds) < abs(there.seconds):
+                        found[kind[0][1]] = Found(path, None, seconds)
+        return found
+
     # --- before and after it
 
     def times(self, step):
-        """The images ``step`` before it, itself and ``step`` after it at its
-        frequency, as :class:`Found`; None without either."""
-        there = [index for index in self._alike(self.own.frequency) if self.series.frames[index].time]
-        at = there.index(self.index) if self.index in there else 0
-        if at < step or at + step >= len(there):
+        """Three images at its frequency that are ``step`` apart, as
+        :class:`Found` in time order: the one before it, itself and the one
+        after it, or near the end of the series itself and two to one side; None
+        where there are no such."""
+        there = self._timed()
+        if self.index not in there:
             return None
-        return [self._found(there[place]) for place in (at - step, at, at + step)]
+        at = there.index(self.index)
+        for first in (at - step, at, at - 2 * step):
+            if first >= 0 and first + 2 * step < len(there):
+                return [self._found(there[first + n * step]) for n in range(3)]
+        return None
+
+    def why_no_times(self):
+        """Why there are no :meth:`times` of it, "" if there are."""
+        if self.own.time is None:
+            return "No time in its header"
+        others = len(self._timed()) - 1
+        return "" if others > 1 else f"The folder has {'one other time only' if others else 'no other time'}"
+
+    def _timed(self):
+        return [index for index in self._alike(self.own.frequency) if self.series.frames[index].time]
 
     def _alike(self, frequency):
         """The images at ``frequency`` in time order; for None those of the

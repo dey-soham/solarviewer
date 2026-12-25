@@ -72,7 +72,7 @@ class CompositeCard(QFrame):
         layout.addWidget(rule())
         foot = QHBoxLayout()
         foot.setContentsMargins(SPACE_S, 4, SPACE_S, 0)
-        self.files_button = link_button("Choose images…", self.files_wanted.emit, flush=True)
+        self.files_button = link_button("Choose images…", lambda: self._leave_for(self.files_wanted), flush=True)
         foot.addWidget(self.files_button)
         foot.addStretch()
         layout.addLayout(foot)
@@ -94,7 +94,7 @@ class CompositeCard(QFrame):
             for row in self.rows:
                 self._list.addWidget(row)
                 row.asked.connect(self._asked)
-                row.elsewhere.connect(self._ask_elsewhere)
+                row.elsewhere.connect(lambda: self._leave_for(self.elsewhere))
         for row, choice in zip(self.rows, choices):
             row.show_choice(choice, choice.kind in there)
         if self.isVisible():
@@ -121,9 +121,10 @@ class CompositeCard(QFrame):
             self.close()
             self.chosen.emit(choice)
 
-    def _ask_elsewhere(self):
+    def _leave_for(self, wanted):
+        """Something is ``wanted`` that opens a dialog: the card makes way for it."""
         self.close()
-        self.elsewhere.emit()
+        wanted.emit()
 
     def closeEvent(self, event):
         super().closeEvent(event)

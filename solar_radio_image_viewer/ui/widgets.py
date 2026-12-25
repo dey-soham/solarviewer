@@ -483,21 +483,29 @@ class NumberEdit(QLineEdit):
 
 
 class PercentEdit(QLineEdit):
-    """A field for a part of something in per cent, from ``low`` to ``high``, or
-    for ``several`` of them with commas between: typed, or changed by ``step``
-    with the wheel and the arrow keys (Page Up and Page Down: ten times that)."""
+    """A field for a part of something in per cent (or in another ``unit``),
+    from ``low`` to ``high``, or for ``several`` of them with commas between:
+    typed, or changed by ``step`` with the wheel and the arrow keys (Page Up and
+    Page Down: ten times that)."""
 
     changed = pyqtSignal(tuple)  # by the user: the numbers in it
 
-    def __init__(self, low, high, step=1, several=False, parent=None):
+    def __init__(self, low, high, step=1, several=False, unit="%", parent=None):
         super().__init__(parent)
         self._low, self._high, self._step, self._several = low, high, step, several
         self._values, self._turned = (), 0
         self.setValidator(QRegExpValidator(QRegExp(r"[\d., ]*"), self))
         self.setAlignment(Qt.AlignRight)
-        inline_unit(self, "%")
+        self._unit = inline_unit(self, unit)
         self._write()
         self.editingFinished.connect(self._typed)
+
+    def set_steps(self, low, high, step, unit):
+        """What can be typed from now on, and in which ``unit``."""
+        self._low, self._high, self._step = low, high, step
+        if unit != self._unit.text():
+            self._unit.setText(unit)
+            self._write()
 
     def values(self):
         return self._values
@@ -516,7 +524,8 @@ class PercentEdit(QLineEdit):
             text = f"{numbers[0]}…{numbers[-1]}"
         self.setText(text)
         self.setCursorPosition(0)
-        fit_width_to_text(self, "00…00 %" if len(numbers) > 1 else "00.0 %" if "." in text else "00 %")
+        widest = "00…00" if len(numbers) > 1 else "00.0" if "." in text else "00"
+        fit_width_to_text(self, f"{widest} %")
 
     def _typed(self):
         text = self.text() if self._several else self.text().replace(",", ".")
