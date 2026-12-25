@@ -110,6 +110,7 @@ from .processing.plot_style import (
     DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
     DEFAULT_SUN_GRID_STYLE,
+    clear_figure,
     default_style,
 )
 
@@ -819,7 +820,7 @@ class SolarRadioImageTab(
         last one to read or to press. ``for_now``: a converted copy of it was
         to be loaded, and what converted it shows the image again (show_view)."""
         self.current_image_data = None
-        self.figure.clear()
+        clear_figure(self.figure)
         if not for_now:
             self.forget_composite()
             self._reset_hpc_state()
@@ -1159,7 +1160,7 @@ class SolarRadioImageTab(
         self.forget_composite()
         self.leave_composite_server()
         self._drop_copies()
-        self.figure.clear()
+        clear_figure(self.figure)
         self.image_plot = None
         self.current_image_data = None
         self._cached_transposed = None
