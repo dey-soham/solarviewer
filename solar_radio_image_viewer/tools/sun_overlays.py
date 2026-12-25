@@ -85,6 +85,12 @@ class SunOverlaysMixin:
         limb = self.sun_grid_style["limb"] and not self.show_solar_disk_checkbox.isChecked()
         return SunGrid(globe, place, dict(self.sun_grid_style), zero, limb)
 
+    def limb_is_drawn(self):
+        """Whether the solar disk or the Sun grid draws the Sun's limb on the
+        image shown."""
+        grid = self.show_sun_grid_checkbox.isChecked() and self.sun_grid_style["limb"]
+        return self.show_solar_disk_checkbox.isChecked() or (grid and not self._no_sun_grid())
+
     def _draw_sun_overlays(self, ax):
         """The Sun grid and the scale bar on ``ax``, those that are shown, in
         place of the ones there. A switch is greyed, saying why, for an image
