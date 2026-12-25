@@ -76,6 +76,16 @@ finished pictures (`processing/pictures.py`), the same to the pixel as the
 pane's own: whatever is new on an image has to be drawn in both, or
 `Player.why_not()` says why that image cannot be played.
 
+**Images on one another.** Where the pixels of one image lie in another,
+whatever their coordinates and wherever they were seen from, is worked out by
+`processing/layer_geometry.py` alone, never by converting a file. Several
+images in one picture are a composite, whose engine has no Qt:
+`processing/composite.py` (what it is made of, and its picture) with
+`composite_images.py` (reading them), `composite_rules.py` (from which value to
+which each is drawn), `composite_words.py` (what is written about it, always
+from the numbers it was drawn with) and `composite_look.py` (all that as
+Matplotlib artists).
+
 **What a pane is set to** comes back with a session. A feature that keeps
 something new about a pane registers it with `core/session.pane_entry()`: how
 it is saved, how it is put back.
