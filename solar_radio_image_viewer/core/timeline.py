@@ -40,6 +40,9 @@ MEASURE_MS = 600  # the images are measured once nothing has moved for this long
 MANY = 200  # images: with so many, it says how far it is
 WHOLE, CAPTION_WIDTH = "whole image", 16  # what is said of the curve, in lines of so many letters
 GROWING_MS = 1000  # a file still being written is looked at again after this long
+# How long an image waits to be drawn for word of others beside it (s): drawing
+# it a second time, in less room, would take three times that
+BESIDE_S = 0.05
 
 # (where a movie goes at its end, as playback.GOES; in the menu; its tip)
 AT_THE_END = (
@@ -113,7 +116,7 @@ class PaneTimeline(QObject):
         self._lines = {}  # frequency -> Line
         self._line = None  # the one on the track
         self._frequency = None  # and what it is of
-        self._beside = None  # what is being found out for make_room
+        self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self._read.connect(self._take_series, Qt.QueuedConnection)
@@ -195,9 +198,10 @@ class PaneTimeline(QObject):
     def look_beside(self, path):
         """The pane is to open ``path``: whether there are more images beside
         it is found out meanwhile, on a thread. None: it did not open."""
-        self._beside = beside = []
+        self._beside, self._looking = [], None
         if path is None:
             return
+        beside = self._beside
 
         def look():
             try:
@@ -205,11 +209,15 @@ class PaneTimeline(QObject):
             except OSError:
                 pass  # (listing the folder will tell)
 
-        threading.Thread(target=look, name="look-beside", daemon=True).start()
+        self._looking = threading.Thread(target=look, name="look-beside", daemon=True)
+        self._looking.start()
 
     def make_room(self):
         """The image to open is read, and drawn next: in the room the strip
         will leave it once its folder is listed, so that it is drawn once."""
+        if self._looking is not None:
+            self._looking.join(BESIDE_S)
+            self._looking = None
         if self._beside and self._player is not None:
             self._pane.page.refresh_timelines()
 
