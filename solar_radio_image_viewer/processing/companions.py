@@ -110,7 +110,20 @@ class OnServer:
         return [frames[path] for path in paths]
 
     def copies(self, paths, progress=None, cancelled=None):
-        local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
+        """The same, fetched. Raises ValueError, in words for the user, if they
+        do not come."""
+        from ..remote.ssh_manager import ConnectionLost, SSHConnectionError  # (is there: files is of it)
+
+        connection = self.files.connection
+        try:
+            local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
+        except ConnectionLost as e:
+            raise ValueError(str(e)) from e
+        except (SSHConnectionError, OSError) as e:
+            if not connection.is_connected():
+                raise ValueError(f"Not connected to {connection.connection_info}, where these images are") from e
+            why = getattr(e, "strerror", None) or e
+            raise ValueError(f"The images could not be fetched from {connection.connection_info}: {why}") from e
         return [local[path] for path in paths]
 
 
