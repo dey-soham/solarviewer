@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 
 import matplotlib.pyplot as plt
+from PyQt5 import sip
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QWidget,
@@ -339,8 +340,12 @@ class PanelsMixin:
             self.show_status_message(f"{e.strerror if closed else 'No such file or image'}: {path}")
         else:
             opened = self.open_path(os.path.abspath(path))
-        if opened is False and path_from_text(self.dir_entry.text()) == path:
-            self.dir_entry.refuse()  # (not where the image shown is named again)
+        if sip.isdeleted(self) or path_from_text(self.dir_entry.text()) != path:
+            return  # (a session took its place, or the image shown is named again)
+        if opened is False:
+            self.dir_entry.refuse()
+        elif self.current_image_data is not None:
+            self.dir_entry.restore()  # (a spectrum has a window of its own, or it was cancelled)
 
     # ---------------------------------------------------------- inspector
     def create_inspector(self):
