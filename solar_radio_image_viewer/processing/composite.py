@@ -13,7 +13,7 @@ with a session and sent to another process. To draw one::
 
     drawing.pixels(view, size)    # the picture of a part of the sky
     drawing.lines()               # its contours
-    drawing.facts                 # what its key and its title say (composite_look)
+    drawing.facts                 # what it is drawn with: composite_words says it
 
 ``place`` is that of the image whose axes it is drawn in
 (``layer_geometry.place_of``). The first three lines belong on a thread, or in a
