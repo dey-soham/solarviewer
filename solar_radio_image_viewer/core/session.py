@@ -63,7 +63,7 @@ def pane_entry(name, save, restore=None, shown=None):
       needs it.
 
     A pane whose file has no such entry stays as a new one is. What one of the
-    three raises is logged, and the image opens without it."""
+    three raises is logged and said (``files.notes``), and the rest goes on."""
     PANE_ENTRIES[name] = PaneEntry(save, restore, shown)
 
 
@@ -78,6 +78,7 @@ def pane_state(pane, files):
             json.dumps(saved, allow_nan=False)
         except Exception:
             logger.warning(f"The session goes without the {name} of {pane.source_path()}", exc_info=True)
+            files.notes.append(f"The “{name}” of {os.path.basename(pane.source_path())} could not be saved.")
             continue
         if saved is not None:
             state[name] = saved
@@ -94,7 +95,9 @@ def restore_pane(pane, state, files, shown=False):
         try:
             put(pane, state[name], files)
         except Exception:
-            logger.warning(f"The {name} of a session's image could not be restored", exc_info=True)
+            image = os.path.basename(state["file"]["path"])
+            logger.warning(f"The {name} of {image} in a session could not be restored", exc_info=True)
+            files.notes.append(f"The “{name}” that the session has of {image} could not be read.")
 
 
 def unknown_entries(state):
@@ -125,7 +128,7 @@ class Files:
 
     def __init__(self, folder=None):
         self.folder = os.path.abspath(folder) if folder else None
-        self.missing = []  # what is not as it was for want of a file, to say at the end
+        self.notes = []  # what is not as it was, or could not be saved: to say at the end
         self._there = {}  # path -> whether it is there, where that was looked up
 
     def name(self, path):
@@ -225,16 +228,24 @@ def _is_a_tab(tab):
 def write_session(path, session):
     """Write ``session`` to the file ``path``: whole, or not at all. Raises
     SessionError."""
+    try:
+        _write(path, session)
+    except OSError as e:
+        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
+
+
+def _write(path, session):
+    """``write_session``, which raises the OSError itself."""
     partial = f"{path}.{os.getpid()}.part"
     try:
         Path(partial).write_text(as_text(session) + "\n", encoding="utf-8")
         os.replace(partial, path)
-    except OSError as e:
+    except OSError:
         try:
             os.remove(partial)
         except OSError:
             pass
-        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
+        raise
 
 
 def as_text(value, indent=0, before=0):
@@ -303,7 +314,7 @@ class KeptSessions:
                 self.cut_short.append(path)
         for lock in self.folder.glob("*.lock"):
             # (one that ended before it had anything to keep)
-            if lock.stem not in self._held and not lock.with_suffix(SUFFIX).exists() and self._hold(lock.stem):
+            if lock.stem not in self._held and not os.path.exists(lock.with_suffix(SUFFIX)) and self._hold(lock.stem):
                 self._let_go(lock.stem, remove=True)
         self.cut_short.sort(key=_written_at, reverse=True)
         for path in self.cut_short[:]:
@@ -314,7 +325,7 @@ class KeptSessions:
     def to_reopen(self):
         """The paths of what was open last, the newest first: the sessions
         that were cut short, and those of the last closing."""
-        closed = [path for path in (self.last, self.last_too) if path.exists()]
+        closed = [path for path in (self.last, self.last_too) if os.path.exists(path)]
         return sorted([*self.cut_short, *closed], key=_written_at, reverse=True)
 
     def taken(self, path):
@@ -324,16 +335,19 @@ class KeptSessions:
             self.cut_short.remove(path)
 
     def keep(self, session):
-        """``session`` is what is open now."""
+        """``session`` is what is open now. Raises SessionError."""
         with self._writing:
             if self._closed:
                 return
-            self.folder.mkdir(parents=True, exist_ok=True)
-            if self._own is None:
-                stem = f"{os.getpid()}-{time.time_ns()}"
-                self._hold(stem)
-                self._own = stem
-            write_session(self.folder / f"{self._own}{SUFFIX}", session)
+            try:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                if self._own is None:
+                    stem = f"{os.getpid()}-{time.time_ns()}"
+                    self._hold(stem)
+                    self._own = stem
+                _write(self.folder / f"{self._own}{SUFFIX}", session)
+            except OSError as e:
+                raise SessionError(f"{self.folder} cannot be written to: {e.strerror or e}.") from None
 
     def close(self, session=None):
         """SolarViewer is closed, with ``session`` open: that is the last one
@@ -360,14 +374,15 @@ class KeptSessions:
             fcntl = None
         lock = None
         if fcntl is not None:
-            lock = open(self.folder / f"{stem}.lock", "a")
             try:
+                lock = open(self.folder / f"{stem}.lock", "a")
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 lock.close()
                 return False
-            except OSError:  # (a disk of a network that has no locks)
-                lock.close()
+            except OSError:  # (a folder one may not write to, a disk of a network that has no locks)
+                if lock is not None:
+                    lock.close()
                 lock = None
         if lock is None and stem.split("-")[0] != str(os.getpid()) and _runs(stem.split("-")[0]):
             return False

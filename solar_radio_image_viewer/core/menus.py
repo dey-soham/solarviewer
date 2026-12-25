@@ -583,12 +583,14 @@ class MenusMixin:
             refused.append((found, None))
         return False
 
-    def say_unopened(self, refused, total=1):
+    def say_unopened(self, refused, total=1, title=None):
         """Why some of the ``total`` paths did not open: ``refused`` has the
-        reason of each, and its details or None."""
-        title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+        reason of each, and its details or None. With a ``title`` that stands
+        over them, and the status bar keeps what it says."""
         reasons = [reason for reason, _ in refused]
-        self.statusBar().showMessage(reasons[0] if total == 1 else title)
+        if title is None:
+            title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+            self.statusBar().showMessage(reasons[0] if total == 1 else title)
         message = "\n\n".join(reasons[:SAID_AT_ONCE])
         if len(reasons) > SAID_AT_ONCE:
             message += f"\n\nThe details list all {len(reasons)}."

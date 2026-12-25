@@ -14,12 +14,12 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import QSettings, QTimer
+from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
-from ..ui.busy import busy
+from ..ui.busy import busy, is_busy
 from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
@@ -44,8 +44,9 @@ SESSION_FILTER = f"SolarViewer sessions (*{SUFFIX});;All files (*)"
 # In the environment of a SolarViewer that was started again, by itself, with
 # images open: they come back
 STARTED_AGAIN = "SOLARVIEWER_STARTED_AGAIN"
-# How often what is open is kept, if it changed
-KEEP_EVERY_MS = 60_000
+# How often what is open is kept, if it changed; and how soon it is tried again
+# where that came in the middle of something
+KEEP_EVERY_MS, KEEP_SOON_MS = 60_000, 2_000
 NAMED = 8  # how many of a session's files are named in a tooltip
 
 LAST_SESSION = "the last session"
@@ -79,6 +80,12 @@ def _told(path):
     return summary(session), names, written
 
 
+class _Keeping(QObject):
+    """Brings what came of keeping what is open from its thread to the window."""
+
+    ended = pyqtSignal(str)  # why it could not be kept, "" when it was
+
+
 class SessionsMixin:
     """Saves what is open in the window, and opens it again.
 
@@ -93,7 +100,9 @@ class SessionsMixin:
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
     _keep_timer = None  # running from when the window is up
+    _keeping = None  # tells what came of it (_Keeping)
     _kept = None  # what was kept last
+    _not_kept = ""  # why it could not be, as the user was told
     _restoring = False  # a session is being opened: not all of it is there
     _before = None  # what was open before that
     _session_path = None  # the session saved or opened last
@@ -112,8 +121,9 @@ class SessionsMixin:
         path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
         if not path:
             return
+        files = Files(os.path.dirname(os.path.abspath(path)))
         try:
-            state = self.session_state(Files(os.path.dirname(os.path.abspath(path))))
+            state = self.session_state(files)
             write_session(path, state)
         except SessionError as e:
             show_error(self, "Could not save the session", str(e))
@@ -121,6 +131,8 @@ class SessionsMixin:
         self._session_path = path
         remember_session(path)
         self.statusBar().showMessage(f"Session saved: {os.path.basename(path)} · {summary(state)}")
+        if files.notes:
+            self.say_unopened([(note, None) for note in files.notes], title="Not everything is in the session")
 
     def _session_folder(self):
         """Where a session is saved, unless the user says otherwise: beside
@@ -469,14 +481,26 @@ class SessionsMixin:
             said = f"Cancelled: {shown} of {total} images opened"
         else:
             what = "Last session" if name == LAST_SESSION else name
-            said = f"{what}: {shown} image{'' if shown == 1 else 's'} opened"
+            some, of = (f"{shown} of {total}", total) if refused else (shown, shown)
+            said = f"{what}: {some} image{'' if of == 1 else 's'} opened"
         if waiting:
             wait = "1 waits" if len(waiting) == 1 else f"{len(waiting)} wait"
             said += f" · {wait} for a connection to {', '.join(sorted(set(waiting)))}"
         self.statusBar().showMessage(said)
-        notes = [(note, None) for note in files.missing]
+        self._say_what_is_not_as_it_was(refused, files, total)
+
+    def _say_what_is_not_as_it_was(self, refused, files, total):
+        """In one window why each of ``refused`` did not open, of ``total``
+        images, and what of the others is not as it was."""
+        # (once: the images that wait for a server are of the same files)
+        notes, files.notes = files.notes, []
         if refused or notes:
-            self.say_unopened(refused + notes, total)
+            title = None  # (as for files that do not open)
+            if not refused:
+                title = "Not everything is as it was saved"
+            elif total > 1:
+                title = f"Could not open {len(refused)} of {total} images"
+            self.say_unopened(refused + [(note, None) for note in notes], total, title)
 
     # ------------------------------------------------------- a server's images
     def open_waiting_images(self):
@@ -495,27 +519,46 @@ class SessionsMixin:
     def start_keeping_session(self):
         """From now on (the window is up) what is open is kept: every minute,
         if it changed, and when SolarViewer is closed."""
-        self._keep_timer = QTimer(self)
+        self._keeping = _Keeping()
+        self._keeping.ended.connect(self._session_kept)
+        self._keep_timer = QTimer(self, singleShot=True)
         self._keep_timer.timeout.connect(self._keep_session)
         self._keep_timer.start(KEEP_EVERY_MS)
 
     def _keep_session(self):
         """Keep what is open, on a thread, if it is not as it was kept last."""
-        if self._restoring:
+        # While an image loads, or a session opens, what is there is neither
+        # what was open nor what will be
+        between = self._restoring or is_busy()
+        self._keep_timer.start(KEEP_SOON_MS if between else KEEP_EVERY_MS)
+        if between:
             return
         state = self.session_state(Files())
         now = state and (state["active_tab"], state["tabs"])
         if state is None or now == self._kept:
             return
         self._kept = now
+        keep, keeping = self.kept_sessions.keep, self._keeping  # (there till the thread is done, the window may not be)
 
         def write():
             try:
-                self.kept_sessions.keep(state)
-            except (OSError, SessionError) as e:
+                keep(state)
+            except SessionError as e:
                 logger.warning(f"What is open could not be kept: {e}")
+                keeping.ended.emit(str(e))
+            else:
+                keeping.ended.emit("")
 
         threading.Thread(target=write, name="keep-session", daemon=True).start()
+
+    def _session_kept(self, why_not):
+        """What is open was kept, or could not be: then it is tried again at
+        the next minute, and said once."""
+        if why_not:
+            self._kept = None
+            if why_not != self._not_kept:
+                self.statusBar().showMessage(f"What is open is not being kept for the next start: {why_not}")
+        self._not_kept = why_not
 
     def close_session(self):
         """SolarViewer closes: what is open is the last session; or, closed

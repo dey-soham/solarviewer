@@ -188,7 +188,7 @@ def _restore_difference(pane, saved, files):
     if kind not in WORDS:
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
-        files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
+        files.notes.append(f"An image is shown in place of its difference: the base, {base}, does not exist.")
         kind = None
     pane._looks = {None if of == "image" else of: _kept_look(look, files) for of, look in saved["looks"].items()}
     if kind is not None:
@@ -318,7 +318,7 @@ def _restore_contours(pane, saved, files):
         if settings["external_image"]:
             settings["external_image"] = files.find(settings["external_image"])
             if not files.is_there(settings["external_image"]):
-                files.missing.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
+                files.notes.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])
