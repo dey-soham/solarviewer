@@ -41,6 +41,14 @@ class NotWhole(Exception):
     """What is wrong with a file that is no image, or the half of one."""
 
 
+def holds_its_data(hdus):
+    """Whether the file of ``hdus`` (as opened without decompressing images)
+    is long enough for all that its headers say it holds."""
+    # (without the padding of the last block, which some files lack)
+    ends = [hdu.fileinfo()["datLoc"] + hdu.size for hdu in hdus if hdu.size]
+    return bool(ends) and max(ends) <= os.path.getsize(hdus.filename())
+
+
 def check_whole(path):
     """Raise NotWhole if ``path`` (a FITS file, as it is or gzipped, a tar of
     them, or a table) is cut off, or something else that came in its place."""
@@ -51,10 +59,8 @@ def check_whole(path):
     try:
         if start.startswith(b"SIMPLE"):
             with fits.open(path, disable_image_compression=True) as hdus:
-                # (without the padding of the last block, which some files lack)
-                ends = [hdu.fileinfo()["datLoc"] + hdu.size for hdu in hdus if hdu.size]
-            if not ends or max(ends) > os.path.getsize(path):
-                raise cut
+                if not holds_its_data(hdus):
+                    raise cut
         elif start.startswith(b"\x1f\x8b"):
             with gzip.open(path) as file:
                 while file.read(1 << 20):

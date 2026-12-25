@@ -111,12 +111,17 @@ _times_read = {}  # (path, modified, size) -> (first, last) time of the file, No
 
 
 def _file_times(path):
-    """(first, last) time of what the FITS file ``path`` holds, or None."""
+    """(first, last) time of what the FITS file ``path`` holds, or None, also
+    for one that was cut off."""
     from astropy.io import fits
+
+    from ..utils.whole_files import holds_its_data
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        with fits.open(path, memmap=True) as hdul:
+        with fits.open(path, memmap=True, disable_image_compression=True) as hdul:
+            if not holds_its_data(hdul):
+                return None
             for hdu in hdul[:2]:  # (a compressed image's header is in the second)
                 times = []
                 for keys in (("DATE-OBS", "DATE_OBS", "DATE-BEG"), ("DATE-END", "DATE_END")):
