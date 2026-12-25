@@ -96,6 +96,7 @@ class PictureStore(QObject):
         self._bytes = 0
         self._wanted = {}  # who -> jobs, the most urgent first
         self._making = set()
+        self._no_room = set()  # jobs wanted whose pictures had to go for more urgent ones
         self._lost = set()  # jobs that were in the processes when one of them ended
         self._ended.connect(self._take, Qt.QueuedConnection)
         self._rested = QTimer(self, singleShot=True, interval=RESTED_MS)
@@ -107,6 +108,7 @@ class PictureStore(QObject):
         self._wanted[who] = list(jobs)
         if not jobs:
             del self._wanted[who]
+        self._no_room.clear()
         self._rested.start()
         self._send()
 
@@ -134,7 +136,7 @@ class PictureStore(QObject):
         for job in filter(None, chain.from_iterable(zip_longest(*self._wanted.values()))):
             if len(self._making) >= AT_ONCE:
                 return
-            if job in self._making or job in self._pictures:
+            if job in self._making or job in self._pictures or job in self._no_room:
                 continue
             # (one whose process ended goes alone: it takes no other with it)
             if self._making and (job in self._lost or self._making & self._lost):
@@ -188,6 +190,8 @@ class PictureStore(QObject):
             if self._bytes <= limit:
                 return
             self.forget(job)
+            if job in wanted:
+                self._no_room.add(job)  # (or it would be made to be dropped, again and again)
 
 
 def _size(picture):
@@ -348,7 +352,7 @@ class Player(QObject):
         if pane._is_remote_mode:
             return "These images are on a server: each has to be fetched before it is shown"
         if len(self.source(pane).steps()) < 2:
-            return "There is no other image in its folder to play"
+            return "There is no other image to play"
         return ""
 
     def toggle(self):
