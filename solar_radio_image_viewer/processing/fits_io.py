@@ -141,8 +141,6 @@ def _resolve(path, stat, gunzip=True):
 def _write_image_hdu(hdul, index, path):
     """The image HDU ``index`` of ``hdul`` as the primary HDU of a FITS file
     of its own, ``path``."""
-    from astropy.io import fits
-
     hdu = hdul[index]
     header = hdu.header.copy()
     for keyword in ("XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"):
@@ -160,7 +158,26 @@ def _write_image_hdu(hdul, index, path):
         ):
             header.append(card)
     use_standard_axes(header)
-    fits.PrimaryHDU(data=hdu.data, header=header).writeto(path, overwrite=True)
+    write_with_beams(hdul, path, hdu.data, header)
+
+
+def write_with_beams(hdul, path, data, header, polarization=None):
+    """Write ``data`` and its ``header``, made from the image of the open FITS
+    file ``hdul``, to the FITS file ``path``: with the table of the beams of a
+    cube that has one for each channel, without which its header says only that
+    there are some (CASAMBM). Of those the ones of its one ``polarization``
+    alone (the number of the plane from 0), if ``data`` holds no other."""
+    from astropy.io import fits
+
+    hdus = [fits.PrimaryHDU(data, header)]
+    if "BEAMS" in hdul:
+        beams = hdul["BEAMS"].copy()
+        if polarization is not None:
+            beams = fits.BinTableHDU(beams.data[beams.data["POL"] == polarization], beams.header)
+            beams.data["POL"] = 0
+            beams.header["NPOL"] = 1
+        hdus.append(beams)
+    fits.HDUList(hdus).writeto(path, overwrite=True)
 
 
 def _write_renamed(path, copy):

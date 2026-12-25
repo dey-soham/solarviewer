@@ -40,6 +40,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.workers import import_modules, process_pool_executor
 from .activity import Spinner, begin_activity, pills_held
+from .busy import waiting
 
 logger = logging.getLogger(__name__)
 
@@ -135,20 +136,21 @@ def wait_for(parent, label, future, on_cancel=None):
     :class:`Cancelled`.
     """
     if not future.done() and _gui_thread():
-        if _whole is not None:
-            _whole.wait(label, future, on_cancel)
-            return future.result()
-        # At first the window repaints, and user input waits until the work
-        # is done, as it did while work blocked the window. (Short passes:
-        # an event loop that leaves input waiting spins while input is queued.)
-        app = QApplication.instance()
-        deadline = time.monotonic() + SHOW_AFTER_MS / 1000
-        with begin_activity(label, parent, blocking=False):
-            while not future.done() and time.monotonic() < deadline:
-                app.processEvents(QEventLoop.ExcludeUserInputEvents)
-                wait([future], timeout=0.01)
-        if not future.done():
-            _wait_with_dialog(parent, label, future, on_cancel)
+        with waiting():  # (nothing else is to begin meanwhile: busy.is_busy)
+            if _whole is not None:
+                _whole.wait(label, future, on_cancel)
+                return future.result()
+            # At first the window repaints, and user input waits until the work
+            # is done, as it did while work blocked the window. (Short passes:
+            # an event loop that leaves input waiting spins while input is queued.)
+            app = QApplication.instance()
+            deadline = time.monotonic() + SHOW_AFTER_MS / 1000
+            with begin_activity(label, parent, blocking=False):
+                while not future.done() and time.monotonic() < deadline:
+                    app.processEvents(QEventLoop.ExcludeUserInputEvents)
+                    wait([future], timeout=0.01)
+            if not future.done():
+                _wait_with_dialog(parent, label, future, on_cancel)
     return future.result()
 
 

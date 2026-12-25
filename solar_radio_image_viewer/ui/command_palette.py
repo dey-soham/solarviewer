@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import FONT_BODY, FONT_META, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, theme_manager
+from .styles import FONT_BODY, FONT_META, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, _qt_deleted, theme_manager
 from .widgets import ElidedLabel, rule
 
 WIDTH = 660
@@ -31,6 +31,10 @@ ROWS_SHOWN = 11
 # How many of the files of a folder are listed: a longer list is no quicker to
 # read than more of the name is to type
 FILES_SHOWN = 50
+# The states of what is chosen already, of several
+CHOSEN = ("in use", "shown")
+# Typed between the words that tell, but no part of most names
+LITTLE_WORDS = ("a", "an", "of", "the")
 
 
 # --------------------------------------------------------------------- matching
@@ -44,8 +48,10 @@ class Entry:
     tip: str = ""  # what it does
     keys: str = ""  # its shortcut
     why_not: str = ""  # why it cannot act now; "" if it can
-    state: str = ""  # of a switch or a choice: "on", "off", "in use"
+    state: str = ""  # of a switch or a choice ("on", "off", one of CHOSEN), or a number set
     colormap: str = ""  # shown beside its name
+    also: str = ""  # other words somebody may look for it with
+    path: str = ""  # of the file it shows: that is listed once, as what fits best
     lasting: bool = True  # whether it comes first once used: not a file or a tab
     low: str = field(init=False, repr=False)
     begins: tuple = field(init=False, repr=False)  # where its words start
@@ -86,7 +92,8 @@ def _letters(word, entry):
 def places_of(word, entry):
     """(how well ``word`` fits the text of ``entry``, where its letters are),
     or (0, []): the start of the text best, then the start of a word of it,
-    then anywhere, then its letters in their order."""
+    then anywhere, then its letters in their order, if they are not all over
+    the place."""
     at = entry.low.find(word)
     if at != 0:
         at = next((begin for begin in entry.begins if entry.low.startswith(word, begin)), at)
@@ -95,55 +102,98 @@ def places_of(word, entry):
         points = 100 if at == 0 else 80 if at in entry.begins else 50
         if points > 50 and not entry.low[end : end + 1].isalnum():  # (all of a word)
             points += 10
+        if word == entry.low:  # (which is more than being in use already costs)
+            points += 10
         return points, list(range(at, end))
     places = _letters(word, entry)
     if places is None:
         return 0, []
-    jumps = sum(after != before + 1 for before, after in zip(places, places[1:]))
-    return max(45 - 6 * jumps, 5), places
+    # (less than anything that is as it was typed: "col" is no "Log console")
+    jumps = [after for before, after in zip(places, places[1:]) if after != before + 1]
+    points = 26 - sum(3 if place in entry.begins else 8 for place in jumps)
+    return (points, places) if points > 0 else (0, [])
+
+
+def _starts_a_word(typed, text):
+    """Whether a word of ``text`` starts with ``typed``."""
+    at = text.find(typed)
+    while at > 0 and text[at - 1].isalnum():
+        at = text.find(typed, at + 1)
+    return at >= 0
 
 
 def _points(words, entry):
-    """How well the ``words`` fit ``entry``; 0 if one of them does not. A word
-    can also be of its place: "colormap hot"."""
-    total, place = 0, entry.place.lower()
+    """(how well the ``words`` fit ``entry``, whether all of them are in it as
+    they were typed); (0, False) if one of them does not fit. A word can also
+    be of its place ("colormap hot"), or one of those it is called by others;
+    a little one ("angle of polarization") need not be there."""
+    total, counted, place, typed, of_its_place = 0, 0, entry.place.lower(), True, True
     for word in words:
-        points = places_of(word, entry)[0]
-        if points < 40 and word in place:
-            at = place.find(word)
-            points = max(points, 30 if at == 0 or not place[at - 1].isalnum() else 15)
+        points, letters = places_of(word, entry)
+        if points < 50:  # (its letters in their order at most)
+            if _starts_a_word(word, entry.also):
+                points = 70
+            elif word in place:
+                points, letters = max(points, 42 if _starts_a_word(word, place) else 10), []
+            elif word in LITTLE_WORDS:
+                continue
+            else:
+                typed = False
         if not points:
-            return 0
+            return 0, False
         total += points
-    return total / len(words)
+        counted += 1
+        of_its_place = of_its_place and not letters
+    if not counted:
+        return 0, False
+    points = total / counted
+    # The one with less in its name that was not asked for comes first. What a
+    # place alone was asked for has stays in the order it has there
+    return max(points - (0 if of_its_place else min(len(entry.text), 80) / 10), 0.1), typed
 
 
 def found(query, entries, used=(), files=None):
     """The ``entries`` that ``query`` finds, the best first; with nothing typed
     all of them, those ``used`` lately (their keys, the last one first) at the
     front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
-    nothing is called that, those that say it of what they do ("noise")."""
+    nothing is called that, those that say it of what they do ("theme") come
+    before those that merely have its letters."""
     words = query.lower().split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
-        return sorted(entries, key=lambda entry: lately.get(entry.key, len(lately)))
+        return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
+    fits = [_points(words, entry) for entry in entries]
+    in_folder = list(files.found(words)) if files is not None else []
+    if not in_folder and not any(typed for _points, typed in fits):
+        fits = [
+            (max(points, 42 * all(_starts_a_word(word, entry.tip.lower()) for word in words)), False)
+            for entry, (points, _typed) in zip(entries, fits)
+        ]
     ranked = []
-    for index, entry in enumerate(entries):
-        points = _points(words, entry)
+    for index, (entry, (points, _typed)) in enumerate(zip(entries, fits)):
         if not points:
             continue
-        # Of two that fit as well: the one used lately, the one that can act,
-        # a command before one of the many colormaps, and the one with less
-        # in its name that was not asked for
+        # Of two that fit as well: the one used lately, the one that can act
+        # and is not in use already, a command before one of the many
+        # colormaps, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
-        points -= 10 * bool(entry.why_not) + 8 * bool(entry.colormap) + min(len(entry.text), 80) / 10
+        points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN)
+        points -= 15 * bool(entry.colormap)
         ranked.append((-points, index, entry))
-    if files is not None:
-        ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(files.found(words))]
-    if not ranked:
-        return [entry for entry in entries if all(word in entry.tip.lower() for word in words)]
+    ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
-    return [entry for _points, _index, entry in ranked]
+    return _once_each(entry for _points, _index, entry in ranked)
+
+
+def _once_each(entries):
+    """``entries``, but of those that show the same file only the first: it
+    may be open in a tab, a recent one, and in the open folder."""
+    listed, seen = [], set()
+    for entry in entries:
+        if not entry.path or entry.path not in seen:
+            listed.append(entry)
+            seen.add(entry.path)
+    return listed
 
 
 class FolderFiles:
@@ -169,7 +219,8 @@ class FolderFiles:
             if all(word in name for word in words):
                 path = self._paths[index]
                 yield (70 if name.startswith(words[0]) else 48), Entry(
-                    self._name_of(path), "In this folder", lambda path=path: self._open(path), tip=path, lasting=False
+                    self._name_of(path), "In this folder", lambda path=path: self._open(path), tip=path,
+                    path=path, lasting=False,
                 )
                 shown += 1
                 if shown == FILES_SHOWN:
@@ -326,15 +377,14 @@ class _Field(QLineEdit):
 class CommandPalette(QWidget):
     """The palette, over ``window`` until something is done or the focus goes
     elsewhere. ``entries`` is what there is to find, ``used`` the keys of
-    those used lately, ``files`` a ``FolderFiles``. ``chosen(entry)`` is sent
-    once it is gone, for the caller to run."""
+    those used lately, ``files`` a ``FolderFiles``. ``do(entry)`` is called
+    with the one chosen, once the palette is gone."""
 
-    chosen = pyqtSignal(object)
     closed = pyqtSignal()
 
-    def __init__(self, window, entries, used=(), files=None):
+    def __init__(self, window, entries, do, used=(), files=None):
         super().__init__(window)
-        self._entries, self._used, self._files = entries, list(used), files
+        self._entries, self._do, self._used, self._files = entries, do, list(used), files
         self._before: Optional[QWidget] = window.focusWidget()  # has the keyboard again afterwards
         self.setAttribute(Qt.WA_DeleteOnClose)
 
@@ -394,6 +444,7 @@ class CommandPalette(QWidget):
         room = window.height() - top - 140
         rows = max(1, min(ROWS_SHOWN, self.model.rowCount(), room // self._row_height))
         self.list.setFixedHeight(rows * self._row_height)
+        self.list.setVisible(self.model.rowCount() > 0)
         self.frame.layout().activate()
         self.frame.setGeometry((window.width() - width) // 2, top, width, self.frame.sizeHint().height())
         self.update()
@@ -453,13 +504,15 @@ class CommandPalette(QWidget):
         if entry is None or entry.why_not:
             return
         self.close()
-        # Once the window has the keyboard back, as if it was chosen there
-        QTimer.singleShot(0, lambda: self.chosen.emit(entry))
+        # Once the window has the keyboard back, as if it was chosen there. (The
+        # palette is deleted before that: nothing of it can be used then)
+        QTimer.singleShot(0, lambda do=self._do: do(entry))
 
     def closeEvent(self, event):
         self.field.left.disconnect()  # (which closing takes the focus from)
         self.parentWidget().removeEventFilter(self)
-        if self._before is not None and self.field.hasFocus():
-            self._before.setFocus(Qt.OtherFocusReason)
+        before = self._before
+        if before is not None and self.field.hasFocus() and not _qt_deleted(before):
+            before.setFocus(Qt.OtherFocusReason)
         super().closeEvent(event)
         self.closed.emit()

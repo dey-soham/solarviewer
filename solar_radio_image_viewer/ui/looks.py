@@ -34,6 +34,10 @@ USUAL_CMAP = ("display/colormap", "viridis")
 USUAL_GAMMA = ("display/gamma", 1.0)
 # The colormap of differences: the one last chosen for one
 DIFFERENCE_CMAP = ("display/difference_colormap", DIVERGING)
+# ... and the rule (of processing.ranges.compute_range) for the range they open
+# in: from its minimum to its maximum, a few pixels that changed much, hot ones
+# perhaps, would leave the rest without any colour
+DIFFERENCE_RANGE = "p01_999"
 
 
 def usual_look():

@@ -51,7 +51,8 @@ def open_as_kept(pane, state, path, files, image=None):
     one of a server's) in the empty ``pane`` as ``state``, its entry in a
     session, has it. Returns what on_visualization_changed does."""
     restore_pane(pane, state, files)
-    kept = state.get("image") or {}
+    kept = state.get("image")
+    kept = kept if isinstance(kept, dict) else {}
     # (a view that only a later version knows is left: the file's own is shown)
     frame, unit = (kept.get(name) if str(kept.get(name)) in CONVERTING else None for name in ("frame", "unit"))
     if image is None:  # (the images of a server have no timeline)
@@ -72,10 +73,11 @@ def open_as_kept(pane, state, path, files, image=None):
     return True
 
 
-def wait_for_server(pane, state):
+def wait_for_server(pane, state, files):
     """The empty ``pane`` shows the image of ``state``, one of a server's,
-    once SolarViewer is connected to that (``open_waiting``)."""
-    pane.session_waiting = state
+    once SolarViewer is connected to that (``open_waiting``). What else it
+    names, of this computer, ``files`` finds."""
+    pane.session_waiting, pane.session_files = state, files
     pane.dir_entry.setText(place_of(state))
     pane.page.pane_renamed(pane, os.path.basename(state["file"]["path"]))
     pane.empty_canvas.refresh()
@@ -86,10 +88,10 @@ def place_of(state):
     return f"{state['file']['server']}:{state['file']['path']}"
 
 
-def open_waiting(pane, connection, files):
+def open_waiting(pane, connection):
     """Fetch the image ``pane`` waits for over ``connection``, and show it as
     it was. Returns as on_visualization_changed does."""
-    state = pane.session_waiting
+    state, files = pane.session_waiting, pane.session_files
     path = state["file"]["path"]
     copy = pane._load_remote_file(path, connection)
     if not copy:
@@ -100,7 +102,7 @@ def open_waiting(pane, connection, files):
         pane._remote_file_list = []
         pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
-        wait_for_server(pane, state)
+        wait_for_server(pane, state, files)
     return loaded
 
 
@@ -223,7 +225,7 @@ def _restore_difference(pane, saved, files):
     if kind not in WORDS:
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
-        files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
+        files.notes.append(f"An image is shown in place of its difference: the base, {base}, does not exist.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
@@ -255,7 +257,10 @@ pane_entry("difference", _save_difference, _restore_difference, _note_base)
 
 # ------------------------------------------------------------------ the display
 def _save_display(pane, _files):
-    (product, unit), low, high = pane._shown_display()
+    # (an image that passes before the pane's own is in a display of its own;
+    # with none, it opens in the range it has by itself)
+    shown = pane._shown_display() if pane.passing is None else pane.passing.held
+    (product, unit), low, high = shown or (pane.range_key(), None, None)
     opened = getattr(pane, "_opened_display", None)
     return {
         "range": [low, high],
@@ -391,7 +396,7 @@ def _restore_contours(pane, saved, files):
         if settings["external_image"]:
             settings["external_image"] = files.find(settings["external_image"])
             if not files.is_there(settings["external_image"]):
-                files.missing.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
+                files.notes.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])

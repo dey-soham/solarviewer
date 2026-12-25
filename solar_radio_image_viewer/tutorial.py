@@ -280,10 +280,10 @@ SECTIONS = (
         Figure("main-window", _MAIN_WINDOW_LEGEND),
         Heading("Find a command by its name"),
         Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
-             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
-             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
-             "recent files, and the images of the open folder by a part of their names. What cannot be "
-             "used now is greyed, and says why."),
+             "you look for and press `Enter`. It finds the commands of the menus, the tools and the "
+             "timeline under the image, the inspector's switches and numbers, the Stokes products, "
+             "stretches and colormaps, the layouts, the open tabs, the recent files, and the images of "
+             "the open folder by a part of their names. What cannot be used now is greyed, and says why."),
         Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
@@ -369,7 +369,7 @@ SECTIONS = (
     Section("timeline", "Images", "The timeline", (
         Para("With several images in its folder, the image has a timeline under it: every image at the "
              "time it was taken, with a light curve of them, and the image on screen marked. Images "
-             "without a time are counted instead."),
+             "without a time are counted instead. A cube of times has one of those ([[planes]])."),
         Heading("Go to an image"),
         Bullets((
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
@@ -416,8 +416,8 @@ SECTIONS = (
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
-             "they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
+             "themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -426,7 +426,7 @@ SECTIONS = (
                  "File → Open session…"),
             "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
             "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
-            "keeps what has opened so far.",
+            "keeps the tabs that have opened so far, or, before the first has, what was open.",
         )),
         Bullets((
             "Saved in the folder of its images, a session can be moved or given to others together "
@@ -604,6 +604,8 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
+            "the light curve is theirs.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
         Heading("Difference images"),
@@ -618,8 +620,9 @@ SECTIONS = (
             "by it. The file list marks the base.",
             "The title names both: 13:25:05.6 minus 13:25:00.3 UT. `[` and `]` go on from difference "
             "to difference, and {Image → Difference → Off} shows the image itself again.",
-            "The range is as wide below zero as above it, in a colormap whose middle, a dark grey, is "
-            "no change; the colormap list offers others, and grey, while a difference is shown. A "
+            "The range is as wide below zero as above it, and leaves the few pixels that changed most "
+            "beyond its ends; with **Auto** it has them all. The middle of the colormap, a dark grey, "
+            "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
             "In **K** and **Solar XY** both images are converted first, and then compared.",

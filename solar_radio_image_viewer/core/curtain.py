@@ -152,14 +152,14 @@ class Curtain:
     def fits(self, picture):
         """Whether ``picture`` can stand in the pane's drawing: it is of the
         product and unit the colorbar is of, a difference if the pane shows
-        one, the same plane of as many, and its sky lies under the grid and
+        one, a plane of as many, and its sky lies under the grid and
         the ticks as the pane's image does, to a pixel of the screen (the
         images of a long series in RA/Dec follow the Sun). Others have to be
         drawn whole."""
         pane = self._pane
         if picture.whole or (picture.stokes, picture.unit) != (pane._range_stokes, pane.value_unit()):
             return False
-        if (picture.plane, len(picture.planes)) != (pane.plane, pane.plane_count):
+        if len(picture.planes) != pane.plane_count:
             return False
         if (picture.compared and picture.compared.kind) != (pane.compared and pane.compared.kind):
             return False
