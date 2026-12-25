@@ -13,7 +13,6 @@ The dialogs start beside the file the user opened, with a name made from its.
 import math
 import os
 import shutil
-import tempfile
 import threading
 from contextlib import contextmanager
 from typing import NamedTuple
@@ -28,6 +27,7 @@ from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
 from ..processing.stokes import get_available_stokes, unit_name, uses_rms
+from ..processing.temp_files import folder_beside, remove_abandoned, session_folder
 from ..processing.workers import reason
 from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -73,11 +73,12 @@ def _partial(path):
     folder beside it, so the name is nobody else's and moving it into place
     is a rename. A cancelled or failed export leaves what was at ``path``
     alone, and :func:`_discard` removes the folder."""
-    beside = os.path.dirname(os.path.abspath(path))
+    path = os.path.abspath(path)
     try:
-        folder = tempfile.mkdtemp(prefix=".solarviewer_export_", dir=beside)
+        folder = folder_beside(path)
     except OSError as e:  # (it names the folder that could not be made)
-        raise OSError(e.errno, e.strerror, beside) from e
+        raise OSError(e.errno, e.strerror, os.path.dirname(path)) from e
+    threading.Thread(target=remove_abandoned, args=(path,), daemon=True).start()
     return os.path.join(folder, _name(path))
 
 
@@ -555,9 +556,7 @@ class ExportsMixin:
         note = ""
         if in_solar:
             note = "It is in RA/Dec: a CASA image cannot be in Solar X/Y."
-        with self._saving(tab, "the CASA image"), tempfile.TemporaryDirectory(
-            prefix="solarviewer_export_"
-        ) as folder, tab.image_file() as shown:
+        with self._saving(tab, "the CASA image"), session_folder("export") as folder, tab.image_file() as shown:
             source, label = shown, f"Importing {tab.shown_name()} as a CASA image"
             converted = os.path.join(folder, "converted.fits")
             if from_solar and in_solar:
@@ -706,7 +705,7 @@ class ExportsMixin:
         if unit is None:
             run_in_background(self, f"{label}…", *job)
             return
-        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+        with session_folder("export") as folder:
             plane = os.path.join(folder, "plane.fits")
             run_in_background(self, f"{label} (step 1 of 2)…", *job[:2], plane, *job[3:])
             run_in_background(

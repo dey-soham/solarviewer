@@ -20,6 +20,7 @@ from PyQt5.QtCore import QBuffer, QByteArray, QIODevice, QSize, Qt, QThread, pyq
 from PyQt5.QtGui import QImage, QImageReader
 from . import noaa_events as ne
 
+from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
 from .cache import _noaa_cache, keep
 from ..version import __version__
@@ -426,7 +427,7 @@ class MovieStillLoader(ThumbnailLoader):
             program = imageio_ffmpeg.get_ffmpeg_exe()
         except (ImportError, RuntimeError) as e:
             raise RuntimeError(MOVIE_NO_STILL) from e
-        with tempfile.TemporaryDirectory(prefix="solarviewer-movie-") as folder:
+        with session_folder("movie") as folder:
             # The Helioviewer browser's copy, if it has this one
             saved = _noaa_cache.cached_lwa_movie(self.event_date, self.url) if self.event_date else None
             movie = str(saved) if saved else os.path.join(folder, "movie.mp4")

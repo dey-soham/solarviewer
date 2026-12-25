@@ -11,7 +11,6 @@ those of the differences until the next one.
 """
 
 import os
-import tempfile
 from contextlib import contextmanager
 from typing import NamedTuple, Optional
 
@@ -22,6 +21,7 @@ from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
 from ..processing.ranges import about_no_change
+from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import IMAGE_NEEDED, say_image_needed
@@ -347,7 +347,7 @@ class DifferenceMixin:
         if self.compared is None:
             yield self.imagename
             return
-        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+        with session_folder("export") as folder:
             path = os.path.join(folder, "difference.fits")
             self.write_difference(path)
             yield path

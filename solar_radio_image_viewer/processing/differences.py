@@ -18,7 +18,6 @@ frame) is laid on those of the image first (coordinates/same_place.py).
 import logging
 import math
 import os
-import tempfile
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from itertools import takewhile
@@ -34,6 +33,7 @@ from .planes import image_planes
 from .series import Series, difference, read_frame, read_frames
 from .series_frames import CUT_SHORT, cut_short, why
 from .stokes import missing_planes, unit_name, uses_rms
+from .temp_files import session_folder
 
 logger = logging.getLogger(__name__)
 
@@ -503,7 +503,7 @@ def _read_like(path, plane, imagename, source, stokes, threshold, rms_box, targe
     if turned or not _same_pixels(path, source):
         from ..coordinates.same_place import lay_on
 
-        with tempfile.TemporaryDirectory(prefix="solarviewer_reference_") as folder:
+        with session_folder("reference") as folder:
             laid = os.path.join(folder, "reference.fits")
             lay_on(path, plane, imagename, laid)
             read = read_image(laid, *inputs)

@@ -5,7 +5,6 @@ the bar under the image, which is there for cubes only.
 
 import os
 import re
-import tempfile
 from contextlib import contextmanager
 
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
@@ -14,6 +13,7 @@ from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget,
 from ..processing.contour_layers import forget_loaded
 from ..processing.image_parts import write_plane
 from ..processing.planes import Planes
+from ..processing.temp_files import session_folder
 from ..tools.converted_view import CONVERTING, FAILED
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -234,7 +234,7 @@ class PlanesMixin:
             with self.image_file() as path:
                 yield path
             return
-        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+        with session_folder("export") as folder:
             path = os.path.join(folder, "plane.fits")
             run_in_background(self, f"Reading {planes[plane].name}…", write_plane, self.imagename, path, plane)
             yield path

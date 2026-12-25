@@ -6,11 +6,9 @@ as they are until the new are complete.
 
 import logging
 import os
-import re
 import shutil
-import tempfile
 
-from ..processing.temp_files import _running as process_running
+from ..processing.temp_files import folder_beside, remove_abandoned
 from .lightcurve import lightcurve_csv_path
 
 logger = logging.getLogger(__name__)
@@ -119,9 +117,8 @@ class StagedFiles:
         self._target = os.path.realpath(output_file)
         self._folder, name = os.path.split(self._target)
         self._made = self._make_folder()
-        prefix = f".{os.path.splitext(name)[0][:80]}.p"
-        self._remove_leftovers(prefix)
-        self._stage = tempfile.mkdtemp(prefix=f"{prefix}{os.getpid()}-", dir=self._folder)
+        remove_abandoned(self._target)
+        self._stage = folder_beside(self._target)
         self.path = os.path.join(self._stage, name)
 
     def _make_folder(self):
@@ -132,13 +129,6 @@ class StagedFiles:
             folder = os.path.dirname(folder)
         os.makedirs(self._folder, exist_ok=True)
         return missing
-
-    def _remove_leftovers(self, prefix):
-        """What a SolarViewer that ended while making this video left."""
-        for name in os.listdir(self._folder):
-            match = re.match(re.escape(prefix) + r"(\d+)-", name)
-            if match and not process_running(int(match.group(1))):
-                shutil.rmtree(os.path.join(self._folder, name), ignore_errors=True)
 
     def put_in_place(self):
         """Move the files to their place, over those of an earlier video."""

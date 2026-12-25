@@ -10,7 +10,6 @@ are laid by the sky.
 """
 
 import os
-import tempfile
 
 import numpy as np
 from astropy.io import fits
@@ -21,6 +20,7 @@ from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.image_parts import _plane_header, write_plane
 from ..processing.series_measure import NEAR_THE_SUN
 from ..processing.stokes import fits_stokes_axis
+from ..processing.temp_files import session_folder
 from .sky_grid import _between, resample, sky_wcs
 from .sun_seen import suns_seen
 
@@ -30,7 +30,7 @@ def lay_on(imagename, plane, other, outfile):
     its Stokes planes, on the pixels of the image ``other`` to the FITS file
     ``outfile``. Raises NotAlike if the one points elsewhere than the other."""
     name = os.path.basename(imagename.rstrip("/"))
-    with tempfile.TemporaryDirectory(prefix="solarviewer_reference_") as folder:
+    with session_folder("reference") as folder:
         own = os.path.join(folder, "plane.fits")
         write_plane(imagename, own, plane)
         with fits.open(own, memmap=False) as hdul:

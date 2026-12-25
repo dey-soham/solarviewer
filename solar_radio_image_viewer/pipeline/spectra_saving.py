@@ -10,8 +10,6 @@ import logging
 import os
 import posixpath
 import re
-import shutil
-import tempfile
 
 import numpy as np
 import numpy.ma as ma
@@ -21,6 +19,7 @@ from PyQt5.QtWidgets import QFileDialog, QHBoxLayout, QInputDialog, QMessageBox,
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 
+from ..processing.temp_files import session_folder
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
@@ -264,18 +263,17 @@ class SpectraSavingMixin:
             )
             if reply != QMessageBox.Yes:
                 return
-        local = os.path.join(tempfile.mkdtemp(prefix="solarviewer-"), name)
         try:
-            self._save_to(local, extent)
-            self._server_work(
-                f"Uploading {name}…",
-                lambda progress, cancelled: files.upload(local, path, progress, cancelled),
-            )
+            with session_folder("upload") as folder:
+                local = os.path.join(folder, name)
+                self._save_to(local, extent)
+                self._server_work(
+                    f"Uploading {name}…",
+                    lambda progress, cancelled: files.upload(local, path, progress, cancelled),
+                )
         except Exception as e:
             self._say_not_saved(e, *failed)
             return
-        finally:
-            shutil.rmtree(os.path.dirname(local), ignore_errors=True)
         self._mark_cleaning_saved()
         self.statusBar().showMessage(f"Saved cleaned data to {files.host}:{path}", 8000)
 

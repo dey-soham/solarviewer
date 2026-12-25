@@ -9,7 +9,10 @@ readable FITS copies (fits_io.CACHE_DIR) is never emptied. Versions before
 SolarViewer processes that are no longer running, and keeps the cache
 within an age and a size.
 
-Session file names carry the process id ("p<pid>-"), see session_id.
+Session file names carry the process id ("p<pid>-"), see session_id. So do
+the hidden folders beside the user's own files, in which an export or a video
+is written until it is complete (folder_beside): what is left of one goes when
+a file of that name is next written there (remove_abandoned).
 """
 
 import logging
@@ -32,7 +35,7 @@ OLD_SESSION_FILES_AGE_HOURS = 24
 
 # Temporary files and folders of a SolarViewer process, and its process id
 _SESSION_ITEM = re.compile(
-    r"^(?:sv_contour_transformed_|solarviewer_(?:hpc|radec|tb|flux|unpacked)_temp_|solarviewer-video-)"
+    r"^(?:sv_contour_transformed_|solarviewer_[a-z]+_temp_|solarviewer-video-)"
     r"p(?P<pid>\d+)-"
     r"|^temp_hpc(?:_all)?.*_(?P<pid2>\d+)\.fits$"
     r"|^solarviewer_radec_export_(?P<pid3>\d+)\.fits$"
@@ -48,6 +51,37 @@ def session_id():
     """A unique id for one session's temporary file names: "p<pid>-<hex>",
     so the files of processes no longer running can be told apart."""
     return f"p{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+def session_folder(kind):
+    """A folder for temporary files of a ``kind`` ("export"), removed at the
+    end of the ``with`` it is for; if the process is killed, by the next one."""
+    return tempfile.TemporaryDirectory(
+        prefix=f"solarviewer_{kind}_temp_p{os.getpid()}-", ignore_cleanup_errors=True
+    )
+
+
+def _hidden(name):
+    """How the names begin of the folders the file ``name`` is written in."""
+    stem = os.path.splitext(name)[0].encode("utf-8", "ignore")[:80]
+    return f".{stem.decode('utf-8', 'ignore')}.p"
+
+
+def folder_beside(path):
+    """A new hidden folder beside ``path``, to write that in until it is
+    complete: a rename then puts it in its place."""
+    folder, name = os.path.split(path)
+    return tempfile.mkdtemp(prefix=f"{_hidden(name)}{os.getpid()}-", dir=folder)
+
+
+def remove_abandoned(path):
+    """Remove the folders beside ``path`` of a SolarViewer that ended while it
+    wrote that."""
+    folder, name = os.path.split(path)
+    for entry in os.listdir(folder):
+        match = re.match(re.escape(_hidden(name)) + r"(\d+)-", entry)
+        if match and not _running(int(match.group(1))):
+            shutil.rmtree(os.path.join(folder, entry), ignore_errors=True)
 
 
 @contextmanager
