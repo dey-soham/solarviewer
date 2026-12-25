@@ -55,6 +55,7 @@ from .tools import (
     ConvertedViewMixin,
     FittingMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
 )
@@ -99,7 +100,9 @@ from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
     DEFAULT_PLOT_SETTINGS,
+    DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
     default_style,
 )
 
@@ -159,6 +162,7 @@ class SolarRadioImageTab(
     AnnotationsMixin,
     ConvertedViewMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
     QWidget,
@@ -192,6 +196,10 @@ class SolarRadioImageTab(
 
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
+
+        # The Sun grid's and the scale bar's
+        self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
+        self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
         # Initialize RMS box values
         self.current_rms_box = [0, 200, 0, 130]

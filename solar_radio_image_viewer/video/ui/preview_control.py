@@ -13,8 +13,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ...ui.widgets import NumberEdit
 from ..titles import file_name
-from .helpers import NumberEdit
 from .preview import frame_point_to_region, zoom_region
 
 NOTICE_S = 10  # a message still stands after the frame it changed is drawn, if not older

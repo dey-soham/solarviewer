@@ -53,6 +53,7 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
 from PyQt5.QtGui import QCursor, QKeySequence
 
+from ..processing.plasma import drift_rate, speed_text
 from ..ui.app import apply_theme
 from ..ui.busy import busy
 from ..ui.styles import (
@@ -75,7 +76,6 @@ from .spectra_common import (
     _channel_medians,
     clock,
     digits_apart,
-    drift_rate,
     folder_apart,
     listed,
     rebin,
@@ -2460,12 +2460,6 @@ class MainWindow(
         if t2 < t1:  # (clicked the other way round)
             t1, f1, t2, f2 = t2, f2, t1, f1
         d = drift_rate(t1, f1, t2, f2)
-
-        def speed(v):
-            if v is None:
-                return "outside the model"
-            return f"{v:,.0f} km/s ({v / 299792.458:.2g} c)"
-
         # (in kHz where MHz would read as zero: the low-frequency receivers)
         df, rate = d["df"], d["rate"]
         span = f"{df * 1000:.3g} kHz" if abs(df) < 0.1 else f"{df:.2f} MHz"
@@ -2475,7 +2469,7 @@ class MainWindow(
             "Start": f"{clock(t1, digits)}  {frequency_text(f1, places)}",
             "End": f"{clock(t2, digits)}  {frequency_text(f2, places)}",
             "Δt": f"{d['dt']:.{digits}f} s", "Δf": span, "Drift": drift,
-            "Fundamental": speed(d["v_f"]), "Harmonic": speed(d["v_h"]),
+            "Fundamental": speed_text(d["v_f"]), "Harmonic": speed_text(d["v_h"]),
         }
         for name, text in shown.items():
             self.driftValues[name].setText(text)
@@ -2484,8 +2478,8 @@ class MainWindow(
             f"Start\t{utc(t1, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f1)}",
             f"End\t{utc(t2, 3).isoformat(timespec='milliseconds')} UTC\t{frequency_text(f2)}",
             f"Drift\t{drift}",
-            f"Speed, fundamental (Newkirk)\t{speed(d['v_f'])}",
-            f"Speed, harmonic (Newkirk)\t{speed(d['v_h'])}",
+            f"Speed, fundamental (Newkirk)\t{speed_text(d['v_f'])}",
+            f"Speed, harmonic (Newkirk)\t{speed_text(d['v_h'])}",
         ))
         self._update_tool_hint()
         self.statusBar().showMessage(f"Drift: {drift}", 10000)

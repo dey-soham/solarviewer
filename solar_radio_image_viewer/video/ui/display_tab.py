@@ -18,14 +18,13 @@ from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
 from ...ui.looks import RADIO_COLORMAPS
 from ...ui.stretch_combo import StretchCombo
-from ...ui.widgets import segmented
+from ...ui.widgets import NumberEdit, segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
 from ..titles import file_name
 from .helpers import (
     SIZE_PRESETS,
-    NumberEdit,
     controls_row,
     enable_with_reason,
     form_group,

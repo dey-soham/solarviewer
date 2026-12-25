@@ -259,7 +259,7 @@ def solar_north_angle(axes):
     return float(np.rad2deg(np.arctan2(north @ east, north @ up)))
 
 
-_sun_seen = {}  # (image, its time of change, obstime) -> sun_radec's answer
+_sun_seen = {}  # (image, its time of change, obstime) -> _sun_for's answer
 
 
 def _quietly(call, *args):
@@ -285,6 +285,19 @@ def sun_radec(image, header, obstime):
     Solar X = Y = 0. For an image that does not say where the telescope was
     (the conversion refuses it), or without a path, it is the Sun seen from
     the Earth's centre, and the name is None."""
+    return _sun_for(image, header, obstime)[0]
+
+
+def sun_axes(image, header, obstime):
+    """The Sun's axes in RA/Dec (see solar_axes) for the image that
+    ``sun_radec`` gives the Sun's centre for, whose arguments these are."""
+    axes = _sun_for(image, header, obstime)[1]
+    return solar_axes(None, obstime) if axes is None else axes
+
+
+def _sun_for(image, header, obstime):
+    """(sun_radec's answer, the axes it is from: None for the Sun seen from
+    the Earth's centre)."""
     from astropy.coordinates import get_sun
 
     try:
@@ -303,9 +316,10 @@ def sun_radec(image, header, obstime):
             observer = name = None
     if observer is None:
         sun = get_sun(obstime)
-        answer = (float(sun.ra.deg), float(sun.dec.deg), None)
+        answer = (float(sun.ra.deg), float(sun.dec.deg), None), None
     else:
-        answer = (*radec_of(solar_axes(observer, obstime)[0]), name)
+        axes = solar_axes(observer, obstime)
+        answer = (*radec_of(axes[0]), name), axes
     if key is not None:
         if len(_sun_seen) >= 64:
             _sun_seen.pop(next(iter(_sun_seen)))

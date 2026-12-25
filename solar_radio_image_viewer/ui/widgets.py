@@ -16,13 +16,17 @@ Pieces every window is built from, so they all read the same way.
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
+- ``NumberEdit``: a line edit for a number of any size, kept in full
+- ``inline_unit``: a unit in the right end of a line edit
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
   all of it
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt
+import math
+
+from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
@@ -412,6 +416,62 @@ class PathEdit(QLineEdit):
             QToolTip.showText(event.globalPos(), f"{self.text()}\n{tip}" if tip else self.text(), self)
             return True
         return super().event(event)
+
+
+class NumberEdit(QLineEdit):
+    """A field for a number of any size: shown with six ``figures``, as the
+    main window shows its range, and kept in full. A number counts as it is
+    typed; text that is none goes back to the number on leaving the field.
+    It is empty for NaN."""
+
+    valueChanged = pyqtSignal(float)
+
+    def __init__(self, value=0.0, parent=None, figures=6):
+        super().__init__(parent)
+        self._figures = figures
+        self._value = math.nan
+        self.textEdited.connect(self._typed)
+        self.editingFinished.connect(self._show)
+        self.setValue(value)
+
+    @staticmethod
+    def _number(text):
+        """The number ``text`` says, or None."""
+        try:
+            value = float(text.strip())
+        except ValueError:
+            return None
+        return value if math.isfinite(value) else None
+
+    def value(self):
+        return self._value
+
+    def setValue(self, value):
+        value = float(value)
+        changed = value != self._value
+        self._value = value
+        self._show()
+        if changed:
+            self.valueChanged.emit(value)
+
+    def _typed(self, text):
+        value = self._number(text)
+        if value is not None and value != self._value:
+            self._value = value
+            self.valueChanged.emit(value)
+
+    def _written(self):
+        if math.isnan(self._value):
+            return ""
+        text = f"{self._value:.{self._figures}g}"
+        # (41302 rather than 4.13e+04, however few its figures)
+        return f"{self._value:.0f}" if "e+" in text and abs(self._value) < 1e6 else text
+
+    def _show(self):
+        if self._number(self.text()) != self._value:  # (else as it was typed)
+            self.setText(self._written())
+        # A long number would otherwise show its end, hiding sign and digits
+        self.setCursorPosition(0)
 
 
 class _UnitPlacer(QObject):

@@ -52,6 +52,12 @@ def in_unit(was, unit):
     return is_kelvin(was) if unit == "K" else jansky_per_beam(was) == 1
 
 
+def kelvin_in_beam(frequency, major, minor):
+    """The brightness temperature (K) of 1 Jy/beam at ``frequency`` (Hz) in a
+    beam of ``major`` x ``minor`` arcsec."""
+    return KELVIN / (frequency / 1e9) ** 2 / (major * minor)
+
+
 def kelvin_per_jansky(imagename, header):
     """The brightness temperature (K) of 1 Jy/beam in the image, whose FITS
     header is ``header``. One frequency for a cube, its first channel's."""
@@ -66,7 +72,7 @@ def kelvin_per_jansky(imagename, header):
     frequency = header_frequency(header)
     if frequency is None:
         raise ValueError("The image does not say what frequency it is at")
-    return KELVIN / (frequency / 1e9) ** 2 / (major * minor)
+    return kelvin_in_beam(frequency, major, minor)
 
 
 def convert_unit(imagename, outfile, unit):

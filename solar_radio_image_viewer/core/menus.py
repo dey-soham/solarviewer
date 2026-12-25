@@ -107,6 +107,7 @@ class MenusMixin:
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
+    ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
     ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
     ``tabs``, ``toggle_theme``
@@ -333,7 +334,8 @@ class MenusMixin:
                      REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
-        """Tools: making new images from images, one or a folder of them."""
+        """Tools: making new images from images, one or a folder of them, and
+        videos; the calculator."""
         menu = menubar.addMenu("&Tools")
         self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
                      "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
@@ -346,6 +348,8 @@ class MenusMixin:
         menu.addSeparator()
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")
+        self._action(menu, "Solar radio calculator…", self.show_radio_calculator,
+                     "Plasma levels, drifting bursts, beams and temperatures, the Sun on a date")
         return menu
 
     def _create_download_menu(self, menubar):
