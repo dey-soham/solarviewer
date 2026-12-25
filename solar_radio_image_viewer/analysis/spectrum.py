@@ -11,17 +11,19 @@ import numpy as np
 from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
-from ..ui.styles import SPACE_XS, theme_manager
+from ..ui.styles import SPACE_XS
 from ..ui.widgets import NumberEdit
 from .along import FrequencyAxis
+from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import WHOLE, Missing, Page, choice
+from .page import Missing, Page, choice, key_of
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
 POWER_LAW = "timeSeries/powerLaw", True
 BAND_WIDTH = 60  # px, of a field for a frequency
 WITHOUT_LAW = ("x_peak", "y_peak")  # where something is does not go by a power law
+LAW = "value = a × frequency ^ index, by least squares of the logarithms. The error\nis from the scatter of the points round the line"
 
 
 class SpectrumPage(Page):
@@ -54,6 +56,7 @@ class SpectrumPage(Page):
             lambda on: self._choose("logarithmic", on),
         )
         column.addWidget(scale)
+        self.build_region_block(column)
         self.law_switch = QCheckBox("Power law")
         self.law_switch.setObjectName("Switch")
         self.law_switch.setChecked(QSettings("SolarViewer", "SolarViewer").value(*POWER_LAW, type=bool))
@@ -126,24 +129,9 @@ class SpectrumPage(Page):
     # -------------------------------------------------------- what is shown
     def missing(self):
         model = self.model
-        missing = super().missing()
+        missing = super().missing() or self._one_frequency("spectrum", self.axis.channels)
         if missing is not None or model.series is None:
             return missing
-        known = [track for track in model.tracks if track.frequency is not None]
-        if len(known) < 2 and not self.axis.channels:
-            where = f"these are all at {known[0].name}" if known else "these do not say theirs"
-            needs = f"A spectrum needs images of several frequencies: {where}"
-            if model.beside is None or model.with_beside:
-                return Missing(f"{needs}.")
-            count = len(model.beside.folders)
-            return Missing(
-                f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}", model.take_beside,
-            )
-        if model.frequency is not None and len(known) > 1:
-            return Missing(
-                f"Only the images at {model.chosen[0].name} are chosen. A spectrum needs those of all frequencies.",
-                "All frequencies", lambda: model.choose_frequency(None),
-            )
         if not self.mean and model.on_screen is None:
             return Missing("The image on screen is none of those measured here.")
         return None
@@ -153,30 +141,27 @@ class SpectrumPage(Page):
 
     def values(self, region, quantity):
         """(what ``region`` measures at each frequency, the unit)."""
-        if self.axis.channels:
-            found = [self.model.values(region, quantity, plane) for plane, _hz in self.axis.channels]
-            shown = self.model.wanted if self.mean else [] if self.model.on_screen is None else [self.model.on_screen]
-            unit = next((unit for values, unit in found if np.isfinite(values).any()), found[0][1])
-            return np.array([_mean(values[shown]) for values, _unit in found]), unit
-        values, unit = self.model.values(region, quantity)
+        axis, value_of = self.axis, self.model.values
+        planes = [plane for plane, _hz in axis.channels] or [None]
+        # (that of the first that has a value)
+        units = [unit for values, unit in (value_of(region, quantity, plane) for plane in planes) if np.isfinite(values).any()]
+        unit = units[0] if units else value_of(region, quantity, planes[0])[1]
         if not self.mean:
-            places = self.axis.images()
-            return np.where(places >= 0, values[places], np.nan), unit
+            return axis.values(lambda plane: value_of(region, quantity, plane)[0]), unit
+        if axis.channels:
+            return np.array([_mean(value_of(region, quantity, plane)[0][self.model.wanted]) for plane in planes]), unit
         means = []
-        for track in self.axis.tracks:
+        for track in axis.tracks:
             shown = self.model.places_in(track)
-            means.append(_mean(values[track.places[shown.start : shown.stop]]))
+            means.append(_mean(value_of(region, quantity)[0][track.places[shown.start : shown.stop]]))
         return np.array(means), unit
 
     def _find_entries(self, on_white=False):
         """(key, region, Curve) of each curve."""
         x, entries = self.axis.places(self.axis.frequencies), []
         for region in (*self.model.subject.regions, None):
-            if region is None:
-                colour, dashed = "#676a7c" if on_white else theme_manager.palette["text_secondary"], False
-            else:
-                colour, dashed = self.model.look_of(region, on_white)
-            entries.append((region.key if region else WHOLE, region, Curve(
+            colour, dashed = self.model.look_of(region, on_white) if region else (whole_image_grey(on_white), False)
+            entries.append((key_of(region), region, Curve(
                 region.name if region else "Whole image", colour, x, self.values(region, self.quantity)[0],
                 dashed=dashed, behind=region is None and len(entries) > 0, joined=not self._law,
             )))
@@ -211,11 +196,10 @@ class SpectrumPage(Page):
         return tuple(curves)
 
     def draw(self):
+        self._show_region_block()
         self.law_switch.setEnabled(self.quantity not in WITHOUT_LAW)
         self.law_switch.setToolTip(
-            "Where something is does not go by a power law" if self.quantity in WITHOUT_LAW else
-            "value = a × frequency ^ index, by least squares of the logarithms. The error\n"
-            "is from the scatter of the points round the line"
+            "Where something is does not go by a power law" if self.quantity in WITHOUT_LAW else LAW
         )
         self.axis.logarithmic = self.logarithmic
         if self._missing or self.model.series is None:
@@ -229,7 +213,7 @@ class SpectrumPage(Page):
         room = 0.03 * (x[-1] - x[0])
         self.plot.getAxis("bottom").set_scale(self.logarithmic, 1.0)
         self.plot.name_values(self.label, self._unit, self.logarithmic)
-        self.plot.name_axis("Frequency (MHz)")
+        self.plot.name_axis(self.axis.name())
         self._show_band()
         self.plot.show_curves(self._shown(entries, laws), (x[0] - room, x[-1] + room))
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, curve in entries])
@@ -254,7 +238,7 @@ class SpectrumPage(Page):
         texts = []
         for key, _region, _curve in self._entries:
             law = self._laws_shown.get(key) if self._law else None
-            texts.append("" if law is None else f"index {index_text(law)}")
+            texts.append(("", "") if law is None else (f"index {index_text(law)}", LAW))
         return texts
 
     # ------------------------------------------------- what of it is written down
@@ -275,7 +259,7 @@ class SpectrumPage(Page):
             if key in laws:
                 curve.name += f", index {index_text(laws[key])}"
         return Drawing(
-            self._shown(entries, laws), plot.view, "Frequency (MHz)", plot.values_label, plot.power,
+            self._shown(entries, laws), plot.view, self.axis.name(), plot.values_label, plot.power,
             self.logarithmic, frequencies=self.logarithmic,
         )
 

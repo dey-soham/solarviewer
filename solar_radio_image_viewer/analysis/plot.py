@@ -17,6 +17,7 @@ from ..dialogs.form import readable_number
 from ..pipeline.spectra_profile import line_in_view
 from ..pipeline.spectrum_canvas import FrequencyAxisItem, TimeAxisItem, log_ticks, tick_font
 from ..ui.styles import FONT_META, FONT_SMALL, RADIUS, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from .time_map import spans
 
 LINE, THIN = 1.8, 1.4  # px, of a curve; of the whole image's, which stands back
 POINT = 8  # px across, of a point
@@ -165,6 +166,7 @@ class Marks(QWidget):
 
     KNOB = 5  # px, the radius of the mark's, as on the timeline
     ROW = 17  # px, of the readout
+    STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide one is at most
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -176,6 +178,7 @@ class Marks(QWidget):
         self.mark, self.mark_text = None, ""
         self.reading = self.pointer = self.chosen = None
         self.band = None  # (from, to) of the points that count for something
+        self.keys = None  # (places on the axis, their colours elsewhere [place, 3])
         self.setGeometry(plot.viewport().rect())
         self.show()
 
@@ -206,6 +209,8 @@ class Marks(QWidget):
             self._paint_part(painter, palette, ground, self.band)
         if self.chosen is not None:
             self._paint_part(painter, palette, ground, self.chosen)
+        if self.keys is not None:
+            self._paint_keys(painter, ground)
         self._paint_more(painter, palette, ground)
         low, high = self._plot.view
         if self.mark is not None and low <= self.mark <= high:
@@ -213,6 +218,24 @@ class Marks(QWidget):
         if self.reading is not None and self.pointer is not None and self.chosen is None:
             self._paint_reading(painter, palette, ground)
         painter.end()
+
+    def _paint_keys(self, painter, ground):
+        """The colours that places have on the image, along the top edge."""
+        (x, colours), screen = self.keys, self._plot._screen
+        low, high = self._plot.in_sight
+        left, wide = screen(low).x(), (screen(high).x() - screen(low).x()) / (high - low)
+        starts, ends = (left + wide * (edge - low) for edge in spans(x))
+        middles = left + wide * (np.asarray(x) - low)
+        starts, ends = np.maximum(starts, middles - self.KEY / 2), np.minimum(ends, middles + self.KEY / 2)
+        # (a pixel has one of them: that of the first that begins there)
+        shown = np.unique(np.floor(starts), return_index=True)[1]
+        painter.save()
+        painter.setClipRect(ground)
+        for at in shown.tolist():
+            painter.fillRect(
+                QRectF(starts[at], ground.top(), max(ends[at] - starts[at], 1) + 0.5, self.STRIP), QColor(*colours[at].tolist())
+            )
+        painter.restore()
 
     def _paint_more(self, painter, palette, ground):
         """What else is on the plot, under the mark."""
@@ -316,6 +339,8 @@ class SeriesPlot(pg.PlotWidget):
     dragged = pyqtSignal(float)  # the mark, to there
     let_go = pyqtSignal(float)  # and where it was let go
     part_chosen = pyqtSignal(object)  # (from, to) dragged over or scrolled to; None: all of it
+    pointed = pyqtSignal(object)  # where on the axis the readout is; None: there is none
+    takes_part = True  # a part of the axis can be chosen
 
     def __init__(self, along_time=True):
         axis = (_Times if along_time else _Frequencies)("bottom")
@@ -423,7 +448,8 @@ class SeriesPlot(pg.PlotWidget):
             elif not curve.joined or count * (POINT + 1) < columns:
                 x, y = drawn.positions[inside], drawn.values[inside]
                 known = np.isfinite(y)
-                points.setData(x[known], y[known], size=POINT, brush=pg.mkBrush(curve.colour))
+                size = POINT if count * (POINT + 1) < 2 * columns else 4
+                points.setData(x[known], y[known], size=size, brush=pg.mkBrush(curve.colour))
             else:
                 # Those between two that are not known have no line to show them
                 known = np.isfinite(np.concatenate([[np.nan], y, [np.nan]]))
@@ -446,10 +472,16 @@ class SeriesPlot(pg.PlotWidget):
         low = high = None
         for curve in self.curves:
             values = self._heights(curve.between(*self.view))
-            values = values[np.isfinite(values)]
+            known = np.isfinite(values)
+            values = values[known]
             if len(values):
-                low = values.min() if low is None else min(low, values.min())
-                high = values.max() if high is None else max(high, values.max())
+                over = 0
+                if curve.errors is not None:  # (one that is longer than the curve is high would leave it flat)
+                    over = np.nan_to_num(curve.errors[curve.inside(*self.view)][known])
+                    over = np.minimum(over, np.ptp(values) or np.inf)
+                bottom, top = (values - over).min(), (values + over).max()
+                low = bottom if low is None else min(low, bottom)
+                high = top if high is None else max(high, top)
         axis = self.getAxis("left")
         axis.empty = low is None
         if axis.empty:
@@ -507,7 +539,8 @@ class SeriesPlot(pg.PlotWidget):
         """Say what there is under the mouse now."""
         at = self.marks.pointer
         there = at is not None and self.curves
-        self.marks.reading = self.tell(self._at(self.mapToScene(at.toPoint()))) if there else None
+        self.marks.reading = reading = self.tell(self._at(self.mapToScene(at.toPoint()))) if there else None
+        self.pointed.emit(reading and reading.x)
         self.marks.update()
 
     def leaveEvent(self, event):
@@ -552,7 +585,7 @@ class SeriesPlot(pg.PlotWidget):
             self._dragging = None
         if held == "mark":
             (self.let_go if ends else self.dragged).emit(x)
-        elif held is not None:
+        elif held is not None and self.takes_part:
             low, high = sorted((min(max(held, self.view[0]), self.view[1]), x))
             self.marks.chosen = None if ends else (low, high)
             if ends and high > low:

@@ -11,7 +11,8 @@ from itertools import zip_longest
 from typing import Callable, NamedTuple, Optional
 
 import numpy as np
-from PyQt5.QtCore import QSize, Qt, pyqtSignal
+from PyQt5 import sip
+from PyQt5.QtCore import QPoint, QRect, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QButtonGroup,
@@ -32,15 +33,18 @@ from ..pipeline.spectra_common import clock, digits_apart, utc
 from ..processing.colour_mixing import palette as colours_in_order
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager
-from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker_row, segmented
+from ..tools.series_layer import RegionWanted
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
+from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
 from ..version import __version__
 from .measuring import NUMBERS
 from .output import Column
+from .speeds import RSUN
 
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
-SIDE = 252  # px, the column of controls
+LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
+SIDE = 280  # px, the column of controls
 WHOLE = "whole"  # the key of the whole image's curve
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
@@ -75,6 +79,11 @@ class Missing(NamedTuple):
     does: Optional[Callable] = None
 
 
+def key_of(region):
+    """What stands for the curve of ``region``, None for the whole image."""
+    return WHOLE if region is None else region.key
+
+
 def frequency_colours(count, on_white=None):
     """A colour for each of ``count`` frequencies, from red for the lowest to
     blue, as a composite image has them; darker on white (None: in the light
@@ -95,7 +104,7 @@ def images(count):
     return f"{count:,} image{'' if count == 1 else 's'}"
 
 
-def _column(name):
+def column_name(name):
     """The name of a file's column: "region_1_flux_density"."""
     return name.lower().replace(" ", "_")
 
@@ -128,6 +137,35 @@ def choice(options, chosen):
     widget = segmented(list(buttons.values()), stretch=True)
     group.setParent(widget)
     return widget, buttons
+
+
+def length_choice(chosen):
+    """Buttons for the unit of lengths, as from ``choice``: ``chosen()`` is
+    called when there is another."""
+
+    def keep(unit):
+        QSettings("SolarViewer", "SolarViewer").setValue(LENGTH_UNIT[0], unit)
+        chosen()
+
+    return choice(
+        (
+            ("arcsec", "arcsec", "Lengths as angles on the sky"),
+            (RSUN, RSUN, "Lengths in solar radii, as large as the Sun looked to the telescope"),
+            ("Mm", "Mm", "Lengths in megametres, at the distance of the Sun's centre"),
+        ),
+        keep,
+    )
+
+
+def show_length_unit(buttons, known):
+    """The ``buttons`` of length_choice show the unit there is: only where the
+    Sun's radius is ``known`` any but arcsec. Returns it."""
+    chosen = QSettings("SolarViewer", "SolarViewer").value(*LENGTH_UNIT)
+    unit = chosen if known and chosen in buttons else "arcsec"
+    for one, button in buttons.items():
+        button.setChecked(one == unit)
+        button.setEnabled(known or one == unit)
+    return unit
 
 
 def _line_icon(curve):
@@ -185,18 +223,20 @@ class CurveList(QWidget):
 
     def show_values(self, where, texts, notes=()):
         """``texts``, the value of each curve, are those at ``where``;
-        ``notes`` stand under them."""
+        ``notes``, (text, tooltip) of each, stand under them."""
         self.where.setText(where)
-        for (_box, value, note), text, more in zip_longest(self._made, texts, notes, fillvalue=""):
-            value.setText(text)
+        for (_box, value, note), text, more in zip_longest(self._made, texts, notes):
+            more, tip = more or ("", "")
+            value.setText(text or "")
             note.setText(more)
+            note.setToolTip(tip)
             note.setVisible(bool(more))
 
     def _add_row(self):
         row = QWidget()
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACE_S)
+        layout.setSpacing(SPACE_XS)
         box = QCheckBox()
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
@@ -205,10 +245,10 @@ class CurveList(QWidget):
         value.setToolTip("Its value in the image on screen")
         note.setObjectName("Meta")
         note.setAlignment(Qt.AlignRight)
+        note.setWordWrap(True)
         note.hide()
         layout.addWidget(box)
-        layout.addStretch()
-        layout.addWidget(value)
+        layout.addWidget(value, 1, Qt.AlignRight)
         whole = QWidget()
         column = QVBoxLayout(whole)
         column.setContentsMargins(0, 0, 0, 0)
@@ -228,17 +268,21 @@ class Page(QWidget):
     # of it)}, under this title
     quantities = {name: (QUANTITIES[name].label, tip) for name, tip in TIPS.items()}
     quantity_title = "Quantity"
+    needs = NEEDS  # what some of them take
     follow_text = "Regions follow the Sun"
     follow_tip = (
         "The Sun moves through images in RA and Dec: each region is measured where it was\n"
         "drawn on the Sun. Off, it stays at the same pixels. The Sun's own rotation is not followed"
     )
+    region_tip = "Drag a box over a source on the image: it gets a curve of its own"
+    without_region = "None yet: the whole image is measured"
     data_kinds = (SHOWN_CSV, ALL_CSV)  # what Save data… offers
     # What the window's buttons take along of it
     copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
     exports = "Save the plot as a figure for a paper: PNG, PDF or SVG"
     saves = "Save the numbers shown, or those of every quantity, as a table (CSV)"
     finds = NUMBERS  # what is measured for it, of measuring.NUMBERS, SOURCE and LINE
+    layer_class = None  # what shows something of it on the image, a tools/series_layer.SeriesLayer
     turned_to = pyqtSignal(str)  # the user wants the page of that name
     changed = pyqtSignal()  # the user has chosen something else to see on this one
 
@@ -247,6 +291,9 @@ class Page(QWidget):
         self.model, self.plot = model, plot
         self.hidden = set()  # keys of the curves that are not shown
         self._entries = ()  # (key, ..., Curve) of each curve there is, shown or hidden
+        # What is on the image of the pane followed, while the page is shown:
+        self.layer = None  # what shows something of it, and ...
+        self._asking = None  # ... what asks for a region (tools/series_layer.RegionWanted)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_L)
@@ -263,7 +310,7 @@ class Page(QWidget):
 
         self.controls = QWidget()
         column = self._column = QVBoxLayout(self.controls)
-        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_L, SPACE_L)
+        column.setContentsMargins(SPACE_L, SPACE_L, SPACE_M, SPACE_L)
         column.setSpacing(SPACE_M)
         self.quantity_box = QComboBox()
         self.quantity_box.setAccessibleName(self.quantity_title)
@@ -294,13 +341,40 @@ class Page(QWidget):
     def build_controls(self, column):
         """Add this page's own controls to the ``column``."""
 
+    def build_region_block(self, column, *controls):
+        """Add what has to do with the regions to the ``column``: the way to
+        draw one, the ``controls``, and what is measured while there is none."""
+        self.region_block = QWidget()
+        block = QVBoxLayout(self.region_block)
+        block.setContentsMargins(0, 0, 0, 0)
+        block.setSpacing(SPACE_S)
+        head = QHBoxLayout()
+        self.region_button = link_button("Draw a region", self._draw_region)
+        self.region_button.setAutoDefault(False)
+        self.region_button.setToolTip(self.region_tip)
+        head.addWidget(kicker("Region"))
+        head.addStretch()
+        head.addWidget(self.region_button)
+        block.addLayout(head)
+        self._no_region = QLabel(self.without_region)
+        self._no_region.setObjectName("Hint")
+        for widget in (*controls, self._no_region):
+            block.addWidget(widget)
+        column.addWidget(self.region_block)
+
+    def _show_region_block(self, controls=False):
+        """It is there while there is no region, or for its ``controls``."""
+        without = not self.model.subject.regions
+        self._no_region.setVisible(without)
+        self.region_block.setVisible(without or controls)
+
     def build_list(self, column):
         """Add the list of what the plot shows to the ``column``."""
         self.list = CurveList(self._toggle)
         column.addWidget(self.list)
 
-    def leave(self):
-        """Another page is shown from now on, or the window closes."""
+    def layer_put(self, layer):
+        """``layer`` is on the image from now on."""
 
     def take_key(self, key):
         """Do what ``key`` does on this page alone; False if that is nothing."""
@@ -333,6 +407,29 @@ class Page(QWidget):
         # (the filter asks for more than the kind of file: others may be left out)
         return Missing(one, "File filter…", pane._show_filter_dialog)
 
+    def _one_frequency(self, what, channels):
+        """Why there is no ``what`` ("spectrum") where the images chosen, and
+        the ``channels`` of cubes, are of one frequency (Missing), or None."""
+        model = self.model
+        known = [track for track in model.tracks if track.frequency is not None]
+        if model.series is None or len(known) < 2 and channels:
+            return None
+        if len(known) < 2:
+            where = f"these are all at {known[0].name}" if known else "these do not say theirs"
+            needs = f"A {what} needs images of several frequencies: {where}"
+            if model.beside is None or model.with_beside:
+                return Missing(f"{needs}.")
+            count = len(model.beside.folders)
+            return Missing(
+                f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}", model.take_beside,
+            )
+        if model.frequency is not None:
+            return Missing(
+                f"Only the images at {model.chosen[0].name} are chosen. A {what} needs those of all frequencies.",
+                "All frequencies", lambda: model.choose_frequency(None),
+            )
+        return None
+
     def channels(self):
         """Which channels of a cube it shows, besides the one on screen
         (Model.want)."""
@@ -341,6 +438,54 @@ class Page(QWidget):
     def has_numbers(self):
         """Whether there is anything to take along."""
         return not self._missing and any(np.isfinite(curve.values).any() for curve in self.plot.curves)
+
+    # ------------------------------------------------ what it has on the image
+    def _put_layer(self):
+        """The page's layer is on the image of the pane followed."""
+        pane = None if self.model.subject.why else self.model.pane
+        layers = [layer for layer in (self.layer, self._asking) if layer is not None]
+        if any(sip.isdeleted(layer) or layer.pane is not pane for layer in layers):
+            self.leave()
+            if self.window().isHidden():  # (nothing is drawn there any more)
+                self.come_back()
+        if pane is not None and self.layer is None and self.layer_class is not None:
+            self.layer = self.layer_class(pane)
+            self.layer.ended.connect(self.come_back)
+            self.layer_put(self.layer)
+
+    def leave(self):
+        """Another page is shown from now on, or the window closes."""
+        layers, self.layer, self._asking = (self.layer, self._asking), None, None
+        for layer in layers:
+            if layer is not None and not sip.isdeleted(layer):
+                layer.take_off()
+
+    def step_aside(self):
+        """The user draws something on the image: the window is out of the way
+        till come_back(), if it is over it."""
+        window, canvas = self.window(), self.model.pane.canvas
+        there = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
+        canvas.window().raise_()
+        canvas.window().activateWindow()
+        if window.frameGeometry().intersects(there):
+            window.hide()
+
+    def _draw_region(self):
+        """The user draws one on the image."""
+        if self._asking is None:
+            self.step_aside()
+            self._asking = RegionWanted(self.model.pane)
+            self._asking.ended.connect(self._region_drawn)
+
+    def _region_drawn(self):
+        self._asking = None
+        self.come_back()
+
+    def come_back(self):
+        window = self.window()
+        window.show()
+        window.raise_()
+        window.activateWindow()
 
     # ------------------------------------------------------- what it shows
     @property
@@ -363,6 +508,7 @@ class Page(QWidget):
 
     def renew(self):
         """There may be something else to show."""
+        self._put_layer()
         self._missing = self.missing()
         self.controls.setEnabled(not self._missing)
         self.model.want(self.finds, self.channels())
@@ -379,11 +525,15 @@ class Page(QWidget):
             self._remedy.setText(instead.button)
             self._remedy.setVisible(bool(instead.button))
 
+    def found_as(self):
+        """The name of the quantity chosen among those that are measured."""
+        return self.quantity
+
     def _unknown(self):
         """What to say where no image has the quantity chosen, or None."""
-        if self.model.series is None or self.quantity not in NEEDS or not self.model.lacks(self.quantity):
+        if self.model.series is None or self.quantity not in self.needs or not self.model.lacks(self.found_as()):
             return None
-        return Missing(f"These images have no {self.label.lower()}: it takes {NEEDS[self.quantity]}.")
+        return Missing(f"These images have no {self.label.lower()}: it takes {self.needs[self.quantity]}.")
 
     def draw(self):
         """The curves, as far as they are known."""
@@ -402,7 +552,8 @@ class Page(QWidget):
         return self.value_text(np.nan if at is None else curve.values[at])
 
     def notes(self):
-        """What else is known of each curve, to stand under its value."""
+        """What else is known of each curve, to stand under its value: (the
+        text, a tooltip)."""
         return ()
 
     def _toggle(self, key):
@@ -501,8 +652,8 @@ class Page(QWidget):
                 found, unit = values(region, quantity)
                 label = self.quantities[quantity][0]
                 name = f"{region.name if region else 'Whole image'} {label}"
-                units[_column(label)] = unit
-                columns.append(Column(_column(name), f"{name} ({unit})" if unit else name, found))
+                units[column_name(label)] = unit
+                columns.append(Column(column_name(name), f"{name} ({unit})" if unit else name, found))
         lines = [self.said_of(region) for region in regions if region is not None]
         lines.append("Units: " + ", ".join(f"{name} {unit or '1'}" for name, unit in units.items()))
         return lines, columns

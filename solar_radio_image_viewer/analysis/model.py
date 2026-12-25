@@ -45,6 +45,13 @@ class Track(NamedTuple):
     x: np.ndarray  # MJD seconds, or without times the images' numbers, from 1
     gaps: tuple  # the places in ``x`` after which images are missing
 
+    @property
+    def missing_after(self):
+        """Whether images are missing between each of them and the next."""
+        missing = np.zeros(max(0, len(self.x) - 1), bool)
+        missing[list(self.gaps)] = True
+        return missing
+
 
 def _between(track, part):
     """Where in ``track`` the images of ``part`` of the axis are, a range:

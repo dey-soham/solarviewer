@@ -126,10 +126,10 @@ class MapMarks(Marks):
 
 class MapPlot(SeriesPlot):
     """A time-distance map. ``tell(x, y)`` is asked for the MapReading at a
-    place, and ``text_of(ends)`` for what to say of a line that is dragged."""
+    place, and ``text_of(ends)`` for what to say of a line that is dragged.
+    ``pointed`` says how far along the line the mouse is."""
 
     over = MapMarks
-    pointed = pyqtSignal(object)  # how far along the line the mouse is, None: it is not on the map
     # A line is dragged from one place to another: (which of the streaks, None
     # for a new one; its ends)
     line_drawn = pyqtSignal(object, object)

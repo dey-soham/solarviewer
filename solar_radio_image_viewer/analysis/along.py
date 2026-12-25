@@ -24,6 +24,9 @@ class Axis:
         plot.let_go.connect(self._let_go, Qt.QueuedConnection)
 
     # ------------------------------------------------ for each kind to say
+    def name(self):
+        """What the axis is called."""
+
     def nearest(self, x):
         """The place nearest to ``x`` on the axis, None without any."""
 
@@ -92,7 +95,6 @@ class TimeAxis(Axis):
         plot.part_chosen.connect(self.model.choose_part)
 
     def name(self):
-        """What the axis is called."""
         if not self.model.timed:
             return "Image"
         first, last = (self.page.time_text(x, dated=True)[:10] for x in self.model.whole)
@@ -154,6 +156,9 @@ class FrequencyAxis(Axis):
         self.logarithmic = True
         self.time_drawn = None  # that of the images the plot was drawn of (time_shown)
 
+    def name(self):
+        return "Frequency (MHz)"
+
     @property
     def channels(self):
         """(which plane it is, Hz) of each channel of the cube on screen, if
@@ -190,6 +195,16 @@ class FrequencyAxis(Axis):
         found = dict.fromkeys((track.frequency for track in tracks), -1)
         found.update((model.series.frequency_of(place), place) for place in spectrum)
         return np.array([found[track.frequency] for track in tracks], int)
+
+    def values(self, of_plane):
+        """Those of the images of the time on screen: ``of_plane(plane)`` gives
+        the values of all images, in that plane of theirs or (None) in the one
+        shown."""
+        if self.channels:
+            at = self.model.on_screen
+            return np.array([np.nan if at is None else of_plane(plane)[at] for plane, _hz in self.channels])
+        images = self.images()
+        return np.where(images >= 0, of_plane(None)[images], np.nan)
 
     def time_shown(self):
         """What stands for the images of the time on screen."""

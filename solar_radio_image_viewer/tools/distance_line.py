@@ -11,11 +11,11 @@ handles at its points to drag it by.
 import math
 
 import numpy as np
-from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPainterPathStroker, QPen, QPolygonF
 
 from ..processing.line_cut import Line
-from ..ui.styles import RADIUS, SPACE_S, theme_manager
+from ..ui.styles import theme_manager
 from .geometry import snapped_end
 from .preview import contrast_colors, halo
 from .roi_stats import GRAB_PX
@@ -64,7 +64,6 @@ class LineLayer(SeriesLayer):
     dragging a point of it, or all of it. The other buttons, the wheel and the
     rest of the image stay the pane's."""
 
-    ended = pyqtSignal()  # drawing one is over, with a line or without
     pointed = pyqtSignal(object)  # the mouse is on the line, that part (0 to 1) of the way along it; None: not any more
 
     def __init__(self, tab):
@@ -313,7 +312,7 @@ class LineLayer(SeriesLayer):
         if points:
             self._paint_line(painter, points, line, shadow)
         if self.drawing:
-            self._paint_hint(painter, clip)
+            self._paint_hint(painter, HINT)
         painter.end()
 
     def _paint_line(self, painter, points, line, shadow):
@@ -347,20 +346,6 @@ class LineLayer(SeriesLayer):
             painter.setPen(QPen(QColor("white"), 1.6))
             painter.setBrush(QColor(theme_manager.palette["highlight"]))
             painter.drawEllipse(at, DOT, DOT)
-
-    def _paint_hint(self, painter, clip):
-        """What the mouse and the keys do, at the top of the image."""
-        metrics, palette = painter.fontMetrics(), theme_manager.palette
-        parts = HINT.split(" · ")
-        lines = [HINT] if metrics.horizontalAdvance(HINT) + 4 * SPACE_S < clip.width() else [" · ".join(parts[:2]), " · ".join(parts[2:])]
-        width = min(max(map(metrics.horizontalAdvance, lines)) + 2 * SPACE_S, clip.width() - 2 * SPACE_S)
-        box = QRectF(0, clip.top() + SPACE_S, width, metrics.height() * len(lines) + SPACE_S)
-        box.moveLeft(clip.center().x() - width / 2)
-        painter.setPen(QPen(QColor(palette["border_light"]), 1))
-        painter.setBrush(QColor(palette["surface_elevated"]))
-        painter.drawRoundedRect(box, RADIUS, RADIUS)
-        painter.setPen(QColor(palette["text"]))
-        painter.drawText(box, Qt.AlignCenter, "\n".join(lines))
 
     def draw_in(self, drawing, ax):
         line = drawing.distance_line

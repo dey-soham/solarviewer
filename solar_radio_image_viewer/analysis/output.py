@@ -9,6 +9,7 @@ from typing import NamedTuple
 
 import matplotlib.patheffects as effects
 import numpy as np
+from matplotlib.collections import LineCollection
 from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
@@ -197,6 +198,12 @@ def _draw_curves(ax, d):
             zorder=2 if curve.behind else 3 + depth / 1000,
         )
         line.set_label(curve.name)
+        if curve.errors is not None:
+            x, y = curve.error_bars(low, high)
+            ax.add_collection(LineCollection(
+                np.stack([place(x), y / 10.0**d.power], axis=-1).reshape(-1, 2, 2), colors=curve.colour, linewidths=0.7,
+                alpha=0.7 if dots else 0.4, zorder=line.get_zorder() - 0.0005,
+            ), autolim=False)
     if d.logarithmic:
         ax.set_yscale("log", nonpositive="mask")
         ax.yaxis.set_major_locator(FixedLocator(log_ticks(*np.log10(ax.get_ylim()), size=400, apart=30)))

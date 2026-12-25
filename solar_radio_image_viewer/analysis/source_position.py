@@ -1,0 +1,640 @@
+"""
+The page of the source in a region: where it is on the Sun, how large it is
+and how bright, against time or against frequency, and how fast it moves.
+"""
+
+import numpy as np
+from PyQt5 import sip
+from PyQt5.QtCore import QSettings
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import QCheckBox
+
+from ..core.exports import FileKind
+from ..processing.plasma import R_SUN_KM
+from ..processing.series import SOURCE_QUANTITIES
+from .along import FrequencyAxis, TimeAxis
+from .curves import CurvesPage, whole_image_grey
+from .measuring import SOURCE
+from .output import Column, Drawing, Sheet
+from .page import (
+    ALL_CSV,
+    SHOWN_CSV,
+    Missing,
+    choice,
+    column_name,
+    frequency_colours,
+    iso_time,
+    key_of,
+    length_choice,
+    show_length_unit,
+)
+from .places import PlacesLayer, Trail
+from .plot import Curve, SeriesPlot
+from .speeds import RSUN, fit_line, in_radii, in_unit, measured, motion, speed_text
+from .time_distance import colours_of
+
+CENTROID, GAUSSIAN = "centroid", "fit"  # as SOURCE_QUANTITIES has their names
+SIZES = ("major", "minor")  # a Gaussian has them
+ON_THE_SUN = ("distance", "position_angle", "solar_x", "solar_y")
+# Which way it goes where a quantity grows, and where it falls
+WAYS = {
+    "distance": ("outwards", "inwards"),
+    "solar_x": ("to the west", "to the east"),
+    "solar_y": ("to the north", "to the south"),
+}
+STRAIGHT_LINE = "timeSeries/straightLine", True
+ON_IMAGE = "timeSeries/placesOnImage", False
+TIMES = "plasma"  # the colormap of the times
+SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
+
+
+class SourcePositionPage(CurvesPage):
+    """Without a region it is the brightest source of the whole image."""
+
+    name = "Source position"
+    tip = "Where the source in a region is on the Sun, how large and how bright, and how fast it moves"
+    quantities = {
+        "distance": ("Distance from the Sun's centre", "How far the source is from the Sun's centre, as seen on the sky"),
+        "position_angle": ("Position angle", "In which direction from the Sun's centre it is, from solar north through east"),
+        "solar_x": ("Solar X", "How far to the west of the Sun's centre it is; below zero to the east"),
+        "solar_y": ("Solar Y", "How far to the north of the Sun's centre it is; below zero to the south"),
+        "major": ("Size, major axis", "The longer width at half height of the Gaussian, without the beam's part in it"),
+        "minor": ("Size, minor axis", "The shorter width at half height of the Gaussian, without the beam's part in it"),
+        "peak": ("Peak", "The brightest pixel, or the height of the Gaussian over what is round the source"),
+        "x": ("X on the image", "Its pixel in each image, from 0"),
+        "y": ("Y on the image", "Its pixel in each image, from 0"),
+    }
+    follow_tip = (
+        "The Sun moves through images in RA and Dec: the source is looked for where its region\n"
+        "was drawn on the Sun. Off, at the same pixels. The Sun's own rotation is not followed"
+    )
+    region_tip = "Drag a box over a source on the image, wide enough for all the places it goes to"
+    without_region = "None yet: the brightest source of all"
+    finds = SOURCE
+    layer_class = PlacesLayer
+
+    def __init__(self, model):
+        self.method, self.against_time = CENTROID, True
+        self.unit = self.length_unit = "arcsec"  # of the values shown, and of those that are lengths
+        self._lines = {}  # key of a curve -> the StraightLine through it
+        self._not_there = ""  # why the places are not on the image (_why_not)
+        super().__init__(model, SeriesPlot())
+        self._axes = {
+            True: TimeAxis(self, self.plot), False: FrequencyAxis(self, SeriesPlot(along_time=False)),
+        }
+        self.axis = self._axes[True]
+        self._axes[False].plot.takes_part = False
+        self._stack.addWidget(self._axes[False].plot)
+        for axis in self._axes.values():
+            axis.plot.pointed.connect(self._point_on_image)
+
+    # --------------------------------------------------------- how it is made
+    def build_controls(self, column):
+        settings = QSettings("SolarViewer", "SolarViewer")
+        methods, self.method_buttons = choice(
+            (
+                (CENTROID, "Centroid", "The centroid of the pixels round the peak that have at least half of it"),
+                (GAUSSIAN, "Gaussian", "The centre of a Gaussian fitted to the source, on a ground that may slope"),
+            ),
+            lambda method: self._choose("method", method),
+        )
+        units, self.unit_buttons = length_choice(self.show_anew)
+        against, self.against_buttons = choice(
+            (
+                (True, "Time", "Against the time the images were taken"),
+                (False, "Frequency", "Against the frequency of the images of the time on screen"),
+            ),
+            self._choose_axis,
+        )
+        for widget in (methods, units, against):
+            column.addWidget(widget)
+        self.build_region_box(column)
+        self.line_switch, self.places_switch = QCheckBox("Straight line"), QCheckBox("Show on the image")
+        for switch, (setting, first) in ((self.line_switch, STRAIGHT_LINE), (self.places_switch, ON_IMAGE)):
+            switch.setObjectName("Switch")
+            switch.setChecked(settings.value(setting, first, type=bool))
+            switch.toggled.connect(lambda on, setting=setting: self._switched(setting, on))
+            column.addWidget(switch)
+
+    # ------------------------------------------------------- what is chosen
+    def _choose(self, name, value):
+        setattr(self, name, value)
+        self.show_anew()
+
+    def _choose_axis(self, against_time):
+        self.against_time, self.axis = against_time, self._axes[against_time]
+        self.plot = self.axis.plot
+        self.show_anew()
+
+    def _switched(self, setting, on):
+        QSettings("SolarViewer", "SolarViewer").setValue(setting, on)
+        self.show_anew()
+
+    @property
+    def regions(self):
+        return self.model.subject.regions or (None,)
+
+    @property
+    def _method(self):
+        """How the source is found for the quantity shown."""
+        return GAUSSIAN if self.quantity in SIZES else self.method
+
+    @property
+    def _with_line(self):
+        """Whether a straight line is drawn through the points."""
+        return self.line_switch.isChecked() and self._can_have_line
+
+    @property
+    def _can_have_line(self):
+        return self.against_time and self.model.timed and self.quantity != "peak"
+
+    # ------------------------------------------------------------ the values
+    def missing(self):
+        missing = super().missing()
+        if missing is not None or self.model.series is None:
+            return missing
+        if not self.against_time:
+            missing = self._one_frequency("spectrum of places", self._axes[False].channels)
+            if missing is None and self.model.on_screen is None:
+                missing = Missing("The image on screen is none of those measured here.")
+            return missing
+        missing = self._one_image("curve against time")
+        if missing is not None and len(self.model.tracks) > 1:
+            return Missing(
+                "There is one image at each frequency: they show how the place changes with frequency, not with time.",
+                "Against frequency", lambda: self.against_buttons[False].click(),
+            )
+        return missing
+
+    def channels(self):
+        return None if self.against_time or not self._axes[False].channels else "on screen"
+
+    def _name(self, quantity, region):
+        """That of the ``quantity`` in SOURCE_QUANTITIES."""
+        if quantity == "peak":
+            return "peak" if self.method == CENTROID else "fit_peak"
+        if quantity not in SIZES:
+            return f"{self.method}_{quantity}"
+        # Without the beam where most of the images have one, else as seen: in
+        # pixels, if they have no coordinates
+        table = self.model.table(region)
+        names = (f"own_{quantity}", quantity, f"{quantity}_px")
+        own, seen, pixels = (np.isfinite(table.values[name]).sum() for name in names) if table is not None else (0, 0, 0)
+        return names[2] if pixels and not seen else names[1] if 2 * own < seen else names[0]
+
+    def found_as(self):
+        return self._name(self.quantity, self.regions[0])
+
+    @property
+    def values_name(self):
+        """What the values shown are called, along the plot."""
+        if self.quantity not in SIZES:
+            return self.label
+        return f"{self.label}, {'without the beam' if self.found_as().startswith('own') else 'as seen'}"
+
+    def _unknown(self):
+        model = self.model
+        if model.series is None or not model.lacks(self.found_as()):
+            return None
+        if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):
+            return Missing(
+                "Where a source is on the Sun takes sky coordinates and the time of the image: these images lack them.",
+                "Show X on the image", self._show_pixels,
+            )
+        if self._method == CENTROID:
+            return Missing("There is no source in these images.")
+        note = "No Gaussian could be fitted to a source in these images."
+        if self.quantity in SIZES:
+            return Missing(note)
+        return Missing(note, "Use the centroid", lambda: self._choose("method", CENTROID))
+
+    def _show_pixels(self):
+        self.quantity_box.setCurrentIndex(self.quantity_box.findData("x"))
+        self._quantity_chosen()
+
+    def _find(self, region, quantity, plane=None):
+        """(``quantity`` of ``region`` in each image, how well that is known,
+        the unit), as they are shown: NaN where that is nothing."""
+        name, model = self._name(quantity, region), self.model
+        values, unit = model.values(region, name, plane)
+        errors = np.full(len(values), np.nan)
+        if f"{name}_error" in SOURCE_QUANTITIES:
+            errors = model.values(region, f"{name}_error", plane)[0]
+        if unit == "arcsec":
+            scale, unit = in_unit(self.length_unit, model.values(region, "sun_radius", plane)[0]), self.length_unit
+            values, errors = values * scale, errors * scale
+        return values, errors, {"deg": "°"}.get(unit, unit)
+
+    def _radius(self, region):
+        """The Sun's, in arcsec, in the images; None where it is not known."""
+        known = self.model.values(region, "sun_radius")[0]
+        known = known[np.isfinite(known)]
+        return float(np.median(known)) if len(known) else None
+
+    def _curve(self, name, look, x, found, **more):
+        """The Curve of ``found``, (values, errors)."""
+        values, errors = found
+        if self.quantity == "position_angle":
+            values = unwrapped(values)
+        return Curve(name, *look, x, values, errors=errors, joined=not self._with_line, **more)
+
+    def curve(self, track, region, name, colour, dashed=False, behind=False):
+        values, errors, _unit = self._find(region, self.quantity)
+        return self._curve(
+            name, (colour,), track.x, (values[track.places], errors[track.places]), gaps=track.missing_after,
+            dashed=dashed, places=track.places,
+        )
+
+    def _at_frequencies(self, region, quantity):
+        """(``quantity`` of ``region`` at each frequency, how well that is
+        known), in the images of the time on screen."""
+        return tuple(self.axis.values(lambda plane: self._find(region, quantity, plane)[which]) for which in (0, 1))
+
+    def _find_entries(self, on_white=None):
+        if self.against_time:
+            return super()._find_entries(on_white)
+        entries, x = [], self.axis.places(self.axis.frequencies)
+        for region in self.regions:
+            colour, dashed = self.model.look_of(region, on_white) if region else (whole_image_grey(on_white), False)
+            name, found = region.name if region else "Whole image", self._at_frequencies(region, self.quantity)
+            entries.append((key_of(region), region, None, self._curve(name, (colour,), x, found, dashed=dashed)))
+        return entries
+
+    # ------------------------------------------------------- the straight line
+    def _find_lines(self, entries):
+        """{the key of a curve: the StraightLine through it in the time shown}."""
+        if not self._with_line:
+            return {}
+        lines = {}
+        for key, _region, track, curve in entries:
+            shown = self._part(track)
+            lines[key] = fit_line(curve.positions[shown], curve.values[shown])
+        return {key: line for key, line in lines.items() if line is not None}
+
+    def _line_curve(self, line, curve):
+        """``line`` in the colour of ``curve``, over the points it is through."""
+        shown = curve.positions[curve.inside(*self.plot.view)][np.isfinite(curve.between(*self.plot.view))]
+        x = shown[[0, -1]]
+        return Curve("", curve.colour, x, line.at(x), dashed=curve.dashed, dotted=False)
+
+    def _shown(self, entries, lines=None):
+        curves = []
+        for key, _region, _track, curve in entries:
+            if key not in self.hidden:
+                curves += [curve] + ([self._line_curve(lines[key], curve)] if lines and key in lines else [])
+        return tuple(curves)
+
+    def _slope_text(self, line, region):
+        """What the straight line says: a speed, or how fast it turns."""
+        slope, error, radius = line.slope, line.error, self._radius(region)
+        if self.unit in ("°", "px"):
+            return f"{measured(slope * 60, error * 60)} {self.unit}/min"
+        scale = in_unit(self.length_unit, radius)
+        speed = speed_text(abs(slope) / scale, error / scale, radius)
+        if self.quantity in SIZES:
+            return f"{'grows' if slope >= 0 else 'shrinks'} by {speed}"
+        return f"{speed} {WAYS[self.quantity][slope < 0]}"
+
+    def _pick(self, track, region, name):
+        """``name``, of SOURCE_QUANTITIES, of each point of a curve in the time
+        shown; at each frequency, if ``track`` is None."""
+        if track is None:
+            return self.axis.values(lambda plane: self.model.values(region, name, plane)[0])
+        return self.model.values(region, name)[0][track.places[self._part(track)]]
+
+    def _part(self, track):
+        """The images on ``track`` in the time shown, a slice."""
+        shown = self.model.places_in(track)
+        return slice(shown.start, shown.stop)
+
+    def _motion(self, track, region):
+        """The speeds.Motion of the source in the time shown, or None."""
+        x = track.x[self._part(track)]
+        return motion(*(fit_line(x, self._pick(track, region, f"{self.method}_{name}")) for name in ("solar_x", "solar_y")))
+
+    def _motion_text(self, found, region):
+        """"905 ± 15 km/s towards 240.1 ± 1.2°"."""
+        speed = speed_text(found.speed, found.speed_error, self._radius(region))
+        return f"{speed} towards {measured(found.angle, found.angle_error)}°"
+
+    def notes(self):
+        """What the straight lines say."""
+        notes = []
+        for key, region, track, _curve in self._entries:
+            line, texts, tips, radius = self._lines.get(key), [], [], self._radius(region)
+            if line is not None:
+                texts, tips = [self._slope_text(line, region)], [f"The slope of the straight line through {line.count} images"]
+                moves = self._motion(track, region) if self.quantity not in SIZES else None
+                if moves is not None:
+                    texts.append(self._motion_text(moves, region))
+                    tips.append("In the plane of the sky: how fast, and in which direction from solar north through east")
+                    if radius is not None:
+                        tips[-1] += f",\n{in_radii(moves.speed, moves.speed_error, radius)}"
+            notes.append(("\n".join(texts), "\n".join(tips)))
+        return notes
+
+    def text_at(self, curve, at):
+        if at is None or not np.isfinite(curve.values[at]):
+            return "—"
+        return measured(curve.values[at], curve.errors[at])
+
+    # ------------------------------------------------------------ what it shows
+    def draw(self):
+        model, plot = self.model, self.plot
+        self._offer_regions(self._by_frequency and self.against_time)
+        self._axes[False].logarithmic = True
+        self._show_choices()
+        if self._missing or model.series is None:
+            self._entries, self._lines = (), {}
+            plot.show_curves((), (0.0, 1.0))
+            self.list.show_curves(())
+            self._show_places()
+            return
+        self.unit = self._find(self.regions[0], self.quantity)[2]
+        entries = self._entries = self._find_entries()
+        plot.name_values(self.values_name, self.unit, False)
+        plot.name_axis(self.axis.name())
+        if self.against_time:
+            plot.view = model.part or model.whole
+            plot.getAxis("bottom").numbered = not model.timed
+            self._lines = self._find_lines(entries)
+            plot.show_curves(self._shown(entries, self._lines), model.whole, model.part)
+        else:
+            self._lines, x = {}, self.axis.places(self.axis.frequencies)
+            room = 0.03 * (x[-1] - x[0])
+            plot.getAxis("bottom").set_scale(True, 1.0)
+            plot.show_curves(self._shown(entries), (x[0] - room, x[-1] + room))
+        self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in entries])
+        self.axis.time_drawn = self.axis.time_shown() if not self.against_time else None
+        self.axis.mark_on_screen()
+        self._show_places()
+
+    def _show_choices(self):
+        """What there is to choose, for the quantity shown."""
+        model, sizes = self.model, self.quantity in SIZES
+        for method, button in self.method_buttons.items():
+            button.setChecked(method == self._method)
+            button.setEnabled(not sizes)
+            button.parentWidget().setToolTip("A size is that of the Gaussian" if sizes else "")
+        known = model.series is not None and self._radius(self.regions[0]) is not None
+        self.length_unit = show_length_unit(self.unit_buttons, known)
+        if self.quantity in ("position_angle", "peak", "x", "y"):  # (no lengths)
+            for button in self.unit_buttons.values():
+                button.setEnabled(False)
+        self.line_switch.setEnabled(self._can_have_line)
+        self.line_switch.setToolTip(
+            "Through the points in the time shown, by least squares, each as good as another: its slope is the speed.\n"
+            "The errors are from how the points scatter round the line" if self._can_have_line else
+            "A peak does not move" if self.quantity == "peak" else
+            "Only against time: there a slope is a speed" if model.timed else "The images have no times: there is no speed"
+        )
+
+    # ------------------------------------------------------- the image on screen
+    def move(self):
+        """Another image is on screen: it is marked, or against frequency its
+        time is shown."""
+        axis = self.axis
+        if not self.against_time and axis.time_drawn != axis.time_shown():
+            axis.time_drawn = axis.time_shown()
+            self.renew()
+            return
+        axis.mark_on_screen()
+        if self._why_not() != self._not_there:  # (that image has no coordinates, or has them again)
+            self._show_places()
+        elif self.layer is not None:
+            self.layer.ring(here=self.plot.marks.mark)
+
+    @property
+    def _on_sun(self):
+        """Whether the places on the image go by their Solar X and Y, not by
+        their pixels."""
+        return not self._entries or self._radius(self.regions[0]) is not None
+
+    def _why_not(self):
+        """Why the image on screen cannot have the places on it, or ""."""
+        return self.layer.why_not() if self.layer is not None and self._on_sun else ""
+
+    def _show_places(self):
+        """The places on the image, and their colours along the plot."""
+        plot, layer, on_sun = self.plot, self.layer, self._on_sun
+        why_not = self._not_there = self._why_not()
+        self.places_switch.setEnabled(not why_not)
+        self.places_switch.setToolTip(
+            f"Not on this image: {why_not}" if why_not else
+            f"The places of the source on the image, coloured by {'time' if self.against_time else 'frequency'} as the edge of\n"
+            "the plot is, with their errors: those of the noise, which is alike over the beam. The ring is\n"
+            "round the place in the image on screen"
+        )
+        shown = [entry for entry in self._entries if entry[0] not in self.hidden]
+        if not self.places_switch.isChecked() or why_not:
+            shown = []
+        x = self._x_of(self.model.track_on_screen()) if shown else ()
+        plot.marks.keys = (x, self._colours(x)) if shown else None
+        plot.marks.update()
+        if layer is not None:
+            layer.show_trails([self._trail(*entry[1:], on_sun, len(shown) == 1) for entry in shown], on_sun)
+            layer.ring(here=plot.marks.mark)
+
+    def _x_of(self, track):
+        """Where on the axis the points of a curve are, in the time shown."""
+        return track.x[self._part(track)] if self.against_time else self.axis.places(self.axis.frequencies)
+
+    def _colours(self, x):
+        """The colours [place, 3] of the places at ``x`` on the axis: of a time
+        what part of the time shown has gone by, of a frequency its own."""
+        if self.against_time:
+            low, high = self.model.part or self.model.whole
+            return colours_of(TIMES)[np.uint8(255 * np.clip((x - low) / (high - low or 1), 0, 1))][:, :3]
+        colours = frequency_colours(len(x), on_white=False)
+        return np.array([QColor(colour).getRgb()[:3] for colour in colours], np.uint8)
+
+    def _trail(self, region, track, curve, on_sun, alone):
+        """The places of the points of ``curve``: named by their ends if it is
+        ``alone`` there, else by the curve."""
+        x = self._x_of(track)
+        axes = [f"{self.method}_{name}" for name in (("solar_x", "solar_y") if on_sun else ("x", "y"))]
+        places, errors = (np.stack([self._pick(track, region, name + of) for name in axes], axis=1) for of in ("", "_error"))
+        names = ("", curve.name)
+        if alone:
+            names = self.axis.names if track is None else [self.axis.text_at(end) for end in x]
+            names = names[0], names[-1]
+        return Trail(curve.colour, x, places, errors, self._colours(x), names)
+
+    def _point_on_image(self, x):
+        """The mouse is at ``x`` on the plot's axis."""
+        if self.layer is not None and not sip.isdeleted(self.layer):
+            self.layer.ring(pointed=x)
+
+    # ------------------------------------------------- what of it is written down
+    exports = "Save the plot, with its straight lines, as a figure for a paper: PNG, PDF or SVG"
+
+    @property
+    def data_kinds(self):
+        return (SHOWN_CSV, ALL_CSV, *((SPEEDS_CSV,) if self._has_speeds else ()))
+
+    @property
+    def _has_speeds(self):
+        """Whether it is known how fast one of the sources shown moves."""
+        return self.against_time and self.model.timed and any(
+            entry[0] not in self.hidden and self._motion(entry[2], entry[1]) is not None for entry in self._entries
+        )
+
+    @property
+    def saves(self):
+        return f"Save the numbers shown, those of every quantity{' or the speeds' if self._has_speeds else ''} as a table (CSV)"
+
+    def sheet_of(self, kind):
+        return self._speeds_sheet() if kind is SPEEDS_CSV else super().sheet_of(kind)
+
+    def stem(self):
+        return "_".join([super().stem().replace("'", ""), *([] if self.against_time else ["against", "frequency"])])
+
+    def drawing(self):
+        entries, plot = self._find_entries(on_white=True), self.plot
+        lines = self._find_lines(entries) if self.against_time else {}
+        for key, region, _track, curve in entries:
+            if key in lines:
+                curve.name += f", {self._slope_text(lines[key], region)}"
+        of = self.region_box.currentText() if self.against_time and self._by_frequency else ""
+        return Drawing(
+            self._shown(entries, lines), plot.view, self.axis.name(), plot.values_label, plot.power, False,
+            timed=self.against_time and self.model.timed, frequencies=not self.against_time, of=of,
+        )
+
+    def sheet(self, all_quantities=False):
+        """A row for each image shown, in time, or for each frequency."""
+        model = self.model
+        if self.against_time:
+            places, regions = self._written()
+            table = model.table(regions[0]) if regions else None
+            first = self.image_columns(places, table.frames if table is not None else None)
+        else:
+            regions = [region for key, region, *_rest in self._entries if key not in self.hidden]
+            files = [model.on_screen] * len(self.axis.channels) if self.axis.channels else self.axis.images().tolist()
+            places = sorted({place for place in files if place >= 0})
+            first = (
+                Column("file", "File", [model.name_of(place) if place >= 0 else "" for place in files]),
+                Column("frequency_mhz", "Frequency (MHz)", self.axis.frequencies),
+            )
+        columns, units = [], {}
+        for region in regions:
+            for name, title, values, unit in self._written_of(region, all_quantities):
+                values = values(None)[places] if self.against_time else self.axis.values(values)
+                of = region.name if region else "Whole image"
+                columns.append(Column(column_name(f"{of} {name}"), f"{of} {title} ({unit or 1})", values))
+                units[column_name(name)] = unit or "1"
+        head = [
+            *self.said_first(()), *(self.said_of(region) for region in regions if region is not None),
+            *self._said_of_places(regions, all_quantities),
+            "Units: " + ", ".join(f"{name} {unit}" for name, unit in units.items()),
+        ]
+        return Sheet((*head, *self._said_of_speeds(), *self.said_last(regions, places)), (*first, *columns))
+
+    def _written_of(self, region, all_quantities):
+        """(its name in a file, what it is called, what gives its values in a
+        plane, its unit) of each number there is a column for."""
+        if all_quantities:
+            for name, quantity in SOURCE_QUANTITIES.items():
+                unit = self.model.values(region, name)[1]
+                yield name, quantity.label, lambda plane, name=name: self.model.values(region, name, plane)[0], unit
+            return
+        unit = self._find(region, self.quantity)[2]
+        for which, (name, title) in enumerate((("", self.label), (" error", f"{self.label}, error"))):
+            if which == 0 or self.quantity != "peak" or self.method == GAUSSIAN:
+                values = lambda plane, which=which: self._find(region, self.quantity, plane)[which]  # noqa: E731
+                yield self.quantity + name, title, values, unit.replace("°", "deg")
+
+    def _said_of_places(self, regions, all_quantities):
+        """How the source was found, for the head of a file."""
+        said = []
+        if all_quantities:
+            said.append(
+                "The centroid is that of the pixels round the peak of at least half of it; the names that begin with fit, "
+                "major and minor are of a Gaussian fitted there on a ground that may slope, own_major and own_minor "
+                "without the beam (0: no wider than the beam)"
+            )
+        elif self._method == CENTROID:
+            said.append("Source: the centroid of the pixels round the peak that have at least half of it")
+        else:
+            said.append("Source: a Gaussian fitted to the pixels round the peak, on a ground that may slope")
+        if self.quantity in SIZES and not all_quantities:
+            out = self.found_as().startswith("own")
+            said.append(
+                "Sizes: at half height, with the beam taken out (0: no wider than the beam)" if out else
+                "Sizes: at half height, as seen: the images have no beam to take out"
+            )
+        if self.unit == RSUN and not all_quantities:
+            said.append("A solar radius is as large as the Sun looked to the telescope: 695700 km at its centre")
+        return [*said, "Errors: one standard deviation, that of the noise alone"]
+
+    def _said_of_speeds(self):
+        """What the straight lines say."""
+        for key, region, track, curve in self._entries:
+            line = self._lines.get(key)
+            if line is None or key in self.hidden:
+                continue
+            first, last = (iso_time(x) for x in self._x_of(track)[[0, -1]])
+            of = curve.name if region is None or not self._by_frequency else f"{region.name} at {curve.name}"
+            yield (
+                f"Straight line, {self.label} of {of}: {self._slope_text(line, region)}, through {line.count} images from "
+                f"{first} to {last} UT"
+            )
+            moves = self._motion(track, region) if self.quantity not in SIZES else None
+            if moves is not None:
+                yield (
+                    f"Motion of {of} in the plane of the sky (projected): {self._motion_text(moves, region)}, from solar north "
+                    "through east"
+                )
+
+    def _speeds_sheet(self):
+        """A row for each curve: how fast its source goes outwards, and how
+        fast and where to in the plane of the sky."""
+        rows = []
+        for key, region, track, _curve in self._entries:
+            outwards = fit_line(self._x_of(track), self._pick(track, region, f"{self.method}_distance"))
+            moves = self._motion(track, region)
+            if key not in self.hidden and outwards is not None and moves is not None:
+                rows.append((region, track, self._radius(region), outwards, moves))
+        regions, tracks, radii, outwards, moves = zip(*rows)
+        times, places = [self._x_of(track)[[0, -1]] for track in tracks], set()
+        for track in tracks:
+            places.update(track.places[self._part(track)].tolist())
+        columns = [
+            Column("region", "Region", [region.name if region else "Whole image" for region in regions]),
+            Column("frequency_mhz", "Frequency (MHz)", np.array([(track.frequency or np.nan) / 1e6 for track in tracks])),
+            Column("start_ut", "Start (UT)", [iso_time(first) for first, _last in times]),
+            Column("end_ut", "End (UT)", [iso_time(last) for _first, last in times]),
+            Column("images", "Images", np.array([float(line.count) for line in outwards])),
+        ]
+        speeds = np.array([(line.slope, line.error, move.speed, move.speed_error) for line, move in zip(outwards, moves)])
+        speeds /= np.array(radii)[:, np.newaxis]  # (solar radii a second)
+        for name, unit, scale in (("km_s", "km/s", R_SUN_KM), ("rsun_min", f"{RSUN}/min", 60)):
+            for of, title, values in zip(("outwards", "speed"), ("Outwards", "Speed"), (speeds[:, :2], speeds[:, 2:])):
+                columns += [
+                    Column(f"{of}_{name}", f"{title} ({unit})", values[:, 0] * scale),
+                    Column(f"{of}_{name}_error", f"{title}, error ({unit})", values[:, 1] * scale),
+                ]
+        columns += [
+            Column("direction_deg", "Direction (°)", np.array([move.angle for move in moves])),
+            Column("direction_deg_error", "Direction, error (°)", np.array([move.angle_error for move in moves])),
+        ]
+        there = list(dict.fromkeys(regions))
+        head = [
+            *self.said_first(()), *(self.said_of(region) for region in there if region is not None),
+            *self._said_of_places(there, True),
+            "Outwards: the slope of the distance from the Sun's centre against time; below zero inwards",
+            "Speed and direction: in the plane of the sky (projected), from the slopes of Solar X and Solar Y against time; the "
+            "direction from solar north through east",
+            "Errors of the speeds: from how the places scatter round the straight lines",
+        ]
+        return Sheet((*head, *self.said_last(there, sorted(places))), tuple(columns))
+
+
+def unwrapped(angles):
+    """``angles`` in degrees without the jumps from 360 to 0: they go on
+    beyond, most of them between 0 and 360."""
+    known, angles = np.isfinite(angles), np.array(angles, float)
+    if known.any():
+        turned = np.unwrap(angles[known], period=360)
+        angles[known] = turned - 360 * np.floor(np.median(turned) / 360)
+    return angles

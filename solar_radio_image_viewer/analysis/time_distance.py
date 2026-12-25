@@ -8,7 +8,7 @@ import os
 import matplotlib
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QPoint, QRect, QSettings, QSize, Qt
+from PyQt5.QtCore import QSettings, QSize, Qt
 from PyQt5.QtGui import QIcon, QImage, QPainter, QPainterPath
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
 
@@ -24,13 +24,12 @@ from .along import TimeAxis
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
-from .page import Missing, Page, choice, iso_time
+from .page import Missing, Page, choice, iso_time, length_choice, show_length_unit
 from .speeds import RSUN, Speed, in_radii, in_unit, speed_text
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
-DISTANCE_UNIT = "timeSeries/distanceUnit", "arcsec"
 # The colormap of each kind of map: (the setting, its value until one is chosen)
 COLORMAPS = {
     AS_MEASURED: ("timeSeries/mapColormap", "viridis"),
@@ -155,9 +154,9 @@ class TimeDistancePage(Page):
     )
     exports = "Save the map with its speeds as a figure for a paper: PNG, PDF or SVG"
     finds = LINE
+    layer_class = LineLayer
 
     def __init__(self, model):
-        self.layer = None  # what draws the line on the image, while the page is shown
         self.colormaps = {
             kind: QSettings("SolarViewer", "SolarViewer").value(*setting) for kind, setting in COLORMAPS.items()
         }
@@ -220,14 +219,7 @@ class TimeDistancePage(Page):
         width.addWidget(QLabel("Width"))
         width.addStretch()
         width.addWidget(self.width_box)
-        units, self.unit_buttons = choice(
-            (
-                ("arcsec", "arcsec", "Distances as an angle on the sky"),
-                (RSUN, RSUN, "Distances in solar radii, as large as the Sun looks in the image the line was drawn on"),
-                ("Mm", "Mm", "Distances in megametres at the distance of the Sun's centre"),
-            ),
-            self._choose_unit,
-        )
+        units, self.unit_buttons = length_choice(self.show_anew)
         column.addWidget(head)
         column.addWidget(self.draw_button)
         column.addLayout(width)
@@ -285,55 +277,17 @@ class TimeDistancePage(Page):
             self.layer.update()
             self.model.pane.content_changed.emit()
 
-    def _choose_unit(self, unit):
-        QSettings("SolarViewer", "SolarViewer").setValue(DISTANCE_UNIT[0], unit)
-        self.show_anew()
-
     def _choose_drag(self, speed):
         self.plot.drags_speed = speed
         self._say_of_speeds()
 
     # ------------------------------------------------- the line on the image
-    def renew(self):
-        self._put_layer()
-        super().renew()
-
-    def _put_layer(self):
-        """The line shows on the image of the pane followed."""
-        model, layer = self.model, self.layer
-        pane = model.pane if model.subject.why == "" else None
-        if layer is not None and (sip.isdeleted(layer) or layer.pane is not pane):
-            drawing = not sip.isdeleted(layer) and layer.drawing
-            self.leave()
-            if drawing:
-                self._come_back()
-        if pane is not None and self.layer is None:
-            self.layer = layer = LineLayer(pane)
-            layer.pointed.connect(self._point_on_map)
-            layer.ended.connect(self._come_back)
-            pane.series_layers = (layer,)
-
-    def leave(self):
-        layer, self.layer = self.layer, None
-        if layer is not None and not sip.isdeleted(layer):
-            layer.take_off()
+    def layer_put(self, layer):
+        layer.pointed.connect(self._point_on_map)
 
     def _draw_line(self):
-        """The user draws one on the image: this window is out of the way
-        meanwhile, if it is over it."""
-        window, canvas = self.window(), self.layer.parentWidget()
-        there = QRect(canvas.mapToGlobal(QPoint(0, 0)), canvas.size())
-        canvas.window().raise_()
-        canvas.window().activateWindow()
+        self.step_aside()
         self.layer.draw_line()
-        if window.frameGeometry().intersects(there):
-            window.hide()
-
-    def _come_back(self):
-        window = self.window()
-        window.show()
-        window.raise_()
-        window.activateWindow()
 
     def _point_on_map(self, part):
         """The mouse is on the line on the image, ``part`` of the way along."""
@@ -379,8 +333,9 @@ class TimeDistancePage(Page):
         values = shown_as(self.quantity, values, track.gaps, slice(shown.start, shown.stop))
         if self.quantity == RATIO:
             self.unit = ""
-        chosen = QSettings("SolarViewer", "SolarViewer").value(*DISTANCE_UNIT)
-        self.length_unit = unit if unit == "px" or radius is None else chosen
+        self.length_unit = show_length_unit(self.unit_buttons, unit == "arcsec" and radius is not None)
+        if unit == "px":
+            self.length_unit = unit
         self.map = TimeMap(*spans(track.x, track.gaps), distance * self._per_length, values)
         self.levels = self.ranges.get((self.quantity, self.unit)) or usual_range(self.quantity, values[shown.start : shown.stop])
 
@@ -414,9 +369,6 @@ class TimeDistancePage(Page):
         self.width_box.setValue(line.width if line is not None else 1)
         self.width_box.blockSignals(False)
         self.length_label.setText(self._length_text())
-        for unit, button in self.unit_buttons.items():
-            button.setChecked(unit == self.length_unit)
-            button.setEnabled(self._radius is not None or unit == self.length_unit)
         self._show_speeds()
         self.move()
 
@@ -637,10 +589,12 @@ class TimeDistancePage(Page):
 
     def drawing(self):
         plot = self.plot
-        bar = self.quantities[self.quantity][0] if self.quantity != AS_MEASURED else ""
-        name = {AS_MEASURED: "", DIFFERENCE: "Change since the image before", RATIO: "Value / median"}[self.quantity]
-        name = name or ("Brightness temperature" if self.unit == "K" else "Brightness")
+        name = {
+            AS_MEASURED: "Brightness temperature" if self.unit == "K" else "Brightness",
+            DIFFERENCE: "Change since the image before",
+            RATIO: "Value / median",
+        }[self.quantity]
         return MapDrawing(
-            self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name or bar,
+            self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name,
             self.levels, self.colormaps[self.quantity], plot.streaks, timed=self.model.timed,
         )

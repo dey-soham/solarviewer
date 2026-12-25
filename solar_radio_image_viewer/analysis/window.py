@@ -38,10 +38,11 @@ from .light_curves import LightCurvesPage
 from .model import MJD_1970, Model
 from .output import as_text, write_csv, write_figure
 from .page import images
+from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
 
-PAGES = (LightCurvesPage, SpectrumPage, TimeDistancePage)  # (a page is a module of its own, and a word here)
+PAGES = (LightCurvesPage, SpectrumPage, TimeDistancePage, SourcePositionPage)  # (a page is a module of its own, and a word here)
 BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 _TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
 
