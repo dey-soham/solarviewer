@@ -234,8 +234,9 @@ SECTIONS = (
             "all that is in it.",
             "%%--fast%% starts with **Fast load** on, %%--theme light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
-            "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
-            "%%viewsolaractivity%%, %%heliobrowser%%, %%viewcaltable%% and %%viewlogs%%.",
+            "The other windows start on their own too, with what they are to open behind the command: "
+            "%%viewds spectrum.fits%%, %%createds *.ms%%, %%viewcaltable bandpass.cal%%, "
+            "%%viewlogs pipeline.log%%, %%viewsolaractivity 2023-03-10%%, %%heliobrowser 2023-03-10T13:26%%.",
         )),
         Tip("New to SolarViewer? [[first-steps]] opens an image, sets its levels, measures a source "
             "and saves a figure, in seven steps. [[keyboard]] lists the keys, and [[troubleshooting]] "

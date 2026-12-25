@@ -85,7 +85,7 @@ def layer_row(facts, number, kelvin=False):
         tenths = any(other.time.microsecond for other in facts.layers if other.time)
         name = (f"{drawn.time:%m-%d} " if len(days) > 1 else "") + _clock(drawn.time, tenths)
     elif composite.kind == "times":
-        name = _offset(layer.offset) or "the title's time"
+        name = (_offset(layer.offset) or "the title's time") if drawn.error else "no time"
     elif composite.kind == "polarisation":
         name = f"Stokes {layer.stokes}"
     elif drawn.frequency:
@@ -291,16 +291,16 @@ def _foot_of_channels(facts, kelvin):
 
 
 def _foot_of_stokes(facts, kelvin):
-    shown = facts.shown
-    if 0 not in shown:
-        return (), ""
-    i = facts.layers[0]
-    foot = [f"Brightness is Stokes I, to {_figure(i, i.range.high, kelvin)} {_unit(i, kelvin)}".rstrip()]
-    if 1 in shown and facts.layers[1].levels:
+    foot, short = [], ""
+    if 0 in facts.shown:
+        i = facts.layers[0]
+        foot = [f"Brightness is Stokes I, to {_figure(i, i.range.high, kelvin)} {_unit(i, kelvin)}".rstrip()]
+        short = "Brightness is Stokes I"
+    if 1 in facts.shown and facts.layers[1].levels:
         v = facts.layers[1]
         at = _listed([short_number(level / v.sigma) for level in sorted(v.levels) if level > 0])
         foot.append(f"Lines where V reaches {at} σ, dashed where negative")
-    return foot, "Brightness is Stokes I"
+    return foot, short
 
 
 _FEET = {

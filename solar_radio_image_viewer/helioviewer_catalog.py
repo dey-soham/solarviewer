@@ -120,11 +120,11 @@ SHOWS = {
     "2832": "Continuum · photosphere",
     "4500": "Continuum · white light",
     "6562": "H-alpha · chromosphere",
-    "735": "Polarised white light · 1.05 to 3 solar radii",
+    "735": "Polarized white light · 1.05 to 3 solar radii",
     "magnetogram": "Magnetic field",
     "continuum": "White light · sunspots",
     "Total Brightness": "Outer corona and solar wind",
-    "Polarized Brightness": "Polarised outer corona",
+    "Polarized Brightness": "Polarized outer corona",
     "Difference Mosaic": "Running difference of the heliosphere",
 }
 SHOWS_BY_DETECTOR = {
