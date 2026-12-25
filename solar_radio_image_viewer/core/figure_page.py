@@ -201,8 +201,8 @@ def columns_for(count, shape, wide, tall, scale):
     are wide, on a page ``wide`` and ``tall`` (each 0 if it follows), in inches
     as it is drawn, ``scale`` times as large as it is written. On a page of a
     height chosen that is what makes them largest. On any other, what fills
-    about half a page of paper, with few places left empty and no image so small
-    that its text does not fit."""
+    about half a page of paper and never more than one, with few places left
+    empty and no image so small that its text does not fit."""
     left, right, top, bottom, _title = USUAL
     wide = wide or 1.5 * tall or 180 / INCH / scale
 
@@ -216,7 +216,8 @@ def columns_for(count, shape, wide, tall, scale):
         if image <= 0:
             return math.inf, empty
         height = (rows * image * shape + around) * scale
-        return abs(math.log(height / HALF_A_PAGE)) + empty + 2 * max(0, math.log(SNUG / image)), empty
+        too_small = max(0, math.log(SNUG / image))
+        return max(0, height - TALLEST), abs(math.log(height / HALF_A_PAGE)) + 1.2 * empty + 2 * too_small
 
     return min(range(1, count + 1), key=cost)
 

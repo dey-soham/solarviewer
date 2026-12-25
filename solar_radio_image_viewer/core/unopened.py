@@ -111,7 +111,7 @@ class Unopened(Stead):
         self._look, self._norm = look, norm
         self._take_image(opened)
         if not others:  # (ZScale and histogram equalization go by all its pixels, then)
-            self._norm = self._norm_for(look.stretch, norm.vmin, norm.vmax, look.gamma, self._cached_transposed)
+            self._norm = self._norm_for(look.stretch, norm.vmin, norm.vmax, look.gamma, self.current_image_data)
         self._take_sun(opened)
         self._take_lines(opened)
         self._take_marks(opened)
