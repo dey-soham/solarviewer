@@ -59,7 +59,7 @@ class Line:
     those without one), in time. What is no image is not there, nor are the
     files ``growing``."""
 
-    def __init__(self, series, frequency, growing):
+    def __init__(self, series, frequency, growing=()):
         frames = series.frames
         indices = series.times(frequency)
         if frequency is None and series.frequencies:

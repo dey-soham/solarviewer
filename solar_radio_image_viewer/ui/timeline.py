@@ -27,6 +27,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -618,6 +619,8 @@ class TimelineStrip(QFrame):
         self.curve_label = QLabel()
         self.curve_label.setObjectName("Meta")
         self.curve_label.setTextInteractionFlags(Qt.NoTextInteraction)
+        # (the strip is as high whatever it says: or the image would be drawn anew)
+        self.curve_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
         layout.addWidget(self.curve_label)
 
         self.track = Track()
