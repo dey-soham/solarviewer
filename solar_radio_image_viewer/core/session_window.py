@@ -93,6 +93,7 @@ class SessionsMixin:
     _keep_timer = None  # running from when the window is up
     _kept = None  # what was kept last
     _restoring = False  # a session is being opened: not all of it is there
+    _before = None  # what was open before that
     _session_path = None  # the session saved or opened last
 
     # ------------------------------------------------------------- the commands
@@ -287,11 +288,11 @@ class SessionsMixin:
             here = self._ask_open_here(name, session)
             if here is None:
                 return None
-        self._restoring = True
+        self._restoring, self._before = True, self.session_state(Files())
         try:
             return self._restore(session, files, here, name)
         finally:
-            self._restoring = False
+            self._restoring, self._before = False, None
 
     def _ask_open_here(self, name, session):
         """Whether the ``session`` replaces what is open (True), or its tabs
@@ -507,12 +508,14 @@ class SessionsMixin:
         threading.Thread(target=write, name="keep-session", daemon=True).start()
 
     def close_session(self):
-        """SolarViewer closes: what is open is the last session."""
+        """SolarViewer closes: what is open is the last session; or, closed
+        while a session opens, what was open before (with nothing, the last
+        one stays)."""
         if self._keep_timer is None:
             return
         self._keep_timer.stop()
         try:
-            state = self.session_state(Files())
+            state = self._before if self._restoring else self.session_state(Files())
             self.kept_sessions.close(state)
         except Exception:
             logger.warning("The last session could not be kept", exc_info=True)
