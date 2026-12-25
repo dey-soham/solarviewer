@@ -34,7 +34,7 @@ class CompositeLayersMixin:
     ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
-    ``plane``, ``planes``,
+    ``passing``, ``plane``, ``planes``,
     ``_server_image``, ``set_composite``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``source_path``,
     ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
@@ -148,7 +148,7 @@ class CompositeLayersMixin:
         """The rows say what each image is at the pixel (x, y) of the one shown,
         and with none their peaks again."""
         drawing = self.shown_composite()
-        if drawing is None or self.layers_block is None:
+        if drawing is None or self.layers_block is None or self.passing is not None:
             return
         if x is None:
             self.layers_block.show_values()
@@ -162,6 +162,13 @@ class CompositeLayersMixin:
                 value *= drawn.kelvin
             texts.append("" if value is None else figure_text(value))
         self.layers_block.show_values(texts)
+
+    def layer_numbers(self):
+        """(the labels of the rows with the values, those with the times): what
+        they say is of the images they name, and not of others that pass on the
+        screen."""
+        rows = self.layers_block.rows if self.shown_composite() is not None else ()
+        return [row.value for row in rows], [row.offset for row in rows]
 
     def name_image_summary(self):
         """The Image block says of which image it is beside a composite."""

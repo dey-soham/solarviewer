@@ -294,10 +294,11 @@ class NamedLines(OnScreen):
             for line in self._settled(renderer)[0]:
                 line.draw(renderer)
 
-    def draw_named(self, renderer):
-        """Draw the lines and their names."""
+    def draw_named(self, renderer, above):
+        """Draw the lines, and their names with the renderer ``above``, which
+        may be the same."""
         self.draw(renderer)
-        self._names.draw(renderer)
+        self._names.draw(above)
 
 
 # ------------------------------------------------------------- the Sun grid

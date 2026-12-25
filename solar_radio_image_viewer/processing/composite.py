@@ -247,10 +247,11 @@ class Drawing:
 
     ``images`` are those of :func:`read_images`, ``place`` is the Place of the
     image whose axes they are, and ``time`` that image's (UTC, naive), for the
-    title; None: that of the highest frequency."""
+    title; None: that of the highest frequency. ``threads``: whether it may use
+    several; in a worker process, one of many, it may not."""
 
-    def __init__(self, composite, images, place, time=None):
-        self.composite, self.place = composite, place
+    def __init__(self, composite, images, place, time=None, threads=True):
+        self.composite, self.place, self._threads = composite, place, threads
         self.facts = facts_of(composite, images, place, time)
         drawn = self.facts.layers + self.facts.pictures
         self._images = [None if facts.error else image for image, facts in zip(images, drawn)]
@@ -260,13 +261,17 @@ class Drawing:
     def paints(self):
         """Whether it has a picture (:meth:`pixels`), in the place of the image
         shown; contours alone lie over that image."""
-        return bool(self.facts.coloured or self.facts.under)
+        return self.facts.paints
 
     @property
     def ranges(self):
         """The Range of each layer and then of each picture as they are drawn
-        now, None of one that is not: for ``Composite.held``."""
-        return tuple(drawn.range for drawn in self.facts.layers + self.facts.pictures)
+        now, None of one that is not: for ``Composite.held``. None too of
+        contours without a colour. They are at parts of the peak that each image
+        has: at the levels of one time they are gone where a source is weaker,
+        and round far too much where it is stronger."""
+        layers = [drawn.range if self.composite.colour else None for drawn in self.facts.layers]
+        return *layers, *(drawn.range for drawn in self.facts.pictures)
 
     def prepare(self, view=None, size=None):
         """Work out beforehand what takes the most time, for :meth:`lines` and
@@ -278,17 +283,16 @@ class Drawing:
 
     # -------------------------------------------------- the picture
 
-    def pixels(self, view, size, threads=True):
+    def pixels(self, view, size):
         """The picture of the ``view`` in ``size`` pixels: uint8 [row, column,
         RGBA], opaque, black where there is nothing. The last ones are kept, as
-        one is drawn again for every mark on it: leave it as it is. ``threads``:
-        whether to use several."""
+        one is drawn again for every mark on it: leave it as it is."""
         view, size = tuple(float(edge) for edge in view), (max(1, int(size[0])), max(1, int(size[1])))
         for asked, picture in self._made:
             if asked == (view, size):
                 return picture
         make = self._mixed if self.facts.coloured else self._own_colours
-        picture = make(view, size, threads)
+        picture = make(view, size, self._threads)
         if size[0] * size[1] <= ON_A_SCREEN:
             self._made = ((view, size), picture), *self._made[:1]
         return picture
@@ -579,9 +583,9 @@ def frame_picture(composite, files, place, view, size, time=None, points=None):
     an image that stays the same is read once. Why a file could not be read is
     in the Facts."""
     composite = composite.with_files(files)
-    drawing = Drawing(composite, read_images(composite, here=True), place, time)
+    drawing = Drawing(composite, read_images(composite, here=True), place, time, threads=False)
     if drawing.paints:
-        picture = drawing.pixels(view, size, threads=False)
+        picture = drawing.pixels(view, size)
     else:
         picture = np.zeros((size[1], size[0], 4), np.uint8)
     lines = drawing.lines() if points else []

@@ -126,6 +126,7 @@ class _StandIn:
         for name, box in _switches(pane).items():
             wanted = shown.beam if name == BEAM else shown.overlays
             setattr(self, name, _Switch(wanted and box.isChecked()))
+        self._composite_room = None  # (the key of a composite takes the room it needs)
         # The pane's own marks are on its own axes, and have to stay there
         self._ruler_marks, self._profile_marks = [], []
         if not shown.overlays:

@@ -288,10 +288,10 @@ class LayerRow(QFrame):
         for label in (self.name, self.offset, self.value):
             label.setEnabled(line.shown and line.drawn)
         self.value.setText(line.value)
+        self.offset.setText(line.offset)
         if line == before:
             return
         self.name.setText(line.name)
-        self.offset.setText(line.offset)
         set_tone(self.offset, "warning" if line.far else None)
         self.setToolTip(line.tip)
         self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))

@@ -7,9 +7,10 @@ the pane keeps the one it has, whole, and pictures of the others, made in
 worker processes (processing/pictures.py), pass in front of it: on the pixels
 of its canvas, and nowhere else. A picture brings what is of its image alone:
 the image, its beam, its Sun with what is drawn on and round that, its title,
-its scale on the colorbar. The rest of the drawing (the axes, the coordinate
-grid, the scale bar, annotations) stays; the pane's own contours, which are
-not of that image, are left out while it is there.
+its scale on the colorbar, and of a composite its contours, names, beams and
+key. The rest of the drawing (the axes, the coordinate grid, the scale bar,
+annotations) stays; the pane's own contours, which are not of that image, are
+left out while it is there.
 """
 
 import numpy as np
@@ -23,7 +24,7 @@ from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
-from ..processing.pictures import Place, pixel_box
+from ..processing.pictures import Place, box_of, drawn_apart, over_image, pixel_box, pixels_in, whole_pixels
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -43,31 +44,33 @@ class Curtain:
         self.title = ""  # its title
         self.place = None
         self._over = None  # what the drawing has over the image: see _drawn_over
-        self._sun = None  # (a frequency, places, what a picture has there over its image): see _sun_over
+        self._sun = None  # (a frequency, places, the Sun of a picture there): see _sun_over
         self._above = None  # the canvas above the image, without the title
         self._titled = None  # (the title, the rows and columns it is in) on the canvas
         self._bar = None  # the picture whose scale the colorbar on the canvas shows
+        self._key = None  # the rows and columns the key of a composite is in, beside the image
         self._numbers = None  # what draws such a scale: see _bar_without_numbers
 
     # ------------------------------------------------------------ pictures
     def show(self, picture, title):
         """Put ``picture`` on the canvas, under its ``title``."""
         self.picture, self.title = picture, title
-        canvas = self._pane.canvas
-        left, right, top, bottom = pixel_box(self.place)
-        part = np.asarray(canvas.buffer_rgba())[top:bottom, left:right]
-        part[...] = picture.pixels if picture.place == self.place else self._moved(picture, part.shape)
+        canvas, made_for_it = self._pane.canvas, picture.place == self.place
+        part = np.asarray(canvas.buffer_rgba())[box_of(self.place)]
+        part[...] = picture.pixels if made_for_it else self._moved(picture, part.shape)
         beam = self._beam_of(picture)
         if beam is not None:
             beam.draw(canvas.get_renderer())
         if self._over is None:
             self._over, self._above = self._drawn_over()
-        for over in (self._sun_over(picture, beam), self._over):
-            if over is not None:
-                rows, columns, ink, through = over
-                part[rows, columns, :3] = (part[rows, columns, :3] * through + ink) // 255
+        (disk, names), (under, over) = self._sun_over(picture, beam) or (None, None), self._over
+        # (the contours, names and beams of a composite are where its own view has them)
+        lines, marks = (picture.lines, picture.marks) if made_for_it else (None, None)
+        for drawn in (disk, under, lines, names, over, marks):
+            _paste(part, drawn)
         self._draw_title(title)
         self._draw_bar(picture)
+        self._draw_key(picture)
         canvas.update()
 
     def prepare(self, picture=None):
@@ -100,7 +103,7 @@ class Curtain:
 
     def redrawn(self):
         """The canvas was drawn afresh, with the pane's own image."""
-        self._over = self._sun = self._above = self._titled = self._bar = self._numbers = None
+        self._over = self._sun = self._above = self._titled = self._bar = self._key = self._numbers = None
         self.place = self._place_now()
         if self.picture is not None:
             if self.place is None:
@@ -119,6 +122,7 @@ class Curtain:
         return Place(
             size=tuple(float(side) for side in pane.figure.get_size_inches()),
             dpi=float(pane.figure.dpi),
+            pixels=whole_pixels(pane.figure),
             box=tuple(float(side) for side in ax.get_position().extents),
             xlim=tuple(float(limit) for limit in ax.get_xlim()),
             ylim=tuple(float(limit) for limit in ax.get_ylim()),
@@ -130,7 +134,10 @@ class Curtain:
     def _moved(self, picture, shape):
         """The pixels of a ``picture`` made for another view, where they lie
         in this one, till the one made for it is there."""
-        old, new = picture.place, self.place
+        old, new, image = picture.place, self.place, picture.pixels
+        if picture.lines is not None:
+            image = image.copy()
+            _paste(image, picture.lines)
         pixels = np.empty(shape, dtype=np.uint8)
         pixels[...] = np.round(255 * np.array(to_rgba(self._pane.image_plot.axes.get_facecolor())))
         box, old_box = pixel_box(new), pixel_box(old)
@@ -144,20 +151,23 @@ class Curtain:
             at = (at - old_limits[0]) / (old_limits[1] - old_limits[0]) * (old_last - old_first)
             places.append(np.floor(at).astype(int))
         rows, columns = places
-        in_rows = np.flatnonzero((rows >= 0) & (rows < picture.pixels.shape[0]))
-        in_columns = np.flatnonzero((columns >= 0) & (columns < picture.pixels.shape[1]))
-        pixels[np.ix_(in_rows, in_columns)] = picture.pixels[np.ix_(rows[in_rows], columns[in_columns])]
+        in_rows = np.flatnonzero((rows >= 0) & (rows < image.shape[0]))
+        in_columns = np.flatnonzero((columns >= 0) & (columns < image.shape[1]))
+        pixels[np.ix_(in_rows, in_columns)] = image[np.ix_(rows[in_rows], columns[in_columns])]
         return pixels
 
     def fits(self, picture):
         """Whether ``picture`` can stand in the pane's drawing: it is of the
-        product and unit the colorbar is of, a difference if the pane shows
-        one, a plane of as many, and its sky lies under the grid and
-        the ticks as the pane's image does, to a pixel of the screen (the
-        images of a long series in RA/Dec follow the Sun). Others have to be
-        drawn whole."""
+        product and unit the colorbar is of (a composite has none), a
+        difference if the pane shows one, a plane of as many, and its sky lies
+        under the grid and the ticks as the pane's image does, to a pixel of
+        the screen (the images of a long series in RA/Dec follow the Sun).
+        Others have to be drawn whole."""
         pane = self._pane
-        if picture.whole or (picture.stokes, picture.unit) != (pane._range_stokes, pane.value_unit()):
+        composite = picture.facts is not None and picture.facts.paints
+        if picture.whole or composite != (pane.painted_composite() is not None):
+            return False
+        if not composite and (picture.stokes, picture.unit) != (pane._range_stokes, pane.value_unit()):
             return False
         if len(picture.planes) != pane.plane_count:
             return False
@@ -187,6 +197,7 @@ class Curtain:
         return (
             getattr(artist, "_solar_disk", False)
             or getattr(artist, "_own_contour", False)
+            or getattr(artist, "_of_composite", False)
             or (isinstance(artist, Ellipse) and not getattr(artist, "_shape_annotation", False))
         )
 
@@ -198,9 +209,11 @@ class Curtain:
         return self._on_axes(pane.beam_ellipse(pane.image_plot.axes, *picture.beam))
 
     def _sun_over(self, picture, beam):
-        """The picture's Sun as _over_image has it, where the pane shows its
-        own: the disk with the plasma levels, and the Sun grid, their names
-        beside the picture's ``beam``. None if nothing of it is shown.
+        """The picture's Sun, where the pane shows its own: the disk with the
+        plasma levels, and the Sun grid, their names beside the picture's
+        ``beam``. (What lies under the contours of a composite, and their names,
+        which lie over them, or None without one), each as over_image has it;
+        None if nothing of the Sun is shown.
 
         In a series the Sun is mostly where it was in the image before. It is
         drawn anew (the names take several times as long as the rest of a
@@ -237,15 +250,17 @@ class Curtain:
     def _drawn_sun(self, disk, frequency, grid, beam):
         """The ``disk`` (its centre and radius) with the plasma levels of an
         image at ``frequency``, and its Sun ``grid``, or either; their names
-        beside the ``beam``. As _over_image has it."""
+        beside the ``beam``."""
         pane, renderer = self._pane, self._renderer_apart()
+        above = self._renderer_apart() if pane.shown_composite() is not None else renderer
         named = [grid]
         if disk is not None:
             for artist in pane.disk_artists(*disk):
                 self._on_axes(artist).draw(renderer)
             named.insert(0, pane.plasma_levels(*disk, frequency and frequency / 1e6))
-        self._draw_named([lines for lines in named if lines is not None], beam, renderer)
-        return self._over_image(np.asarray(renderer.buffer_rgba()))
+        self._draw_named([lines for lines in named if lines is not None], beam, renderer, above)
+        each = [over_image(np.asarray(one.buffer_rgba()), self.place) for one in dict.fromkeys((renderer, above))]
+        return each[0], each[1] if len(each) > 1 else None
 
     def _on_axes(self, artist):
         """``artist`` as it is on the pane's axes, without being added to
@@ -257,10 +272,11 @@ class Curtain:
         artist.set_clip_path(ax.patch)
         return artist
 
-    def _draw_named(self, named, beam, renderer):
-        """Draw NamedLines of a picture: their names find room on the axes as
-        those of the pane's own image do, beside the picture's ``beam`` (None
-        if it has none) and not that of the pane's."""
+    def _draw_named(self, named, beam, renderer, above):
+        """Draw NamedLines of a picture, their names with the renderer
+        ``above``: these find room on the axes as those of the pane's own image
+        do, beside the picture's ``beam`` (None if it has none) and not that of
+        the pane's."""
         ax = self._pane.image_plot.axes
         own = [artist for artist in (*ax.artists, *ax.patches) if self._own(artist) and artist.get_visible()]
         for artist in own:
@@ -270,7 +286,7 @@ class Curtain:
             there.append(ax.add_artist(beam))
         try:
             for lines in named:
-                lines.draw_named(renderer)
+                lines.draw_named(renderer, above)
         finally:
             for artist in there:
                 artist.remove()
@@ -278,9 +294,10 @@ class Curtain:
                 artist.set_visible(True)
 
     def _drawn_over(self):
-        """What the drawing has over the image and is not of the image, as
-        _over_image has it; and the canvas above the image without the title,
-        where the ticks reach into it."""
+        """(What the drawing has over the image and is not of the image, as
+        over_image has it: that which lies under the contours of a composite,
+        and that over them, None without one); and the canvas above the image
+        without the title, where the ticks reach into it."""
         pane, ax = self._pane, self._pane.image_plot.axes
         image = pane.image_plot
         artists = [
@@ -291,19 +308,17 @@ class Curtain:
             and not artist.get_animated()
             and not self._own(artist)
         ]
-        drawn = self._drawn_apart(sorted(artists, key=lambda artist: artist.get_zorder()))
+        artists.sort(key=lambda artist: artist.get_zorder())
+        drawn = drawn_apart(pane.figure, artists)
         _left, _right, top, _bottom = pixel_box(self.place)
-        return self._over_image(drawn), self._on_paper(drawn[:top])
+        above = self._on_paper(drawn[:top])
+        if pane.shown_composite() is None:
+            return (over_image(drawn, self.place), None), above
+        from ..processing.composite_look import CONTOURS
 
-    def _over_image(self, drawn):
-        """What the pixels ``drawn`` apart have over the image: the rows and
-        columns of it in the picture, the colour times the opacity there, and
-        what is let through (of 255)."""
-        left, right, top, bottom = pixel_box(self.place)
-        drawn = drawn[top:bottom, left:right]
-        rows, columns = np.nonzero(drawn[..., 3])
-        opacity = drawn[rows, columns, 3].astype(np.uint16)[:, None]
-        return rows, columns, drawn[rows, columns, :3] * opacity + 127, 255 - opacity
+        under = [artist for artist in artists if artist.get_zorder() < CONTOURS]
+        each = under, artists[len(under):]
+        return tuple(over_image(drawn_apart(pane.figure, some), self.place) for some in each), above
 
     def _draw_title(self, text):
         pane, title = self._pane, self._pane.image_plot.axes.title
@@ -344,6 +359,22 @@ class Curtain:
         self._numbers = numbers, line, bare, self._pixels_of(line, line.axes.bbox)
         self._bar = picture
 
+    def _draw_key(self, picture):
+        """The key beside a composite, in the place of the one there."""
+        key = self._pane.composite_key_beside()
+        if self._key is None and key is not None:
+            self._key = self._pixels_of(key)
+        # (it is beside the axes whatever view they have, but where they were)
+        if self._key is None or picture.place.box != self.place.box or picture.place.pixels != self.place.pixels:
+            return
+        pixels = np.asarray(self._pane.canvas.buffer_rgba())
+        pixels[self._key] = pixels[0, 0]
+        self._key = slice(0, 0), slice(0, 0)
+        if picture.key is not None:
+            row, column, key = picture.key
+            self._key = slice(row, row + key.shape[0]), slice(column, column + key.shape[1])
+            pixels[self._key] = key
+
     def _bar_without_numbers(self, scale):
         """To draw the numbers of a ``scale`` on the pane's colorbar: another
         colorbar to take them from; an axis in the place and the style of
@@ -364,7 +395,7 @@ class Curtain:
         pixels = self._pixels_of(bar.ax)
         own.set_visible(False)
         try:
-            bare[pixels] = self._on_paper(self._drawn_apart([bar.ax])[pixels])
+            bare[pixels] = self._on_paper(drawn_apart(self._pane.figure, [bar.ax])[pixels])
         finally:
             own.set_visible(True)
         return numbers, line, bare, pixels
@@ -375,27 +406,14 @@ class Curtain:
         those of the boxes ``more``."""
         canvas = self._pane.canvas
         box = artist.get_tightbbox(canvas.get_renderer())
-        height, width = np.asarray(canvas.buffer_rgba()).shape[:2]
-        if box is None or not np.all(np.isfinite(box.extents)):
-            return slice(0, 0), slice(0, 0)
-        box = Bbox.union([box, *more])
-        x0, y0, x1, y1 = box.extents
-        return (
-            slice(int(np.clip(height - y1 - 1, 0, height)), int(np.clip(height - y0 + 2, 0, height))),
-            slice(int(np.clip(x0 - 1, 0, width)), int(np.clip(x1 + 2, 0, width))),
-        )
+        if more and box is not None and np.isfinite(box.extents).all():
+            box = Bbox.union([box, *more])
+        return pixels_in(box, np.asarray(canvas.buffer_rgba()).shape)
 
     def _renderer_apart(self):
         """To draw on a canvas like the pane's with nothing on it."""
         figure = self._pane.figure
-        return RendererAgg(*figure.bbox.size, figure.dpi)
-
-    def _drawn_apart(self, artists):
-        """The pixels of a canvas like the pane's with ``artists`` alone."""
-        renderer = self._renderer_apart()
-        for artist in artists:
-            artist.draw(renderer)
-        return np.asarray(renderer.buffer_rgba())
+        return RendererAgg(*whole_pixels(figure), figure.dpi)
 
     def _on_paper(self, drawn):
         """Pixels ``drawn`` apart on the figure's colour (that of the
@@ -406,6 +424,13 @@ class Curtain:
         pixels[..., :3] = (pixels[..., :3] * opacity + paper[:3] * (255 - opacity) + 127) // 255
         pixels[..., 3] = paper[3]
         return pixels.astype(np.uint8)
+
+
+def _paste(pixels, over):
+    """Put what over_image gave, or None, over the ``pixels`` of the image."""
+    if over is not None:
+        rows, columns, ink, through = over
+        pixels[rows, columns, :3] = (pixels[rows, columns, :3] * through + ink) // 255
 
 
 def _axis_along(bar):

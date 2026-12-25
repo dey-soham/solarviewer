@@ -13,6 +13,7 @@ from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
 
 NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
 SOON = 0.5  # seconds: what is no further from the title's time is not said to be
+NONE_THERE = "no image"
 FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
 
 
@@ -94,7 +95,7 @@ def layer_row(facts, number, kelvin=False):
     else:
         name = drawn.name or f"Image {number + 1}"
     if drawn.error:
-        return Row(name, "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
+        return Row(name, "", NONE_THERE if drawn.error == NO_IMAGE else "not drawn", drawn=False)
     offset = "" if composite.kind == "times" else _offset_of(drawn, facts.time)
     return Row(name, offset, _value(facts, number, kelvin))
 
@@ -103,7 +104,7 @@ def picture_row(facts, number):
     """The :class:`Row` of a picture under the colours, shown or not."""
     drawn = facts.pictures[number]
     if drawn.error:
-        return Row(drawn.name or "Image", "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
+        return Row(drawn.name or "Image", "", NONE_THERE if drawn.error == NO_IMAGE else "not drawn", drawn=False)
     value, (inner, outer) = "", drawn.ring
     if len(facts.under) > 1 and outer:
         value = f"{short_number(inner)}–{short_number(outer)} R☉" if inner else f"to {short_number(outer)} R☉"
@@ -205,8 +206,12 @@ def _value(facts, number, kelvin):
 
 
 def _to_their_peaks(facts):
-    """Whether each layer is full at its own peak."""
-    return all(math.isclose(facts.layers[i].range.high, facts.layers[i].peak, rel_tol=1e-6) for i in facts.shown)
+    """Whether each layer is full at its own peak. (One that is so now may not
+    be in the next image where the ranges are held.)"""
+    held = any((facts.composite.held or ())[: len(facts.layers)])
+    return not held and all(
+        math.isclose(facts.layers[i].range.high, facts.layers[i].peak, rel_tol=1e-6) for i in facts.shown
+    )
 
 
 def _figure(drawn, value, kelvin):

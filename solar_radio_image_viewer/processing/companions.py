@@ -265,12 +265,28 @@ class Around:
         the end of those that were; None once ``cancelled()``."""
         path, listing = self.files.path.abspath(path), self._listing
         same = listing.changes == self.files.changes([place for _, place in listing.folders])
-        found = [group.paths.index(path) for group in listing.groups if path in group.paths] if same else []
-        if not found:
+        if not same or not any(path in group.paths for group in listing.groups):
             return _read(path, self.files, _list(path, self.files, listing.folder, listing.folders), cancelled)
-        if self._part is not None and abs(found[0] - self._part[0]) > self._part[1] // 2 - 4:
+        if self._ends_near(path):
             return _read(path, self.files, listing, cancelled)
         return Around(path, self.files, listing, self.series, self._part)
+
+    def beside(self, path):
+        """The same, from what was read and without a look at the disk: None
+        where that does not do."""
+        path = self.files.path.abspath(path)
+        if self.series.index_of(path) is None or self._ends_near(path):
+            return None
+        return Around(path, self.files, self._listing, self.series, self._part)
+
+    def _ends_near(self, path):
+        """Whether the headers that were read of a large folder end not far
+        from the image ``path``."""
+        if self._part is None:
+            return False
+        place, count = self._part
+        its = next(group.paths.index(path) for group in self._listing.groups if path in group.paths)
+        return abs(its - place) > count // 2 - 4
 
     def holds(self, path):
         """Whether the image ``path`` is of these: in one of their folders, and

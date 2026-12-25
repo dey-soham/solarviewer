@@ -19,14 +19,17 @@ has the room it needs (:meth:`Key.stand`). No Qt here.
 """
 
 import math
+import re
 from functools import lru_cache
+from itertools import zip_longest
 
 import numpy as np
 
 from .colour_mixing import MINUS, PLUS, UNPOLARIZED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
-from .composite_words import names_beside, short_number, words
+from .composite_words import NONE_THERE, names_beside, short_number, words
 
+CONTOURS = 3  # their zorder: over what is drawn on the Sun, under the names there
 SIZE = 8.5  # of the key's text and of the names, in points
 INK, INK_SOFT = "#e9e9ed", "#a7aabd"  # of what lies on the image
 # (its text, what stands back, a warning: as the plot's axes and ui/styles.py have them)
@@ -39,6 +42,7 @@ MOST_NAMES = 5  # contours have their names beside them up to so many
 _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
+_LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
 
 
 # ------------------------------------------------------------------ the picture
@@ -112,7 +116,7 @@ def draw_over(axes, drawing, limb=True):
     for line in drawing.lines():
         dashes = dict(linestyles=[(0, DASHES)], capstyle="butt") if line.dashed else dict(capstyle="round")
         artist = LineCollection(
-            line.paths, colors=[line.colour], linewidths=line.width, joinstyle="round", zorder=3, **dashes
+            line.paths, colors=[line.colour], linewidths=line.width, joinstyle="round", zorder=CONTOURS, **dashes
         )
         casing = Stroke(linewidth=CASING * line.width, foreground="black", alpha=CASING_ALPHA)
         artist.set_path_effects([casing, Normal()])
@@ -123,7 +127,14 @@ def draw_over(axes, drawing, limb=True):
     if limb and drawing.paints and drawing.place.shows_the_sun and not disk_seen:
         style = dict(color="white", linestyle=(0, (5, 4)), linewidth=1.2, alpha=0.6, zorder=2.9)
         made += axes.plot(*drawing.place.limb(), scalex=False, scaley=False, **style)
-    return made
+    return _of_a_composite(made)
+
+
+def _of_a_composite(artists):
+    """The ``artists``, known as those of a composite (to core/curtain.py)."""
+    for artist in artists:
+        artist._of_composite = True
+    return artists
 
 
 def draw_marks(axes, drawing, beams=True, names=True, size=SIZE):
@@ -131,7 +142,7 @@ def draw_marks(axes, drawing, beams=True, names=True, size=SIZE):
     MOST_NAMES names beside their contours. Returns the artists, to be removed
     before they are drawn for another view."""
     made = _draw_beams(axes, drawing, size) if beams else []
-    return made + (_draw_names(axes, drawing, size) if names else [])
+    return _of_a_composite(made + (_draw_names(axes, drawing, size) if names else []))
 
 
 def _draw_beams(axes, drawing, size):
@@ -330,11 +341,27 @@ class Key:
     (:meth:`fit`): whole; without the peaks; the names alone; the names on the
     image, in the quietest corner of the view (:meth:`settle`). In a pane so
     small that they would cover the picture, the colours of the frequencies are
-    in one line from the lowest to the highest."""
+    in one line from the lowest to the highest.
 
-    def __init__(self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False):
+    From one image of a series to the next it says other numbers. For nothing to
+    move with them it takes ``room`` for the widest there have been, those of the
+    key before it (its ``room``, () before the first; None: no more than it
+    needs), and stays in the ``corner`` of that while no other is much quieter,
+    with ``stays`` in any case."""
+
+    def __init__(
+        self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False, room=None, corner=None, stays=False
+    ):
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
-        self.words = words(drawing.facts, kelvin)
+        self.kelvin, self.corner, self.stays = kelvin, corner, stays
+        facts = drawing.facts
+        self.words = words(facts, kelvin)
+        needs = [self._needs(self.words, room is not None)]
+        if room is not None:
+            # (and for what it says while the series is played, in the ranges of one image)
+            played = facts._replace(composite=facts.composite._replace(held=drawing.ranges))
+            needs += self._needs(words(played, kelvin), True), room
+        self.room = tuple(map(max, zip_longest(*needs, fillvalue=0.0)))
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
         self.below = False  # those are not beside the image, but under its axes
         self.corners = _CORNERS  # of the image, where the names may stand
@@ -373,12 +400,24 @@ class Key:
             if share[0] > 1:  # (nor is there room for that)
                 self.remove()
                 return
-        self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share, self.corners)]
+        if self.corner is None or not self.stays:
+            self.corner = _quiet_corner(self._to_be_seen(), share, self.corners, self.corner)
+        self._artist.loc = self._artist.codes[self.corner]
+
+    @property
+    def artists(self):
+        """Its artist, in a list: none where there is no room for it."""
+        return [] if self._artist is None else [self._artist]
 
     @property
     def beside(self):
         """Its artist while it stands beside the image, None while on it."""
         return self._artist if self.columns else None
+
+    def needs_more_than(self, room, columns):
+        """Whether with so many ``columns`` it is wider beside the image than one
+        that took ``room``."""
+        return bool(columns) and self._widths(columns)[1] > self._widths(columns, room)[1] + 1e-6
 
     def remove(self):
         if self._artist is not None:
@@ -437,7 +476,7 @@ class Key:
     def _add(self, artist):
         artist.set_zorder(12)
         artist.set_clip_on(False)
-        return self.axes.add_artist(artist)
+        return self.axes.add_artist(*_of_a_composite([artist]))
 
     def _to_be_seen(self):
         """[row, column] over the view, small: how bright it is, and much more
@@ -458,9 +497,9 @@ class Key:
 
     # --- its box
 
-    def _rows(self):
+    def _rows(self, words_=None):
         """[(what makes its colours or None for a heading, [name, offset, value], far)]"""
-        words_ = self.words
+        words_ = words_ or self.words
         rows = [(self._picture_ramp(i), row[:3], row.far) for i, row in words_.pictures]
         if self._polarized():
             return rows  # (the patch says what colour and light are)
@@ -491,15 +530,35 @@ class Key:
             return "#" + 3 * f"{round(255 * top):02x}"
         return facts.pictures[i].colormap or "gray"
 
-    def _widths(self, columns):
-        """(of each column of the rows, of the whole box), in points."""
-        rows, small = self._rows(), self.size - 0.5
-        wide = lambda ramp, text, k: _width(text, small if ramp is None else self.size, _WEIGHTS[k])
-        widths = [max((wide(ramp, texts[k], k) for ramp, texts, _ in rows), default=0) for k in range(columns)]
-        lines = self.words.foot if columns == 3 else (self.words.short,)
-        table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if rows else 0
-        patch = _PATCH[0] if self._polarized() else 0
-        return widths, max([table, patch, *(_width(line, small) for line in lines)])
+    def _needs(self, words_, any_digits=False):
+        """The widths of what ``words_`` say, in points: of each of the three
+        columns of the rows, of the lines under them, of the one line; with
+        ``any_digits`` room for what they say of the other images of a series:
+        numbers of as many digits, and that there is none."""
+        rows, small = self._rows(words_), self.size - 0.5
+
+        def wide(text, size, weight="normal"):
+            return _width(re.sub(r"\d", _WIDEST_DIGIT, text) if any_digits else text, size, weight)
+
+        columns = [
+            max((wide(texts[k], self.size, _WEIGHTS[k]) for ramp, texts, _ in rows if ramp is not None), default=0.0)
+            for k in range(3)
+        ]
+        if any_digits:  # (sooner or later one of them has none)
+            columns[2] = max(columns[2], wide(NONE_THERE, self.size))
+        for name, _, value in (texts for ramp, texts, _ in rows if ramp is None):
+            # (a heading of the values may reach over the columns before them, up to one of the names)
+            before = sum(w + _COLUMN_GAP for w in columns[:2] if w)
+            columns[2] = max(columns[2], wide(value, small) + (wide(name, small) + _COLUMN_GAP if name else 0) - before)
+        return *columns, max((wide(line, small) for line in words_.foot), default=0.0), wide(words_.short, small)
+
+    def _widths(self, columns, room=None):
+        """(of each column of the rows, of the whole box), in points: in its
+        ``room``, or another."""
+        room = room or self.room
+        widths, foot = room[:columns], room[3 if columns == 3 else 4]
+        table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if self._rows() else 0
+        return widths, max(table, _PATCH[0] if self._polarized() else 0, foot)
 
     def _box(self, columns, ink, soft, warning, small=False):
         """All of it, or with fewer ``columns``; with none the layers are the
@@ -574,6 +633,7 @@ _RAMP = 24, 7  # points: the bar of an image's colours
 _LINE = 48  # and the most that a line of many images' colours is long
 _COLUMN_GAP = 11
 _WEIGHTS = "medium", "normal", "normal"  # of the names, the offsets, the values
+_WIDEST_DIGIT = "4"  # in the application's font
 _PATCH = 134, 34  # points: that of Stokes V and I
 
 
@@ -677,10 +737,11 @@ def _polarized_patch(full, ink, soft, size, small):
     return area
 
 
-def _quiet_corner(busy, share, corners):
+def _quiet_corner(busy, share, corners, before=None):
     """The one of the ``corners`` of the view where a key that takes the
-    ``share`` (across, up) of it hides the least of what is ``busy``. (To the
-    beams at the lower left a wide one at the lower right would reach.)"""
+    ``share`` (across, up) of it hides the least of what is ``busy``, or that
+    where it was ``before`` if it hides little more there. (To the beams at the
+    lower left a wide one at the lower right would reach.)"""
     size = len(busy)
     across, up = (min(size, max(1, round(size * part))) for part in share)
     hides = {
@@ -688,4 +749,5 @@ def _quiet_corner(busy, share, corners):
         "upper left": busy[-up:, :across].mean() * 1.02 + 1e-3,
         "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3 if share[0] < 0.55 else math.inf,
     }
-    return min(corners, key=hides.get)
+    best = min(corners, key=hides.get)
+    return before if before in corners and hides[before] < hides[best] + _LITTLE else best
