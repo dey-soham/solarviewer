@@ -65,9 +65,9 @@ from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
 from ..ui.widgets import empty_note, empty_page, link_button, segmented
 from .figure_toolbar import _CanvasBar
-from .light_curve import _spread
+from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
-from .timeline import _frequency_names
+from .timeline import frequency_names
 
 logger = logging.getLogger(__name__)
 
@@ -514,7 +514,7 @@ class Overview(QWidget):
         if table is not None:
             days = _where_days_change(table.seconds)
             headings = Headings(
-                _frequency_names(table.frequencies),
+                frequency_names(table.frequencies),
                 ["—" if when is None else time_text(when, _digits(table.seconds)) for when in table.seconds],
                 [f"{moment(when):%Y-%m-%d}" if new else "" for when, new in zip(table.seconds, days)],
             )
@@ -813,7 +813,7 @@ class Overview(QWidget):
     def _find_all_ranges(self):
         """Have the ranges found anew, from images all over the list."""
         numbers = self.grid.cells.numbers
-        self._to_know = deque(numbers[_spread(len(numbers))][:EVERY].tolist() if len(numbers) else ())
+        self._to_know = deque(numbers[spread(len(numbers))][:EVERY].tolist() if len(numbers) else ())
         self._of_all = frozenset(self._to_know)
         self._find_ranges()
 
@@ -924,7 +924,7 @@ class Overview(QWidget):
         if when is not None:
             said.append(f"{moment(when):%Y-%m-%d} {time_text(when, self._decimals)} UT")
         if frequency is not None:
-            said += _frequency_names([frequency])
+            said += frequency_names([frequency])
         known = self._known.get(number)
         if known is not None and known.left_out:
             said.append(known.left_out)
