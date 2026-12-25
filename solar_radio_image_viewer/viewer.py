@@ -37,7 +37,7 @@ from .ui.styles import (
     set_tone,
 )
 from .ui.app import apply_theme, start_again_at_exit
-from .ui.geometry import fit_to_screen
+from .ui import geometry
 from .ui.icons import launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
@@ -1263,10 +1263,12 @@ class SolarRadioImageViewerApp(
         self.setWindowTitle("SolarViewer")
 
         # Low enough for a 1920x1080 laptop at 150% (fit_to_screen lowers it
-        # further where that does not fit); the bars need the width
+        # further where that does not fit); the bars need the width, but no
+        # more than there is (at 175% and 200%: 1097 and 960)
         self.setMinimumHeight(560)
-        fit_to_screen(self, 1920, 1080)
-        self.setMinimumWidth(1100)
+        geometry.fit_to_screen(self, 1920, 1080)
+        there_is = geometry.available_size(self).width()
+        self.setMinimumWidth(there_is if 900 <= there_is < 1100 else 1100)
 
         # The image tabs: their strip at the right end of the menu bar
         self.tab_widget = DocumentTabs()
