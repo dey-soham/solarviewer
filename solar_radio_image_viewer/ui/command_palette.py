@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import FONT_BODY, FONT_META, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, theme_manager
+from .styles import FONT_BODY, FONT_META, RADIUS, RADIUS_LG, SPACE_M, SPACE_S, _qt_deleted, theme_manager
 from .widgets import ElidedLabel, rule
 
 WIDTH = 660
@@ -326,15 +326,14 @@ class _Field(QLineEdit):
 class CommandPalette(QWidget):
     """The palette, over ``window`` until something is done or the focus goes
     elsewhere. ``entries`` is what there is to find, ``used`` the keys of
-    those used lately, ``files`` a ``FolderFiles``. ``chosen(entry)`` is sent
-    once it is gone, for the caller to run."""
+    those used lately, ``files`` a ``FolderFiles``. ``do(entry)`` is called
+    with the one chosen, once the palette is gone."""
 
-    chosen = pyqtSignal(object)
     closed = pyqtSignal()
 
-    def __init__(self, window, entries, used=(), files=None):
+    def __init__(self, window, entries, do, used=(), files=None):
         super().__init__(window)
-        self._entries, self._used, self._files = entries, list(used), files
+        self._entries, self._do, self._used, self._files = entries, do, list(used), files
         self._before: Optional[QWidget] = window.focusWidget()  # has the keyboard again afterwards
         self.setAttribute(Qt.WA_DeleteOnClose)
 
@@ -453,13 +452,15 @@ class CommandPalette(QWidget):
         if entry is None or entry.why_not:
             return
         self.close()
-        # Once the window has the keyboard back, as if it was chosen there
-        QTimer.singleShot(0, lambda: self.chosen.emit(entry))
+        # Once the window has the keyboard back, as if it was chosen there. (The
+        # palette is deleted before that: nothing of it can be used then)
+        QTimer.singleShot(0, lambda do=self._do: do(entry))
 
     def closeEvent(self, event):
         self.field.left.disconnect()  # (which closing takes the focus from)
         self.parentWidget().removeEventFilter(self)
-        if self._before is not None and self.field.hasFocus():
-            self._before.setFocus(Qt.OtherFocusReason)
+        before = self._before
+        if before is not None and self.field.hasFocus() and not _qt_deleted(before):
+            before.setFocus(Qt.OtherFocusReason)
         super().closeEvent(event)
         self.closed.emit()

@@ -56,9 +56,8 @@ class CommandPaletteMixin:
         pane = self.tab_widget.currentWidget()
         used = QSettings("SolarViewer", "SolarViewer").value(LAST_USED, [], type=list)
         files = FolderFiles(pane._file_list, os.path.basename, pane.open_listed) if pane._file_list else None
-        palette = CommandPalette(self, window_entries(self), used, files)
+        palette = CommandPalette(self, window_entries(self), self._run_entry, used, files)
         palette.closed.connect(lambda: setattr(self, "command_palette", None))
-        palette.chosen.connect(self._run_entry)
         self.command_palette = palette
         self.activateWindow()  # (to be typed in: the tutorial opens it from a window of its own)
 
