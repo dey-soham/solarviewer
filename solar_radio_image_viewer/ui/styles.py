@@ -84,16 +84,6 @@ RADIUS_LG = 8  # of containers: segmented groups, cards, menus
 FONT_FAMILY = "'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
 MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed font
 
-TOKENS = {
-    "font_small": FONT_SMALL,
-    "font_body": FONT_BODY,
-    "font_section": FONT_SECTION,
-    "font_title": FONT_TITLE,
-    "space": (SPACE_XS, SPACE_S, SPACE_M, SPACE_L),
-    "control_height": CONTROL_HEIGHT,
-    "radius": RADIUS,
-}
-
 # Roles a widget takes with ``widget.setObjectName(role)``:
 #   PrimaryButton   the one main action of a window or dialog (accent outline)
 #   LinkButton      a text button in the accent, no border ("RMS box…"; flush="true": its

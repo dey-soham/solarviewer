@@ -542,9 +542,6 @@ class SolarRadioImageTab(
         if done:
             self.show_status_message(" · ".join(filter(None, (done, self.contour_note()))))
 
-    def plot_data(self):
-        self.on_visualization_changed()
-
     def update_display(self, colormap_name=None):
         """
         Fast visualization update - only redraws without reloading data.

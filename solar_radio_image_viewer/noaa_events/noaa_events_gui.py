@@ -1436,12 +1436,6 @@ class NOAAEventsViewer(
 
         return None
 
-    def set_date_from_fits(self, fits_date: Optional[date]):
-        """Set the date from a FITS file's DATE-OBS."""
-        if fits_date:
-            self._set_date(fits_date)
-            self._date_committed()
-
 
 def _open_viewer(parent):
     """The window of the viewer ``parent`` is in, if one is open: the menu

@@ -4,7 +4,6 @@ Dialogs package for SolarViewer.
 
 from .about import AboutDialog
 from .contour_settings import ContourSettingsDialog
-from .batch_process import BatchProcessDialog
 from .image_info import ImageInfoDialog
 from .phase_shift import PhaseShiftDialog
 from .coordinate_transform import CoordinateTransformationDialog
@@ -20,7 +19,6 @@ from .shortcuts import ShortcutsDialog
 __all__ = [
     "AboutDialog",
     "ContourSettingsDialog",
-    "BatchProcessDialog",
     "ImageInfoDialog",
     "PhaseShiftDialog",
     "CoordinateTransformationDialog",

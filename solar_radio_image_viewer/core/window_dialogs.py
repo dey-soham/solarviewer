@@ -58,12 +58,6 @@ class WindowDialogsMixin:
         console.raise_()
         console.activateWindow()
 
-    def show_batch_dialog(self):
-        from ..dialogs import BatchProcessDialog
-
-        dialog = BatchProcessDialog(self)
-        self._show_and_keep(dialog)
-
     def show_metadata(self):
         current_tab = self.tab_widget.currentWidget()
         if not current_tab or not current_tab.imagename:

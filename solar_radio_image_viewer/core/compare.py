@@ -1378,13 +1378,6 @@ class ImagePage(QWidget):
         else:
             self.slots = (self.slots + [None] * size)[:size]
 
-    def add_slot(self):
-        """One more slot: the next bigger layout."""
-        for size, _icon, _tip in LAYOUTS:
-            if size > self.layout_size:
-                self.set_layout(size)
-                return
-
     def _veil(self):
         """The picture of the image area that covers the change of layout
         about to happen, if the page is on screen to see it; None
