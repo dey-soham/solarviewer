@@ -203,7 +203,7 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``contour_layers``, ``converted_to``,
+    ``_against``, ``compared``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``plane``,
@@ -274,7 +274,8 @@ class FileNavigationMixin:
             if loaded:
                 self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
-                keep_picture(path, drawer(self.image_plot))
+                # (what differs from another image is no picture of the file)
+                keep_picture(path, drawer(self.image_plot) if self.compared is None else None)
                 self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
                 ))
