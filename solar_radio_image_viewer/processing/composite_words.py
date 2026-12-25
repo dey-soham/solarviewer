@@ -101,7 +101,10 @@ def layer_row(facts, number, kelvin=False):
         others = [other.frequency for other in facts.layers if other.frequency]
         name = frequency_text(drawn.frequency, _decimals(others))
     else:
-        name = drawn.name or source_name(layer.source) or f"Image {number + 1}"
+        name = drawn.name or source_name(layer.source)
+        if not name and drawn.error:
+            name = _shortened(os.path.basename(layer.path))
+        name = name or f"Image {number + 1}"
     if drawn.error:
         return Row(name, "", "no image" if drawn.error == NO_IMAGE else "not drawn", drawn=False)
     offset = "" if composite.kind == "times" else _offset_of(drawn, facts.time)
@@ -135,6 +138,23 @@ def column_text(facts, kelvin=False, pointer=False):
         return "Peak"
     heading = _heading(facts, kelvin)
     return f"Range{', ' if heading else ''}{heading}" if kind == "channels" else heading
+
+
+def value_tip(facts, number):
+    """What the value beside an image in the list is, by its number as in
+    :func:`pointer_text`."""
+    drawn, count = (*facts.layers, *facts.pictures)[number], len(facts.layers)
+    there = "With the pointer on the image, its value there"
+    if drawn.browse:
+        there = "It has no values: it was made to be looked at, in 8 bits"
+    if number >= count:
+        seen = picture_row(facts, number - count).value
+        rest = "How far from the centre of the Sun it is seen" if seen else ""
+    elif drawn.browse:
+        rest = ""
+    else:
+        rest = "Its range, from black to its brightest" if facts.composite.kind == "channels" else "Its peak"
+    return ". ".join(filter(None, (rest, there)))
 
 
 def pointer_text(facts, number, value, kelvin=False):
@@ -250,7 +270,7 @@ def _value(facts, number, kelvin):
     if drawn.browse:
         return ""
     several = len({_unit(facts.layers[i], kelvin) for i in shown}) > 1
-    unit = f" {_unit(drawn, kelvin)}" if several or kind == "polarization" else ""
+    unit = f" {_unit(drawn, kelvin)}".rstrip() if several or kind == "polarization" else ""
     if kind == "channels":
         return f"to {_figure(drawn, drawn.range.high, kelvin)}{unit}"
     own = kind == "polarization" or facts.one_scale or _to_their_peaks(facts)
@@ -387,7 +407,8 @@ def _offset_of(drawn, time):
 
 
 def offset_text(seconds):
-    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h"; "" for next to nothing."""
+    """"+2.4 s", "−3 min 29 s", "+1 h 05 min", "+2 d 03 h", "+27 d"; "" for next
+    to nothing."""
     if abs(seconds) < SOON:
         return ""
     sign, tenths = "+" if seconds > 0 else "−", round(10 * abs(seconds))
@@ -400,7 +421,7 @@ def offset_text(seconds):
     if hours < 24:
         return f"{sign}{hours} h {rest:02d} min"
     days, rest = divmod(round(abs(seconds) / 3600), 24)
-    return f"{sign}{days} d {rest:02d} h"
+    return f"{sign}{days} d {rest:02d} h" if days < 10 else f"{sign}{round(days + rest / 24)} d"
 
 
 def _listed(names):

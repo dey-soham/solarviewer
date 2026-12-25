@@ -142,6 +142,7 @@ class CompositeLayersMixin:
         """The Line of an ``image``, a layer or a picture: what is said of it in
         the key, ``row``, and how it is ``drawn``; ``own``: which is the pane's."""
         from ..processing.companions import of_channels
+        from ..processing.composite_words import value_tip
 
         layers, value, busy = self.composite.layers, row.value, False
         name = os.path.basename(image.path)
@@ -160,6 +161,7 @@ class CompositeLayersMixin:
         return Line(
             number, row.name, row.offset, value, "" if colours else image.colour, colours, given,
             image.shown, row.drawn, row.far, own=number == own, busy=busy, tip=tip,
+            value_tip=value_tip(self.shown_composite().facts, number) if row.drawn else "",
         )
 
     def _colours_given(self, number):

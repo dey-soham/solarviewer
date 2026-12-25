@@ -396,8 +396,8 @@ class Around:
         """Why there are no :meth:`times` of it, "" if there are."""
         if self.own.time is None:
             return "No time in its header"
-        others = len(self._timed()) - 1
-        return "" if others > 1 else f"The folder has {'one other time only' if others else 'no other time'}"
+        others, at = len(self._timed()) - 1, "wavelength" if self.own.frequency is None else "frequency"
+        return "" if others > 1 else f"The folder has {'only one' if others else 'no'} other time at its {at}"
 
     def _timed(self):
         return [index for index in self._alike(self.own.frequency) if self.series.frames[index].time]
@@ -477,6 +477,20 @@ def files_of(composite, around, progress=None, cancelled=None):
     for number, copy_ in zip(fetched, there):
         files[number] = copy_
     return files
+
+
+def with_own(composite, last, before, path):
+    """The ``composite``, that of the image ``path`` that was gone to, with that
+    in it, where the image ``before`` was one of the pictures of the ``last``: in
+    its place, of whatever wavelength it is."""
+    own = next((n for n, picture in enumerate(last.pictures) if picture.path == before), None)
+    if own is None or path in (picture.path for picture in composite.pictures):
+        return composite
+    from .composite import pictures_of
+
+    pictures = list(composite.pictures)
+    pictures[own] = pictures_of([path])[0]._replace(shown=pictures[own].shown)
+    return composite._replace(pictures=tuple(pictures))
 
 
 def _near(layer, when, others, cancelled):

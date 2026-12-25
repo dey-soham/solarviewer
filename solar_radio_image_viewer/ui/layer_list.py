@@ -47,6 +47,7 @@ class Line(NamedTuple):
     own: bool = False  # it is the image of the pane
     busy: bool = False  # it is on its way
     tip: str = ""
+    value_tip: str = ""  # what its value is, of one that is drawn
 
 
 class LayersBlock(QWidget):
@@ -340,6 +341,7 @@ class LayerRow(QFrame):
         set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
         self.stop_button.setVisible(line.busy)
         self.setToolTip(line.tip)
+        self.value.setToolTip(line.value_tip)
         self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
         self.setProperty("own", line.own)
         self.style().unpolish(self)

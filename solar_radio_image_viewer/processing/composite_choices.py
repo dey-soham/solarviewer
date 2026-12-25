@@ -126,6 +126,9 @@ def choices(shown, around=None, picked: Optional[dict] = None, why=""):
     rows = [made[kind](shown, around) for kind in ROWS[shown.kind]]
     if shown.beside:
         names = [shown.name, *(image.name for image in shown.beside)]
+        unit = " " + names[-1].rpartition(" ")[2]
+        if all(name.endswith(unit) for name in names):  # ("110.74, 36.80 and 240.10 MHz")
+            names = [*(name.removesuffix(unit) for name in names[:-1]), names[-1]]
         rows.insert(0, Choice("page", _listed(names), f"The {len(names)} images of this page"))
     if why:
         rows = [

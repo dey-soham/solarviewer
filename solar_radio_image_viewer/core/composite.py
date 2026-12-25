@@ -77,7 +77,7 @@ def _work_out(composite, place, picture, path, cube, time, following, stop):
     ``following``: a :class:`_Following` to look for its images; None: they are
     those it names. ``picture`` is the (view, size) that will be drawn; without a
     view, the one it begins with."""
-    from ..processing.companions import beside, files_of, look, on_plane
+    from ..processing.companions import beside, files_of, look, on_plane, with_own
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
@@ -92,7 +92,8 @@ def _work_out(composite, place, picture, path, cube, time, following, stop):
         elif before is not None and not around.holds(before):
             raise _OtherSeries()
         else:
-            composite = composite.with_files(files_of(composite, around, cancelled=stop))
+            there = composite.with_files(files_of(composite, around, cancelled=stop))
+            composite = with_own(there, composite, before, path)
     composite = on_plane(composite, *cube)
     images = read_images(composite, stop)
     if images is None or stop():
