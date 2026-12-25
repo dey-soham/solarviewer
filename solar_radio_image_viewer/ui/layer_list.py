@@ -275,10 +275,10 @@ class LayerRow(QFrame):
         self.name, self.offset, self.value = QLabel(), QLabel(), QLabel()
         self.offset.setObjectName("Meta")
         self.value.setObjectName("Mono")
+        self.value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         layout.addWidget(self.name)
         layout.addWidget(self.offset)
-        layout.addStretch()
-        layout.addWidget(self.value)
+        layout.addWidget(self.value, 1)  # (with room for a longer one: it changes with the pointer)
         themed(self, lambda _palette: self._draw())
 
     def show_line(self, line):
