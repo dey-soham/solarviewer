@@ -212,7 +212,8 @@ def get_pixel_values_from_image(
     finally:
         ia_tool.close()
 
-    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius)
+    header = fits_header(imagename) if uses_rms(stokes) and is_fits(imagename) else None
+    pix = stokes_product(stokes, planes, thres, rms_box, csys, sun_radius, header)
     return pix, csys, info.beam
 
 

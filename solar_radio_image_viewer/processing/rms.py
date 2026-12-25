@@ -9,7 +9,7 @@ import numpy as np
 from .dependencies import IA
 from .fits_io import readable_image_path
 from .image_data import default_rms_box
-from .image_meta import casa_obs_time, sky_axes
+from .image_meta import axis_degrees, casa_obs_time, header_frame, pixel_steps, sky_axes
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
 
 MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
@@ -77,26 +77,29 @@ def noise_box(data, rms_box):
     return None, "no measured pixels near the edges"
 
 
-def sun_pixel(csys, shape):
+def sun_pixel(csys, shape, header=None):
     """Pixel (x, y) of the Sun's centre in an image with coordinate system
     ``csys`` and [x, y] ``shape``, or None if it is not inside the image (or
-    cannot be worked out)."""
+    cannot be worked out). The ``header`` of a FITS file says what CASA's
+    ``csys`` of it does not: that it is in Solar X/Y (the axes HPLN and HPLT
+    are Right Ascension and Declination there), and the time of an image that
+    writes it apart from the day (it is taken at 0:00 there)."""
     try:
-        names = [str(name) for name in csys.names()]
-        units = list(csys.units())
         world = list(csys.referencevalue()["numeric"])
-        if "SOLAR-X" in names:
+        if header_frame(header or {}) == "solar" or "SOLAR-X" in [str(name) for name in csys.names()]:
             world[0] = world[1] = 0.0  # helioprojective: the Sun is the origin
         else:
-            import astropy.units as u
             from astropy.coordinates import get_sun
 
+            from ..coordinates.observer import image_time
+
             obs_time = casa_obs_time(csys.epoch())
+            if header is not None and "T" not in str(header.get("DATE-OBS")):
+                obs_time = image_time(header)
             if obs_time is None:
                 return None
             sun = get_sun(obs_time)
-            world[0] = sun.ra.to_value(u.Unit(units[0]))
-            world[1] = sun.dec.to_value(u.Unit(units[1]))
+            world[:2] = (v / unit for v, unit in zip((sun.ra.deg, sun.dec.deg), axis_degrees(csys)))
         x, y = csys.topixel(world)["numeric"][:2]
     except Exception:
         return None
@@ -105,36 +108,24 @@ def sun_pixel(csys, shape):
     return None
 
 
-def remove_pixels_away_from_sun(pix, csys, radius_arcmin=55):
+def remove_pixels_away_from_sun(pix, csys, radius_arcmin=55, header=None):
     """``pix`` ([x, y]) with every pixel further than ``radius_arcmin`` from
     the Sun's centre blank (NaN); from the image's centre when the Sun is not
     in the image. Blank, not 0: a 0 is a value (0 degrees is a polarization
     angle, and a 0 counts in a mean). An array of floats is changed in place
     and returned; one of whole numbers, which cannot hold a NaN, is returned
-    as a copy in floats."""
-    # Use astropy's WCS for coordinate conversion
-    from astropy.wcs import WCS
-
-    w = WCS(naxis=2)
-    # Check if coordinate system uses SOLAR-X (arcsec) vs RA/Dec (radians)
-    axis_names = list(csys.names())
-    if "SOLAR-X" in axis_names or "SOLAR-Y" in axis_names:
-        w.wcs.cdelt = csys.increment()["numeric"][0:2] / 3600.0  # arcsec -> degrees
-    else:
-        rad_to_deg = 180.0 / np.pi
-        w.wcs.cdelt = (
-            csys.increment()["numeric"][0:2] * rad_to_deg
-        )  # radians -> degrees
-    radius_deg = radius_arcmin / 60.0
-    delta_deg = abs(w.wcs.cdelt[0])
-    pixel_radius = radius_deg / delta_deg
-
+    as a copy in floats. ``header``: see sun_pixel."""
     # Around the Sun; around the image centre when the Sun is not in the image
-    centre = sun_pixel(csys, pix.shape)
+    centre = sun_pixel(csys, pix.shape, header)
     cx, cy = centre if centre is not None else (pix.shape[0] / 2, pix.shape[1] / 2)
     x, y = np.ogrid[: pix.shape[0], : pix.shape[1]]
-    mask = (x - cx) ** 2 + (y - cy) ** 2 > pixel_radius**2
+    # On the sky the circle is round, whatever the shape and the turn of the pixels
+    steps = pixel_steps(csys) * 60
+    (along_x, both), (_, along_y) = steps.T @ steps
+    away = along_x * (x - cx) ** 2 + along_y * (y - cy) ** 2
+    if abs(both) > 1e-9 * (along_x + along_y):  # (pixels that are not rectangles)
+        away = away + 2 * both * (x - cx) * (y - cy)
     if pix.dtype.kind not in "fc":
         pix = pix.astype(float)
-    pix[mask] = np.nan
+    pix[away > radius_arcmin**2] = np.nan
     return pix

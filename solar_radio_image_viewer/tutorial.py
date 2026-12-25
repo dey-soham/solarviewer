@@ -555,13 +555,16 @@ SECTIONS = (
             "Choose **Fit offset** if the source sits on a background that is not zero, else "
             "**Zero background**.",
             "**Fit result** gives the fitted component (its position, **Size (FWHM)**, **Position "
-            "angle** and **Flux**) and its size deconvolved from the beam; **Copy** copies them. The log, "
-            "in {View → Log console|Ctrl+L}, has more of the fit: the peak, the pixel position and "
-            "the errors.",
+            "angle**, **Flux** and **Peak**) and its size deconvolved from the beam, with their errors; "
+            "**Copy** copies them. The log, in {View → Log console|Ctrl+L}, has the pixel position and "
+            "the beam too.",
         )),
-        Para("The fit is CASA's imfit, run on the file itself in Stokes I, Q, U or V; a derived "
+        Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
+        Para("The position angle goes from the north through the east, in Solar X/Y from solar north. "
+             "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
+             "the image does not say its beam or is in another unit."),
         Heading("Measure a distance"),
         Steps((
             "Choose **Ruler** (`L`) in the bar under the image.",

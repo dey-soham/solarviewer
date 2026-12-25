@@ -17,6 +17,7 @@ a beam of covariance B that is exp(-d B⁻¹ d / 4) at the distance d (Condon
 Arrays are indexed [x, y], and everything is in pixels.
 """
 
+import itertools
 import math
 from typing import NamedTuple
 
@@ -105,6 +106,27 @@ def ellipse_spread(major, minor, angle):
     turn = math.radians(angle)
     axes = np.array([[math.cos(turn), -math.sin(turn)], [math.sin(turn), math.cos(turn)]])
     return axes @ np.diag([(major / FWHM) ** 2, (minor / FWHM) ** 2]) @ axes.T
+
+
+def deconvolved(size, errors, beam):
+    """The size of a source that ``beam`` smeared to ``size``, and its errors.
+    A size is (major, minor, angle): the FWHM, and the direction of the major
+    axis in degrees; an axis that is no wider than the beam is 0. The errors
+    are CASA's: the most that it changes when ``size`` does by its ``errors``."""
+
+    def take_beam(size):
+        spread = ellipse_spread(*size) - ellipse_spread(*beam)
+        (minor, major), vectors = np.linalg.eigh(spread)
+        angle = math.degrees(math.atan2(vectors[1, 1], vectors[0, 1])) % 180
+        return np.array([FWHM * math.sqrt(max(major, 0.0)), FWHM * math.sqrt(max(minor, 0.0)), angle])
+
+    found = take_beam(size)
+    off = np.array([
+        take_beam(np.add(size, np.multiply(errors, signs))) - found
+        for signs in itertools.product((-1, 1), repeat=3)
+    ])
+    off[:, 2] = (off[:, 2] + 90) % 180 - 90  # (179° is 2° from 1°)
+    return tuple(found.tolist()), tuple(np.abs(off).max(axis=0).tolist())
 
 
 def fit_gaussian(block, known, at, beam=None, noise=0.0):

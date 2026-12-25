@@ -70,8 +70,10 @@ class SolarDiskMixin:
                 return None, diameter, "the image has no sky coordinates"
             if when is None:
                 return None, None, "the image has no observation date"
-            from ..coordinates.observer import sun_radec
+            from ..coordinates.observer import day_alone, sun_radec
 
+            if day_alone(header):
+                return None, diameter, "the image gives the day of its observation, but not the time"
             # (as the telescope saw it, so that the disk is where the Solar
             # XY view of this image has its (0, 0))
             ra, dec, seen_from = sun_radec(self.imagename, header, when)
@@ -83,12 +85,16 @@ class SolarDiskMixin:
             return None, diameter, f"finding the Sun failed: {e}"
 
     def _observed_at(self, header):
-        """When the image was observed (a Time), or None if it does not say."""
+        """When the image was observed (a Time; the start of the day if it
+        gives the day alone), or None if it does not say."""
         from astropy.time import Time
 
-        date = next((header[key] for key in DATE_KEYS if header.get(key)), None)
+        from ..processing.image_meta import header_time
+        from ..processing.series_frames import utc_time
+
+        date = header_time(header) or next((header[key] for key in DATE_KEYS if header.get(key)), None)
         if date is not None:
-            return Time(str(date))
+            return Time(utc_time(date) or str(date).replace("/", "-"))
         return casa_obs_time(self.current_wcs) if self.current_wcs else None
 
     def _compute_solar_disk_center(self, shape):

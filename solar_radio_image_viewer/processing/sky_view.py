@@ -128,10 +128,11 @@ def other_frame(lon, lat, kind, header):
     them (coordinates/helioprojective.py)."""
     import astropy.units as u
     from astropy.coordinates import GCRS, SkyCoord
-    from astropy.time import Time
     from sunpy.coordinates import HeliographicStonyhurst, Helioprojective, sun
 
-    obstime = Time(header["DATE-OBS"])
+    from ..coordinates.observer import image_time
+
+    obstime = image_time(header)
     if all(key in header for key in OBSERVER_KEYS):
         observer = SkyCoord(
             header["HGLN_OBS"] * u.deg,
