@@ -49,8 +49,8 @@ from datetime import datetime, timedelta, timezone
 import numpy as np
 from astropy.io import fits
 
+from ..utils.whole_files import is_whole, whole_file
 from .lasco_calibration import CalibrationError, _download, _north_up, _prepared_meta, _store
-from .whole_files import is_whole, whole_file
 
 CALIB_URL = "https://soho.nascom.nasa.gov/solarsoft/stereo/secchi/calibration/"
 BACKGROUND_URL = "https://stereo-ssc.nascom.nasa.gov/data/ins_data/secchi/backgrounds/"

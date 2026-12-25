@@ -57,8 +57,8 @@ import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from .whole_files import whole_file
 from ..utils.network import plain_reason
+from ..utils.whole_files import whole_file
 
 try:
     from aiapy.calibrate import register, update_pointing, correct_degradation

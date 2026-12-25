@@ -16,7 +16,7 @@ from pathlib import Path
 import parfive
 from parfive.utils import default_name
 
-from .whole_files import UNFINISHED, check_whole, final_name, is_whole
+from ..utils.whole_files import UNFINISHED, check_whole, final_name, is_whole
 
 
 class _Unfinished:

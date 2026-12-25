@@ -36,7 +36,6 @@ except ImportError:
     sys.exit(1)
 
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
-from .whole_files import UNFINISHED
 from ..ui.download_parts import (
     SteadyCombo,
     _duration_text,
@@ -63,6 +62,7 @@ from ..ui.download_window import (
 )
 from ..ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
 from ..ui.widgets import kicker, kicker_row
+from ..utils.whole_files import UNFINISHED
 
 try:
     import sunpy  # noqa: F401 (availability check)

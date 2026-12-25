@@ -161,9 +161,9 @@ class Rstn(Source):
         return f"RSTN {station}"
 
     def processing(self, options):
-        flagged = [text for key, text in (("flag_channels", "known bad channels"), ("flag_calibration", "calibration periods"))
-                   if options[key]]
-        said = " and ".join(flagged) + " blanked, then filled in" if flagged else "nothing blanked"
+        done = [text for key, text in (("flag_channels", "known bad channels filled in"), ("flag_calibration", "calibration periods blanked"))
+                if options[key]]
+        said = ", ".join(done) or "nothing blanked"
         return said[0].upper() + said[1:] + (" · each channel divided by its median" if options["divide_median"] else "")
 
     def day_note(self, station):

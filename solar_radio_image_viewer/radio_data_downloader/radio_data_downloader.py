@@ -53,7 +53,7 @@ class ArchiveUnreachable(OSError):
 
 
 class NotSent(OSError):
-    """The archive lists the file but does not send it."""
+    """The archive lists the file but does not send it (whole)."""
 
 
 class Bursts(list):
@@ -152,11 +152,13 @@ def _listing(url):
 
 
 def fetch(url, path, should_stop=None, progress=None):
-    """Download ``url`` to ``path``, unpacking a .gz on the way. The file
-    appears only when complete (a part file until then), so a stopped or
-    failed download never leaves something that looks finished. Raises
-    NotSent when the archive refuses the file, ArchiveUnreachable when it
-    cannot be asked or stops in the middle."""
+    """Download ``url`` to ``path``, unpacking a .gz unless ``path`` is one
+    too. The file appears only when complete (a part file until then), so a
+    stopped or failed download never leaves something that looks finished.
+    Raises NotSent when the archive refuses the file or answers with a page,
+    ArchiveUnreachable when it cannot be asked or stops in the middle."""
+    from ..utils.whole_files import NotWhole, check_whole
+
     _prefer_ipv4()
     part = path + ".part"
     try:
@@ -170,7 +172,8 @@ def fetch(url, path, should_stop=None, progress=None):
             promised = response.headers.get("Content-Length")
             if promised is not None and out.tell() != int(promised):  # (a lost connection just ends the reads)
                 raise ConnectionError(f"{out.tell()} of {promised} bytes came")
-        if url.endswith(".gz"):
+        check_whole(part)
+        if url.endswith(".gz") and not path.endswith(".gz"):
             unpacked = part + ".unpacked"
             with gzip.open(part, "rb") as f_in, open(unpacked, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
@@ -178,6 +181,8 @@ def fetch(url, path, should_stop=None, progress=None):
         os.replace(part, path)
     except urllib.error.HTTPError as e:
         raise NotSent(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
+    except NotWhole as e:
+        raise NotSent(f"{urlsplit(url).hostname}: {e}") from e
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
     finally:
@@ -468,12 +473,11 @@ def fill_nan(arr: np.ndarray) -> np.ndarray:
 
 
 def clean_rstn(times, freqs, levels, do_flag=True, flag_cal_time=True, bkg_sub=False, progress=None):
-    """Sort an SRS day by time and frequency and clean it: flag the known
-    bad channels and the calibration periods, fill the flagged samples
-    along frequency, blank the top channels and, with ``bkg_sub``, divide
+    """Sort an SRS day by time and frequency and clean it: blank the
+    calibration periods (whole spectra), fill the known bad channels from
+    those beside them, blank the top channels and, with ``bkg_sub``, divide
     each channel by its median. Returns (times, freqs, data)."""
     order_t = np.argsort(times, kind="stable")
-    freqs = np.round(freqs, 1)
     order_f = np.argsort(freqs, kind="stable")
     times = times[order_t]
     freqs = freqs[order_f]
@@ -489,11 +493,10 @@ def clean_rstn(times, freqs, levels, do_flag=True, flag_cal_time=True, bkg_sub=F
         c_std = np.nanstd(c)
         data[np.where(c > 1 + (10 * c_std)), :] = np.nan
 
-    _say(progress, "Interpolating missing data…")
-    for i in range(data.shape[0]):
-        data[i, :] = fill_nan(data[i, :])
-
-    if do_flag and data.shape[1] > 780:
+    if do_flag:
+        _say(progress, "Filling the bad channels…")
+        for i in range(data.shape[0]):
+            data[i, :] = fill_nan(data[i, :])
         data[:, 780:] = np.nan
 
     if bkg_sub:
@@ -678,9 +681,9 @@ def rstn_spectrum(
     unique = np.concatenate([[True], np.diff(times.astype("int64")) > 0])
     times, data = times[unique], data[unique]
     path = os.path.join(output_dir, rstn_output_name(site, start, end, whole_day, do_flag, flag_cal_time, bkg_sub))
-    steps = ["flagged bad channels" if do_flag else None,
-             "flagged calibration periods" if flag_cal_time else None,
-             "each channel divided by its median" if bkg_sub else None]
+    steps = ["known bad channels filled from those beside them, channels from 174.5 MHz up blank" if do_flag else None,
+             "calibration periods blank" if flag_cal_time else None,
+             "each channel divided by its median over the day's file" if bkg_sub else None]
     history = [f"Source: RSTN {site} Solar Radio Spectrograph ({', '.join(f['name'] for f in files)})"]
     if any(steps):
         history.append("Processing: " + ", ".join(s for s in steps if s))

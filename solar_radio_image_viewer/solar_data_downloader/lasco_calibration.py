@@ -49,7 +49,7 @@ import numpy as np
 from astropy.io import fits
 
 from ..utils.network import plain_reason
-from .whole_files import NotWhole, check_whole, is_whole, whole_file
+from ..utils.whole_files import NotWhole, check_whole, is_whole, whole_file
 
 SSW_URL = "https://soho.nascom.nasa.gov/solarsoft/soho/lasco/idl/"
 DEFAULT_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "solarviewer", "lasco_calib")

@@ -6,7 +6,6 @@ Downloads images from SDO (AIA, HMI), IRIS, SOHO (EIT, LASCO, MDI), GOES
 
 - solar_data_downloader.py: the download and preparation functions
 - transfers.py: how the files are fetched
-- whole_files.py: a file has its name only once it is whole
 - lasco_calibration.py: LASCO C2/C3 level 0.5 to level 1 (mean solar
   brightness) with NRL's monthly background in a second HDU; also a
   command line, see LASCO_CALIBRATION.md
