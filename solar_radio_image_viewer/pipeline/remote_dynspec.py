@@ -1677,7 +1677,7 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
         for r in remote:
             try:
                 sizes[r] = sftp.stat(r).st_size
-            except (IOError, OSError):
+            except FileNotFoundError:
                 if r == handle.out_fits:
                     raise FileNotFoundError("result not found on the server: %s" % r)
         remote = [r for r in remote if r in sizes]
@@ -1707,6 +1707,12 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
                 raise
             base += sizes[r]
             paths.append(target)
+    except socket.timeout as e:
+        raise RemoteError("the server did not answer within %d s" % _CHECK_TIMEOUT) from e
+    except Exception as e:  # (a connection that ends under a transfer has no words for it)
+        if getattr(e, "errno", None) is None and _is_connection_error(e) and not isinstance(e, FileNotFoundError):
+            raise RemoteError("the connection was lost") from e
+        raise
     finally:
         try:
             sftp.close()
