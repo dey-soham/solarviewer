@@ -449,12 +449,12 @@ class PaneTimeline(QObject):
     def _values_of(self, curve):
         """What the curve shows: in K where the images are turned to that (a
         ratio stays one)."""
-        values, self._unit = curve.values[self._quantity], curve.unit_of(self._quantity)
         if self._kelvin and self._quantity in ("max", "mean", "rms") and not uses_rms(self._of.settings.stokes):
             self._unit = "K"
             with np.errstate(divide="ignore", invalid="ignore"):  # (by the beam of each)
-                values = values * (curve.values["tb"] / curve.values["max"])
-        return values
+                return curve.values[self._quantity] * (curve.values["tb"] / curve.values["max"])
+        self._unit = curve.unit_of(self._quantity)
+        return curve.in_one_unit(self._quantity)
 
     def _region_name(self):
         """What of the images is measured, in two words."""

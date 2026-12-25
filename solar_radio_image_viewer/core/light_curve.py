@@ -6,7 +6,7 @@ the background by the series engine (processing/series.py).
 import logging
 import threading
 import time
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -49,18 +49,26 @@ class Curve:
         self.steps = steps
         self.values = {name: np.full(len(steps), np.nan) for name in CURVES}
         self.done = np.zeros(len(steps), bool)  # (an image that cannot be measured is done, too)
-        self.unit = ""  # of the images' values
+        self.units = [None] * len(steps)  # of the values of each image, None until they are known
         if before is not None:  # the curve of the same, before there were other images
-            self.unit = before.unit
             places = {step: place for place, step in enumerate(before.steps)}
             for place, step in enumerate(steps):
                 if step in places:
                     self.done[place] = before.done[places[step]]
+                    self.units[place] = before.units[places[step]]
                     for name, values in self.values.items():
                         values[place] = before.values[name][places[step]]
 
     def unit_of(self, name):
-        return QUANTITIES[name].unit(self.unit)
+        """The unit of ``name``, by that of most images' values."""
+        known = Counter(unit for unit in self.units if unit is not None)
+        return QUANTITIES[name].unit(known.most_common(1)[0][0] if known else "")
+
+    def in_one_unit(self, name):
+        """The values of ``name`` in its one unit: NaN for an image in another,
+        such as a map in K exported beside the images in Jy/beam."""
+        unit, own = self.unit_of(name), QUANTITIES[name].unit
+        return np.where([of is None or own(of) == unit for of in self.units], self.values[name], np.nan)
 
 
 class LightCurve(QObject):
@@ -135,9 +143,9 @@ class LightCurve(QObject):
             if drawn_on is not None and row.note.startswith("Not moved"):
                 lost.append(place)  # (it is not known where the region is in it)
             elif row.values is not None:
+                curve.units[place] = row.unit
                 for name, value in row.values[0].items():
                     curve.values[name][place] = np.nan if value is None else value
-                curve.unit = row.unit
             curve.done[place] = True
             if time.monotonic() - told > TELL_S:
                 told = time.monotonic()
