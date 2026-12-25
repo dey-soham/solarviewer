@@ -25,7 +25,7 @@ from .image_meta import (
     world_degrees,
 )
 from .line_cut import Line, values_at
-from .maps import beam_arcsec
+from .maps import beam_arcsec, is_kelvin, jansky_per_beam, kelvin_in_beam
 from .regions import region_pixels, statistics
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
@@ -38,9 +38,6 @@ logger = logging.getLogger(__name__)
 
 # The solid angle of a beam in units of the product of its two FWHM
 BEAM_AREA = math.pi / (4 * math.log(2))
-# The brightness temperature (K) of 1 Jy at 1 GHz in a beam of 1 x 1 arcsec, as
-# processing/maps.py has it
-KELVIN = 1.222e6
 # What is positive wherever there is anything: a negative source is none
 POSITIVE = ("I", "RR", "LL", "XX", "YY", "L", "Lfrac")
 # An image that points further from the Sun than this (degrees) is not of it
@@ -225,7 +222,9 @@ def _heads(items, suns):
     if unseen:
         from ..coordinates.sun_seen import suns_seen
 
-        for (at, _image), sun in zip(unseen, suns_seen([image for _at, image in unseen])):
+        with copies_for_now():  # (CASA looks for a telescope the header does not place)
+            suns = suns_seen([image for _at, image in unseen])
+        for (at, _image), sun in zip(unseen, suns):
             heads[at] = heads[at]._replace(sun=sun)
     return heads
 
@@ -352,12 +351,6 @@ class _Image:
         return (0 if whole is None else int(whole[1].sum())) - held.values.size
 
 
-def _kelvin_per_jansky(frequency, area):
-    """The brightness temperature (K) of 1 Jy at ``frequency`` (Hz) in a beam
-    whose two FWHM make ``area`` (square arcsec)."""
-    return KELVIN / (frequency / 1e9) ** 2 / area
-
-
 @lru_cache(maxsize=64)
 def _brightness_unit(unit):
     """What ``unit`` is ("beam", "K" or "pixel" for Jy/beam, K, Jy/pixel), and
@@ -365,12 +358,17 @@ def _brightness_unit(unit):
     any other."""
     from astropy import units as u
 
-    for kind, base in (("beam", u.Jy / u.beam), ("K", u.K), ("pixel", u.Jy / u.pix)):
+    flux = jansky_per_beam(unit)  # (in capitals too, as the viewer's K has it)
+    if flux is not None:
+        return "beam", flux
+    if is_kelvin(unit) or unit.upper() == "KELVIN":
+        return "K", 1.0
+    for kind, base in (("K", u.K), ("pixel", u.Jy / u.pix)):
         try:
             return kind, float(u.Unit(unit).to(base))
         except (ValueError, TypeError):  # (it is no unit, or another)
             continue
-    return ("K", 1.0) if unit.upper() == "KELVIN" else (None, 0.0)
+    return None, 0.0
 
 
 class Measured:
@@ -413,7 +411,7 @@ class Measured:
             return total * area / (BEAM_AREA * major * minor)
         if kind == "K" and self.image.frame.frequency and area:
             # (in Jy/beam of any beam, whose size drops out)
-            return total * area / (BEAM_AREA * _kelvin_per_jansky(self.image.frame.frequency, 1))
+            return total * area / (BEAM_AREA * kelvin_in_beam(self.image.frame.frequency, 1, 1))
         return None
 
     @cached_property
@@ -423,7 +421,7 @@ class Measured:
         peak = float(self.maximum) * scale
         if kind == "beam" and self.image.beam and self.image.frame.frequency:
             major, minor, _angle = self.image.beam
-            return peak * _kelvin_per_jansky(self.image.frame.frequency, major * minor)
+            return peak * kelvin_in_beam(self.image.frame.frequency, major, minor)
         return peak if kind == "K" else None
 
     @property
@@ -477,7 +475,9 @@ def look_at(items, settings, follow):
         else:
             factor = downsample_factor(head.frame.shape, settings.target_size)
             try:
-                sky = _Sky(casa_info(head.path).csys_record, _header(head.path))
+                with copies_for_now():
+                    record = casa_info(head.path).csys_record
+                sky = _Sky(record, _header(head.path))
                 # (every ``factor``th pixel is read, from the first)
                 scales = tuple(float(v) * factor for v in np.hypot(*sky.at_reference))
             except Exception as e:
