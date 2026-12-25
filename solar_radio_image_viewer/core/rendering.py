@@ -1466,8 +1466,6 @@ class RenderingMixin:
                 self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
         else:
             self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
-            for text in self.figure.texts:
-                text.set_color(matplotlib.rcParams["text.color"])
         self.canvas.draw_idle()
 
     def _draw_beam(self, ax):

@@ -825,8 +825,7 @@ class SolarRadioImageTab(
             self.levels.set_data(None)
             if self.page is not None:
                 self.page.pane_renamed(self, "")
-        self.show_empty_hint()
-        self.canvas.draw_idle()
+        self.show_empty_state()
 
     def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
