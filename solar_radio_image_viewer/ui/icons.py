@@ -71,6 +71,9 @@ def _drawn_icon(path, size, disabled):
     icon = QIcon(path)
     pixmap = icon.pixmap(size * 2, size * 2)
     faded = QPixmap(pixmap.size())
+    # (on a scaled screen the picture has more pixels than its size says: a
+    # copy that did not know would have it small, in its corner)
+    faded.setDevicePixelRatio(pixmap.devicePixelRatio())
     faded.fill(Qt.transparent)
     painter = QPainter(faded)
     painter.setOpacity(0.4)
