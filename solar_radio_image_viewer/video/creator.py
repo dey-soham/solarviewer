@@ -38,6 +38,7 @@ from ..processing.plot_style import (
     strip_beside,
 )
 from ..processing.ranges import compute_range, display_range
+from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
 from .coordinates import (
     FrameError,
@@ -519,7 +520,7 @@ def _draw_frame(
             logger.exception("Error drawing contours")
             report(f"Contours not drawn: {e}")
 
-    # Solar disk, beam and grid, styled as in the main window
+    # Solar disk, beam, grids and scale bar, styled as in the main window
     _draw_plot_overlays(ax, header, options, region_origin, report, file_path)
     if line_plot:
         _draw_curve_box(ax, line_plot, region_origin, shift)
@@ -678,6 +679,7 @@ class _FrameFigure:
         for artists in (ax.collections, ax.patches, ax.lines, ax.texts):
             for artist in list(artists):
                 artist.remove()
+        remove_from(ax)  # (not all of ax.artists: WCS axes keep their own there)
         if ax.get_legend() is not None:
             ax.get_legend().remove()
         ax.dataLim = Bbox.null()
@@ -852,15 +854,17 @@ def _frame_geometry(fig, ax, header, image_shape, region_origin, shift):
 
 
 def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
-    """Solar disk, beam and coordinate grid, if chosen (video.overlays), and
-    the main window's annotations (video.annotations). ``image`` is the
-    frame's file, if it has one."""
+    """Solar disk, beam, coordinate grid, Sun grid and scale bar, if chosen
+    (video.overlays), and the main window's annotations (video.annotations).
+    ``image`` is the frame's file, if it has one."""
     from ..processing.plot_style import (
         DEFAULT_BEAM_STYLE,
         DEFAULT_GRID_STYLE,
+        DEFAULT_SCALE_BAR_STYLE,
         DEFAULT_SOLAR_DISK_STYLE,
+        DEFAULT_SUN_GRID_STYLE,
     )
-    from .overlays import draw_beam, draw_grid, draw_solar_disk
+    from .overlays import draw_beam, draw_grid, draw_scale_bar, draw_solar_disk, draw_sun_grid
 
     header = header or {}
     if options.get("show_solar_disk"):
@@ -872,6 +876,13 @@ def _draw_plot_overlays(ax, header, options, region_origin, report, image=None):
     if options.get("show_grid"):
         style = dict(DEFAULT_GRID_STYLE, **(options.get("grid_style") or {}))
         draw_grid(ax, style, report)
+    if options.get("show_sun_grid"):
+        style = dict(DEFAULT_SUN_GRID_STYLE, **(options.get("sun_grid_style") or {}))
+        limb = not options.get("show_solar_disk")  # (else that has it)
+        draw_sun_grid(ax, header, style, region_origin, limb, report, image)
+    if options.get("show_scale_bar"):
+        style = dict(DEFAULT_SCALE_BAR_STYLE, **(options.get("scale_bar_style") or {}))
+        draw_scale_bar(ax, header, style, region_origin, report, image)
     if options.get("annotations"):
         from .annotations import draw_annotations
 
@@ -938,9 +949,9 @@ SCANS = {
 _LOOK_OPTIONS = {
     "annotations", "beam_style", "colorbar", "colormap", "contour_options", "cpu_count",
     "filename", "fps", "frame_number", "frame_times", "gamma", "grid_style", "height",
-    "plot_settings", "quality", "render_in_worker", "show_beam", "show_grid", "show_solar_disk",
-    "solar_disk_style", "stretch", "timestamp", "use_multiprocessing", "vmax", "vmin",
-    "wcs_enabled", "width",
+    "plot_settings", "quality", "render_in_worker", "scale_bar_style", "show_beam", "show_grid",
+    "show_scale_bar", "show_solar_disk", "show_sun_grid", "solar_disk_style", "stretch",
+    "sun_grid_style", "timestamp", "use_multiprocessing", "vmax", "vmin", "wcs_enabled", "width",
 }
 _LAYER_LOOK = {
     f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
@@ -1818,9 +1829,9 @@ def create_video(
           (inclusive) of the images
         - track_rotation : the region moves with the Sun's rotation
         - timestamp, frame_number, filename : lines over the image
-        - show_solar_disk, show_beam, show_grid (and solar_disk_style...),
-          annotations, plot_settings, wcs_enabled (axes with coordinates),
-          colorbar : as in the main window
+        - show_solar_disk, show_beam, show_grid, show_sun_grid, show_scale_bar
+          (and solar_disk_style...), annotations, plot_settings, wcs_enabled
+          (axes with coordinates), colorbar : as in the main window
         - contour_layers, contour_options, contour_level_mode : see
           processing.contour_layers and prepare_video_options
         - line_plot : see lightcurve.default_line_plot

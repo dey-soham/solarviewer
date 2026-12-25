@@ -21,10 +21,9 @@ from ...ui.geometry import fit_width_to_text
 from ...ui.open_image import choose_image
 from ...ui.recent_files import in_own_cache
 from ...ui.stokes_picker import StokesPicker
-from ...ui.widgets import PathEdit, inline_unit, segmented
+from ...ui.widgets import NumberEdit, PathEdit, inline_unit, segmented
 from ..frame_data import THRESHOLD, why_no_product
 from .helpers import (
-    NumberEdit,
     controls_row,
     enable_with_reason,
     form_group,
