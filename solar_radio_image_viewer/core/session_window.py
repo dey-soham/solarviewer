@@ -14,7 +14,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from PyQt5.QtCore import QRect, QSettings, QTimer
+from PyQt5.QtCore import QSettings, QTimer
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
 from ..tools.roi_stats import Region
@@ -385,7 +385,7 @@ class SessionsMixin:
                 pane.prepare_unseen()
         # As large as it will be seen: its images are drawn for that size
         page.setGeometry(self.tab_widget.currentPage().geometry())
-        page.grab(QRect(0, 0, 1, 1))  # (which lays a hidden widget out)
+        page.lay_out()
         return page, panes
 
     def _open_pane(self, page, pane, state, files, refused, work, position):
