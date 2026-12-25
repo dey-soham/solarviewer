@@ -273,4 +273,5 @@ def _levels(composite, image, high, of_v):
         return tuple(sign * part * image.sigma for part in parts or (ABOVE_NOISE,) for sign in (-1, 1))
     if parts is None:
         parts = LEVELS_OF_ONE if sum(layer.shown for layer in composite.layers) == 1 else LEVELS
-    return tuple(part * high for part in parts if part * high >= CLEAR * image.sigma)
+    # (a level of 0 is that of the empty sky)
+    return tuple(part * high for part in parts if part * high >= CLEAR * image.sigma and part * high > 0)
