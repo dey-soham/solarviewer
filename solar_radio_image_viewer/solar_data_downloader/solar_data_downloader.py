@@ -539,6 +539,11 @@ def _strip_fits(name):
     return name
 
 
+# Ends the name of a coronagraph or EUVI image that could not be calibrated, so
+# that it does not take the place of one that was
+UNCALIBRATED = "_uncalibrated"
+
+
 def _out_name(path, output_dir, suffix="_prepped"):
     """The output path for the prepared version of ``path``."""
     return os.path.join(output_dir, f"{_strip_fits(os.path.basename(path))}{suffix}.fits")
@@ -610,12 +615,16 @@ def _prepare_aia(path, output_dir, options):
 
     steps = []
     smap = Map(path)
+    header_pointing = "Pointing as in the level 1 header: "
     if options.get("pointing_table") is not None:
         try:
             smap = update_pointing(smap, pointing_table=options["pointing_table"])
             steps.append("Pointing updated from the JSOC master pointing table")
         except Exception as e:
             print(f"  - Warning: could not update the pointing: {e}", flush=True)
+            steps.append(header_pointing + plain_reason(e))
+    else:
+        steps.append(header_pointing + "the master pointing table could not be fetched")
     if options.get("apply_psf"):
         smap = aia_deconvolve(smap, iterations=25)
         steps.append("PSF deconvolved (Richardson-Lucy, 25 iterations)")
@@ -627,6 +636,8 @@ def _prepare_aia(path, output_dir, options):
             steps.append("Corrected for the instrument degradation")
         except Exception as e:
             print(f"  - Warning: could not correct the degradation: {e}", flush=True)
+            steps.append(f"Not corrected for the instrument degradation: {plain_reason(e)}")
+            options = dict(options, apply_degradation=False)  # (its name says so)
     if options.get("apply_exposure_norm", True):
         smap = _per_second(smap, steps)
     smap = _standard_header(smap, steps, {"lvl_num": 1.5})
@@ -639,11 +650,14 @@ def _prepare_iris_sji(path, output_dir, options):
     """One 2-D file per slit-jaw exposure of an IRIS level 2 cube, each with
     its own time, exposure time and pointing from the cube's auxiliary
     table, in DN/s and turned north up. Exposures with no data are skipped,
-    and with a cadence set only one exposure per interval is kept."""
+    and those outside ``options["window"]``: a cube holds a whole
+    observation, of hours. With a cadence set only one exposure per
+    interval is kept."""
     from sunpy.map import Map
 
     outputs = []
     sample = float(options.get("sample") or 0)
+    begin, end = options.get("window") or (datetime.min, datetime.max)
     with fits.open(path) as hdul:
         header = hdul[0].header
         cube = hdul[0].data
@@ -688,6 +702,8 @@ def _prepare_iris_sji(path, output_dir, options):
                 continue
             seconds = column("TIME", i)
             when = start + timedelta(seconds=seconds) if (start is not None and seconds is not None) else None
+            if when is not None and not begin <= when <= end:
+                continue
             if sample and when is not None and last_kept is not None:
                 if (when - last_kept).total_seconds() < sample - 0.5:
                     continue
@@ -726,8 +742,8 @@ def _prepare_secchi(paths, output_dir, options):
     extension; EUVI becomes counts per second with the bias, filter and
     flat corrected; everything north up. When the calibration files
     cannot be fetched or the file is not one the port handles, the images
-    are prepared as before (north up, counts per second; a triplet as 2/3
-    of the sum of its images) and the HISTORY says so."""
+    are north up in counts per second (a triplet as 2/3 of the sum of its
+    images), and their names and HISTORY say so."""
     from . import secchi_calibration
 
     paths = [paths] if isinstance(paths, str) else list(paths)
@@ -755,7 +771,7 @@ def _prepare_cor_group(paths, output_dir, options, note=None):
             smap = _per_second(smap, steps)
             smap = _north_up(smap, steps)
             smap = _standard_header(smap, steps)
-            outputs.append(_save_map(smap, _out_name(p, output_dir)))
+            outputs.append(_save_map(smap, _out_name(p, output_dir, UNCALIBRATED)))
         return outputs
     maps = [_per_second(_read_map(p), []) for p in paths]
     reference = maps[1]
@@ -775,7 +791,7 @@ def _prepare_cor_group(paths, output_dir, options, note=None):
     stem = re.sub(r"_[a-z]\dc[12][AB]$", "", _strip_fits(os.path.basename(paths[0])))
     detector = str(reference.meta.get("detector", "cor")).lower()
     craft = str(reference.meta.get("obsrvtry", "STEREO_A"))[-1].upper()
-    return [_save_map(smap, os.path.join(output_dir, f"{stem}_{detector}{craft}_total_brightness.fits"))]
+    return [_save_map(smap, os.path.join(output_dir, f"{stem}_{detector}{craft}_total_brightness{UNCALIBRATED}.fits"))]
 
 
 def _cor_groups(paths):
@@ -792,7 +808,8 @@ def _prepare_lasco(path, output_dir, options):
     distortion) and turned north up, with NRL's monthly minimum background
     in a BACKGROUND extension, by lasco_calibration.py. When the
     calibration files cannot be fetched, the image is prepared like the
-    other SOHO data (north up, counts per second) and the HISTORY says so."""
+    other SOHO data (north up, counts per second), and its name and HISTORY
+    say so."""
     from . import lasco_calibration
 
     try:
@@ -804,7 +821,7 @@ def _prepare_lasco(path, output_dir, options):
         smap = _per_second(smap, steps)
         smap = _north_up(smap, steps)
         smap = _standard_header(smap, steps)
-        return [_save_map(smap, _out_name(path, output_dir))]
+        return [_save_map(smap, _out_name(path, output_dir, UNCALIBRATED))]
 
 
 PREPARERS = {
@@ -828,6 +845,8 @@ def _prepare_one(kind, item, output_dir, options):
     name = ", ".join(os.path.basename(p) for p in (item if isinstance(item, list) else [item]))
     try:
         outputs = PREPARERS[kind](item, output_dir, options)
+        if not outputs:
+            return outputs, [f"{name} holds no image from the time asked for"]
         return outputs, [f"Processed {name} -> {', '.join(os.path.basename(o) for o in outputs)}"]
     except Exception as e:
         return None, [f"Warning: could not process {name}: {e}"]
@@ -838,7 +857,7 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     groups) of ``kind`` for SolarViewer, several at a time in worker
     processes. Returns the output paths; an item that fails stays as it was
     downloaded and its path is returned instead. The originals are deleted
-    unless ``keep_originals``."""
+    unless ``keep_originals``: True, or the names of those to keep."""
     options = dict(options or {})
     items = list(items)
     if not items:
@@ -885,15 +904,24 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
             final.extend(originals)
             continue
         final.extend(outputs)
-        if not keep_originals:
+        if keep_originals is not True:
             for p in originals:
-                if p not in outputs and os.path.exists(p):
+                if p not in outputs and os.path.basename(p) not in (keep_originals or ()) and os.path.exists(p):
                     try:
                         os.remove(p)
                     except OSError:
                         pass
     print(f"Successfully processed {sum(o is not None for o in results)} of {len(items)} files.", flush=True)
     return final
+
+
+def _originals_to_keep(keep_originals, output_dir):
+    """What prepare_files is to keep: everything, or with ``keep_originals``
+    off what is in the folder before the download, which the user chose to
+    keep then."""
+    if keep_originals:
+        return True
+    return frozenset(os.listdir(output_dir)) if os.path.isdir(output_dir) else frozenset()
 
 
 def _unpack_archives(paths, output_dir):
@@ -910,7 +938,7 @@ def _unpack_archives(paths, output_dir):
                     if not member.isfile() or not re.search(r"\.(fits|fts|fit)(\.gz)?$", member.name, re.I):
                         continue
                     target = os.path.join(output_dir, os.path.basename(member.name))
-                    with tar.extractfile(member) as src, open(target, "wb") as dst:
+                    with whole_file(target) as unfinished, tar.extractfile(member) as src, open(unfinished, "wb") as dst:
                         shutil.copyfileobj(src, dst)
                     out.append(target)
             os.remove(p)
@@ -1187,6 +1215,7 @@ def download_aia_with_fido(
         return []
     if dry_run:
         return _listed(result)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = _fetch_sdo(result, output_dir)
     return _finish_aia(downloaded, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
@@ -1260,6 +1289,7 @@ def download_aia(
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _jsoc_export(record, email, output_dir, segment="image")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     return _finish_aia(files, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
@@ -1297,6 +1327,7 @@ def download_hmi_with_fido(series, start_time, end_time, output_dir, skip_calibr
         return []
     if dry_run:
         return _listed(result)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = _fetch_sdo(result, output_dir)
     return _finish_hmi(downloaded, output_dir, skip_calibration, keep_originals)
 
@@ -1312,6 +1343,7 @@ def download_hmi(series, start_time, end_time, output_dir, email=None, interval_
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _jsoc_export(record, email, output_dir)
     return _finish_hmi(files, output_dir, skip_calibration, keep_originals)
 
@@ -1329,6 +1361,7 @@ def download_mdi(series, start_time, end_time, output_dir, email=None, skip_cali
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = [str(p) for p in _jsoc_export(record, email, output_dir)]
     if skip_calibration or not files:
         if files:
@@ -1357,9 +1390,9 @@ def _row_wavelength(row):
 def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=None, skip_calibration=False, sample=None, keep_originals=False, dry_run=False):
     """Download IRIS level 2 slit-jaw cubes (``wavelength`` 1330, 1400, 2796
     or 2832 Å, any when None) and split them into one north-up image per
-    exposure. Rasters are spectra, which SolarViewer does not show, so only
-    slit-jaw images are offered. ``sample`` thins the exposures to one per
-    that many seconds."""
+    exposure in the time range. Rasters are spectra, which SolarViewer does
+    not show, so only slit-jaw images are offered. ``sample`` thins the
+    exposures to one per that many seconds."""
     from sunpy.net import attrs as a
 
     _quiet()
@@ -1384,6 +1417,7 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
     if dry_run:  # one time per observation (a cube of exposures)
         return _listed(table[rows])
     print(f"Found {len(rows)} files. Downloading...", flush=True)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(result[0, rows], output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
@@ -1391,7 +1425,7 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
             print(f"Successfully downloaded {len(files)} IRIS files.", flush=True)
         return files
     print("  Processing: one file per exposure, counts per second, north up", flush=True)
-    return prepare_files("iris_sji", files, output_dir, {"sample": sample, "workers": 2}, keep_originals)
+    return prepare_files("iris_sji", files, output_dir, {"sample": sample, "window": (start_dt, end_dt), "workers": 2}, keep_originals)
 
 
 # ----------------------------------------------------------------------- SOHO
@@ -1457,6 +1491,7 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         return []
     if dry_run:
         return _listed([when for result in results for when in _row_times(result)])
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(results, output_dir)
     files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
@@ -1561,6 +1596,7 @@ def download_goes_suvi(start_time, end_time, output_dir, wavelength=None, level=
     if dry_run:
         return _listed([row[0] for row in found])
     print(f"Found {len(found)} files from GOES-{found[0][2]}. Downloading...", flush=True)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _fetch_urls([row[3] for row in found], output_dir)
     if skip_calibration or not files:
         if files:
@@ -1601,6 +1637,7 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
         return []
     if dry_run:  # one time per COR sequence
         return _listed(result, hold=0 if instrument == "EUVI" else 180)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
