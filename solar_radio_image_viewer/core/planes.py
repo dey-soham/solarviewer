@@ -345,4 +345,14 @@ def _restore_plane(pane, saved, _files):
     pane._plane_asked = int(saved["number"]), int(saved["of"])
 
 
-pane_entry("plane", _save_plane, _restore_plane)
+def _say_other_planes(pane, saved, files):
+    """The file was written anew since the session was saved, with other
+    planes: which of them is the one it had cannot be told."""
+    now, before = pane.plane_count, int(saved["of"])
+    if now != before:
+        files.notes.append(
+            f"{pane.shown_name()} has {now} plane{'' if now == 1 else 's'} now, not {before}: its first is shown."
+        )
+
+
+pane_entry("plane", _save_plane, _restore_plane, _say_other_planes)

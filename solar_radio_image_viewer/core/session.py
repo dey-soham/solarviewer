@@ -97,7 +97,9 @@ def restore_pane(pane, state, files, shown=False):
         except Exception:
             image = os.path.basename(state["file"]["path"])
             logger.warning(f"The {name} of {image} in a session could not be restored", exc_info=True)
-            files.notes.append(f"The “{name}” that the session has of {image} could not be read.")
+            note = f"The “{name}” that the session has of {image} could not be read."
+            if note not in files.notes:  # (nor before its image was there)
+                files.notes.append(note)
 
 
 def unknown_entries(state):
