@@ -376,7 +376,10 @@ class ExportsMixin:
         if not path:
             return None, None
         typed = path
-        how = next((kind for kind, text in zip(kinds, filters) if text == chosen), kinds[0])
+        how = next(
+            (kind for kind, text in zip(kinds, filters) if text == chosen),
+            next((kind for kind in kinds if f"*{kind.extensions[0]}" in chosen), kinds[0]),
+        )
         if not path.lower().endswith((*also, *(e for kind in kinds for e in kind.extensions))):
             # (not by os.path.splitext: a name may have dots, sun_110.74MHz)
             path += how.extensions[0]
