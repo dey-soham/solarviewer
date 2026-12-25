@@ -85,6 +85,7 @@ def call_function(module, name, *args, **kwargs):
 
 # What astropy, numpy and CASA say of a file that is no FITS file, or was cut
 # short (a copy or download that was stopped)
+DAMAGED = "It is not a FITS file, or a damaged one"
 _DAMAGED = (
     "No SIMPLE card found",
     "Empty or corrupt FITS file",
@@ -93,14 +94,19 @@ _DAMAGED = (
 )
 
 
+def is_damaged(said):
+    """Whether what an error ``said`` means DAMAGED."""
+    return any(words in said for words in _DAMAGED)
+
+
 def reason(error):
     """Why something failed, in words for the user: what ``error`` says, if
     it is one raised to say so."""
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
     said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
-    if any(words in said for words in _DAMAGED):
-        return "It is not a FITS file, or a damaged one"
+    if is_damaged(said):
+        return DAMAGED
     if isinstance(error, OSError) and error.strerror:
         return f"{error.strerror}: {error.filename}" if error.filename else error.strerror
     if said and (isinstance(error, (ValueError, RuntimeError, OSError)) or type(error) is Exception):

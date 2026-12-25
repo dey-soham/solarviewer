@@ -255,7 +255,11 @@ class CompositeControlsMixin:
         composite = made_of(choice, self._shown_image(), around.spectrum(), self.composite)
         if self.set_composite(composite, around):
             what = "Composite" if composite.colour else "Contours"
-            self.show_status_message(f"{what} of {len(composite.layers)} frequencies: C shows the image alone")
+            drawn = len(self.shown_composite().facts.shown)
+            of = f"{drawn} frequenc{'y' if drawn == 1 else 'ies'}"
+            if drawn < len(composite.layers):
+                of += f", {len(composite.layers) - drawn} not drawn"
+            self.show_status_message(f"{what} of {of}: C shows the image alone")
 
 
 class CompositeCommandsMixin:

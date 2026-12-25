@@ -307,7 +307,7 @@ class Around:
             own = frequency_text(self.own.frequency)
             return f"The folder has one frequency, {own}, and no FREQ_…MHz folders beside it"
         if self.own.time is None:
-            return "No time in its header, to find those of the other frequencies by"
+            return "No time in its header to find the other frequencies by"
         return f"No image of another frequency within {self._near():.3g} s of this one"
 
     def _near(self):
