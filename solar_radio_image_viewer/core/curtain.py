@@ -74,6 +74,8 @@ class Curtain:
                 self.picture = None
             else:
                 self.show(self.picture, self.title)
+        if self._pane.page is not None:
+            self._pane.page.player.redrawn(self._pane)
 
     def _place_now(self):
         pane = self._pane

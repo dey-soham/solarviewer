@@ -90,6 +90,12 @@ def end_busy():
         QApplication.restoreOverrideCursor()
 
 
+def is_busy():
+    """Whether work goes on: what is called now, by a timer or a signal, comes
+    in the middle of it."""
+    return _depth > 0
+
+
 def reset():
     """Forget every begin_busy() left open, after an unexpected error cut
     the work short (the crash handler removes the cursors themselves)."""

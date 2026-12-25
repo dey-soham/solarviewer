@@ -694,7 +694,8 @@ class CanvasMixin:
         and the data range it covers; (None, None) if there is none to make."""
         im = self.image_plot
         A = im.get_array()
-        if A is None or A.ndim != 2 or im.origin != "lower":
+        # (nor of the image that is not the one on screen: core/playback.py)
+        if A is None or A.ndim != 2 or im.origin != "lower" or self.passing is not None:
             return None, None
         rows, cols = A.shape
         x1, x2, y1, y2 = im.get_extent()
@@ -734,6 +735,13 @@ class CanvasMixin:
         page = getattr(self, "page", None)
         if page is not None:
             page.sync.view_settled(self)
+
+    def view_moves(self):
+        """Whether the view is on its way: glides, is dragged, or has yet to
+        be drawn where it came to."""
+        return self._is_panning or any(
+            timer.isActive() for timer in (self._zoom_timer, self._settle_timer)
+        ) or self._view_preview.isVisible()
 
     def _on_canvas_drawn(self, event):
         ax = self._nav_axes()
@@ -898,6 +906,9 @@ class CanvasMixin:
         pixel = pixel_at(x, y, self.current_image_data.shape)
         if pixel is None:
             self.cursor_readout.show_cursor("", world, "", state=READOUT_HINT)
+            return
+        if self.passing is not None:  # (the values are of the pane's own image)
+            self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, "")
             return
         value = _format_value(self.current_image_data[pixel], self.value_unit())
         # With a radial filter drawn, or the background taken away, the

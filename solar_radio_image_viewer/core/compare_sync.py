@@ -211,8 +211,9 @@ def format_angle(degrees):
 
 
 def value_at(pane, x, y):
-    """The image's value at pixel (x, y), or None off the image."""
-    data = pane.current_image_data
+    """The image's value at pixel (x, y), or None off the image (and while
+    another one is on the screen, core/playback.py)."""
+    data = pane.current_image_data if pane.passing is None else None
     pixel = pixel_at(x, y, data.shape) if data is not None else None
     if pixel is None:
         return None
@@ -448,6 +449,26 @@ class PaneSync:
                 break
 
     # --------------------------------------------------------- frames
+    def stepping_with(self, leader):
+        """The panes that step to another file with ``leader``."""
+        if not self.on["frames"] or not leader.linked:
+            return []
+        return [
+            pane
+            for pane in self.page.panes
+            if pane is not leader and pane.linked and pane._file_list
+        ]
+
+    @contextmanager
+    def at_once(self, panes):
+        """``panes`` go over to other images together: of several, none leads
+        the others meanwhile."""
+        outer, self._busy = self._busy, self._busy or len(panes) > 1
+        try:
+            yield
+        finally:
+            self._busy = outer
+
     @contextmanager
     def stepping(self, leader):
         """``leader`` steps to another file. With the panes about to step
@@ -469,11 +490,7 @@ class PaneSync:
         the range shared, they open in the leader's range."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
-        panes = [
-            pane
-            for pane in self.page.panes
-            if pane is not leader and pane.linked and pane._file_list
-        ]
+        panes = self.stepping_with(leader)
         shown = leader._shown_display() if self.on["range"] else None
         self._busy = True
         task = begin_activity(None, self.page, blocking=False)
