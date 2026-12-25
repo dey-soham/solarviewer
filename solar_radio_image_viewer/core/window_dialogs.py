@@ -26,7 +26,7 @@ class WindowDialogsMixin:
 
     Host attributes/methods used:
 
-    ``_open_dialogs``, ``tab_widget``
+    ``_open_dialogs``, ``_show_one``, ``tab_widget``
     """
 
     def _show_and_keep(self, dialog):
@@ -146,6 +146,12 @@ class WindowDialogsMixin:
         except Exception:
             logger.exception("Could not open Convert units")
             show_error(self, "Could not open Convert units", OPEN_FAILED, traceback.format_exc())
+
+    def show_radio_calculator(self):
+        """The Solar radio calculator, beside the image: the one window of it."""
+        from ..dialogs import RadioCalculatorDialog
+
+        self._show_one(RadioCalculatorDialog)
 
     def show_format_conversion_dialog(self):
         """Show the dialog for batch format conversion (CASA \u2194 FITS)"""

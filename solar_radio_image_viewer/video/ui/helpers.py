@@ -3,16 +3,14 @@ Small helpers of the Create Video window: output formats, frame size
 presets, durations, its form controls, and images of the main window.
 """
 
-import math
 import os
 
-from PyQt5.QtCore import Qt, pyqtSignal
+from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -138,53 +136,6 @@ def line_up_forms(container):
     labels = [name for form in container.findChildren(Form) for name, _ in form.rows if name]
     if labels:
         same_width(*labels)
-
-
-class NumberEdit(QLineEdit):
-    """A field for a number of any size: shown with six figures, as the main
-    window shows its range, and kept in full. A number counts as it is
-    typed; text that is none goes back to the number on leaving the field."""
-
-    valueChanged = pyqtSignal(float)
-
-    def __init__(self, value=0.0, parent=None):
-        super().__init__(parent)
-        self._value = math.nan
-        self.textEdited.connect(self._typed)
-        self.editingFinished.connect(self._show)
-        self.setValue(value)
-
-    @staticmethod
-    def _number(text):
-        """The number ``text`` says, or None."""
-        try:
-            value = float(text.strip())
-        except ValueError:
-            return None
-        return value if math.isfinite(value) else None
-
-    def value(self):
-        return self._value
-
-    def setValue(self, value):
-        value = float(value)
-        changed = value != self._value
-        self._value = value
-        self._show()
-        if changed:
-            self.valueChanged.emit(value)
-
-    def _typed(self, text):
-        value = self._number(text)
-        if value is not None and value != self._value:
-            self._value = value
-            self.valueChanged.emit(value)
-
-    def _show(self):
-        if self._number(self.text()) != self._value:  # (else as it was typed)
-            self.setText(f"{self._value:.6g}")
-        # A long number would otherwise show its end, hiding sign and digits
-        self.setCursorPosition(0)
 
 
 def _format_duration(seconds):

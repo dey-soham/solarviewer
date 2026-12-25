@@ -18,6 +18,7 @@ from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
 from ..tools.roi_stats import RegionLayer
+from .curtain import Curtain
 
 logger = logging.getLogger(__name__)
 
@@ -257,6 +258,8 @@ class CanvasMixin:
         # Moving views show a picture until they settle; see _ViewPreview
         self._view_preview = _ViewPreview(self.canvas)
         self.canvas.view_preview = self._view_preview  # (the ruler's line waits for it)
+        # Pictures of other images, passing before this one (core/playback.py)
+        self.curtain = Curtain(self)
         # The regions, over everything else on the canvas
         self._region_layer = RegionLayer(self)
         # ...and the Annotate tool's handles (tools/annotations.py)
@@ -282,6 +285,14 @@ class CanvasMixin:
         stack = getattr(self, "_canvas_stack", None)
         if stack is not None:
             stack.setCurrentIndex(1 if shown else 0)
+
+    def prepare_unseen(self):
+        """An image is to be drawn in this pane before it is on screen (in a
+        tab behind the others): the canvas is there, and as fine as the
+        screen. Matplotlib asks for that only as the canvas is first shown,
+        and would then draw the image a second time."""
+        self._show_canvas_page()
+        self.canvas._update_pixel_ratio()
 
     def show_empty_hint(self):
         """Show the empty state (while no image is shown), and say on the
@@ -696,7 +707,8 @@ class CanvasMixin:
         and the data range it covers; (None, None) if there is none to make."""
         im = self.image_plot
         A = im.get_array()
-        if A is None or A.ndim != 2 or im.origin != "lower":
+        # (nor of the image that is not the one on screen: core/playback.py)
+        if A is None or A.ndim != 2 or im.origin != "lower" or self.passing is not None:
             return None, None
         rows, cols = A.shape
         x1, x2, y1, y2 = im.get_extent()
@@ -737,9 +749,17 @@ class CanvasMixin:
         if page is not None:
             page.sync.view_settled(self)
 
+    def view_moves(self):
+        """Whether the view is on its way: glides, is dragged, or has yet to
+        be drawn where it came to."""
+        return self._is_panning or any(
+            timer.isActive() for timer in (self._zoom_timer, self._settle_timer)
+        ) or self._view_preview.isVisible()
+
     def _on_canvas_drawn(self, event):
         ax = self._nav_axes()
         self._drawn_view = (ax, ax.get_xlim(), ax.get_ylim()) if ax else None
+        self.curtain.redrawn()
         self._view_preview.hide()
         self.annotation_picture_stale()
         self._refresh_overlays()
@@ -899,6 +919,9 @@ class CanvasMixin:
         pixel = pixel_at(x, y, self.current_image_data.shape)
         if pixel is None:
             self.cursor_readout.show_cursor("", world, "", state=READOUT_HINT)
+            return
+        if self.passing is not None:  # (the values are of the pane's own image)
+            self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, "")
             return
         value = _format_value(self.current_image_data[pixel], self.value_unit())
         # With a radial filter drawn, or the background taken away, the

@@ -6,8 +6,9 @@ Video creation from sequences of FITS/CASA images.
   tabs, preview and worker in ``ui``
 - ``frame_data``: the image of a frame, as the main window shows it
 - ``coordinates``, ``titles``, ``overlays``, ``annotations``, ``lightcurve``,
-  ``utils``: frames in other coordinates; their titles; solar disk, beam and
-  grid; the main window's annotations; the line plot; contour layers
+  ``utils``: frames in other coordinates; their titles; solar disk, beam,
+  grids and scale bar; the main window's annotations; the line plot; contour
+  layers
 - ``output``: the files a video is saved as; ``remote_video``: images on a server
 
 Submodules are imported explicitly; this ``__init__`` stays empty so that

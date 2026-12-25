@@ -172,6 +172,7 @@ _MENU_KEYS = (
     ("Ctrl+Q", "{File → Exit}"),
     ("Ctrl+D", "{View → Switch to light mode} (or to dark mode)"),
     ("F11", "{View → Toggle fullscreen}"),
+    ("Ctrl+K", "{View → Command palette…}"),
     ("Ctrl+L", "{View → Log console}"),
     ("Ctrl+M", "{Image → Image metadata…}"),
     ("F5", "{Image → Display presets → Auto}"),
@@ -229,8 +230,9 @@ SECTIONS = (
         Heading("Start SolarViewer"),
         Bullets((
             "From a terminal: %%solarviewer%% (or %%sv%%); with images or folders to open them at once, "
-            "each in a tab, as in %%solarviewer image.fits%%.",
-            "%%--fast%% starts with **Fast load** on, %%--light%% in the light theme; %%--install%% "
+            "each in a tab, as in %%solarviewer image.fits%%; with a saved session ([[sessions]]) to open "
+            "all that is in it.",
+            "%%--fast%% starts with **Fast load** on, %%--theme light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
             "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
             "%%viewsolaractivity%%, %%heliobrowser%%, %%viewcaltable%% and %%viewlogs%%.",
@@ -270,6 +272,13 @@ SECTIONS = (
         Para("One window holds the images: they are opened, shown, measured and saved here. "
              "The numbers on the drawing match the list under it."),
         Figure("main-window", _MAIN_WINDOW_LEGEND),
+        Heading("Find a command by its name"),
+        Para("{View → Command palette…|Ctrl+K} opens a field over the window: type a few letters of what "
+             "you look for and press `Enter`. It finds the commands of the menus, the inspector's "
+             "switches, the Stokes products, stretches and colormaps, the layouts, the open tabs, the "
+             "recent files, and the images of the open folder by a part of their names. What cannot be "
+             "used now is greyed, and says why."),
+        Button("Command palette… (Ctrl+K)", "View → Command palette…"),
         Tip("{View → Switch to light mode|Ctrl+D} switches SolarViewer, and the windows opened from it, "
             "between the dark and the light theme (in the light theme it reads **Switch to dark "
             "mode**). {File → Preferences…|Ctrl+,} has the theme too, the size of text and controls "
@@ -284,9 +293,10 @@ SECTIONS = (
                  "A CASA image is a folder: double-click it, or select it and press **Open**.",
                  "File → Open image…"),
             "Type or paste a path in the path field (**FITS file or CASA image**) and press `Enter`; "
-            "a folder opens at its first image. "
-            "An empty tab offers **Open file…** and **Paste path**, and lists the latest images "
-            "under **Recent**.",
+            "a folder opens at its first image.",
+            "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
+            "session, a server, a download. **Paste path** opens the path on the clipboard. Under "
+            "**Recent** are the last files opened, each with a small picture of it.",
             "{File → Open recent} lists the last 30 images and spectra opened; the status bar shows "
             "the full path of the one under the pointer. **Clear list** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
@@ -346,6 +356,38 @@ SECTIONS = (
             "**Image metadata** lists its axes.",
             "An image without sky coordinates is shown in pixels; the beam, the solar disk and "
             "Solar XY do not apply to it.",
+        )),
+    )),
+    Section("sessions", "Images", "Sessions", (
+        Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
+             "side by side, and of each image what is shown of it, its range and colours, its overlays "
+             "and contours, the zoom, the regions and the annotations. The images themselves stay where "
+             "they are: a session only says which they are."),
+        Steps((
+            Item("{File → Save session…} saves what is open to a small file (.svsession).",
+                 "File → Save session…"),
+            Item("{File → Open session…} opens it as it was. So do {File → Open recent}, the file dropped "
+                 "on the window, and %%solarviewer burst.svsession%%.",
+                 "File → Open session…"),
+            "With images open, SolarViewer asks first: **Open here** closes the tabs that are open, "
+            "**Add to the open tabs** keeps them. The tab that was in front comes first; **Cancel** "
+            "keeps what has opened so far.",
+        )),
+        Bullets((
+            "Saved in the folder of its images, a session can be moved or given to others together "
+            "with that folder.",
+            "Images that are gone are named in one message, and the rest opens.",
+            "An image on a server opens once you connect to that server again, which its tab offers. "
+            "A session never holds a password.",
+        )),
+        Heading("The last session"),
+        Bullets((
+            "SolarViewer keeps what is open by itself, once a minute and when it is closed: "
+            "{File → Reopen last session} brings it back.",
+            "If SolarViewer did not close as it should, the next start offers **Restore what was open** "
+            "under **Recent**.",
+            "{File → Preferences…|Ctrl+,}, **Startup**, **Start with**: **The last session** opens it at "
+            "every start, unless SolarViewer is started with a file.",
         )),
     )),
     Section("display", "Images", "Display", (
@@ -409,13 +451,23 @@ SECTIONS = (
             "(**Subtract the F corona and stray light**) does the same.",
         )),
         Heading("Overlays"),
-        Para("The **Overlays** block of the **Display** tab draws on the image: **Beam** (the "
-             "restoring beam, at the bottom left), **Grid** (coordinate lines), **Solar disk** (the "
-             "limb) and **Contours** (see [[contours]]). The gear beside each opens its settings: "
-             "colours and lines, the levels of the contours, and for **Solar disk** also its centre "
-             "and size (the **Position** tab), to put a limb drawn in the wrong place right. "
-             "**Plot style…**, beside the heading, sets the title, labels, fonts, colours and "
-             "margins of the plot."),
+        Para("The **Overlays** block of the **Display** tab draws on the image. The gear beside each "
+             "switch opens its settings; **Plot style…**, beside the heading, sets the title, labels, "
+             "fonts, colours and margins of the plot."),
+        Bullets((
+            "**Beam**: the restoring beam, at the bottom left. **Coordinate grid**: lines of RA and "
+            "Dec, or of Solar X and Y. **Contours**: see [[contours]].",
+            "**Solar disk**: the limb. Its settings also give its centre and size (the **Position** "
+            "tab), to put a limb drawn in the wrong place right, and draw **Plasma levels**: circles "
+            "at the heights where the corona's plasma frequency is the image's frequency "
+            "(**Fundamental**) or half of it (**Harmonic**), in the density model you choose.",
+            "**Sun grid**: heliographic longitudes and latitudes on the disk, as the image's observer "
+            "saw it on that day. **Stonyhurst** longitudes count from the meridian facing the Earth "
+            "(W30 is 30° west of it), **Carrington** ones turn with the Sun. The lines are nearer "
+            "together the closer you zoom, or as far apart as you set.",
+            "**Scale bar**: a bar of a round length (solar radii, minutes or seconds of arc, or Mm) "
+            "that fits the zoom, and a compass: north and east, and in RA/Dec the Sun's north (☉).",
+        )),
         Heading("Image"),
         Para("This block gives the image's size, its Max, the noise in the RMS box (**Box RMS**) and "
              "the positive dynamic range (**Pos. DR**). The **Statistics** tab has more ([[regions]])."),
@@ -668,11 +720,11 @@ SECTIONS = (
             "sky shows **No overlap**.",
             "A region drawn in one pane is drawn in the panes that follow it, at the same place on the "
             "sky.",
-            "The **Compare** tab of the inspector turns **Axes**, **Colorbar**, **Solar disk** and "
-            "**Grid** on or off in every pane. **Apply to all panes** (there, and in the **Editing** "
-            "row over the inspector's tabs) gives every pane the active pane's colormap, stretch, "
-            "gamma and overlay switches (not its contours), and its range where the Stokes product "
-            "and unit match.",
+            "The **Compare** tab of the inspector turns **Axes**, **Colorbar**, **Solar disk**, "
+            "**Coordinate grid**, **Sun grid** and **Scale bar** on or off in every pane. **Apply to "
+            "all panes** (there, and in the **Editing** row over the inspector's tabs) gives every "
+            "pane the active pane's colormap, stretch, gamma and overlays with their settings (not "
+            "its contours), and its range where the Stokes product and unit match.",
         )),
         Heading("The values side by side"),
         Para("**Values at cursor**, under the cursor readout, gives the value under the pointer in "
@@ -720,7 +772,8 @@ SECTIONS = (
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (
-        Para("The **Tools** menu makes new image files from others. **Solar phase centre shift** "
+        Para("The **Tools** menu makes new image files from others, and has a calculator. **Solar "
+             "phase centre shift** "
              "works on one image or a folder of them; **Transform coordinates**, **Convert units** "
              "and **Convert image format** work on a folder of images (for one image, use "
              "{File → Export image as}: see [[exporting]]). Each of these opens a window with the "
@@ -744,8 +797,20 @@ SECTIONS = (
             "(Jy/beam).",
             "{Tools → Convert image format…} converts between FITS files and CASA images. The CASA "
             "image of a helioprojective (Solar X/Y) FITS file is in RA/Dec.",
-            "{Tools → Create video…}, at the end of the menu, makes a video of a series of images: "
-            "see [[videos]].",
+            "{Tools → Create video…} makes a video of a series of images: see [[videos]].",
+        )),
+        Heading("Solar radio calculator"),
+        Para("{Tools → Solar radio calculator…} stays open beside the image. **From the image** fills in "
+             "the image's frequency, beam and date; a button beside each result copies it, and the "
+             "tooltips name the source of every formula."),
+        Bullets((
+            "**Plasma**: from a plasma frequency to the electron density and the height it comes from in "
+            "a density model, or the other way round, and the gyrofrequency of a magnetic field.",
+            "**Drift**: the speed of a burst's source, from two points of its lane or from a drift rate.",
+            "**Beam**: the resolution of a baseline, between Jy/beam and K for a beam, and between Jy "
+            "and solar flux units.",
+            "**Sun**: its angular radius, distance, P, B0 and L0 on a date, and between seconds of arc, "
+            "km and solar radii there.",
         )),
         Heading("In the windows for a folder"),
         Bullets((
@@ -771,8 +836,8 @@ SECTIONS = (
             "range, contours, overlays.",
             Item("Open {Tools → Create video…}: the window starts with the images of that image's "
                  "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
-                 "beam, grid, annotations and plot appearance, and a range found in each frame where "
-                 "a preset finds it in each image. Press **Use current view** (in **Input**) to take "
+                 "beam, grids, scale bar, annotations and plot appearance, and a range found in each "
+                 "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
                  "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
                  "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
                  "contours only.", "Tools → Create video…"),
@@ -782,8 +847,8 @@ SECTIONS = (
             "first contour layer that is a series), and the **Stokes**.",
             "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
             "out), **Display** (colormap, stretch, range, difference movies, frame size, "
-            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grid, a line plot "
-            "under the image) and **Output** (the file, its format, frames per second).",
+            "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grids, scale bar, a "
+            "line plot under the image) and **Output** (the file, its format, frames per second).",
             "The preview at the right shows a frame as it will be written; the slider under it goes "
             "through the frames, and a click on one in the **Frames** tab shows it. Drag a box on "
             "the preview, or use the zoom buttons above it, to set the video's region.",
@@ -1115,7 +1180,8 @@ SECTIONS = (
             Item("**The disk fills up.** {File → Manage cache…} (it shows the total, as **Manage cache "
                  "(32.2 MB)…**) lists what SolarViewer keeps: server files, spectrum slices, the masks "
                  "drawn on dynamic spectra (clearing them forgets the masks), solar activity data, "
-                 "Helioviewer frames, calibration tables and other small downloads, and SunPy's data. "
+                 "Helioviewer frames, the pictures of the recent files, calibration tables and other "
+                 "small downloads, and SunPy's data. "
                  "It clears what you tick. What you download with the **Download** menu is not in it: "
                  "delete that from its folder (%%~/solar_data%% at first).",
                  "File → Manage cache…"),
@@ -1613,8 +1679,8 @@ class MainWindowFigure(QWidget):
         marks[7] = (1000 - gap - r, 136)
         # The Display tab: overlays, intensity range, the image's summary
         self._text(painter, scale, 714, 170, "OVERLAYS", accent, 10, bold=True)
-        for i, name in enumerate(("Beam", "Grid", "Solar disk", "Contours")):
-            left, middle = 714 + 142 * (i % 2), 194 + 24 * (i // 2)
+        for i, name in enumerate(("Beam", "Coordinate grid", "Solar disk", "Sun grid", "Contours", "Scale bar")):
+            left, middle = 714 + 142 * (i % 2), 190 + 19 * (i // 2)
             self._box(painter, (left, middle - 4, 16, 8), off, None, 4)
             self._text(painter, scale, left + 24, middle, name, dim, 11)
             painter.setPen(QPen(QColor(dim), 1.2))

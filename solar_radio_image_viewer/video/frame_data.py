@@ -161,7 +161,7 @@ def _read_planes(source, header, stokes, options):
     from astropy.io import fits
 
     labels, axis = fits_stokes_labels(header), fits_stokes_axis(header)
-    with fits.open(source, memmap=True) as hdul:
+    with fits.open(source) as hdul:
         data = hdul[0].data
         if data is None or data.ndim < 2:
             raise FrameError("has no pixels")

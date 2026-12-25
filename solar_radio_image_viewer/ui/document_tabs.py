@@ -83,6 +83,10 @@ class DocumentTabBar(QTabBar):
         known = self._known(index)
         return known["given"] or known["name"]
 
+    def given_name(self, index):
+        """The name the user gave the tab, "" if none."""
+        return self._known(index)["given"]
+
     def describe(self, index, name, caption=""):
         """The tab shows the image ``name``, told from others by ``caption``."""
         self._keep(index, name=name, caption=caption)
@@ -181,6 +185,12 @@ class DocumentTabs(QStackedWidget):
         self._bar.addTab(text)
         self._relayout()
         return index
+
+    def insertTab(self, index, page, text):
+        """A tab before the one at ``index``; the current one stays."""
+        self.insertWidget(index, page)
+        self._bar.insertTab(index, text)
+        self._relayout()
 
     def removeTab(self, index):
         page = self.widget(index)

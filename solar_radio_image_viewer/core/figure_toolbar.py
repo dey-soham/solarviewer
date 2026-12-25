@@ -16,13 +16,14 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from ..ui.icons import get_resource_path, launcher_icon, themed_icon
+from ..ui.icons import get_resource_path, launcher_icon
 from ..ui.styles import SPACE_S, themed
 from ..ui.widgets import segmented
 from ..tools import (
     RegionMode,
 )
 from ..tools.annotation_ui import tool_icon
+from .playback import APART
 
 logger = logging.getLogger(__name__)
 
@@ -165,11 +166,10 @@ class FigureToolbarMixin:
 
     Host attributes/methods used:
 
-    ``_on_first_file``, ``_on_last_file``,
-    ``_on_next_file``, ``_on_prev_file``, ``_show_filter_dialog``,
-    ``_show_playlist_dialog``, ``_toggle_annotate_mode``, ``_toggle_profile_mode``,
-    ``_toggle_ruler_mode``, ``reset_view``, ``set_region_mode``,
-    ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
+    ``_on_first_file``, ``_on_last_file``, ``_show_filter_dialog``,
+    ``_show_playlist_dialog``, ``step_by_button``, ``_toggle_annotate_mode``,
+    ``_toggle_profile_mode``, ``_toggle_ruler_mode``, ``reset_view``,
+    ``set_region_mode``, ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
     """
 
     def _tool_action(self, icon, tip, slot=None, checkable=False):
@@ -234,13 +234,13 @@ class FigureToolbarMixin:
             checkable=True,
         )
         self.ruler_action = self._tool_action(
-            themed_icon("ruler.png"),
+            launcher_icon("ruler.png"),
             "Ruler (L): click two points to measure the angle between them",
             checkable=True,
         )
         self.ruler_action.toggled.connect(self._toggle_ruler_mode)
         self.profile_action = self._tool_action(
-            themed_icon("profile.png"),
+            launcher_icon("profile.png"),
             "Profile (P): plot the values along a line, or through a point",
             checkable=True,
         )
@@ -262,6 +262,7 @@ class FigureToolbarMixin:
         ]
         for action in tools:
             action_group.addAction(action)
+        self._tool_tips = {action: action.toolTip() for action in tools}
         layout.addWidget(segmented([self._tool_button(action) for action in tools]))
         # Room for the page's controls that go with the tools (see
         # core.compare.ImagePage, which moves them into the active pane's bar)
@@ -278,7 +279,7 @@ class FigureToolbarMixin:
             "First file in the folder", self._on_first_file, NAV_MARKS["first"]
         )
         self._prev_file_btn = self._nav_button(
-            "Previous file in the folder", self._on_prev_file, NAV_MARKS["prev"]
+            "Previous file in the folder", lambda: self.step_by_button("prev"), NAV_MARKS["prev"]
         )
         self._file_pos_label = QLabel("—/—")
         self._file_pos_label.setObjectName("Meta")
@@ -289,7 +290,7 @@ class FigureToolbarMixin:
             self._file_pos_label.fontMetrics().horizontalAdvance("00/000") + 8
         )
         self._next_file_btn = self._nav_button(
-            "Next file in the folder", self._on_next_file, NAV_MARKS["next"]
+            "Next file in the folder", lambda: self.step_by_button("next"), NAV_MARKS["next"]
         )
         self._last_file_btn = self._nav_button(
             "Last file in the folder", self._on_last_file, NAV_MARKS["last"]
@@ -341,7 +342,7 @@ class FigureToolbarMixin:
                 self.zoom_60arcmin_action,
             )
         }
-        self.offer_zoom(False)
+        self.offer_tools(False)
         self.zoom_label = QLabel("—")
         self.zoom_label.setToolTip("How far the image is zoomed in: 100% shows all its width")
         self.zoom_label.setMinimumWidth(self.zoom_label.fontMetrics().horizontalAdvance("0000%"))
@@ -354,6 +355,9 @@ class FigureToolbarMixin:
             self._tool_button(self.zoom_60arcmin_action),
         ]
         layout.addWidget(segmented(zoom_buttons))
+        # A movie goes on while the view is changed; a step sees to it itself
+        for button in (*zoom_buttons, self._prev_file_btn, self._next_file_btn):
+            button.setProperty(APART, True)
         # What goes first in a narrow window: the keys { } and 1 do the same
         bar.optional = [
             [self._first_file_btn, self._last_file_btn],
@@ -366,8 +370,9 @@ class FigureToolbarMixin:
         layout.addLayout(self.page_controls_slot)
         return bar
 
-    def offer_zoom(self, offered):
-        """The zoom buttons, greyed while there is no image to zoom."""
-        for action, tip in self._zoom_tips.items():
+    def offer_tools(self, offered):
+        """The tools and the zoom buttons, greyed while there is no image to
+        use them on."""
+        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items()):
             action.setEnabled(offered)
             action.setToolTip(tip if offered else f"{tip}\nOpen an image first")

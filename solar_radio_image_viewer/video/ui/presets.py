@@ -20,11 +20,13 @@ from PyQt5.QtWidgets import (
 from ...processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
+    DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
 )
 from ...ui.background import Cancelled
+from ...ui.widgets import NumberEdit
 from ..lightcurve import default_line_plot
-from .helpers import NumberEdit
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,8 @@ class PresetsMixin:
         "show_solar_disk_check",
         "show_beam_check",
         "show_grid_check",
+        "show_sun_grid_check",
+        "show_scale_bar_check",
         "show_annotations_check",
         "output_file_edit",
         "format_combo",
@@ -142,6 +146,8 @@ class PresetsMixin:
             "solar_disk_style": self.solar_disk_style,
             "beam_style": self.beam_style,
             "grid_style": self.grid_style,
+            "sun_grid_style": self.sun_grid_style,
+            "scale_bar_style": self.scale_bar_style,
             "plot_settings": self.plot_settings,
             "plot_settings_source": self._plot_settings_source,
             "annotations": self.annotations,
@@ -194,6 +200,8 @@ class PresetsMixin:
             ("solar_disk_style", DEFAULT_SOLAR_DISK_STYLE),
             ("beam_style", DEFAULT_BEAM_STYLE),
             ("grid_style", DEFAULT_GRID_STYLE),
+            ("sun_grid_style", DEFAULT_SUN_GRID_STYLE),
+            ("scale_bar_style", DEFAULT_SCALE_BAR_STYLE),
         ):
             setattr(self, name, dict(defaults, **(state.get(name) or {})))
         shown = self._defaults["widgets"] | state.get("widgets", {})

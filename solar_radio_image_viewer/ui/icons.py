@@ -3,6 +3,7 @@ Paths to package resources (icons, fonts) and theme-aware icon lookup.
 """
 
 import os
+from functools import lru_cache
 
 # Package root (solar_radio_image_viewer/), where assets/ lives
 PACKAGE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -43,10 +44,16 @@ def launcher_icon(icon_name, size=16):
     button is disabled (Qt draws a vector icon the same either way): an
     SVG icon is redrawn in the palette's disabled colour, like disabled
     text, and any other icon fades."""
+    return _drawn_icon(themed_icon(icon_name), size, _disabled_colour())
+
+
+@lru_cache(maxsize=None)
+def _drawn_icon(path, size, disabled):
+    """The icon of ``launcher_icon``, drawn once for all the buttons it is
+    on: a tab has some forty."""
     from PyQt5.QtCore import Qt
     from PyQt5.QtGui import QIcon, QPainter, QPixmap
 
-    path = themed_icon(icon_name)
     if path.endswith(".svg"):
         # Built from pixmaps alone: an icon read from the SVG file would
         # draw the file afresh for any size it has no pixmap for, with
@@ -54,7 +61,7 @@ def launcher_icon(icon_name, size=16):
         icon = QIcon()
         for pixels in (size, size * 2):
             normal = _svg_pixmap(path, pixels)
-            greyed = _svg_pixmap(path, pixels, _disabled_colour())
+            greyed = _svg_pixmap(path, pixels, disabled)
             if normal is None or greyed is None:
                 break
             icon.addPixmap(normal, QIcon.Normal)
@@ -122,16 +129,16 @@ TRANSPORT_SHAPES = {
 }
 
 
-def transport_icon(kind, palette):
+def transport_icon(kind, palette, ink="text_strong"):
     """The icon of a playback button (``first``, ``previous``, ``play``,
-    ``pause``, ``next``, ``last``) in the theme's colours, greyed when its
-    button is disabled. Painted, so it follows a theme change when asked
-    again."""
+    ``pause``, ``next``, ``last``) in the theme's colours (``ink`` of its
+    palette), greyed when its button is disabled. Painted, so it follows a
+    theme change when asked again."""
     from PyQt5.QtCore import QPointF, Qt
     from PyQt5.QtGui import QColor, QIcon, QPainter, QPixmap, QPolygonF
 
     icon = QIcon()
-    for mode, key in ((QIcon.Normal, "text_strong"), (QIcon.Disabled, "disabled")):
+    for mode, key in ((QIcon.Normal, ink), (QIcon.Disabled, "disabled")):
         for scale in (1, 2):
             pixmap = QPixmap(16 * scale, 16 * scale)
             pixmap.fill(Qt.transparent)

@@ -94,6 +94,18 @@ def day_alone(header):
     return utc_time(text) is None and utc_time(f"{text}T00:00:00") is not None
 
 
+def observed_at(header):
+    """When the image with the FITS ``header`` was observed (a Time; the start
+    of the day if it gives the day alone, see day_alone), or None if it does
+    not say: for the solar disk and what is drawn with it. Raises ValueError
+    for a date that cannot be read."""
+    from ..processing.series_frames import utc_time
+
+    # (DATE is when the file was written: better than nothing)
+    date = header_time(header) or header.get("T_OBS") or header.get("DATE")
+    return Time(utc_time(date) or str(date).replace("/", "-")) if date else None
+
+
 def image_time(header):
     """When the image with the FITS ``header`` was taken (a Time), its day and
     its time together or written apart. Raises ValueError, which says why, for
@@ -274,7 +286,7 @@ def solar_north_angle(axes):
     return float(np.rad2deg(np.arctan2(north @ east, north @ up)))
 
 
-_sun_seen = {}  # (image, its time of change, obstime) -> sun_radec's answer
+_sun_seen = {}  # (image, its time of change, obstime) -> _sun_for's answer
 
 
 def _quietly(call, *args):
@@ -300,6 +312,19 @@ def sun_radec(image, header, obstime):
     Solar X = Y = 0. For an image that does not say where the telescope was
     (the conversion refuses it), or without a path, it is the Sun seen from
     the Earth's centre, and the name is None."""
+    return _sun_for(image, header, obstime)[0]
+
+
+def sun_axes(image, header, obstime):
+    """The Sun's axes in RA/Dec (see solar_axes) for the image that
+    ``sun_radec`` gives the Sun's centre for, whose arguments these are."""
+    axes = _sun_for(image, header, obstime)[1]
+    return solar_axes(None, obstime) if axes is None else axes
+
+
+def _sun_for(image, header, obstime):
+    """(sun_radec's answer, the axes it is from: None for the Sun seen from
+    the Earth's centre)."""
     from astropy.coordinates import get_sun
 
     try:
@@ -318,9 +343,10 @@ def sun_radec(image, header, obstime):
             observer = name = None
     if observer is None:
         sun = get_sun(obstime)
-        answer = (float(sun.ra.deg), float(sun.dec.deg), None)
+        answer = (float(sun.ra.deg), float(sun.dec.deg), None), None
     else:
-        answer = (*radec_of(solar_axes(observer, obstime)[0]), name)
+        axes = solar_axes(observer, obstime)
+        answer = (*radec_of(axes[0]), name), axes
     if key is not None:
         if len(_sun_seen) >= 64:
             _sun_seen.pop(next(iter(_sun_seen)))

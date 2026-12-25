@@ -23,6 +23,8 @@ from ..ui.recent_files import (
 )
 from ..ui.styles import theme_manager
 from .file_navigation import what_to_open
+from .session import SESSION
+from .timeline import TIMELINE
 
 logger = logging.getLogger(__name__)
 
@@ -93,17 +95,20 @@ class MenusMixin:
     ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
-    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``disconnect_remote``,
+    ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
+    ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
     ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
     ``handle_add_tab``, ``launch_data_downloader_gui``,
-    ``launch_radio_data_downloader_gui``, ``open_helioviewer_browser``,
+    ``launch_radio_data_downloader_gui``, ``offer_sessions``,
+    ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
     ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
-    ``show_cache_manager``, ``show_coordinate_transformation_dialog``,
+    ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
     ``show_noaa_events_viewer``, ``show_phase_shift_dialog``,
+    ``show_radio_calculator``,
     ``show_remote_connection_dialog``, ``show_remote_file_browser``,
     ``show_unit_conversion_dialog``, ``show_update_dialog``, ``tab_widget``,
     ``tabs``, ``toggle_theme``
@@ -192,6 +197,7 @@ class MenusMixin:
             action.setEnabled(not missing[what])
             action.setStatusTip(missing[what] or tip)
             action.setToolTip(missing[what])
+        self.offer_sessions()
 
     def explain_shortcut(self, event):
         """Qt passes the key of a greyed command on as any other: say in the
@@ -216,6 +222,9 @@ class MenusMixin:
         self.recent_menu = menu.addMenu("Open recent")
         self.recent_menu.aboutToShow.connect(self._fill_recent_menu)
         self.recent_menu.setToolTipsVisible(True)  # (the whole paths)
+
+        menu.addSeparator()
+        self.create_session_commands(menu)
 
         menu.addSeparator()
         self._action(menu, "New tab", self.handle_add_tab, "An empty tab, for another image", "Ctrl+N")
@@ -268,7 +277,7 @@ class MenusMixin:
         self._action(menu, "Exit", self.close, "Quit SolarViewer, and close its windows", "Ctrl+Q")
 
     def _create_view_menu(self, menubar):
-        """View: theme, fullscreen, scroll zoom, log console."""
+        """View: theme, fullscreen, scroll zoom, command palette, log console."""
         menu = menubar.addMenu("&View")
         self.theme_action = self._action(
             menu, "Switch to light mode", self.toggle_theme,
@@ -276,16 +285,27 @@ class MenusMixin:
         self.fullscreen_action = self._action(
             menu, "Toggle fullscreen", self._toggle_fullscreen,
             "Give this window the whole screen, or take it back", "F11")
+        self._switch(
+            menu, "Timeline", TIMELINE,
+            "The images of a folder in time under the image, to play and to go through",
+        ).toggled.connect(self._show_timelines)
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
         menu.addSeparator()
+        self._action(
+            menu, "Command palette…", self.show_command_palette,
+            "Find any command, colormap, tab or file by a few letters of its name", "Ctrl+K")
         self.log_console_action = self._action(
             menu, "Log console", self.show_log_console,
             "What SolarViewer prints and logs, as it comes, and where its log file is", "Ctrl+L")
 
         self._update_theme_action_text()
         theme_manager.register_callback(self._on_theme_changed)
+
+    def _show_timelines(self):
+        for page in self.tabs:
+            page.refresh_timelines()
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,
@@ -323,7 +343,8 @@ class MenusMixin:
                      REGION_NEEDED)
 
     def _create_tools_menu(self, menubar):
-        """Tools: making new images from images, one or a folder of them."""
+        """Tools: making new images from images, one or a folder of them, and
+        videos; the calculator."""
         menu = menubar.addMenu("&Tools")
         self._action(menu, "Solar phase centre shift…", self.show_phase_shift_dialog,
                      "Move the Sun of an image, or of a folder of images, to where it really was", "Ctrl+P")
@@ -336,6 +357,8 @@ class MenusMixin:
         menu.addSeparator()
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")
+        self._action(menu, "Solar radio calculator…", self.show_radio_calculator,
+                     "Plasma levels, drifting bursts, beams and temperatures, the Sun on a date")
         return menu
 
     def _create_download_menu(self, menubar):
@@ -416,7 +439,11 @@ class MenusMixin:
         menu.addSeparator()
         clear = menu.addAction("Clear list")
         clear.setToolTip("Forget these files; the files themselves stay")
-        clear.triggered.connect(clear_recent_images)
+        clear.triggered.connect(self._clear_recent)
+
+    def _clear_recent(self):
+        clear_recent_images()
+        self.refresh_welcome()
 
     def open_recent_image(self, path):
         """Open ``path`` where it belongs (File > Open Recent)."""
@@ -504,6 +531,8 @@ class MenusMixin:
         Of one of several, ``refused`` takes why there is nothing to open."""
         if kind == SPECTRUM:
             return self.open_spectrum(found)
+        if kind == SESSION:
+            return self.open_session(found, refused)
         if found is None:
             self.statusBar().showMessage("Cancelled")
             return None

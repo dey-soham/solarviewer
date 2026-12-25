@@ -1,7 +1,7 @@
 """
 Small pieces shared by the dynamic spectrum viewer: greying a control with
 the reason, the background reader of a server's file, rebinning and noise
-statistics, times, and drift rates (with the Newkirk density model).
+statistics, and times.
 """
 
 import contextlib
@@ -283,36 +283,6 @@ def _channel_medians(data):
     if has_values.any():
         medians[has_values] = np.nanmedian(data[:, has_values], axis=0)
     return medians
-
-
-R_SUN_KM = 695700.0
-
-
-def _newkirk_height(f_mhz, harmonic=1):
-    """Heliocentric distance (solar radii) where the plasma frequency is
-    ``f_mhz / harmonic`` in the Newkirk (1961) density model
-    n = 4.2e4 * 10**(4.32 / r) cm^-3; None outside the model (r <= 1)."""
-    fp = f_mhz / harmonic
-    n = (fp / 8.98e-3) ** 2  # cm^-3 (f_p = 8.98 kHz * sqrt(n))
-    if n <= 4.2e4:
-        return None
-    r = 4.32 / np.log10(n / 4.2e4)
-    return r if r > 1.0 else None
-
-
-def drift_rate(t1, f1, t2, f2):
-    """A burst's drift between two points (seconds, MHz): dict with ``dt``
-    (s), ``df`` (MHz), ``rate`` (MHz/s) and the radial speeds ``v_f`` and
-    ``v_h`` (km/s; fundamental or harmonic emission, Newkirk model; None
-    where the model doesn't reach)."""
-    if t2 < t1:
-        t1, f1, t2, f2 = t2, f2, t1, f1
-    dt, df = t2 - t1, f2 - f1
-    result = {"dt": dt, "df": df, "rate": df / dt if dt else float("nan")}
-    for key, harmonic in (("v_f", 1), ("v_h", 2)):
-        r1, r2 = _newkirk_height(f1, harmonic), _newkirk_height(f2, harmonic)
-        result[key] = (r2 - r1) * R_SUN_KM / dt if dt and r1 and r2 else None
-    return result
 
 
 def _size_text(nbytes):

@@ -25,6 +25,7 @@ from . import helioviewer_api as hv
 from .helioviewer_data import FAILED, LOADING, READY
 from .noaa_events.day_axis import EDGE_ARROW, EDGE_INSET, EDGE_TIP, GUTTER, LINK_INSET, TICK_ROOM, DayAxis, flare_size
 from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_S, SPACE_XS, mono_font, theme_manager, themed
+from .ui.time_ruler import clock, tick_step
 from .ui.widgets import link_button
 
 logger = logging.getLogger(__name__)
@@ -35,14 +36,6 @@ CURRENT = 7  # px, the dot of the frame shown
 DENSE_PX = 6  # px per frame; with less room the marks become one bar
 HINT = "Click to show the nearest frame. Drag to zoom, double-click for the whole range."
 NO_FLARES = "No flares listed for this range"
-TICK_STEPS = (1 / 60, 1 / 30, 1 / 12, 1 / 6, 0.25, 0.5, 1, 2, 3, 4, 6, 12)
-LABEL_ROOM = 56  # px between tick labels
-
-
-def clock(hours):
-    """``16:14:57``: the clock time of ``hours``, past midnight wrapped."""
-    seconds = int(round(hours * 3600)) % 86400
-    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
 
 
 def offset_text(seconds):
@@ -57,13 +50,6 @@ def offset_text(seconds):
         hours = f"{size / 3600:.1f}"
         return f"{sign}{hours[:-2] if hours.endswith('.0') else hours} h"
     return f"{sign}{size / 86400:.0f} d"
-
-
-def _tick_step(hours, width):
-    for step in TICK_STEPS:
-        if step / hours * width >= LABEL_ROOM:
-            return step
-    return TICK_STEPS[-1]
 
 
 class HelioAxis(DayAxis):
@@ -538,7 +524,7 @@ class FrameBand(QWidget):
     def _paint_ruler(self, painter, palette, left, right, bottom):
         span = self.axis.end - self.axis.start
         painter.setFont(self._font(FONT_META, mono=True))
-        step = _tick_step(span, right - left)
+        step = tick_step(span, right - left)
         cursor = self.axis.cursor
         cursor_x = self.axis.x_of(cursor, self) if cursor is not None and self.axis.start <= cursor <= self.axis.end else None
         edge = self._edge_marker()

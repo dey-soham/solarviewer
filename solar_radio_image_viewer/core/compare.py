@@ -75,6 +75,8 @@ from .compare_sync import (
     frame_kind,
     sync_button,
 )
+from .playback import Player
+from .timeline import timeline_shown
 
 logger = logging.getLogger(__name__)
 
@@ -278,22 +280,32 @@ def _tool_button(action):
     return button
 
 
+# The overlays that go from pane to pane with the display: their switches and
+# their styles. (Contours do not: they are of images of their own.)
+SHARED_OVERLAYS = ("beam", "grid", "solar_disk", "sun_grid", "scale_bar")
+
+
 def overlay_box(pane, name):
     """``pane``'s own switch for the overlay ``name`` ("solar_disk", "grid")."""
     return getattr(pane, f"show_{name}_checkbox")
 
 
+def overlay_style(pane, name):
+    """``pane``'s own style (a dictionary) of the overlay ``name``."""
+    return getattr(pane, f"{name}_style")
+
+
 def pane_name(pane):
-    """The name of the file the user opened in ``pane``, or ""."""
-    return os.path.basename((pane.source_path() or "").rstrip("/"))
+    """The name of the file on the screen of ``pane``, as the user opened
+    it, or ""."""
+    return os.path.basename((pane.image_on_screen()[0] or "").rstrip("/"))
 
 
 def pane_caption(pane):
     """What the header says beside the file name: the plot title's parts
     other than the time (the instrument, the frequency), then the time
     of day. "" while there is no image."""
-    title = getattr(pane, "plot_title", "") or ""
-    time = str(getattr(pane, "observation_time", "") or "")
+    _path, title, time = (str(what or "") for what in pane.image_on_screen())
     name = pane_name(pane)
     words = []
     for part in (part.strip() for part in title.split(" · ")):
@@ -452,6 +464,8 @@ class ComparePanel(QWidget):
         for name, tip in (
             ("solar_disk", "Draw the solar disk on every pane"),
             ("grid", "Draw the coordinate grid on every pane"),
+            ("sun_grid", "Draw the Sun's longitudes and latitudes on every pane"),
+            ("scale_bar", "Draw a scale bar and a compass on every pane"),
         ):
             switch = QCheckBox()
             switch.setObjectName("Switch")
@@ -468,7 +482,9 @@ class ComparePanel(QWidget):
             (self.full_axes_switch, "Axes"),
             (self.colorbar_switch, "Colorbar"),
             (self.overlay_switches["solar_disk"], "Solar disk"),
-            (self.overlay_switches["grid"], "Grid"),
+            (self.overlay_switches["grid"], "Coordinate grid"),
+            (self.overlay_switches["sun_grid"], "Sun grid"),
+            (self.overlay_switches["scale_bar"], "Scale bar"),
         )):
             switch.setText(label)
             switches.addWidget(toggle_row(switch), index // 2, index % 2)
@@ -815,6 +831,7 @@ class ImagePage(QWidget):
         self._opening_drop = False  # dropped files are being opened
         self._refused = None  # then, of several: takes why one does not open
         self.sync = PaneSync(self)
+        self.player = Player(self)
         self.sharing_tool = False  # (a pane is giving the others its tool)
 
         layout = QVBoxLayout(self)
@@ -839,6 +856,9 @@ class ImagePage(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(0)
         column_layout.addWidget(self._grid_host, 1)
+        self._timelines = QStackedWidget()
+        self._timelines.hide()
+        column_layout.addWidget(self._timelines)
         self._canvas_bars = QStackedWidget()
         column_layout.addWidget(self._canvas_bars)
         column.setMinimumWidth(400)
@@ -937,12 +957,8 @@ class ImagePage(QWidget):
         self._editing_name = _ElidedLabel("PaneName", least=6)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        button = link_button("Apply to all panes", self.apply_display_to_all)
-        button.setToolTip(
-            "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match"
-        )
-        layout.addWidget(button)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        layout.addWidget(self._editing_apply)
         row.hide()
         return row
 
@@ -955,13 +971,20 @@ class ImagePage(QWidget):
         self._editing_badge.setText(letter)
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
-        self._editing_name.setFullText(pane_name(pane) or "No image")
+        name = pane_name(pane)
+        self._editing_name.setFullText(name or "No image")
+        self._editing_apply.setEnabled(bool(name))
+        self._editing_apply.setToolTip(
+            "Give every pane this pane's colormap, stretch, gamma and overlays, "
+            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+        )
 
     # ----------------------------------------------------------- panes
     def _chrome(self, pane):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
             (self._top_bars, pane.top_bar),
+            (self._timelines, pane.timeline.strip),
             (self._canvas_bars, pane.canvas_bar),
             (self._headers, pane.inspector_header),
             (self._display_pages, pane.display_page),
@@ -981,6 +1004,7 @@ class ImagePage(QWidget):
         pane.inspector_tabs = self.inspector_tabs
         for stack, widget in self._chrome(pane):
             stack.addWidget(widget)
+        pane.timeline.join(self.player)
         self.frames[pane] = PaneFrame(pane, self)
         set_hand_cursor(self.frames[pane])
         if slot is None:
@@ -991,11 +1015,12 @@ class ImagePage(QWidget):
         else:
             self.slots[slot] = pane
             self._place_panes()
-        # The overlays every pane draws, the new one draws too
+        # The overlays every pane draws, the new one draws too, and alike
         for name in self._compare_panel.overlay_switches:
             box = overlay_box(pane, name)
             others = [p for p in self.panes if p is not pane]
             if others and all(overlay_box(p, name).isChecked() for p in others):
+                overlay_style(pane, name).update(overlay_style(self._active, name))
                 box.setChecked(True)
             box.toggled.connect(lambda _on: self._compare_panel.refresh_overlays())
         if self._active is None:
@@ -1025,6 +1050,7 @@ class ImagePage(QWidget):
         index = self.slots.index(pane)
         self.slots[index] = None
         frame = self.frames.pop(pane)
+        self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
             widget.setParent(None)
@@ -1040,6 +1066,16 @@ class ImagePage(QWidget):
         frame.setParent(None)
         frame.deleteLater()
         self._place_panes()
+        self.refresh_timelines()
+
+    def refresh_timelines(self):
+        """The timeline under the images is in sight while there are images to
+        go through in any pane (so that it does not come and go with the
+        active one), and View > Timeline is on."""
+        wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
+        if wanted != self._timelines.isVisibleTo(self):
+            self._timelines.setVisible(wanted)
+            self.layout().activate()  # (an image is drawn next in the room there is then)
 
     def open_in_new_pane(self, path, slot=None, position=None):
         """Show the image at ``path`` in a new pane, in ``slot`` or the
@@ -1132,6 +1168,7 @@ class ImagePage(QWidget):
         self._compare_panel.refresh()
         self.refresh_sync()
         self.update_title()
+        self.player.pane_chosen(pane)
 
     def pane_changed(self, pane):
         """``pane``'s image changed: its header and the title follow."""
@@ -1274,8 +1311,8 @@ class ImagePage(QWidget):
 
     def apply_display_to_all(self):
         """Give every pane the active pane's colormap, stretch, gamma and
-        overlay switches (not its contours, which are images of their
-        own), and its range where the Stokes product and unit match."""
+        overlays (SHARED_OVERLAYS), and its range where the Stokes product
+        and unit match."""
         source = self._active
         if source is None:
             return
@@ -1287,14 +1324,10 @@ class ImagePage(QWidget):
             vmin, vmax = float(source.vmin_entry.text()), float(source.vmax_entry.text())
         except ValueError:
             vmin = vmax = None
-        overlays = [
-            box.isChecked()
-            for box in (
-                source.show_beam_checkbox,
-                source.show_grid_checkbox,
-                source.show_solar_disk_checkbox,
-            )
-        ]
+        overlays = {
+            name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
+            for name in SHARED_OVERLAYS
+        }
         others = [pane for pane in self.panes if pane is not source]
         with busy("Applying the display to the panes…", self) as task:
             for index, pane in enumerate(others):
@@ -1312,11 +1345,6 @@ class ImagePage(QWidget):
 
     def _take_display(self, pane, cmap, stretch, gamma, unit, vmin, vmax, overlays):
         """``pane`` shows the display given, and draws again."""
-        boxes = (
-            pane.show_beam_checkbox,
-            pane.show_grid_checkbox,
-            pane.show_solar_disk_checkbox,
-        )
         controls = (
             pane.cmap_combo,
             pane.stretch_combo,
@@ -1324,7 +1352,7 @@ class ImagePage(QWidget):
             pane.gamma_entry,
             pane.vmin_entry,
             pane.vmax_entry,
-            *boxes,
+            *(overlay_box(pane, name) for name in overlays),
         )
         for control in controls:
             control.blockSignals(True)
@@ -1339,8 +1367,9 @@ class ImagePage(QWidget):
             if vmin is not None and pane.range_key() == unit:
                 pane.show_range(vmin, vmax)
                 pane.show_range_preset(None)
-            for box, on in zip(boxes, overlays):
-                box.setChecked(on)
+            for name, (on, style) in overlays.items():
+                overlay_box(pane, name).setChecked(on)
+                overlay_style(pane, name).update(style)
         finally:
             for control in controls:
                 control.blockSignals(False)
@@ -1368,6 +1397,22 @@ class ImagePage(QWidget):
         self._layout_actions[size].setChecked(True)
         self._resize_slots(size)
         self._place_panes()
+
+    def arrange(self, size, slots, full_axes=False, colorbar=False):
+        """Lay a new page out as a session has it, before its images are
+        there: ``size`` slots with a pane in each of ``slots`` (its first
+        pane in the first of them). Returns the panes, by their slots."""
+        for switch, on in (
+            (self._compare_panel.full_axes_switch, full_axes),
+            (self._compare_panel.colorbar_switch, colorbar),
+        ):
+            switch.setChecked(bool(on))
+        if size not in self._layout_actions or size <= max(slots):
+            size = self._fitting_layout(max(slots) + 1)
+        self.slots = [None] * size
+        self.slots[slots[0]] = self._active
+        self.set_layout(size)
+        return {slot: self.slots[slot] or self.new_pane(slot) for slot in slots}
 
     def _resize_slots(self, size):
         """``size`` slots: more are empty at the end; with fewer, the panes
@@ -1415,6 +1460,7 @@ class ImagePage(QWidget):
         # The plots first: a pane with a plot scheduled skips the draw its
         # resize would ask for, so it draws once, by its plot, at its new
         # size
+        sizes = {pane: pane.canvas.size() for pane in self.panes if pane.canvas.isVisible()}
         self._apply_compact()
         while self._grid.count():
             item = self._grid.takeAt(0)
@@ -1436,11 +1482,13 @@ class ImagePage(QWidget):
                 frame.set_single(single)
                 frame.set_closable(len(self.panes) > 1)
                 self._grid.addWidget(frame, row, column)
+                frame.show()  # (only what is shown takes its room in the grid)
             else:
                 slot = EmptySlot(LETTERS[index], index)
                 slot.addRequested.connect(self.add_image)
                 set_hand_cursor(slot)
                 self._grid.addWidget(slot, row, column)
+                slot.show()
                 self._slots.append(slot)
         rows = 1 + max(row for row, _column in positions)
         columns = 1 + max(column for _row, column in positions)
@@ -1466,7 +1514,11 @@ class ImagePage(QWidget):
             )
         self.update_title()
         if veil is not None:
-            veil.wait_for(pane for pane in self.panes if pane.imagename)
+            self._grid.activate()  # (the canvases have their new sizes)
+            veil.wait_for(  # (a pane that keeps its size has nothing to draw)
+                pane for pane in self.panes
+                if pane.imagename and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
+            )
 
     # ----------------------------------------------------------- drops
     def dragEnterEvent(self, event):
@@ -1556,6 +1608,13 @@ class ImagePage(QWidget):
         self._pane_names[pane] = name
         self.update_title()
 
+    def pane_passes(self, pane):
+        """Another image is on the screen of ``pane``, before its own: its
+        header and the tab name that one."""
+        if self.layout_size > 1:
+            self.frames[pane].refresh()
+        self.pane_renamed(pane, pane_name(pane))
+
     def title(self):
         """What the tab says: the image, or for several, "Compare:" and
         the date they share (else the first image's name)."""
@@ -1591,8 +1650,14 @@ class ImagePage(QWidget):
             self._layout_actions[size].setIcon(launcher_icon(icon))
         self.refresh_sync()
 
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # (another tab; not a window minimized)
+            self.player.leave()
+
     def cleanup(self):
         """Release what the panes hold once the tab is closed."""
+        self.player.close()
         self._redraw_over()
         for pane in self.panes:
             pane.cleanup()

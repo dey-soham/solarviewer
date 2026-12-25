@@ -38,7 +38,7 @@ from .ui.styles import (
 )
 from .ui.app import apply_theme, start_again_at_exit
 from .ui.geometry import fit_to_screen
-from .ui.icons import get_resource_path, launcher_icon, themed_icon
+from .ui.icons import launcher_icon, themed_icon
 from .ui.stretch_combo import stretch_name
 from .ui.document_tabs import DocumentTabs
 from .ui.widgets import StatusDotButton
@@ -55,6 +55,7 @@ from .tools import (
     ConvertedViewMixin,
     FittingMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
 )
@@ -77,7 +78,12 @@ from .core.help import HelpMixin
 from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
+from .core.playback import PlaybackMixin
+from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
+from .core.session import KeptSessions
+from .core.session_window import SessionsMixin, sessions_folder
+from .core.window_commands import CommandPaletteMixin
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
 from .ui.background import Cancelled
@@ -89,13 +95,16 @@ from .processing.dependencies import CASA_AVAILABLE
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
+from .processing.image_meta import flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
     DEFAULT_PLOT_SETTINGS,
+    DEFAULT_SCALE_BAR_STYLE,
     DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
     default_style,
 )
 
@@ -155,8 +164,10 @@ class SolarRadioImageTab(
     AnnotationsMixin,
     ConvertedViewMixin,
     SolarDiskMixin,
+    SunOverlaysMixin,
     ImageStatsMixin,
     SolarEventsMixin,
+    PlaybackMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
@@ -188,6 +199,10 @@ class SolarRadioImageTab(
 
         # Grid style properties
         self.grid_style = default_style(DEFAULT_GRID_STYLE)
+
+        # The Sun grid's and the scale bar's
+        self.sun_grid_style = default_style(DEFAULT_SUN_GRID_STYLE)
+        self.scale_bar_style = default_style(DEFAULT_SCALE_BAR_STYLE)
 
         # Initialize RMS box values
         self.current_rms_box = [0, 200, 0, 130]
@@ -229,6 +244,12 @@ class SolarRadioImageTab(
         self._converted_from = None  # The file they are copies of
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
+
+        # Of the session its image came with (core/session.py): the entries
+        # nothing here knows, with that image; and, while the image waits for
+        # a connection to its server, all there is of it
+        self.session_unknown = None, {}
+        self.session_waiting = None
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
@@ -343,6 +364,7 @@ class SolarRadioImageTab(
         layout.addWidget(self._canvas_stack, 1)
 
         on_stage("Building the toolbar…", 90)
+        self.timeline = PaneTimeline(self)
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
@@ -354,6 +376,7 @@ class SolarRadioImageTab(
         return (
             self,
             self.top_bar,
+            self.timeline.strip,
             self.canvas_bar,
             self.inspector_header,
             self.display_page,
@@ -419,11 +442,12 @@ class SolarRadioImageTab(
         return key, float(params[0]), float(params[1])
 
     def _display_to_keep(self):
-        """The display the image about to be loaded keeps: with the lock on,
-        the one a file step started from (the views a converted image passes
-        through on the way are not the user's); that of the image shown, if
-        it is only converted (show_view) or the lock is on; else none."""
-        if self.range_locked and getattr(self, "_step_display", None) is not None:
+        """The display the image about to be loaded keeps: the one a movie was
+        in or, with the lock on, a file step started from (the views a
+        converted image passes through on the way are not the user's); that
+        of the image shown, if it is only converted (show_view) or the lock
+        is on; else none."""
+        if getattr(self, "_step_display", None) is not None:
             return self._step_display
         if self._converting is not None:
             return self._converting.display
@@ -700,8 +724,10 @@ class SolarRadioImageTab(
                 else:
                     self._show_new_image(stretch, cmap, gamma)
                 # What Reset goes back to, and what a file step converts again
+                # (a movie's range is not what it would open in by itself)
                 if held is None or self._converting is None:
-                    self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
+                    keeps = held is not None and self.range_locked
+                    self.note_opened_display((vmin_val, vmax_val) if keeps else None)
                 if self.native_view is None and self.current_image_data is not None:
                     self.native_view = self._view_kind()
             elif vmin_val is None or vmax_val is None:
@@ -834,9 +860,7 @@ class SolarRadioImageTab(
         "radec"/"solar"/None and "jy"/"k"/None."""
         from .core.compare_sync import frame_kind
 
-        unit = (getattr(self, "_current_bunit", "") or "").strip().lower()
-        scale = "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
-        return frame_kind(self), scale
+        return frame_kind(self), flux_scale(getattr(self, "_current_bunit", ""))
 
     def set_range(self, vmin_val, vmax_val):
         if self.current_image_data is None:
@@ -979,14 +1003,15 @@ class SolarRadioImageTab(
         zscale finds its own range in the image, whatever Min and Max say,
         and without an image there is no range to set."""
         stretch = self.stretch_combo.currentText()
+        loaded = self.current_image_data is not None
         is_power = stretch == "power"
         for widget in (self.gamma_slider, self.gamma_entry):
-            widget.setEnabled(is_power)
+            widget.setEnabled(loaded and is_power)
             widget.setToolTip(
-                "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
+                "Open an image first" if not loaded
+                else "The power of the Power stretch: below 1 brings out faint features, above 1 subdues them"
                 if is_power else "Only the Power stretch has a gamma"
             )
-        loaded = self.current_image_data is not None
         uses_range = loaded and stretch != "zscale"
         note = (
             f"Not used by {stretch_name('zscale')}: it finds its own range in the image."
@@ -999,19 +1024,13 @@ class SolarRadioImageTab(
 
     def _on_theme_change(self, theme):
         """Handle theme change - update icons"""
-        from .ui.styles import get_icon_path
-
         # Update ruler icon
         if hasattr(self, "ruler_action"):
-            self.ruler_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('ruler.png')}"))
-            )
+            self.ruler_action.setIcon(launcher_icon("ruler.png"))
 
         # Update profile icon
         if hasattr(self, "profile_action"):
-            self.profile_action.setIcon(
-                QIcon(get_resource_path(f"assets/{get_icon_path('profile.png')}"))
-            )
+            self.profile_action.setIcon(launcher_icon("profile.png"))
 
         # The overlay rows' gears, in the theme's tones
         for row in getattr(self, "_overlay_rows", ()):
@@ -1111,6 +1130,7 @@ class SolarRadioImageTab(
         ):
             if timer is not None:
                 timer.stop()
+        self.timeline.close()
         self._drop_copies()
         self.figure.clear()
         self.image_plot = None
@@ -1149,11 +1169,11 @@ class SolarRadioImageTab(
         if hasattr(self, "reset_view_action"):
             self.reset_view_action.setIcon(launcher_icon("reset.png"))
         if hasattr(self, "pan_action"):
-            self.pan_action.setIcon(QIcon(themed_icon("pan.png")))
+            self.pan_action.setIcon(launcher_icon("pan.png"))
         if hasattr(self, "rect_action"):
-            self.rect_action.setIcon(QIcon(themed_icon("rectangle_selection.png")))
+            self.rect_action.setIcon(launcher_icon("rectangle_selection.png"))
         if hasattr(self, "ellipse_action"):
-            self.ellipse_action.setIcon(QIcon(themed_icon("ellipse_selection.png")))
+            self.ellipse_action.setIcon(launcher_icon("ellipse_selection.png"))
         if hasattr(self, "info_action"):
             self.info_action.setIcon(QIcon(themed_icon("icons8-info-90.png")))
         if hasattr(self, "noaa_events_btn"):
@@ -1164,13 +1184,13 @@ class SolarRadioImageTab(
         if hasattr(self, "colormap_selector") and hasattr(
             self.colormap_selector, "search_button"
         ):
-            self.colormap_selector.search_button.setIcon(
-                QIcon(themed_icon("search.png"))
-            )
+            self.colormap_selector.search_button.setIcon(launcher_icon("search.png"))
 
 
 class SolarRadioImageViewerApp(
     MenusMixin,
+    SessionsMixin,
+    CommandPaletteMixin,
     HelpMixin,
     WindowDialogsMixin,
     AnnotationCommandsMixin,
@@ -1214,6 +1234,10 @@ class SolarRadioImageViewerApp(
         self.tabs = []
         self.settings = QSettings("SolarViewer", "SolarViewer")
         self._open_dialogs = []  # Track non-modal dialogs to prevent garbage collection
+
+        # What was open last, and what is open now
+        self.kept_sessions = KeptSessions(sessions_folder())
+        self.kept_sessions.take_over()
 
         # Remote mode state
         self.remote_connection = None  # SSHConnection when connected
@@ -1274,7 +1298,8 @@ class SolarRadioImageViewerApp(
         it is doing in the status bar, the pill and its Cancel dialog, which
         need the window on screen (and the splash, always on top, gone)."""
         paths, self._start_paths = self._start_paths, []
-        if paths:
+        self.start_keeping_session()
+        if not self.reopen_at_start(paths) and paths:
             self.open_paths(paths)
 
     def _place_tab_strip(self):
@@ -1372,15 +1397,20 @@ class SolarRadioImageViewerApp(
             number += 1
         self.add_new_tab(f"Tab {number}")
 
-    def add_new_tab(self, name, on_stage=None):
+    def add_new_tab(self, name, on_stage=None, place=None):
         """A new tab, with one pane: returns the pane (the page holding it
-        goes in ``tabs``)."""
+        goes in ``tabs``). It comes last and is shown, or, given its
+        ``place`` among the tabs, goes there behind the one shown."""
         page = ImagePage(name)
         pane = SolarRadioImageTab(page, name, on_stage)
         page.add_pane(pane)
-        self.tabs.append(page)
-        self.tab_widget.addTab(page, name)
-        self.tab_widget.setCurrentWidget(page)
+        if place is None:
+            self.tabs.append(page)
+            self.tab_widget.addTab(page, name)
+            self.tab_widget.setCurrentWidget(page)
+        else:
+            self.tabs.insert(place, page)
+            self.tab_widget.insertTab(place, page, name)
         pane.downsample_toggle.setChecked(self.fast_preview)
 
         # Refresh icons to match current theme
@@ -1484,20 +1514,21 @@ class SolarRadioImageViewerApp(
         apply_theme(QApplication.instance())
 
     def keyPressEvent(self, event):
-        if (
-            event.key() == Qt.Key_Space
-            or event.key() == Qt.Key_Return
-            or event.key() == Qt.Key_Enter
-        ):
+        if event.key() in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
             if isinstance(self.focusWidget(), QLineEdit):
                 return  # (the field has taken its Enter, and said what came of it)
-            current_tab = self.tab_widget.currentWidget()
-            if current_tab:
-                current_tab.schedule_plot(done="Plot updated")
+            page = self.tab_widget.currentPage()
+            if page is None:
+                return
+            if event.key() == Qt.Key_Space:
+                page.player.toggle()
+            elif page.active_pane is not None:
+                page.active_pane.schedule_plot(done="Plot updated")
         elif event.key() == Qt.Key_Escape:
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
+                current_tab.page.player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
         elif (
@@ -1557,8 +1588,9 @@ class SolarRadioImageViewerApp(
             self.close()
 
     def restart(self):
-        """Close, and start SolarViewer again as it was started: for a new UI
-        scale, or an update. Not if the closing is called off."""
+        """Close, and start SolarViewer again as it was started, with what is
+        open now: for a new UI scale, or an update. Not if the closing is
+        called off."""
         self._restarting = True
         if not self.close() and not self._closing_after:
             self._restarting = False
@@ -1569,6 +1601,7 @@ class SolarRadioImageViewerApp(
             return
         # Gone at once: the cleaning up below takes a moment
         self.hide()
+        self.close_session()
         image_prefetcher.shutdown()
         series_pool.shutdown()
         background.shutdown()

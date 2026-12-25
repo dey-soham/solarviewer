@@ -225,7 +225,7 @@ def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130)):
     """
     from astropy.io import fits
 
-    with fits.open(readable_image_path(imagename), memmap=True) as hdul:
+    with fits.open(readable_image_path(imagename)) as hdul:
         header = hdul[0].header
         data = hdul[0].data
         labels = fits_stokes_labels(header)
@@ -252,7 +252,7 @@ def read_background(imagename, downsample=1):
     pixel like the image; None when the file has none."""
     from astropy.io import fits
 
-    with fits.open(readable_image_path(imagename), memmap=True) as hdul:
+    with fits.open(readable_image_path(imagename)) as hdul:
         name = str(hdul[0].header.get("BKGEXT", "")).strip()
         if not name or name not in hdul or hdul[name].data is None:
             return None
