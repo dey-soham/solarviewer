@@ -10,6 +10,7 @@ import logging
 import os
 import threading
 import time
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -404,6 +405,12 @@ class SessionsMixin:
                 pane._scan_directory_files(rescan_only=True)
         except Cancelled:
             return False
+        except Exception as e:
+            # (something in a file changed by hand, say: the other images open)
+            name = os.path.basename(path)
+            logger.exception(f"{name} could not be shown as the session has it")
+            refused.append((f"{name} could not be shown as the session has it: {e}", traceback.format_exc()))
+            pane.current_image_data = None
         finally:
             pane.batch_position = pane.batch_refused = None
         return True

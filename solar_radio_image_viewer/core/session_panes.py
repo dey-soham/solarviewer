@@ -12,13 +12,16 @@ import copy
 import os
 from dataclasses import asdict, fields
 
+from matplotlib.colors import is_color_like
+
 from ..processing.contour_layers import contour_layer_settings, default_contour_options, new_contour_layer
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, default_style
 from ..processing.sky_view import KeptView
 from ..tools.annotation_model import LISTS
-from ..tools.converted_view import Kept
+from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from .file_navigation import ServerImage
+from .panels import LARGEST
 from .presets import Preset
 from .session import pane_entry, restore_pane, unknown_entries
 
@@ -29,7 +32,8 @@ def open_as_kept(pane, state, path, files, image=None):
     session, has it. Returns what on_visualization_changed does."""
     restore_pane(pane, state, files)
     kept = state.get("image") or {}
-    frame, unit = kept.get("frame"), kept.get("unit")
+    # (a view that only a later version knows is left: the file's own is shown)
+    frame, unit = (kept.get(name) if str(kept.get(name)) in CONVERTING else None for name in ("frame", "unit"))
     try:
         if frame or unit:
             loaded = pane.open_converted(path, frame, unit, image)
@@ -137,7 +141,7 @@ def _save_display(pane, _files):
 
 def _restore_display(pane, saved, _files):
     low, high = saved["range"]
-    if low is not None and high is not None:
+    if low is not None and high is not None and max(abs(float(low)), abs(float(high))) <= LARGEST:
         # The image is drawn in this range if it still is of what that is
         # (its Stokes product and unit)
         pane._converting = Kept((tuple(saved["of"]), float(low), float(high)), True)
@@ -238,7 +242,16 @@ def _save_plot_style(pane, _files):
 
 
 def _restore_plot_style(pane, saved, _files):
-    pane.plot_settings = {**default_style(DEFAULT_PLOT_SETTINGS), **saved}
+    style = default_style(DEFAULT_PLOT_SETTINGS)
+    for key, usual in style.items():
+        value = saved.get(key, usual)
+        # (Matplotlib cannot get rid of axes that have such a value)
+        if not isinstance(usual, str):
+            float(value)
+        elif key.endswith("_color") and value != "auto" and not is_color_like(value):
+            raise ValueError(f"{key} is {value!r}")
+        style[key] = value
+    pane.plot_settings = style
     pane._labels_were_of = {}
 
 
@@ -280,7 +293,7 @@ def _save_regions(pane, _files):
 
 
 def _restore_regions(pane, saved, _files):
-    pane.regions = [Region(kept["shape"], kept["corners"], kept["key"], float(kept["angle"])) for kept in saved]
+    pane.regions = [Region(kept["shape"], kept["corners"], int(kept["key"]), float(kept["angle"])) for kept in saved]
     pane.selected_region = next((r for r, kept in zip(pane.regions, saved) if kept["selected"]), None)
     pane._measured_data = None  # (measured once the image is drawn)
 

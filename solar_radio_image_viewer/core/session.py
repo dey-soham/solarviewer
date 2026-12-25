@@ -143,7 +143,7 @@ class Files:
         """Where the file that ``name`` gave ``named`` for is now; its old path
         if it is nowhere (see ``is_there``)."""
         path, beside = named.get("path") or "", named.get("beside")
-        if not beside or not self.folder:
+        if not self.folder or not beside or not isinstance(beside, str):
             return path
         near = os.path.normpath(os.path.join(self.folder, beside))
         # A file in the session's own folder goes where that goes, copies too;
@@ -195,9 +195,31 @@ def read_session(path):
         raise SessionError(
             f"{name} was saved by a newer SolarViewer{f' ({by})' if by else ''}. Update SolarViewer to open it."
         )
-    if not isinstance(session.get("tabs"), list) or not all(isinstance(tab, dict) for tab in session["tabs"]):
+    if not isinstance(session.get("tabs"), list):
         raise SessionError(f"{name} holds no tabs.")
+    for number, tab in enumerate(session["tabs"], 1):
+        if not _is_a_tab(tab):
+            raise SessionError(f"{name} cannot be opened: its tab {number} is not as SolarViewer writes one.")
     return session
+
+
+def _is_a_tab(tab):
+    """Whether ``tab`` has what opening it goes by (someone may have changed
+    the file). What is in the entries of a pane, each entry sees to itself."""
+
+    def right(holder, **kinds):
+        return isinstance(holder, dict) and all(
+            isinstance(holder[name], kind) for name, kind in kinds.items() if holder.get(name) is not None
+        )
+
+    return (
+        right(tab, layout=int, active_pane=int, linked_by=dict)
+        and isinstance(tab.get("panes"), list)
+        and all(
+            right(pane, file=dict) and right(pane.get("file") or {}, path=str, server=str)
+            for pane in tab["panes"] if pane is not None
+        )
+    )
 
 
 def write_session(path, session):
