@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
 
 CACHE_DIR = os.path.join(tempfile.gettempdir(), "solarviewer_fits_cache")
+if os.path.isdir(CACHE_DIR) and not os.access(CACHE_DIR, os.W_OK | os.X_OK):
+    # (/tmp is everybody's: that one is of another user of this computer)
+    CACHE_DIR += f"_{getattr(os, 'getuid', os.getpid)()}"
 _CACHE = CACHE_DIR  # (temp_files.copies_for_now has them go elsewhere for a while)
 _unpacked = 0  # the bytes put into it since it was last kept to its size
 
