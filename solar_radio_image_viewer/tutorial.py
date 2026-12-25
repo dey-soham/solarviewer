@@ -234,8 +234,9 @@ SECTIONS = (
             "all that is in it.",
             "%%--fast%% starts with **Fast load** on, %%--theme light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
-            "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
-            "%%viewsolaractivity%%, %%heliobrowser%%, %%viewcaltable%% and %%viewlogs%%.",
+            "The other windows start on their own too, with what they are to open behind the command: "
+            "%%viewds spectrum.fits%%, %%createds *.ms%%, %%viewcaltable bandpass.cal%%, "
+            "%%viewlogs pipeline.log%%, %%viewsolaractivity 2023-03-10%%, %%heliobrowser 2023-03-10T13:26%%.",
         )),
         Tip("New to SolarViewer? [[first-steps]] opens an image, sets its levels, measures a source "
             "and saves a figure, in seven steps. [[keyboard]] lists the keys, and [[troubleshooting]] "
@@ -520,8 +521,8 @@ SECTIONS = (
             "**RA/Dec** | **Solar XY** reprojects the image between sky coordinates and helioprojective "
             "ones: Solar X and Solar Y, in arcseconds from the Sun's centre, solar north up. The "
             "axes, the grid and the cursor readout follow. It needs an image in RA/Dec whose header "
-            "gives the time of the observation (DATE-OBS) and the telescope (TELESCOP, or "
-            "OBSGEO-X/Y/Z).",
+            "gives the day and the time of the observation (DATE-OBS) and the telescope (TELESCOP, "
+            "or OBSGEO-X/Y/Z).",
             "Images already in helioprojective coordinates (AIA, HMI and the other images of "
             "{Download → Solar data…}) open in **Solar XY**; the switch then shows them in RA/Dec.",
             "**Jy/beam** | **K** shows a radio image as brightness temperature (K, the Tb) or in its "
@@ -790,8 +791,9 @@ SECTIONS = (
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
-            "Solar Y, solar north up, of the Stokes product shown alone. The image must say when it "
-            "was observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
+            "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
+            "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
+            "one CASA knows.",
             "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
             "from its beam and frequency, with every Stokes plane.",
         )),

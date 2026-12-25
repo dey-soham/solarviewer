@@ -82,6 +82,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import show_error
 from ..ui.styles import set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import ElidedLabel, PathEdit, ScrollPage, button_bar, dialog_layout, kicker, link_button, segmented
+from ..utils.own_process import own_environment
 
 ENGINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "make_dynamic_spectra.py")
 
@@ -849,7 +850,7 @@ _ENGINE_ERRORS = (
     ("every autocorrelation is flagged", "Every autocorrelation in the data is flagged, so there is nothing to show."),
     ("everything flagged or outside the uv range",
      "No visibility was left: all are flagged, or no baseline lies in the UV range (Visibilities tab)."),
-    ("no data in the chosen frequency range / polarisation",
+    ("no data in the chosen frequency range / polari[sz]ation",  # (z since 1.4)
      "The data holds nothing for the product (Visibilities tab) and the frequency range (Spectrum tab) chosen."),
     ("no data in the requested time range", "The data holds nothing in the time range chosen (Spectrum tab)."),
     (r"the dynamic spectrum would be (\d+) x (\d+)",
@@ -1251,19 +1252,6 @@ def viewer_command(theme, path):
         sys.executable, "-m", "solar_radio_image_viewer.pipeline.launch",
         "dynamic_spectrum_viewer", theme, path,
     ]
-
-
-def viewer_env():
-    """The environment for the viewer process: as the main window launches
-    tools (no Qt plugin paths from other packages), the package importable."""
-    env = os.environ.copy()
-    for key in ("QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH"):
-        env.pop(key, None)
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    parts = [p for p in env.get("PYTHONPATH", "").split(os.pathsep) if p]
-    if root not in parts:
-        env["PYTHONPATH"] = os.pathsep.join([root] + parts)
-    return env
 
 
 # ----------------------------------------------------------------------------
@@ -4495,7 +4483,7 @@ class DynamicSpectraDialog(QDialog):
         if not self._link.send({"open_spectrum": path}):
             try:
                 subprocess.Popen(
-                    viewer_command(self.theme, path), start_new_session=True, env=viewer_env(), cwd=_safe_cwd(),
+                    viewer_command(self.theme, path), start_new_session=True, env=own_environment(), cwd=_safe_cwd(),
                 )
             except Exception as e:
                 show_error(self, "The viewer could not be started", plain_error(e), repr(e))

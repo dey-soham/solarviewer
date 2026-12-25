@@ -120,7 +120,7 @@ class LoaderThread(QThread):
 def _arguments():
     """What was typed after ``solarviewer``."""
     parser = command(
-        "SolarViewer: view and analyze solar radio images, dynamic spectra and other solar data.",
+        "SolarViewer: view and analyse solar radio images, dynamic spectra and other solar data.",
         """  solarviewer                      # Launch standard viewer
   solarviewer image.fits           # Open image.fits in standard viewer
   solarviewer a.fits b.fits        # Open each in a tab of its own

@@ -262,7 +262,7 @@ class SolutionsTab(PlotTab):
     shown, and the views of them, some with their antennas on pages."""
 
     def __init__(self, views, note, open_tip):
-        super().__init__("No table open", note, open_tip)
+        super().__init__("No table open", caltable_missing_text() or note, open_tip)
         self.table = None
         self.what = "Amplitude"  # or "Phase"
         self.page = 0

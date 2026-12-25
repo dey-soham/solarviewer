@@ -95,6 +95,13 @@ def linear(colour):
     return _from_srgb(np.array([int(colour[i : i + 2], 16) for i in (1, 3, 5)]) / 255)
 
 
+def at_its_brightest(colour):
+    """The ``colour`` ("#rrggbb") as a picture on black has it where its image
+    is the brightest: a dark one that was chosen shines as bright as others."""
+    light = linear(colour)
+    return "#" + "".join(f"{round(255 * float(v)):02x}" for v in _to_srgb(light / max(light.max(), 1e-12)))
+
+
 def _oklab(light):
     return np.cbrt(light @ _CONES.T) @ _OKLAB.T
 

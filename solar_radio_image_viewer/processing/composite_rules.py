@@ -98,7 +98,7 @@ def facts_of(composite, images, place, time=None):
     ``time`` is the one for its title, None that of the last layer: the
     highest frequency."""
     count = len(composite.layers)
-    problems = [_problem(image, place) for image in images]
+    problems = [_problem(image, place, composite.kind == "polarisation" and i == 1) for i, image in enumerate(images)]
     images = [None if problem else image for image, problem in zip(images, problems)]
     held = composite.held if composite.held and len(composite.held) == len(images) else [None] * len(images)
     held = [Range(*values) if values and np.isfinite(values).all() else None for values in held]
@@ -165,19 +165,20 @@ def why_not_one_scale(composite, images):
 
 
 def frequency_text(frequency, decimals=1):
-    """A ``frequency`` (Hz) as "110.7 MHz", from 1 GHz on as "1.4 GHz"."""
-    if frequency >= 1e9:
-        return f"{frequency / 1e9:.{decimals}f} GHz"
-    return f"{frequency / 1e6:.{decimals}f} MHz"
+    """A ``frequency`` (Hz) as "110.7 MHz", from 1 GHz on as "1.4 GHz", below
+    1 MHz as "300.0 kHz"."""
+    size, unit = (1e9, "GHz") if frequency >= 1e9 else (1e6, "MHz") if frequency >= 1e6 else (1e3, "kHz")
+    return f"{frequency / size:.{decimals}f} {unit}"
 
 
-def _problem(image, place):
-    """Why an ``image`` of read_images is not drawn at ``place``, "" if it is."""
+def _problem(image, place, of_v):
+    """Why an ``image`` of read_images is not drawn at ``place``, "" if it is.
+    ``of_v``: it is the Stokes V of a Stokes I, whose sign is shown."""
     if isinstance(image, str):
         return image or NO_IMAGE
     if math.isnan(image.peak):
         return "The image is blank"
-    if image.peak <= 0 and image.stokes in ("I", "L") and not image.filtered:
+    if image.peak <= 0 and not (of_v or image.filtered):
         return EMPTY
     try:
         source_pixels(place, image.place, 0, 0)

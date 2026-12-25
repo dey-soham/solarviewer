@@ -320,7 +320,7 @@ def pane_caption(pane):
         clock = time.split("T", 1)[1][:8]
     elif " " in time:
         clock = time.split(" ", 1)[1][:8]
-    compared = getattr(pane, "compared", None)
+    compared = pane.compared_on_screen()
     if compared is not None:
         clock = in_words(compared).clocks or clock
     if clock:
@@ -1663,7 +1663,7 @@ class ImagePage(QWidget):
         more than the two times of a difference."""
         if len(self.panes) != 1:
             return ""
-        compared = self.panes[0].compared
+        compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""
         return times or " · ".join(reversed(pane_caption(self.panes[0]).split(" · ")))
 
