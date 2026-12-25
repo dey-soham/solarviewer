@@ -151,8 +151,11 @@ brightness.
 | `backgrounds/index_{a,b}_YYYYMM.txt` | made here | cached directory listings |
 
 Everything is cached in `~/.cache/solarviewer/secchi_calib` (or
-`$SOLARVIEWER_SECCHI_CALIB`, or `--calib-dir`). The first COR2 run fetches
-about 18 MB of calibration arrays and 4 MB per background file.
+`$SOLARVIEWER_SECCHI_CALIB`, or `--calib-dir`), each file only when it came
+whole. The first COR2 run fetches about 18 MB of calibration arrays and 4 MB
+per background file. When the arrays cannot be had, the downloader saves the
+images north up in counts per second with `_uncalibrated` in their names,
+and the `HISTORY` says why.
 
 ## Command line
 
