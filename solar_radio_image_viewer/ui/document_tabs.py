@@ -9,12 +9,14 @@ its mixins use (``addTab``, ``currentWidget``, ``tabText``...); its
 
 import os
 
-from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QIcon, QResizeEvent
+from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QIcon, QLinearGradient, QPainter, QResizeEvent
 from PyQt5.QtWidgets import (
+    QActionGroup,
     QApplication,
     QHBoxLayout,
     QInputDialog,
+    QMenu,
     QMenuBar,
     QStackedWidget,
     QTabBar,
@@ -23,8 +25,10 @@ from PyQt5.QtWidgets import (
 )
 
 from .icons import themed_icon
+from .styles import themed
 
 TAB_WIDTH = 220  # at most, in pixels
+FADE = 28  # of a tab cut off by an end of the strip
 
 
 def tab_labels(names, captions, fits):
@@ -45,9 +49,10 @@ def tab_labels(names, captions, fits):
 
 
 class DocumentTabBar(QTabBar):
-    """The strip of tabs: flat, each outlined in the accent while open;
-    double-click renames one. Each tab knows its image's name and caption
-    (``describe``) and shows what tells it from the others."""
+    """The strip of tabs: flat, the open one outlined in the accent. They can
+    be dragged into another order; a double-click renames one, a middle click
+    closes it. Each tab knows its image's name and caption (``describe``) and
+    shows what tells it from the others."""
 
     renamed = pyqtSignal(int)  # by the user
 
@@ -59,19 +64,130 @@ class DocumentTabBar(QTabBar):
         self.setUsesScrollButtons(True)
         self.setElideMode(Qt.ElideMiddle)
         self.setTabsClosable(True)
+        self.setMovable(True)
         self.setFocusPolicy(Qt.NoFocus)
+        self.setMouseTracking(True)
+        self._pointed_at = -1  # the tab under the pointer
+        self._middle_pressed = -1  # the one the middle button went down on
+        self._dragged = False  # into another place, since the button went down
+        self._settled = QTimer(self, singleShot=True, interval=300)  # (Qt lets a dropped tab glide for 250)
+        self._settled.timeout.connect(self._scroll_to_open)
+        self._paper = QColor()
+        themed(self, self._take_colours)
+        self.currentChanged.connect(self._show_crosses)
+        self.tabMoved.connect(self._take_drag)
+
+    def _take_colours(self, palette):
+        self._paper = QColor(palette["surface"])
+        self.update()
+
+    # ----------------------------------------------------- the pointer
+    def mousePressEvent(self, event):
+        self._middle_pressed = self.tabAt(event.pos()) if event.button() == Qt.MiddleButton else -1
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.LeftButton and self._dragged:
+            self._dragged = False
+            self._settled.start()
+        index, self._middle_pressed = self._middle_pressed, -1
+        if event.button() == Qt.MiddleButton and index >= 0 and index == self.tabAt(event.pos()):
+            self.tabCloseRequested.emit(index)
+
+    def mouseMoveEvent(self, event):
+        super().mouseMoveEvent(event)
+        self._point_at(self.tabAt(event.pos()))
+
+    def leaveEvent(self, event):
+        super().leaveEvent(event)
+        self._point_at(-1)
 
     def mouseDoubleClickEvent(self, event):
         index = self.tabAt(event.pos())
-        if index >= 0:
-            # A modal dialog rather than in-place editing (which crashed)
-            new_text, ok = QInputDialog.getText(
-                self, "Rename tab", "Name of the tab (empty: the image's own)", text=self.name(index)
-            )
-            if ok:
-                self.rename(index, new_text.strip())
-                self.renamed.emit(index)
+        if index >= 0 and event.button() == Qt.LeftButton:
+            self.ask_name(index)
         super().mouseDoubleClickEvent(event)
+
+    def contextMenuEvent(self, event):
+        index = self.tabAt(event.pos())
+        if index >= 0:
+            menu = self.menu_of(index)
+            menu.setAttribute(Qt.WA_DeleteOnClose)
+            menu.popup(event.globalPos())
+
+    def menu_of(self, index):
+        """What a right-click on the tab offers."""
+        menu = QMenu(self)
+        menu.addAction("Rename…").triggered.connect(lambda: self.ask_name(index))
+        menu.addSeparator()
+        menu.addAction("Close").triggered.connect(lambda: self.tabCloseRequested.emit(index))
+        others = menu.addAction("Close the others")
+        others.setEnabled(self.count() > 1)
+        others.triggered.connect(lambda: self.close_others(index))
+        return menu
+
+    def close_others(self, index):
+        self.setCurrentIndex(index)
+        for other in reversed(range(self.count())):
+            if other != index:
+                self.tabCloseRequested.emit(other)
+
+    def ask_name(self, index):
+        """Ask what to call the tab."""
+        # A modal dialog rather than in-place editing (which crashed)
+        new_text, ok = QInputDialog.getText(
+            self, "Rename tab", "Name of the tab (empty: the image's own)", text=self.name(index)
+        )
+        if ok:
+            self.rename(index, new_text.strip())
+            self.renamed.emit(index)
+
+    def _take_drag(self, *_):
+        self._dragged = True
+        self._show_crosses()
+
+    def _scroll_to_open(self):
+        """Scroll the open tab into view, as a resize does (to make it the
+        open one again does not)."""
+        QApplication.sendEvent(self, QResizeEvent(self.size(), self.size()))
+
+    def _point_at(self, index):
+        if index != self._pointed_at:
+            self._pointed_at = index
+            self._show_crosses()
+
+    def _show_crosses(self, *_):
+        """The cross that closes a tab, on the open one and on that under the
+        pointer: a row of them was louder than the names."""
+        for index in range(self.count()):
+            cross = self.tabButton(index, QTabBar.RightSide) or self.tabButton(index, QTabBar.LeftSide)
+            if cross is not None:
+                cross.setVisible(index in (self.currentIndex(), self._pointed_at))
+
+    def tabInserted(self, index):
+        super().tabInserted(index)
+        self._show_crosses()
+
+    def tabRemoved(self, index):
+        super().tabRemoved(index)
+        self._show_crosses()
+
+    def paintEvent(self, event):
+        """A tab that an end of the strip cuts off fades out towards it."""
+        super().paintEvent(event)
+        last = self.width() - 1
+        clear = QColor(self._paper)
+        clear.setAlpha(0)
+        for edge, inwards in ((0, 1), (last, -1)):
+            tab = self.tabRect(self.tabAt(QPoint(edge, self.height() // 2)))
+            cut = -tab.left() if edge == 0 else tab.right() - last
+            if tab.isValid() and cut > 2:  # (more than the space beside a tab)
+                fade = QLinearGradient(edge, 0, edge + inwards * FADE, 0)
+                fade.setColorAt(0, self._paper)
+                fade.setColorAt(1, clear)
+                left = 0 if edge == 0 else self.width() - FADE
+                QPainter(self).fillRect(QRect(left, 0, FADE, self.height()), fade)
 
     # ------------------------------------------------------------ names
     def _known(self, index):
@@ -146,6 +262,10 @@ class DocumentTabs(QStackedWidget):
 
     tabCloseRequested = pyqtSignal(int)
     renamed = pyqtSignal(int)
+    moved = pyqtSignal(int, int)  # a tab, and its page: from where, to where
+    # The strip's parent, watched for resizes (of the class: Qt can still ask
+    # eventFilter while Python takes the object apart)
+    _watched = None
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -158,23 +278,61 @@ class DocumentTabs(QStackedWidget):
         layout.addStretch()
         self._bar = DocumentTabBar(self.strip)
         layout.addWidget(self._bar)
-        self.add_tab_button = QToolButton(self.strip)
-        self.add_tab_button.setToolTip("New tab (Ctrl+N)")
-        self.add_tab_button.setAccessibleName("New tab")
-        self.add_tab_button.setFixedSize(28, 28)
-        self.add_tab_button.setIconSize(QSize(22, 22))
-        self.add_tab_button.setCursor(Qt.PointingHandCursor)
+        self.all_tabs_button = self._button("All open tabs", "All open tabs", 16)
+        self.all_tabs_button.clicked.connect(self._show_all_tabs)
+        self.all_tabs_button.hide()  # (while they fit)
+        self.add_tab_button = self._button("New tab", "New tab (Ctrl+N)", 22)
+        layout.addWidget(self.all_tabs_button)
         layout.addWidget(self.add_tab_button)
-        self._watched = None  # the strip's parent, watched for resizes
         self.refresh_theme()
 
         self._bar.currentChanged.connect(self._show_current)
         self._bar.tabCloseRequested.connect(self.tabCloseRequested)
         self._bar.renamed.connect(self.renamed)
+        self._bar.tabMoved.connect(self._move_page)
+
+    def _button(self, name, tip, icon):
+        button = QToolButton(self.strip)
+        button.setToolTip(tip)
+        button.setAccessibleName(name)
+        button.setFixedSize(28, 28)
+        button.setIconSize(QSize(icon, icon))
+        button.setCursor(Qt.PointingHandCursor)
+        return button
 
     def _show_current(self, index):
         if 0 <= index < self.count():
             super().setCurrentIndex(index)
+
+    def _move_page(self, start, end):
+        """The tab at ``start`` was dragged to ``end``: its page goes along.
+        The open page is never taken out (it would be hidden, and drawn
+        again): its neighbours go round it."""
+        step = 1 if end > start else -1
+        for place in range(start, end, step):
+            goes = place + step if self.widget(place) is self.currentPage() else place
+            page = self.widget(goes)
+            self.removeWidget(page)
+            self.insertWidget(2 * place + step - goes, page)
+        self.moved.emit(start, end)
+
+    def all_tabs_menu(self):
+        """The open tabs by what is written on each, and its whole name."""
+        menu = QMenu(self.strip)
+        group = QActionGroup(menu)
+        for index in range(self._bar.count()):
+            label, name = self._bar.tabText(index), self.tabText(index).replace("&", "&&")
+            action = menu.addAction(label if label == name else f"{label}\t{name}")
+            action.setCheckable(True)
+            action.setChecked(index == self._bar.currentIndex())
+            action.triggered.connect(lambda _=False, i=index: self.setCurrentIndex(i))
+            group.addAction(action)
+        return menu
+
+    def _show_all_tabs(self):
+        menu = self.all_tabs_menu()
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.popup(self.all_tabs_button.mapToGlobal(QPoint(0, self.all_tabs_button.height())))
 
     # ---------------------------------------------------- QTabWidget's API
     def tabBar(self):
@@ -222,7 +380,8 @@ class DocumentTabs(QStackedWidget):
 
     def _fit_strip(self, parent):
         """The strip takes no more than the room right of the menus (the
-        tabs scroll within it), so many tabs never push the menus out."""
+        tabs scroll within it), so many tabs never push the menus out: those
+        that do not fit are in the list of all."""
         if isinstance(parent, QMenuBar):
             menus_end = max(
                 (parent.actionGeometry(action).right() for action in parent.actions()),
@@ -232,7 +391,10 @@ class DocumentTabs(QStackedWidget):
         else:
             room = parent.width() - 24
         least = self.add_tab_button.width() + 120  # the + and one tab
-        self.strip.setMaximumWidth(max(least, room))
+        room = max(least, room)
+        needs = self._bar.sizeHint().width() + self.add_tab_button.width() + 6  # (the strip's own margins)
+        self.all_tabs_button.setVisible(needs > room)
+        self.strip.setMaximumWidth(room)
 
     def eventFilter(self, watched, event):
         if watched is self._watched and event.type() == QEvent.Resize:
@@ -273,5 +435,6 @@ class DocumentTabs(QStackedWidget):
         self._bar.setTabsClosable(closable)
 
     def refresh_theme(self):
-        """The add icon is a picture of the theme (the close icons come with the role)."""
+        """The icons of the buttons are pictures of the theme (the crosses come with the role)."""
         self.add_tab_button.setIcon(QIcon(themed_icon("add_tab_default.png")))
+        self.all_tabs_button.setIcon(QIcon(themed_icon("tab_list.svg")))
