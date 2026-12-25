@@ -49,7 +49,7 @@ def sun_on(when):
     )
 
 
-def _seconds_of(text):
+def seconds_of(text):
     """The seconds a time says, "13:25:10.5" (of the day), "25:10.5" or a
     number of them; None for what is no time."""
     parts = text.strip().split(":")
@@ -64,9 +64,9 @@ def _seconds_of(text):
 
 def seconds_between(start, end):
     """The seconds from one time to another, each as it is read off a
-    spectrum (see _seconds_of); None if one is no time. An end that is
+    spectrum (see seconds_of); None if one is no time. An end that is
     earlier by more than half a day is after midnight."""
-    seconds = [_seconds_of(text) for text in (start, end)]
+    seconds = [seconds_of(text) for text in (start, end)]
     if None in seconds:
         return None
     between = seconds[1] - seconds[0]

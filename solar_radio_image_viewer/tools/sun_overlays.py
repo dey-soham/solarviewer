@@ -12,7 +12,7 @@ import math
 import numpy as np
 
 from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of
-from ..processing.image_meta import pixel_scales_deg
+from ..processing.image_meta import header_time, pixel_scales_deg
 from ..processing.sky_view import wcs_kind
 from ..processing.sun_artists import ScaleBar, SunGrid, remove_from
 
@@ -50,13 +50,15 @@ class SunOverlaysMixin:
     def _no_sun_grid(self):
         """Why the image shown can have no Sun grid, or ""."""
         centre, diameter, words = self.sun_on_image()
+        header = self._cached_fits_header or {}
         if centre is None:
             return words
-        if diameter is None:
-            return "the image has no observation date"
+        if diameter is None:  # (in Solar X/Y the centre is known without a date)
+            unread = header_time(header) is not None
+            return "the image's observation date cannot be read" if unread else "the image has no observation date"
         if not all(map(math.isfinite, centre)):
             return "the Sun is not on this image's sky"
-        return no_frame(self.sun_grid_style["frame"], self._cached_fits_header or {})
+        return no_frame(self.sun_grid_style["frame"], header)
 
     def _globe(self):
         """The globe of the image shown (a sun_globe.Globe), what gives the
