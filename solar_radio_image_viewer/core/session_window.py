@@ -333,7 +333,8 @@ class SessionsMixin:
         """Open the tabs of ``session``: the one in front first, each image
         drawn once, behind what is shown until its tab is whole. What was open
         is closed once the first is there, if ``here``. Returns whether
-        anything opened, None if the user cancelled before that."""
+        anything opened, None if the user cancelled before that: then what
+        was open is as it was."""
         refused = []  # why each image that did not open did not, and its details
         tabs = {}  # the tab's place in the session -> (its state, its panes that can open, by slot)
         for place, tab in enumerate(session["tabs"]):
@@ -365,15 +366,15 @@ class SessionsMixin:
                     cancelled = not self._open_pane(
                         page, panes[slot], states[slot], files, refused, work, (done, total)
                     )
-                if not self._finish_page(page, tab, panes):
-                    if cancelled:
-                        break
-                    continue
-                if not pages:
-                    self.tab_widget.setCurrentWidget(page)
-                    for old in before:
-                        self.close_tab(self.tabs.index(old))
-                pages[place] = page
+                if cancelled and not pages:  # (nothing that was open is closed yet)
+                    self.close_tab(self.tabs.index(page))
+                    break
+                if self._finish_page(page, tab, panes):
+                    if not pages:
+                        self.tab_widget.setCurrentWidget(page)
+                        for old in before:
+                            self.close_tab(self.tabs.index(old))
+                    pages[place] = page
                 if cancelled:
                     break
         self._say_restored(name, session, refused, files, pages, cancelled)
@@ -477,6 +478,9 @@ class SessionsMixin:
         opened = [pane for page in pages.values() for pane in page.panes]
         shown = sum(pane.current_image_data is not None for pane in opened)
         waiting = [pane.session_waiting["file"]["server"] for pane in opened if pane.session_waiting]
+        if cancelled and not pages:
+            self.statusBar().showMessage("Cancelled: what was open stays as it was")
+            return
         if cancelled:
             said = f"Cancelled: {shown} of {total} images opened"
         else:
