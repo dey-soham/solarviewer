@@ -102,11 +102,12 @@ class OnServer:
         return None  # (to ask takes as long as to list them)
 
     def frames(self, paths, cancelled=None):
-        headers = self.files.headers(paths, cancelled=cancelled)
-        return [
-            Frame(path, error=NOT_READ) if headers[path] is None else header_frame(path, headers[path])
-            for path in paths
-        ]
+        # (the header of a CASA image takes many trips: its name will do)
+        frames = {path: _by_name(path) for path in paths if not named_as_fits(path)}
+        rest = [path for path in paths if frames.get(path) is None]
+        for path, header in self.files.headers(rest, cancelled=cancelled).items():
+            frames[path] = Frame(path, error=NOT_READ) if header is None else header_frame(path, header)
+        return [frames[path] for path in paths]
 
     def copies(self, paths, progress=None, cancelled=None):
         local = self.files.fetch(paths, progress=progress, cancelled=cancelled)
@@ -114,6 +115,14 @@ class OnServer:
 
 
 HERE = Here()
+
+
+def _by_name(path):
+    """The Frame of the image ``path`` from its name and that of its folder,
+    None if they do not say its time and its frequency."""
+    when = observation_time(None, path)
+    mhz = name_frequency(path) or name_frequency(os.path.dirname(path))
+    return None if None in (when, mhz) else Frame(path, when, mhz * 1e6)
 
 
 def _changed(folder):

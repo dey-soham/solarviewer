@@ -98,6 +98,12 @@ def format_metadata_text(metadata, name=""):
 
 
 # --------------------------------------------------------------- the header
+def casa_header_text(path):
+    """The FITS header of the CASA image at ``path`` as text, for a worker
+    process. The files with its pixels (``*_TSM*``) need not be there."""
+    return _casa_header(path).tostring()
+
+
 def _casa_header(path):
     """The FITS header of the CASA image at ``path``, as CASA writes it."""
     from astropy.io import fits
