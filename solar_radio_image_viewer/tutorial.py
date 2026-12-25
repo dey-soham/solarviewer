@@ -30,7 +30,6 @@ from collections import namedtuple
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPolygonF, QRadialGradient
 from PyQt5.QtWidgets import (
-    QAbstractButton,
     QDialog,
     QFrame,
     QGridLayout,
@@ -47,9 +46,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .dialogs.try_it import ARROW, TryIt, action_name, find_action, find_target  # noqa: F401  (some used by the tests)
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
-from .ui.widgets import empty_note, key_caps, kicker, link_button, rule
+from .ui.widgets import empty_note, key_caps, kicker, rule
 
 # ---------------------------------------------------------------------------
 # The blocks a section is made of
@@ -1358,7 +1358,6 @@ _MARKUP = re.compile(
     r"|\{(?:(?P<scope>[a-z]+):)?(?P<menu>[^{}|]+?)(?:\|(?P<keys>[^{}]+))?\}"
     r"|\[\[(?P<link>[a-z0-9-]+)(?:\|(?P<label>[^\]]+))?\]\]"
 )
-ARROW = "→"
 
 
 def section_by_id(section_id):
@@ -1537,68 +1536,6 @@ def section_text(section):
         if isinstance(block, Keys):
             words += [" ".join(keys) for keys, _ in block_keys(block)]
     return "\n".join(words)
-
-
-# ---------------------------------------------------------------------------
-# Finding the main window's commands
-# ---------------------------------------------------------------------------
-
-_CACHE_SIZE = re.compile(r" \([\d.,]+ ?[KMGT]?i?B\)(?=…$)")
-_ALIASES = {"Switch to dark mode": "Switch to light mode"}
-
-
-def action_name(action):
-    """``action``'s text as the tutorial writes it: no mnemonic, no
-    changing parts (the cache's size; the theme's name; a connection)."""
-    text = _CACHE_SIZE.sub("", action.text().replace("&", ""))
-    if text.startswith("Connected: "):
-        return "Connect…"
-    return _ALIASES.get(text, text)
-
-
-def find_action(window, path):
-    """The QAction at menu ``path`` ("Image → Fit 2D Gaussian") of
-    ``window``'s menu bar, hidden or not, or None."""
-    if window is None or not hasattr(window, "menuBar"):
-        return None
-    names = [name.strip() for name in path.split(ARROW)]
-    actions = window.menuBar().actions()
-    for depth, name in enumerate(names):
-        found = next((a for a in actions if not a.isSeparator() and action_name(a) == name), None)
-        if found is None:
-            return None
-        if depth == len(names) - 1:
-            return found
-        if found.menu() is None:
-            return None
-        actions = found.menu().actions()
-    return None
-
-
-def find_button(window, name):
-    """The icon-only button of ``window``'s current image tab that is called
-    ``name`` (the gears of the inspector), or None."""
-    tabs = getattr(window, "tab_widget", None)
-    tab = tabs.currentWidget() if tabs is not None else None
-    if tab is None:
-        return None
-    # The tab's own controls, wherever they are shown (the inspector of a
-    # page of several images is the page's, not the tab's)
-    owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    return next((b for b in owned + tab.findChildren(QAbstractButton) if b.accessibleName() == name), None)
-
-
-def find_target(window, target):
-    """The QAction or button ``target`` (a menu path or ("button", name)) names, or None."""
-    if isinstance(target, tuple) and target and target[0] == "button":
-        return find_button(window, target[1])
-    return find_action(window, target)
-
-
-def _target_words(target):
-    if isinstance(target, tuple):
-        return f"the {target[1].lower()} button of the inspector"
-    return target
 
 
 # ---------------------------------------------------------------------------
@@ -1900,7 +1837,7 @@ _SECTION_ROLE = Qt.UserRole
 _GROUP_ROLE = Qt.UserRole + 1
 
 
-class TutorialDialog(QDialog):
+class TutorialDialog(TryIt, QDialog):
     """The tutorial, beside the main window (``parent``), whose commands
     its Try it links run. Opens on ``section`` (an id), else on the one
     read last."""
@@ -2038,13 +1975,6 @@ class TutorialDialog(QDialog):
         if role:
             label.setObjectName(role)
         return label
-
-    def _try_button(self, target, text="Try it"):
-        button = link_button(text, lambda: self.run(target))
-        button.setAutoDefault(False)  # (Enter in the search field is not a click)
-        button.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
-        self._try_links.append((button, target))
-        return button
 
     def _row(self, marker, text, target=None):
         """A line of a list: its marker (a number or a bullet), its text and
@@ -2269,40 +2199,6 @@ class TutorialDialog(QDialog):
             self.show_section(found)
 
     # -- Try it
-    def run(self, target):
-        """Do ``target`` in the main window: trigger its menu action, or
-        click its button."""
-        found = find_target(self._main, target)
-        if found is None or not found.isEnabled():
-            self.refresh_try_links()
-            return False
-        if isinstance(found, QAbstractButton):
-            found.click()
-        else:
-            found.trigger()
-        return True
-
-    def refresh_try_links(self):
-        """Each Try it link shown only if the main window has its command
-        (and it is visible), greyed while that is disabled, with the reason."""
-        alive = []
-        for button, target in self._try_links:
-            try:
-                found = find_target(self._main, target)
-                hidden = found is None or (not isinstance(found, QAbstractButton) and not found.isVisible())
-                button.setVisible(not hidden)
-                button.setEnabled(not hidden and found.isEnabled())
-                # (a greyed menu command says in its status tip what it lacks)
-                button.setToolTip(
-                    f"Does it in the main window: {_target_words(target)}"
-                    if button.isEnabled() or hidden
-                    else found.statusTip() or found.toolTip()
-                )
-                alive.append((button, target))
-            except RuntimeError:  # (its page was rebuilt)
-                pass
-        self._try_links = alive
-
     def changeEvent(self, event):
         # Back from the main window: what can be done there may have changed
         if event.type() == QEvent.ActivationChange and self.isActiveWindow():
