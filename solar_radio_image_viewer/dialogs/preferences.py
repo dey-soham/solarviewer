@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..processing.casa_data import LOOK_FOR_NEWER, looks_by_itself
-from ..ui.app import SETTINGS, display_scale, saved_window_system, smallest_ui_scale
+from ..ui.app import LARGEST_UI_SCALE, SETTINGS, display_scale, saved_window_system, smallest_ui_scale
 from ..ui.busy import busy
 from ..ui.errors import ask
 from ..ui.geometry import available_size, fit_width_to_text, needed_height
@@ -49,6 +49,7 @@ from ..ui.styles import (
     theme_manager,
 )
 from ..ui.widgets import DecimalSpinBox, ScrollPage, button_bar, dialog_layout, segmented
+from ..utils.saved_settings import saved
 from ..utils.update_checker import CHECK_AT_STARTUP
 from .form import field_label, form_block
 
@@ -60,7 +61,7 @@ WINDOW_SYSTEM_CHOICES = (
     ("X11 (XWayland)", "x11"),
     ("Wayland", "wayland"),
 )
-LARGEST_SCALE = 200  # %
+LARGEST_SCALE = round(LARGEST_UI_SCALE * 100)  # %
 SCALES = (75, 100, 125, 150, 175)  # the quick choices, %
 
 LONGEST = "Window system"  # the longest row name of the tabs, so that their fields line up
@@ -169,7 +170,7 @@ class PreferencesDialog(QDialog):
         """The size of everything drawn, in percent."""
         lowest = round(smallest_ui_scale(display_scale()) * 100)
         # (a saved value the display cannot show is not the one in use)
-        percent = round(self.settings.value(UI_SCALE, 1.0, type=float) * 100)
+        percent = round(saved(UI_SCALE, 1.0) * 100)
         tip = f"The size of text and controls in every window, from {lowest}% to {LARGEST_SCALE}%"
 
         self.scale_slider = QSlider(Qt.Horizontal)

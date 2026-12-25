@@ -13,7 +13,6 @@ from functools import partial
 from typing import NamedTuple, Optional
 
 import numpy as np
-from PyQt5 import sip
 from PyQt5.QtCore import QObject, pyqtSignal
 
 from ..processing.image_meta import file_signature
@@ -174,7 +173,7 @@ class Measurer(QObject):
             nonlocal told
             if time.monotonic() - told > TELL_S and self._reading is reading:
                 told, self.done = time.monotonic(), done
-                self._tell(self.grown)
+                self._tell("grown")
 
         series, signatures = None, ()
         try:
@@ -182,11 +181,15 @@ class Measurer(QObject):
             series, signatures = Series(frames), [file_signature(path) for path in paths]
         except Exception:
             logger.exception("The headers of the images could not be read")
-        self._tell(self._series_read, reading, series, signatures)
+        self._tell("_series_read", reading, series, signatures)
 
     def _tell(self, signal, *what):
-        if not sip.isdeleted(self):
-            signal.emit(*what)
+        """On a thread: emit the signal of this name. (Once the window is
+        closed, and this with it, not even its signals can be asked for.)"""
+        try:
+            getattr(self, signal).emit(*what)
+        except RuntimeError:
+            pass  # (closed meanwhile)
 
     def _take_series(self, reading, series, signatures):
         if reading is not self._reading:
@@ -264,7 +267,7 @@ class Measurer(QObject):
                 table.take(place, row, which)
             if time.monotonic() - told > TELL_S and self._run is run:
                 told = time.monotonic()
-                self._tell(self.grown)
+                self._tell("grown")
 
         def find(groups, places):
             for (settings, reference), wanted in groups.items():
@@ -296,7 +299,7 @@ class Measurer(QObject):
         except Exception:
             logger.exception("The images could not be measured")
             self.failed = self._run is run
-        self._tell(self._ended, run)
+        self._tell("_ended", run)
 
     def _end(self, run):
         if run is self._run:

@@ -43,6 +43,7 @@ from .ui.geometry import fit_to_screen
 from .ui.segmented_control import SegmentedControl
 from .ui.styles import MONO_FAMILY, SPACE_S
 from .ui.widgets import button_bar, dialog_layout, kicker
+from .utils.saved_settings import saved
 from .version import __version__
 from .video.ui.progress import run_with_dialog
 
@@ -536,7 +537,7 @@ def remembered_settings(fps=None):
     store = _settings()
     kind = store.value("helioviewer/export/kind", "MP4")
     which = store.value("helioviewer/export/range", "All")
-    saved_fps = store.value("helioviewer/export/fps", 4, type=int)
+    saved_fps = saved("helioviewer/export/fps", 4, store)
     return ExportSettings(
         kind=kind if kind in KINDS else "MP4",
         fps=int(fps) if fps else (saved_fps if saved_fps in FPS_CHOICES else 4),

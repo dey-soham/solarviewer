@@ -49,6 +49,7 @@ from ..ui.activity import begin_activity
 from ..ui.busy import is_busy
 from ..ui.looks import DIFFERENCE_RANGE, usual_look
 from ..ui.qt_exit import before_qt_exit
+from ..utils.saved_settings import saved
 from .presets import detect_instrument, get_preset, resolve_cmap
 
 logger = logging.getLogger(__name__)
@@ -407,8 +408,7 @@ class Player(QObject):
     def __init__(self, page):
         super().__init__(page)
         self._page = page
-        settings = QSettings("SolarViewer", "SolarViewer")
-        fps, goes = settings.value(*SPEED, type=int), settings.value(*GOING)
+        fps, goes = saved(*SPEED), saved(*GOING)
         self.fps = fps if fps in SPEEDS else SPEED[1]
         self.goes = goes if goes in GOES else GOING[1]
         self.playing = False

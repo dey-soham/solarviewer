@@ -485,6 +485,10 @@ class VideoCreationDialog(
     def _making_video(self):
         return getattr(self, "progress_dialog", None) is not None
 
+    def work_to_stop(self):
+        """What closing the window stops, for SolarViewer to ask about as it closes."""
+        return "A video is still being made" if self._making_video() and not self.progress_dialog.cancelling else ""
+
     def _cancel_video(self):
         if hasattr(self, "worker") and self.worker.isRunning():
             self.worker.cancel()

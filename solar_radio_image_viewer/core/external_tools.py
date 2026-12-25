@@ -155,8 +155,8 @@ class ExternalToolsMixin:
         from ..utils.own_process import own_environment
 
         name = NAMES[tool]
-        starting = self.__dict__.setdefault("_tools_starting", set())
-        if path is None and tool in starting:
+        starting = self.__dict__.setdefault("_tools_starting", [])  # (a tool, its process), till it is up
+        if path is None and tool in [name for name, _process in starting]:
             self.statusBar().showMessage(f"{_capital(name)} is still starting", 3000)
             return True
         link = self._tool_link_server()
@@ -226,7 +226,8 @@ class ExternalToolsMixin:
         task = begin_activity(f"Starting {name}…", self, blocking=False)
         link = getattr(self, "_tool_link", None)
         until = time.monotonic() + (TOOL_HELLO_S if link is not None else TOOL_START_S)
-        self._tools_starting.add(tool)
+        starting = tool, process
+        self._tools_starting.append(starting)
         timer = QTimer(self)
 
         def check():
@@ -235,7 +236,7 @@ class ExternalToolsMixin:
             if not (ended or up or time.monotonic() >= until):
                 return
             task.finish()
-            self._tools_starting.discard(tool)
+            self._tools_starting.remove(starting)
             timer.stop()
             if ended and process.returncode != 0:
                 timer.deleteLater()
@@ -252,6 +253,14 @@ class ExternalToolsMixin:
 
         timer.timeout.connect(check)
         timer.start(100)
+
+    def end_starting_tools(self):
+        """End the tools that are not up yet (the main window is closing, and
+        those that are up are told to close): each would open its window once
+        this one has gone, and there is nothing in it to lose."""
+        for _tool, process in self.__dict__.get("_tools_starting", ()):
+            if process.poll() is None:
+                process.terminate()
 
     def _watch_tool(self, tool, name, process, already, timer):
         """Once a tool that was up has ended: say so if it crashed (its window
@@ -270,10 +279,13 @@ class ExternalToolsMixin:
         from importlib.util import find_spec
 
         from ..app_logging import TIME_FORMAT, tool_log
-        from ..crash_handler import report_advice, report_native_crashes
+        from ..crash_handler import report_advice, report_native_crashes, show_native_crash_reports
         from ..pipeline import install_hint
 
-        reports = [crash.report for crash in report_native_crashes()]
+        crashes = report_native_crashes()
+        reports = [crash.report for crash in crashes if crash.program == _capital(name)]
+        # (another tool's, or another SolarViewer's: nobody else would tell of it)
+        show_native_crash_reports([crash for crash in crashes if crash.program != _capital(name)])
         if code < 0 and not reports and how != "as it started" and code != -signal.SIGKILL:
             return  # (it was closed, and crashed in letting go of its libraries: nothing is lost)
         log = tool_log(tool)
