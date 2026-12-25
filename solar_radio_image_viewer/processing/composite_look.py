@@ -24,7 +24,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from .colour_mixing import UNPOLARISED, Signed, Table, mix
+from .colour_mixing import MINUS, PLUS, UNPOLARISED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
 from .composite_words import names_beside, short_number, words
 
@@ -435,20 +435,27 @@ class Key:
 
     def _rows(self):
         """[(what makes its colours or None for a heading, [name, offset, value], far)]"""
-        facts, words_ = self.drawing.facts, self.words
+        words_ = self.words
         rows = [(self._picture_ramp(i), row[:3], row.far) for i, row in words_.pictures]
-        if facts.composite.kind == "polarisation" and self._polarised():
+        if self._polarised():
             return rows  # (the patch says what colour and light are)
         if any(words_.heading):
             rows.append((None, (words_.heading[0], "", words_.heading[1]), False))
-        for i, row in words_.layers:
-            colour = facts.composite.layers[i].colour or UNPOLARISED
-            rows.append((_NO_IMAGE_RAMP if not row.drawn else colour, row[:3], False))
-        return rows
+        return rows + [(self._layer_ramp(i), row[:3], False) for i, row in words_.layers]
 
     def _polarised(self):
-        """Whether both Stokes I and V are drawn."""
-        return self.drawing.facts.coloured == [0, 1]
+        """Whether both Stokes I and V of an image are drawn."""
+        facts = self.drawing.facts
+        return facts.composite.kind == "polarisation" and facts.coloured == [0, 1]
+
+    def _layer_ramp(self, i):
+        facts = self.drawing.facts
+        if i not in facts.shown:
+            return _NO_IMAGE_RAMP
+        if facts.composite.kind == "polarisation":
+            return UNPOLARISED if i == 0 else (MINUS, PLUS)
+        colour = facts.composite.layers[i].colour or UNPOLARISED
+        return at_its_brightest(colour) if i in facts.coloured else colour
 
     def _picture_ramp(self, i):
         facts = self.drawing.facts
@@ -548,12 +555,17 @@ def _characters_of_medium(family):
 
 def _ramp(area, colour, y):
     """The colours of an image from its faintest to its brightest: from black
-    to ``colour`` ("#rrggbb"), or a colormap."""
+    to ``colour`` ("#rrggbb"), or a colormap; of one with a sign from the first
+    of two such colours through black to the second."""
     from matplotlib import colormaps
+    from matplotlib.colors import to_rgb
 
     t = np.linspace(0, 1, 64)
-    if colour.startswith("#"):
-        rgb = t[:, None] * [int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    if isinstance(colour, tuple):
+        below, above = map(to_rgb, colour)
+        rgb = np.maximum(1 - 2 * t, 0)[:, None] * below + np.maximum(2 * t - 1, 0)[:, None] * above
+    elif colour.startswith("#"):
+        rgb = t[:, None] * to_rgb(colour)
     else:
         rgb = colormaps[colour if colour in colormaps else "gray"](t)[:, :3]
     return _small_image(area, (0, y - _RAMP[1] / 2 - 0.5, _RAMP[0], _RAMP[1]), np.broadcast_to(rgb, (2, 64, 3)))

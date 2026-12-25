@@ -21,7 +21,7 @@ from .fits_io import fits_image_path, is_casa_image
 from .image_meta import file_signature, header_time, image_header, plane_frequency
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
-from .maps import KELVIN, is_kelvin, jansky_per_beam
+from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, utc_time, why
@@ -98,7 +98,7 @@ class LayerImage:
             return None, "does not say how large its beam is"
         if not frequency:
             return None, "does not say what frequency it is at"
-        return KELVIN * flux / (frequency / 1e9) ** 2 / (self.beam[0] * self.beam[1]), ""
+        return flux * kelvin_in_beam(frequency, *self.beam[:2]), ""
 
 
 # ------------------------------------------------------------ what is kept
@@ -266,8 +266,11 @@ def _plane(header, data, stokes, plane):
 
     def read_plane(index):
         place = {**at, stokes_axis: index}
-        # (numpy has the axes of the file the other way round)
-        return np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        with np.errstate(over="ignore"):
+            # (numpy has the axes of the file the other way round)
+            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
+        return rows
 
     return stokes_product(stokes, read_planes(labels, stokes, read_plane), 0, None)
 
