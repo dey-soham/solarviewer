@@ -1735,9 +1735,13 @@ class RenderingMixin:
         }
 
     def relayout_for_size(self):
-        """Margins again for a canvas of a new size (the resize hook)."""
+        """Margins again for a canvas of a new size (the resize hook), and the
+        title on as many lines as it needs there."""
         if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
             self._plot_after_room = False
             self.schedule_plot(getattr(self, "_plot_done", None))
         if self.current_image_data is not None and self.figure.axes:
+            title = self.figure.axes[0].title
+            if not self.plot_style()["title"]:  # (one that was typed is as it was typed)
+                title.set_text(self._fit_title(title.get_text().replace("\n", " · ", 1)))
             self._apply_layout_settings()
