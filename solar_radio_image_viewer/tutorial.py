@@ -636,30 +636,54 @@ SECTIONS = (
             "switch to **Solar XY**, where the two are laid on each other by the Sun."),
     )),
     Section("composites", "Images", "Composite images", (
-        Para("A composite shows several images in one picture, each in a colour of its own: where a "
-             "burst is at every frequency, seen at once."),
+        Para("A composite shows several images in one picture, each at its place on the Sun: a burst at "
+             "every frequency, radio sources over the extreme ultraviolet (EUV), the EUV disk inside a "
+             "coronagraph's image."),
         Steps((
-            "Open the image of one frequency and press `C`, or the button with the three circles at the "
-            "right end of the bar under the image. A card says what can be made of the image, and with "
-            "which others.",
-            "Press `Enter` for **All frequencies at this time**. The others come from the image's folder, "
-            "or from the FREQ_…MHz folders beside it: of each frequency the image nearest in time. "
-            "**Other folder…** looks elsewhere. The channels of a cube are found in it.",
+            "Open one of the images and press `C`, or the button with the three circles at the right end "
+            "of the bar under the image. A card says what can be made of the image, and with which others.",
+            "Press `Enter` for the first of its rows, or choose another with the arrow keys or a click. "
+            "Where there is more than one way, the list at the right of a row has them.",
             "`C` shows the tab's own image alone, and the composite again. "
             "{Image → Composite → Close composite} ends it.",
         )),
+        Heading("What can be made"),
+        Bullets((
+            "**All frequencies at this time**, each in a colour of its own. The others come from the "
+            "image's folder, or from the FREQ_…MHz folders beside it: of each frequency the image nearest "
+            "in time. **Other folder…** looks elsewhere. The channels of a cube are found in it.",
+            "**Over an EUV image** and **Inside a coronagraph image** put a picture of the Sun under the "
+            "image, and the corona round it: one that is open in another tab, the nearest in time from "
+            "Helioviewer (fetched when you choose the row), or a file. The view goes to **Solar XY** for "
+            "it, and back when the composite is closed. Over an image of the EUV, **Radio over it** does "
+            "the same from the other side.",
+            "**Contours of every frequency** leaves the image as it is, in its own colormap and range, "
+            "and draws a contour of every frequency over it.",
+            "**Three times** shows the image, one before it and one after it in red, green and blue: what "
+            "stayed the same is grey, what changed has a colour.",
+            "**Stokes I and V** shows Stokes I as brightness, and in colour how much of it is V: red where "
+            "V is above 0, blue where it is below. The contours are those of V, at 5 times its noise.",
+            "**Three EUV channels** shows three wavelengths of an instrument in red, green and blue, such "
+            "as 211, 193 and 171 Å of AIA. Those that are not in the folder come from Helioviewer.",
+            "**Choose images…** puts any files together with the image, and **The images of this page** "
+            "those side by side in the tab ([[comparing]]): what they make follows from what they are of.",
+        )),
+        Para("A second row adds to what is there: choose the EUV image first and then the frequencies, or "
+             "the other way round."),
         Heading("What the picture says"),
         Bullets((
             "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
-            "peak on, the brighter the nearer to the peak, and a contour at 50 %.",
+            "peak on, over a picture of the Sun from 20 %, the brighter the nearer to the peak, and a "
+            "contour at 50 %.",
             "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
             "the key beside the picture has the peaks. **One scale** draws all of them up to one "
             "brightness temperature instead, where every beam and frequency is known.",
-            "The dashed circle is the Sun's limb. The dashed ellipses at the lower left are the largest "
-            "and the smallest beam.",
+            "The dashed circle is the Sun's limb, where no picture shows it. The dashed ellipses at the "
+            "lower left are the largest and the smallest beam.",
             "An image taken a little earlier or later than the title says has its offset beside its "
-            "name (+0.7 s). A frequency without an image near in time is not drawn, and says **no "
-            "image**.",
+            "name (+0.7 s). That of a picture is in a warning colour from 10 minutes on, a "
+            "coronagraph's from 30. A frequency without an image near in time is not drawn, and says "
+            "**no image**.",
         )),
         Heading("The images one by one"),
         Para("**Layers**, in the **Display** tab, lists the images with their peaks; with the pointer on "
@@ -672,15 +696,16 @@ SECTIONS = (
             "**Colour from** and **Contours at** set from what part of its peak an image is seen, and "
             "where its contours lie: type them (30, 50, 70 for three contours), or turn the mouse "
             "wheel over them. Their switches leave out the colours or the contours.",
-            "**Add image…** goes back to the card, to tick other frequencies in the list at the right "
-            "of a row: up to eight in colour, twelve as contours. **Reset** undoes what was changed.",
+            "**Add image…** goes back to the card, to add a picture or to tick other frequencies in the "
+            "list at the right of a row: up to eight in colour, twelve as contours. **Reset** undoes "
+            "what was changed.",
         )),
-        Heading("Contours over the image"),
-        Para("{Image → Composite → Contours of every frequency} leaves the image as it is, in its own "
-             "colormap and range, and draws a contour of every frequency over it."),
+        Heading("From time to time"),
         Bullets((
             "`[` and `]` take every image of a composite to its next time, with the view, the colours "
             "and what is hidden as they are.",
+            "A picture from Helioviewer stays until there is a nearer one on this computer. **Nearest in "
+            "time, from Helioviewer**, in the menu of its row, fetches the one of the time now shown.",
             "Colormap, stretch and range are those of the one image: they are greyed while the colours "
             "are on. Images without sky coordinates cannot be put together, nor can differences.",
         )),
