@@ -397,35 +397,43 @@ class LogMonitorThread(QThread):
 class LogTableWidget(QTableView):
     """The table of the lines. Each column has room for its longest text, and
     the message column the spare width as well; when they do not fit, the
-    table scrolls sideways, but not because of the line selected."""
+    table scrolls sideways, but not because of the line selected. A long
+    source, as one of CASA's that names a file, is cut before that: the
+    messages have at least half of the table."""
 
-    MESSAGE = 3
+    SOURCE, MESSAGE = 2, 3
     typed = pyqtSignal(str)  # text typed in the table: a search
 
     def __init__(self):
         super().__init__()
+        self._needed = [0] * (self.MESSAGE + 1)  # the width of each column's texts
         self._fitted = {}  # column: the width it was given
-        self._message_width = 0
         self.horizontalHeader().sectionResized.connect(self._on_resized)
 
     def fit_columns(self, widths):
         """To call with the width each column's texts need. (Qt would measure
         those of the first thousand rows, and cut a longer one further down.)"""
-        header = self.horizontalHeader()
-        for column, width in enumerate(widths[: self.MESSAGE]):
+        self._needed = [min(width, self.horizontalHeader().maximumSectionSize()) for width in widths]
+        self._fit()
+
+    def _fit(self):
+        header, room = self.horizontalHeader(), self.viewport().width()
+        for column, width in enumerate(self._needed[: self.MESSAGE]):
+            if column == self.SOURCE and sum(self._needed) > room:
+                before = sum(header.sectionSize(column) for column in range(self.SOURCE))
+                width = min(width, room // 2 - before)
             width = max(width, header.sectionSizeHint(column))
             had = header.sectionSize(column)
             drawn = self._fitted.get(column, had) != had  # by the user, who is right
             self._fitted[column] = width
             if not drawn:
                 self.setColumnWidth(column, width)
-        self._message_width = min(widths[self.MESSAGE], header.maximumSectionSize())
         self._fit_message_column()
 
     def _fit_message_column(self):
         header = self.horizontalHeader()
         others = sum(header.sectionSize(column) for column in range(self.MESSAGE))
-        self.setColumnWidth(self.MESSAGE, max(self._message_width, self.viewport().width() - others))
+        self.setColumnWidth(self.MESSAGE, max(self._needed[self.MESSAGE], self.viewport().width() - others))
 
     def _on_resized(self, column, _old, _new):
         if column != self.MESSAGE:
@@ -433,7 +441,7 @@ class LogTableWidget(QTableView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        self._fit_message_column()
+        self._fit()
 
     def rowCount(self):
         return self.model().rowCount()
@@ -459,6 +467,11 @@ class LogTableWidget(QTableView):
 
 
 TEXT_LEFT = SPACE_S + 3  # of a cell's text, under its column's title
+
+
+def cell_width(texts, font):
+    """The width of a cell with room for the longest of ``texts``."""
+    return max(map(QFontMetrics(font).horizontalAdvance, texts), default=0) + 2 * TEXT_LEFT + 4
 
 
 def paint_empty_cell(option, index, painter, delegate):
@@ -730,6 +743,10 @@ class LogRows(QAbstractTableModel):
     def data(self, index, role=Qt.DisplayRole):
         if role in (Qt.DisplayRole, Qt.EditRole):
             return self.log_model.filtered_logs[index.row()][self.KEYS[index.column()]]
+        if role == Qt.ToolTipRole and index.column() == LogTableWidget.SOURCE:
+            source = index.data()
+            cut = cell_width([source], index.data(Qt.FontRole)) > self.log_model.table.columnWidth(index.column())
+            return source if cut else None
         if role == Qt.FontRole:
             return self.fonts[index.column()]
         if role == RANK_ROLE:
@@ -875,8 +892,7 @@ class LogTableModel:
                 texts = (max((entry[key].expandtabs() for entry in entries), key=len),)
             bold = QFont(font)
             bold.setBold(key == "level")
-            room = max(map(QFontMetrics(bold).horizontalAdvance, texts), default=0) + 2 * TEXT_LEFT + 4
-            widths.append(max(widest, room))
+            widths.append(max(widest, cell_width(texts, bold)))
         if widths != self._widths:
             self._widths = widths
             self.table.fit_columns(widths)
