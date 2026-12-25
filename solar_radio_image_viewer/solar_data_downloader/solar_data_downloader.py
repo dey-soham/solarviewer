@@ -231,7 +231,7 @@ def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
         results.errors[:] = [error for error in results.errors if _worth_another_try(error)]
         if not results.errors:
             break
-        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
+        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries}); {len(results)} files are here", flush=True)
         time.sleep(2)
         results = _transfer(lambda: again(results))
     results.errors.extend(given_up)

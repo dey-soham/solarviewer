@@ -484,6 +484,15 @@ class DownloadWorker(QThread):
         import queue
         import threading
 
+        def to_terminal(stream, text):
+            """The terminal sees everything (unless it was closed)."""
+            try:
+                stream.write(text)
+                stream.flush()
+            except (AttributeError, OSError, ValueError):
+                pass
+
+        process = None
         try:
             # The download runs in a separate process; what it calls travels
             # as an argument, never as Python source
@@ -520,7 +529,7 @@ class DownloadWorker(QThread):
             def stdout_line(line):
                 nonlocal files, failure
                 if line:
-                    print(line, flush=True)  # the terminal sees everything
+                    to_terminal(sys.stdout, line + "\n")
                 kind, said = _result_line(line)
                 if kind == "files":
                     files = said
@@ -575,9 +584,7 @@ class DownloadWorker(QThread):
                         line, stdout_buffer = stdout_buffer.split("\n", 1)
                         stdout_line(line.strip())
                 else:
-                    # Raw output to the terminal, for live progress bars
-                    sys.stderr.write(text)
-                    sys.stderr.flush()
+                    to_terminal(sys.stderr, text)  # (as it is, for live progress bars)
                     stderr_buffer += text
                     while "\r" in stderr_buffer or "\n" in stderr_buffer:
                         sep = "\r" if "\r" in stderr_buffer else "\n"
@@ -589,6 +596,7 @@ class DownloadWorker(QThread):
                 stdout_line(stdout_buffer.strip())
 
             if process.returncode != 0:
+                self._remove_unfinished()
                 if failure is None and process.returncode < 0:  # out of memory, mostly
                     failure = f"The download was ended by the system ({signal.Signals(-process.returncode).name})"
                 self.error.emit(failure or stderr_buffer.strip() or last_stderr or "The download ended without saying why")
@@ -598,13 +606,16 @@ class DownloadWorker(QThread):
             self.done.emit(files)
 
         except Exception as e:
+            if process is not None:
+                _stop_process(process)
+                self._remove_unfinished()
             self.error.emit(str(e))
 
     def _download_request(self):
         return download_request(self.params)
 
     def _remove_unfinished(self):
-        """A process stopped while it wrote an image has left its half."""
+        """A process ended while it wrote an image has left its half."""
         folder = self.params.get("output_dir")
         for path in glob(os.path.join(escape(folder), f"*{UNFINISHED}*")) if folder else ():
             try:
@@ -1430,6 +1441,7 @@ class SolarDataViewerGUI(DownloadWindow):
         return worker
 
     def _begin(self):
+        self._arrived = 0  # files that were here before the last try
         self._lost = self._unprepared = 0  # files that did not arrive, that could not be prepared
         self._why_lost = []
         self._warnings = Counter()  # what else went wrong, and how often
@@ -1459,9 +1471,12 @@ class SolarDataViewerGUI(DownloadWindow):
         if m:
             self._total = int(m.group(1))
             self._waiting_for = ""
+        m = re.match(r"Retrying \d+ failed downloads .*; (\d+) files are here", message)
+        if m:
+            self._arrived = int(m.group(1))
         m = re.match(r"Downloading: (\d+)/(\d+) files", message)
-        if m:  # the progress bars are figures, not log lines
-            self._fetched, self._total = int(m.group(1)), int(m.group(2))
+        if m:  # the progress bars are figures, not log lines (another try counts from 0)
+            self._fetched, self._total = self._arrived + int(m.group(1)), self._arrived + int(m.group(2))
             self._render_progress()
             return
         if re.match(r"Downloading\.\.\. \d+%", message):
@@ -1470,15 +1485,16 @@ class SolarDataViewerGUI(DownloadWindow):
         if m:
             self._fetched = int(m.group(1))
         whole, status = message, ""
-        m = re.match(r"\[(\d+)/(\d+)\] Processed (.+?) -> (.+)", message)
-        if m:
+        m = re.match(r"\[(\d+)/\d+\] ", message)
+        if m:  # one of the files is done with
             self._processed = int(m.group(1))
-            message, status = m.group(4).split(", ")[0], "processed"
-        m = re.match(r"\[(\d+)/(\d+)\] Warning: could not process (.+?): (.*)", message)
+        m = re.match(r"\[\d+/\d+\] Processed .+? -> (.+)", message)
         if m:
-            self._processed = int(m.group(1))
+            message, status = m.group(1).split(", ")[0], "processed"
+        m = re.match(r"\[\d+/\d+\] Warning: could not process (.+?): (.*)", message)
+        if m:
             self._unprepared += 1
-            message, status = f"{m.group(3)}: {m.group(4)}", "not prepared"
+            message, status = f"{m.group(1)}: {m.group(2)}", "not prepared"
         self._note_trouble(whole)
         self._render_progress()
         self._log(message, status, whole=whole)
