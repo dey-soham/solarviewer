@@ -1608,9 +1608,10 @@ class DynamicSpectraDialog(QDialog):
         self._note = None  # (text, tone) an action wants shown under the progress line
         self._seed_elapsed = False
         self._submitting = False
-        self._submit_task = None  # the thread that starts a job on the server
+        self._submit_tasks = []  # the threads that start a job on the server, or stop one cancelled meanwhile
         self._stopping = False
         self._stop_requested = False
+        self._stop_task = None  # the thread that stops the job on the server
         self._stop_unconfirmed = None  # why Stop could not be confirmed (str), else None
         self._unknown_since = None
         self._unknown_node = None  # (job node, this node) while the state is unreadable from another node
@@ -3527,7 +3528,8 @@ class DynamicSpectraDialog(QDialog):
                     pass
             return handle
 
-        self._submit_task = task = _Task(submit)
+        task = _Task(submit)
+        self._submit_tasks = [t for t in self._submit_tasks if t.isRunning()] + [task]
         task.result.connect(lambda h, t=token: self._submitted(t, h))
         task.failed.connect(lambda e, t=token: self._start_failed(t, self._submit_error(e)))
         task.start()
@@ -4024,7 +4026,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _cancel_job(self, handle, retried):
         remote, conn = self._remote(), self._conn
-        task = _Task(lambda: remote.cancel(conn, handle))
+        self._stop_task = task = _Task(lambda: remote.cancel(conn, handle))
         task.result.connect(lambda ok, h=handle: self._stop_answered(h, ok, ""))
         task.failed.connect(lambda e, h=handle, r=retried: self._stop_failed(h, e, r))
         task.start()
@@ -4511,21 +4513,39 @@ class DynamicSpectraDialog(QDialog):
             fetch = self._fetch
             self._begin_download_stop()
             return self._waited_for(fetch, "Stopping the download…", 3000)
+        elif self._state == REMOTE and self._stopping:
+            return self._stop_settled()
         # a server job is left running; it is in the saved list for next time
         return self._start_settled()
 
+    def _stop_settled(self):
+        """Whether the job that Stop was pressed for is stopped: it would run
+        on to its end if the program ended before the server had been told."""
+        task = None
+        while task is not self._stop_task:  # (the answer may be a question about a key, and then another try)
+            task = self._stop_task
+            if not self._waited_for(task, "Stopping the job on the server…", SUBMIT_WAIT_MS):
+                return False
+            if task.isRunning():
+                return True  # (no answer: the job is offered again next time)
+            QCoreApplication.sendPostedEvents()  # (the answer may still be on its way to the window)
+        if self._stop_unconfirmed is not None:
+            return False  # (the window says why)
+        self._forget_persisted(self._handle)
+        return True
+
     def _start_settled(self):
-        """Whether a job that was on its way to the server is there or not:
-        the window is a program of its own, and if it ended before the server
-        answered, a job that did start would run on with nobody knowing."""
-        task = self._submit_task
-        if task is None or not task.isRunning():
+        """Whether the jobs that were on their way to the server are there or
+        not: the window is a program of its own, and if it ended before the
+        server answered, a job that did start would run on with nobody knowing."""
+        tasks = [t for t in self._submit_tasks if t.isRunning()]
+        if not tasks:
             return True
         starting = self._state == STARTING  # (else Cancel was pressed, and the thread stops the job)
         label = "Waiting for the server to start the job…" if starting else "Stopping the job on the server…"
-        if not self._waited_for(task, label, SUBMIT_WAIT_MS):
+        if not all(self._waited_for(task, label, SUBMIT_WAIT_MS) for task in tasks):
             return False
-        if task.isRunning():
+        if any(task.isRunning() for task in tasks):
             reply = QMessageBox.question(
                 self, "No answer from the server",
                 "The server has not said whether the job started. If it did, it runs on, and this "
