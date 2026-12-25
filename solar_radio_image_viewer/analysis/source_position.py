@@ -7,11 +7,13 @@ import numpy as np
 from PyQt5 import sip
 from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QColor
-from PyQt5.QtWidgets import QCheckBox
+from PyQt5.QtWidgets import QCheckBox, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
 from ..processing.series import SOURCE_QUANTITIES
+from ..ui.styles import SPACE_L, SPACE_M
+from ..ui.widgets import kicker
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
 from .measuring import SOURCE
@@ -91,6 +93,21 @@ class SourcePositionPage(CurvesPage):
             axis.plot.pointed.connect(self._point_on_image)
 
     # --------------------------------------------------------- how it is made
+    def build_top(self, column):
+        against, self.against_buttons = choice(
+            (
+                (True, "Time", "Against the time the images were taken"),
+                (False, "Frequency", "Against the frequency of the images of the time on screen"),
+            ),
+            self._choose_axis,
+        )
+        top = QVBoxLayout()
+        top.setContentsMargins(SPACE_L, SPACE_L, SPACE_M, 0)
+        top.setSpacing(SPACE_M)
+        for widget in (kicker("Plot against"), against):
+            top.addWidget(widget)
+        column.addLayout(top)
+
     def build_controls(self, column):
         settings = QSettings("SolarViewer", "SolarViewer")
         methods, self.method_buttons = choice(
@@ -101,14 +118,7 @@ class SourcePositionPage(CurvesPage):
             lambda method: self._choose("method", method),
         )
         units, self.unit_buttons = length_choice(self.show_anew)
-        against, self.against_buttons = choice(
-            (
-                (True, "Time", "Against the time the images were taken"),
-                (False, "Frequency", "Against the frequency of the images of the time on screen"),
-            ),
-            self._choose_axis,
-        )
-        for widget in (methods, units, against):
+        for widget in (methods, units):
             column.addWidget(widget)
         self.build_region_box(column)
         self.line_switch, self.places_switch = QCheckBox("Straight line"), QCheckBox("Show on the image")
@@ -128,9 +138,9 @@ class SourcePositionPage(CurvesPage):
         self.plot = self.axis.plot
         self.show_anew()
 
-    def _go_against_frequency(self):
-        self.against_buttons[False].setChecked(True)
-        self._choose_axis(False)
+    def _go_against(self, time):
+        self.against_buttons[time].setChecked(True)
+        self._choose_axis(time)
 
     def _switched(self, setting, on):
         QSettings("SolarViewer", "SolarViewer").setValue(setting, on)
@@ -163,12 +173,14 @@ class SourcePositionPage(CurvesPage):
             missing = self._one_frequency("spectrum of places", self._axes[False].channels)
             if missing is None and self.model.on_screen is None:
                 missing = Missing("The image on screen is none of those measured here.")
+            if missing is not None and not missing.button:
+                missing = missing._replace(button="Plot against time", does=lambda: self._go_against(True))
             return missing
         missing = self._one_image("curve against time")
         if missing is not None and len(self.model.tracks) > 1:
             return Missing(
                 "There is one image at each frequency: they show how the place changes with frequency, not with time.",
-                "Against frequency", self._go_against_frequency,
+                "Plot against frequency", lambda: self._go_against(False),
             )
         return missing
 

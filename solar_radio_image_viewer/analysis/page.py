@@ -334,11 +334,21 @@ class Page(QWidget):
         side.setFixedWidth(SIDE)
         box = QVBoxLayout(side)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(ScrollPage(self.controls))
+        inside = QWidget()
+        parts = QVBoxLayout(inside)
+        parts.setContentsMargins(0, 0, 0, 0)
+        parts.setSpacing(0)
+        self.build_top(parts)
+        parts.addWidget(self.controls, 1)
+        box.addWidget(ScrollPage(inside))
         layout.addWidget(side)
         self.quantity_box.setToolTip(self.quantities[self.quantity][1])
 
     # ------------------------------------------------ for each page to say
+    def build_top(self, column):
+        """Add what can be chosen even while there is nothing to show, over
+        the rest of the controls, to the ``column``."""
+
     def build_controls(self, column):
         """Add this page's own controls to the ``column``."""
 
