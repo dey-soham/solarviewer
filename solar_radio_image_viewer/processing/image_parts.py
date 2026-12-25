@@ -92,13 +92,14 @@ def write_plane(imagename, outfile, plane):
             set_time(header, planes[plane].time)
         many_beams = "beams" in (info.beam or {}) or "BMAJ" not in header
     else:
-        with fits.open(imagename, memmap=True) as hdul:
+        with fits.open(imagename) as hdul:
             planes = header_planes(hdul[0].header)
-            header, data = header_of(hdul[0].header, planes, plane), hdul[0].data
-            index = [slice(None)] * data.ndim
+            header = header_of(hdul[0].header, planes, plane)
+            index = [slice(None)] * header["NAXIS"]
             for axis, at in zip(planes.axes, planes.place(plane)):
                 index[-axis.number] = slice(at, at + 1)
-            data = np.array(data[tuple(index)])
+            # (.data of whole numbers that BSCALE and BZERO scale is the whole cube)
+            data = hdul[0].section[tuple(index)]
         many_beams = bool(header.get("CASAMBM"))
     if many_beams:
         _give_beam(header, imagename, planes.channel(plane))

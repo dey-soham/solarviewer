@@ -37,10 +37,10 @@ SPELLED_OUT = {
     "RA/Dec": "RA/Dec · equatorial",
     "Solar XY": "Solar XY · helioprojective",
 }
+PLAY = "Play the images of its folder"
 # What else some of them may be looked for as, by what they are called here
 ALSO = {
-    "Play": "movie animate start space",
-    "Pause": "movie stop space",
+    PLAY: "movie animate start stop pause",
     "Create video…": "movie animation film mp4 gif",
     "Open image…": "folder",
     "Export figure…": "save print picture",
@@ -96,8 +96,8 @@ class CommandPaletteMixin:
 
     Host attributes/methods used:
 
-    ``_commands``, ``hold_movie``, ``menuBar``, ``open_recent_image``,
-    ``recent_menu``, ``_session_tips``, ``tab_widget``, ``tabs``
+    ``_commands``, ``menuBar``, ``open_recent_image``, ``recent_menu``,
+    ``_session_tips``, ``settle_player``, ``tab_widget``, ``tabs``
     """
 
     command_palette = None  # while it is open
@@ -118,7 +118,7 @@ class CommandPaletteMixin:
     def _run_entry(self, entry):
         """Do what was chosen in the palette, and remember it."""
         if entry.place.split(" › ")[0] not in WHILE_IT_PLAYS:
-            self.hold_movie()
+            self.settle_player(ends=False)
         if entry.lasting:
             settings = QSettings("SolarViewer", "SolarViewer")
             before = [key for key in settings.value(LAST_USED, [], type=list) if key != entry.key]
@@ -155,6 +155,8 @@ def window_entries(window):
     entries += _of_recent_files(window)
     for entry in entries:
         entry.also = entry.also or ALSO.get(entry.text, "")
+        if entry.text == PLAY:  # (its key is the image's, not the menu's)
+            entry.keys, entry.state = "Space", "playing" if page.player.playing else ""
     return entries + _of_colormaps(pane)
 
 
@@ -208,19 +210,13 @@ def _why_not(action):
 
 # -------------------------------------------------------------- the active pane
 def _of_timeline(page, pane):
-    """Play, and what the timeline under the image has to choose."""
+    """What the timeline under the image has to choose."""
     strip = pane.timeline.strip
-    playing = page.player.playing
-    why_not = "" if playing else IMAGE_NEEDED if pane.current_image_data is None else page.player.why_not(pane)
-    entries = [Entry(
-        "Pause" if playing else "Play", "Timeline", page.player.toggle,
-        "The images of the folder one after another, in time", "Space", why_not)]
     if not strip.isVisibleTo(page):
-        return entries
-    speeds = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
-    for entry in speeds:
+        return []
+    entries = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    for entry in entries:
         entry.also = "faster slower"
-    entries += speeds
     if strip.frequency_button.isVisibleTo(strip):
         entries += _of_menu(strip.frequency_menu, "Timeline › Frequency")
     # ("Mean" alone does not say of what)

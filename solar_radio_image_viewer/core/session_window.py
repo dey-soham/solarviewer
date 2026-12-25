@@ -95,9 +95,8 @@ class SessionsMixin:
 
     Host attributes/methods used:
 
-    ``add_new_tab``, ``all_panes``, ``close_tab``, ``hold_movie``,
-    ``remote_connection``, ``_restarting``, ``say_unopened``, ``tab_widget``,
-    ``tabs``
+    ``add_new_tab``, ``all_panes``, ``close_tab``, ``remote_connection``,
+    ``_restarting``, ``say_unopened``, ``tab_widget``, ``tabs``
     """
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
@@ -118,8 +117,6 @@ class SessionsMixin:
         if not any(pane.current_image_data is not None for pane in self.all_panes()):
             self.statusBar().showMessage(IMAGE_NEEDED)
             return
-        # Of the image one saw giving the command: a movie waits for the answer
-        self.hold_movie()
         name = self._session_path or os.path.join(self._session_folder(), f"session{SUFFIX}")
         path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
         if not path:
@@ -279,6 +276,7 @@ class SessionsMixin:
             "colorbar": page.colorbar,
             "linked_by": dict(page.sync.on),
             "inspector": page.inspector_tabs.tabText(page.inspector_tabs.currentIndex()),
+            "playing": page.player.state(files),
             "panes": panes,
         }
 
@@ -382,7 +380,7 @@ class SessionsMixin:
                 if cancelled and not pages:  # (nothing that was open is closed yet)
                     self.close_tab(self.tabs.index(page))
                     break
-                if self._finish_page(page, tab, panes):
+                if self._finish_page(page, tab, panes, files):
                     if not pages:
                         self.tab_widget.setCurrentWidget(page)
                         for old in before:
@@ -453,7 +451,7 @@ class SessionsMixin:
             pane.batch_position = pane.batch_refused = None
         return True
 
-    def _finish_page(self, page, tab, panes):
+    def _finish_page(self, page, tab, panes, files):
         """``page`` has the images it will have: the rest of ``tab``. False if
         there is none, and then the page is gone."""
         there = {
@@ -478,6 +476,11 @@ class SessionsMixin:
         page.sync.on.update({way: bool(ways[way]) for way in page.sync.on if way in ways})
         for slot, pane in there.items():
             pane.linked = tab["panes"][slot].get("linked", True) is not False
+        try:
+            page.player.restore(tab.get("playing") or {}, files)
+        except Exception:  # (written by hand, perhaps)
+            logger.warning("How the images of a tab are played could not be read", exc_info=True)
+            files.notes.append(f"How the images of {active.shown_name()} are played could not be read.")
         self._renew_region_keys(page)
         page.refresh_sync()
         page.update_title()

@@ -3,8 +3,9 @@ The worker processes a series of images is read in.
 
 A series is read in processes: CASA's tools may not be used from two threads
 at once, and the window stays free meanwhile. They are kept from one run to
-the next, since starting one takes half a second, and ended with
-``series_pool.shutdown()`` when the window closes.
+the next, since starting one takes half a second, and end after three minutes
+without work (each holds some 100 MB), or with ``series_pool.shutdown()`` when
+the window closes.
 """
 
 import importlib
@@ -32,6 +33,8 @@ LOOK_SECONDS = 0.05
 # fault is not in the items: sooner when none has been done yet
 MOST_LOST = 10
 MOST_LOST_AT_FIRST = 3
+# How long the processes stay with nothing to do
+REST_SECONDS = 180
 
 
 class _ShutDown(Exception):
@@ -47,6 +50,9 @@ class SeriesPool:
         self._size = 0
         self._shutdowns = 0
         self._lock = threading.Lock()
+        self._going = 0  # jobs sent and not done
+        self._used = 0.0  # when the last one was sent, or done
+        self._clock = None  # looks whether the processes have rested long enough
 
     @property
     def shutdowns(self):
@@ -164,11 +170,43 @@ class SeriesPool:
                     self._size = size
                 executor = self._executor
             try:
-                return executor.submit(*job), executor
+                future = executor.submit(*job)
             except RuntimeError:  # one of its processes has just ended, or it was replaced
                 self._drop(executor)
                 if attempt == 2:
                     raise
+                continue
+            with self._lock:
+                self._going += 1
+                self._used = time.monotonic()
+                if self._clock is None:
+                    self._look_later(REST_SECONDS)
+            future.add_done_callback(self._done)
+            return future, executor
+
+    def _done(self, _future):
+        with self._lock:
+            self._going -= 1
+            self._used = time.monotonic()
+
+    def _look_later(self, seconds):
+        """(With the lock held.)"""
+        self._clock = threading.Timer(seconds, self._end_if_resting)
+        self._clock.daemon = True
+        self._clock.start()
+
+    def _end_if_resting(self):
+        """End the processes if they had nothing to do for long enough: the
+        next run starts new ones."""
+        with self._lock:
+            left = self._used + REST_SECONDS - time.monotonic()
+            if self._executor is not None and (self._going or left > 0):
+                self._look_later(max(left, 1))
+                return
+            self._clock = None
+            executor, self._executor = self._executor, None
+        if executor is not None:
+            executor.shutdown(wait=False)
 
     def _drop(self, executor):
         with self._lock:

@@ -10,7 +10,8 @@ pixel, and sends back the pixels, with what else is needed to name the image
 and to put its beam and the Sun's disk on it.
 
 No Qt here, and nothing of the window: this runs in processes of their own
-(``series_pool.submit``).
+(``series_pool.submit``). The window has only the names of it (Place, Look...),
+before it opens: astropy's times and places, 0.5 s, are loaded when used.
 """
 
 import logging
@@ -21,9 +22,7 @@ from contextlib import contextmanager
 from typing import NamedTuple, Optional, Union
 
 import numpy as np
-from astropy.time import Time
 
-from ..coordinates.observer import image_time
 from ..coordinates.sun_globe import globe_seen, meridian_zero, sun_radius
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
@@ -293,6 +292,8 @@ def _sun(path, header, sky, scale, grid):
             return None, None
         if when is None:
             return (x, y, USUAL_DIAMETER / 120 / scale), None
+        from astropy.time import Time
+
         globe, when = None, Time(when)
         if grid:
             globe = globe_seen(header, when)
@@ -305,6 +306,8 @@ def _sun(path, header, sky, scale, grid):
 
 def _observed(header, record):
     """When the image was observed, a datetime (UTC), or None."""
+    from ..coordinates.observer import image_time
+
     when = image_time(header) if header else casa_obs_time(record)
     return when.to_datetime() if when is not None else None
 

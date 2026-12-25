@@ -20,6 +20,6 @@ def own_environment(**more):
     places = [place for place in env.get("PYTHONPATH", "").split(os.pathsep) if place]
     # (site-packages never: Python's own modules would come after those in it)
     installed = sysconfig.get_path("purelib"), sysconfig.get_path("platlib"), site.getusersitepackages()
-    if ROOT not in (*places, *installed):
-        env["PYTHONPATH"] = os.pathsep.join([ROOT, *places])
+    if ROOT not in installed:  # (first: there may be another copy on the path, too)
+        env["PYTHONPATH"] = os.pathsep.join([ROOT, *(place for place in places if place != ROOT)])
     return env

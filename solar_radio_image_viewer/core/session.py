@@ -234,7 +234,7 @@ def _is_a_tab(tab):
         )
 
     return (
-        right(tab, layout=int, active_pane=int, linked_by=dict)
+        right(tab, layout=int, active_pane=int, linked_by=dict, playing=dict)
         and isinstance(tab.get("panes"), list)
         and all(
             right(pane, file=dict) and right(pane.get("file") or {}, path=str, server=str)
