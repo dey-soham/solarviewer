@@ -4322,11 +4322,9 @@ class DynamicSpectraDialog(QDialog):
 
         def check():
             try:
-                existing = {h.job_id for h in remote.list_jobs(conn)}
-            except Exception:
-                existing = None
-            alive = [h for h in found if existing is None or h.job_id in existing]
-            return alive
+                return remote.still_there(conn, found)
+            except Exception:  # (it cannot be told now: they may well be)
+                return found
 
         task = _Task(check)
         task.result.connect(lambda alive, c=conn: self._resume_found(alive, c))

@@ -1079,7 +1079,7 @@ def submit(conn, runtime, engine_source, params, mode="direct", slurm=None, over
     handle = JobHandle(job_id, mode, jobdir, log_path, out_fits, out_png, handle_id,
                        conn.host, submitted, node)
     err = _write_files(conn, {posixpath.join(jobdir, "job.json"): handle.to_json()})
-    if err is not None:  # the job runs; only list_jobs() after a restart misses it
+    if err is not None:  # (the job runs; the file is for who looks into its folder)
         logger.warning("could not write job.json in %s: %s", jobdir, err)
     return handle
 
@@ -1721,41 +1721,11 @@ def fetch_result(conn, handle, local_dir, include_plot=True, progress=None, canc
     return paths
 
 
-# ---------------------------------------------------------------- list
+# ---------------------------------------------------------------- earlier jobs
 
 
-_JOB_STAMP = re.compile(r"-(\d{8}T\d{6})-")
-_JOB_JSON_MAX = 65536
-LIST_JOBS_MAX = 50
-
-
-def list_jobs(conn, limit=LIST_JOBS_MAX):
-    """The newest ``limit`` jobs found in ~/.solarviewer/dynspec_jobs (read
-    only), newest first. Job directory names carry their start time, so only
-    those of the newest jobs are opened (one SFTP read each, of at most 64 KB)."""
-    sftp = conn.open_sftp()
-    jobs = []
-    try:
-        root = posixpath.join(sftp.normalize("."), JOBS_SUBDIR)
-        try:
-            names = sftp.listdir(root)
-        except (IOError, OSError):
-            return []
-
-        def stamp(name):
-            m = _JOB_STAMP.search(name)
-            return (m.group(1) if m else "", name)
-
-        for name in sorted(names, key=stamp, reverse=True)[:max(1, int(limit))]:
-            try:
-                f = sftp.open(posixpath.join(root, name, "job.json"), "rb")
-                try:
-                    jobs.append(JobHandle.from_json(f.read(_JOB_JSON_MAX).decode("utf-8")))
-                finally:
-                    f.close()
-            except Exception:
-                continue
-    finally:
-        sftp.close()
-    jobs.sort(key=lambda j: j.submitted_at, reverse=True)
-    return jobs
+def still_there(conn, handles):
+    """Those of the jobs ``handles`` whose folder is still on the server."""
+    script = "".join("[ -d %s ] && echo %d\n" % (_q(h.remote_dir), n) for n, h in enumerate(handles))
+    there = _text(_run(conn, script + "exit 0")[1]).split()
+    return [h for n, h in enumerate(handles) if str(n) in there]
