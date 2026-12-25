@@ -406,17 +406,17 @@ def full_time(text, first, last):
     return (_MJD_EPOCH + timedelta(seconds=at)).isoformat()
 
 
+def typed_path(text):
+    """The path that ``text``, typed or pasted, names: without the quotes a
+    shell or a file manager puts round it, a file:// address as its path. "~"
+    stays: it may be the server's home folder."""
+    text = text.strip().strip("'\"").strip()
+    return QUrl(text).toLocalFile() if text.startswith("file:") else text
+
+
 def split_paths(text):
-    """The paths in the Data field: separated by ";" or new lines, quotes and
-    blanks dropped, a file:// address as its path."""
-    paths = []
-    for part in re.split(r"[;\n]", text or ""):
-        part = part.strip().strip("'\"").strip()
-        if part.startswith("file:"):
-            part = QUrl(part).toLocalFile()
-        if part:
-            paths.append(part)
-    return paths
+    """The paths in the Data field, separated by ";" or new lines."""
+    return [path for path in map(typed_path, re.split(r"[;\n]", text or "")) if path]
 
 
 def is_ms_name(path):
@@ -2185,6 +2185,7 @@ class DynamicSpectraDialog(QDialog):
         self.data_edit.returnPressed.connect(self._scan_soon)
         self.output_edit.textEdited.connect(lambda t: setattr(self, "_output_touched", bool(t.strip())))
         self.output_edit.editingFinished.connect(self._complete_output)
+        self.download_edit.editingFinished.connect(self._complete_download)
         self.time_edit.textChanged.connect(self._show_limit)
         self.partition_combo.currentTextChanged.connect(self._show_limit)
         self.uv_all_check.toggled.connect(self._uv_all_toggled)
@@ -2274,6 +2275,7 @@ class DynamicSpectraDialog(QDialog):
         self.plot_check.setChecked(_get("saveplot", True, bool))
         self.download_check.setChecked(_get("download", True, bool))
         self.download_edit.setText(str(_get("download_dir", default_download_dir())))
+        self._complete_download()
         self._download_toggled(self.download_check.isChecked())
         self.mem_spin.setValue(num("slurm_mem", 0, int, 0, 4096))
         limit = str(_get("slurm_limit", ""))
@@ -2296,7 +2298,7 @@ class DynamicSpectraDialog(QDialog):
         _put("chunkmb", self.chunk_spin.value())
         _put("saveplot", self.plot_check.isChecked())
         _put("download", self.download_check.isChecked())
-        _put("download_dir", self.download_edit.text())
+        _put("download_dir", self._download_dir())
         _put("slurm_mem", self.mem_spin.value())
         _put("slurm_limit", self.time_edit.text().strip())
         _put("slurm_partition", self._partition() or self._pref_partition)
@@ -3050,7 +3052,7 @@ class DynamicSpectraDialog(QDialog):
     def _output_path(self):
         """The output as a whole path: a name alone goes to the folder of the
         one offered, and a folder ("/" at its end) gets that one's name."""
-        text = self.output_edit.text().strip()
+        text = typed_path(self.output_edit.text())
         if not text:
             return ""
         server = self._is_server()
@@ -3069,6 +3071,17 @@ class DynamicSpectraDialog(QDialog):
         path = self._output_path() if self._default_output else ""
         if path and path != self.output_edit.text():
             self.output_edit.setText(path)
+
+    def _download_dir(self):
+        """The folder for the copies as a whole path, "" if none is given: one
+        named alone goes into the one offered at first."""
+        text = typed_path(self.download_edit.text())
+        return text and os.path.abspath(os.path.join(default_download_dir(), os.path.expanduser(text)))
+
+    def _complete_download(self):
+        folder = self._download_dir()
+        if folder != self.download_edit.text():
+            self.download_edit.setText(folder)
 
     def _update_output_hint(self, *_):
         said = []
@@ -3277,7 +3290,7 @@ class DynamicSpectraDialog(QDialog):
 
     def _browse_download(self):
         d = QFileDialog.getExistingDirectory(
-            self, "Download the result to", self.download_edit.text() or os.path.expanduser("~")
+            self, "Download the result to", self._download_dir() or os.path.expanduser("~")
         )
         if d:
             self.download_edit.setText(d)
@@ -3317,7 +3330,7 @@ class DynamicSpectraDialog(QDialog):
             "time_limit": self.time_edit.text().strip() or self._auto_limit(),
             "most_time": self._most_time(),
             "download": self.download_check.isChecked(),
-            "download_dir": self.download_edit.text().strip(),
+            "download_dir": self._download_dir(),
         }
 
     def _can_create(self):
@@ -4031,7 +4044,7 @@ class DynamicSpectraDialog(QDialog):
             return
         self.retry_btn.setVisible(False)
         self._final_status = False
-        self._p["download_dir"] = self.download_edit.text().strip() or self._p.get("download_dir", "")
+        self._p["download_dir"] = self._download_dir() or self._p.get("download_dir", "")
         self._log("Downloading the result.")
         self._download(self._remote_result)
 
@@ -4463,7 +4476,7 @@ class DynamicSpectraDialog(QDialog):
         self._seed_elapsed = True  # Elapsed starts from the job's age on the server
         self._p = {
             "download": self.download_check.isChecked(),
-            "download_dir": self.download_edit.text().strip() or default_download_dir(),
+            "download_dir": self._download_dir() or default_download_dir(),
             "saveplot": bool(getattr(handle, "out_png", None)),
             "remote": True,
         }
