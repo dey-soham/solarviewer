@@ -22,8 +22,9 @@ def beam_arcsec(beam):
     """The (major, minor) axes in arcsec of a CASA restoring beam."""
     from astropy import units as u
 
+    # (numbers of Python's: a float32 image times one of numpy's is twice as large)
     return tuple(
-        (beam[axis]["value"] * u.Unit(beam[axis]["unit"])).to_value(u.arcsec)
+        float((beam[axis]["value"] * u.Unit(beam[axis]["unit"])).to_value(u.arcsec))
         for axis in ("major", "minor")
     )
 
@@ -115,8 +116,9 @@ def convert_unit(imagename, outfile, unit, cube=None):
         for key in ("BSCALE", "BZERO", "BLANK", "DATAMIN", "DATAMAX"):
             header.remove(key, ignore_missing=True)
         header["BUNIT"] = unit
-        if "RESTFRQ" not in header:  # (the conversions of coordinates drop the frequency axis)
-            header["RESTFRQ"] = header_frequency(header)
+        frequency = header_frequency(header)
+        if "RESTFRQ" not in header and frequency is not None:  # (the conversions of coordinates drop the frequency axis)
+            header["RESTFRQ"] = frequency
         header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
         write_with_beams(hdul, outfile, data * factor, header)
     return factor

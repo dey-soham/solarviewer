@@ -300,9 +300,9 @@ def _to_j2000(wcs, when):
     image taken at ``when``; None if they are that (old images can be of
     1950). ValueError for others."""
     system, equinox = str(wcs.wcs.radesys).strip().upper(), wcs.wcs.equinox
-    if system not in ("", "ICRS", "FK5", "FK4", "FK4-NO-E"):
+    if system not in ("", "ICRS", "GCRS", "J2000", "FK5", "FK4", "FK4-NO-E"):
         raise ValueError(f"The RA/Dec of the image are in {system}, not in J2000, ICRS or B1950")
-    if system == "ICRS" or not equinox > 1000 or (system, equinox) == ("FK5", 2000):  # (AIPS has 0 for none)
+    if system in ("ICRS", "GCRS", "J2000") or not equinox > 1000 or (system, equinox) == ("FK5", 2000):  # (AIPS has 0 for none)
         return None
     from astropy import units as u
     from astropy.coordinates import SkyCoord

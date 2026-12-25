@@ -428,12 +428,15 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None):
     to the image."""
     from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
 
-    with as_fits(reference, export, plane) as image:
-        if sky_frame(image) is None:
-            raise ValueError(NO_SKY)
-        return SolarPhaseCenter(msname=None).cal_solar_phaseshift(
-            imagename=image, fit_gaussian=use_gaussian, sigma=sigma
-        )
+    try:
+        with as_fits(reference, export, plane) as image:
+            if sky_frame(image) is None:
+                raise ValueError(NO_SKY)
+            return SolarPhaseCenter(msname=None).cal_solar_phaseshift(
+                imagename=image, fit_gaussian=use_gaussian, sigma=sigma
+            )
+    except Exception as e:
+        raise ValueError(reason(e, reference)) from e
 
 
 def _remove(path):

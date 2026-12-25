@@ -218,22 +218,41 @@ def _whole(view):
     )
 
 
+def _equinox(header):
+    """What makes RA/Dec of the year 2000 of those of the image with the FITS
+    ``header`` (see layer_geometry), None if they are that: those of an old
+    image are of 1950. Without a header (a CASA image) they are taken to be it."""
+    from ..coordinates.sky_grid import sky_wcs
+    from .image_meta import header_frame, header_time, utc_time
+    from .layer_geometry import _to_j2000
+
+    if not header or header_frame(header) != "radec":
+        return None
+    try:
+        return _to_j2000(sky_wcs(header), utc_time(header_time(header)))
+    except ValueError:  # (of the day, say, in which nothing here is converted)
+        return None
+
+
 def _sky_map(view, wcs, header):
     """Where pixels of the image ``view`` was of are in the image of
     ``wcs``, which is in the other sky frame: a function of arrays of
     pixel positions (xs, ys), giving them as arrays (NaN off the sky)."""
-    solar_header = header if wcs_kind(wcs) == "solar" else view.header
+    from ..coordinates.sky_grid import turned
+
+    solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
+    equinox = _equinox(sky_header)
 
     def move(xs, ys):
         xs, ys = np.asarray(xs, dtype=float), np.asarray(ys, dtype=float)
         lon, lat = view.wcs.pixel_to_world_values(xs, ys)
-        lon, lat = other_frame(
-            np.asarray(lon, dtype=float) * old_units[0],
-            np.asarray(lat, dtype=float) * old_units[1],
-            view.kind,
-            solar_header,
-        )
+        lon, lat = (np.asarray(v, dtype=float) * unit for v, unit in zip((lon, lat), old_units))
+        if equinox is not None and view.kind == "radec":
+            lon, lat = turned(lon, lat, equinox)
+        lon, lat = other_frame(lon, lat, view.kind, solar_header)
+        if equinox is not None and view.kind != "radec":
+            lon, lat = turned(lon, lat, equinox.T)
         x, y = wcs.world_to_pixel_values(lon / new_units[0], lat / new_units[1])
         return np.asarray(x, dtype=float), np.asarray(y, dtype=float)
 
