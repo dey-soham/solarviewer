@@ -10,6 +10,7 @@ Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
 
+import logging
 import os
 import shutil
 import threading
@@ -30,6 +31,9 @@ from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
+from ..ui.notice import Notice
+
+logger = logging.getLogger(__name__)
 
 FITS_MODULE = "solar_radio_image_viewer.processing.fits_io"
 COPY_CHUNK = 1024 * 1024
@@ -303,6 +307,8 @@ class ExportsMixin:
     ``statusBar``, ``tab_widget``
     """
 
+    _notice = None  # over the image, of the file saved last
+
     def _tab_to_export(self):
         """The current tab, or None if it has no image, having said so."""
         tab = self.tab_widget.currentWidget()
@@ -402,11 +408,17 @@ class ExportsMixin:
         except Exception as e:
             _export_failed(parent or self, tab, what, e)
 
-    def _saved(self, what, path, *notes, parent=None):
+    def _saved(self, what, path, *notes):
         """Say that ``what`` is saved, and what the user may not expect of it."""
-        QMessageBox.information(
-            parent or self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
-        )
+        logger.info(f"{what} saved to {path}")
+        if self._notice is None:
+            self._notice = Notice(self, self._image_area)
+        self._notice.saved(what, path, *notes)
+
+    def _image_area(self):
+        """Where on the window the image is that was saved."""
+        tab = self.tab_widget.currentWidget()
+        return getattr(tab, "_canvas_stack", None) or self
 
     # ------------------------------------------------------------ the figure
     def export_data(self):
@@ -473,7 +485,7 @@ class ExportsMixin:
         with self._saving(tab, "the figure", parent=dialog):
             with busy(f"Saving {_name(path)}…", dialog), _written(dialog, path) as partial:
                 dialog.page.write(partial, figure_files.kind_of(path), choices.dpi, choices.transparent)
-            self._saved("Figure", path, parent=dialog)
+            self._saved("Figure", path)
             return True
         return False
 
