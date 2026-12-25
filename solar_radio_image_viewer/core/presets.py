@@ -24,11 +24,9 @@ import numpy as np
 from ..dialogs.form import readable_number
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.instruments import WAVELENGTHS, colormap_of, detect_instrument
-from ..processing.ranges import compute_range, display_range  # noqa: F401
-from ..processing.regions import statistics
-from ..processing.rms import noise_box
+from ..processing.ranges import display_range, range_found  # noqa: F401
 from ..ui.busy import busy
-from ..ui.errors import ITSELF_NEEDED, ONE_IMAGE_NEEDED
+from ..ui.errors import BACKGROUND_NEEDED, IMAGE_NEEDED, ITSELF_NEEDED, ONE_IMAGE_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -240,7 +238,7 @@ class PresetsMixin:
     ``compared``, ``current_header``, ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
     ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
-    ``vmax_entry``, ``vmin_entry``
+    ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
 
     def take_usual_look(self):
@@ -277,20 +275,16 @@ class PresetsMixin:
         return *self.about_the_middle(vmin, vmax), note
 
     def _range_found(self, mode):
-        """range_by's work, of the values as they are. One in σ takes the noise in the RMS box,
-        as all else in σ, or without any there the spread of the whole
-        image; one with nothing between its ends is the whole range."""
-        data = self.display_data()
-        if mode == "median_rms":
-            box = noise_box(data, self.current_rms_box)[0]
-            noise = statistics(data[box[0] : box[1], box[2] : box[3]])[0]["RMS"] if box else 0
-            if noise:
-                median = float(np.nanmedian(data))
-                return median - 3 * noise, median + 3 * noise, f"σ = {readable_number(noise)} in the RMS box"
-        vmin, vmax = compute_range(data, mode)
-        if vmax <= vmin and mode != "minmax":
-            return *compute_range(data, "minmax"), "the whole range, as nearly every pixel has the same value"
-        return vmin, vmax, "σ of the whole image: the RMS box has no noise in it" if mode == "median_rms" else ""
+        """range_by's work, of the values as they are."""
+        vmin, vmax, found_by = range_found(self.display_data(), mode, self.current_rms_box)
+        note = ""
+        if found_by == "box_rms":
+            note = f"σ = {readable_number((vmax - vmin) / 6)} in the RMS box"
+        elif found_by == "median_rms":
+            note = "σ of the whole image: the RMS box has no noise in it"
+        elif found_by != mode:
+            note = "the whole range, as nearly every pixel has the same value"
+        return vmin, vmax, note
 
     def range_words(self, vmin, vmax):
         """A display range as the status bar says it."""
@@ -381,9 +375,8 @@ class PresetsMixin:
     def note_opened_display(self, held=None):
         """Remember how the image just loaded was opened, for Reset: with
         its instrument's preset (when presets are applied on opening),
-        else from its minimum to its maximum in the stretch and colormap
-        in use; with the display kept for it (``held``, its vmin and
-        vmax), as that."""
+        else in its usual_range, in the stretch and colormap in use; with
+        the display kept for it (``held``, its vmin and vmax), as that."""
         self._opened_product = getattr(self, "_range_stokes", None)
         if self.current_image_data is None:
             self._opened_display = None
@@ -399,7 +392,7 @@ class PresetsMixin:
         if self._presets_automatic() and self.compared is None:
             match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         if match is None:
-            self._opened_display = Preset("", "minmax", stretch, cmap, None, self._current_gamma())
+            self._opened_display = Preset("", self.usual_range(), stretch, cmap, None, self._current_gamma())
             return
         preset = get_preset(*match)
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
@@ -417,7 +410,7 @@ class PresetsMixin:
             return
         if not isinstance(opened.range, str) and getattr(self, "_range_stokes", None) != self._opened_product:
             # Numbers are of the Stokes product they were given for
-            opened = replace(opened, range="minmax")
+            opened = replace(opened, range=self.usual_range())
         with busy("Resetting the display…", self):
             self._apply_preset(opened)
         if self.window():
@@ -433,7 +426,7 @@ class PresetMenuMixin:
 
     Host attributes/methods used:
 
-    ``needs``, ``tab_widget``
+    ``needs``, ``settle_player``, ``tab_widget``
     """
 
     def _apply_to_current_tab(self, method_name, *args):
@@ -484,6 +477,7 @@ class PresetMenuMixin:
         from .radial_filter import MODES
 
         radial_menu = menu.addMenu("Radial filter")
+        self.needs(radial_menu.menuAction(), IMAGE_NEEDED)
         group = QActionGroup(self)
         group.setExclusive(True)
         self.radial_filter_actions = {}
@@ -525,5 +519,7 @@ class PresetMenuMixin:
         for action in (*self.radial_filter_actions.values(), self.background_action):
             action.setEnabled(not why)
             action.setToolTip(why)
-        self.background_action.setEnabled(has and not why)
+        if not why and not has:
+            self.background_action.setEnabled(False)
+            self.background_action.setToolTip(BACKGROUND_NEEDED)
         self.background_action.setChecked(has and tab.background_subtracted)

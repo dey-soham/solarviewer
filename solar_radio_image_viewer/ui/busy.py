@@ -23,6 +23,7 @@ from .qt_exit import before_qt_exit
 
 _depth = 0
 _activities = []  # one for each begin_busy() still open
+_waits = 0  # how many parts of some work are waited for, with the events handled
 
 
 class _DialogCursor(QObject):
@@ -90,10 +91,23 @@ def end_busy():
         QApplication.restoreOverrideCursor()
 
 
+@contextmanager
+def waiting():
+    """The ``with`` block waits for a part of some work and has the events
+    handled meanwhile (``ui.background`` does): the work goes on, whether or
+    not it shows the wait cursor."""
+    global _waits
+    _waits += 1
+    try:
+        yield
+    finally:
+        _waits -= 1
+
+
 def is_busy():
     """Whether work goes on: what is called now, by a timer or a signal, comes
     in the middle of it."""
-    return _depth > 0
+    return _depth > 0 or _waits > 0
 
 
 def reset():

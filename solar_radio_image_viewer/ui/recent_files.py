@@ -17,6 +17,7 @@ MAX_RECENT = 30
 REOPEN_AT_START = "startup/reopen_last_session"
 # How long to wait for the disks the files are on (s)
 LOOK_FOR = 0.3
+_unanswered = set()  # the folders whose disk a thread still waits for
 
 
 def _settings():
@@ -33,12 +34,19 @@ def _stored(key="recent_images"):
 def ask_disk(what, paths):
     """``what(path)`` for each of ``paths``, by path. A network folder out of
     reach does not answer, and the window would hang on it: what is not
-    known after LOOK_FOR is left out."""
+    known after LOOK_FOR is left out. Until the disk has answered nothing in
+    that folder is asked for again: every start page would wait for it."""
     known = {}
+    asked = [(path, os.path.dirname(path)) for path in paths]
+    asked = [(path, folder) for path, folder in asked if folder not in _unanswered]
 
     def ask():
-        for path in paths:
-            known[path] = what(path)
+        for path, folder in asked:
+            _unanswered.add(folder)
+            try:
+                known[path] = what(path)
+            finally:
+                _unanswered.discard(folder)
 
     asking = threading.Thread(target=ask, name="recent-files", daemon=True)
     asking.start()

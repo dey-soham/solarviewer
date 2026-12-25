@@ -300,9 +300,9 @@ class EmptyCanvas(QWidget):
         self.paste_button.setToolTip("Open the path on the clipboard, or the file copied in a file manager")
         note.addWidget(self.paste_button)
         self.start = _Column("Start", foot=drop_note)
-        all_recent = link_button("All recent files →", self.allRecentRequested)
-        all_recent.setToolTip("The whole list, as in File > Open recent")
-        self.recent = _Column("Recent", aside=all_recent)
+        self.all_button = link_button("All recent files →", self.allRecentRequested)
+        self.all_button.setToolTip("The whole list, as in File > Open recent")
+        self.recent = _Column("Recent", aside=self.all_button)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -340,6 +340,10 @@ class EmptyCanvas(QWidget):
             self._recent_row(path, *facts.get(path, ("", None))) for path in shown
         ]
         self.recent.show_rows(rows)
+        # Tab goes through them as they are read, though the rows are new
+        chain = [*self.start.rows, self.paste_button, self.all_button, *rows]
+        for before, after in zip(chain, chain[1:]):
+            self.setTabOrder(before, after)
         self._fit()
 
     @staticmethod
@@ -376,7 +380,7 @@ class EmptyCanvas(QWidget):
         """Both columns beside each other in the middle, where there is room,
         with as many rows as fit; else what one can start with. In a small
         pane its rows go without the shortcuts, and then without the squares."""
-        width, height = self.width() - 2 * SPACE_S, self.height() - 2 * SPACE_S
+        width, height = (max(side - 2 * SPACE_S, 0) for side in (self.width(), self.height()))
         for parts in ({}, {"aside": False}, {"aside": False, "tile": False}):
             starts = max((row.natural_width(**parts) for row in self.start.rows), default=0)
             if starts <= width:

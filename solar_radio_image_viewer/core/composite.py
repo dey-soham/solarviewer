@@ -105,11 +105,12 @@ class CompositeMixin:
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``compact_plot``, ``compared``, ``current_image_data``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
-    ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``_nav_axes``,
-    ``offer_composites``, ``page``, ``plane``, ``planes``, ``plot_from_controls``,
-    ``_plot_pending``, ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
+    ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
+    ``_nav_axes``, ``offer_composites``, ``page``, ``plane``, ``planes``,
+    ``plot_from_controls``, ``_plot_pending``, ``plot_settings``,
+    ``_plots_put_off``, ``_range_preview``,
     ``_refresh_metadata_cache``, ``_server_connection``,
-    ``_server_image``, ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
+    ``_server_image``, ``show_beam_checkbox``,
     ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
     ``_title_and_time``, ``_title_time``, ``_update_beam_position``,
     ``_view_kind``
@@ -523,13 +524,14 @@ class CompositeMixin:
         return " · ".join(filter(None, (when, what, where)))
 
     def draw_composite_over(self, axes):
-        """The contours of the composite, and the Sun's limb, over the image."""
+        """The contours of the composite, and the Sun's limb if no overlay
+        has it, over the image."""
         drawing = self.shown_composite()
         if drawing is None:
             return
         from ..processing.composite_look import draw_over
 
-        self._composite_over = draw_over(axes, drawing, limb=not self.show_solar_disk_checkbox.isChecked())
+        self._composite_over = draw_over(axes, drawing, limb=not self.limb_is_drawn())
 
     def make_room_for_key(self, margins):
         """The key of the composite, beside the image where the colorbar of one
@@ -615,7 +617,7 @@ def _restore_composite(pane, saved, files):
         named = image["path"]
         image["path"] = files.find(named) if isinstance(named, dict) else None
         if image["path"] and not files.is_there(image["path"]):
-            files.missing.append(f"A composite goes without {image['path']}: it does not exist.")
+            files.notes.append(f"A composite goes without {image['path']}: it does not exist.")
     pane.composite, pane.composite_on = from_saved(saved), bool(on)
     pane._composite_at = own if remote else files.find(own)
     pane.composite_folder = folder if remote or folder is None else files.find(folder)

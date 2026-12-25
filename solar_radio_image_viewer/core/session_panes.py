@@ -9,25 +9,41 @@ a feature of its own module arranges it adds there, with ``pane_entry``.
 """
 
 import copy
+import logging
+import math
 import os
 from dataclasses import asdict, fields
 
 from matplotlib.colors import is_color_like
 
+from ..coordinates.sun_globe import SPACINGS
+from ..dialogs.form import LINE_STYLES
 from ..processing.contour_layers import contour_layer_settings, default_contour_options, new_contour_layer
 from ..processing.differences import WORDS, Difference
-from ..processing.plot_style import DEFAULT_PLOT_SETTINGS, default_style
+from ..processing.plasma import HARMONICS, MODELS
+from ..processing.plot_style import (
+    DEFAULT_BEAM_STYLE,
+    DEFAULT_GRID_STYLE,
+    DEFAULT_PLOT_SETTINGS,
+    DEFAULT_SCALE_BAR_STYLE,
+    DEFAULT_SOLAR_DISK_STYLE,
+    DEFAULT_SUN_GRID_STYLE,
+    default_style,
+)
 from ..processing.sky_view import KeptView
+from ..processing.sun_artists import ARC, MEGAMETRES, RADII
 from ..tools.annotation_model import LISTS
 from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from ..ui.looks import DIFFERENCE_COLORMAPS
-from .compare import SHARED_OVERLAYS, overlay_box, overlay_style
+from .compare import overlay_box, overlay_style
 from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .panels import LARGEST
 from .presets import Preset
 from .session import pane_entry, restore_pane, unknown_entries
+
+logger = logging.getLogger(__name__)
 
 
 def open_as_kept(pane, state, path, files, image=None):
@@ -35,7 +51,8 @@ def open_as_kept(pane, state, path, files, image=None):
     one of a server's) in the empty ``pane`` as ``state``, its entry in a
     session, has it. Returns what on_visualization_changed does."""
     restore_pane(pane, state, files)
-    kept = state.get("image") or {}
+    kept = state.get("image")
+    kept = kept if isinstance(kept, dict) else {}
     # (a view that only a later version knows is left: the file's own is shown)
     frame, unit = (kept.get(name) if str(kept.get(name)) in CONVERTING else None for name in ("frame", "unit"))
     if image is None:  # (the images of a server have no timeline)
@@ -56,10 +73,11 @@ def open_as_kept(pane, state, path, files, image=None):
     return True
 
 
-def wait_for_server(pane, state):
+def wait_for_server(pane, state, files):
     """The empty ``pane`` shows the image of ``state``, one of a server's,
-    once SolarViewer is connected to that (``open_waiting``)."""
-    pane.session_waiting = state
+    once SolarViewer is connected to that (``open_waiting``). What else it
+    names, of this computer, ``files`` finds."""
+    pane.session_waiting, pane.session_files = state, files
     pane.dir_entry.setText(place_of(state))
     pane.page.pane_renamed(pane, os.path.basename(state["file"]["path"]))
     pane.empty_canvas.refresh()
@@ -70,10 +88,10 @@ def place_of(state):
     return f"{state['file']['server']}:{state['file']['path']}"
 
 
-def open_waiting(pane, connection, files):
+def open_waiting(pane, connection):
     """Fetch the image ``pane`` waits for over ``connection``, and show it as
     it was. Returns as on_visualization_changed does."""
-    state = pane.session_waiting
+    state, files = pane.session_waiting, pane.session_files
     path = state["file"]["path"]
     copy = pane._load_remote_file(path, connection)
     if not copy:
@@ -84,7 +102,7 @@ def open_waiting(pane, connection, files):
         pane._remote_file_list = []
         pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
-        wait_for_server(pane, state)
+        wait_for_server(pane, state, files)
     return loaded
 
 
@@ -207,7 +225,7 @@ def _restore_difference(pane, saved, files):
     if kind not in WORDS:
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
-        files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
+        files.notes.append(f"An image is shown in place of its difference: the base, {base}, does not exist.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
@@ -239,7 +257,10 @@ pane_entry("difference", _save_difference, _restore_difference, _note_base)
 
 # ------------------------------------------------------------------ the display
 def _save_display(pane, _files):
-    (product, unit), low, high = pane._shown_display()
+    # (an image that passes before the pane's own is in a display of its own;
+    # with none, it opens in the range it has by itself)
+    shown = pane._shown_display() if pane.passing is None else pane.passing.held
+    (product, unit), low, high = shown or (pane.range_key(), None, None)
     opened = getattr(pane, "_opened_display", None)
     return {
         "range": [low, high],
@@ -281,21 +302,60 @@ pane_entry("display", _save_display, _restore_display)
 
 
 # ------------------------------------------------------------------- the overlays
+USUAL_STYLES = {
+    "beam": DEFAULT_BEAM_STYLE,
+    "grid": DEFAULT_GRID_STYLE,
+    "solar_disk": DEFAULT_SOLAR_DISK_STYLE,
+    "sun_grid": DEFAULT_SUN_GRID_STYLE,
+    "scale_bar": DEFAULT_SCALE_BAR_STYLE,
+}
+# What there is to choose from in these, beside colours, numbers and switches
+CHOICES = {
+    "linestyle": [style for _name, style in LINE_STYLES],
+    "density_model": MODELS,
+    "frame": ("stonyhurst", "carrington"),
+    "spacing": ("auto", *SPACINGS),
+    "unit": ("auto", ARC, RADII, MEGAMETRES),
+    "corner": ("lower right", "lower left", "upper right", "upper left"),
+}
+
+
 def _save_overlays(pane, _files):
     saved = {
         name: {"on": overlay_box(pane, name).isChecked(), **overlay_style(pane, name)}
-        for name in SHARED_OVERLAYS
+        for name in USUAL_STYLES
     }
     if not pane.solar_disk_auto_compute and pane.solar_disk_center is not None:
         saved["solar_disk"].update(centre=pane.solar_disk_center, diameter=pane.solar_disk_diameter_arcmin)
     return saved
 
 
+def _can_be_drawn(key, value, usual):
+    """Whether an overlay's style can have this ``value`` for its ``key``:
+    a session of a later version may have others than there are here."""
+    try:
+        if key in CHOICES:
+            return value in CHOICES[key]
+        if key == "plasma_levels":
+            return set(value) <= {number for number, *_names in HARMONICS}
+        if isinstance(usual, str):
+            return value == usual or is_color_like(value)
+        return math.isfinite(value)
+    except TypeError:
+        return False
+
+
 def _restore_overlays(pane, saved, _files):
-    for name in SHARED_OVERLAYS:
-        kept, style = saved.get(name, {}), overlay_style(pane, name)
+    for name, usual in USUAL_STYLES.items():
+        kept = saved.get(name, {})
         _set_quietly(overlay_box(pane, name), kept.get("on"))
-        style.update({key: kept[key] for key in style if key in kept})
+        style = {key: kept.get(key, value) for key, value in usual.items()}
+        odd = {key: value for key, value in style.items() if not _can_be_drawn(key, value, usual[key])}
+        if odd:
+            # (Matplotlib would fail over it with every drawing of the image)
+            logger.warning(f"The {name} of a session's image has its usual style: it cannot be drawn with {odd}")
+            style = default_style(usual)
+        overlay_style(pane, name).update(style)
     disk = saved.get("solar_disk", {})
     if disk.get("centre"):
         pane.solar_disk_auto_compute = False
@@ -336,7 +396,7 @@ def _restore_contours(pane, saved, files):
         if settings["external_image"]:
             settings["external_image"] = files.find(settings["external_image"])
             if not files.is_there(settings["external_image"]):
-                files.missing.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
+                files.notes.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])

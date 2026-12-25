@@ -325,7 +325,7 @@ class TimeSeriesWindow(QDialog):
         elif model.stopped:
             text = f"Stopped: {done:,} of {total:,} measured" if model.series is not None else "Stopped"
         elif measurer.failed:
-            text = "The images could not be measured: the log (Help menu) says why"
+            text = "The images could not be measured: the log (View > Log console) says why"
         elif model.placing:
             names = " and ".join(region.name for region in model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"

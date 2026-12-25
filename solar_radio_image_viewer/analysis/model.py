@@ -200,7 +200,7 @@ class Model(QObject):
         frequencies = series.frequencies or (None,)
         if series.frequencies and any(series.frequency_of(place) is None for place in range(len(series))):
             frequencies = (*frequencies, None)
-        lines = [(frequency, Line(series, frequency)) for frequency in frequencies]
+        lines = [(frequency, Line.of_series(series, frequency)) for frequency in frequencies]
         lines = [(frequency, line) for frequency, line in lines if line.steps]
         self.timed = any(line.times is not None for _frequency, line in lines)
         names = dict(zip(series.frequencies, frequency_names(series.frequencies)))
