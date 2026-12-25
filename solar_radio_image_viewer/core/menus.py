@@ -375,14 +375,14 @@ class MenusMixin:
         self._add_preset_actions(presets)
         self._add_radial_filter_menu(menu)
         self._add_difference_menu(menu)
+        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
+        self.needs(composite.menuAction(), IMAGE_NEEDED)
+        self.setup_composite_menu(composite)
 
         # The Annotate tool's commands (tools/annotations.py)
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
-        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
-        self.needs(composite.menuAction(), IMAGE_NEEDED)
-        self.setup_composite_menu(composite)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
