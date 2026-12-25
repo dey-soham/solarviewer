@@ -279,10 +279,13 @@ class ExternalToolsMixin:
         from importlib.util import find_spec
 
         from ..app_logging import TIME_FORMAT, tool_log
-        from ..crash_handler import report_advice, report_native_crashes
+        from ..crash_handler import report_advice, report_native_crashes, show_native_crash_reports
         from ..pipeline import install_hint
 
-        reports = [crash.report for crash in report_native_crashes()]
+        crashes = report_native_crashes()
+        reports = [crash.report for crash in crashes if crash.program == _capital(name)]
+        # (another tool's, or another SolarViewer's: nobody else would tell of it)
+        show_native_crash_reports([crash for crash in crashes if crash.program != _capital(name)])
         if code < 0 and not reports and how != "as it started" and code != -signal.SIGKILL:
             return  # (it was closed, and crashed in letting go of its libraries: nothing is lost)
         log = tool_log(tool)
