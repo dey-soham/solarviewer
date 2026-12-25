@@ -10,9 +10,10 @@ through a series needs one for each of its layers.
 
 A point stays where it is on the Sun (its centre, its axis and the direction
 of the Earth: Stonyhurst coordinates), not on the sky, against which the Sun
-moves by a degree a day. On the disk it is on the Sun's surface, beside it on
-the sphere through the Sun's centre around the observer of the image it comes
-from. The Sun's rotation is not taken out.
+moves by a degree a day. On the disk of the image it comes from it is on the
+Sun's surface, beside that on the sphere through the Sun's centre around the
+observer of that image: for another observer some of it stands in front of the
+disk. The Sun's rotation is not taken out.
 
 Positions are pixels counted from 0, x before y, whole in the middle of a
 pixel. Angles are in radians and distances in metres unless it says otherwise.
@@ -41,7 +42,7 @@ SUN_RADIUS = 695.7e6
 NEAR_THE_SUN = 10
 # Two observers see the Sun alike if none of its points moves by more (arcsec)
 ALIKE = 0.05
-# A point is behind the Sun if its surface is nearer than the point by this
+# A point is behind the Sun if both its surface and its centre are nearer by this
 _BEHIND = 1e4
 # Where the Sun is, is worked out for every ten minutes, an hour at once, and
 # interpolated between: within 0.002 arcsec
@@ -425,7 +426,9 @@ def _in_space(site, times):
 def source_pixels(base, layer, x, y, limbs=False):
     """Where the points of the Sun at the pixels (x, y) of the picture
     ``base`` are in the image ``layer`` (both a :class:`Place`): two arrays of
-    its pixels, NaN where that image cannot have them.
+    its pixels, NaN where that image cannot have them. On the disk they are on
+    the Sun's surface; where ``layer`` does not see that, in the corona it has
+    before it, if any.
 
     With ``limbs`` also how far each point is from the Sun's centre as the one
     and as the other sees it, in the Sun's radii: where it is 1, on the limb,
@@ -437,9 +440,13 @@ def source_pixels(base, layer, x, y, limbs=False):
         found = layer.pixels(v, sky)
         return (*found, None, None) if limbs else found
     here, there = base.observer, layer.observer
-    surface = _to_surface(v, here.distance)
-    r = np.where(np.isfinite(surface), surface, _to_screen(v, here, there))
-    w, hidden = _as_seen(there, _points(here, v, r))
+    surface, screen = _to_surface(v, here.distance), _to_screen(v, here, there)
+    w, hidden = _as_seen(there, _points(here, v, np.where(np.isfinite(surface), surface, screen)))
+    # Where the other cannot see the surface, what it sees beside the Sun may stand before it
+    with np.errstate(invalid="ignore"):
+        before = hidden & (screen < surface)
+    if before.any():
+        w[before], hidden[before] = _as_seen(there, _points(here, v[before], screen[before]))
     off_centre = _radii(w, layer.sun_angle) if limbs else None
     w[hidden] = np.nan
     found = layer.pixels(w)
@@ -553,10 +560,12 @@ def _points(observer, v, r):
 
 def _as_seen(observer, points):
     """(the directions of ``points``, in Stonyhurst axes, for ``observer``;
-    which of them the Sun hides)."""
+    which of them the Sun hides). What is no farther than the Sun's centre
+    counts as seen: the surface to a tenth of a degree behind the limb. There
+    begins what is beside the Sun, and a line between the two would be blank."""
     west, north, up = np.moveaxis(points @ observer.axes().T, -1, 0)
     w = np.stack([observer.distance - up, west, north], axis=-1)
     far = np.linalg.norm(w, axis=-1)
     w /= far[..., None]
     with np.errstate(invalid="ignore"):
-        return w, far > _to_surface(w, observer.distance) + _BEHIND
+        return w, far > np.maximum(_to_surface(w, observer.distance), observer.distance) + _BEHIND
