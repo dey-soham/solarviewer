@@ -142,7 +142,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   SectionHeader   a QPushButton heading a collapsible section
 #   KeyValue        a QTableWidget of label/value rows, no frame or header
 #   DocumentTabs    the QTabBar of the main window's image tabs
-#   RecentRow       a clickable QFrame row of the empty canvas's recent files
+#   StartRow        a clickable QFrame row of the welcome page: something to start with
+#   RecentRow       one of its recent files, or a session to reopen
 #   PaneFrame       a QFrame round one pane of a compare page (accent when active)
 #   PaneHeader      the row over a pane: its badge, name, meta and buttons
 #   PaneBadge       a QLabel with a pane's letter, on that pane's colour
@@ -157,6 +158,8 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   PathSuggestions the QFrame that drops down under it while a path is typed: the
 #                   folders that complete it in a list, or a note
 #   PlaceRow        a flat row button of a places column (current="true": the folder shown)
+#   CommandPalette  the QFrame of the command palette: a field with no frame of its own
+#                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
 #                   narrower: its handle shows only under the pointer
 #   FileList        a QTreeView of files, rows painted by their delegate, no frame
@@ -223,6 +226,7 @@ ROLES = (
     "SectionHeader",
     "KeyValue",
     "DocumentTabs",
+    "StartRow",
     "RecentRow",
     "PaneFrame",
     "PaneHeader",
@@ -236,6 +240,7 @@ ROLES = (
     "PathEdit",
     "PathSuggestions",
     "PlaceRow",
+    "CommandPalette",
     "PanelSplitter",
     "FileList",
     "SmallLink",
@@ -440,6 +445,8 @@ def get_stylesheet(palette, is_dark=True):
     )
     arrow_up = f"{assets}/spinbox_up{suffix}.png"
     arrow_down = f"{assets}/spinbox_down{suffix}.png"
+    arrow_up_off = f"{assets}/spinbox_up_off{suffix}.png"
+    arrow_down_off = f"{assets}/spinbox_down_off{suffix}.png"
     switch_on = f"{assets}/switch_on{suffix}.svg"
     switch_off = f"{assets}/switch_off{suffix}.svg"
     check_on = f"{assets}/check_on{suffix}.svg"
@@ -780,16 +787,13 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#ImageWell QPushButton#LinkButton {{
         color: {DARK_PALETTE['link']};
     }}
-    QFrame#RecentRow {{
+    QFrame#StartRow, QFrame#RecentRow {{
         background-color: transparent;
         border: none;
-        border-radius: {RADIUS}px;
+        border-radius: {RADIUS_LG}px;
     }}
-    QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
-        background-color: {p['surface']};
-    }}
-    QFrame#RecentRow QLabel {{
-        background-color: transparent;
+    QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
+        background-color: {p['hover']};
     }}
 
     /* The remote browser: its path bar, places column, file list, details */
@@ -856,6 +860,22 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#PathSuggestions QListWidget::item {{
         padding: 4px 8px;
         border-radius: {RADIUS - 2}px;
+    }}
+    QFrame#CommandPalette {{
+        background-color: {p['surface_elevated']};
+        border: 1px solid {p['border_light']};
+        border-radius: {RADIUS_LG}px;
+    }}
+    QFrame#CommandPalette QLineEdit {{
+        background-color: transparent;
+        border: none;
+        padding: 4px {SPACE_S}px;
+        font-size: {FONT_SECTION}pt;
+    }}
+    QFrame#CommandPalette QListView {{
+        background-color: transparent;
+        border: none;
+        outline: none;
     }}
     QPushButton#PlaceRow {{
         background-color: transparent;
@@ -1003,6 +1023,10 @@ def get_stylesheet(palette, is_dark=True):
     QWidget#Segmented QToolButton:disabled, QFrame#Segmented QToolButton:disabled {{
         color: {p['disabled']};
         background-color: transparent;
+    }}
+    QWidget#Segmented QPushButton:checked:disabled, QFrame#Segmented QPushButton:checked:disabled,
+    QWidget#Segmented QToolButton:checked:disabled, QFrame#Segmented QToolButton:checked:disabled {{
+        border-color: {p['border_light']};
     }}
     QWidget#Segmented QLabel {{
         color: {p['text_secondary']};
@@ -1423,6 +1447,9 @@ def get_stylesheet(palette, is_dark=True):
         width: 10px;
         height: 6px;
     }}
+    QComboBox::down-arrow:disabled {{
+        image: url({arrow_down_off});
+    }}
     QSpinBox::up-button, QDoubleSpinBox::up-button,
     QDateEdit::up-button, QTimeEdit::up-button, QDateTimeEdit::up-button {{
         subcontrol-origin: border;
@@ -1459,6 +1486,14 @@ def get_stylesheet(palette, is_dark=True):
         image: url({arrow_down});
         width: 10px;
         height: 6px;
+    }}
+    QSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:disabled,
+    QDateEdit::up-arrow:disabled, QTimeEdit::up-arrow:disabled, QDateTimeEdit::up-arrow:disabled {{
+        image: url({arrow_up_off});
+    }}
+    QSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:disabled,
+    QDateEdit::down-arrow:disabled, QTimeEdit::down-arrow:disabled, QDateTimeEdit::down-arrow:disabled {{
+        image: url({arrow_down_off});
     }}
     QComboBox QAbstractItemView {{
         background-color: {p['surface_elevated']};

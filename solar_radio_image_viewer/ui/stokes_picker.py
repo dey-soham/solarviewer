@@ -163,6 +163,15 @@ class StokesPicker(QWidget):
         if offer_correlations(self.combo, len(PRODUCTS), available):
             self._follow(self.combo.currentText())
 
+    def offer_none(self, reason):
+        """Every product greyed, for ``reason`` (there is no image)."""
+        was_blocked = self.combo.blockSignals(True)
+        for index in range(self.combo.count()):
+            item = self.combo.model().item(index)
+            item.setEnabled(False)
+            item.setToolTip(reason)
+        self.combo.blockSignals(was_blocked)
+
     def _follow(self, text):
         """The button of the current product is the one on."""
         self._group.setExclusive(False)

@@ -8,8 +8,12 @@ the empty canvas shown before an image.
 
 import math
 import logging
+import os
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 from PyQt5.QtWidgets import (
+    QAbstractButton,
     QWidget,
     QHBoxLayout,
     QVBoxLayout,
@@ -37,13 +41,14 @@ from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
 from ..tools.roi_stats import NO_REGION_HINT
 from ..ui.conversion_control import ConversionControl
 from ..ui.cursor_readout import CursorReadout
-from ..ui.empty_canvas import EmptyCanvas
+from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.geometry import fit_width_to_text
 from ..ui.histogram import LevelsHistogram
 from ..ui.open_image import path_from_text
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.looks import RADIO_COLORMAPS
+from ..ui.recent_files import is_recent_spectrum
 from ..ui.stokes_picker import StokesPicker
 from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import set_tone
@@ -60,10 +65,12 @@ from ..ui.widgets import (
 )
 from .loading import BEAM_TIP
 from .presets import AUTO_RANGES
+from .session import SUFFIX
 
 logger = logging.getLogger(__name__)
 
 STATS_TO_COME = "Loads with the image"  # the image's statistics, before one
+NO_IMAGE = "Open an image first"  # why a control is greyed
 
 # The display ranges with a button: modes of presets.AUTO_RANGES
 RANGE_PRESETS = ("minmax", "p1_99", "p01_999")
@@ -145,10 +152,24 @@ def _block(title, aside=None, actions=()):
     return widget, layout, label
 
 
+def _without_image(tip):
+    """The tooltip ``tip`` of a control greyed for want of an image."""
+    if tip.endswith("</qt>"):  # (rich text, in which a line break is none)
+        return tip.replace("</qt>", f"<br>{NO_IMAGE}</qt>")
+    return f"{tip}\n{NO_IMAGE}"
+
+
+def _icon_of(path):
+    """The icon of the recent file ``path``, where there is no picture of it."""
+    if path.endswith(SUFFIX):
+        return "start_session.svg"
+    return "start_spectrum.svg" if is_recent_spectrum(path) else "start_image.svg"
+
+
 def _settings_button(tip, slot):
     button = QPushButton()
     button.setObjectName("IconOnlyNBGButton")
-    button.setIcon(QIcon(themed_icon("gear_off.svg")))
+    button.setIcon(launcher_icon("gear_off.svg"))
     button.setIconSize(QSize(15, 15))
     button.setToolTip(tip)
     button.clicked.connect(slot)
@@ -166,7 +187,7 @@ class PanelsMixin:
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
     ``contour_note``, ``current_image_data``, ``imagename``,
     ``invalidate_contours``, ``launch_helioprojective_viewer``,
-    ``offer_zoom``, ``on_checkbox_changed``, ``on_contours_switched``,
+    ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
     ``on_stretch_changed``, ``on_visualization_changed``,
     ``open_helioviewer_with_time``, ``open_path``, ``open_server_place``,
@@ -184,10 +205,12 @@ class PanelsMixin:
     def _follow_threshold_use(self, stokes):
         """The threshold and the limit round the Sun, enabled only for a
         product they act on (Lfrac, Vfrac, Q/I, U/I, U/V, PANG)."""
-        used = uses_rms(stokes)
+        loaded = self.current_image_data is not None
+        used = loaded and uses_rms(stokes)
+        note = f"Not used for {stokes}: it is shown as it is." if loaded else NO_IMAGE
         for widget, tip in getattr(self, "_threshold_controls", {}).items():
             widget.setEnabled(used)
-            widget.setToolTip(tip if used else f"Not used for {stokes}: it is shown as it is.\n\n{tip}")
+            widget.setToolTip(tip if used else f"{note}\n\n{tip}")
 
     def create_top_bar(self):
         """The bar above the image: the file, Stokes, the threshold, the
@@ -218,12 +241,12 @@ class PanelsMixin:
         layout.addWidget(vrule())
 
         # Stokes
-        stokes_label = QLabel("Stokes")
-        stokes_label.setObjectName("Hint")
+        self.stokes_label = QLabel("Stokes")
+        self.stokes_label.setObjectName("Hint")
         self.stokes_picker = StokesPicker()
         self.stokes_combo = self.stokes_picker.combo
         self.stokes_combo.currentTextChanged.connect(self.on_stokes_changed)
-        layout.addWidget(stokes_label)
+        layout.addWidget(self.stokes_label)
         layout.addWidget(self.stokes_picker)
 
         # Threshold (sigma)
@@ -322,8 +345,14 @@ class PanelsMixin:
         self.inspector_tabs = None  # the page's Display/Statistics tabs
         # What does nothing without an image, and its tooltip
         self._image_button_tips = {
-            button: button.toolTip()
-            for button in (self.reset_display_btn, self.rms_settings_btn, self.plot_button)
+            control: control.toolTip()
+            for control in (
+                self.stokes_combo, self.reset_display_btn, self.rms_settings_btn, self.plot_button,
+                self.plot_style_btn, self.keep_range_switch,
+                self.stretch_combo, self.cmap_combo, self.cmap_combo.search_button,
+                *(control for row in self._overlay_rows for control in row.findChildren(QAbstractButton)),
+            )
+            if control is not self.show_beam_checkbox  # (the loaders': not every image has a beam)
         }
         self.show_image_context(None)
 
@@ -412,9 +441,19 @@ class PanelsMixin:
         self.cursor_readout.set_frame_name(self.hpc_btn.current_label() if loaded else "")
         for button, tip in self._image_button_tips.items():
             button.setEnabled(loaded)
-            button.setToolTip(tip if loaded else f"{tip}\nOpen an image first")
+            button.setToolTip(tip if loaded else _without_image(tip))
+        self.stokes_label.setEnabled(loaded)
+        if not loaded:
+            # (and the loaders offer what an image has of these)
+            self.stokes_picker.offer_none(NO_IMAGE)
+            self.show_beam_checkbox.setEnabled(False)
+            self.show_beam_checkbox.setToolTip(_without_image(BEAM_TIP))
+        self._follow_threshold_use(self.stokes_combo.currentText())
+        for label in self.display_page.findChildren(QLabel):
+            label.setEnabled(loaded)
+        self.cursor_readout.setEnabled(loaded)
         self.update_gamma_slider_state()
-        self.offer_zoom(loaded)
+        self.offer_tools(loaded)
         if not loaded:
             self.show_image_summary()
         self.observation_time = time if loaded else None
@@ -886,13 +925,48 @@ class PanelsMixin:
 
     # -------------------------------------------------------- empty canvas
     def create_empty_canvas(self):
-        """What the canvas shows before an image: how to open one, and the
-        recent files. Returns the widget."""
-        self.empty_canvas = EmptyCanvas()
-        self.empty_canvas.openRequested.connect(self.select_file_or_directory)
+        """What the canvas shows before an image: the welcome page. Returns
+        the widget."""
+        self.empty_canvas = EmptyCanvas(
+            self._starts,
+            "Or drop files anywhere",
+            sessions=lambda: self.window().sessions_offered() if hasattr(self.window(), "sessions_offered") else (),
+            icon_of=_icon_of,
+        )
         self.empty_canvas.pathRequested.connect(self.open_path)
+        self.empty_canvas.sessionRequested.connect(lambda path: self.window().reopen_session(Path(path)))
         self.empty_canvas.allRecentRequested.connect(self._show_recent_menu)
         return self.empty_canvas
+
+    def _starts(self):
+        """What one can start with (the welcome page's rows)."""
+        window = self.window()
+        starts = []
+        waiting = self.session_waiting
+        if waiting is not None:  # (an image of a session, on a server)
+            starts.append(Start(
+                "start_server.svg", f"Connect to {waiting['file']['server']}…",
+                f"{os.path.basename(waiting['file']['path'])} opens then", window.show_remote_connection_dialog,
+                accent=True))
+        connection = getattr(window, "remote_connection", None)
+        # (while it is connected, the dialog shows the server's files)
+        server = connection.connection_info if connection is not None and connection.is_connected() else ""
+        starts.append(Start(
+            "start_image.svg", "Open image…", f"From {server}, or from this computer" if server
+            else "A FITS file or a CASA image", self.select_file_or_directory, "Ctrl+O"))
+        if not hasattr(window, "choose_session"):
+            return starts  # (not in the application's window: only that)
+        starts += [
+            Start("start_spectrum.svg", "Open dynamic spectrum…", "A FITS file, in a viewer of its own",
+                  window.open_dynamic_spectrum),
+            Start("start_session.svg", "Open session…", "Tabs and images, as they were saved", window.choose_session),
+        ]
+        if not server and waiting is None:
+            starts.append(Start("start_server.svg", "Connect to a server…", "Open images on it over SSH",
+                                window.show_remote_connection_dialog, "Ctrl+Shift+R"))
+        starts.append(Start("start_download.svg", "Download solar data…", "SDO, SOHO, STEREO, GOES, IRIS",
+                            window.launch_data_downloader_gui))
+        return starts
 
     def _export_sub_image(self):
         """Image > Export Region as Sub-Image."""

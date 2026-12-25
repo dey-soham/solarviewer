@@ -283,6 +283,14 @@ class CanvasMixin:
         if stack is not None:
             stack.setCurrentIndex(1 if shown else 0)
 
+    def prepare_unseen(self):
+        """An image is to be drawn in this pane before it is on screen (in a
+        tab behind the others): the canvas is there, and as fine as the
+        screen. Matplotlib asks for that only as the canvas is first shown,
+        and would then draw the image a second time."""
+        self._show_canvas_page()
+        self.canvas._update_pixel_ratio()
+
     def show_empty_hint(self):
         """Show the empty state (while no image is shown), and say on the
         figure under it how to open an image."""

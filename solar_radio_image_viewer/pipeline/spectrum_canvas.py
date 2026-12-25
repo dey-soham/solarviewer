@@ -1767,6 +1767,16 @@ class OverviewStrip(QWidget):
             self._image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.update()
 
+    def drawer(self):
+        """What draws the small picture of the file for the recent list
+        (ui/previews.py), None with no file."""
+        from ..ui.previews import SIZE
+
+        image = self._image  # (never drawn into again: a thread can read it)
+        if image is None:
+            return None
+        return lambda: image.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
     def update_view_percent(self, start_pct, end_pct):
         """Outline the part shown (fractions of the file)."""
         self._view = (max(0.0, start_pct), min(1.0, end_pct))

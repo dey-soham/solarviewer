@@ -937,12 +937,8 @@ class ImagePage(QWidget):
         self._editing_name = _ElidedLabel("PaneName", least=6)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        button = link_button("Apply to all panes", self.apply_display_to_all)
-        button.setToolTip(
-            "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match"
-        )
-        layout.addWidget(button)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        layout.addWidget(self._editing_apply)
         row.hide()
         return row
 
@@ -955,7 +951,13 @@ class ImagePage(QWidget):
         self._editing_badge.setText(letter)
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
-        self._editing_name.setFullText(pane_name(pane) or "No image")
+        name = pane_name(pane)
+        self._editing_name.setFullText(name or "No image")
+        self._editing_apply.setEnabled(bool(name))
+        self._editing_apply.setToolTip(
+            "Give every pane this pane's colormap, stretch, gamma and overlays, "
+            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+        )
 
     # ----------------------------------------------------------- panes
     def _chrome(self, pane):
@@ -1368,6 +1370,22 @@ class ImagePage(QWidget):
         self._layout_actions[size].setChecked(True)
         self._resize_slots(size)
         self._place_panes()
+
+    def arrange(self, size, slots, full_axes=False, colorbar=False):
+        """Lay a new page out as a session has it, before its images are
+        there: ``size`` slots with a pane in each of ``slots`` (its first
+        pane in the first of them). Returns the panes, by their slots."""
+        for switch, on in (
+            (self._compare_panel.full_axes_switch, full_axes),
+            (self._compare_panel.colorbar_switch, colorbar),
+        ):
+            switch.setChecked(bool(on))
+        if size not in self._layout_actions or size <= max(slots):
+            size = self._fitting_layout(max(slots) + 1)
+        self.slots = [None] * size
+        self.slots[slots[0]] = self._active
+        self.set_layout(size)
+        return {slot: self.slots[slot] or self.new_pane(slot) for slot in slots}
 
     def _resize_slots(self, size):
         """``size`` slots: more are empty at the end; with fewer, the panes
