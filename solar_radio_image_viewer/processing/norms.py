@@ -104,6 +104,55 @@ class PowerNorm(Normalize):
         return np.nan_to_num(result, nan=0.0, posinf=1.0, neginf=0.0)
 
 
+class MirroredNorm(Normalize):
+    """
+    A stretch for values about a ``middle``, a difference's about zero: what
+    lies as far above it as something else below is as far from it on the
+    colormap. (Stretched from ``vmin`` up, no change would get the colour of
+    a large one.)
+
+    ``make(low, high)`` gives the norm whose stretch it takes: that is laid
+    from the middle to the further one of ``vmin`` and ``vmax``.
+    """
+
+    def __init__(self, vmin, vmax, make, middle=0.0):
+        super().__init__(vmin, vmax)
+        self.middle = middle
+        self._reach = max(abs(vmin - middle), abs(vmax - middle)) or 1.0
+        self._norm = make(0.0, self._reach)
+
+    def fit(self, data):
+        """Fit the stretch to ``data``, the image to be drawn, if it is one
+        that is fitted (HistEqNorm). Returns the norm."""
+        if hasattr(self._norm, "fit"):
+            self._norm.fit(np.abs(data - self.middle))
+        return self
+
+    def _stretched(self, value):
+        """From -1 at the reach below the middle to 1 at that above."""
+        away = np.ma.masked_invalid(np.asarray(np.ma.getdata(value), float) - self.middle)
+        away.mask |= np.ma.getmaskarray(value)
+        return np.sign(away) * np.ma.asarray(self._norm(np.ma.abs(away)))
+
+    def _ends(self):
+        low, high = self._stretched(np.array([self.vmin, self.vmax]))
+        return low, high
+
+    def __call__(self, value, clip=None):
+        low, high = self._ends()
+        placed = np.ma.clip((self._stretched(value) - low) / (high - low), 0, 1)
+        return placed if np.ndim(value) else float(placed)
+
+    def inverse(self, value):
+        """The data value at each position of the colormap (0 to 1), for a
+        colorbar."""
+        near = np.geomspace(1e-6, 1, 600)
+        values = self.middle + self._reach * np.concatenate([-near[::-1], [0.0], near])
+        inside = values[(values > self.vmin) & (values < self.vmax)]
+        values = np.concatenate([[self.vmin], inside, [self.vmax]])
+        return np.interp(np.ma.getdata(value), np.ma.getdata(self(values)), values)
+
+
 def zscale_samples(data, count):
     """About ``count`` values of ``data`` for ZScale (all of them, of an
     image with no more), blank (NaN, infinite or masked) ones left out.

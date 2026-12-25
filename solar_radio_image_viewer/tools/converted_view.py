@@ -83,10 +83,11 @@ class ConvertedViewMixin:
     while a converted image is loaded), ``_cached_imagename``,
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
-    ``imagename``, ``invalidate_contours``, ``_is_remote_mode``,
+    ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``on_visualization_changed``, ``_opened_display``, ``plane``,
     ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
-    ``shown_name``, ``show_status_message``, ``_shown_display``, ``_temp_file_id``,
+    ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
+    ``_temp_file_id``,
     ``value_unit``, ``_view_kind``
     """
 
@@ -243,7 +244,8 @@ class ConvertedViewMixin:
         self._converting = keep
         # The numbers that are in the unit of the image go with it
         opened = getattr(self, "_opened_display", None)
-        if factor != 1 and opened is not None and not isinstance(opened.range, str):
+        numbers = opened is not None and not isinstance(opened.range, str)
+        if factor != 1 and numbers and not self.is_ratio():
             self._opened_display = replace(opened, range=tuple(v * factor for v in opened.range))
         for layer in self.contour_layers:
             if layer["source"] == "same" and layer.get("level_type") == "absolute" and not uses_rms(layer["stokes"]):
@@ -261,12 +263,13 @@ class ConvertedViewMixin:
         the image ``path``: the same with its values ``factor`` times as
         large."""
         shown = self._shown_display()
-        if shown is None or factor == 1 or shown[0][1] != self.value_unit():
+        if shown is None or factor == 1 or shown[0][1] != self.range_unit(self.value_unit()):
             return shown  # (a filter's range is of no unit that changes)
         (product, _unit), low, high = shown
-        if uses_rms(product):
+        if uses_rms(product) or self.is_ratio():
             return shown
-        return (product, product_unit(product, brightness_unit(path))), low * factor, high * factor
+        unit = self.range_unit(product_unit(product, brightness_unit(path)))
+        return (product, unit), low * factor, high * factor
 
     def _copy_in(self, view, source, again=False):
         """A copy of the file ``source`` in ``view``, its sky frame and unit:

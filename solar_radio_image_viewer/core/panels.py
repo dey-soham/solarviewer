@@ -186,7 +186,7 @@ class PanelsMixin:
 
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
-    ``contour_note``, ``current_image_data``, ``imagename``,
+    ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
     ``invalidate_contours``, ``launch_helioprojective_viewer``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
@@ -310,6 +310,7 @@ class PanelsMixin:
             preferred_items=RADIO_COLORMAPS, all_items=sorted(plt.colormaps())
         )
         self.cmap_combo.setToolTip("Colormap: the colours from the lowest value to the highest")
+        self.cmap_combo.colormapSelected.connect(self._on_colormap_chosen)
         self.cmap_combo.colormapSelected.connect(self.update_display)
         layout.addWidget(self.cmap_combo)
 
@@ -696,6 +697,10 @@ class PanelsMixin:
         background_layout.addWidget(self.background_checkbox, 1)
         self.background_row.hide()
         layout.addWidget(self.background_row)
+        # (greyed for a difference, with their tooltips: show_radial_row)
+        self._image_filters = {
+            widget: widget.toolTip() for widget in (self.radial_combo, self.background_checkbox)
+        }
 
         # The presets, the one last applied outlined
         self._preset_group = QButtonGroup(self)

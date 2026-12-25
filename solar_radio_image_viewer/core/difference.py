@@ -1,0 +1,360 @@
+"""
+The image of a pane less another one (processing/differences.py), as Image >
+Difference asks for it: which image it is compared with, what is said of it,
+and its look.
+
+What the pane reads is the difference itself, so that everything is of what is
+seen: the value under the cursor, the statistics, the regions, a profile, the
+figure saved. A difference has a look of its own, two colours about no change:
+the range, stretch and colormap of the image wait until it is shown again, and
+those of the differences until the next one.
+"""
+
+import os
+from functools import partial
+from typing import NamedTuple, Optional
+
+import numpy as np
+from PyQt5.QtCore import QSettings, QTimer
+from PyQt5.QtWidgets import QAction, QActionGroup
+
+from ..processing.differences import Against, Beside, Difference, NotAlike, in_words
+from ..processing.image_meta import file_signature
+from ..processing.norms import MirroredNorm
+from ..ui.background import Cancelled, run_in_thread
+from ..ui.busy import busy
+from ..ui.errors import IMAGE_NEEDED, say_image_needed
+from ..ui.looks import DIFFERENCE_CMAP, DIFFERENCE_COLORMAPS, RADIO_COLORMAPS, difference_look
+from .file_navigation import images_beside
+
+# The kinds of look there are beside that of an image, as a range is kept by
+# them (range_key)
+DIFFERENCE, RATIO = "difference", "ratio"
+
+
+class Look(NamedTuple):
+    """How the image was shown when a difference took its place, or a
+    difference when the image did."""
+
+    image: tuple  # which it was: (its file, its plane)
+    controls: tuple  # stretch, colormap and gamma
+    filters: tuple  # the radial filter, and whether its background was taken away
+    rule: Optional[str]  # how its range was found (range_rule), and
+    display: Optional[tuple]  # the range (_shown_display)
+    opened: tuple  # what Reset goes back to: _opened_display, _opened_product
+
+
+class DifferenceMixin:
+    """The image shown less another one, or divided by it.
+
+    Mixed into :class:`SolarRadioImageTab`; relies on its attributes via ``self``.
+
+    Host attributes/methods used:
+
+    ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
+    ``cmap_combo``, ``_converting``, ``_current_gamma``,
+    ``current_image_data``, ``_file_list``, ``_is_remote_mode``,
+    ``_load_remote_file``, ``_looks``, ``_make_norm``, ``_new_norm``,
+    ``note_opened_display``,
+    ``on_visualization_changed``, ``_opened_display``, ``_opened_product``,
+    ``_place_of``, ``plane``, ``plot_from_controls``,
+    ``_prefetch_neighbour_files``, ``radial_filter``, ``range_key``,
+    ``range_locked``, ``range_rule``, ``_server_image``,
+    ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
+    ``show_range``, ``show_range_preset``, ``show_status_message``,
+    ``_show_new_image``, ``_shown_display``, ``shown_name``,
+    ``source_path``, ``stretch_combo``
+    """
+
+    difference = None  # the processing.differences.Difference asked for; None: the image itself
+    compared = None  # what the pixels shown are of (a Compared); None: the image itself
+    not_compared = ""  # why they are, while a difference is asked for
+    base = "", 0  # the image chosen as the base, and of a cube its plane
+    _beside = None  # what is known of the images stepped through (a Beside)
+    _look_kind = None  # whose look the controls have: None (the image's), DIFFERENCE or RATIO
+    _look_image = None  # ... and of which image, as Look has it
+
+    def set_difference(self, difference):
+        """Show the image as ``difference`` (a Difference) has it, or itself
+        (None). Returns whether that is shown: if it cannot be read, or the
+        user cancels (None), what was shown stays. An image that cannot be
+        compared is shown itself, and ``not_compared`` says why."""
+        if self.current_image_data is None:
+            say_image_needed(self)
+            return False
+        before, self.difference = self.difference, difference
+        with busy("Working out the difference…" if difference else "Loading the image…", self):
+            shown = self.on_visualization_changed()
+        if not shown:
+            self.difference = before
+            return shown
+        self.show_status_message(
+            self.difference_title() or self.difference_note(f"Showing {self.shown_name()} itself")
+        )
+        QTimer.singleShot(0, self._prefetch_neighbour_files)
+        return True
+
+    def show_difference(self, kind):
+        """As Image > Difference asks: ``kind`` is that of a Difference, or
+        "" for the image itself. The base is the image that was chosen as it,
+        if it is one of those stepped through now, or else the first in time."""
+        base = self.base if kind != "running" and self._place_of(self.base[0]) >= 0 else ("", 0)
+        return self.set_difference(Difference(kind, base=base[0], plane=base[1]) if kind else None)
+
+    def use_as_base(self):
+        """Compare the images stepped through with the one shown now."""
+        if self.current_image_data is None:
+            say_image_needed(self)
+            return False
+        before, self.base = self.base, (self.source_path(), self.plane)
+        ratio = self.difference is not None and self.difference.kind == "ratio"
+        shown = self.show_difference("ratio" if ratio else "base")
+        if shown:
+            self.show_status_message(
+                f"{self.shown_name()} is the base: the others are shown {'divided by' if ratio else 'minus'} it"
+            )
+        else:
+            self.base = before
+        return shown
+
+    # --------------------------------------------- what it is compared with
+    def _against(self, imagename, plane):
+        """What the ``plane`` of the image ``imagename`` (the tab's, one it
+        is to go over to, or a converted copy) is compared with where it is
+        read: an Against, or None for the image itself. Raises Cancelled."""
+        path = self.source_path(imagename)
+        if self.difference is None or not self._keeps_difference(path):
+            return None
+        other = none = ""
+        try:
+            other = self._image_beside(path)
+        except NotAlike as e:
+            none = str(e)
+        return Against(
+            self.difference, other, none, file_signature(other) if other else None,
+            None if path == imagename else (path, plane),
+        )
+
+    def _keeps_difference(self, path):
+        """Whether the image ``path`` is shown as a difference too: one of
+        those stepped through is. Any other shows itself, unless the display
+        is kept for the next images."""
+        if self._arriving is not None:
+            listed = self._arriving.path in self._file_list
+        else:
+            listed = path == self.source_path() or self._place_of(path) >= 0
+        return listed or self.range_locked
+
+    def _image_beside(self, path):
+        """The image to compare the file ``path`` with. Raises NotAlike if
+        there is none, and Cancelled."""
+        if self._is_remote_mode or self._arriving is not None:
+            return self._image_on_server(path)
+        if path != self.source_path() and self._place_of(path) < 0:  # (opened from elsewhere)
+            self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path))
+        elif self._beside is None or self._beside.files is not self._file_list:
+            self._beside = Beside(self._file_list)
+        if self._beside.knows(path, self.difference):
+            return self._beside.image_for(path, self.difference)
+        return run_in_thread(
+            self, "Reading when the images were taken…", self._beside.image_for, path, self.difference
+        )
+
+    def _image_on_server(self, path):
+        """The same of the copy ``path`` of a server's image. When those are
+        of is known only of the ones fetched: the one before it in the list
+        is, or the first."""
+        asked = self.difference
+        if asked.base:
+            return asked.base
+        if asked.seconds:
+            raise NotAlike("when the images on a server were taken is not known before they are fetched")
+        image = self._arriving or self._server_image
+        if image.path not in self._file_list:
+            raise NotAlike("it is not among the images listed on the server")
+        place = self._file_list.index(image.path) - asked.steps if asked.kind == "running" else 0
+        if place < 0:
+            raise NotAlike("there is no image before this one in the list")
+        name = os.path.basename(self._file_list[place])
+        copy = self._load_remote_file(self._file_list[place])
+        if copy is None:
+            raise Cancelled()
+        if not copy:
+            raise NotAlike(f"{name} could not be fetched")
+        return Beside([copy, path]).image_for(path, asked._replace(steps=1))
+
+    def _known_beside(self, path):
+        """Whether what the image ``path`` is compared with can be told
+        without reading anything first (to read it ahead)."""
+        beside = self._beside
+        return self.difference is None or (
+            beside is not None and beside.files is self._file_list and beside.knows(path, self.difference)
+        )
+
+    def _take_comparison(self, read, against):
+        """``read``, an ImageRead made ``against`` another image or None, is
+        what the pane shows from now on."""
+        self.difference = against.difference if against is not None else None
+        self.compared, self.not_compared = read.compared, read.refused
+
+    # ----------------------------------------------------- what is said of it
+    def difference_title(self):
+        """What the difference shown is, in words: "2023-03-10 13:25:05.6
+        minus 13:25:00.3 UT". "" of the image itself."""
+        if self.compared is None:
+            return ""
+        words = in_words(self.compared)
+        return " · ".join(filter(None, [words.times, words.frequencies, words.planes, words.files]))
+
+    def difference_note(self, message=""):
+        """``message`` with why the image itself is shown while a difference
+        is asked for, if it is."""
+        return " · ".join(filter(None, [message, self.not_compared and f"no difference: {self.not_compared}"]))
+
+    # ------------------------------------------------------------- its look
+    def is_ratio(self):
+        """Whether what is shown is one image divided by another."""
+        return self.compared is not None and self.compared.kind == "ratio"
+
+    def _kind_shown(self):
+        """Whose look what is shown has: DIFFERENCE, RATIO, or None of the
+        image itself."""
+        return None if self.compared is None else RATIO if self.is_ratio() else DIFFERENCE
+
+    def range_unit(self, unit):
+        """``unit`` as a range is kept by it: that of an image is of no
+        difference, though both are in Jy/beam."""
+        return " ".join(filter(None, [unit, self._kind_shown()]))
+
+    @staticmethod
+    def _look_of(display):
+        """Which kind of look a ``display`` (_shown_display) is of."""
+        kind = display[0][1].rpartition(" ")[2]
+        return kind if kind in (DIFFERENCE, RATIO) else None
+
+    def go_over_to_look(self, kept):
+        """After a read: where a difference took the place of an image, or an
+        image that of a difference, the controls take the look of that.
+        ``kept`` is the display (_shown_display) a new image was to keep.
+        Returns whether the look changed, and the display to be kept now."""
+        image = self.source_path(), self.plane
+        before, self._look_image = self._look_image, image
+        kind = self._kind_shown()
+        if kind == self._look_kind:
+            if kept is not None and self._look_of(kept) != kind:
+                # (a step that passes through the file as it is, on its way
+                # to a converted view, began with a difference)
+                kept = self._converting.display if self._converting is not None else None
+            return False, kept
+        self._looks[self._look_kind] = Look(
+            before,
+            (self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()),
+            (self.radial_filter, self.background_subtracted),
+            self.range_rule,
+            self._shown_display(),
+            (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
+        )
+        self._look_kind = kind
+        look = self._looks.get(kind)
+        self._set_look(*(look.controls if look is not None else difference_look(kind == RATIO)))
+        self.cmap_combo.offer(DIFFERENCE_COLORMAPS if kind else RADIO_COLORMAPS)
+        stays = look is not None and (look.image == image or self.range_locked)
+        radial, background = look.filters if stays else ("off", False)
+        self.set_background_subtraction(background, redraw=False)
+        self.set_radial_filter(radial, redraw=False)
+        fits = stays and look.display is not None and look.display[0] == self.range_key()
+        return True, look.display if fits else None
+
+    def show_in_its_look(self, kept):
+        """Draw the image read again, which go_over_to_look gave another look
+        and the display ``kept``: as it was shown last, or as a new one opens."""
+        look = self._looks.get(self._look_kind)
+        same = look is not None and look.image == self._look_image
+        if same and look.rule:
+            self.apply_auto_range(look.rule)
+        elif kept is not None:
+            self.show_range(*kept[1:])
+            self.show_range_preset(None)
+            self.plot_from_controls()
+        else:
+            self._show_new_image(
+                self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma(),
+                preserve_view=True,
+            )
+        if same and kept is not None:
+            self._opened_display, self._opened_product = look.opened
+        else:
+            self.note_opened_display(kept and kept[1:])
+
+    def _on_colormap_chosen(self, name):
+        """The colormap the user chooses for a difference is that of the next
+        ones too."""
+        if self._look_kind is not None:
+            QSettings("SolarViewer", "SolarViewer").setValue(DIFFERENCE_CMAP[0], name)
+
+    def about_the_middle(self, low, high):
+        """The range ``low`` to ``high``, of a difference made to reach as
+        far to both sides of no change: about 0, and of a ratio about 1 (by as
+        large a factor on a logarithmic scale)."""
+        if self.compared is None or not np.isfinite([low, high]).all():
+            return low, high
+        if not self.is_ratio():
+            most = max(abs(low), abs(high))
+            return -most, most
+        if self.stretch_combo.currentText() == "log":
+            most = max(high, 1 / low if low > 0 else 1.0, 1.0)
+            return 1 / most, most
+        most = max(abs(low - 1), abs(high - 1))
+        return 1 - most, 1 + most
+
+    def difference_norm(self, stretch, vmin, vmax, gamma, data):
+        """The norm of ``stretch`` for the difference ``data``: the same to
+        both sides of no change."""
+        if stretch in ("linear", "zscale") or (stretch == "log" and self.is_ratio()):
+            norm = self._make_norm(stretch, vmin, vmax, gamma, data)
+            if stretch == "zscale":  # (it finds its own range)
+                norm.vmin, norm.vmax = self.about_the_middle(norm.vmin, norm.vmax)
+            return norm
+        make = partial(self._new_norm, stretch, gamma=gamma)
+        return MirroredNorm(vmin, vmax, make, 1.0 if self.is_ratio() else 0.0).fit(data)
+
+
+class DifferenceMenuMixin:
+    """The main window's menu Image > Difference.
+
+    Mixed into :class:`SolarRadioImageViewerApp`; relies on its attributes via
+    ``self``.
+
+    Host attributes/methods used:
+
+    ``needs``, ``tab_widget``
+    """
+
+    def _add_difference_menu(self, image_menu):
+        menu = image_menu.addMenu("Difference")
+        self.needs(menu.menuAction(), IMAGE_NEEDED)
+        group = QActionGroup(self)
+        self.difference_actions = {}
+        for kind, text, tip in (
+            ("", "Off", "Show the image itself"),
+            ("running", "Running", "Show each image minus the one before it in time, at the same frequency"),
+            ("base", "Base", "Show each image minus the base: the first in time, or the one chosen as it"),
+            ("ratio", "Ratio to base", "Show each image divided by the base"),
+        ):
+            action = QAction(text, self, checkable=True)
+            action.setStatusTip(tip)
+            action.triggered.connect(lambda _=False, k=kind: self.tab_widget.currentWidget().show_difference(k))
+            group.addAction(action)
+            menu.addAction(action)
+            self.difference_actions[kind] = action
+        menu.addSeparator()
+        action = QAction("Use this image as the base", self)
+        action.setStatusTip("Show the other images minus the one shown now")
+        action.triggered.connect(lambda: self.tab_widget.currentWidget().use_as_base())
+        menu.addAction(action)
+        menu.aboutToShow.connect(self._check_difference_action)
+
+    def _check_difference_action(self):
+        """The Difference menu marks what the current tab shows."""
+        difference = getattr(self.tab_widget.currentWidget(), "difference", None)
+        self.difference_actions[difference.kind if difference is not None else ""].setChecked(True)

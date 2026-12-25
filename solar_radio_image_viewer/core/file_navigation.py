@@ -48,6 +48,11 @@ def _own_pattern(path):
     return f"*{extension}"
 
 
+def images_beside(path):
+    """The images in the folder of ``path`` that are named like it."""
+    return _images_in_folder(os.path.dirname(path) or ".", _own_pattern(path))
+
+
 def _images_in_folder(folder, pattern, known=()):
     """The FITS files and CASA images in ``folder`` matching the glob
     ``pattern``, sorted. On a thread: a network disk can take its time.
@@ -187,9 +192,9 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``contour_layers``, ``converted_to``, ``current_image_data``,
-    ``dir_entry``, ``figure``, ``_file_pos_label``, ``_first_file_btn``,
-    ``imagename``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
+    ``_against``, ``contour_layers``, ``converted_to``,
+    ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
+    ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``plane``,
     ``_plane_asked``, ``plane_count``, ``_plane_read``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
@@ -618,7 +623,7 @@ class FileNavigationMixin:
         following = (self._file_list[index + 1 :], reversed(self._file_list[:index])) if listed else ()
         neighbours = [next((path for path in files if path not in passed_over), None) for files in following]
         image_prefetcher.schedule(
-            [path for path in neighbours if path],
+            [path for path in neighbours if path and self._known_beside(path)],
             stokes,
             threshold,
             tuple(self.current_rms_box),
@@ -627,6 +632,7 @@ class FileNavigationMixin:
             self.plane,
             self.plane_count,
             near,
+            self._against,
         )
 
     def _neighbours(self):

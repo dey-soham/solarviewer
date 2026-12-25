@@ -99,7 +99,8 @@ class MenusMixin:
 
     Host attributes/methods used:
 
-    ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
+    ``_add_difference_menu``, ``_add_preset_actions``, ``_add_radial_filter_menu``,
+    ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
     ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
@@ -324,6 +325,7 @@ class MenusMixin:
         presets.addSeparator()
         self._add_preset_actions(presets)
         self._add_radial_filter_menu(menu)
+        self._add_difference_menu(menu)
 
         # The Annotate tool's commands (tools/annotations.py)
         annotate = menu.addMenu("Annotate")

@@ -79,6 +79,7 @@ from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
+from .core.difference import DifferenceMenuMixin, DifferenceMixin
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
 from .core.session_window import SessionsMixin, sessions_folder
@@ -152,6 +153,7 @@ class SolarRadioImageTab(
     FigureToolbarMixin,
     LoadingMixin,
     PlanesMixin,
+    DifferenceMixin,
     RenderingMixin,
     CanvasMixin,
     ContoursMixin,
@@ -249,6 +251,9 @@ class SolarRadioImageTab(
         # a connection to its server, all there is of it
         self.session_unknown = None, {}
         self.session_waiting = None
+
+        # How the image, its differences and its ratios were shown last
+        self._looks = {}  # (core/difference.py's Look, by their kind)
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
@@ -428,7 +433,7 @@ class SolarRadioImageTab(
         the unit alone does not say whether a range fits another image."""
         combo = getattr(self, "stokes_combo", None)
         product = getattr(self, "_range_stokes", None) or (combo.currentText() if combo is not None else "I")
-        return product, self.display_unit()
+        return product, self.range_unit(self.display_unit())
 
     def _shown_display(self):
         """(range_key, vmin, vmax) of the image as it is drawn, or None."""
@@ -459,11 +464,12 @@ class SolarRadioImageTab(
         return given[1], given[2]
 
     def with_range_note(self, message):
-        """``message`` (the image is loaded), with why the kept range was
-        not kept if it was not, that the image is blank if it is, what is
-        the matter with its contours, and why it has no coordinates where
-        there is no CASA."""
+        """``message`` (the image is loaded), with why it is no difference
+        and why the kept range was not kept if they were to be, that the image
+        is blank if it is, what is the matter with its contours, and why it
+        has no coordinates where there is no CASA."""
         notes = (
+            self.difference_note(),
             getattr(self, "_range_note", ""),
             self.blank_product_note(),
             self.contour_note(),
@@ -662,6 +668,7 @@ class SolarRadioImageTab(
                         self.cmap_combo.setCurrentText("viridis")
 
             dropped = None  # (a filter, see keep_display_filters)
+            another_look = False  # (that of a difference, or of an image again)
             # What the range lock keeps, read before the image changes
             kept = self._display_to_keep() if dir_load else None
             # Only reload data if needed (new image, stokes change, etc.)
@@ -682,6 +689,10 @@ class SolarRadioImageTab(
                     on_read=go_over if path else None,
                 )
                 self._range_stokes = stokes
+                another_look, kept = self.go_over_to_look(kept)
+                if another_look:
+                    stretch, cmap = self.stretch_combo.currentText(), self.cmap_combo.currentText()
+                    gamma = self._current_gamma()
                 # (A new image starts unfiltered, below)
                 if not dir_load:
                     dropped = self.keep_display_filters()
@@ -724,6 +735,8 @@ class SolarRadioImageTab(
                     self.note_opened_display((vmin_val, vmax_val) if held is not None else None)
                 if self.native_view is None and self.current_image_data is not None:
                     self.native_view = self._view_kind()
+            elif another_look:
+                self.show_in_its_look(kept)
             elif vmin_val is None or vmax_val is None:
                 self.apply_auto_range("minmax")
             elif reload_data and self.range_rule:
@@ -805,13 +818,15 @@ class SolarRadioImageTab(
         self.show_empty_hint()
         self.canvas.draw_idle()
 
-    def _show_new_image(self, stretch, cmap, gamma):
+    def _show_new_image(self, stretch, cmap, gamma, preserve_view=False):
         """A new image as it opens with nothing kept: unfiltered, with its
         instrument's preset or from its minimum to its maximum; in the
-        range a linked pane handed it for its step, if any."""
+        range a linked pane handed it for its step, if any. A difference has
+        a look of its own, which no preset is for."""
         mw = self.window()
+        difference = self.compared is not None
         auto_presets = (
-            hasattr(mw, "auto_preset_act") and mw.auto_preset_act.isChecked()
+            hasattr(mw, "auto_preset_act") and mw.auto_preset_act.isChecked() and not difference
         )
         is_preset_matched = False
 
@@ -825,12 +840,11 @@ class SolarRadioImageTab(
 
         if not is_preset_matched:
             # Not in the look of the last image's preset
-            if getattr(self, "_was_preset_image", False):
+            if getattr(self, "_was_preset_image", False) and not difference:
                 stretch, cmap, gamma = self.take_usual_look()
 
             if given is None:
-                vmin_val = float(np.nanmin(self.display_data()))
-                vmax_val = float(np.nanmax(self.display_data()))
+                vmin_val, vmax_val, _note = self.range_by("minmax")
                 self.set_range(vmin_val, vmax_val)
                 self.show_range_preset("minmax")
             else:
@@ -844,10 +858,11 @@ class SolarRadioImageTab(
                 stretch,
                 cmap,
                 gamma,
-                preserve_view=False,
+                preserve_view=preserve_view,
             )
 
-        self._was_preset_image = is_preset_matched
+        if not difference:
+            self._was_preset_image = is_preset_matched
 
     def _view_kind(self):
         """(sky frame, flux or temperature) of the image as it is drawn:
@@ -872,10 +887,8 @@ class SolarRadioImageTab(
             self.show_range(low, high)
             return
 
-        if vmin_val < dmin:
-            vmin_val = dmin
-        if vmax_val > dmax:
-            vmax_val = dmax
+        if self.compared is None:  # (a difference's reaches as far to both sides)
+            vmin_val, vmax_val = max(vmin_val, dmin), min(vmax_val, dmax)
         if vmax_val <= vmin_val:
             vmax_val = vmin_val + 1e-6
 
@@ -1191,6 +1204,7 @@ class SolarRadioImageViewerApp(
     ExportsMixin,
     ExternalToolsMixin,
     PresetMenuMixin,
+    DifferenceMenuMixin,
     RemoteModeMixin,
     QMainWindow,
 ):

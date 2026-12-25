@@ -169,6 +169,15 @@ class ColormapSelector(QWidget):
 
         self.all_items = sorted(set(self.all_items) | set(matplotlib.colormaps))
 
+    def offer(self, items):
+        """List ``items`` first from now on, with the colormap in use."""
+        self.preferred_items = items
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        self.combo.addItems(dict.fromkeys([*items, self.current_colormap]))
+        self.combo.setCurrentText(self.current_colormap)
+        self.combo.blockSignals(False)
+
     def on_combo_changed(self, text):
         import matplotlib
 
