@@ -328,6 +328,8 @@ def track_series(
     whole image) through the images of ``paths``: its peak, its centroid and a
     Gaussian fitted to it, as SOURCE_QUANTITIES lists them.
 
+    A source stands out from the noise (source_fit.stands_out): where none does
+    only the peak is known, and the row's ``note`` says so.
     The centroid is that of the pixels round the peak of at least half of it;
     its errors allow for the noise, and for how it changes which pixels these are.
     The Gaussian is fitted to the pixels round the peak, on a ground that may
@@ -335,7 +337,7 @@ def track_series(
     flank of the disk, to the source that stands out from it
     (processing/source_fit.py). Its errors are those the noise gives, which is
     alike over the beam. Where no Gaussian fits (no source that stands out, or
-    one wider than the region) its values are None and the row's ``note`` says
+    one wider than the region) its values are None and the ``note`` says
     so. Of what can be negative (Stokes Q, U and V, V/I...) the source is the
     negative one where that is the stronger, and its peak is negative.
 

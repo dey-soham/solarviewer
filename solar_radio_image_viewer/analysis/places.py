@@ -7,8 +7,8 @@ from typing import NamedTuple
 
 import numpy as np
 from matplotlib.collections import LineCollection
-from PyQt5.QtCore import QLineF, QRectF, Qt
-from PyQt5.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt5.QtCore import QLineF, QPointF, QRectF, Qt
+from PyQt5.QtGui import QColor, QPainter, QPen, QPixmap, QPolygonF
 
 from ..tools.preview import contrast_colors, halo
 from ..tools.series_layer import SeriesLayer
@@ -45,6 +45,12 @@ class Trail(NamedTuple):
         return near if abs(self.x[near] - x) <= usual_step(self.x) / 2 else None
 
 
+def _last_of_each(cells):
+    """Which of the ``cells`` [n, 2] are not there again further on, in order."""
+    _cells, first = np.unique(cells[::-1], axis=0, return_index=True)
+    return np.sort(len(cells) - 1 - first)
+
+
 def directions(solar):
     """Solar X and Y in arcsec [..., 2] as points from the observer: how far
     along the line to the Sun's centre, to its west and to its north
@@ -63,6 +69,7 @@ class PlacesLayer(SeriesLayer):
         super().__init__(pane)
         self._trails, self._on_sun = (), True
         self._found = None  # (what it was found for, the trails in pixels of the image)
+        self._drawn = self._kept = None  # (what the picture is of), the picture of them
 
     def show_trails(self, trails, on_sun=True):
         """``on_sun``: their places are in Solar X and Y, not in pixels."""
@@ -107,44 +114,87 @@ class PlacesLayer(SeriesLayer):
         if not self._trails or pane._nav_axes() is None or self._on_sun and self.why_not():
             return
         painter = QPainter(self)
+        painter.drawPixmap(0, 0, self._picture())
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setClipRect(self.axes_rect())
-        line, shadow = (QColor(colour) for colour in contrast_colors(pane))
-        shadow.setAlphaF(0.7)
-        written = []
-        for trail, places, bars in self._on_image(pane):
-            self._paint_trail(painter, trail, places, bars, line, shadow, written)
+        line, shadow = self._colours()
+        for trail, places, _bars in self._on_image(pane):
             for number, width in ((trail.at(self.here), 1.8), (trail.at(self.pointed), 1.2)):
                 if number is not None:
-                    painter.setBrush(Qt.NoBrush)
                     for colour, more in ((shadow, 2.0), (line, 0.0)):
                         painter.setPen(QPen(colour, width + more))
-                        painter.drawEllipse(self.to_widget(places[[number]])[0], RING, RING)
+                        painter.drawEllipse(QPointF(*self._on_screen(places[number])), RING, RING)
         painter.end()
 
-    def _paint_trail(self, painter, trail, places, bars, line, shadow, written):
-        """``written`` are the rectangles of the names that are there."""
-        points = self.to_widget(places)
+    def _colours(self):
+        """(of what is written, of what sets it off from the image)."""
+        line, shadow = (QColor(colour) for colour in contrast_colors(self.pane))
+        shadow.setAlphaF(0.7)
+        return line, shadow
+
+    def _on_screen(self, points):
+        """Points [..., 2] in pixels of the image in this layer's."""
+        canvas = self.pane.canvas
+        points = np.asarray(points)
+        x, y = self.pane._nav_axes().transData.transform(points.reshape(-1, 2)).T
+        return (np.stack([x, canvas.figure.bbox.height - y], axis=1) / canvas.device_pixel_ratio).reshape(points.shape)
+
+    def _picture(self):
+        """The trails on the view there is, kept till that or they are others."""
+        line, shadow = self._colours()
+        view = tuple(self._on_screen([(0.0, 0.0), (1.0, 1.0)]).ravel().tolist())
+        drawn = self._on_image(self.pane), view, self.width(), self.height(), self.axes_rect(), line.name(), self.devicePixelRatioF()
+        if self._drawn is None or self._drawn[0] is not drawn[0] or self._drawn[1:] != drawn[1:]:
+            ratio = self.devicePixelRatioF()
+            picture = QPixmap(round(self.width() * ratio), round(self.height() * ratio))
+            picture.setDevicePixelRatio(ratio)
+            picture.fill(Qt.transparent)
+            painter = QPainter(picture)
+            painter.setFont(self.font())
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setClipRect(self.axes_rect())
+            names = []
+            for trail, places, bars in drawn[0]:
+                points = self._on_screen(places)
+                self._paint_trail(painter, trail, points, self._on_screen(bars), shadow)
+                names += self._names(trail, points)
+            self._write_names(painter, names, line, shadow)
+            painter.end()
+            self._drawn, self._kept = drawn, picture
+        return self._kept
+
+    def _paint_trail(self, painter, trail, points, bars, shadow):
+        """``trail`` at ``points``, the ends of its error bars at ``bars``, on
+        this layer."""
         way = QColor(trail.colour)
         way.setAlphaF(0.8)
         painter.setBrush(Qt.NoBrush)
         painter.setPen(QPen(way, 1.2))
-        painter.drawPolyline(QPolygonF(points))
-        known = np.isfinite(bars).all(axis=(2, 3))
-        ends = self.to_widget(bars[known].reshape(-1, 2)) if known.any() else []
-        lines = [QLineF(one, other) for one, other in zip(ends[::2], ends[1::2])]
+        moves = np.append(True, (np.diff(np.floor(points / 2), axis=0) != 0).any(axis=1))
+        painter.drawPolyline(QPolygonF([QPointF(*point) for point in points[moves].tolist()]))
+        # A place under a later one is not to be seen, nor is a bar within its point
+        top = _last_of_each(np.floor(points / 2))
+        long = np.abs(bars - points[:, np.newaxis, np.newaxis]).max(axis=(2, 3)) > POINT  # (no, for one that is not known)
+        colours = [QColor(*colour) for colour in trail.colours[top].tolist()]
+        lines = [
+            [QLineF(*one, *other) for (one, other), there in zip(two, there) if there]
+            for two, there in zip(bars[top].tolist(), long[top].tolist())
+        ]
         painter.setPen(QPen(shadow, 3.0))
-        painter.drawLines(lines)
-        colours = [QColor(*colour) for colour in trail.colours.tolist()]
-        for bar, number in zip(lines, np.nonzero(known)[0].tolist()):
-            painter.setPen(QPen(colours[number], 1.2))
-            painter.drawLine(bar)
+        painter.drawLines([bar for two in lines for bar in two])
+        for colour, two in zip(colours, lines):
+            if two:
+                painter.setPen(QPen(colour, 1.2))
+                painter.drawLines(two)
         painter.setPen(QPen(shadow, 1.0))
-        for point, colour in zip(points, colours):
+        for point, colour in zip(points[top].tolist(), colours):
             painter.setBrush(colour)
-            painter.drawEllipse(point, POINT, POINT)
-        metrics = painter.fontMetrics()
-        for name, at, way in self._names(trail, np.array([(point.x(), point.y()) for point in points])):
+            painter.drawEllipse(QPointF(*point), POINT, POINT)
+
+    def _write_names(self, painter, names, line, shadow):
+        """``names`` as _names has them, none over another."""
+        metrics, written = painter.fontMetrics(), []
+        for name, at, way in names:
             wide, (x, y) = metrics.horizontalAdvance(name), at + 12 * way
             box = QRectF(x - (wide if way[0] < 0 else 0), y - metrics.height() / 2, wide, metrics.height())
             while name and any(box.intersects(other) for other in written):
@@ -167,6 +217,6 @@ class PlacesLayer(SeriesLayer):
             for name, at, (dx, dy) in self._names(trail, places):
                 ax.annotate(
                     name, at, (9 * dx, 9 * dy), textcoords="offset points", ha="right" if dx < 0 else "left", va="center",
-                    color=line, path_effects=halo(shadow, 0), zorder=12, annotation_clip=True,
+                    color=line, path_effects=halo(shadow, 0), zorder=13, annotation_clip=True,
                 )
         ax.set(xlim=limits[0], ylim=limits[1])

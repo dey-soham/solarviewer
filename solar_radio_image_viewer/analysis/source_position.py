@@ -30,7 +30,7 @@ from .page import (
 )
 from .places import PlacesLayer, Trail
 from .plot import Curve, SeriesPlot
-from .speeds import RSUN, fit_line, in_radii, in_unit, measured, motion, speed_text
+from .speeds import RSUN, angle_text, fit_line, in_radii, in_unit, measured, motion, speed_text
 from .time_distance import colours_of
 
 CENTROID, GAUSSIAN = "centroid", "fit"  # as SOURCE_QUANTITIES has their names
@@ -202,7 +202,7 @@ class SourcePositionPage(CurvesPage):
                 "Show X on the image", self._show_pixels,
             )
         if self._method == CENTROID:
-            return Missing("There is no source in these images.")
+            return Missing("There is no source here: nothing is 5 times as bright as the noise in the RMS box.")
         note = "No Gaussian could be fitted to a source in these images."
         if self.quantity in SIZES:
             return Missing(note)
@@ -226,9 +226,10 @@ class SourcePositionPage(CurvesPage):
         return values, errors, {"deg": "°"}.get(unit, unit)
 
     def _radius(self, region):
-        """The Sun's, in arcsec, in the images; None where it is not known."""
-        known = self.model.values(region, "sun_radius")[0]
-        known = known[np.isfinite(known)]
+        """The Sun's, in arcsec, in the images whose places on it are known;
+        None if there are none."""
+        radii, there = (self.model.values(region, name)[0] for name in ("sun_radius", "centroid_solar_x"))
+        known = radii[np.isfinite(radii) & np.isfinite(there)]
         return float(np.median(known)) if len(known) else None
 
     def _curve(self, name, look, x, found, **more):
@@ -286,14 +287,16 @@ class SourcePositionPage(CurvesPage):
 
     def _slope_text(self, line, region):
         """What the straight line says: a speed, or how fast it turns."""
-        slope, error, radius = line.slope, line.error, self._radius(region)
+        slope, error, radius, sizes = line.slope, line.error, self._radius(region), self.quantity in SIZES
         if self.unit in ("°", "px"):
-            return f"{measured(slope * 60, error * 60)} {self.unit}/min"
-        scale = in_unit(self.length_unit, radius)
-        speed = speed_text(abs(slope) / scale, error / scale, radius)
-        if self.quantity in SIZES:
+            speed = f"{measured((abs(slope) if sizes else slope) * 60, error * 60)} {self.unit}/min"
+        else:
+            scale = in_unit(self.length_unit, radius)
+            speed = speed_text(abs(slope) / scale, error / scale, radius)
+        if sizes:
             return f"{'grows' if slope >= 0 else 'shrinks'} by {speed}"
-        return f"{speed} {WAYS[self.quantity][slope < 0]}"
+        ways = WAYS.get(self.quantity)
+        return f"{speed} {ways[slope < 0]}" if ways else speed
 
     def _pick(self, track, region, name):
         """``name``, of SOURCE_QUANTITIES, of each point of a curve in the time
@@ -313,9 +316,9 @@ class SourcePositionPage(CurvesPage):
         return motion(*(fit_line(x, self._pick(track, region, f"{self.method}_{name}")) for name in ("solar_x", "solar_y")))
 
     def _motion_text(self, found, region):
-        """"905 ± 15 km/s towards 240.1 ± 1.2°"."""
+        """"905 ± 15 km/s towards 240.1 ± 0.8°"."""
         speed = speed_text(found.speed, found.speed_error, self._radius(region))
-        return f"{speed} towards {measured(found.angle, found.angle_error)}°"
+        return f"{speed} towards {angle_text(found.angle, found.angle_error)}"
 
     def notes(self):
         """What the straight lines say."""
@@ -378,7 +381,7 @@ class SourcePositionPage(CurvesPage):
             button.parentWidget().setToolTip("A size is that of the Gaussian" if sizes else "")
         known = model.series is not None and self._radius(self.regions[0]) is not None
         self.length_unit = show_length_unit(self.unit_buttons, known)
-        if self.quantity in ("position_angle", "peak", "x", "y"):  # (no lengths)
+        if SOURCE_QUANTITIES[self.found_as()].unit("") != "arcsec":  # (it is no length on the sky)
             for button in self.unit_buttons.values():
                 button.setEnabled(False)
         self.line_switch.setEnabled(self._can_have_line)
@@ -407,8 +410,8 @@ class SourcePositionPage(CurvesPage):
     @property
     def _on_sun(self):
         """Whether the places on the image go by their Solar X and Y, not by
-        their pixels."""
-        return not self._entries or self._radius(self.regions[0]) is not None
+        their pixels: where the Sun is on an image takes its time."""
+        return not self._entries or self.model.timed and self._radius(self.regions[0]) is not None
 
     def _why_not(self):
         """Why the image on screen cannot have the places on it, or ""."""
@@ -418,10 +421,11 @@ class SourcePositionPage(CurvesPage):
         """The places on the image, and their colours along the plot."""
         plot, layer, on_sun = self.plot, self.layer, self._on_sun
         why_not = self._not_there = self._why_not()
+        by = "frequency" if not self.against_time else "time" if self.model.timed else "their numbers"
         self.places_switch.setEnabled(not why_not)
         self.places_switch.setToolTip(
             f"Not on this image: {why_not}" if why_not else
-            f"The places of the source on the image, coloured by {'time' if self.against_time else 'frequency'} as the edge of\n"
+            f"The places of the source on the image, coloured by {by} as the edge of\n"
             "the plot is, with their errors: those of the noise, which is alike over the beam. The ring is\n"
             "round the place in the image on screen"
         )
@@ -429,8 +433,7 @@ class SourcePositionPage(CurvesPage):
         if not self.places_switch.isChecked() or why_not:
             shown = []
         x = self._x_of(self.model.track_on_screen()) if shown else ()
-        plot.marks.keys = (x, self._colours(x)) if shown else None
-        plot.marks.update()
+        plot.marks.show_keys((x, self._colours(x)) if len(x) else None)
         if layer is not None:
             layer.show_trails([self._trail(*entry[1:], on_sun, len(shown) == 1) for entry in shown], on_sun)
             layer.ring(here=plot.marks.mark)

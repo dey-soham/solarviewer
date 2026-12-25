@@ -33,8 +33,8 @@ REACH = 0.75
 # Those pixels are thinned to at most this many along each axis: a wide
 # source has no details to miss
 MOST_PIXELS = 96
-# A source stands out when its peak is this many times its error: noise alone
-# hardly ever is
+# A source stands out when its peak is this many times its error, or the noise:
+# noise alone hardly ever is
 LEAST_PEAK = 5.0
 # What stands out can be this many times the area of the Gaussian that was
 # fitted: that one may be a bump the noise makes on a wide source, then. Few
@@ -180,6 +180,18 @@ def fit_gaussian(block, known, at, beam=None, noise=0.0):
         if found is not None:
             return found
     raise why
+
+
+def stands_out(values, noise):
+    """Whether the brightest of the pixels ``values`` is of a source, not of
+    noise, whose RMS is ``noise`` (NaN: not known, it is then). A ``noise``
+    measured on the Sun is too much: noise it is only if it is that by the
+    scatter of the ``values`` as well."""
+    peak = float(values.max())
+    if not peak < LEAST_PEAK * noise:
+        return True
+    scatter = 1.4826 * float(np.median(np.abs(values - np.median(values))))  # (the standard deviation, of noise)
+    return peak >= LEAST_PEAK * scatter
 
 
 def centroid(block, known, at, beam=None, noise=math.nan):

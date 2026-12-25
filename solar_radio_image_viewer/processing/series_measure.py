@@ -31,7 +31,7 @@ from .regions import region_pixels, statistics
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
-from .source_fit import NoFit, centroid, deconvolved, ellipse_spread, fit_gaussian
+from .source_fit import LEAST_PEAK, NoFit, centroid, deconvolved, ellipse_spread, fit_gaussian, stands_out
 from .stokes import product_unit
 from .temp_files import copies_for_now
 
@@ -679,23 +679,26 @@ def _source(image, move, region):
         found["peak"], found["sun_radius"] = sign * peak, image.sun_radius
         place("peak", x, y)
         pixels = held.block, held.known, (x - left, y - low), image.beam_spread, image.noise
-        middle = centroid(*pixels)
-        place("centroid", middle.x + left, middle.y + low, middle.place_errors)
-        try:
-            fit = fit_gaussian(*pixels)
-        except NoFit as e:
-            image.notes.append(f"No Gaussian was fitted: {e}")
+        if not stands_out(held.values, image.noise):
+            image.notes.append(f"There is no source in the region: its peak is less than {LEAST_PEAK:g} times the noise")
         else:
-            fit = fit._replace(x=fit.x + left, y=fit.y + low)
-            found["fit_peak"], found["fit_ground"] = sign * fit.peak, sign * fit.ground
-            found["fit_peak_error"] = math.sqrt(fit.covariance[0, 0])
-            place("fit", fit.x, fit.y, fit.place_errors)
-            take(("major_px", "minor_px", "angle_px"), fit.axes(np.identity(2))[0])
-            if image.pixel_area is not None:
-                size = fit.axes(image.sky.matrix(fit.x, fit.y)[::-1])  # from north to east
-                take(("major", "minor", "angle"), *size)
-                if image.beam is not None:
-                    take(("own_major", "own_minor", "own_angle"), *deconvolved(*size, image.beam))
+            middle = centroid(*pixels)
+            place("centroid", middle.x + left, middle.y + low, middle.place_errors)
+            try:
+                fit = fit_gaussian(*pixels)
+            except NoFit as e:
+                image.notes.append(f"No Gaussian was fitted: {e}")
+            else:
+                fit = fit._replace(x=fit.x + left, y=fit.y + low)
+                found["fit_peak"], found["fit_ground"] = sign * fit.peak, sign * fit.ground
+                found["fit_peak_error"] = math.sqrt(fit.covariance[0, 0])
+                place("fit", fit.x, fit.y, fit.place_errors)
+                take(("major_px", "minor_px", "angle_px"), fit.axes(np.identity(2))[0])
+                if image.pixel_area is not None:
+                    size = fit.axes(image.sky.matrix(fit.x, fit.y)[::-1])  # from north to east
+                    take(("major", "minor", "angle"), *size)
+                    if image.beam is not None:
+                        take(("own_major", "own_minor", "own_angle"), *deconvolved(*size, image.beam))
     return ({name: _number(value) for name, value in found.items()},), (region,)
 
 

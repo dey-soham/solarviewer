@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
@@ -178,7 +178,7 @@ class Marks(QWidget):
         self.mark, self.mark_text = None, ""
         self.reading = self.pointer = self.chosen = None
         self.band = None  # (from, to) of the points that count for something
-        self.keys = None  # (places on the axis, their colours elsewhere [place, 3])
+        self._keys = None  # (show_keys)
         self.setGeometry(plot.viewport().rect())
         self.show()
 
@@ -186,6 +186,14 @@ class Marks(QWidget):
         """The plot is another."""
         self._picture = None
         self.update()
+
+    def show_keys(self, keys):
+        """The colours that what is at some places on the axis has on the
+        image are along the top edge: (the places, their colours [place, 3] in
+        bytes), or None."""
+        if keys is not None or self._keys is not None:
+            self._keys = keys
+            self.draw_anew()
 
     def _plot_picture(self):
         ratio = self.devicePixelRatioF()
@@ -196,6 +204,8 @@ class Marks(QWidget):
             self._plot.scene().prepareForPaint()  # (as pyqtgraph's own view does)
             painter = QPainter(picture)
             self._plot.render(painter, QRectF(self.rect()), self.rect())
+            if self._keys is not None:
+                self._paint_keys(painter)
             painter.end()
             self._picture = picture
         return self._picture
@@ -209,8 +219,6 @@ class Marks(QWidget):
             self._paint_part(painter, palette, ground, self.band)
         if self.chosen is not None:
             self._paint_part(painter, palette, ground, self.chosen)
-        if self.keys is not None:
-            self._paint_keys(painter, ground)
         self._paint_more(painter, palette, ground)
         low, high = self._plot.view
         if self.mark is not None and low <= self.mark <= high:
@@ -219,23 +227,23 @@ class Marks(QWidget):
             self._paint_reading(painter, palette, ground)
         painter.end()
 
-    def _paint_keys(self, painter, ground):
-        """The colours that places have on the image, along the top edge."""
-        (x, colours), screen = self.keys, self._plot._screen
+    def _paint_keys(self, painter):
+        (x, colours), screen, ground = self._keys, self._plot._screen, self._plot.ground()
         low, high = self._plot.in_sight
         left, wide = screen(low).x(), (screen(high).x() - screen(low).x()) / (high - low)
         starts, ends = (left + wide * (edge - low) for edge in spans(x))
         middles = left + wide * (np.asarray(x) - low)
-        starts, ends = np.maximum(starts, middles - self.KEY / 2), np.minimum(ends, middles + self.KEY / 2)
-        # (a pixel has one of them: that of the first that begins there)
-        shown = np.unique(np.floor(starts), return_index=True)[1]
-        painter.save()
-        painter.setClipRect(ground)
-        for at in shown.tolist():
-            painter.fillRect(
-                QRectF(starts[at], ground.top(), max(ends[at] - starts[at], 1) + 0.5, self.STRIP), QColor(*colours[at].tolist())
-            )
-        painter.restore()
+        starts = np.maximum(starts, middles - self.KEY / 2)
+        ends = np.maximum(np.minimum(ends, middles + self.KEY / 2), starts + 1)
+        columns = np.arange(math.ceil(ground.left()), math.floor(ground.right())) + 0.5
+        at = np.maximum(np.searchsorted(starts, columns, "right") - 1, 0)
+        there = (columns >= starts[at]) & (columns < ends[at])
+        strip = np.zeros((len(columns), 4), np.uint8)
+        strip[there] = np.insert(colours[at[there]], 3, 255, axis=1)
+        painter.drawImage(
+            QRectF(columns[0] - 0.5, ground.top(), len(columns), self.STRIP),
+            QImage(strip.tobytes(), len(columns), 1, 4 * len(columns), QImage.Format_RGBA8888),
+        )
 
     def _paint_more(self, painter, palette, ground):
         """What else is on the plot, under the mark."""

@@ -106,6 +106,14 @@ def measured(value, error):
     return with_error(value, error if math.isfinite(error) else None)
 
 
+def angle_text(angle, error):
+    """"240.1 ± 0.8°": to a tenth of a degree at most."""
+    if not math.isfinite(error):
+        return f"{angle:.1f}°"
+    digits = 0 if error >= 3 else 1
+    return f"{angle:.{digits}f} ± {error:.{digits}f}°"
+
+
 def speed_text(value, error, radius):
     """Arcsec a second as "742 ± 31 km/s"; without the Sun's ``radius`` as
     they are."""

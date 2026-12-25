@@ -579,10 +579,12 @@ class Model(QObject):
     def put_line(self):
         """The line on the image is where it is measured in the image on screen."""
         pane, cut = self.pane, self.cut
-        if cut is None or self.on_screen is None or pane.distance_line is None or pane.converted_to()[0] is not None:
+        if cut is None or self.on_screen is None or pane.converted_to()[0] is not None:
             return
-        points = cut.placed[self.on_screen]
-        if np.isfinite(points).all() and np.abs(points - pane.distance_line.points).max() > 0.01:
+        line, points = pane.distance_line, cut.placed[self.on_screen]
+        if line is None or line.drawn != self.subject.line.drawn:  # (it is another by now)
+            return
+        if np.isfinite(points).all() and np.abs(points - line.points).max() > 0.01:
             self._subjects.put_line(pane, points.tolist())
             for layer in pane.series_layers:
                 layer.update()

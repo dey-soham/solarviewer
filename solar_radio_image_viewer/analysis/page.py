@@ -301,12 +301,13 @@ class Page(QWidget):
         self._note = empty_note("")
         self._remedy = QPushButton()
         self._remedy.setAutoDefault(False)
-        self._remedy.clicked.connect(lambda: self._missing.does())
+        self._remedy.clicked.connect(lambda: self._instead.does())
         self._stack.addWidget(plot)
         self._nothing = empty_page(self._note, self._remedy)
         self._stack.addWidget(self._nothing)
         layout.addWidget(self._stack, 1)
-        self._missing = None
+        self._missing = None  # why there is nothing to show at all (a Missing)
+        self._instead = None  # the Missing that is shown in the plot's place
 
         self.controls = QWidget()
         column = self._column = QVBoxLayout(self.controls)
@@ -518,7 +519,7 @@ class Page(QWidget):
         """More is known of what is shown."""
         self._show_follow()
         self.draw()
-        instead = self._missing or self._unknown()
+        instead = self._instead = self._missing or self._unknown()
         self._stack.setCurrentWidget(self._nothing if instead else self.plot)
         if instead:
             self._note.setText(instead.note)
