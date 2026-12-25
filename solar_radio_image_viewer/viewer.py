@@ -71,7 +71,6 @@ from .core import (
     PresetMenuMixin,
     RemoteModeMixin,
 )
-from .core.canvas import EMPTY_HINT_GID
 from .core.compare import ImagePage
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
@@ -1467,8 +1466,8 @@ class SolarRadioImageViewerApp(
         if hasattr(self, "tab_widget"):
             self.tab_widget.refresh_theme()
 
-        # Refresh all matplotlib plots
-        self.refresh_all_plots()
+        for pane in self.all_panes():
+            pane.recolour()
 
         # Re-apply hand cursors to any recreated or theme-affected widgets
         self._set_hand_cursor_recursive(self)
@@ -1488,64 +1487,6 @@ class SolarRadioImageViewerApp(
     def _update_application_palette(self):
         """Restyle the application (palette and stylesheet) for the theme."""
         apply_theme(QApplication.instance())
-
-    def refresh_all_plots(self):
-        """Refresh all matplotlib plots to apply new theme colors."""
-        palette = theme_manager.palette
-        is_dark = theme_manager.is_dark
-
-        # Use plot-specific colors for light mode, otherwise use standard palette
-        if is_dark:
-            fig_bg = palette["window"]
-            axes_bg = palette["base"]
-            text_color = palette["text"]
-        else:
-            fig_bg = axes_bg = palette["plot_bg"]
-            text_color = palette["plot_text"]
-
-        for tab in self.all_panes():
-            if hasattr(tab, "figure") and tab.figure:
-                # Update figure background
-                tab.figure.set_facecolor(fig_bg)
-                for text in tab.figure.texts:
-                    if text.get_gid() == EMPTY_HINT_GID:
-                        text.set_color(text_color)
-
-                # Update axes if present
-                for ax in tab.figure.get_axes():
-                    ax.set_facecolor(axes_bg)
-                    ax.tick_params(colors=text_color)
-                    ax.xaxis.label.set_color(text_color)
-                    ax.yaxis.label.set_color(text_color)
-                    ax.title.set_color(text_color)
-                    for spine in ax.spines.values():
-                        spine.set_color(text_color)
-
-                    # Handle WCSAxes
-                    # WCSAxes use ax.coords for coordinate handling instead of standard xaxis/yaxis
-                    if hasattr(ax, "coords"):
-                        try:
-                            # Update axis labels and tick labels for each coordinate
-                            for coord in ax.coords:
-                                # Get current label text and set with new color
-                                current_label = coord.get_axislabel()
-                                if current_label:
-                                    coord.set_axislabel(current_label, color=text_color)
-                                coord.set_ticklabel(color=text_color)
-                                coord.set_ticks(color=text_color)
-
-                            # Update frame (border) color for WCSAxes
-                            if hasattr(ax.coords, "frame"):
-                                ax.coords.frame.set_color(text_color)
-                        except Exception as e:
-                            logger.error(f"Error updating WCSAxes colors: {e}")
-                            self.statusBar().showMessage(
-                                f"Error updating WCSAxes colors: {e}"
-                            )
-
-                # Redraw canvas
-                if hasattr(tab, "canvas") and tab.canvas:
-                    tab.canvas.draw_idle()
 
     def keyPressEvent(self, event):
         if (

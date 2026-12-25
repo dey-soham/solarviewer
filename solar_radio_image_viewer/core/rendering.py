@@ -1536,6 +1536,21 @@ class RenderingMixin:
             on_error=on_error,
         )
 
+    def recolour(self):
+        """The theme has changed: the plot in its colours, by the rules it is
+        drawn by (those chosen in the plot style stay)."""
+        if self.image_plot is not None and self.image_plot.axes is not None:
+            ax, cb = self.image_plot.axes, self.colorbar
+            self._apply_plot_customization(ax, cb)
+            if self.compact_plot:
+                vmin, vmax, stretch, _gamma = self._last_norm_params
+                self._make_compact(ax, cb, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
+        else:
+            self.figure.set_facecolor(matplotlib.rcParams["figure.facecolor"])
+            for text in self.figure.texts:
+                text.set_color(matplotlib.rcParams["text.color"])
+        self.canvas.draw_idle()
+
     def _draw_beam(self, ax):
         """Draw the restoring beam ellipse if enabled."""
         # Draw beam if available
