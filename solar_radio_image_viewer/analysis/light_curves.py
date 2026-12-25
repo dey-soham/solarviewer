@@ -4,6 +4,7 @@ or, with images of several frequencies, one for each frequency.
 """
 
 import os
+import re
 
 import numpy as np
 from PyQt5.QtWidgets import QComboBox
@@ -12,7 +13,7 @@ from ..processing.series import QUANTITIES
 from ..ui.styles import theme_manager
 from ..ui.widgets import kicker
 from .output import Column, Drawing, Sheet
-from .page import SHOWN, WHOLE, Page, choice, frequency_colours
+from .page import SHOWN, WHOLE, Missing, Page, choice, frequency_colours
 from .plot import Curve, Reading, SeriesPlot
 
 
@@ -64,6 +65,18 @@ class LightCurvesPage(Page):
         self.draw()
 
     # ------------------------------------------------------- the curves
+    def missing(self):
+        missing, model = super().missing(), self.model
+        if missing is not None or model.series is None or any(len(track.x) > 1 for track in model.chosen):
+            return missing
+        if len(model.tracks) > 1:
+            return Missing("There is one image at each frequency: a spectrum, but no light curve.")
+        pane, one = model.pane, "There is one image to step through: a light curve needs several."
+        if re.fullmatch(r"\*(\.[^.*?[]+(\.[gf]z)?)?", pane._file_filter_pattern):
+            return Missing(one, "Open image…", self._open_image)
+        # (the filter asks for more than the kind of file: others may be left out)
+        return Missing(one, "File filter…", pane._show_filter_dialog)
+
     @property
     def _by_frequency(self):
         """Whether there is a curve for each frequency, of one region."""

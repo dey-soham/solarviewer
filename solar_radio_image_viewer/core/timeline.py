@@ -478,6 +478,10 @@ class PaneTimeline(QObject):
         )
         menu.addSeparator()
         self._command(
+            menu, "Time series…", lambda: self._pane.window().show_time_series(),
+            "Light curves and spectra of these images, larger and of every region (Ctrl+Shift+T)",
+        )
+        self._command(
             menu, "Create video from these images…", lambda: self._pane.window().show_create_video_dialog(),
             "Make a video file of the images of this folder",
         )

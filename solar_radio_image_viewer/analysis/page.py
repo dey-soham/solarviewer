@@ -417,10 +417,7 @@ class Page(QWidget):
         if model.timed:
             first, last = (self.time_text(x, dated=True) for x in model.part or model.whole)
             said.append(f"{first}–{last[11:] if last[:10] == first[:10] else last} UT")
-        names = [track.name for track in model.chosen]
-        said.append(names[0] if len(names) == 1 else f"{len(names)} frequencies, {names[0]} to {names[-1]}")
-        said.append(f"Stokes {model.subject.settings.stokes}")
-        return " · ".join(said)
+        return " · ".join([*said, *filter(None, model.facts)])
 
     def value_text(self, value):
         return readable_number(value, 5) if np.isfinite(value) else "—"

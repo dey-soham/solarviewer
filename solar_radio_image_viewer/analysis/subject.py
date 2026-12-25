@@ -8,6 +8,7 @@ from weakref import WeakKeyDictionary
 
 from ..processing.image_data import default_rms_box
 from ..processing.image_meta import file_signature
+from ..processing.planes import Plane
 from ..processing.series import RegionSpec, Settings
 from ..processing.stokes import uses_rms
 
@@ -39,6 +40,8 @@ class Subject(NamedTuple):
     regions: tuple = ()  # of Region
     selected: object = None  # the key of the one selected on the image
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
+    plane: Optional[Plane] = None  # the one shown (processing/planes.py)
+    differs: bool = False  # whether the pane shows a difference, which is not what is measured
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
 
@@ -69,7 +72,10 @@ class Subjects:
         files = tuple(pane._file_list) or (pane.source_path(),)
         unit = pane.converted_to()[1]
         selected = pane.selected_region.key if pane.selected_region is not None else None
-        return Subject(files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.timeline.written)
+        return Subject(
+            files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.plane_shown(),
+            pane.difference is not None, pane.timeline.written,
+        )
 
     def forget(self, pane, key):
         """The image the region ``key`` was drawn on is no longer known: it
@@ -111,5 +117,5 @@ def _settings_of(pane):
         box = usual.rms_box
     return Settings(
         reading.stokes, reading.threshold if limited else usual.threshold, box,
-        reading.sun_radius if limited else usual.sun_radius, reading.target_size,
+        reading.sun_radius if limited else usual.sun_radius, reading.target_size, pane.plane, pane.plane_count,
     )

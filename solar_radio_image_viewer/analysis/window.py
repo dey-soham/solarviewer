@@ -3,6 +3,7 @@ The Time series window: what the images of the folder measure, beside the
 viewer, whose active pane it follows.
 """
 
+import os
 import re
 from datetime import datetime
 
@@ -14,12 +15,14 @@ from PyQt5.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QProgressBar,
     QPushButton,
     QStackedWidget,
+    QWidget,
 )
 
 from ..core.exports import FIGURES, FileKind
@@ -28,7 +31,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, themed
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, themed
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
 from .light_curves import LightCurvesPage
 from .model import MJD_1970, Model
@@ -91,8 +94,7 @@ class TimeSeriesWindow(QDialog):
     def __init__(self, viewer):
         super().__init__(viewer, Qt.Window)
         self._viewer = viewer
-        self.setWindowTitle("Time series")
-        self.setMinimumSize(900, 520)
+        self.setMinimumSize(820, 520)
         self.model = model = Model(viewer, self)
         layout = dialog_layout(self)
         self.pages = [page(model) for page in PAGES]
@@ -114,8 +116,6 @@ class TimeSeriesWindow(QDialog):
     def _build_head(self):
         """The pages, and a line that says what is measured, its time range
         and its frequency to be chosen there."""
-        head = QHBoxLayout()
-        head.setSpacing(SPACE_XS)
         group = QButtonGroup(self)
         self.page_buttons = []
         for number, page in enumerate(self.pages):
@@ -127,9 +127,10 @@ class TimeSeriesWindow(QDialog):
             self.page_buttons.append(button)
         self.page_buttons[0].setChecked(True)
         group.idClicked.connect(self.show_page)
-        head.addWidget(segmented(self.page_buttons))
-        head.addSpacing(SPACE_L)
+        self._switch = segmented(self.page_buttons)
 
+        self.badge = QLabel()  # of the pane followed, where there are several
+        self.badge.setObjectName("PaneBadge")
         self.count_label, self.unit_label, self.name_label = QLabel(), QLabel(), QLabel()
         self.from_edit = RangeEdit(False, lambda end: self._end_typed(self.from_edit, end))
         self.to_edit = RangeEdit(True, lambda end: self._end_typed(self.to_edit, end))
@@ -143,16 +144,41 @@ class TimeSeriesWindow(QDialog):
         self.whole_button = link_button("Whole range", lambda: self.model.choose_part(None))
         self.whole_button.setAutoDefault(False)
         self.whole_button.setToolTip("Measure and show the images of all times again (a double click on the plot does it, too)")
-        self._line = (
-            self.count_label, self.from_edit, QLabel("–"), self.to_edit, self.unit_label, self.frequency_box,
-            self.name_label,
-        )
-        for widget in self._line:
-            head.addWidget(widget)
-        head.addSpacing(SPACE_S)
-        head.addWidget(self.whole_button)
-        head.addStretch()
+        policy = self.whole_button.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self.whole_button.setSizePolicy(policy)
+        self._line = QWidget()
+        line = QHBoxLayout(self._line)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(SPACE_XS)
+        for widget in (
+            self.badge, self.count_label, self.from_edit, QLabel("–"), self.to_edit, self.unit_label,
+            self.frequency_box, self.name_label, self.whole_button,
+        ):
+            line.addWidget(widget)
+        line.insertSpacing(line.indexOf(self.whole_button), SPACE_S)
+        head = self._head = QGridLayout()
+        head.setHorizontalSpacing(SPACE_L)
+        head.setVerticalSpacing(SPACE_M)
+        head.addWidget(self._switch, 0, 0)
+        head.addWidget(self._line, 0, 1, Qt.AlignLeft)
+        head.setColumnStretch(1, 1)
         return head
+
+    def _place_line(self):
+        """The line is beside the pages' buttons where there is room for it,
+        else under them."""
+        margins = self.layout().contentsMargins()
+        room = self.width() - margins.left() - margins.right()
+        place = (0, 1) if self._switch.sizeHint().width() + SPACE_L + self._line.sizeHint().width() <= room else (1, 0)
+        at = self._head.getItemPosition(self._head.indexOf(self._line))
+        if at[:2] != place:
+            self._head.removeWidget(self._line)
+            self._head.addWidget(self._line, *place, 1, 2 - place[1], Qt.AlignLeft)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._place_line()
 
     def _build_foot(self):
         """How far the measuring is, and what can be taken along."""
@@ -209,14 +235,22 @@ class TimeSeriesWindow(QDialog):
 
     def _show_line(self):
         """The line that says what is measured."""
-        model = self.model
-        for widget in self._line:
-            widget.setVisible(model.series is not None)
-        self.whole_button.setVisible(model.part is not None)
+        model, files = self.model, self.model.subject.files
+        folder = os.path.basename(os.path.dirname(os.path.abspath(files[0]))) if files else ""
+        self.setWindowTitle(f"{folder} — Time series" if folder else "Time series")
+        self._line.setVisible(model.series is not None)
         if model.series is None:
             return
-        page, tracks = self.page, model.tracks
-        count, stokes = images(model.count), f"Stokes {model.subject.settings.stokes}"
+        self.whole_button.setVisible(model.part is not None)
+        letter = model.pane.page.letter(model.pane) if len(model.pane.page.panes) > 1 else ""
+        self.badge.setText(letter)
+        self.badge.setVisible(bool(letter))
+        self.badge.setToolTip(f"The images of pane {letter}: click another to have its images here")
+        if self.badge.property("letter") != letter:
+            self.badge.setProperty("letter", letter)
+            self.badge.style().unpolish(self.badge)
+            self.badge.style().polish(self.badge)
+        page, tracks, count = self.page, model.tracks, images(model.count)
         low, high = model.part or model.whole
         if model.timed:
             days = [f"{utc(end):%Y-%m-%d}" for end in model.whole]
@@ -236,7 +270,8 @@ class TimeSeriesWindow(QDialog):
                 edit.setToolTip("The images have no times: their numbers in the folder, or drag over the plot")
             self.unit_label.setText("·")
         self.frequency_box.setVisible(len(tracks) > 1)
-        self.name_label.setText(f"· {stokes}" if len(tracks) > 1 else f"{tracks[0].name} · {stokes}")
+        # (with several frequencies the box beside it says which)
+        self.name_label.setText(f"· {model.facts[1]}" if len(tracks) > 1 else " · ".join(filter(None, model.facts)))
         names = [(f"All {len(tracks)} frequencies", None), *((track.name, track.frequency) for track in tracks)]
         box = self.frequency_box
         if [(box.itemText(at), box.itemData(at)) for at in range(box.count())] != names:
@@ -244,6 +279,7 @@ class TimeSeriesWindow(QDialog):
             for name, frequency in names:
                 box.addItem(name, frequency)
         box.setCurrentIndex([frequency for _name, frequency in names].index(model.frequency))
+        self._place_line()
 
     def _end_typed(self, edit, end):
         """One end of the time range was typed (None: it is no time)."""
@@ -274,6 +310,8 @@ class TimeSeriesWindow(QDialog):
             text = "The images could not be measured: the log (Help menu) says why"
         elif not text:
             text, tip = model.unmeasured()
+            if not text and model.subject.differs:
+                text = "The images themselves are measured, not the differences shown"
         self.said.setFullText(text)
         self.said.setToolTip(tip)
         self.stop_button.setVisible(going or model.stopped)

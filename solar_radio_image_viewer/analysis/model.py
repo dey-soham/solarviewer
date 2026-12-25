@@ -161,8 +161,8 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
+        self.on_screen = self._place_on_screen()
         self.measure()
-        self._mark()
         self.renewed.emit()
 
     @property
@@ -189,6 +189,17 @@ class Model(QObject):
     def count(self):
         """How many images are chosen."""
         return sum(len(self.places_in(track)) for track in self.chosen)
+
+    @property
+    def facts(self):
+        """What the images chosen are, besides when they were taken: (at which
+        frequency, the rest), "110.74 MHz" and "Stokes I". Of cubes the plane
+        is among the rest, and of planes with a frequency each the first is ""."""
+        names, plane, rest = [track.name for track in self.chosen], self.subject.plane, self.subject.settings.stokes
+        rest = " · ".join(filter(None, [plane.label, f"Stokes {rest}"]))
+        if len(names) > 1:
+            return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
+        return "" if plane.name and plane.frequency else names[0], rest
 
     def choose_frequency(self, frequency):
         """Only the images at ``frequency`` (Hz); None: all."""
@@ -396,11 +407,15 @@ class Model(QObject):
             self._measure_soon.start()
         self._mark()
 
+    def _place_on_screen(self):
+        """Which of the images measured is on screen, or None."""
+        if self.pane is None or self.series is None or self.pane.current_image_data is None:
+            return None
+        return self.series.index_of(self.pane.image_on_screen()[0])
+
     def _mark(self):
-        """Find the image on screen among those measured."""
-        place = None
-        if self.pane is not None and self.series is not None and self.pane.current_image_data is not None:
-            place = self.series.index_of(self.pane.image_on_screen()[0])
+        """Another image may be on screen."""
+        place = self._place_on_screen()
         if place != self.on_screen:
             self.on_screen = place
             self.moved.emit()
