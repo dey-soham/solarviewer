@@ -36,7 +36,7 @@ except ImportError:
     sys.exit(1)
 
 from . import solar_data_downloader as sdd  # the backend; the worker names its functions
-from .lasco_calibration import UNFINISHED
+from .whole_files import UNFINISHED
 from ..ui.download_parts import (
     SteadyCombo,
     _duration_text,

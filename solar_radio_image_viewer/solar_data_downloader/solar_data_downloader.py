@@ -56,7 +56,7 @@ import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from .lasco_calibration import whole_file
+from .whole_files import whole_file
 from ..utils.network import plain_reason
 
 try:

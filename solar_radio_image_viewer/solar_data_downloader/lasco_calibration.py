@@ -34,6 +34,7 @@ steps and their provenance.
 """
 
 import argparse
+import http.client
 import os
 import re
 import socket
@@ -42,11 +43,13 @@ import tempfile
 import time
 import urllib.request
 import warnings
-from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 import numpy as np
 from astropy.io import fits
+
+from ..utils.network import plain_reason
+from .whole_files import NotWhole, check_whole, is_whole, whole_file
 
 SSW_URL = "https://soho.nascom.nasa.gov/solarsoft/soho/lasco/idl/"
 DEFAULT_CACHE_DIR = os.path.join(os.path.expanduser("~"), ".cache", "solarviewer", "lasco_calib")
@@ -100,25 +103,6 @@ class CalibrationError(Exception):
     """The image cannot be calibrated (wrong detector, no data...)."""
 
 
-UNFINISHED = ".unfinished"  # ends the name of a file while it is written
-
-
-@contextmanager
-def whole_file(path, overwrite=True):
-    """A name to write to in place of ``path``, which gets the file once it
-    is complete: a download can be stopped at any moment, and half an
-    image would be taken for a finished one."""
-    if not overwrite and os.path.exists(path):
-        raise FileExistsError(f"{path} exists")
-    unfinished = path + UNFINISHED
-    try:
-        yield unfinished
-        os.replace(unfinished, path)
-    finally:
-        if os.path.exists(unfinished):
-            os.remove(unfinished)
-
-
 # ------------------------------------------------------------ small helpers
 def _prefer_ipv4():
     """Put IPv4 addresses first when IPv6 does not reach the server (some
@@ -163,6 +147,39 @@ def cache_dir(path=None):
     return path or os.environ.get(CACHE_ENV) or DEFAULT_CACHE_DIR
 
 
+def _download(url, required=True):
+    """The bytes at ``url`` (three attempts), None for a 404 when not
+    ``required``."""
+    _prefer_ipv4()
+    for _attempt in range(3):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except (OSError, http.client.HTTPException) as e:  # (also one that ends too early)
+            if getattr(e, "code", None) == 404 and not required:
+                return None
+            last = e
+    raise CalibrationError(f"could not fetch {url}: {plain_reason(last)}")
+
+
+def _store(local, data, url):
+    """Keep ``data``, which came from ``url``, as the file ``local`` of the
+    cache, which is not asked for again: only once it is whole. (Several
+    processes can fetch the same file, each under a name of its own.)"""
+    os.makedirs(os.path.dirname(local), exist_ok=True)
+    fd, unfinished = tempfile.mkstemp(dir=os.path.dirname(local), suffix=os.path.splitext(local)[1])
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        check_whole(unfinished)
+        os.replace(unfinished, local)
+    except NotWhole as e:
+        raise CalibrationError(f"could not fetch {url}: {e}") from None
+    finally:
+        if os.path.exists(unfinished):
+            os.remove(unfinished)
+
+
 def fetch(relpath, directory=None, required=True, quiet=False):
     """The local path of the SolarSoft file ``relpath``, downloading it into
     the cache the first time. Returns None when ``required`` is False and
@@ -176,30 +193,14 @@ def fetch(relpath, directory=None, required=True, quiet=False):
     else:
         url = SSW_URL + relpath
         local = os.path.join(directory, *relpath.split("/"))
-    if os.path.isfile(local) and os.path.getsize(local) > 0:
+    if is_whole(local):
         return local
-    os.makedirs(os.path.dirname(local), exist_ok=True)
-    _prefer_ipv4()
-    last = None
-    for attempt in range(3):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                data = response.read()
-            break
-        except urllib.error.HTTPError as e:
-            if e.code == 404 and not required:
-                return None
-            last = e
-        except (urllib.error.URLError, socket.timeout, OSError) as e:
-            last = e
-    else:
-        raise CalibrationError(f"could not fetch {url}: {last}")
+    data = _download(url, required)
+    if data is None:
+        return None
     if not quiet and len(data) > 200000:
         print(f"  Fetched {os.path.basename(relpath)} ({len(data) / 1e6:.1f} MB) into {directory}", flush=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(local))
-    with os.fdopen(fd, "wb") as f:
-        f.write(data)
-    os.replace(tmp, local)
+    _store(local, data, url)
     return local
 
 
@@ -547,25 +548,18 @@ def monthly_index(directory=None, date=None):
         fresh = time.time() - os.path.getmtime(local) < 86400
         if names and (fresh or (date is not None and newest is not None and date < newest - timedelta(days=30))):
             return names
-    _prefer_ipv4()
     found = set()
-    for url in (MONTHLY_URL, MONTHLY_URL + MONTHLY_ROLLED):
-        try:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                html = response.read().decode("ascii", "replace")
-        except (urllib.error.URLError, socket.timeout, OSError) as e:
-            if names:
-                return names
-            raise CalibrationError(f"could not list {url}: {e}")
-        found.update(re.findall(MONTHLY_PATTERN, html))
+    try:
+        for url in (MONTHLY_URL, MONTHLY_URL + MONTHLY_ROLLED):
+            found.update(re.findall(MONTHLY_PATTERN, _download(url).decode("ascii", "replace")))
+        if not found:
+            raise CalibrationError(f"no monthly backgrounds listed at {MONTHLY_URL}")
+    except CalibrationError:
+        if names:  # (the copy will do)
+            return names
+        raise
     names = sorted(found)
-    if not names:
-        raise CalibrationError(f"no monthly backgrounds listed at {MONTHLY_URL}")
-    os.makedirs(os.path.dirname(local), exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(local))
-    with os.fdopen(fd, "w") as f:
-        f.write("\n".join(names) + "\n")
-    os.replace(tmp, local)
+    _store(local, ("\n".join(names) + "\n").encode(), MONTHLY_URL)
     return names
 
 
