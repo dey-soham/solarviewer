@@ -96,14 +96,26 @@ def open_waiting(pane, connection):
     copy = pane._load_remote_file(path, connection)
     if not copy:
         return copy
+    image = ServerImage.of(connection, path, copy)
+    for other in _others_on(image.server, state):
+        if pane._load_remote_file(other, connection) is None:
+            return None
     pane.prepare_unseen()
-    loaded = open_as_kept(pane, state, copy, files, ServerImage.of(connection, path, copy))
+    loaded = open_as_kept(pane, state, copy, files, image)
     if loaded:
         pane._remote_file_list = []
         pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
         wait_for_server(pane, state, files)
     return loaded
+
+
+def _others_on(server, state):
+    """The other images of the ``server`` that the one of ``state`` is shown
+    with: those its contours are of, and what it is less."""
+    contours, difference = (state.get(name) or {} for name in ("contours", "difference"))
+    named = [layer.get("external_image") for layer in contours.get("layers", [])] + [difference.get("base")]
+    return [image["path"] for image in named if isinstance(image, dict) and image.get("server") == server]
 
 
 def _with_its_difference(pane):
@@ -150,7 +162,7 @@ def _restore_image(pane, saved, _files):
 pane_entry("image", _save_image, _restore_image)
 
 
-# ---------------------------------------------- the difference to another image
+# --------------------------------------------------- the other images of a pane
 def _name_image(pane, path, files):
     """The image ``path`` as the session has it: the copy of a server's by
     where that is."""
@@ -169,6 +181,12 @@ def _find_image(pane, named, files):
     return copy or named["path"]
 
 
+def _why_missing(named):
+    """What a note says of such an image that is nowhere here."""
+    return f"it is on {named['server']}, and was not fetched" if "server" in named else "it does not exist"
+
+
+# ---------------------------------------------- the difference to another image
 def _save_difference(pane, files):
     asked = pane.difference
     if asked is None:
@@ -225,7 +243,8 @@ def _restore_difference(pane, saved, files):
     if kind not in WORDS:
         raise ValueError(f"No difference is called {kind!r}")
     if base and not files.is_there(base):
-        files.notes.append(f"An image is shown in place of its difference: the base, {base}, does not exist.")
+        why = _why_missing(saved["base"])
+        files.notes.append(f"An image is shown in place of its difference: the base is {base}, but {why}.")
         kind = None
     pane._looks = {
         None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
@@ -385,7 +404,7 @@ def _save_contours(pane, files):
         settings = contour_layer_settings(layer)
         del settings["id"]
         if settings["external_image"]:
-            settings["external_image"] = files.name(settings["external_image"])
+            settings["external_image"] = _name_image(pane, settings["external_image"], files)
         layers.append(settings)
     on = pane.show_contours_checkbox.isChecked()
     usual = contour_layer_settings(new_contour_layer())
@@ -399,10 +418,11 @@ def _restore_contours(pane, saved, files):
     layers = []
     for index, kept in enumerate(saved["layers"]):
         settings = {**kept, "rms_box": tuple(kept["rms_box"])}
-        if settings["external_image"]:
-            settings["external_image"] = files.find(settings["external_image"])
-            if not files.is_there(settings["external_image"]):
-                files.notes.append(f"The contours of {settings['external_image']} are not drawn: it does not exist.")
+        named = settings["external_image"]
+        if named:
+            image = settings["external_image"] = _find_image(pane, named, files)
+            if not files.is_there(image):
+                files.notes.append(f"The contours of {image} are not drawn: {_why_missing(named)}.")
         layers.append(new_contour_layer(index, **settings))
     pane.contour_layers = layers
     pane.contour_options.update(saved["options"])
