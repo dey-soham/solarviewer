@@ -519,7 +519,10 @@ class PaneTimeline(QObject):
         player, strip = self._player, self.strip
         if player is None:
             return
-        strip.set_playing(player.playing and self._pane in player.panes())
+        playing = player.playing and self._pane in player.panes()
+        if playing and not strip.playing:
+            strip.track.look_away()  # (the bubble would be in front of the movie)
+        strip.set_playing(playing)
         strip.set_playable(player.why_not(self._pane))
         strip.set_fps(player.fps)
         for goes, action in self._goes.items():
