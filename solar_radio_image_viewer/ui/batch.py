@@ -72,7 +72,9 @@ def _run_task(job):
         ForkingPickler.dumps(value)
         return index, True, value
     except Exception as e:
-        return index, False, reason(e)
+        # (the image comes first in the tasks of the tools)
+        image = task[0] if isinstance(task, (tuple, list)) and isinstance(task[0], str) else None
+        return index, False, reason(e, image)
 
 
 def _scan_folder(future, folder, pattern):

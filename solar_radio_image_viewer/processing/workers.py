@@ -113,9 +113,15 @@ _DAMAGED = (
 )
 
 
-def reason(error):
+def reason(error, image=None):
     """Why something failed, in words for the user: what ``error`` says, if
-    it is one raised to say so."""
+    it is one raised to say so. ``image``: the file it was done with, which
+    may be cut short (a compressed one is then read as if it held no image)."""
+    if image is not None:
+        from .series_frames import CUT_SHORT, cut_short
+
+        if cut_short(image):
+            return CUT_SHORT
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
     said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
