@@ -112,7 +112,8 @@ HELP = (
 HELP_NOTE = (
     "Flagged solutions are left blank, or grey in a map with white in it. "
     "X and Y are the first and the second polarization "
-    "of a table (R and L with circular feeds, which the table does not say). Values under "
+    "of a table (R and L with circular feeds, which the table does not say). Solutions that were "
+    "appended to a table at a time it had already are numbered (1 of 2). Values under "
     "the cursor show at the bottom of the window. A table or file can also be dropped on it."
 )
 
