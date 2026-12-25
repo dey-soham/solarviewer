@@ -17,7 +17,17 @@ from typing import NamedTuple
 
 import numpy as np
 from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter, QPen, QTextOption
+from PyQt5.QtGui import (
+    QColor,
+    QFont,
+    QFontMetricsF,
+    QImage,
+    QKeySequence,
+    QPainter,
+    QPen,
+    QTextOption,
+    QWheelEvent,
+)
 from PyQt5.QtWidgets import QAbstractScrollArea, QApplication, QFrame, QToolTip
 
 from .styles import FONT_META, MONO_FAMILY, SPACE_S, SPACE_XS, theme_manager, themed
@@ -655,11 +665,23 @@ class PictureGrid(QAbstractScrollArea):
                 self.size_turned.emit(notches)
             return
         self.touched = True
-        if turned.y() and not turned.x() and not self.verticalScrollBar().maximum():
-            # A table of few rows goes on sideways
-            QApplication.sendEvent(self.horizontalScrollBar(), event)
-        else:
+        if self._headings is None or turned.x():  # (two fingers say themselves which way)
             super().wheelEvent(event)
+            return
+        long, short = self._ways()
+        bar = short if event.modifiers() & Qt.ShiftModifier and short.maximum() else long
+        # (with Shift a scroll bar would go on by whole views)
+        QApplication.sendEvent(bar, QWheelEvent(
+            event.position(), event.globalPosition(), event.pixelDelta(), turned, event.buttons(), Qt.NoModifier,
+            event.phase(), event.inverted(), event.source(),
+        ))
+
+    def _ways(self):
+        """The scroll bars of a table, first that of the way it is longer than
+        the view the most: its times, as a rule. The wheel and the page keys go
+        that way, whatever little is out of sight on the other."""
+        bars = self.horizontalScrollBar(), self.verticalScrollBar()
+        return sorted(bars, key=lambda bar: -bar.maximum() / bar.pageStep())
 
     # ---------------------------------------------------------------- the keys
     def event(self, event):
@@ -705,7 +727,7 @@ class PictureGrid(QAbstractScrollArea):
             to = cells.beside(start, 0, DOWN[key])
         elif key in ENDS:
             to = cells.ends(start)[ENDS[key]]
-        elif self.verticalScrollBar().maximum() or cells.flowing:
+        elif cells.flowing or self._ways()[0] is self.verticalScrollBar():
             to = cells.beside(start, 0, PAGES[key] * max(1, self._room()[1] // cells.step[1]))
         else:
             to = cells.beside(start, PAGES[key] * max(1, self._room()[0] // cells.step[0]), 0)

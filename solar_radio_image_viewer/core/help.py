@@ -127,6 +127,7 @@ class HelpMixin:
 
     OVERVIEW_KEYS = [
         ("Arrow keys  or  Home, End, Page", "Go from picture to picture; with Shift, select them on the way"),
+        ("Scroll", "Go through the pictures; in a table the way it is longer, with Shift the other way"),
         ("Enter  or  Double-click", "Show that image"),
         ("Esc", "Go back to the image it was opened from"),
         ("Ctrl+Space  or  Ctrl+Click", "Select one more, or one less"),
