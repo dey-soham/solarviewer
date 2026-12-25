@@ -363,16 +363,14 @@ def pane_tags(panes):
     return tags
 
 
-class _ElidedLabel(QLabel):
-    """A label that gives way to its neighbours, eliding its text (in the
-    middle, or where ``mode`` says); the whole text, or more, is its tooltip."""
+class _Name(QLabel):
+    """The name of a file, that gives way to what is beside it: it is
+    shortened in the middle. The whole text is its tooltip."""
 
-    def __init__(self, role, least=4, parent=None, mode=Qt.ElideMiddle):
+    def __init__(self, role="PaneName", parent=None):
         super().__init__(parent)
         self.setObjectName(role)
         self._full = ""
-        self._mode = mode
-        self._least = least  # the characters it keeps room for
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
 
     def setFullText(self, text, tip=""):
@@ -386,18 +384,38 @@ class _ElidedLabel(QLabel):
         return QSize(metrics.horizontalAdvance(self._full) + 4, metrics.height())
 
     def minimumSizeHint(self):
-        metrics = self.fontMetrics()
-        return QSize(metrics.horizontalAdvance("M") * self._least, metrics.height())
+        return QSize(0, self.fontMetrics().height())
 
     def resizeEvent(self, event):
         self._elide()
         super().resizeEvent(event)
 
     def _elide(self):
-        shown = self.fontMetrics().elidedText(self._full, self._mode, max(0, self.width() - 2))
-        if shown != self._full and len(shown) < 6:
-            shown = ""  # (a letter either side of "…" says nothing: "S…s")
-        self.setText(shown)
+        self.setText(self._shortened(self.fontMetrics(), max(0, self.width() - 2)))
+
+    def _shortened(self, metrics, room):
+        shown = metrics.elidedText(self._full, Qt.ElideMiddle, room)
+        # (a letter either side of "…" says nothing: "S…s")
+        return shown if shown == self._full or len(shown) >= 6 else ""
+
+
+class _Caption(_Name):
+    """What is said beside the name of a pane's image, all of it before the
+    name has any room. Where that is not enough it leaves out its first
+    parts: the time of day, at its end, is what tells a series' images
+    apart. The whole of it, or more, is its tooltip."""
+
+    def __init__(self, parent=None):
+        super().__init__("Meta", parent)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def _shortened(self, metrics, room):
+        shown = self._full
+        while metrics.horizontalAdvance(shown) > room and " · " in shown:
+            shown = shown.partition(" · ")[2]
+        return metrics.elidedText(shown, Qt.ElideLeft, room)
 
 
 def _repolish(widget):
@@ -600,10 +618,10 @@ class ComparePanel(QWidget):
             badge.setObjectName("PaneBadge")
             badge.setProperty("letter", letter)
             row_layout.addWidget(badge)
-            name = _ElidedLabel("PaneName")
+            name = _Name()
             name.setFullText(pane_name(pane) or "No image")
             row_layout.addWidget(name)
-            caption = _ElidedLabel("Meta", least=8)
+            caption = _Caption()
             caption.setFullText(pane_caption(pane), _caption_tip(pane))
             row_layout.addWidget(caption)
             row_layout.addStretch()
@@ -659,11 +677,9 @@ class PaneFrame(QFrame):
         self.badge = QLabel("A")
         self.badge.setObjectName("PaneBadge")
         row.addWidget(self.badge)
-        self.name = _ElidedLabel("PaneName")
+        self.name = _Name()
         row.addWidget(self.name)
-        # (cut at its start when the header is narrow: the time of day, at
-        # its end, is what tells a series' images apart)
-        self.caption = _ElidedLabel("Meta", least=12, mode=Qt.ElideLeft)
+        self.caption = _Caption()
         row.addWidget(self.caption)
         row.addStretch()
         # Why a linked pane does not follow the image being edited
@@ -975,7 +991,7 @@ class ImagePage(QWidget):
         editing = QLabel("Editing")
         editing.setObjectName("Hint")
         layout.addWidget(editing)
-        self._editing_name = _ElidedLabel("PaneName", least=6)
+        self._editing_name = _Name()
         layout.addWidget(self._editing_name)
         layout.addStretch()
         self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
