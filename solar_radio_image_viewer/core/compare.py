@@ -44,7 +44,6 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QScrollArea,
     QShortcut,
     QSizePolicy,
     QSplitter,
@@ -64,7 +63,7 @@ from ..ui.busy import busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import kicker_row, link_button, segmented, toggle_row
+from ..ui.widgets import ScrollPage, kicker_row, link_button, segmented, toggle_row
 from .compare_sync import (
     FRAME_NAMES,
     SYNC_WAYS,
@@ -401,15 +400,6 @@ def _stats_table(rows, letters):
     table.setFixedHeight(row_height * len(rows) + header.sizeHint().height() + 2 * table.frameWidth())
     table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     return table
-
-
-def _scroll(widget):
-    area = QScrollArea()
-    area.setWidget(widget)
-    area.setWidgetResizable(True)
-    area.setFrameShape(QFrame.NoFrame)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    return area
 
 
 class ComparePanel(QWidget):
@@ -901,7 +891,7 @@ class ImagePage(QWidget):
         self.inspector_tabs.addTab(self._display_pages, "Display")
         self.inspector_tabs.addTab(self._statistics_pages, "Statistics")
         self._compare_panel = ComparePanel(self)
-        self.inspector_tabs.addTab(_scroll(self._compare_panel), "Compare")
+        self.inspector_tabs.addTab(ScrollPage(self._compare_panel), "Compare")
         self.inspector_tabs.setTabVisible(2, False)  # with more than one slot
         layout.addWidget(self.inspector_tabs, 1)
 

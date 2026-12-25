@@ -24,7 +24,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QGridLayout,
     QHeaderView,
-    QScrollArea,
     QSizePolicy,
     QButtonGroup,
     QMenu,
@@ -50,6 +49,7 @@ from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import set_tone
 from ..ui.widgets import (
     PathEdit,
+    ScrollPage,
     inline_unit,
     kicker,
     kicker_row,
@@ -106,17 +106,6 @@ def _key_value_table(rows, tips=None):
         table.item(row, 1).setTextAlignment(Qt.AlignRight | Qt.AlignVCenter)
     _fit_rows(table)
     return table
-
-
-def _scroll(widget):
-    """``widget`` in a scroll area, scrolling vertically when the window
-    is too short for all of it."""
-    area = QScrollArea()
-    area.setWidget(widget)
-    area.setWidgetResizable(True)
-    area.setFrameShape(QFrame.NoFrame)
-    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    return area
 
 
 def _clock(time):
@@ -327,8 +316,8 @@ class PanelsMixin:
         core.compare.ImagePage): the header, the Display and Statistics
         pages, the cursor readout pinned at the foot."""
         self.inspector_header = self._inspector_header()
-        self.display_page = _scroll(self._display_page())
-        self.statistics_page = _scroll(self._statistics_page())
+        self.display_page = ScrollPage(self._display_page())
+        self.statistics_page = ScrollPage(self._statistics_page())
         self.cursor_readout = CursorReadout()
         self.inspector_tabs = None  # the page's Display/Statistics tabs
         # What does nothing without an image, and its tooltip

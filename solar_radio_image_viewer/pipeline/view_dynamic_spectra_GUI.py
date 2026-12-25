@@ -42,7 +42,6 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QSpinBox,
     QToolButton,
-    QScrollArea,
     QShortcut,
     QFrame,
     QLineEdit,
@@ -69,7 +68,7 @@ from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.widgets import ElidedLabel, kicker, kicker_row, link_button, segmented, vrule
+from ..ui.widgets import ElidedLabel, ScrollPage, kicker, kicker_row, link_button, segmented, vrule
 from .spectra_common import (
     PERCENTILES,
     _channel_medians,
@@ -94,22 +93,15 @@ from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import fit_to_screen
 
 
-class _ControlScroll(QScrollArea):
-    """``blocks`` of controls, one under the other, scrolling up and down
-    only: as wide as they need, ``least`` px at the least. The scroll bar
-    stands in their right margin, so nothing moves when it comes. While
-    there is something to scroll, the wheel scrolls, whatever it is over."""
+class _ControlScroll(ScrollPage):
+    """``blocks`` of controls, one under the other: as wide as they need,
+    ``least`` px at the least. The scroll bar stands in their right margin,
+    so nothing moves when it comes."""
 
     SIDE = 14  # px left and right of the blocks
-    TURNED = (QComboBox, QSpinBox, QDoubleSpinBox, QSlider)  # what the wheel gives another value
 
     def __init__(self, blocks, least):
-        super().__init__()
         self._least = least
-        self.setWidgetResizable(True)
-        self.setFrameShape(QFrame.NoFrame)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
         body = QWidget()
         body.setObjectName("PanelBody")
         layout = QVBoxLayout(body)
@@ -118,17 +110,11 @@ class _ControlScroll(QScrollArea):
         for block in blocks:
             layout.addWidget(block)
         layout.addStretch()
-        self.setWidget(body)
+        super().__init__(body)
         self.verticalScrollBar().rangeChanged.connect(self._make_room)
-        for control in body.findChildren(QWidget):
-            if isinstance(control, self.TURNED):
-                control.installEventFilter(self)
-                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
-                    control.setFocusPolicy(Qt.StrongFocus)
 
     def _bar_width(self):
-        bar = self.verticalScrollBar()
-        return bar.sizeHint().width() if bar.maximum() > bar.minimum() else 0
+        return self.verticalScrollBar().sizeHint().width() if self.scrolls() else 0
 
     def _make_room(self):
         self.widget().layout().setContentsMargins(self.SIDE, 16, self.SIDE - self._bar_width(), 16)
@@ -137,10 +123,6 @@ class _ControlScroll(QScrollArea):
         if event.type() == QEvent.LayoutRequest and watched is self.widget():
             # (the blocks may need another width)
             self.setMinimumWidth(max(self._least, watched.minimumSizeHint().width() + self._bar_width()))
-        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self._bar_width():
-            # (what comes under the cursor would take another value)
-            QtWidgets.QApplication.sendEvent(self.verticalScrollBar(), event)
-            return True
         return super().eventFilter(watched, event)
 
 

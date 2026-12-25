@@ -17,19 +17,26 @@ Pieces every window is built from, so they all read the same way.
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
 - ``StatusDotButton``: a status bar button led by a green or red dot
+- ``ScrollPage``: a page of controls that scrolls where there is no room for
+  all of it
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
 from PyQt5.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
     QDialogButtonBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
+    QSlider,
     QStyle,
     QStyleOptionFrame,
     QToolButton,
@@ -464,6 +471,43 @@ class StatusDotButton(QPushButton):
         centre = QPointF(1 + SPACE_S + radius, self.height() / 2)
         painter.drawEllipse(centre, radius, radius)
         painter.end()
+
+
+class ScrollPage(QScrollArea):
+    """``body``, scrolling up and down where there is no room for all of it.
+    While there is something to scroll the wheel scrolls, whatever it is
+    over: the values of the controls that come under the pointer keep."""
+
+    TURNED = (QComboBox, QAbstractSpinBox, QSlider)  # what the wheel gives another value
+
+    def __init__(self, body):
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
+        self.setWidget(body)
+        self._guard()
+
+    def _guard(self):
+        for control in self.widget().findChildren(QWidget):
+            if isinstance(control, self.TURNED):
+                control.installEventFilter(self)  # (once, however often)
+                if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
+                    control.setFocusPolicy(Qt.StrongFocus)
+
+    def scrolls(self):
+        """Whether there is something to scroll."""
+        bar = self.verticalScrollBar()
+        return bar.maximum() > bar.minimum()
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.LayoutRequest and watched is self.widget():
+            self._guard()  # (what the page holds has changed)
+        elif event.type() == QEvent.Wheel and isinstance(watched, self.TURNED) and self.scrolls():
+            QApplication.sendEvent(self.verticalScrollBar(), event)
+            return True
+        return super().eventFilter(watched, event)
 
 
 class Ground(QWidget):

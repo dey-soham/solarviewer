@@ -13,12 +13,12 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from ...processing.fits_io import is_casa_image
+from ...ui.widgets import ScrollPage
 
 
 OUTPUT_FORMATS = [
@@ -50,15 +50,11 @@ def hint(text):
 
 def tab_page():
     """A tab's scrolling page: (its scroll area, the layout to fill)."""
-    scroll = QScrollArea()
-    scroll.setFocusPolicy(Qt.NoFocus)  # (Tab goes from control to control)
-    scroll.setWidgetResizable(True)
     content = QWidget()
     layout = QVBoxLayout(content)
     layout.setContentsMargins(0, 12, 8, 12)
     layout.setSpacing(12)
-    scroll.setWidget(content)
-    return scroll, layout
+    return ScrollPage(content), layout
 
 
 class Form(QFormLayout):

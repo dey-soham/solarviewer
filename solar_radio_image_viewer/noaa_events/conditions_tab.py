@@ -12,7 +12,6 @@ from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QHeaderView,
-    QScrollArea,
     QWidget,
     QVBoxLayout,
     QLabel,
@@ -27,7 +26,7 @@ from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import figure_toolbar, follow_theme
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import section
+from ..ui.widgets import ScrollPage, section
 
 from .day_records_view import view_switch
 from .indices_view import IndicesPanel, kp_text, storm_tone
@@ -126,16 +125,6 @@ def _values_card(title, keys):
     return card, cells
 
 
-def _scrolled(widget):
-    """``widget`` in a frameless area: a short window scrolls here."""
-    scroll = QScrollArea()
-    scroll.setWidgetResizable(True)
-    scroll.setFrameShape(QFrame.NoFrame)
-    scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-    scroll.setWidget(widget)
-    return scroll
-
-
 class ConditionsTabMixin:
     """Builds and fills the Regions and indices tab.
 
@@ -155,7 +144,7 @@ class ConditionsTabMixin:
         layout.setContentsMargins(0, SPACE_M, 0, 0)
         layout.setSpacing(SPACE_S)
 
-        regions, indices = _scrolled(self._create_regions_view()), self._create_indices_view()
+        regions, indices = ScrollPage(self._create_regions_view()), self._create_indices_view()
         switch, self.conditions_views = view_switch(CONDITIONS_VIEWS, (regions, indices), self)
         row = QHBoxLayout()
         row.addWidget(switch)
@@ -263,7 +252,7 @@ class ConditionsTabMixin:
         self.index_credits_label.setWordWrap(True)
         below_layout.addWidget(self.index_credits_label)
         # The strips keep the time column whole: only what is under them scrolls
-        layout.addWidget(_scrolled(below), 1)
+        layout.addWidget(ScrollPage(below), 1)
         return view
 
     def display_active_regions(self, regions, fetched=True):

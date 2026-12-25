@@ -13,11 +13,9 @@ from PyQt5.QtWidgets import (
     QComboBox,
     QDialog,
     QDoubleSpinBox,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QPushButton,
-    QScrollArea,
     QSlider,
     QSpinBox,
     QTabWidget,
@@ -50,7 +48,7 @@ from ..ui.styles import (
     set_hand_cursor,
     theme_manager,
 )
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import ScrollPage, button_bar, dialog_layout, segmented
 from ..utils.update_checker import CHECK_AT_STARTUP
 from .form import field_label, form_block
 
@@ -105,13 +103,9 @@ class PreferencesDialog(QDialog):
             # A large scale on a small screen, which is changed here: the tabs
             # scroll, and OK stays on the screen
             for index in range(self.tabs.count()):
-                scroll = QScrollArea()
-                scroll.setWidgetResizable(True)
-                scroll.setFrameShape(QFrame.NoFrame)
                 name, page = self.tabs.tabText(index), self.tabs.widget(index)
                 self.tabs.removeTab(index)
-                scroll.setWidget(page)
-                self.tabs.insertTab(index, scroll, name)
+                self.tabs.insertTab(index, ScrollPage(page), name)
             self.tabs.setCurrentIndex(0)
             height = room
         self.setMinimumHeight(height)
