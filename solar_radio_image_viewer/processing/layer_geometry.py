@@ -154,6 +154,18 @@ class Place:
             return self.equinox
         return self.sun if self.equinox is None else self.sun @ self.equinox
 
+    def every(self, n):
+        """The place of the image with only every ``n``-th of its pixels, as
+        Fast load has it."""
+        if n == 1:
+            return self
+        ctype, crpix, crval, cdelt, *rest = _numbers(self.wcs)
+        crpix, cdelt = tuple((p - 1) / n + 1 for p in crpix), tuple(d * n for d in cdelt)
+        shape = tuple(-(-size // n) for size in self.shape)
+        place = Place.__new__(Place)
+        place.__setstate__(dict(self.__getstate__(), wcs=(ctype, crpix, crval, cdelt, *rest), shape=shape))
+        return place
+
     def sun_centre(self):
         """The pixel (x, y) of the Sun's centre."""
         x, y = self.pixels(np.array([1.0, 0.0, 0.0]))
@@ -194,7 +206,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     from ..coordinates.sky_grid import sky_wcs
 
     try:
-        wcs = sky_wcs(header) if wcs is None else _in_degrees(wcs)
+        wcs = sky_wcs(header) if wcs is None else in_degrees(wcs)
     except WcsError as e:
         logger.info("Coordinates that cannot be read, %s: %s", path, e)
         raise ValueError("The coordinates in the header of the image cannot be read") from e
@@ -228,9 +240,10 @@ def needs_casa(header):
     return header_frame(header) == "radec" and not names_its_observer(header) and not site_known(header)
 
 
-def _in_degrees(wcs):
-    """A copy of ``wcs`` in degrees, with SOLAR-X and SOLAR-Y (plain numbers to
-    astropy, arcsec if they have no unit) as helioprojective."""
+def in_degrees(wcs):
+    """A copy of the 2D ``wcs`` an image is drawn with, in degrees, with
+    SOLAR-X and SOLAR-Y (plain numbers to astropy, arcsec if they have no
+    unit) as helioprojective."""
     wcs = wcs.deepcopy()
     if str(wcs.wcs.ctype[0]).upper().startswith("SOLAR"):
         scales = [scale if str(unit) else 1 / 3600 for scale, unit in zip(unit_scales(wcs), wcs.wcs.cunit)]
@@ -368,14 +381,13 @@ def _sun_in_hour(hour, site):
     every ten minutes of the ``hour`` (since 1970), its end too, at ``site``
     (geocentric x, y, z), as observer.solar_axes and sunpy have them."""
     from astropy import units as u
-    from astropy.coordinates import EarthLocation, SkyCoord
     from astropy.time import Time
     from sunpy.coordinates import HeliographicStonyhurst
 
     from ..coordinates.sun_seen import suns_from
 
     times = Time((hour + np.linspace(0, 1, _NODES)) * _HOUR, format="unix")
-    observer = SkyCoord(EarthLocation.from_geocentric(*(site or (0, 0, 0)), unit=u.m).get_gcrs(times))
+    observer = _in_space(site or (0, 0, 0), times)
     axes = []
     for sun in suns_from(observer, times):
         towards = _unit(*np.radians([sun.ra, sun.dec]))
@@ -386,6 +398,24 @@ def _sun_in_hour(hour, site):
         axes.append([towards, np.cross(towards, north), north])
     place = observer.transform_to(HeliographicStonyhurst(obstime=times))
     return np.array(axes), np.column_stack([place.lon.rad, place.lat.rad, place.radius.to_value(u.m)])
+
+
+def _in_space(site, times):
+    """Where the ``site`` on the Earth (geocentric x, y, z) is at ``times``, a
+    SkyCoord in GCRS with its velocity. EarthLocation.get_gcrs reads the table
+    of the Earth's rotation first, 0.7 s in each process: this takes UTC for
+    UT1 instead, up to 400 m or 0.0006 arcsec of where the Sun is."""
+    import erfa
+    from astropy import units as u
+    from astropy.coordinates import CartesianDifferential, CartesianRepresentation, GCRS, SkyCoord
+
+    tt = times.tt.jd1, times.tt.jd2
+    sky = erfa.pnm06a(*tt)
+    earth = erfa.rz(erfa.gst06(times.utc.jd1, times.utc.jd2, *tt, sky), sky)
+    place = np.array(site, dtype=float) @ earth  # (the inverse turn of each time)
+    speed = np.cross(7.292115e-5 * earth[:, 2], place)
+    moving = CartesianDifferential(speed.T, unit=u.m / u.s)
+    return SkyCoord(GCRS(CartesianRepresentation(place.T, unit=u.m, differentials=moving), obstime=times))
 
 
 # ------------------------------------------------------- from one to the other

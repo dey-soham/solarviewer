@@ -5,13 +5,14 @@ A tab draws up to ten contour layers, each from the current image or
 another file with its own Stokes, levels and style, plus a legend.
 
 Contours from another image are traced on that image's own pixel grid and
-the lines are mapped onto the base image through both images' WCS.
+the lines are placed where they are on the Sun in the image shown, whether the
+two are in RA/Dec or in Solar X/Y (processing/contour_mapping.py).
 
-Reading or converting a contour image takes seconds, so it runs in another
-process and can be cancelled: opening or stepping to an image loads its layers
-before the draw, see :meth:`ContoursMixin.prepare_contours`. A layer that a draw
-still finds without data is loaded there, as a draw cannot wait in an event loop
-(a queued redraw would run in the middle of it).
+Reading a contour image can take seconds, so it runs in another process and
+can be cancelled: opening or stepping to an image loads its layers before the
+draw, see :meth:`ContoursMixin.prepare_contours`. A layer that a draw still
+finds without data is loaded there, as a draw cannot wait in an event loop (a
+queued redraw would run in the middle of it).
 """
 
 import logging
@@ -20,22 +21,9 @@ import os
 import numpy as np
 
 from ..dialogs.form import readable_number, settings_applied
-from ..processing.casa_tasks import (
-    HPC_MODULE,
-    CasaTask,
-    CasaTaskError,
-    read_contour_stokes,
-)
+from ..processing.casa_tasks import read_contour_stokes
 from ..processing.fits_io import is_fits
-from ..processing.contour_mapping import (
-    PixelToPixel,
-    check_mapping,
-    contour_artists,
-    pixel_mapping,
-    same_pixel_grid,
-    transformable_wcs,
-    view_kept,
-)
+from ..processing.contour_mapping import PixelToPixel, contour_artists, mapping_onto, view_kept
 from ..processing.contour_layers import (
     box_rms,
     contour_layer_name,
@@ -46,10 +34,10 @@ from ..processing.contour_layers import (
 )
 from ..processing.image_data import default_rms_box, downsample_factor, read_image
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
+from ..processing.layer_geometry import place_of
 from ..processing.stokes import get_available_stokes, missing_planes
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from .exports import wait_for_task
 
 logger = logging.getLogger(__name__)
 
@@ -69,14 +57,13 @@ class ContoursMixin:
 
     Host attributes/methods used:
 
-    ``_build_display_wcs``, ``_cached_csys``, ``_cached_fits_flag``,
-    ``_cached_fits_header``, ``_cached_summary``, ``_cached_wcs_obj``,
-    ``contour_layers``, ``_contour_conversions``, ``contour_options``,
-    ``current_image_data``, ``current_rms_box``,
-    ``_get_coordinate_system_from_image``, ``imagename``,
-    ``_load_target_size``, ``on_checkbox_changed``, ``_overlay_rows``,
-    ``settings_window``, ``settings_windows``, ``show_contours_checkbox``,
-    ``show_status_message``, ``_temp_file_id``, ``window``
+    ``_build_display_wcs``, ``_cached_csys_record``,
+    ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
+    ``contour_options``, ``current_image_data``, ``current_rms_box``,
+    ``imagename``, ``_load_target_size``,
+    ``on_checkbox_changed``, ``_overlay_rows``, ``settings_window``,
+    ``settings_windows``, ``show_contours_checkbox``,
+    ``show_status_message``, ``window``
     """
 
     _contours_drawing = False  # draw_contours is running
@@ -152,25 +139,6 @@ class ContoursMixin:
                 return fn(*args, **kwargs)
         return run_in_background(self, label, fn, *args, **kwargs)
 
-    def _convert_contour_image(self, label, task, source, target):
-        """The function ``task`` of coordinates.helioprojective converts
-        ``source`` to ``target``, in a process of its own. Whether it did;
-        the process is only waited for, under ``label`` while drawing."""
-        kwargs = dict(
-            input_fits_file=os.path.abspath(source),
-            output_fits_file=os.path.abspath(target),
-            overwrite=True,
-        )
-        job = CasaTask(task, None, kwargs, HPC_MODULE)
-        try:
-            if self._contours_drawing:
-                with busy(label, self):
-                    return job.run()
-            return wait_for_task(self, label, job)
-        except CasaTaskError as e:
-            logger.error(f"Could not convert the contour image: {e}")
-            return False
-
     def show_contour_settings(self):
         """The contour settings, beside the image."""
         from ..dialogs import ContourSettingsDialog
@@ -237,8 +205,6 @@ class ContoursMixin:
                 read = self._contour_job(label, read_image, path, *plane, box, 0, None, self.sun_limit())
                 layer.update(contour_data=read.pix, loaded_path=path)
                 return
-            if layer["source"] != "same":
-                path = self._resolve_contour_image(path, step)
             data, csys = self._load_contour_stokes(
                 label, path, *plane, self._layer_rms_box(layer, path), self._load_target_size()
             )
@@ -262,86 +228,6 @@ class ContoursMixin:
         if own:
             return tuple(round(v / factor) for v in own)
         return tuple(default_rms_box([-(-n // factor) for n in size]))
-
-    def _resolve_contour_image(self, external_image, step=""):
-        """Path of the contour image to load, converting its coordinate system
-        (RA/Dec <-> helioprojective) to match the base image if needed.
-
-        Conversions are kept per source file (all Stokes are converted at
-        once), so layers from the same file share one.
-        """
-        # Detect coordinate systems of base image and contour image
-        base_csys_type = self._get_coordinate_system_from_image(self.imagename)
-        contour_csys_type = self._get_coordinate_system_from_image(external_image)
-        if (
-            base_csys_type == "unknown"
-            or contour_csys_type == "unknown"
-            or base_csys_type == contour_csys_type
-        ):
-            return external_image
-
-        cached = self._contour_conversions.get(external_image)
-        if cached and os.path.exists(cached):
-            if self._get_coordinate_system_from_image(cached) == base_csys_type:
-                return cached
-            # Converted for a base image in another coordinate system
-            try:
-                os.remove(cached)
-            except Exception:
-                pass
-        self._contour_conversions.pop(external_image, None)
-
-        # Create temp file for coordinate-transformed contour
-        import hashlib
-        import tempfile
-
-        source_id = hashlib.sha1(os.path.abspath(external_image).encode()).hexdigest()[:8]
-        transformed_path = os.path.join(
-            tempfile.gettempdir(),
-            f"sv_contour_transformed_{self._temp_file_id}_{source_id}.fits",
-        )
-
-        name = os.path.basename(external_image.rstrip("/"))
-        transform_success = False
-        try:
-            if base_csys_type == "hpc" and contour_csys_type == "radec":
-                # Convert RA/Dec contour to HPC (all Stokes for full flexibility)
-                transform_success = self._convert_contour_image(
-                    f"Reprojecting {name} to helioprojective coordinates{step}…",
-                    "convert_and_save_hpc_all_stokes",
-                    external_image,
-                    transformed_path,
-                )
-            elif base_csys_type == "radec" and contour_csys_type == "hpc":
-                # Convert HPC contour to RA/Dec
-                transform_success = self._convert_contour_image(
-                    f"Reprojecting {name} to RA/Dec{step}…",
-                    "convert_hpc_to_radec",
-                    external_image,
-                    transformed_path,
-                )
-        except Cancelled:
-            if os.path.exists(transformed_path):
-                os.remove(transformed_path)  # what the stopped job had written
-            raise
-
-        if transform_success and os.path.exists(transformed_path):
-            self._contour_conversions[external_image] = transformed_path
-            return transformed_path
-        # (its contours are mapped onto the image as they are drawn, or that
-        # says why they cannot be)
-        logger.warning(f"{external_image} could not be reprojected for its contours")
-        return external_image
-
-    def remove_contour_conversions(self):
-        """Delete the temporary converted contour images."""
-        for path in self._contour_conversions.values():
-            try:
-                if os.path.exists(path):
-                    os.remove(path)
-            except Exception:
-                pass
-        self._contour_conversions.clear()
 
     def _load_contour_stokes(
         self, label, image_path, stokes, threshold, rms_box, target_size
@@ -414,9 +300,6 @@ class ContoursMixin:
             return self._not_drawn(layer, _gone(layer["external_image"]))
 
         try:
-            fits_flag, header, csys, summary = self._contour_source_metadata(layer, is_same_image)
-            image_wcs_obj = getattr(self, "_cached_wcs_obj", None)
-
             contour_data = layer["contour_data"]
             if not np.isfinite(contour_data).any():
                 # (a ratio or an angle with nothing above its threshold)
@@ -434,10 +317,8 @@ class ContoursMixin:
                 )
 
             transform = None
-            if not is_same_image and image_wcs_obj is not None:
-                transform = self._contour_transform(
-                    layer, contour_data, fits_flag, header, csys, summary, image_wcs_obj
-                )
+            if not is_same_image and getattr(self, "_cached_wcs_obj", None) is not None:
+                transform = self._contour_transform(layer)
             elif not is_same_image:
                 self._note_contours(
                     f"Contours of {contour_layer_name(layer)} are drawn pixel on pixel: "
@@ -565,88 +446,42 @@ class ContoursMixin:
             self._note_contours(f"The {label} contours of {contour_layer_name(layer)} not drawn: {e}")
             return None
 
-    def _contour_source_metadata(self, layer, is_same_image):
-        """FITS header / CASA coordsys of the layer's contour source image:
-        (fits_flag, header, csys, summary)."""
-        fits_flag = False
-        header = None
-        csys = None
-        summary = None
-
-        if is_same_image:
-            # Use cached metadata from plot_image - no need to reload
-            fits_flag = self._cached_fits_flag
-            header = self._cached_fits_header or {}
-            csys = self._cached_csys
-            summary = self._cached_summary
-        else:
-            # External image - need to load metadata
-            # (the coordinate-transformed copy if one was loaded)
-            contour_imagename = layer.get("loaded_path") or layer["external_image"]
-
-            if is_fits(contour_imagename):
-                fits_flag = True
-                try:
-                    header = dict(fits_header(contour_imagename))
-                except Exception as e:
-                    logger.error(f"Error getting contour FITS header: {e}")
-                    header = {}
-
-            info = casa_info(contour_imagename)
-            csys = info.coordsys()
-            summary = info.summary
-        return fits_flag, header, csys, summary
-
-    def _contour_transform(
-        self, layer, contour_data, fits_flag, header, csys, summary, image_wcs_obj
-    ):
-        """Mapping from contour-image pixels to base-image pixels.
-
-        None if the two share a pixel grid (contours can be drawn as they are),
-        else a matplotlib Transform. Raises ValueError if the contour image's
-        coordinates can't be mapped onto the base image.
-        """
-        try:
-            contour_wcs = self._build_display_wcs(
-                layer["contour_wcs"], fits_flag, header, csys, summary
-            )
-        except Exception as e:
-            contour_wcs = None
-            logger.error(f"Could not read the contour image's coordinates: {e}")
-        if contour_wcs is None:
-            raise ValueError("the coordinates of its image could not be read")
-
-        if same_pixel_grid(contour_wcs, image_wcs_obj) and (
-            contour_data.shape == self.current_image_data.shape
-        ):
-            return None
-
-        base_header = getattr(self, "_cached_fits_header", None)
-        mapping = pixel_mapping(
-            transformable_wcs(contour_wcs, header),
-            transformable_wcs(image_wcs_obj, base_header),
+    def shown_place(self):
+        """Where the image shown lies, in the pixels it is drawn in: its
+        layer_geometry.Place. ValueError, saying why, if no other image can
+        be put on it."""
+        return place_of(
+            self._cached_fits_header or {},
+            self.current_image_data.shape,
+            self._cached_wcs_obj,
+            self.imagename,
+            self._cached_csys_record,
         )
-        try:
-            check_mapping(mapping, contour_data.shape)
-        except Exception as e:
-            # Without observation time and observer for both images: treat the
-            # two coordinate frames as the same
-            mapping = pixel_mapping(
-                transformable_wcs(contour_wcs, None),
-                transformable_wcs(image_wcs_obj, None),
-            )
-            try:
-                check_mapping(mapping, contour_data.shape)
-            except Exception as e2:
-                raise ValueError(f"their coordinates cannot be mapped onto the image ({e2})") from e2
-            # Drawn, but not where they would be with both observers known
-            logger.warning(f"Contours mapped without observer information: {e}")
+
+    def _contour_place(self, layer):
+        """The Place of the image ``layer`` was read from, in the pixels read."""
+        path, shape = layer["loaded_path"], layer["contour_data"].shape
+        if is_fits(path):
+            place = place_of(fits_header(path), path=path)
+            return place.every(downsample_factor(place.shape, max(shape)))
+        info = casa_info(path)
+        wcs = self._build_display_wcs(layer["contour_wcs"], False, None, info.coordsys(), info.summary)
+        if wcs is None:
+            raise ValueError("the coordinates of its image could not be read")
+        return place_of({}, shape, wcs, path, info.csys_record)
+
+    def _contour_transform(self, layer):
+        """What takes the pixels of the contours of ``layer`` to those of the
+        image shown: a matplotlib Transform, None if they are the same.
+        ValueError, saying why, if they cannot be put on it."""
+        place, shown = self._contour_place(layer), self.shown_place()
+        mapping = mapping_onto(place, shown)
+        if place.shows_the_sun and shown.shows_the_sun and None in (place.observer, shown.observer):
             self._note_contours(
-                f"Contours of {contour_layer_name(layer)} placed without the "
-                "observation times and observer positions, which could not be "
-                "used: they may be offset"
+                f"Contours of {contour_layer_name(layer)} placed without knowing who saw the "
+                f"{'other image' if shown.observer else 'image shown'}, and when: they may be offset"
             )
-        return PixelToPixel(mapping)
+        return None if mapping is None else PixelToPixel(mapping)
 
     def _downsample_contour_for_display(self, contour_data):
         """Downsample large contour data that is aligned with the base image."""

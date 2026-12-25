@@ -230,9 +230,6 @@ class SolarRadioImageTab(
         self._factor = 1.0  # What those in the other unit multiplied it by
         self._converting = None  # What is kept while one is loaded (Kept)
 
-        # Coordinate-transformed copies of contour images, by source path
-        self._contour_conversions = {}
-
         self.range_rule = None  # how the range shown was found (show_range_preset)
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
         # The open settings windows, by name (see settings_window)
@@ -1104,8 +1101,7 @@ class SolarRadioImageTab(
 
     def cleanup(self):
         """Release what the tab holds once it is closed: its timers, its
-        temporary files (HPC, RA/Dec, TB and converted contour images) and
-        its image."""
+        temporary files (HPC, RA/Dec and TB images) and its image."""
         for timer in (
             self._zoom_timer,
             getattr(self, "_settle_timer", None),
@@ -1116,7 +1112,6 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self._drop_copies()
-        self.remove_contour_conversions()
         self.figure.clear()
         self.image_plot = None
         self.current_image_data = None
