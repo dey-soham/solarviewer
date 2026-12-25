@@ -78,7 +78,11 @@ def remove_abandoned(path):
     """Remove the folders beside ``path`` of a SolarViewer that ended while it
     wrote that."""
     folder, name = os.path.split(path)
-    for entry in os.listdir(folder):
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return  # (one that can be written in, and not listed)
+    for entry in entries:
         match = re.match(re.escape(_hidden(name)) + r"(\d+)-", entry)
         if match and not _running(int(match.group(1))):
             shutil.rmtree(os.path.join(folder, entry), ignore_errors=True)

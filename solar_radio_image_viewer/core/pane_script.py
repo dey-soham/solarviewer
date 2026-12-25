@@ -25,6 +25,7 @@ from ..processing.fits_io import _image_hdu_index, is_fits
 from ..processing.image_meta import casa_info, pixel_steps, sky_axes
 from ..processing.norms import HistEqNorm
 from ..processing.planes import place_of
+from ..processing.plot_style import drawable
 from ..processing.rms import sun_pixel
 from ..processing.stokes import (
     _correlation_pairs,
@@ -142,6 +143,11 @@ def _t(text):
     return json.dumps(text, ensure_ascii=False) if text.isprintable() else repr(text)
 
 
+def _words(text):
+    """A text of the figure, which may have TeX in it."""
+    return _t(drawable(text))
+
+
 def _list(values, of=_n):
     return f"[{', '.join(of(value) for value in values)}]"
 
@@ -216,7 +222,8 @@ class _Script:
         self._write_contours()
         self.add("", 'plt.show()  # or: fig.savefig("figure.pdf")')
 
-        title = " ".join(self.axes.get_title().split()) or self.drawing.shown_name()
+        # (on one line, whatever the file is called: it goes into a comment)
+        title = " ".join((self.axes.get_title().strip() or self.drawing.shown_name()).split())
         needs = "astropy and Matplotlib" if self.found else "astropy, Matplotlib and casatools (it reads a CASA image)"
         imports = ["import matplotlib.pyplot as plt"]
         if any("np." in line for line in self.lines):
@@ -428,11 +435,11 @@ class _Script:
             f"ax.set_ylim({_n(round(y0, 3))}, {_n(round(y1, 3))})",
         )
         if title:
-            self.add(f"ax.set_title({_t(title)})")
+            self.add(f"ax.set_title({_words(title)})")
         if projection:
             self._write_sky_axes()
         else:
-            self.add(f"ax.set_xlabel({_t(axes.get_xlabel())})", f"ax.set_ylabel({_t(axes.get_ylabel())})")
+            self.add(f"ax.set_xlabel({_words(axes.get_xlabel())})", f"ax.set_ylabel({_words(axes.get_ylabel())})")
         if self.drawing.colorbar is not None:
             self._write_colorbar(self.drawing.colorbar, image[0])
 
@@ -442,7 +449,7 @@ class _Script:
         there, set_xlabel is not for the first one."""
         coords = list(self.axes.coords)
         self.add(
-            f"for coord, name in zip(ax.coords, {_list([coord.get_axislabel() for coord in coords], _t)}):",
+            f"for coord, name in zip(ax.coords, {_list([coord.get_axislabel() for coord in coords], _words)}):",
             "    coord.set_axislabel(name)",
         )
         if getattr(coords[0]._formatter_locator, "decimal", False):  # (plain numbers: the Sun's X and Y)
@@ -463,7 +470,7 @@ class _Script:
         told = "" if self._is_linear() else f", ticks={_list(bar.get_ticks())}"
         label = self.drawing.plot_style().get("colorbar_label") or self.drawing.display_unit()
         if label.strip():
-            told += f", label={_t(label)}"
+            told += f", label={_words(label)}"
         self.add(f"fig.colorbar(drawn, cax=ax.inset_axes({place}){told})")
 
     def _is_linear(self):
@@ -634,7 +641,7 @@ class _Script:
         if ground is not None:
             face = _given(facecolor=_colour_of(ground, ground.get_facecolor()), alpha=ground.get_alpha())
             told += f', bbox=dict(boxstyle="round,pad=0.3", {face})'
-        return f"ax.text({_n(x)}, {_n(y)}, {_t(artist.get_text())}, {told})"
+        return f"ax.text({_n(x)}, {_n(y)}, {_words(artist.get_text())}, {told})"
 
     def _write_contours(self):
         """The contours of the image itself, and their legend."""
@@ -661,7 +668,7 @@ class _Script:
         self.use("matplotlib.lines", "Line2D")
         self.add("lines = [")
         for line, text in zip(legend.get_lines(), legend.get_texts()):
-            self.add(f"    Line2D([], [], {self._stroke(line, line.get_color(), 'color')}, {_given(label=text.get_text())}),")
+            self.add(f"    Line2D([], [], {self._stroke(line, line.get_color(), 'color')}, {_given(label=drawable(text.get_text()))}),")
         options, frame = self.drawing.contour_options, legend.get_frame()
         look = _given(
             loc=options.get("legend_loc", "upper right"),
