@@ -10,7 +10,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 import pyqtgraph as pg
 from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
@@ -106,30 +106,22 @@ class _ValueAxis(pg.AxisItem):
         return even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
 
 
-class _Clear:
-    """An axis whose labels are left out where the mark has its own."""
+class _Labelled:
+    """An axis that tells where its ``labels`` are, as rectangles in the scene."""
 
-    taken = None  # (from, to) along the axis, in its pixels
-
-    def leave_out(self, taken):
-        if taken != self.taken:
-            self.taken = taken
-            self.picture = None
-            self.update()
+    labels = ()
 
     def generateDrawSpecs(self, painter):
         specs = super().generateDrawSpecs(painter)
-        if specs is None or self.taken is None:
-            return specs
-        axis, ticks, texts = specs
-        return axis, ticks, [t for t in texts if t[0].right() < self.taken[0] or t[0].left() > self.taken[1]]
+        self.labels = [self.mapRectToScene(rect) for rect, _flags, _text in specs[2]] if specs is not None else []
+        return specs
 
 
-class _Times(_Clear, TimeAxisItem):
+class _Times(_Labelled, TimeAxisItem):
     pass
 
 
-class _Frequencies(_Clear, FrequencyAxisItem):
+class _Frequencies(_Labelled, FrequencyAxisItem):
     pass
 
 
@@ -152,7 +144,9 @@ class _View(pg.ViewBox):
 class SeriesPlot(pg.PlotWidget):
     """Curves over the times of images, or over their frequencies. The part of
     the axis in view is chosen by its owner, who hears of what the user does,
-    and is asked by ``tell(x)`` for the Reading at a place."""
+    and is asked by ``tell(x)`` for the Reading at a place. Hear of ``clicked``
+    and ``let_go`` by queued connections: opening an image takes a while, in
+    which pyqtgraph must not be in the middle of an event."""
 
     clicked = pyqtSignal(float, object)  # where on the axis; (curve, which of its points) if on one
     dragged = pyqtSignal(float)  # the mark, to there
@@ -229,8 +223,12 @@ class SeriesPlot(pg.PlotWidget):
             line.setZValue(depth)
             points.setZValue(depth + 1)
             if curve.joined:
-                line.setPen(self._pen(curve))
-                line.setData(*line_in_view(drawn, (low - room, high + room), columns))
+                x, y = line_in_view(drawn, (low - room, high + room), columns)
+                # Piece by piece, as thick lines are drawn many times faster (the
+                # dashes need the whole of it). Several values in each column of
+                # pixels make a band, whose edge needs no smoothing
+                line.setSegmentedLineMode("off" if curve.dashed else "on")
+                line.setData(x, y, pen=self._pen(curve), antialias=len(x) <= 2 * columns)
             else:
                 line.setData([], [])
             inside = slice(
@@ -248,7 +246,6 @@ class SeriesPlot(pg.PlotWidget):
                 known = np.isfinite(np.concatenate([[np.nan], drawn.values, [np.nan]]))
                 alone = np.flatnonzero(known[1:-1] & ~known[:-2] & ~known[2:])
                 points.setData(drawn.positions[alone], drawn.values[alone], size=3, brush=pg.mkBrush(curve.colour))
-        self._clear_labels()
         self._read_again()
 
     @staticmethod
@@ -290,14 +287,7 @@ class SeriesPlot(pg.PlotWidget):
         """Mark ``x``, the image on the viewer's screen, as ``text``; None:
         it is not on this axis."""
         self.marks.mark, self.marks.mark_text = x, text
-        self._clear_labels()
         self.marks.update()
-
-    def _clear_labels(self):
-        """No label of the axis is half under the mark's."""
-        axis, box = self.getAxis("bottom"), self.marks.label_box()
-        ends = box and [axis.mapFromScene(self.mapToScene(int(x), 0)).x() for x in (box.left(), box.right())]
-        axis.leave_out(ends and (ends[0] - SPACE_XS, ends[1] + SPACE_XS))
 
     def _screen(self, x, y=0.0):
         """A place on the plot in this widget's pixels."""
@@ -370,16 +360,22 @@ class SeriesPlot(pg.PlotWidget):
         if ev.isStart():
             start = ev.buttonDownScenePos()
             self._dragging = "mark" if self._on_mark(start) else self._at(start)
-        if self._dragging == "mark":
-            (self.let_go if ev.isFinish() else self.dragged).emit(x)
-        elif self._dragging is not None:
-            low, high = sorted((min(max(self._dragging, self.view[0]), self.view[1]), x))
-            self.marks.chosen = None if ev.isFinish() else (low, high)
-            if ev.isFinish() and high > low:
-                self.part_chosen.emit((low, high))
-        if ev.isFinish():
+        held, ends = self._dragging, ev.isFinish()
+        if ends:
             self._dragging = None
+        if held == "mark":
+            (self.let_go if ends else self.dragged).emit(x)
+        elif held is not None:
+            low, high = sorted((min(max(held, self.view[0]), self.view[1]), x))
+            self.marks.chosen = None if ends else (low, high)
+            if ends and high > low:
+                self.part_chosen.emit((low, high))
         self.marks.update()
+
+    @property
+    def mark_held(self):
+        """Whether the user has the mark in hand."""
+        return self._dragging == "mark"
 
     def turn_wheel(self, ev):
         """Zoom about the mouse, along the axis."""
@@ -419,13 +415,13 @@ class SeriesPlot(pg.PlotWidget):
         super().resizeEvent(event)
         if hasattr(self, "marks"):
             self.marks.setGeometry(self.viewport().rect())
-            self._clear_labels()
 
 
 class _Marks(QWidget):
     """What lies over the curves of ``plot`` and moves over them: the mark
     of the image on screen with its time, the readout under the mouse, the
-    part being chosen."""
+    part being chosen. It keeps a picture of the plot to draw them on: the
+    curves need not be drawn again for each step of the mouse."""
 
     KNOB = 5  # px, the radius of the mark's, as on the timeline
     ROW = 17  # px, of the readout
@@ -433,21 +429,44 @@ class _Marks(QWidget):
     def __init__(self, plot):
         super().__init__(plot.viewport())
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
         self._plot = plot
+        self._picture = None  # of the plot
+        plot.scene().changed.connect(self._plot_changed)
         self.mark, self.mark_text = None, ""
         self.reading = self.pointer = self.chosen = None
         self.band = None  # (from, to) of the points that count for something
         self.setGeometry(plot.viewport().rect())
         self.show()
 
+    def _plot_changed(self, _where):
+        self._picture = None
+        self.update()
+
+    def _plot_picture(self):
+        ratio = self.devicePixelRatioF()
+        if self._picture is None or self._picture.size() != self.size() * ratio:
+            picture = QPixmap(self.size() * ratio)
+            picture.setDevicePixelRatio(ratio)
+            picture.fill(Qt.transparent)  # (the view leaves out its last row)
+            self._plot.scene().prepareForPaint()  # (as pyqtgraph's own view does)
+            painter = QPainter(picture)
+            self._plot.render(painter, QRectF(self.rect()), self.rect())
+            painter.end()
+            self._picture = picture
+        return self._picture
+
     def paintEvent(self, _event):
         painter, palette, ground = QPainter(self), theme_manager.palette, self._plot.ground()
+        painter.fillRect(self.rect(), QColor(palette["window"]))
+        painter.drawPixmap(0, 0, self._plot_picture())
         painter.setRenderHint(QPainter.Antialiasing)
         if self.band is not None and self.chosen is None:
             self._paint_part(painter, palette, ground, self.band)
         if self.chosen is not None:
             self._paint_part(painter, palette, ground, self.chosen)
-        if self._in_view():
+        low, high = self._plot.view
+        if self.mark is not None and low <= self.mark <= high:
             self._paint_mark(painter, palette, ground)
         if self.reading is not None and self.pointer is not None and self.chosen is None:
             self._paint_reading(painter, palette, ground)
@@ -462,20 +481,6 @@ class _Marks(QWidget):
         for x in (left, right):
             painter.drawLine(QPointF(round(x) + 0.5, ground.top()), QPointF(round(x) + 0.5, ground.bottom()))
 
-    def _in_view(self):
-        """Whether the mark is."""
-        low, high = self._plot.view
-        return self.mark is not None and low <= self.mark <= high
-
-    def label_box(self):
-        """The rectangle of the mark's label, or None."""
-        if not self.mark_text or not self._in_view():
-            return None
-        metrics = QFontMetricsF(mono_font(FONT_META))
-        width, height = metrics.horizontalAdvance(self.mark_text) + 2 * SPACE_XS, metrics.height() + 2
-        left = min(max(self._plot._screen(self.mark).x() - width / 2, 0), self.width() - width)
-        return QRectF(left, self._plot.ground().bottom() + self.KNOB + 1, width, height)
-
     def _paint_mark(self, painter, palette, ground):
         """As the timeline marks the image on screen."""
         x = round(self._plot._screen(self.mark).x()) + 0.5
@@ -484,9 +489,16 @@ class _Marks(QWidget):
         painter.setPen(Qt.NoPen)
         painter.setBrush(QColor(palette["slider_handle"]))
         painter.drawEllipse(QPointF(x, ground.bottom()), self.KNOB, self.KNOB)
-        box = self.label_box()
-        if box is None:
+        if not self.mark_text:
             return
+        metrics = QFontMetricsF(mono_font(FONT_META))
+        width, height = metrics.horizontalAdvance(self.mark_text) + 2 * SPACE_XS, metrics.height() + 2
+        left = min(max(x - width / 2, 0), self.width() - width)
+        box = QRectF(left, ground.bottom() + self.KNOB + 1, width, height)
+        for label in self._plot.getAxis("bottom").labels:  # (none is half under it)
+            label = QRectF(self._plot.mapFromScene(label).boundingRect()).adjusted(-1, 0, 1, 0)
+            if label.intersects(box.adjusted(-SPACE_XS, 0, SPACE_XS, 0)):
+                painter.fillRect(label, QColor(palette["window"]))
         painter.setBrush(QColor(palette["highlight_soft"]))
         painter.drawRoundedRect(box, 3, 3)
         painter.setFont(mono_font(FONT_META))
