@@ -22,6 +22,7 @@ from . import noaa_events as ne
 
 from ..processing.temp_files import session_folder
 from ..solar_context.archives import GROWING_DAYS, NotCovered, still_growing, utc_today
+from ..utils.network import NO_FOLDER_PAGE, folder_links
 from .cache import _noaa_cache, keep
 from ..version import __version__
 
@@ -60,6 +61,11 @@ LWA_MOVIE_LOOKUP = "https://ovsa.njit.edu/lwa/portal/preview/movie/{day:%Y-%m-%d
 LWA_FITS = "https://ovro-lwa-solar.s3.us-west-2.amazonaws.com/spec_fits/{day:%Y}/{day:%Y%m%d}.fits"
 SWPC_XRAYS = "https://services.swpc.noaa.gov/json/goes/primary/xrays-7-day.json"
 SWPC_XRAY_DAYS = 6  # whole days that file reaches back
+GOES_ARCHIVES = (  # where sunpy looks for the older ones, from which date on
+    (date(2017, 2, 7), "https://data.ngdc.noaa.gov/platforms/solar-space-observing-satellites/goes/"),
+    (date(2001, 3, 1), "https://www.ncei.noaa.gov/data/goes-space-environment-monitor/access/science/xrs/"),
+    (date.min, "https://umbra.nascom.nasa.gov/goes/fits/"),
+)
 GOES_WHOLE_DAY = 1430  # minutes: a curve with these has nothing more to gain
 LEARMONTH_GIF = "https://downloads.sws.bom.gov.au/wdc/wdc_spec/data/learmonth/images/{day:%y}/{day:%Y%m%d}spectrograph.gif"
 USER_AGENT = f"SolarViewer/{__version__} (python-urllib)"
@@ -332,6 +338,15 @@ class ImageLoader(StoppableThread):
         except (requests.ConnectionError, requests.Timeout) as e:
             logger.info("%s: %s", url, e)
             raise RuntimeError(NO_ANSWER) from e
+
+
+def folder_page(html):
+    """``html``, if it is the page that lists the files of a web folder. With
+    another in its place (a network that wants a sign-in first, a server under
+    repair) what the folder holds is not known."""
+    if folder_links(html) is None:
+        raise ConnectionError(NO_FOLDER_PAGE)
+    return html
 
 
 def _decoded(data):
@@ -778,8 +793,19 @@ class GoesWorker(StoppableThread):
             )
             if len(found):
                 return found[0], cadence
+        self.ask_archive()
         yet = " yet" if still_growing(self.event_date) else ""
         raise NoGoesData(f"The archive has no GOES data for {self.event_date}{yet}")
+
+    def ask_archive(self):
+        """Raise unless the archive answers as itself: sunpy takes a fault of
+        its server, or the sign-in page of a network, for folders with no file
+        in them."""
+        self.check_stop()
+        place = next(url for first, url in GOES_ARCHIVES if self.event_date >= first)
+        request = urllib.request.Request(place, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            folder_page(response.read().decode("utf-8", "replace"))
 
     def download(self, entry, **options):
         """The file of the archive's ``entry``. ``options`` are ``Fido``'s."""
@@ -1444,7 +1470,7 @@ class DHSpectraWorker(StoppableThread):
         self.progress.emit("Calibrated source unavailable, trying fallback…")
 
         wind_dir_url = f"{self.WAVES_URL_24H}{date_path}/"
-        html = self._read(wind_dir_url).decode('utf-8')
+        html = folder_page(self._read(wind_dir_url).decode('utf-8'))
         # Parse for 24h windwaves PNG files (prefer h2M over h2hk)
         matches = re.findall(r'href="([^"]*windwaves_h2M_sfu_24h\.png)"', html, re.IGNORECASE)
         if not matches:
@@ -1459,7 +1485,7 @@ class DHSpectraWorker(StoppableThread):
         swaves_url = self.SWAVES_URL_NEW if year >= 2018 else self.SWAVES_URL
         stereo_dir_url = f"{swaves_url}{self.event_datetime.strftime('%Y/%m/%d')}/"
         self.progress.emit(f"Searching for {name} data…")
-        html = self._read(stereo_dir_url).decode('utf-8')
+        html = folder_page(self._read(stereo_dir_url).decode('utf-8'))
         pattern = pattern_old if swaves_url == self.SWAVES_URL else pattern_new
         matches = sorted(re.findall(pattern, html, re.IGNORECASE))
         if not matches:
