@@ -201,6 +201,7 @@ class ConvertedViewMixin:
         server; an image shown converted is converted from it again."""
         if not self.copy_is_current():
             return
+        self.timeline.files_written_anew()
         if self.source_path() != self.imagename:
             view = self._view_kind()
             to = view[0] if view[0] != self.native_view[0] else view[1]

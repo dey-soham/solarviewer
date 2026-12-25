@@ -232,7 +232,7 @@ class FolderPictures:
 
     def steps(self):
         """The steps there are to play, in their order."""
-        return self._pane.files_to_play()
+        return self._pane.timeline.steps
 
     def here(self):
         """The step the pane is at itself, or None."""
@@ -241,11 +241,11 @@ class FolderPictures:
 
     def time(self, step):
         """When the image of ``step`` was taken, in seconds, or None."""
-        return self._pane.time_of(step)
+        return self._pane.timeline.time_of(step)
 
     def nearest(self, when):
         """The step nearest in time to ``when``, None where no times are known."""
-        return self._pane.file_nearest(when)
+        return self._pane.timeline.nearest(when)
 
     def job(self, step, held=None):
         """What makes the picture of ``step`` (for PictureStore): as the pane
@@ -318,6 +318,7 @@ class Player(QObject):
         self._at = 0  # which of them is on screen
         self._start = {}  # pane -> where it was in its own steps when the movie began
         self._onward = 1  # -1: backwards
+        self._way = 1, False  # the last step's: on or back (-1), along the track or by the list
         self._due = 0.0  # when the next image is
         self._late = False  # it is due, and not there yet
         self._holding = False  # the movie stands still for a moment
@@ -588,63 +589,93 @@ class Player(QObject):
 
     # ---------------------------------------------------- to other images
     def step(self, pane, kind):
-        """The step ``kind`` ("prev" or "next") of ``pane``, and of the panes
-        that step with it, by pictures that are there already; the panes go
-        over to the images when the steps rest. Whether that could be: if
-        not, an ordinary step is to be taken."""
+        """The step ``kind`` ("prev" or "next") of ``pane`` through its file
+        list, and of the panes that step with it, by pictures that are there
+        already; the panes go over to the images when the steps rest. Whether
+        that could be: if not, an ordinary step is to be taken."""
+        way = {"prev": -1, "next": 1}.get(kind)
+        return self._step(pane, way, along=False)
+
+    def step_along(self, pane, way):
+        """A step of ``pane`` along its timeline, on (1) or back (-1)."""
+        if not self._step(pane, way, along=True) and not is_busy():
+            step = next(iter(self._ahead(pane, way, along=True)), None)
+            if step is not None:
+                self.go_to(pane, step)
+
+    def _step(self, pane, way, along):
         if self.playing:
             self.stop()
         if self._rest.isActive():
             self._rest.start()  # (not in the middle of this one)
-        if is_busy() or self._settling or kind not in ("prev", "next") or not self._can_pass(pane):
+        if way is None or is_busy() or self._settling or not self._can_pass(pane):
             return False
+        self._way = way, along
         frame = {}
         followers = self._followers(pane)
         for one in (pane, *followers):
             held = self._kept(one)
-            if followers and held is None and self._page.sync.on["range"]:
-                return False  # (they take the range the first one opens in)
-            found = self._found(one, kind, held)
+            if self._opens_first(one, followers):
+                return False
+            found = self._found(one, held)
             if found is None:
                 if one is pane:
                     return False
                 continue
             step, picture = found
             if picture is None:
-                self._want_steps((pane, *followers), kind, STEPS_AHEAD)
+                self._want_steps((pane, *followers), STEPS_AHEAD)
                 return False
             frame[one] = step, picture, held
-        for one, (step, picture, held) in frame.items():
-            self._put(one, step, picture, held)
-        self._rest.start()
-        self._want_steps((pane, *followers), kind, STEPS_AHEAD)
+        self._show_steps(frame)
+        self._want_steps((pane, *followers), STEPS_AHEAD)
         return True
 
-    def _found(self, pane, kind, held):
+    def _show_steps(self, frame):
+        """The panes show pictures, pane -> (step, picture, held), and go over
+        to the images when no more come for a moment."""
+        for pane, (step, picture, held) in frame.items():
+            self._put(pane, step, picture, held)
+        self._rest.start()
+
+    def _ahead(self, pane, way, along):
+        """The images that come after the one on the screen of ``pane``, or
+        before it (``way`` -1): along its timeline, or by its file list."""
+        if not along:
+            return (pane._file_list[place] for place in pane._places_ahead("next" if way > 0 else "prev"))
+        steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
+        if place < 0:
+            return iter(())
+        return (steps[at] for at in (range(place + 1, len(steps)) if way > 0 else range(place - 1, -1, -1)))
+
+    def _found(self, pane, held):
         """(step, its picture or None) of the first image a step of ``pane``
-        comes to, None at the end of its list."""
-        for place in pane._places_ahead(kind):
-            step = pane._file_list[place]
+        comes to, None at the end."""
+        for step in self._ahead(pane, *self._way):
             picture = pictures.get(self.source(pane).job(step, held))
             if picture is None or not picture.error:
                 return step, picture
         return None
+
+    def _opens_first(self, pane, followers):
+        """Whether ``pane`` has to open the next image before the others can
+        show theirs: they take the range it opens in."""
+        return bool(followers) and self._kept(pane) is None and self._page.sync.on["range"]
 
     def _kept(self, pane):
         """The display the next image of ``pane`` is stepped to in: None if
         it opens in its own."""
         return pane._shown_display() if pane.range_locked else None
 
-    def _want_steps(self, panes, kind, count):
+    def _want_steps(self, panes, count):
         """Have the next ``count`` images of ``panes`` made ready, and one the
         other way."""
-        back = {"prev": "next", "next": "prev"}[kind]
+        way, along = self._way
         lists = []
         for pane in panes:
             source, held = self.source(pane), self._kept(pane)
-            for way, many in ((kind, count), (back, 1)):
-                places = islice(pane._places_ahead(way), many)
-                lists.append([source.job(pane._file_list[place], held) for place in places])
+            for steps, many in ((self._ahead(pane, way, along), count), (self._ahead(pane, -way, along), 1)):
+                lists.append([source.job(step, held) for step in islice(steps, many)])
         pictures.want(self, [job for job in chain.from_iterable(zip_longest(*lists)) if job])
 
     def _make_ready(self):
@@ -655,7 +686,21 @@ class Player(QObject):
             return
         if is_busy() or not self._can_pass(pane):
             return
-        self._want_steps((pane, *self._followers(pane)), "next" if self._onward > 0 else "prev", READY)
+        self._want_steps((pane, *self._followers(pane)), READY)
+        # (and those Alt+Up and Alt+Down go to)
+        others = [step for step in (pane.timeline.at_next_frequency(way) for way in (1, -1)) if step]
+        self.expect(pane, others)
+
+    def expect(self, pane, steps):
+        """The user may go to these ``steps`` of ``pane`` next: have their
+        pictures made, in the display they would come in. Returns those that
+        are there, None for the others."""
+        if not self._can_pass(pane):
+            return [None] * len(steps)
+        held = self._held.get(pane) if self.playing or self._scrub_to is not None else self._kept(pane)
+        jobs = [self.source(pane).job(step, held) for step in steps]
+        pictures.want((self, "expected"), jobs)
+        return [pictures.get(job) for job in jobs]
 
     def _can_pass(self, pane):
         """Whether pictures can pass before the image of ``pane``."""
@@ -666,15 +711,21 @@ class Player(QObject):
 
     def go_to(self, pane, step):
         """``pane`` goes to the image of ``step``, those that step with it to
-        the images beside it."""
+        the images beside it: by pictures, if they are there."""
         self._cease()
+        self.settle()
         self._begin((pane, *self._followers(pane)))
         self.changed.emit()
-        if step not in self._places:
-            return
-        frame = self._frame_at(step)
-        self._go_over({one: (where, self._kept(one)) for one, where in frame.items()})
-        self.moved.emit(pane)
+        frame = {}
+        for one, where in (self._frame_at(step) if step in self._places else {pane: step}).items():
+            held = self._kept(one)
+            frame[one] = where, pictures.get(self.source(one).job(where, held)), held
+        there = all(picture is not None and not picture.error for _step, picture, _held in frame.values())
+        if there and not self._opens_first(pane, len(frame) > 1):
+            self._show_steps(frame)
+        else:
+            self._go_over({one: (where, held) for one, (where, _picture, held) in frame.items()})
+            self.moved.emit(pane)
 
     def scrub(self, pane, step):
         """The timeline's mark is dragged to ``step``: the image nearest to it
@@ -783,14 +834,15 @@ class Player(QObject):
         """``pane`` was drawn anew: the pictures for it are others now."""
         if pane in self._sources:
             self._sources[pane].renew()
+        pane.timeline.renew_curve()
         if self.playing and pane in self._held and not self._settling:
             self._read_ahead()
         elif not self.playing:
             self._ready.start()
 
-    def files_changed(self, pane):
-        """The images ``pane`` steps through are others now, or in another
-        order."""
+    def steps_changed(self, pane):
+        """The images along the timeline of ``pane`` are others now, or in
+        another order."""
         if self._held and pane is next(iter(self._held)):
             on_screen = self._steps[self._at] if 0 <= self._at < len(self._steps) else None
             self._take_steps()
@@ -836,7 +888,8 @@ class Player(QObject):
         self._ready.stop()
         self._watch(False)
         self._held, self._sources = {}, {}
-        pictures.want(self, [])
+        for who in (self, (self, "expected")):
+            pictures.want(who, [])
 
     # ---------------------------------------------- what the user does then
     def _watch(self, on):
@@ -1025,6 +1078,7 @@ class PlaybackMixin:
         header name the image on screen."""
         self.dir_entry.setText(self.image_on_screen()[0])
         self._file_pos_label.setText(f"{self.place_on_screen() + 1}/{len(self._file_list)}")
+        self.timeline.show_place()
         self.page.pane_passes(self)
 
     def place_on_screen(self):
@@ -1036,16 +1090,3 @@ class PlaybackMixin:
         if self._places[0] is not self._file_list:
             self._places = self._file_list, {path: place for place, path in enumerate(self._file_list)}
         return self._places[1].get(path, -1)
-
-    # --------------------------------------------------- what there is to play
-    def files_to_play(self):
-        """The images a player goes through, in its order."""
-        return self._file_list
-
-    def time_of(self, path):
-        """When the image ``path`` was taken, in seconds, or None."""
-        return None
-
-    def file_nearest(self, when):
-        """The image nearest in time to ``when`` (seconds), or None."""
-        return None

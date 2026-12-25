@@ -820,7 +820,7 @@ class RenderingMixin:
                     norm_params = (fp_vmin, fp_vmax, stretch, gamma)
 
                     if hasattr(self, "colorbar") and self.colorbar:
-                        self.scale_colorbar(self.image_plot, stretch, fp_vmin, fp_vmax)
+                        self.scale_colorbar(self.colorbar, self.image_plot, stretch, fp_vmin, fp_vmax)
 
                     """if last_norm_params != norm_params:
                         if hasattr(self, "colorbar") and self.colorbar:
@@ -850,21 +850,19 @@ class RenderingMixin:
                 pass
         return False
 
-    def scale_colorbar(self, mappable, stretch, vmin, vmax):
-        """Give the colorbar the scale of ``mappable``, drawn with
+    def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
+        """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
         ``stretch`` from ``vmin`` to ``vmax``."""
         # update_normal gives the colorbar its ticks afresh, so a compare
         # pane's strip is styled again
-        self.colorbar.update_normal(mappable)
+        bar.update_normal(mappable)
         if self.compact_plot and self.pane_colorbar:
-            self._style_compact_colorbar(
-                self.colorbar, *_drawn_range(mappable.norm, stretch, vmin, vmax)
-            )
+            self._style_compact_colorbar(bar, *_drawn_range(mappable.norm, stretch, vmin, vmax))
         elif stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             try:
                 from ..processing.plot_style import drop_outside_ticks
 
-                drop_outside_ticks(self.colorbar, vmin, vmax)
+                drop_outside_ticks(bar, vmin, vmax)
             except Exception:
                 pass
 

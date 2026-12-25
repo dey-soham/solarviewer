@@ -24,6 +24,7 @@ from ..ui.recent_files import (
 from ..ui.styles import theme_manager
 from .file_navigation import what_to_open
 from .session import SESSION
+from .timeline import TIMELINE
 
 logger = logging.getLogger(__name__)
 
@@ -284,6 +285,10 @@ class MenusMixin:
         self.fullscreen_action = self._action(
             menu, "Toggle fullscreen", self._toggle_fullscreen,
             "Give this window the whole screen, or take it back", "F11")
+        self._switch(
+            menu, "Timeline", TIMELINE,
+            "The images of a folder in time under the image, to play and to go through",
+        ).toggled.connect(self._show_timelines)
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
             "Zoom the image with the mouse wheel, or by scrolling or pinching on a trackpad")
@@ -297,6 +302,10 @@ class MenusMixin:
 
         self._update_theme_action_text()
         theme_manager.register_callback(self._on_theme_changed)
+
+    def _show_timelines(self):
+        for page in self.tabs:
+            page.refresh_timelines()
 
     def _create_image_menu(self, menubar):
         """Image: what works on the image in the current tab: its details,

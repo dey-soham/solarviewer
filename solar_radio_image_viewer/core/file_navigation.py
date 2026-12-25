@@ -8,6 +8,7 @@ import os
 import posixpath
 import threading
 import time
+from itertools import islice
 from typing import NamedTuple
 
 from PyQt5 import sip
@@ -52,9 +53,18 @@ def _images_in_folder(folder, pattern, known=()):
     """The FITS files and CASA images in ``folder`` matching the glob
     ``pattern``, sorted. On a thread: a network disk can take its time.
     ``known`` are images found in it before, taken as such again."""
+    return sorted(_find_images(folder, pattern, known))
+
+
+def more_beside(path):
+    """Whether the folder of the image ``path`` has another one named like
+    it. On a thread, too."""
+    return len(list(islice(_find_images(os.path.dirname(path) or ".", _own_pattern(path)), 2))) > 1
+
+
+def _find_images(folder, pattern, known=()):
     import fnmatch
 
-    images = []
     with os.scandir(folder) as entries:
         for entry in entries:
             if not fnmatch.fnmatch(entry.name, pattern):
@@ -64,8 +74,7 @@ def _images_in_folder(folder, pattern, known=()):
             if entry.path in known or (
                 is_casa_image(entry.path) if entry.is_dir() else named_as_fits(entry.name)
             ):
-                images.append(entry.path)
-    return sorted(images)
+                yield entry.path
 
 
 # What opens the CASA tables that hold no image, by their type
@@ -251,6 +260,7 @@ class FileNavigationMixin:
         # In a page, the image opens to the frame and view of the panes it
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
+        self.timeline.look_beside(path)
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
@@ -286,6 +296,7 @@ class FileNavigationMixin:
         # Cleared, so that the view of the image before is not put back (a
         # step does that itself where the new image fits it: _step_view)
         self.figure.clear()
+        self.timeline.make_room()
         self.update_tab_name_from_path(path)
 
     def _leave_server(self):
@@ -502,8 +513,6 @@ class FileNavigationMixin:
         self._file_list = files
         self._file_list_index = self._place_of(self._shown_path())
         self._update_nav_buttons()
-        if self.page is not None:
-            self.page.player.files_changed(self)
         return [path for path in files if path not in known]
 
     def _place_of(self, path):
@@ -680,6 +689,7 @@ class FileNavigationMixin:
             button.setEnabled(opened)
             name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+        self.timeline.show_place()
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir
         where = f"{folder}\nFilter: {self._file_filter_pattern}" + (f"\n\n{away}" if away else "")

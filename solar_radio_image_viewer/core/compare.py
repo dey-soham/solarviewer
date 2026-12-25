@@ -76,6 +76,7 @@ from .compare_sync import (
     sync_button,
 )
 from .playback import Player
+from .timeline import timeline_shown
 
 logger = logging.getLogger(__name__)
 
@@ -855,6 +856,9 @@ class ImagePage(QWidget):
         self._grid.setContentsMargins(0, 0, 0, 0)
         self._grid.setSpacing(0)
         column_layout.addWidget(self._grid_host, 1)
+        self._timelines = QStackedWidget()
+        self._timelines.hide()
+        column_layout.addWidget(self._timelines)
         self._canvas_bars = QStackedWidget()
         column_layout.addWidget(self._canvas_bars)
         column.setMinimumWidth(400)
@@ -980,6 +984,7 @@ class ImagePage(QWidget):
         """(stack, the pane's widget for it) for each piece of chrome."""
         return (
             (self._top_bars, pane.top_bar),
+            (self._timelines, pane.timeline.strip),
             (self._canvas_bars, pane.canvas_bar),
             (self._headers, pane.inspector_header),
             (self._display_pages, pane.display_page),
@@ -999,6 +1004,7 @@ class ImagePage(QWidget):
         pane.inspector_tabs = self.inspector_tabs
         for stack, widget in self._chrome(pane):
             stack.addWidget(widget)
+        pane.timeline.join(self.player)
         self.frames[pane] = PaneFrame(pane, self)
         set_hand_cursor(self.frames[pane])
         if slot is None:
@@ -1060,6 +1066,16 @@ class ImagePage(QWidget):
         frame.setParent(None)
         frame.deleteLater()
         self._place_panes()
+        self.refresh_timelines()
+
+    def refresh_timelines(self):
+        """The timeline under the images is in sight while there are images to
+        go through in any pane (so that it does not come and go with the
+        active one), and View > Timeline is on."""
+        wanted = timeline_shown() and any(pane.timeline.wanted for pane in self.panes)
+        if wanted != self._timelines.isVisibleTo(self):
+            self._timelines.setVisible(wanted)
+            self.layout().activate()  # (an image is drawn next in the room there is then)
 
     def open_in_new_pane(self, path, slot=None, position=None):
         """Show the image at ``path`` in a new pane, in ``slot`` or the
