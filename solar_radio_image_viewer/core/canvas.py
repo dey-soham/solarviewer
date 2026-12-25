@@ -227,6 +227,8 @@ class CanvasMixin:
     ``_zoom_timer``
     """
 
+    series_layers = ()  # what the Time series window has over the image (tools/series_layer.py)
+
     def setup_canvas(self, parent_layout):
         self.figure = Figure(figsize=(5, 5), dpi=100)
         self.current_image_data = None
@@ -622,9 +624,11 @@ class CanvasMixin:
         self._refresh_overlays()
 
     def _refresh_overlays(self):
-        """The regions and the Annotate tool's handles, where the view and
-        the image put them now."""
+        """The regions, what the Time series window shows here and the
+        Annotate tool's handles, where the view and the image put them now."""
         self._region_layer.refresh()
+        for layer in self.series_layers:
+            layer.refresh()
         self._annot_refresh()
 
     def _preview_view(self, ax):
@@ -673,7 +677,7 @@ class CanvasMixin:
         # Grabbing finishes any pending draw first, which updates _drawn_view;
         # the regions stay out of the picture (they follow the view
         # themselves), as does what the Annotate tool shows over the canvas
-        over = [w for w in [self._region_layer] + self.annotation_overlays() if w.isVisible()]
+        over = [w for w in [self._region_layer, *self.series_layers, *self.annotation_overlays()] if w.isVisible()]
         for widget in over:
             widget.hide()
         pixmap = self.canvas.grab(rect)

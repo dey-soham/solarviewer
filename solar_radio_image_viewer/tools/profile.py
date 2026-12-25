@@ -242,6 +242,8 @@ class ProfileMixin:
         self._profile_cut = dict(x1=x1, y1=y1, x2=x2, y2=y2, radial=radial, plotted=plotted)
         self._draw_profile_cut()
         self.canvas.draw_idle()
+        if plotted:
+            self.content_changed.emit()  # (it is the line of a time-distance map, too)
 
     def _draw_profile_cut(self):
         """The first end of a cut, or the cut (dashed while its dialog is

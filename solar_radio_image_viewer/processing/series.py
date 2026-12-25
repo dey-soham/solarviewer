@@ -201,6 +201,7 @@ class Row(NamedTuple):
     # for the whole image), or the points of the line
     placed: tuple = ()
     sun: Optional[tuple] = None  # the pixel (x, y) of the Sun's centre, where it was needed and is known
+    kelvin: Optional[float] = None  # the brightness temperature (K) of 1 of its ``unit``, where that is known
     note: str = ""  # what to know about the values: "Not moved with the Sun: ..."
     error: str = ""  # why the image was not measured; no value is known then
 

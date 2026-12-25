@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.exports import FIGURES, FileKind
+from ..core.exports import FIGURES
 from ..pipeline.spectra_common import file_stem, utc, write_replacing
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
@@ -39,10 +39,9 @@ from .model import MJD_1970, Model
 from .output import as_text, write_csv, write_figure
 from .page import images
 from .spectrum import SpectrumPage
+from .time_distance import TimeDistancePage
 
-PAGES = (LightCurvesPage, SpectrumPage)  # (a page is a module of its own, and a word here)
-SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
-ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
+PAGES = (LightCurvesPage, SpectrumPage, TimeDistancePage)  # (a page is a module of its own, and a word here)
 BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 _TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
 
@@ -200,11 +199,8 @@ class TimeSeriesWindow(QDialog):
             secondary=("Close", self.close),
             extras=[("Copy", self.copy), ("Export figure…", self.export_figure), ("Save data…", self.save_data)],
         )
-        self.taking = {
-            buttons["Copy"]: "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)",
-            buttons["Export figure…"]: "Save the plot as a figure for a paper: PNG, PDF or SVG",
-            buttons["Save data…"]: "Save the numbers shown, or those of every quantity, as a table (CSV)",
-        }
+        # Each with the name of what a page says of it
+        self.taking = {buttons["Copy"]: "copies", buttons["Export figure…"]: "exports", buttons["Save data…"]: "saves"}
         foot.addWidget(box)
         return foot
 
@@ -213,6 +209,8 @@ class TimeSeriesWindow(QDialog):
         return self.stack.currentWidget()
 
     def show_page(self, number):
+        if self.pages[number] is not self.page:
+            self.page.leave()
         self.stack.setCurrentIndex(number)
         self.page_buttons[number].setChecked(True)
         self._renew()
@@ -327,7 +325,7 @@ class TimeSeriesWindow(QDialog):
         elif measurer.failed:
             text = "The images could not be measured: the log (View > Log console) says why"
         elif model.placing:
-            names = " and ".join(region.name for region in model.placing)
+            names = " and ".join(model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"
         elif not text:
             text, tip = model.unmeasured()
@@ -338,9 +336,9 @@ class TimeSeriesWindow(QDialog):
         self.stop_button.setVisible(going or model.stopped)
         self.stop_button.setText("Go on" if model.stopped else "Stop")
         there = self.page.has_numbers()
-        for button, tip in self.taking.items():
+        for button, says in self.taking.items():
             button.setEnabled(there)
-            button.setToolTip(tip if there else "There are no numbers yet")
+            button.setToolTip(getattr(self.page, says) if there else "There are no numbers yet")
 
     def _stop_or_go(self):
         if self.model.stopped:
@@ -364,9 +362,9 @@ class TimeSeriesWindow(QDialog):
 
     def save_data(self):
         """The numbers as a CSV file."""
-        path, kind = self._ask("Save data", ".csv", SHOWN_CSV, ALL_CSV)
+        path, kind = self._ask("Save data", ".csv", *self.page.data_kinds)
         if path is not None:
-            sheet = self.page.sheet(all_quantities=kind is ALL_CSV)
+            sheet = self.page.sheet_of(kind)
             self._save(path, lambda: run_in_thread(
                 self, f"Saving {file_stem(path)}…", write_replacing, path,
                 lambda partial: write_csv(partial, sheet), lambda: False,
@@ -419,11 +417,15 @@ class TimeSeriesWindow(QDialog):
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
+        elif self.page.take_key(key):
+            self.page.changed.emit()
         elif does is None or event.modifiers() & ~Qt.KeypadModifier:
             super().keyPressEvent(event)
         else:
             does()
 
-    def closeEvent(self, event):
+    def done(self, result):
+        """It closes, by its button or by Esc."""
+        self.page.leave()
         self.model.close()
-        super().closeEvent(event)
+        super().done(result)

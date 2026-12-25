@@ -343,6 +343,15 @@ class _Image:
         return kelvin_in_beam(self.first_frequency, beam[0], beam[1])
 
     @cached_property
+    def kelvin(self):
+        """The brightness temperature (K) of 1 of its unit, None where it is
+        not known."""
+        kind, scale = _brightness_unit(self.unit)
+        if kind == "beam":
+            return self.kelvin_per_jansky and scale * self.kelvin_per_jansky
+        return scale if kind == "K" else None
+
+    @cached_property
     def noise(self):
         """The RMS in the RMS box, or where the viewer measures it when that
         is blank; NaN when it cannot be measured."""
@@ -473,11 +482,7 @@ class Measured:
     @cached_property
     def brightness(self):
         """The brightness temperature in K of the maximum."""
-        kind, scale = _brightness_unit(self.image.unit)
-        peak = float(self.maximum) * scale
-        if kind == "beam" and self.image.kelvin_per_jansky:
-            return peak * self.image.kelvin_per_jansky
-        return peak if kind == "K" else None
+        return self.image.kelvin and float(self.maximum) * self.image.kelvin
 
     @property
     def noise(self):
@@ -588,7 +593,7 @@ def _row(head, settings, start, suns, measure, arguments):
                 sun = image.sun[:2]
             except _NoPlace:
                 pass
-        return Row(image.frame, values, image.unit, placed, sun, " · ".join(image.notes))
+        return Row(image.frame, values, image.unit, placed, sun, image.kelvin, " · ".join(image.notes))
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)
         return Row(head.frame, None, error=CUT_SHORT if cut_short(head.path) else why(e))

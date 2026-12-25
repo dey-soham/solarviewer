@@ -16,12 +16,12 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale
-from ..processing.series import QUANTITIES, measure_series
+from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
 from .beside import look_beside
-from .measuring import Job, Measurer
+from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer
 from .subject import Subject, Subjects
 
 logger = logging.getLogger(__name__)
@@ -32,6 +32,8 @@ NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
 MJD_1970 = 40587 * 86400.0  # seconds: the plots' times are MJD seconds
 NAMED = 12  # images named in a tooltip, at most
 FOLLOW_SUN = "timeSeries/followSun", True
+UNITS = {name: quantity.unit for name, quantity in (*QUANTITIES.items(), *SOURCE_QUANTITIES.items())}
+THE_LINE = "the line"  # what it is called among the regions
 
 
 class Track(NamedTuple):
@@ -80,12 +82,13 @@ class Model(QObject):
         self.stopped = False  # the user has stopped the measuring
         self._unread = False  # and that while the headers of the images were read
         self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
-        self._channels_wanted = None  # (want_channels)
+        self.finds = NUMBERS  # what the page on screen shows, of measuring.NUMBERS, SOURCE and LINE
+        self._channels_wanted = None  # (want)
         self._asked = ()  # the images whose headers were asked for last
         self._beside_of = ""  # the folder that was looked beside
         self._subjects = Subjects()
-        # Drawn on a copy in other coordinates -> its RegionSpec in the image
-        # itself; None: not found yet, False: there is none
+        # Drawn on a copy in other coordinates -> its RegionSpec (or points) in
+        # the image itself; None: not found yet, False: there is none
         self._specs = {}
         self._going = None  # the image to go to once the window is free
         self.measurer = Measurer(self)
@@ -109,10 +112,11 @@ class Model(QObject):
         if pane is not None and (is_busy() or pane.passing is not None or pane._converting is not None):
             self._look_soon.start()  # (half of it may be there)
             return
-        if pane is not self.pane:
+        joined = pane is not self.pane
+        if joined:
             self._join(pane)
         before, self.subject = self.subject, self._subjects.of(pane)
-        if self.subject != before:
+        if self.subject != before or joined:
             # (images written since are for the user to go on with, too)
             self.stopped = self.stopped and set(before.files) < set(self.subject.files)
             if self.subject.files != before.files or self.subject.written != before.written:
@@ -251,7 +255,11 @@ class Model(QObject):
         """What the images chosen are, besides when they were taken: (at which
         frequency, the rest), "110.74 MHz" and "Stokes I". Of cubes the plane
         is among the rest, and of planes with a frequency each the first is ""."""
-        names, plane, rest = [track.name for track in self.chosen], self.subject.plane, self.subject.settings.stokes
+        return self.facts_of(self.chosen)
+
+    def facts_of(self, tracks):
+        """The same of the images on ``tracks``."""
+        names, plane, rest = [track.name for track in tracks], self.subject.plane, self.subject.settings.stokes
         rest = " · ".join(filter(None, [plane.label, f"Stokes {rest}"]))
         if len(names) > 1:
             return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
@@ -286,11 +294,13 @@ class Model(QObject):
             self._chosen_anew()
 
     def why_not_follow(self):
-        """Why the regions cannot follow the Sun through these images, or ""."""
-        for table in map(self.table, self.subject.regions if self.follow else ()):
-            for note, count in list(table.said.items()) if table is not None else ():
+        """Why the regions, or the line, cannot follow the Sun through these
+        images, or ""."""
+        for name, table in self.tables() if self.follow else ():
+            for note, count in list(table.said.items()):
                 if note.startswith(NOT_MOVED) and count == np.count_nonzero(table.done):
-                    return f"The regions stay at the same pixels: {note[len(NOT_MOVED):]}"
+                    what = "The line stays" if name == THE_LINE else "The regions stay"
+                    return f"{what} at the same pixels: {note[len(NOT_MOVED):]}"
         return ""
 
     def _chosen_anew(self):
@@ -298,12 +308,15 @@ class Model(QObject):
         self._measure_soon.start()
         self.renewed.emit()
 
-    def want_channels(self, how):
-        """All channels of a cube are measured too, while there is a spectrum
-        of them to look at: ``how`` is "on screen" for those of the image on
-        screen, "mean" for those of all images chosen, None for none."""
-        if how != self._channels_wanted:
-            self._channels_wanted = how
+    def want(self, finds, channels=None):
+        """The page on screen shows what a job ``finds``. All channels of a
+        cube are measured too, while there is a spectrum of them to look at:
+        ``channels`` is "on screen" for those of the image on screen, "mean"
+        for those of all images chosen, None for none."""
+        if (finds, channels) != (self.finds, self._channels_wanted):
+            self.finds, self._channels_wanted = finds, channels
+            self._subjects.takes_cuts = finds == LINE
+            self._look_soon.start()
             self.measure()
 
     # -------------------------------------------------------- the numbers
@@ -311,19 +324,52 @@ class Model(QObject):
         """What is measured for ``region`` (a Region; None: the whole image)
         in the ``plane`` of that number, or in the one shown; None while it is
         not known where it is in the files."""
-        settings = self.subject.settings
+        settings, finds = self.subject.settings, SOURCE if self.finds == SOURCE else NUMBERS
         if plane is not None:
             settings = settings._replace(plane=plane)
         if region is None:
-            return Job(settings)
-        drawn = region.drawn
-        spec = drawn.spec if drawn.copy is None else self._specs.get(drawn)
-        return Job(settings, spec, drawn.image if self.follow else None) if spec else None
+            return Job(settings, finds=finds)
+        spec = self._spec_of(region.drawn)
+        return Job(settings, spec, region.drawn.image if self.follow else None, finds) if spec else None
+
+    def _spec_of(self, drawn):
+        """Where in the image itself it was drawn; None while that is not known."""
+        return drawn.spec if drawn.copy is None else self._specs.get(drawn)
 
     def table(self, region, plane=None):
         """The Table of ``region`` in the images of ``series``, or None."""
         job = self.job(region, plane) if self.series is not None else None
         return self.measurer.table(job) if job else None
+
+    def line_job(self):
+        """What is measured along the line of the pane, or None as for ``job``."""
+        line = self.subject.line
+        points = self._spec_of(line.drawn) if line is not None else None
+        if not points:
+            return None
+        return Job(self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow)
+
+    @property
+    def cut(self):
+        """The values along the line (a measuring.Cut), or None."""
+        job = self.line_job() if self.series is not None else None
+        return self.measurer.table(job) if job else None
+
+    @property
+    def _measured_regions(self):
+        """The regions the page on screen is of, None for the whole image."""
+        placed = [region for region in self.subject.regions if self.job(region)]
+        if self.finds == SOURCE:  # (the brightest source of all, while there is no region)
+            return placed if self.subject.regions else [None]
+        return [None, *placed]
+
+    def tables(self):
+        """(whose it is, a Table) of all that the page on screen shows."""
+        if self.series is None:
+            return []
+        if self.finds == LINE:
+            return [(THE_LINE, self.cut)] if self.cut is not None else []
+        return [(region.name if region else "the whole image", self.table(region)) for region in self._measured_regions]
 
     def values(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, its unit): in the unit
@@ -334,12 +380,14 @@ class Model(QObject):
         values, unit = table.values[quantity], table.unit
         if len(table.common) > 1:
             values = np.where(table.units == unit, values, np.nan)
-        measure = QUANTITIES[quantity].unit
-        if self.subject.unit == "k" and flux_scale(unit) == "jy" and measure(unit) == unit:
-            # (the pane shows K: a beam's K per Jy, from the highest value in both)
-            with np.errstate(divide="ignore", invalid="ignore"):
-                values, unit = values * (table.values["tb"] / table.values["max"]), "K"
+        measure = UNITS[quantity]
+        if self.in_kelvin(unit) and measure(unit) == unit:
+            values, unit = values * table.kelvin, "K"
         return values, measure(unit)
+
+    def in_kelvin(self, unit):
+        """Whether what is in ``unit`` is shown in K, as the pane shows it."""
+        return self.subject.unit == "k" and flux_scale(unit) == "jy"
 
     def measure(self):
         """Find what is not known yet of the images chosen (or only tell how
@@ -349,15 +397,20 @@ class Model(QObject):
         if not self.stopped and (is_busy() or self._player.playing or self.pane.passing is not None):
             self._measure_soon.start()
             return
-        for region in self.subject.regions:
-            if region.drawn.copy is not None and region.drawn not in self._specs:
-                self._specs[region.drawn] = None
+        for drawn in self._drawn():
+            if drawn.copy is not None and drawn not in self._specs:
+                self._specs[drawn] = None
                 threading.Thread(
-                    target=self._place, args=(region.drawn, self.subject.settings), name="time-series", daemon=True
+                    target=self._place, args=(drawn, self.subject.settings), name="time-series", daemon=True
                 ).start()
-        regions = [None, *(region for region in self.subject.regions if self.job(region))]
         order, shown = self._order(), self.subject.settings.plane
-        parts = [([self.job(region) for region in regions], order)]
+        if self.finds == LINE:
+            parts = [([job], order) for job in [self.line_job()] if job]
+        else:
+            regions = self._measured_regions
+            jobs = [self.job(region) for region in regions]
+            # (the numbers of all regions are found at once, sources one by one)
+            parts = [(jobs, order)] if self.finds == NUMBERS else [([job], order) for job in jobs]
         if self._channels_wanted is not None:
             if self._channels_wanted == "on screen":
                 order = np.array([] if self.on_screen is None else [self.on_screen], int)
@@ -372,18 +425,31 @@ class Model(QObject):
         """The file of the image at ``place``, from the folder of all of them."""
         return os.path.relpath(self.series.frames[place].path, self.folder)
 
+    def _drawn(self):
+        """All that was drawn on an image, to be measured (each a Drawn)."""
+        line = self.subject.line
+        return [region.drawn for region in self.subject.regions] + ([line.drawn] if line is not None else [])
+
+    def _named(self, spec):
+        """The names of the regions, and of the line, whose place in the images
+        themselves is ``spec``: None is still being found, False not there."""
+        named = [(region.name, region.drawn) for region in self.subject.regions]
+        if self.subject.line is not None and self.finds == LINE:
+            named.append((THE_LINE, self.subject.line.drawn))
+        return [name for name, drawn in named if self._specs.get(drawn, "") is spec]
+
     @property
     def placing(self):
-        """The regions whose place in the images themselves is being found."""
-        return [region for region in self.subject.regions if self._specs.get(region.drawn, "") is None]
+        """The names of those whose place in the images themselves is being
+        found."""
+        return self._named(None)
 
     def lacks(self, quantity):
         """Whether ``quantity`` is known of none of the images chosen, though
         all of them are measured."""
-        tables = [self.table(region) for region in (None, *self.subject.regions)]
-        wanted = self.wanted
-        return tables[0].done[wanted].all() and not any(
-            np.isfinite(table.values[quantity][wanted]).any() for table in tables if table is not None
+        tables, wanted = [table for _name, table in self.tables()], self.wanted
+        return bool(tables) and tables[0].done[wanted].all() and not any(
+            np.isfinite(table.values[quantity][wanted]).any() for table in tables
         )
 
     def unmeasured(self):
@@ -391,8 +457,9 @@ class Model(QObject):
         which they are and why; two empty texts if there is none."""
         if self.series is None:
             return "", ""
-        lost = [region.name for region in self.subject.regions if self._specs.get(region.drawn) is False]
-        errors, frames = self.table(None).errors, self.series.frames
+        lost = [f"{name[0].upper()}{name[1:]}" for name in self._named(False)]
+        tables = self.tables()
+        errors, frames = tables[0][1].errors if tables else {}, self.series.frames
         chosen = self.wanted if errors else ()
         why = {place: text for place, text in list(errors.items()) if chosen[place]}
         why.update((place, frame.error) for place, frame in enumerate(frames) if frame.error)
@@ -419,10 +486,12 @@ class Model(QObject):
         order = np.array(self.series.times(), int)
         order = order[wanted[order]]
         order = order[spread(len(order))] if len(order) else order
-        if self.on_screen is not None:
+        first = np.zeros(len(order), bool)
+        if self.finds == LINE and self.track_on_screen() is not None:
+            first = np.isin(order, self.track_on_screen().places)  # (whose map is on screen)
+        elif self.on_screen is not None:
             first = np.isin(order, self.series.spectrum(self.on_screen))
-            order = np.concatenate([order[first], order[~first]])
-        return order
+        return np.concatenate([order[first], order[~first]])
 
     def stop(self):
         """Find nothing more for now: the user has what is needed."""
@@ -439,16 +508,20 @@ class Model(QObject):
             self.measure()
 
     def _place(self, drawn, settings):
-        """On a thread: where a region drawn on a copy of an image in other
-        coordinates is in the image itself."""
+        """On a thread: where a region, or a line, drawn on a copy of an image
+        in other coordinates is in the image itself."""
         path, signature = drawn.copy
-        spec = None
+        spec, is_line = None, not hasattr(drawn.spec, "shape")
         try:
-            rows = measure_series([drawn.image], settings, [drawn.spec], ["max"], reference=path, follow_sun=True)["rows"]
-            if file_signature(path) == signature and "Not moved" not in rows[0].note and rows[0].placed:
-                spec = rows[0].placed[0]
+            how = dict(reference=path, follow_sun=True)
+            if is_line:
+                (row,) = cut_series([drawn.image], settings, drawn.spec, **how)["rows"]
+            else:
+                (row,) = measure_series([drawn.image], settings, [drawn.spec], ["max"], **how)["rows"]
+            if file_signature(path) == signature and "Not moved" not in row.note and row.placed:
+                spec = row.placed if is_line else row.placed[0]
         except Exception:
-            logger.exception("A region could not be placed in the image")
+            logger.exception("What was drawn could not be placed in the image")
         if not sip.isdeleted(self):
             self._placed.emit(drawn, spec)
 
@@ -459,7 +532,10 @@ class Model(QObject):
             for region in self.subject.regions:
                 if region.drawn == drawn:
                     self._subjects.forget(self.pane, region.key)
-                    self._look_soon.start()
+            line = self.pane.distance_line if self.pane is not None else None
+            if line is not None and line.drawn == drawn:
+                line.drawn = None
+            self._look_soon.start()
             return
         self.measure()
         self.renewed.emit()
@@ -493,6 +569,17 @@ class Model(QObject):
             pane.region_marks = marks
             pane._region_layer.update()
 
+    def put_line(self):
+        """The line on the image is where it is measured in the image on screen."""
+        pane, cut = self.pane, self.cut
+        if cut is None or self.on_screen is None or pane.distance_line is None or pane.converted_to()[0] is not None:
+            return
+        points = cut.placed[self.on_screen]
+        if np.isfinite(points).all() and np.abs(points - pane.distance_line.points).max() > 0.01:
+            self._subjects.put_line(pane, points.tolist())
+            for layer in pane.series_layers:
+                layer.update()
+
     # ------------------------------------------------ the image on screen
     def _images_move(self, _pane):
         """Another image is on screen; while images pass by, the processes
@@ -512,10 +599,14 @@ class Model(QObject):
         """Another image may be on screen."""
         place = self._place_on_screen()
         if place != self.on_screen:
-            self.on_screen = place
-            if self._channels_wanted == "on screen" and self.subject.channels:
+            before, self.on_screen = self.on_screen, place
+            others = self.finds == LINE and self.measurer.measuring and not self._at_one_frequency(before, place)
+            if others or self._channels_wanted == "on screen" and self.subject.channels:
                 self._measure_soon.start()
             self.moved.emit()
+
+    def _at_one_frequency(self, *places):
+        return len({self.series.frequency_of(place) if place is not None else None for place in places}) == 1
 
     def place_on(self, track):
         """Where in ``track`` the image on screen is, or the one there at its
