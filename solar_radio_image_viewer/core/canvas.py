@@ -225,7 +225,7 @@ class CanvasMixin:
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
     ``annotation_picture_stale``, ``_annot_refresh``, ``init_annotations``,
     ``cursor_readout``, ``image_plot``, ``init_region_editor``, ``_is_panning``,
-    ``_in_measurement_mode``, ``_on_measure_key``,
+    ``_in_measurement_mode``, ``_on_measure_key``, ``overview_open``,
     ``_profile_method``, ``_profile_mode``, ``profile_action``, ``ruler_action``,
     ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
@@ -294,9 +294,10 @@ class CanvasMixin:
         self.show_empty_hint()
 
     def _show_canvas_page(self, shown=True):
-        """The canvas in place of the empty state (or back)."""
+        """The canvas in place of the empty state (or back). An overview of the
+        folder stays while images come and go behind it."""
         stack = getattr(self, "_canvas_stack", None)
-        if stack is not None:
+        if stack is not None and not (shown and self.overview_open()):
             stack.setCurrentIndex(1 if shown else 0)
 
     def prepare_unseen(self):
@@ -496,6 +497,8 @@ class CanvasMixin:
             self.zoom_in()
         elif key == Qt.Key_Minus:
             self.zoom_out()
+        elif key in _ARROW_PAN_STEPS and self.overview_open():
+            self._overview.grid.go(key, event.modifiers())
         elif key in _ARROW_PAN_STEPS:
             self.pan_view(*_ARROW_PAN_STEPS[key])
         elif key in TOOL_KEYS:
@@ -642,7 +645,8 @@ class CanvasMixin:
     def _preview_view(self, ax):
         """Show the new view as the last drawn picture, redrawing once it settles."""
         self._settle_timer.start()
-        if not self._view_preview.isVisible() and not self._start_preview(ax):
+        # (it is hidden with the canvas, while the overview is in its place)
+        if self._view_preview.isHidden() and not self._start_preview(ax):
             self.canvas.draw_idle()
             return
 
@@ -756,7 +760,7 @@ class CanvasMixin:
         """Redraw properly; the picture goes away when the drawing is done.
         The page hears of the settled view (the other panes may follow)."""
         self._settle_timer.stop()
-        if self._view_preview.isVisible():
+        if not self._view_preview.isHidden():
             self.canvas.draw_idle()
         page = getattr(self, "page", None)
         if page is not None:
@@ -767,7 +771,7 @@ class CanvasMixin:
         be drawn where it came to."""
         return self._is_panning or any(
             timer.isActive() for timer in (self._zoom_timer, self._settle_timer)
-        ) or self._view_preview.isVisible()
+        ) or not self._view_preview.isHidden()
 
     def _on_canvas_drawn(self, event):
         ax = self._nav_axes()

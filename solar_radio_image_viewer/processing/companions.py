@@ -294,6 +294,23 @@ class Around:
             return "No time in its header, to find those of the other frequencies by"
         return f"No image of another frequency within {self._near():.3g} s of this one"
 
+    def by_time(self):
+        """All its images by the time they belong to: for each time, in order,
+        (the index in ``series`` of the image it is the time of, the indices
+        of all that belong to it). They are the spectra of the images at the
+        frequency of the image itself, and of those at others that belong to
+        none of these: at times when it has no image."""
+        series, own = self.series, self.series.frequency_of(self.index)
+        order = series.times()
+        first = [index for index in order if own is not None and series.frequency_of(index) == own]
+        rest = [index for index in order if series.frequency_of(index) not in (None, own)]
+        together, placed = {}, set()
+        for index in (*first, *rest):
+            if index not in placed:
+                together[index] = [other for other in series.spectrum(index) if other not in placed]
+                placed.update(together[index])
+        return [(index, together[index]) for index in order if index in together]
+
     def _near(self):
         """How far in time an image of another may be (Series.spectrum's rule)."""
         series = self.series

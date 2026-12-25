@@ -16,6 +16,7 @@ REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool
 ANNOTATION_NEEDED = "Select an annotation first, with the Annotate tool (A)"
 ANNOTATIONS_NEEDED = "There are no annotations on this image"
 CUBE_NEEDED = "This image is no cube: it has one plane"
+NOT_ON_SERVER = "Not of images on a server: all of the folder would have to be fetched"
 ITSELF_NEEDED = "Not of a difference: show the image itself first, with Image > Difference > Off"
 IN_SOLAR_XY = "Of a difference: show it in Solar XY, then export it as FITS"
 IN_KELVIN = "Of a difference: show it in K, then export it as FITS"

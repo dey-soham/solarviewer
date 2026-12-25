@@ -80,7 +80,8 @@ from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
-from .core.playback import PlaybackMixin
+from .core.overview import OverviewMixin
+from .core.playback import TYPED, PlaybackMixin
 from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
@@ -172,6 +173,7 @@ class SolarRadioImageTab(
     ImageStatsMixin,
     SolarEventsMixin,
     PlaybackMixin,
+    OverviewMixin,
     QWidget,
 ):
     def __init__(self, parent=None, tab_name="", on_stage=None):
@@ -1147,6 +1149,8 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        if self._overview is not None:
+            self._overview.close_down()
         self._drop_copies()
         self.figure.clear()
         self.image_plot = None
@@ -1545,7 +1549,10 @@ class SolarRadioImageViewerApp(
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
-                current_tab.page.player.stop()
+                player = current_tab.page.player
+                if not (player.playing or isinstance(self.focusWidget(), TYPED)):
+                    current_tab.close_overview()  # (a movie stops first, a field is left first)
+                player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
         elif (

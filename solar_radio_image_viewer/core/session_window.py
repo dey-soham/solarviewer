@@ -276,6 +276,26 @@ class SessionsMixin:
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening
+    def open_side_by_side(self, pane, images):
+        """Open ``images``, [(path, the range it is to be in, or None)], in the
+        panes of a new tab, each shown as ``pane`` shows its own."""
+        files = Files()
+        state, states = self._pane_state(pane, files), []
+        for path, span in images:
+            display = state["display"] if span is None else {**state["display"], "range": list(span)}
+            states.append({**state, "file": files.name(path), "display": display})
+        session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
+        self._restoring, self._before = True, self.session_state(Files())
+        try:
+            opened = self._restore(session, files, False, f"{len(images)} images")
+        finally:
+            self._restoring, self._before = False, None
+        if opened:
+            page = self.tab_widget.currentPage()
+            page.sync_all()  # (one of another size opened whole)
+            if len(page.panes) == len(images):
+                self.statusBar().showMessage(f"{len(images)} images side by side")
+
     def _open_kept_as(self, name, path, kept):
         """Open the session in the file ``path``, called ``name``, where the
         user says to, if images are open. Whether it is, None if they

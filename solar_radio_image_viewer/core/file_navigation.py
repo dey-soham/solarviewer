@@ -203,11 +203,11 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``contour_layers``, ``converted_to``,
+    ``_against``, ``close_overview``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``plane``,
-    ``_plane_asked``, ``plane_count``, ``_plane_read``,
+    ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_refresh_overview_button``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
@@ -272,6 +272,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
+                self.close_overview()  # (what was picked is to be seen)
                 remember_image(path)
                 keep_picture(path, drawer(self.image_plot))
                 self.show_status_message(self.with_range_note(
@@ -284,6 +285,32 @@ class FileNavigationMixin:
         if not loaded:
             self._name_unopened(path)
         return loaded
+
+    def open_beside(self, path):
+        """Go over to ``path``, an image of another folder (that of another
+        frequency), as a step goes to the next one of its own: what is seen of
+        it, and how, stays. Its folder is stepped through from then on.
+        Returns what _load_file_index does."""
+        folder, pattern = os.path.dirname(path), _own_pattern(path)
+        try:
+            files = run_in_thread(
+                self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, pattern
+            )
+        except Cancelled:
+            return None
+        except OSError as e:
+            files = []
+            logger.warning(f"Could not list {folder}: {e}")
+        if path not in files:
+            self.show_status_message(f"{os.path.basename(path)} is not there any more")
+            return False
+        before = self._file_base_dir, self._file_filter_pattern, self._file_list, self._file_list_index
+        self._file_base_dir, self._file_filter_pattern, self._file_list = folder, pattern, files
+        shown = self._load_file_index(files.index(path))
+        if not shown and self.source_path() != path:  # (the image stayed)
+            self._file_base_dir, self._file_filter_pattern, self._file_list, self._file_list_index = before
+            self._update_nav_buttons()
+        return shown
 
     def _go_over_to(self, path):
         """The image at ``path`` is read, and takes the place of the one the
@@ -706,6 +733,7 @@ class FileNavigationMixin:
             button.setEnabled(opened)
             name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+        self._refresh_overview_button()
         self.timeline.show_place()
 
         folder = self._remote_base_dir if self._is_remote_mode else self._file_base_dir

@@ -82,8 +82,9 @@ class HelpMixin:
     # keys (roi_stats.py _on_region_key), the annotations' (annotations.py
     # _annot_key), the ruler's and the profile's (measuring.py
     # _on_measure_key), keyPressEvent below (Space, Enter, Esc), the file
-    # navigation shortcuts ([ ] { }) and the window's tab keys (menus.py
-    # _create_tab_keys); keep this list in step with them.
+    # navigation shortcuts ([ ] { }), the overview's (ui/picture_grid.py) and
+    # the window's tab keys (menus.py _create_tab_keys); keep this list in step
+    # with them.
     VIEW_KEYS = [
         ("R", "Reset the view"),
         ("1", "Zoom to 1° × 1°"),
@@ -116,6 +117,16 @@ class HelpMixin:
         ("Ctrl+PgDown  or  Ctrl+PgUp", "Next / previous tab"),
     ]
 
+    OVERVIEW_KEYS = [
+        ("Arrow keys  or  Home, End, Page", "Go from picture to picture; with Shift, select them on the way"),
+        ("Enter  or  Double-click", "Show that image"),
+        ("Esc", "Go back to the image it was opened from"),
+        ("Ctrl+Space  or  Ctrl+Click", "Select one more, or one less"),
+        ("Ctrl+A  or  Drag", "Select all of them, or those the box touches"),
+        ("Ctrl+C", "Copy the names of the selected images"),
+        ("Ctrl+Scroll", "Larger or smaller pictures"),
+    ]
+
     IMAGE_KEYS = VIEW_KEYS + TOOL_KEYS + FILE_KEYS
 
     MOUSE_GESTURES = [
@@ -135,6 +146,7 @@ class HelpMixin:
                 ("Moving in the image", self.VIEW_KEYS),
                 ("Tools under the image", self.TOOL_KEYS),
                 ("Files and tabs", self.FILE_KEYS),
+                ("In the overview", self.OVERVIEW_KEYS),
                 ("With the mouse", self.MOUSE_GESTURES),
             ],
             self._menu_shortcuts(),

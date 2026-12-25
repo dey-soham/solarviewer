@@ -92,6 +92,8 @@ class PaneTimeline(QObject):
     the images at the frequency of the one on screen by the time they were
     taken (as the file list has them, until their headers are read)."""
 
+    changed = pyqtSignal()  # another image is on screen, or there are others along it
+    measured = pyqtSignal()  # more of the curve is known
     _read = pyqtSignal(object, object)  # (a file list, the Series of it), from a thread
 
     def __init__(self, pane):
@@ -111,6 +113,7 @@ class PaneTimeline(QObject):
         self._quantity = name if name in CURVES else CURVE[1]
         self._by_region = settings.value(*OF_REGION, type=bool)
         self._of = None  # what the curve is of
+        self.peaks_asked = False  # they are wanted while the strip is hidden, too
         self._curve = LightCurve(self)
         self._curve.grown.connect(self._show_curve)
         self._measure_soon = QTimer(self, singleShot=True, interval=MEASURE_MS)
@@ -157,6 +160,17 @@ class PaneTimeline(QObject):
         """The image nearest in time to ``when`` (seconds), None without times."""
         return None if self._line is None else self._line.nearest(when)
 
+    @property
+    def frequency(self):
+        """What the images along it were taken at, in Hz, or None."""
+        return self._frequency
+
+    @property
+    def left_out(self):
+        """What is in the pane's file list but has no place here: (path, why)."""
+        frames = self._series.frames if self._series is not None else ()
+        return [(frame.path, frame.error) for frame in frames if frame.error]
+
     # ---------------------------------------------------- the images there are
     def join(self, player):
         """The pane is in a page now, whose player plays its images."""
@@ -199,6 +213,7 @@ class PaneTimeline(QObject):
         if self._line is not None and step is not None and step not in self._line.places:
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
+        self.changed.emit()
 
     def _on_screen(self):
         """The image on screen, as the file list has it, or None."""
@@ -266,6 +281,7 @@ class PaneTimeline(QObject):
             self._pane.page.refresh_timelines()
         self._show_player()
         self.renew_curve()
+        self.changed.emit()
 
     @property
     def wanted(self):
@@ -310,11 +326,30 @@ class PaneTimeline(QObject):
 
     def _images_move(self, _pane):
         """While images go by, the processes make pictures of them."""
+        self.give_way()
+
+    def give_way(self):
+        """The processes have something more urgent to do than the curve."""
         self._curve.rest()
         self._measure_soon.start()
 
+    def peaks(self):
+        """(the highest value of each of the ``steps``, of the region the curve
+        is of if it is of one; whether it is known by now), None while there
+        is nothing to measure."""
+        if self._of is None:
+            return None
+        curve = self._curve.of(self._of, self.steps)
+        return curve.values["max"], curve.done
+
+    def ask_peaks(self, asked):
+        """Have them measured, whether the strip shows a curve or not."""
+        self.peaks_asked = asked
+        if asked:
+            self._measure_soon.start()
+
     def _measure(self):
-        if self._of is None or not self.strip.isVisible():
+        if self._of is None or not (self.strip.isVisible() or self.peaks_asked):
             return
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
@@ -335,6 +370,7 @@ class PaneTimeline(QObject):
         self._show_caption()
         if self._hovered >= 0:
             self._show_bubble()
+        self.measured.emit()
 
     def _show_caption(self):
         """What the curve is of, in words."""
