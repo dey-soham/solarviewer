@@ -23,6 +23,7 @@ from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
+from ..utils.saved_settings import saved
 from .light_curve import CURVES
 from .session import SUFFIX
 
@@ -118,7 +119,7 @@ class CommandPaletteMixin:
             self.command_palette.close()
             return
         pane = self.tab_widget.currentWidget()
-        used = QSettings("SolarViewer", "SolarViewer").value(LAST_USED, [], type=list)
+        used = saved(LAST_USED, [])
         files = FolderFiles(pane._file_list, os.path.basename, pane.open_listed) if pane._file_list else None
         palette = CommandPalette(self, window_entries(self), self._run_entry, used, files)
         palette.closed.connect(lambda: setattr(self, "command_palette", None))
@@ -130,9 +131,8 @@ class CommandPaletteMixin:
         if entry.place.split(" › ")[0] not in WHILE_IT_PLAYS:
             self.settle_player(ends=False)
         if entry.lasting:
-            settings = QSettings("SolarViewer", "SolarViewer")
-            before = [key for key in settings.value(LAST_USED, [], type=list) if key != entry.key]
-            settings.setValue(LAST_USED, [entry.key, *before][:REMEMBERED])
+            before = [key for key in saved(LAST_USED, []) if key != entry.key]
+            QSettings("SolarViewer", "SolarViewer").setValue(LAST_USED, [entry.key, *before][:REMEMBERED])
         entry.run()
 
 

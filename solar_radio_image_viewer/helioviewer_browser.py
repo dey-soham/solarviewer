@@ -75,6 +75,7 @@ from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
 from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
+from .utils.saved_settings import saved
 from .video.ui.progress import WorkDialog
 
 logger = logging.getLogger(__name__)
@@ -1234,12 +1235,11 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
     def _restore_settings(self):
         span = self.settings.value(KEY.format("span"), 3600)
         step = self.settings.value(KEY.format("step"), "")
-        self._check_choice(self.span_group, SPANS, None if span in ("", None, "None") else int(span))
-        self._check_choice(self.step_group, STEPS, None if step in ("", None, "None") else int(step))
-        fps = self.settings.value(KEY.format("fps"), 4, type=int)
-        self.playback.set_fps(fps)
+        self._check_choice(self.span_group, SPANS, None if span in ("", None, "None") else saved(KEY.format("span"), 3600, self.settings))
+        self._check_choice(self.step_group, STEPS, None if step in ("", None, "None") else saved(KEY.format("step"), 0, self.settings) or None)
+        self.playback.set_fps(saved(KEY.format("fps"), 4, self.settings))
         # (a list that was dragged shut is back; what the window has beyond the two goes to the image)
-        width = self.settings.value(KEY.format("list_width"), 0, type=int) or LIST_WIDTH
+        width = saved(KEY.format("list_width"), LIST_WIDTH, self.settings) or LIST_WIDTH
         self.splitter.setSizes([width, LIST_WIDTH])
 
     def _reopen(self):

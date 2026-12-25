@@ -4,9 +4,9 @@ image that no preset (core/presets.py) is for, which is chosen in Preferences.
 """
 
 import matplotlib
-from PyQt5.QtCore import QSettings
 
 from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
+from ..utils.saved_settings import saved
 from .stretch_combo import STRETCHES
 
 # The colormaps offered first; a search finds the others
@@ -42,12 +42,11 @@ DIFFERENCE_RANGE = "p01_999"
 
 def usual_look():
     """(stretch, colormap, gamma) of an image that no preset is for."""
-    settings = QSettings("SolarViewer", "SolarViewer")
-    stretch = settings.value(*USUAL_STRETCH)
+    stretch = saved(*USUAL_STRETCH)
     return (
         stretch if stretch in STRETCHES else USUAL_STRETCH[1],
         _colormap(USUAL_CMAP),
-        min(max(settings.value(*USUAL_GAMMA, type=float), GAMMA_MIN), GAMMA_MAX),
+        min(max(saved(*USUAL_GAMMA), GAMMA_MIN), GAMMA_MAX),
     )
 
 
@@ -59,7 +58,7 @@ def difference_look(ratio=False):
 
 def _colormap(setting):
     """The colormap a setting has, or its value until one is chosen."""
-    cmap = QSettings("SolarViewer", "SolarViewer").value(*setting)
+    cmap = saved(*setting)
     if cmap not in matplotlib.colormaps:  # (one of sunpy's, if anything)
         ensure_solar_colormaps()
     return cmap if cmap in matplotlib.colormaps else setting[1]

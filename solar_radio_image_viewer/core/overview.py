@@ -64,6 +64,7 @@ from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
 from ..ui.widgets import empty_note, empty_page, link_button, segmented
+from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
 from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
@@ -294,7 +295,7 @@ class Overview(QWidget):
         self._size.setFixedWidth(96)
         self._size.setRange(SMALLEST // STEP, LARGEST // STEP)
         self._size.setPageStep(2)
-        self._size.setValue(round(settings.value(*SIZE, type=int) / STEP))
+        self._size.setValue(round(saved(*SIZE) / STEP))
         self._size.valueChanged.connect(self._resize_pictures)
         layout.addWidget(self._size)
         # What goes first in a narrow pane

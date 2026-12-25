@@ -92,6 +92,7 @@ from .spectrum_canvas import OverviewStrip, PyQtGraphSpectrumCanvas, frequency_t
 from .viewer_link import ViewerLink
 from ..ui.free_dialogs import free_modal_dialogs
 from ..ui.geometry import fit_to_screen
+from ..utils.saved_settings import saved
 
 
 class _ControlScroll(ScrollPage):
@@ -766,9 +767,7 @@ class MainWindow(
         self.mainSplitter.addWidget(panel)
         self.mainSplitter.setStretchFactor(0, 1)
         self.mainSplitter.setStretchFactor(1, 0)
-        width = QSettings("SolarViewer", "DynamicSpectrumViewer").value(
-            "panel/width", self.PANEL_WIDTH, type=int
-        )
+        width = saved("panel/width", self.PANEL_WIDTH, QSettings("SolarViewer", "DynamicSpectrumViewer"))
         width = min(max(width, self.PANEL_LIMITS[0]), self.PANEL_LIMITS[1])
         self.mainSplitter.setSizes([max(1, self.width() - width), width])
         self.mainSplitter.splitterMoved.connect(

@@ -22,11 +22,12 @@ from PyQt5.QtWidgets import QApplication
 
 from .. import NO_CASA_LOOK, configure_casa
 from ..processing.casa_data import LOOK_FOR_NEWER
+from ..utils.saved_settings import saved
 from .activity import start_indicator
 from .styles import theme_manager
 
 SETTINGS = ("SolarViewer", "SolarViewer")
-LOWEST_UI_SCALE = 0.5
+LOWEST_UI_SCALE, LARGEST_UI_SCALE = 0.5, 2.0
 UI_SCALE_STEP = 0.05
 
 # The name of the desktop file install_utils writes, so that the desktop shows
@@ -220,9 +221,9 @@ def _setup_scaling(platform=None, scales=None):
     policy = getattr(Qt, "HighDpiScaleFactorRoundingPolicy", None)
     if policy is not None:
         QApplication.setHighDpiScaleFactorRoundingPolicy(policy.PassThrough)
-    ui_scale = QSettings(*SETTINGS).value("ui_scale_factor", 1.0, type=float)
-    # A value saved by an older version, or before the display changed, must
-    # not lock the user out of the application
+    # A value saved by an older version, edited by hand, or from before the
+    # display changed must not lock the user out of the application
+    ui_scale = min(saved("ui_scale_factor", 1.0), LARGEST_UI_SCALE)
     if ui_scale < 1.0:
         ui_scale = max(ui_scale, smallest_ui_scale(_measure_display_scale(platform, scales)))
     if ui_scale != 1.0:
