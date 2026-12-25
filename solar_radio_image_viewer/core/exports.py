@@ -454,9 +454,37 @@ class ExportsMixin:
         panes = self._drawn_panes(tab) if tab is not None else None
         if panes is None:
             return
+        if tab.selected_in_overview():
+            self.export_selection(tab)
+            return
         from ..dialogs.export_figure import ExportFigureDialog
 
         dialog = ExportFigureDialog(self, tab, panes, self._save_figure)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def export_selection(self, tab):
+        """The same of the images selected in the overview of ``tab``."""
+        why = tab.why_no_figure()
+        if why:
+            self.statusBar().showMessage(why, 8000)
+            return
+        tab.page.player.stop()
+        try:
+            images, cells, left_out = tab.read_selected()
+        except Cancelled:
+            return
+        if not images:
+            detail = "\n".join(f"{one.path}: {one.left_out}" for one in left_out)
+            show_error(self, "Export figure", "None of the images selected can be shown.", detail)
+            return
+        from ..dialogs.export_figure import ExportFigureDialog
+        from ..dialogs.export_selection import ExportSelectionDialog
+
+        if len(images) > 1:
+            dialog = ExportSelectionDialog(self, images, cells, left_out, self._save_figure)
+        else:
+            dialog = ExportFigureDialog(self, images[0], {images[0]: (0, 0)}, self._save_figure)
         dialog.exec_()
         dialog.deleteLater()
 

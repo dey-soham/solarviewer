@@ -338,10 +338,10 @@ def strip_beside(ax, gap_pt, width_pt, along=()):
     ``along``."""
     from matplotlib.transforms import Bbox
 
-    def locate(_axes, _renderer):
+    def locate(axes, _renderer):
         for beside in (ax, *along):
             beside.apply_aspect()
-        figure = ax.figure  # (or the part of one that has the axes)
+        figure = axes.figure  # (or the part of one that has the strip)
         boxes, scale = [beside.bbox for beside in along or (ax,)], figure.dpi / 72.0
         left = ax.bbox.x1 + gap_pt * scale
         low, high = min(box.y0 for box in boxes), max(box.y1 for box in boxes)

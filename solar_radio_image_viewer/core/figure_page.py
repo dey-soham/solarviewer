@@ -1,6 +1,6 @@
 """
-A page for a file: one pane, or all those of a compare page as the panels of
-one figure.
+A page for a file: one pane, or several as the panels of one figure, those of a
+compare page or images that are not open (core/unopened.py).
 
 Each pane draws itself on its panel (core/pane_figure.py), with its text, lines
 and gaps as they are on the screen. Then it is measured how much room what
@@ -8,21 +8,27 @@ stands round the images takes, and the images get all the rest: nothing is cut
 off, and nothing is blank that need not be. What the panels have in common is
 written once. The page is written larger or smaller for text of the size wanted
 (processing/figure_files.py).
+
+Many images take a second or two: page_in_steps draws them bit by bit, for a
+window that goes on answering meanwhile.
 """
 
 import itertools
+import math
 import re
+from string import ascii_lowercase
+from typing import Mapping, NamedTuple
 
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 from matplotlib.gridspec import SubplotParams
 
-from ..processing.figure_files import pixels, size_in_pixels, write_figure
-from ..processing.plot_style import strip_beside
+from ..processing.figure_files import pixels, pixels_in_steps, size_in_pixels, write_figure
+from ..processing.plot_style import clear_figure, strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
-from .pane_figure import AS_ON_SCREEN, draw_pane, look
+from .pane_figure import AS_ON_SCREEN, draw_in_look, look
 from .rendering import CB_GAP_PT, CB_WIDTH_PT
 
 INCH = 25.4  # mm
@@ -30,20 +36,35 @@ INCH = 25.4  # mm
 # In inches of the page as it is drawn
 EDGE = 3 / 72  # blank round the page
 GAP = 10 / 72  # blank between two panels
-NAME_GAP = 6 / 72  # and between the panels and the name of an axis of them all
+NAME_GAP = 6 / 72  # and between the panels and what is written for several of them
 SMALLEST_IMAGE = 0.5
 TALLEST = 250 / INCH  # a page whose height nobody chose, as it is written
 # What stands round an image in the usual style (as _Panel.measure has it): with
 # this for a first guess it is measured at nearly the size it ends up in
 USUAL = np.array([44, 69.4, 17.6, 38.9, 0]) / 72
 TICKS = 3 / 72  # what is left at a side without numbers
+# For columns_for: the usual room between two columns and two rows of images of
+# one field; an image narrower than this has none for its time in the corner
+BETWEEN = 22 / 72, 17 / 72
+SNUG = 1.0
+HALF_A_PAGE = 120 / INCH  # how tall a page of many images is best, as it is written
 MEASURED = 0.2  # inches: no image is placed with a longer side smaller than this, to be measured
+CORNER = (7, -6)  # points: how far from the corner of its image a letter is
 
 WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
 
 class NoRoom(Exception):
     """What stands round the images leaves no room for them."""
+
+
+class Words(NamedTuple):
+    """What a page says of images that have no titles of their own."""
+
+    title: str = ""  # over them all
+    corners: Mapping = {}  # pane -> the facts in the corner of its image, after its letter
+    heads: tuple = ()  # over the columns
+    sides: tuple = ()  # beside the rows
 
 
 class Page:
@@ -62,54 +83,142 @@ class Page:
         with busy(), look(self._dark):
             return pixels(self.figure, self._scale, dpi, transparent)
 
+    def pixels_in_steps(self, dpi, transparent=False):
+        """The same as a generator, as page_in_steps."""
+        return pixels_in_steps(self.figure, self._scale, dpi, transparent)
+
+    def clear(self):
+        """Give the memory of its images back: it is not shown any more."""
+        for part in self.figure.subfigs:
+            clear_figure(part)
+
     def write(self, path, kind, dpi, transparent=False):
         with busy(), look(self._dark):
             write_figure(self.figure, path, kind, self._scale, dpi, transparent)
 
 
 def draw_page(
-    places, text=None, width=None, height=None, dark=False, shown=AS_ON_SCREEN, letters=False, compact=False
+    places, text=None, width=None, height=None, dark=False, shown=AS_ON_SCREEN, letters=False, compact=False, words=None
 ):
-    """The page with the panes of ``places`` (pane -> (row, column)), all of
-    which have drawn their image.
+    """The :class:`Page` with the panes of ``places`` (pane -> (row, column)),
+    all of which have drawn their image.
 
     ``width`` and ``height`` in mm; without a width the images are as large as
     on the screen, and without a height the page is as tall as they need.
     ``text`` is the size of the axis labels in points (None: as on the screen),
     to which all other text keeps its proportion. ``letters``: (a), (b)… in the
-    images. ``dark``, ``shown`` and ``compact`` as for draw_pane. Raises NoRoom
-    if the text is too large for the page."""
+    images. ``dark``, ``shown`` and ``compact`` as for draw_pane. ``words``
+    stand on the page for the titles of the panes. Raises NoRoom if the text is
+    too large for the page."""
+    steps = page_in_steps(places, text, width, height, dark, shown, letters, compact, words)
+    with busy(), look(dark):
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                return done.value
+
+
+def page_in_steps(places, text, width, height, dark, shown, letters=False, compact=False, words=None):
+    """The same as a generator, which draws a bit of the page each time and
+    returns it in the end. To be run in the ``look(dark)``."""
     panes = list(places)
     scale = text / panes[0].plot_settings["axis_label_fontsize"] if text else 1.0
     wide = width / INCH / scale if width else None
     tall = height / INCH / scale if height else None
     on_screen = panes[0].image_plot.axes.get_window_extent().width / panes[0].figure.dpi / scale
+    title, corners, heads, sides = words or Words()
+    if words:
+        shown = shown._replace(title=False)
 
     columns = {column: index for index, column in enumerate(sorted({column for _row, column in places.values()}))}
     rows = {row: index for index, row in enumerate(sorted({row for row, _column in places.values()}))}
-    with busy(), look(dark):
-        figure = Figure(((wide or 5 * len(columns)), (tall or 5 * len(rows))), dpi=100)
-        FigureCanvasAgg(figure)
-        parts = figure.subfigures(len(rows), len(columns), squeeze=False)
-        panels = []
-        for pane, (row, column) in places.items():
-            part = parts[rows[row], columns[column]]
-            # (Matplotlib's parts of a figure share its margins and have no size)
-            part.subplotpars = SubplotParams()
-            part.get_size_inches = lambda part=part: part.bbox.size / part.dpi
-            drawing = draw_pane(pane, part, dark, shown, compact)
-            panels.append(_Panel(part, drawing, rows[row], columns[column]))
-        bar = _share_colorbar(panels)
-        if letters and len(panels) > 1:
-            for letter, panel in zip("abcdef", panels):
-                panel.write_letter(letter)
-        _Layout(figure, panels, bar, wide, tall, on_screen, TALLEST / scale).settle()
-        # The page has the ground of the panes, and its parts have none: it
-        # would cover a colorbar that goes along several of them
-        figure.set_facecolor(panels[0].part.get_facecolor())
-        for panel in panels:
-            panel.part.patch.set_visible(False)
+    figure = Figure(((wide or 5 * len(columns)), (tall or 5 * len(rows))), dpi=100)
+    FigureCanvasAgg(figure)
+    parts = figure.subfigures(len(rows), len(columns), squeeze=False)
+    panels = []
+    for pane, (row, column) in places.items():
+        part = parts[rows[row], columns[column]]
+        # (Matplotlib's parts of a figure share its margins and have no size)
+        part.subplotpars = SubplotParams()
+        part.get_size_inches = lambda part=part: part.bbox.size / part.dpi
+        drawing = draw_in_look(pane, part, dark, shown, compact)
+        panels.append(_Panel(part, drawing, rows[row], columns[column]))
+        yield
+    for index, (pane, panel) in enumerate(zip(panes, panels)):
+        letter = f"({ascii_lowercase[index]})" if letters and len(panels) > 1 else ""
+        # (with more than a letter to say, it says it smaller)
+        size = "axis_tick_fontsize" if words else "axis_label_fontsize"
+        panel.write_corner(letter, corners.get(pane, ()), panel.drawing.plot_settings[size])
+    layout = _Layout(figure, panels, _share_colorbars(panels), wide, tall, on_screen, TALLEST / scale)
+    layout.write_names(title, heads, sides)
+    yield from layout.settle()
+    # The page has the ground of the panes, and its parts have none: it
+    # would cover a colorbar that goes along several of them
+    figure.set_facecolor(panels[0].part.get_facecolor())
+    for part in parts.flat:
+        part.patch.set_visible(False)
     return Page(figure, scale, dark)
+
+
+def _in_lines(facts, too_wide):
+    """The ``facts`` on as many lines as it takes for none to be ``too_wide``
+    (a function of the text): broken between the facts, and a fact that is too
+    wide itself between its words."""
+
+    def parts(fact):
+        words = WORDS.split(fact)
+        if len(words) < 2 or not too_wide(fact):
+            return [fact]
+        halves = [(" ".join(words[:at]), " ".join(words[at:])) for at in range(1, len(words))]
+        one, other = min(halves, key=lambda pair: max(map(len, pair)))
+        return parts(one) + parts(other)
+
+    lines = []
+    for at, fact in enumerate(facts):
+        first, *others = parts(fact)
+        if at and not too_wide(f"{lines[-1]} · {first}"):
+            lines[-1] += f" · {first}"
+        else:
+            lines.append(first)
+        lines += others
+    return lines
+
+
+def _fit_text(text, title, width, renderer):
+    """Write the ``title`` as the Matplotlib ``text``, on as many lines as it
+    takes to be no wider than ``width`` pixels."""
+
+    def too_wide(line):
+        text.set_text(line)
+        return text.get_window_extent(renderer).width > width
+
+    text.set_text("\n".join(line for part in title.split("\n") for line in _in_lines(part.split(" · "), too_wide)))
+
+
+def columns_for(count, shape, wide, tall, scale):
+    """How many columns suit ``count`` images, ``shape`` times as tall as they
+    are wide, on a page ``wide`` and ``tall`` (each 0 if it follows), in inches
+    as it is drawn, ``scale`` times as large as it is written. On a page of a
+    height chosen that is what makes them largest. On any other, what fills
+    about half a page of paper, with few places left empty and no image so small
+    that its text does not fit."""
+    left, right, top, bottom, _title = USUAL
+    wide = wide or 1.5 * tall or 180 / INCH / scale
+
+    def cost(columns):
+        rows = math.ceil(count / columns)
+        empty = (rows * columns - count) / columns
+        image = (wide - left - right - (columns - 1) * BETWEEN[0]) / columns
+        around = top + bottom + (rows - 1) * BETWEEN[1]
+        if tall:
+            return -min(image, (tall - around) / rows / shape), empty
+        if image <= 0:
+            return math.inf, empty
+        height = (rows * image * shape + around) * scale
+        return abs(math.log(height / HALF_A_PAGE)) + empty + 2 * max(0, math.log(SNUG / image)), empty
+
+    return min(range(1, count + 1), key=cost)
 
 
 class _Panel:
@@ -124,20 +233,45 @@ class _Panel:
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
         self._title = self.axes.get_title().strip()
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
+        self._letter, self._facts, self._corner = "", (), None  # see write_corner
+        self._without = {}  # side -> whether its numbers are left out, too
         # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
         self.axes.patch.set_in_layout(False)
         # That of a composite has a key for a colorbar (in a small pane it is on the image)
         self.key = None if drawing.compact_plot or not drawing.plot_colorbar else drawing._composite_key
 
-    def write_letter(self, letter):
+    def write_corner(self, letter, facts, size):
+        """The ``letter`` of the image and the ``facts`` on it in its corner, in
+        text of ``size``; see fit_corner."""
+        if not letter and not facts:
+            return
         if self.key:
             self.key.corners = "upper right", "lower right"
         line, shadow = contrast_colors(self.drawing)
-        self.axes.annotate(
-            f"({letter})", (0, 1), xycoords="axes fraction", xytext=(7, -6), textcoords="offset points",
-            ha="left", va="top", color=line, fontsize=self.drawing.plot_settings["axis_label_fontsize"],
-            path_effects=halo(shadow, 1.0), zorder=20,
+        self._letter, self._facts = letter, facts
+        self._corner = self.axes.annotate(
+            letter, (0, 1), xycoords="axes fraction", xytext=CORNER, textcoords="offset points", ha="left", va="top",
+            color=line, fontsize=size, path_effects=halo(shadow, 1.0), zorder=20,
         )
+
+    def fit_corner(self, renderer, apart):
+        """Write it on as many lines as its image is wide enough for, the letter
+        on one of its own if it is to stand ``apart``. Whether that is needed."""
+        if self._corner is None:
+            return False
+        room = self.axes.bbox.width - 2 * CORNER[0] * self.part.dpi / 72
+
+        def too_wide(text):
+            self._corner.set_text(text)
+            return self._corner.get_window_extent(renderer).width > room
+
+        lines = _in_lines(self._facts, too_wide)
+        if self._letter and lines and not apart and not too_wide(f"{self._letter} {lines[0]}"):
+            lines[0] = f"{self._letter} {lines[0]}"
+        elif self._letter:
+            lines, apart = [self._letter, *lines], bool(lines)
+        self._corner.set_text("\n".join(lines))
+        return apart
 
     def measure(self, renderer):
         """What stands out from the image, in inches: at its left, right, top
@@ -154,32 +288,8 @@ class _Panel:
 
     def fit_title(self, width, renderer):
         """Write the title on as many lines as it takes to be no wider than
-        ``width`` inches: broken between its facts, and a fact that is too wide
-        itself between its words. Returns its (width, height)."""
-        title = self.axes.title
-
-        def too_wide(text):
-            title.set_text(text)
-            return title.get_window_extent(renderer).width > width * self.part.dpi
-
-        def parts(fact):
-            words = WORDS.split(fact)
-            if len(words) < 2 or not too_wide(fact):
-                return [fact]
-            halves = [(" ".join(words[:at]), " ".join(words[at:])) for at in range(1, len(words))]
-            one, other = min(halves, key=lambda pair: max(map(len, pair)))
-            return parts(one) + parts(other)
-
-        lines = []
-        for line in self._title.split("\n"):
-            for at, fact in enumerate(line.split(" · ")):
-                first, *others = parts(fact)
-                if at and not too_wide(f"{lines[-1]} · {first}"):
-                    lines[-1] += f" · {first}"
-                else:
-                    lines.append(first)
-                lines += others
-        title.set_text("\n".join(lines))
+        ``width`` inches. Returns its (width, height)."""
+        _fit_text(self.axes.title, self._title, width * self.part.dpi, renderer)
         return self.size_of_title(renderer)
 
     def size_of_title(self, renderer):
@@ -194,6 +304,7 @@ class _Panel:
 
     def leave_out(self, side, numbers):
         """No name of the axis at ``side``, and with ``numbers`` none of those."""
+        self._without[side] = numbers
         if not hasattr(self.axes, "coords"):
             along = {"b": "x", "l": "y"}[side]
             self.axes.set(**{f"{along}label": ""})
@@ -204,6 +315,20 @@ class _Panel:
                 coord.set_axislabel("")
                 if numbers:
                     coord.set_ticklabel_visible(False)
+
+    def is_like(self, other):
+        """Whether what stands round this image is what stands round the other."""
+        alike = all(
+            getattr(self, name) == getattr(other, name) for name in ("_without", "_title", "colorbar", "key", "shape")
+        )
+        return alike and self.shows_field_of(other)
+
+    def name_axes_as(self, other):
+        """Have the names of the axes at the sides where they are of the other,
+        which is like this one. (astropy finds these out as it measures.)"""
+        if hasattr(self.axes, "coords"):
+            for mine, others in zip(self.axes.coords, other.axes.coords):
+                mine.set_axislabel_position(others.get_axislabel_position())
 
     def shows_field_of(self, other):
         """Whether the same numbers would stand at the same places."""
@@ -220,13 +345,17 @@ class _Panel:
 
 
 class _TallBar:
-    """The one ``colorbar`` of panels in several rows: right of all there is
-    round the images of the last column, of which ``beside`` is one, and as tall
-    as all of ``along``."""
+    """The one ``colorbar`` of several panels: right of all there is round the
+    images of the last column, of which ``beside`` is one, and as tall as the
+    rows ``first`` to ``last``, in which the axes ``along`` are."""
 
-    def __init__(self, colorbar, beside, along):
+    def __init__(self, colorbar, beside, along, first, last):
         self.axes, self._beside, self._along = colorbar.ax, beside, along
+        self.first, self.last = first, last
         self.stand(0)
+
+    def is_like(self, _other):
+        return False
 
     def stand(self, clear):
         """``clear``: how far what is beside those images reaches, in inches."""
@@ -240,20 +369,31 @@ class _TallBar:
         return np.maximum(out, 0) / self.axes.figure.dpi
 
 
-def _share_colorbar(panels):
-    """One colorbar for all the ``panels`` if theirs all say the same: beside
-    the last of one row; that of several rows is returned as a _TallBar."""
-    if len(panels) < 2 or not all(_say_the_same(panels[0].colorbar, panel.colorbar) for panel in panels):
-        return None
-    keeps = min(panels, key=lambda panel: (-panel.column, panel.row))
-    for panel in panels:
-        if panel is not keeps:
-            panel.colorbar.ax.remove()
-            panel.colorbar = None
-    if all(panel.row == keeps.row for panel in panels):
-        return None
-    colorbar, keeps.colorbar = keeps.colorbar, None
-    return _TallBar(colorbar, keeps.axes, [panel.axes for panel in panels])
+def _share_colorbars(panels):
+    """One colorbar for all the ``panels`` if theirs all say the same, or else
+    one for each row if those of every row do. Beside the last of a single row
+    it stays that panel's own; the others are returned as _TallBars."""
+    rows = [list(row) for _at, row in itertools.groupby(sorted(panels, key=lambda panel: panel.row), lambda panel: panel.row)]
+    shared = next((sets for sets in ([panels], rows) if all(_all_say_the_same(one) for one in sets)), [])
+    if len(shared) == len(panels):
+        return []  # (each has its own)
+    last = max(panels, key=lambda panel: panel.column)
+    bars = []
+    for panels_of_one in shared:
+        keeps = min(panels_of_one, key=lambda panel: (-panel.column, panel.row))
+        for panel in panels_of_one:
+            if panel is not keeps:
+                panel.colorbar.ax.remove()
+                panel.colorbar = None
+        if len(rows) > 1:
+            colorbar, keeps.colorbar = keeps.colorbar, None
+            at = [panel.row for panel in panels_of_one]
+            bars.append(_TallBar(colorbar, last.axes, [panel.axes for panel in panels_of_one], min(at), max(at)))
+    return bars
+
+
+def _all_say_the_same(panels):
+    return all(_say_the_same(panels[0].colorbar, panel.colorbar) for panel in panels)
 
 
 def _say_the_same(one, other):
@@ -273,23 +413,43 @@ class _Layout:
     """Where the ``panels`` stand on ``figure``. Their images are all of one
     width: on a page ``wide`` and ``tall`` (either may be None) the largest there
     is room for, and without a width that ``on_screen``. A page of no height
-    chosen is no taller than ``tallest``. ``bar`` is their _TallBar or None."""
+    chosen is no taller than ``tallest``. ``bars`` are their _TallBars."""
 
-    def __init__(self, figure, panels, bar, wide, tall, on_screen, tallest):
-        self.figure, self.panels, self.bar = figure, panels, bar
+    def __init__(self, figure, panels, bars, wide, tall, on_screen, tallest):
+        self.figure, self.panels, self.bars = figure, panels, bars
         self.wide, self.tall, self.on_screen, self.tallest = wide, tall, on_screen, tallest
         self.columns, self.rows = (1 + max(getattr(panel, at) for panel in panels) for at in ("column", "row"))
         self.shapes = np.array([max(panel.shape for panel in panels if panel.row == row) for row in range(self.rows)])
-        self.names = {}  # the texts for the axes of all the panels, by their side: "b", "l"
+        # The texts for the axes of all the panels, by their side ("b", "l"), and for them all ("t")
+        self.names = {}
+        self.heads, self.sides = [], []  # and over each column, beside each row
+        self._title, self._strips = "", None  # see _measure_names
+
+    def write_names(self, title, heads, sides):
+        """The ``title`` of them all, the ``heads`` of the columns and what
+        stands beside the rows."""
+        settings, self._title = self.panels[0].drawing.plot_settings, title
+        if title:
+            self.names["t"] = self._write(title, settings["title_fontsize"], "center", "bottom")
+        size = settings["axis_label_fontsize"]
+        self.heads = [self._write(head, size, "center", "bottom") for head in heads]
+        self.sides = [self._write(side, size, "left", "center", rotation=90) for side in sides]
+        self._measure_names()
+
+    def _write(self, text, size, ha, va, **how):
+        color = self.panels[0].axes.title.get_color()
+        return self.figure.text(0, 0, text, fontsize=size, color=color, ha=ha, va=va, **how)
 
     def settle(self):
         """Measure and place them, until what stands round the images (which
-        depends a little on their size) has the room it takes."""
-        out = np.array([USUAL] * (len(self.panels) + bool(self.bar)))
+        depends a little on their size) has the room it takes. A generator: it
+        does a bit of it each time."""
+        out = np.array([USUAL] * (len(self.panels) + len(self.bars)))
         self._fit_keys(out)
         image = self._place(out)
         for again in range(5):
-            out, before = self._measure(), image
+            before = image
+            out = yield from self._measure()
             changed = not again and self._share_names(out)
             changed |= self._fit_titles(out)
             image = self._place(out)
@@ -297,7 +457,12 @@ class _Layout:
                 break
         if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
+        renderer = self.figure.canvas.get_renderer()
+        # (in all of them alike)
+        apart = any([panel.fit_corner(renderer, apart=False) for panel in self.panels])
         for panel in self.panels:
+            if apart:
+                panel.fit_corner(renderer, apart=True)
             panel.drawing.mark_composite()  # (its names and beams stand where the size puts them)
 
     def _fit_keys(self, out):
@@ -322,8 +487,17 @@ class _Layout:
                 panel.key.stand(3 if alone else 0, below=alone)
 
     def _measure(self):
-        renderer = self.figure.canvas.get_renderer()
-        return np.array([part.measure(renderer) for part in (*self.panels, *([self.bar] if self.bar else []))])
+        renderer, out = self.figure.canvas.get_renderer(), []
+        for part in (*self.panels, *self.bars):
+            # (of many images of one field most have the same round them)
+            like = next((at for at, other in enumerate(self.panels[: len(out)]) if part.is_like(other)), None)
+            if like is None:
+                out.append(part.measure(renderer))
+                yield
+            else:
+                part.name_axes_as(self.panels[like])
+                out.append(out[like])
+        return np.array(out)
 
     def _share_names(self, out):
         """The name of an axis that all the panels have is written once for
@@ -331,22 +505,23 @@ class _Layout:
         at its left, there alone. ``out`` follows, nearly. Whether there was
         such a name."""
         names, at = [panel.names() for panel in self.panels], {(panel.row, panel.column): panel for panel in self.panels}
+        size = self.panels[0].drawing.plot_settings["axis_label_fontsize"]
+        shared = False
         for side in "bl" if len(self.panels) > 1 else "":
             name = names[0].get(side)
             if not name or any(others.get(side) != name for others in names):
                 continue
-            size = self.panels[0].drawing.plot_settings["axis_label_fontsize"]
-            self.names[side] = self.figure.text(
-                0, 0, name, fontsize=size, color=self.panels[0].axes.title.get_color(),
-                **({"ha": "center", "va": "bottom"} if side == "b" else {"ha": "left", "va": "center", "rotation": 90}),
-            )
+            how = ("center", "bottom") if side == "b" else ("left", "center")
+            self.names[side] = self._write(name, size, *how, rotation=0 if side == "b" else 90)
+            shared = True
             for panel, takes in zip(self.panels, out):
                 nearer = at.get((panel.row + 1, panel.column) if side == "b" else (panel.row, panel.column - 1))
                 numbers = nearer is not None and panel.shows_field_of(nearer)
                 panel.leave_out(side, numbers)
                 place = "lrtb".index(side)
                 takes[place] = TICKS if numbers else max(takes[place] - 1.5 * size / 72, TICKS)
-        return bool(self.names)
+        self._measure_names()
+        return shared
 
     def _fit_titles(self, out):
         """Break the titles that are wider than there is room for over their
@@ -355,7 +530,8 @@ class _Layout:
         bare = out * (1, 1, 1, 1, 0)
         image = self._width_of_images(bare)
         lefts, rights, *_ = self._round(bare, image)
-        blank = max(self.wide - self._page(bare, image), 0) if self.wide else 0
+        page = self._page(bare, image)
+        blank = max(self.wide - page, 0) if self.wide else 0
         room = image + 2 * min(*lefts, *rights) + blank / self.columns
         renderer = self.figure.canvas.get_renderer()
         changed = False
@@ -364,16 +540,40 @@ class _Layout:
             takes[4], tall = panel.fit_title(room, renderer)
             takes[2] += tall - before
             changed |= tall != before
+        if "t" in self.names:
+            before = self._size_of(self.names["t"])[1]
+            width = ((self.wide or page) - 2 * EDGE) * self.figure.dpi
+            _fit_text(self.names["t"], self._title, width, renderer)
+            changed |= self._size_of(self.names["t"])[1] != before
+        # What is written over a column or beside a row, no longer than that is
+        self._shrink(self.heads, [image + GAP] * len(self.heads), 0)
+        self._shrink(self.sides, image * self.shapes + GAP, 1)
+        self._measure_names()
         return changed
 
-    def _size_of_name(self, side):
-        """(how much of the page's side it takes, how long it is) of the name
-        of an axis of all the panels."""
-        if side not in self.names:
-            return 0, 0
-        box = self.names[side].get_window_extent(self.figure.canvas.get_renderer())
-        thick, length = np.array([box.height, box.width] if side == "b" else [box.width, box.height]) / self.figure.dpi
-        return thick + NAME_GAP, length
+    def _shrink(self, texts, rooms, along):
+        """Write the ``texts`` smaller, all alike, if one is longer than its room."""
+        if texts:
+            fits = min(room / max(self._size_of(text)[along], 0.01) for text, room in zip(texts, rooms))
+            size = self.panels[0].drawing.plot_settings["axis_label_fontsize"]
+            for text in texts:
+                text.set_fontsize(np.clip(text.get_fontsize() * fits, size / 2, size))
+
+    def _size_of(self, text):
+        """The (width, height) of a ``text`` on the page."""
+        box = text.get_window_extent(self.figure.canvas.get_renderer())
+        return np.array([box.width, box.height]) / self.figure.dpi
+
+    def _measure_names(self):
+        """How wide the strips are that what is written round the panels takes,
+        outwards from them: at the left, over them and under them."""
+        across = {"b": 1, "l": 0, "t": 1}
+        names = {side: self._size_of(text)[across[side]] + NAME_GAP for side, text in self.names.items()}
+        heads, sides = (
+            max(self._size_of(text)[at] for text in texts) + NAME_GAP if texts else 0
+            for texts, at in ((self.heads, 1), (self.sides, 0))
+        )
+        self._strips = (names.get("l", 0), sides), (heads, names.get("t", 0)), (names.get("b", 0),)
 
     def _round(self, out, image):
         """The room for what stands round images ``image`` wide: left and right
@@ -384,13 +584,17 @@ class _Layout:
             over = (title - image) / 2  # (a title is centred over its image, and may stand out from it)
             lefts[column], rights[column] = max(lefts[column], left, over), max(rights[column], right, over)
             tops[row], bottoms[row] = max(tops[row], top), max(bottoms[row], bottom)
-        if self.bar:
-            _left, wide, over, under, _title = out[-1]
-            rights[-1] += CB_GAP_PT / 72 + wide
-            tops[0], bottoms[-1] = max(tops[0], over), max(bottoms[-1], under)
-        lefts[0] += self._size_of_name("l")[0]
-        bottoms[-1] += self._size_of_name("b")[0]
+        for bar, (_left, _wide, over, under, _title) in zip(self.bars, out[len(self.panels) :]):
+            tops[bar.first], bottoms[bar.last] = max(tops[bar.first], over), max(bottoms[bar.last], under)
+        rights[-1] += self._width_of_bars(out)
+        left, over, under = self._strips
+        lefts[0] += sum(left)
+        tops[0] += sum(over)
+        bottoms[-1] += sum(under)
         return lefts, rights, tops, bottoms
+
+    def _width_of_bars(self, out):
+        return CB_GAP_PT / 72 + max(out[len(self.panels) :, 1]) if self.bars else 0
 
     def _page(self, out, image):
         """How wide a page with images ``image`` wide is."""
@@ -425,6 +629,8 @@ class _Layout:
         widths, heights = lefts + image + rights, tops + image * self.shapes + bottoms
         needed = np.array([widths.sum() + (self.columns - 1) * GAP, heights.sum() + (self.rows - 1) * GAP]) + 2 * EDGE
         size = np.array([self.wide or needed[0], self.tall or needed[1]])
+        if image > room:
+            size = np.maximum(size, needed)
         margin = (size - needed) / 2 + EDGE
         self.figure.set_size_inches(size)
         boxes = []
@@ -445,14 +651,30 @@ class _Layout:
             box = np.array([x + lefts[column], y + bottoms[row], image, image * self.shapes[row]])
             panel.axes.set_position((box - [*low, 0, 0]) / np.tile(high - low, 2))
             boxes.append(box)
-        if self.bar:
-            self.bar.stand(rights[-1] - CB_GAP_PT / 72 - out[-1][1])
-        for side, text in self.names.items():
-            along, across = (0, 1) if side == "b" else (1, 0)
-            # Along the middle of the images, but not beyond the page
-            half = self._size_of_name(side)[1] / 2 + EDGE
-            middle = (min(box[along] for box in boxes) + max(box[along] + box[along + 2] for box in boxes)) / 2
-            at = np.zeros(2)
-            at[along], at[across] = np.clip(middle, half, max(size[along] - half, half)), margin[across]
-            text.set_position(at / size)
+        for bar in self.bars:
+            bar.stand(rights[-1] - self._width_of_bars(out))
+        self._place_names(np.array(boxes), size, margin, tops[0])
         return room
+
+    def _place_names(self, boxes, size, margin, top):
+        """Put what is written round the panels in the strips there are for it.
+        ``boxes`` are those of the images, and ``top`` is the room over them."""
+        (_name, side), (head, title), _under = self._strips
+        x, y, right = boxes[:, 0], boxes[:, 1], boxes[:, 0] + boxes[:, 2]
+        over = y + boxes[:, 3]
+        middle = {"b": (x.min() + right.max()) / 2, "l": (y.min() + over.max()) / 2}
+        middle["t"] = middle["b"]
+        for name, text in self.names.items():
+            along, across = (1, 0) if name == "l" else (0, 1)
+            # Along the middle of the images, but not beyond the page
+            half = self._size_of(text)[along] / 2 + EDGE
+            at = np.zeros(2)
+            at[along] = np.clip(middle[name], half, max(size[along] - half, half))
+            at[across] = {"b": margin[1], "l": margin[0] + side, "t": size[1] - margin[1] - title + NAME_GAP}[name]
+            text.set_position(at / size)
+        for column, text in enumerate(self.heads):
+            here = next(at for at, panel in enumerate(self.panels) if panel.column == column)
+            text.set_position((np.array([(x[here] + right[here]) / 2, over.max() + top - head - title + NAME_GAP])) / size)
+        for row, text in enumerate(self.sides):
+            here = next(at for at, panel in enumerate(self.panels) if panel.row == row)
+            text.set_position(np.array([margin[0], (y[here] + over[here]) / 2]) / size)

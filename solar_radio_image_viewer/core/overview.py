@@ -68,6 +68,7 @@ from .figure_toolbar import _CanvasBar
 from .light_curve import spread
 from .playback import APART, AT_ONCE, pictures
 from .timeline import frequency_names
+from .unopened import MOST_IMAGES, Unopened, read_images
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +316,8 @@ class Overview(QWidget):
         self._deeds = [
             (link_button("Compare", self._compare), "Show them side by side in the panes of a new tab, as this pane "
              "shows its image", self._why_not_compare),
+            (link_button("Figure…", self._make_figure), "Make a figure of them for a paper or a slide, in the order "
+             "they are shown", self.why_no_figure),
             (link_button("Create video…", self._create_video), "Make a video of them, in the order they were taken",
              self._why_no_video),
             (link_button("Copy names", self._copy_names), "Copy the names of their files, a line for each (Ctrl+C)",
@@ -674,8 +677,19 @@ class Overview(QWidget):
                     return None
                 reading = reading._replace(against=against)
             job = small_picture.__module__, small_picture.__name__, path, reading, self._made_in, view
+            made = self._picture(job)
+            if made is not None and made.elsewhere:  # (it came while none was asked for)
+                self._note_elsewhere(path)
+                return self._job(number)
             self._jobs[number] = job
         return job
+
+    def _note_elsewhere(self, path):
+        """An image has other pixels than the one on the canvas: which part of
+        it the pane would show, the sky alone can say."""
+        self._elsewhere.add(self._shares_pixels(path))
+        if self._view.sky is None:
+            self._seek_sky(self._view)
 
     def _compared_with(self, path):
         """(whether it is known by now, the Against of an image, None for the
@@ -750,10 +764,9 @@ class Overview(QWidget):
         if picture is None:
             return
         if picture.elsewhere:
-            self._elsewhere.add(self._shares_pixels(job[2]))
+            self._note_elsewhere(job[2])
             self._jobs = {n: other for n, other in self._jobs.items() if other[5].sky is not None}
-            pictures.forget(job)
-            self.follow()
+            self._want()
             return
         if not picture.coming:
             self._known[number] = picture._replace(pixels=None)
@@ -947,6 +960,41 @@ class Overview(QWidget):
         norm = self._norms.get(self._group(number, known)) if self._one_range.isChecked() else self._norm([known])
         return norm and (float(norm.vmin), float(norm.vmax))
 
+    def read_selection(self):
+        """The images selected, for a figure of them: ([an Unopened of each, in
+        the colours it has here], [the (row, column) of each] if they are in a
+        table, [the Opened of each that cannot be shown]). The window waits for
+        them; raises Cancelled."""
+        pane, paths = self._pane, self.selection()
+        opened = read_images(pane, [(path, self._to_compare_with(path)) for path in paths])
+        there = [one for one in opened if not one.left_out]
+        look, one_range = pane.look(pane._shown_display()), self._one_range.isChecked()
+        groups = {}
+        for one in there:
+            group = self._group(self._numbers[one.path], one.values) if one_range else one.path
+            groups.setdefault(group, []).append(one)
+        images = {}
+        for group, alike in groups.items():
+            norm = self._norms.get(group) or self._norm([one.values for one in alike])
+            for one in alike:
+                images[one.path] = Unopened(pane, one, look, norm, others=one_range)
+        cells = [self.grid.cells.where(self._numbers[one.path]) for one in there] if self._both.isChecked() else []
+        return [images[one.path] for one in there], cells, [one for one in opened if one.left_out]
+
+    def _to_compare_with(self, path):
+        """The Against of an image for a difference, looked for if need be."""
+        if self._difference is None:
+            return None
+        known, against = self._compared_with(path)
+        return against if known else self._pane._against(path, self._pane.plane)
+
+    @staticmethod
+    def why_no_figure(paths):
+        return f"A figure has room for {MOST_IMAGES} images" if len(paths) > MOST_IMAGES else ""
+
+    def _make_figure(self):
+        self._pane.window().export_selection(self._pane)
+
     @staticmethod
     def _why_not_compare(paths):
         from .compare import MAX_PANES
@@ -1080,6 +1128,18 @@ class OverviewMixin:
     def overview_open(self):
         """Whether the overview is in the place of the canvas."""
         return self._overview is not None and self._canvas_stack.currentWidget() is self._overview
+
+    def selected_in_overview(self):
+        """The paths of the images selected in the overview, while it is open."""
+        return self._overview.selection() if self.overview_open() else []
+
+    def why_no_figure(self):
+        """Why there can be no figure of them, "" if there can."""
+        return self._overview.why_no_figure(self.selected_in_overview())
+
+    def read_selected(self):
+        """See Overview.read_selection."""
+        return self._overview.read_selection()
 
     def why_no_overview(self):
         """Why there can be none of the images stepped through, "" if there

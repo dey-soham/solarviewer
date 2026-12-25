@@ -40,6 +40,8 @@ BEAM = "show_beam_checkbox"
 
 def _switches(pane):
     """The switches of the pane's beam and overlays, by the names of their attributes."""
+    while isinstance(pane, Stead):
+        pane = pane.pane
     return {name: box for name, box in vars(pane).items() if name.startswith("show_") and name.endswith("_checkbox")}
 
 
@@ -69,25 +71,32 @@ def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN, compact=False):
     """Draw what ``pane`` shows on ``figure``, an empty Figure or SubFigure: its
     image in its range, colours and view, and of the rest what ``shown`` says.
     ``compact``: as a pane of a compare page has it, if it is one. The pane has
-    to have drawn its image. Returns the stand-in that drew: a pane of its own,
-    with its ``figure``, ``image_plot`` and ``colorbar``."""
+    to have drawn its image, or to be an Unopened. Returns the stand-in that
+    drew: a pane of its own, with its ``figure``, ``image_plot`` and
+    ``colorbar``."""
     with busy(), look(dark):  # (a plot of the pane that is due is drawn on the way in)
-        drawing = _StandIn(pane, figure, dark, shown, compact)
-        image, axes = pane.image_plot, pane.image_plot.axes
-        vmin, vmax, stretch, _gamma = pane._last_norm_params
-        drawing.draw_plot(
-            copy.deepcopy(image.norm),  # (one of its own: a norm tells its image of every change)
-            image.get_cmap(),
-            stretch,
-            vmin,
-            vmax,
-            (axes.get_xlim(), axes.get_ylim()),
-            interpolation="none",  # (a PDF or SVG has the image in its own pixels then)
-        )
-        if shown.regions:
-            _draw_regions(drawing)
+        return draw_in_look(pane, figure, dark, shown, compact)
+
+
+def draw_in_look(pane, figure, dark, shown, compact):
+    """The same, for who has set the ``look`` and drew the pane."""
+    drawing = _StandIn(pane, figure, dark, shown, compact)
+    norm, *how = pane.as_drawn() if isinstance(pane, Stead) else _as_drawn(pane)
+    # (a norm of its own: it tells its image of every change; and a PDF or
+    # SVG has the image in its own pixels)
+    drawing.draw_plot(copy.deepcopy(norm), *how, interpolation="none")
+    if shown.regions:
+        _draw_regions(drawing)
     _leave_out_of_view(drawing.image_plot.axes)
     return drawing
+
+
+def _as_drawn(pane):
+    """What draw_plot was told for the image on the screen: its norm, colormap,
+    stretch, vmin, vmax and limits."""
+    image, axes = pane.image_plot, pane.image_plot.axes
+    vmin, vmax, stretch, _gamma = pane._last_norm_params
+    return image.norm, image.get_cmap(), stretch, vmin, vmax, (axes.get_xlim(), axes.get_ylim())
 
 
 class _Switch:
@@ -107,13 +116,39 @@ class _Switch:
         pass
 
 
-class _StandIn:
-    """Takes the place of ``pane`` while it is drawn on ``figure``. It has all
-    that the pane has, and the pane's methods work on it; but what they set is
-    set here, and nothing they say comes to the window."""
+class Stead:
+    """Something in the place of ``pane`` (which may be such a thing itself): it
+    has all that the pane has, and the pane's methods work on it; but what they
+    set is set here, and nothing they say comes to the window."""
+
+    def __init__(self, pane):
+        self.pane = pane
+
+    def __getattr__(self, name):  # (of what is not set here)
+        pane = self.__dict__["pane"]
+        while isinstance(pane, Stead):
+            if name in vars(pane):
+                return vars(pane)[name]
+            pane = vars(pane)["pane"]
+        made = getattr_static(type(pane), name, None)
+        if isinstance(made, property):
+            return made.fget(self)
+        if isinstance(made, FunctionType) and name not in vars(pane):
+            return MethodType(made, self)
+        return getattr(pane, name)
+
+    def show_status_message(self, *_args, **_kwargs):
+        pass
+
+    def show_observation_time(self, _time):
+        pass
+
+
+class _StandIn(Stead):
+    """Takes the place of ``pane`` while it is drawn on ``figure``."""
 
     def __init__(self, pane, figure, dark, shown, compact):
-        self._pane = pane
+        super().__init__(pane)
         self.figure = figure
         self.canvas = figure.canvas
         self.plot_is_dark = dark
@@ -133,23 +168,8 @@ class _StandIn:
             self.shape_annotations, self.text_annotations, self.arrow_annotations = [], [], []
         self.settings_windows = {}  # (they show what the pane's own drawing found)
 
-    def __getattr__(self, name):  # (of what is not set here)
-        pane = self.__dict__["_pane"]
-        made = getattr_static(type(pane), name, None)
-        if isinstance(made, property):
-            return made.fget(self)
-        if isinstance(made, FunctionType) and name not in vars(pane):
-            return MethodType(made, self)
-        return getattr(pane, name)
-
     def _fit_title(self, title):
         return title  # (whoever lays the figure out breaks it: core/figure_page.py)
-
-    def show_status_message(self, *_args, **_kwargs):
-        pass
-
-    def show_observation_time(self, _time):
-        pass
 
 
 def _draw_regions(drawing):

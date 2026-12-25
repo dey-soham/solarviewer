@@ -1,10 +1,12 @@
 """
 File > Export figure…: how the figure of an image, or of all the images of a
-compare page, is to look in a file, with the file itself as the preview.
+compare page, is to look in a file, with the file itself as the preview. That
+of images selected in the overview is dialogs/export_selection.py.
 """
 
 import json
 import os
+import time
 from dataclasses import asdict, dataclass, field, fields
 from tempfile import TemporaryDirectory
 
@@ -24,9 +26,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.figure_page import INCH, NoRoom, draw_page
-from ..core.pane_figure import Shown, there_is
+from ..core.figure_page import INCH, NoRoom, page_in_steps
+from ..core.pane_figure import Shown, look, there_is
 from ..processing.figure_files import KINDS, MOST_PIXELS, OF_PIXELS
+from ..ui.activity import begin_activity
 from ..ui.busy import busy, is_busy
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, palette_for, set_hand_cursor, set_tone, theme_manager
@@ -50,6 +53,7 @@ RESOLUTIONS = (150, 300, 600)
 MIME = {"PDF": "application/pdf", "SVG": "image/svg+xml"}
 
 PAUSE_MS = 150  # before the preview follows a choice
+AT_ONCE_S = 0.03  # it is drawn for so long, and the window answers in between
 TYPING_MS = 500  # and what is typed
 CHEQUERS = 8  # px, of what shows through a transparent ground
 
@@ -75,6 +79,7 @@ class Choices:
 
     whole_page: bool = False
     letters: bool = True
+    times: bool = True  # in the images of a selection
     size: str = ON_SCREEN
     width: float = 0.0  # mm, of OTHER
     height: float = 0.0
@@ -86,11 +91,13 @@ class Choices:
     dpi: int = 300
 
     @classmethod
-    def last(cls):
-        """Those of the last time; the first time, what is on the screen."""
-        choices = cls(dark=theme_manager.is_dark)
+    def last(cls, setting=SETTING, **first):
+        """Those of the last time, kept as ``setting``; the first time, what is
+        on the screen, but for the ``first`` ones."""
+        first = {"dark": theme_manager.is_dark, **first}
+        choices = cls(**first)
         try:
-            kept = json.loads(QSettings("SolarViewer", "SolarViewer").value(SETTING, "{}"))
+            kept = json.loads(QSettings("SolarViewer", "SolarViewer").value(setting, "{}"))
             for one in fields(cls):
                 if type(kept.get(one.name)) is type(getattr(choices, one.name)):
                     setattr(choices, one.name, kept[one.name])
@@ -98,11 +105,11 @@ class Choices:
             pass  # (written by another version)
         choices.shown = {name: bool(choices.shown.get(name, on)) for name, on in Shown()._asdict().items()}
         if choices.size not in SIZES or choices.kind not in KINDS or choices.dpi not in RESOLUTIONS:
-            return cls(dark=theme_manager.is_dark)
+            return cls(**first)
         return choices
 
-    def keep(self):
-        QSettings("SolarViewer", "SolarViewer").setValue(SETTING, json.dumps(asdict(self)))
+    def keep(self, setting=SETTING):
+        QSettings("SolarViewer", "SolarViewer").setValue(setting, json.dumps(asdict(self)))
 
 
 class ExportFigureDialog(QDialog):
@@ -112,15 +119,21 @@ class ExportFigureDialog(QDialog):
     figure_page.draw_page takes them. ``save(dialog)`` asks for the file and
     writes ``dialog.page``; the dialog closes once it returns True."""
 
+    setting, sizes = SETTING, SIZES
+
     def __init__(self, parent, pane, places, save):
         super().__init__(parent)
         self.setWindowTitle("Export figure")
         self.pane, self.places, self._save = pane, places, save
-        self.choices = Choices.last()
+        self.choices = self._last_choices()
         self.page = None  # the figure drawn as chosen
         self._no_room = False  # (for the image, in the size chosen: then there is none)
-        self._page_timer, self._pixels_timer = QTimer(self), QTimer(self)
-        for timer, draw in ((self._page_timer, self._draw_page), (self._pixels_timer, self._draw_pixels)):
+        self._out_of_date = True  # whether it is another than is chosen now
+        self._steps = self._activity = None  # what draws it, or its pixels: see _go_on
+        self._page_timer, self._pixels_timer, self._steps_timer = QTimer(self), QTimer(self), QTimer(self)
+        for timer, draw in (
+            (self._page_timer, self._draw_page), (self._pixels_timer, self._draw_pixels), (self._steps_timer, self._go_on)
+        ):
             timer.setSingleShot(True)
             timer.timeout.connect(draw)
 
@@ -167,6 +180,9 @@ class ExportFigureDialog(QDialog):
         self._draw_page_soon(0)
 
     # ------------------------------------------------------------ the choices
+    def _last_choices(self):
+        return Choices.last(self.setting)
+
     def _one_of(self, options, chosen, change):
         """Buttons of which one is down: ``options`` [(value, text, tooltip)]."""
         group = QButtonGroup(self)
@@ -204,7 +220,7 @@ class ExportFigureDialog(QDialog):
     def _add_size(self, layout):
         grid = form_block(layout, "Size", longest=LONGEST)
         self.size_combo = QComboBox()
-        for key, (name, *_sides) in SIZES.items():
+        for key, (name, *_sides) in self.sizes.items():
             self.size_combo.addItem(name, key)
         self.size_combo.setToolTip("How large the figure is; the text has a size that suits it")
         self.size_combo.activated.connect(lambda _index: self._choose_size(self.size_combo.currentData()))
@@ -328,18 +344,22 @@ class ExportFigureDialog(QDialog):
     # ----------------------------------------------- what the choices come to
     def _sides(self):
         """The width and height chosen, in mm; 0 where they follow."""
-        _name, width, height, _text = SIZES[self.choices.size]
+        _name, width, height, _text = self.sizes[self.choices.size]
         return (self.choices.width, self.choices.height) if width is None else (width, height)
 
     def _text(self):
         """The size of the text, in points."""
-        own = self.choices.text.get(self.choices.size) or SIZES[self.choices.size][3]
+        own = self.choices.text.get(self.choices.size) or self.sizes[self.choices.size][3]
         return own or self.pane.plot_settings["axis_label_fontsize"]
 
     def panes(self):
         """The panes to draw: pane -> (row, column)."""
         whole = len(self.places) > 1 and self.choices.whole_page
         return self.places if whole else {self.pane: (0, 0)}
+
+    def _words(self):
+        """The Words of the page, None where the panes have their titles."""
+        return None
 
     def _show_size(self):
         """The fields show the size chosen."""
@@ -392,20 +412,29 @@ class ExportFigureDialog(QDialog):
 
     # ------------------------------------------------------------- the preview
     def _draw_page_soon(self, pause=PAUSE_MS):
+        self._out_of_date = True
+        self._stop_drawing()
         self._page_timer.start(pause)
 
     def _draw_pixels_soon(self):
         self._pixels_timer.start(PAUSE_MS)
 
     def _draw_page(self):
-        """Draw the figure as chosen."""
-        if is_busy():
-            self._draw_page_soon()
-            return
-        self._pixels_timer.stop()
-        width, height = self._sides()
+        """Begin to draw the figure as chosen."""
+        self._page_timer.stop()
+        self._begin(self._page_and_pixels())
+
+    def _draw_pixels(self):
+        """Begin to show the figure in the pixels there are for it."""
+        if self.page is not None and not self._out_of_date:
+            self._begin(self._pixels())
+
+    def _page_and_pixels(self):
+        """The figure as chosen, and what the preview has of it: a generator
+        that draws a bit of it each time."""
+        (width, height), before = self._sides(), self.page
         try:
-            self.page = draw_page(
+            self.page = yield from page_in_steps(
                 self.panes(),
                 self._text(),
                 width,
@@ -413,41 +442,80 @@ class ExportFigureDialog(QDialog):
                 self.choices.dark,
                 Shown(**self.choices.shown),
                 self.choices.letters,
+                words=self._words(),
             )
             self._no_room = False
         except NoRoom:
             self.page, self._no_room = None, True
-            self.preview.show_text("The text leaves no room for the image.\nChoose a larger size, or smaller text.")
+        if before is not None:
+            before.clear()
+        self._out_of_date = False
         self._follow_kind()
-        self._draw_pixels()
+        if self._no_room:
+            self.preview.show_text("The text leaves no room for the image.\nChoose a larger size, or smaller text.")
+        else:
+            yield from self._pixels()
 
-    def _draw_pixels(self):
-        """Show the figure in the pixels there are for it."""
-        if self.page is None:
-            return
+    def _pixels(self):
+        self._pixels_timer.stop()
+        dpi, transparent = self.preview.dpi_for(self.page.width, self.page.height), self.choices.transparent
+        chequers = palette_for("dark" if self.choices.dark else "light") if transparent else None
+        self.preview.show_pixels((yield from self.page.pixels_in_steps(dpi, transparent)), chequers)
+
+    def _begin(self, steps):
+        self._stop_drawing()
+        self._steps = steps
+        self._activity = begin_activity("Drawing the figure…", self, blocking=False)
+        self._go_on()
+
+    def _go_on(self, for_so_long=AT_ONCE_S):
+        """Go on drawing, and again once the window has done what came meanwhile."""
         if is_busy():
-            self._draw_pixels_soon()
+            self._steps_timer.start(PAUSE_MS)
             return
-        dpi = self.preview.dpi_for(self.page.width, self.page.height)
-        chequers = palette_for("dark" if self.choices.dark else "light") if self.choices.transparent else None
-        self.preview.show_pixels(self.page.pixels(dpi, self.choices.transparent), chequers)
+        ends = time.perf_counter() + for_so_long
+        try:
+            with look(self.choices.dark):
+                while time.perf_counter() < ends:
+                    next(self._steps)
+        except StopIteration:
+            self._stop_drawing()
+        except Exception:
+            self._stop_drawing()
+            raise
+        else:
+            self._steps_timer.start(0)
+
+    def _stop_drawing(self):
+        self._steps_timer.stop()
+        if self._steps is not None:
+            self._steps = self._steps.close()
+            self._activity.finish()
+
+    def is_drawing(self):
+        """Whether what the preview shows is yet to change."""
+        return self._steps is not None or self._page_timer.isActive() or self._pixels_timer.isActive()
 
     def done(self, result):
         self._page_timer.stop()
         self._pixels_timer.stop()
+        self._stop_drawing()
         super().done(result)
 
     # ------------------------------------------------------------ what it does
     def _up_to_date(self):
         """The page as chosen, drawn now if that was still to come."""
-        if self._page_timer.isActive():
-            self._page_timer.stop()
-            self._draw_page()
+        if self._out_of_date:
+            if self._page_timer.isActive():
+                self._draw_page()
+            with busy("Drawing the figure…", self), look(self.choices.dark):
+                while self._out_of_date:
+                    next(self._steps, None)
         return self.page
 
     def _on_save(self):
         if self._up_to_date() is not None and self._save(self):
-            self.choices.keep()
+            self.choices.keep(self.setting)
             self.accept()
 
     def copy(self):
@@ -466,7 +534,7 @@ class ExportFigureDialog(QDialog):
                     with open(path, "rb") as file:
                         data.setData(MIME[kind], file.read())
         QApplication.clipboard().setMimeData(data)
-        self.choices.keep()
+        self.choices.keep(self.setting)
         self._follow_kind()  # (the size alone: it may say so already)
         self.size_label.setText(f"{self.size_label.text()} · Copied")
 
