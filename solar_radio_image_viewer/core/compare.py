@@ -1092,6 +1092,7 @@ class ImagePage(QWidget):
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
             widget.setParent(None)
+            theme_manager.forget_with(widget)  # (each may be the last to go)
             widget.deleteLater()
         if self._active is pane:
             self._active = None
