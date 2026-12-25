@@ -11,7 +11,7 @@ from ..coordinates.sun_globe import sun_radius
 from ..dialogs.form import settings_applied
 from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.plot_style import USUAL_DIAMETER
-from ..processing.sun_artists import LevelNames, draw_plasma_levels, remove_from
+from ..processing.sun_artists import PlasmaLevels, remove_from
 from ..shape_annotations import pixel_scales_deg
 from ..ui.errors import say_image_needed
 
@@ -168,7 +168,7 @@ class SolarDiskMixin:
             window.show_image()
         for artist in [a for a in (*ax.patches, *ax.lines) if getattr(a, "_solar_disk", False)]:
             artist.remove()
-        remove_from(ax, LevelNames)
+        remove_from(ax, PlasmaLevels)
         x, y = self.solar_disk_center
         if not self.show_solar_disk_checkbox.isChecked():
             return
@@ -192,7 +192,7 @@ class SolarDiskMixin:
                 for xs, ys in (([x - arm, x + arm], [y, y]), ([x, x], [y - arm, y + arm])):
                     drawn += ax.plot(xs, ys, color=style["color"], linewidth=1.5, alpha=style["alpha"])
             if style["plasma_levels"] and (frequency := self.image_frequency()):
-                drawn += draw_plasma_levels(ax, (x, y), radius, frequency, style)
+                PlasmaLevels((x, y), radius, frequency, style).on(ax)
             for artist in drawn:
                 artist._solar_disk = True
             self._say_if_disk_is_a_guess()

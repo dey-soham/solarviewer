@@ -1679,6 +1679,7 @@ class RenderingMixin:
             and a.get_zorder() > im.get_zorder()
             and type(a).__name__ != "_WCSAxesArtist"
         ]
+        above.sort(key=lambda a: a.get_zorder())  # (as a whole draw has them)
         try:
             # Drawn into the buffer only (not the Qt canvas's draw, which
             # would put the figure without its image on screen)

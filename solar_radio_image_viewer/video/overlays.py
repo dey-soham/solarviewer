@@ -15,7 +15,7 @@ from matplotlib.patches import Circle, Ellipse
 
 from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, north_of, sun_radius
 from ..processing.image_meta import plane_frequency
-from ..processing.sun_artists import ScaleBar, SunGrid, draw_plasma_levels
+from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
 from .coordinates import coordinate_type
 
 logger = logging.getLogger(__name__)
@@ -107,7 +107,7 @@ def draw_solar_disk(ax, header, style, region_origin=(0, 0), report=None, image=
     if style["plasma_levels"]:
         frequency = plane_frequency(header)
         if frequency is not None:
-            draw_plasma_levels(ax, (x, y), radius, frequency / 1e6, style)
+            PlasmaLevels((x, y), radius, frequency / 1e6, style).on(ax)
         elif report:
             report("Plasma levels not drawn: the image is not at a radio frequency")
 
