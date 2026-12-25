@@ -174,8 +174,11 @@ class _NamesOf(Artist):
         self.set_in_layout(False)
 
     def draw(self, renderer):
-        if self._lines.get_visible():
-            for name in self._lines._settled(renderer)[1]:
+        lines = self._lines
+        if lines.get_visible():
+            # (the lines were drawn just before it, and have found the places)
+            _lines, names, _boxes = lines._settled_for[1] if lines._settled_for else lines._settled(renderer)
+            for name in names:
                 name.draw(renderer)
 
 
@@ -614,7 +617,7 @@ class PlasmaLevels(NamedLines):
         middles = centre + circle.radius * scale * np.column_stack([right, up]) + outward[:, None] * beside
         boxes = np.hstack([middles - half, middles + half])
         x0, y0, x1, y1 = boxes.T
-        free = (x0 >= view.x0) & (x1 <= view.x1) & (y0 >= view.y0) & (y1 <= view.y1)
+        free = (boxes[:, :2] >= view.min + gap).all(axis=1) & (boxes[:, 2:] <= view.max - gap).all(axis=1)
         for a, b, c, d in taken:
             free &= (x1 <= a) | (x0 >= c) | (y1 <= b) | (y0 >= d)
         away = np.abs(middles - centre)

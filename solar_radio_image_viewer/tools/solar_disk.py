@@ -57,8 +57,12 @@ class SolarDiskMixin:
         header = self._cached_fits_header or {}
         wcs = self._get_wcs_object(self._cached_fits_flag, header, self._cached_csys, self._cached_summary)
         diameter, size = None, "No observation date: the diameter is the usual one"
+        no_date = "the image has no observation date"
         try:
             when = self._observed_at(header)
+        except ValueError:
+            when, no_date = None, "the image's observation date cannot be read"
+        try:
             if when is not None:
                 diameter = 2 * 60 * sun_radius(header, when)
                 size = f"Apparent diameter {diameter:.2f}′ on {when.iso[:19]}"
@@ -71,7 +75,7 @@ class SolarDiskMixin:
             if wcs is None:
                 return None, diameter, "the image has no sky coordinates"
             if when is None:
-                return None, None, "the image has no observation date"
+                return None, None, no_date
             from ..coordinates.observer import sun_radec
 
             # (as the telescope saw it, so that the disk is where the Solar
