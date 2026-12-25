@@ -11,6 +11,8 @@ import subprocess
 import sys
 import tempfile
 
+from ..utils.own_process import own_environment
+
 
 def run_immath_subprocess(imagename, outfile, mode="lpoli"):
     """Run immath in a subprocess to avoid memory issues with casatasks."""
@@ -28,6 +30,7 @@ def run_immath_subprocess(imagename, outfile, mode="lpoli"):
         ],
         capture_output=True,
         text=True,
+        env=own_environment(),
         cwd=os.getcwd() if os.access(os.getcwd(), os.W_OK) else tempfile.gettempdir(),
     )
     if result.returncode != 0:

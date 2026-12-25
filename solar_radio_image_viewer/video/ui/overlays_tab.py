@@ -241,10 +241,10 @@ class OverlaysTabMixin:
         form.addRow(hint("X axis"), self.line_plot_x_combo)
         self.line_plot_y_combo = QComboBox()
         self.line_plot_y_combo.addItem("Shared (in the images' unit)", "shared")
-        self.line_plot_y_combo.addItem("Normalised (each ÷ its largest value)", "normalised")
+        self.line_plot_y_combo.addItem("Normalized (each ÷ its largest value)", "normalised")
         self.line_plot_y_combo.setToolTip(
             "Shared: all curves on one axis\n"
-            "Normalised: each between 0 and 1, to compare the shapes of curves\n"
+            "Normalized: each between 0 and 1, to compare the shapes of curves\n"
             "of different size or unit"
         )
         self.line_plot_log_check = QCheckBox("Log scale")

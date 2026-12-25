@@ -33,6 +33,8 @@ import sys
 import tempfile
 import threading
 
+from ..utils.own_process import own_environment
+
 HPC_MODULE = "solar_radio_image_viewer.coordinates.helioprojective"
 
 # Set for a task's process, to the pid of what started it. A task it starts
@@ -146,7 +148,7 @@ class CasaTask:
                 stderr=subprocess.PIPE,
                 text=True,
                 cwd=folder,
-                env=dict(os.environ, MPLBACKEND="Agg", **{_IN_TASK: str(os.getpid())}),
+                env=own_environment(MPLBACKEND="Agg", **{_IN_TASK: str(os.getpid())}),
                 start_new_session=_IN_TASK not in os.environ,
             )
         request = json.dumps(

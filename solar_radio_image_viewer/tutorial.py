@@ -235,8 +235,9 @@ SECTIONS = (
             "all that is in it.",
             "%%--fast%% starts with **Fast load** on, %%--theme light%% in the light theme; %%--install%% "
             "adds SolarViewer to the desktop's list of applications.",
-            "The other windows start on their own too: %%viewds%% (dynamic spectra), %%createds%%, "
-            "%%viewsolaractivity%%, %%heliobrowser%%, %%viewcaltable%% and %%viewlogs%%.",
+            "The other windows start on their own too, with what they are to open behind the command: "
+            "%%viewds spectrum.fits%%, %%createds *.ms%%, %%viewcaltable bandpass.cal%%, "
+            "%%viewlogs pipeline.log%%, %%viewsolaractivity 2023-03-10%%, %%heliobrowser 2023-03-10T13:26%%.",
         )),
         Tip("New to SolarViewer? [[first-steps]] opens an image, sets its levels, measures a source "
             "and saves a figure, in seven steps. [[keyboard]] lists the keys, and [[troubleshooting]] "
@@ -521,8 +522,8 @@ SECTIONS = (
             "**RA/Dec** | **Solar XY** reprojects the image between sky coordinates and helioprojective "
             "ones: Solar X and Solar Y, in arcseconds from the Sun's centre, solar north up. The "
             "axes, the grid and the cursor readout follow. It needs an image in RA/Dec whose header "
-            "gives the time of the observation (DATE-OBS) and the telescope (TELESCOP, or "
-            "OBSGEO-X/Y/Z).",
+            "gives the day and the time of the observation (DATE-OBS) and the telescope (TELESCOP, "
+            "or OBSGEO-X/Y/Z).",
             "Images already in helioprojective coordinates (AIA, HMI and the other images of "
             "{Download → Solar data…}) open in **Solar XY**; the switch then shows them in RA/Dec.",
             "**Jy/beam** | **K** shows a radio image as brightness temperature (K, the Tb) or in its "
@@ -791,8 +792,9 @@ SECTIONS = (
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
-            "Solar Y, solar north up, of the Stokes product shown alone. The image must say when it "
-            "was observed (DATE-OBS) and where the telescope was, or name one CASA knows.",
+            "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
+            "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
+            "one CASA knows.",
             "{File → Export image as → Brightness temperature FITS…}: the image in kelvin (the Tb), "
             "from its beam and frequency, with every Stokes plane.",
         )),
@@ -973,11 +975,11 @@ SECTIONS = (
                  "opens **Connect to remote server**. Beside the buttons, **Change…** signs in to "
                  "another server, and **Sign in again…** is there when the connection was lost.",
                  "Apps → Create dynamic spectra…"),
-            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, or type or "
-            "paste the path and press `Enter`. The window reads what the data holds, and shows the size "
-            "of the spectrum your settings make of it and about how long the run takes.",
+            "**Data** tab: the folder of Measurement Sets (or one MS). Use **Browse…**, drop it on the "
+            "window, or type or paste the path and press `Enter`. The window reads what the data holds, "
+            "and shows the size of the spectrum your settings make of it and about how long the run takes.",
             "In the **Data** tab's **Output**, the FITS file to write: a name alone goes into the "
-            "folder shown under it. **Also save a plot (PNG)** writes a picture beside it; on a "
+            "folder of the data. **Also save a plot (PNG)** writes a picture beside it; on a "
             "server, **Download the result to this computer when done** copies them to the folder "
             "given (Downloads at first).",
             "**Spectrum** tab: the **Time bin** (how the data is sampled is told under it: a shorter bin "
@@ -1144,11 +1146,12 @@ SECTIONS = (
             "to noise, the phase between X and Y.",
             "**Selfcal** shows the gains of all antennas in one plot or, with **View**, those of each "
             "antenna over time.",
-            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. Flagged "
-            "solutions are left blank.",
+            "**Spectral window** and **Time (UTC)** choose a part of a table that has several. "
+            "Solutions appended at a time that the table had already are numbered (1 of 2). Flagged "
+            "solutions are left blank, or grey in a map with white in it.",
             "**Show phase** or **Show amplitude** (or `T`) switches the Bandpass and Selfcal plots; "
             "the toolbar under the plots zooms, pans and saves them.",
-            "`1`, `2` and `3` switch the tabs, `Ctrl+O` loads a table for the tab shown, and **Help** "
+            "`1`, `2` and `3` switch the tabs, `Ctrl+O` opens a table in the tab shown, and **Help** "
             "(`F1`) lists the views and the keys.",
         )),
         Heading("Log viewer"),

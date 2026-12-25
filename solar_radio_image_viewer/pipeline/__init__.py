@@ -8,7 +8,7 @@ for the SIMPL LOFAR pipeline, adapted for use within Solar Radio Image Viewer.
 Tools included:
 - Dynamic Spectrum Viewer: View and clean dynamic spectra FITS files
 - Calibration Table Visualizer: Plot the gains of CASA calibration tables, and crossphase files
-- Dynamic Spectra Creator: Generate dynamic spectra from MS files (the dialog
+- Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
   needs no casacore: only the machine that runs the engine does)
 - Log Viewer: View, search and follow log files
 """
@@ -44,26 +44,26 @@ if _missing:
 
 # (python-casacore is not installed with SolarViewer on macOS: see pyproject.toml)
 CALTABLE_MISSING = [m for m in ("casacore",) if find_spec(m) is None]
-CALTABLE_VISUALIZER_AVAILABLE = not CALTABLE_MISSING
 if CALTABLE_MISSING:
-    print(f"[pipeline] Calibration Table Visualizer not available: no {', '.join(CALTABLE_MISSING)}")
+    print(f"[pipeline] Calibration tables cannot be read: no {', '.join(CALTABLE_MISSING)}")
     print("  Install with: " + install_hint(CALTABLE_MISSING).replace("\n", "  and  "))
 
 
-def _missing_text(modules, platform=None):
+def _missing_text(modules, platform=None, needs="It needs"):
     names = [_PACKAGES.get(module, module) for module in modules]
     return (
-        f"It needs {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
+        f"{needs} {' and '.join(names)}, which {'is' if len(names) == 1 else 'are'} not installed. "
         f"Install {'it' if len(names) == 1 else 'them'} and try again:\n{install_hint(modules, platform)}"
     )
 
 
 def caltable_missing_text(platform=None) -> str:
-    """Why the calibration table visualizer cannot start here, and what
-    installs what it lacks; "" when it can."""
+    """Why calibration tables cannot be read here, and what installs what
+    that needs; "" where they can. (Crossphase files need nothing more: the
+    calibration table visualizer opens in any case.)"""
     if not CALTABLE_MISSING:
         return ""
-    text = _missing_text(CALTABLE_MISSING, platform)
+    text = _missing_text(CALTABLE_MISSING, platform, "Calibration tables need")
     if (platform or sys.platform) == "darwin" and "casacore" in CALTABLE_MISSING:
         text += (
             "\n\npython-casacore is not installed with SolarViewer on a Mac. It needs "
@@ -129,12 +129,6 @@ def launch_caltable_visualizer(parent=None, table=None):
     VisualizationApp
         The visualizer window instance
     """
-    if not CALTABLE_VISUALIZER_AVAILABLE:
-        from PyQt5.QtWidgets import QMessageBox
-
-        QMessageBox.warning(parent, "The calibration table visualizer cannot start", caltable_missing_text())
-        return None
-
     from .caltable_visualizer import VisualizationApp
 
     window = VisualizationApp()

@@ -10,9 +10,10 @@ through a series needs one for each of its layers.
 
 A point stays where it is on the Sun (its centre, its axis and the direction
 of the Earth: Stonyhurst coordinates), not on the sky, against which the Sun
-moves by a degree a day. On the disk it is on the Sun's surface, beside it on
-the sphere through the Sun's centre around the observer of the image it comes
-from. The Sun's rotation is not taken out.
+moves by a degree a day. On the disk of the image it comes from it is on the
+Sun's surface, beside that on the sphere through the Sun's centre around the
+observer of that image: for another observer some of it stands in front of the
+disk. The Sun's rotation is not taken out.
 
 Positions are pixels counted from 0, x before y, whole in the middle of a
 pixel. Angles are in radians and distances in metres unless it says otherwise.
@@ -40,7 +41,7 @@ SUN_RADIUS = 695.7e6
 NEAR_THE_SUN = 10
 # Two observers see the Sun alike if none of its points moves by more (arcsec)
 ALIKE = 0.05
-# A point is behind the Sun if its surface is nearer than the point by this
+# A point is behind the Sun if both its surface and its centre are nearer by this
 _BEHIND = 1e4
 # Where the Sun is, is worked out for every ten minutes, an hour at once, and
 # interpolated between: within 0.002 arcsec
@@ -210,6 +211,8 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     except WcsError as e:
         logger.info("Coordinates that cannot be read, %s: %s", path, e)
         raise ValueError("The coordinates in the header of the image cannot be read") from e
+    if not header:
+        _complete(wcs, record)
     axis = str(wcs.wcs.ctype[wcs.wcs.lng]).upper()
     if not axis.startswith(("RA", "HPLN")):
         raise ValueError("The axes of the image are neither RA/Dec nor Solar X/Y")
@@ -220,7 +223,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if axis.startswith("HPLN"):
         return Place(wcs, "solar", shape, _named_observer(header) or _near_the_earth(header, when))
 
-    equinox = _to_j2000(wcs)
+    equinox = _to_j2000(wcs, when)
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
@@ -254,6 +257,22 @@ def in_degrees(wcs):
     return wcs
 
 
+def _complete(wcs, record):
+    """Gives the ``wcs`` a CASA image is drawn with what that leaves out: the
+    system of its RA/Dec, its poles and the slant of its projection, by its
+    coordsys ``record``."""
+    sky = next((part for name, part in (record or {}).items() if name.startswith("direction")), None)
+    if sky is None:
+        return
+    w = wcs.wcs
+    systems = {"J2000": ("FK5", 2000.0), "B1950": ("FK4", 1950.0)}
+    w.radesys, w.equinox = systems.get(sky["system"], (sky["system"], math.nan))
+    w.lonpole, w.latpole = sky["longpole"], sky["latpole"]
+    if sky["projection"] == "SIN":
+        w.set_pv([(w.lat + 1, i, slant) for i, slant in enumerate(sky["projection_parameters"], 1)])
+    w.set()
+
+
 def _numbers(wcs):
     """What a WCS in degrees is made of, as a value. (In the header astropy
     sends it as, its numbers are rounded.)"""
@@ -276,18 +295,33 @@ def _wcs_of(numbers):
     return wcs
 
 
-def _to_j2000(wcs):
-    """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, None
-    if they are that (old images can be of 1950)."""
+def _to_j2000(wcs, when):
+    """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, an
+    image taken at ``when``; None if they are that (old images can be of
+    1950). ValueError for others."""
     system, equinox = str(wcs.wcs.radesys).strip().upper(), wcs.wcs.equinox
-    if system in ("", "ICRS", "FK5") and (system == "ICRS" or math.isnan(equinox) or equinox == 2000):
+    if system not in ("", "ICRS", "FK5", "FK4", "FK4-NO-E"):
+        raise ValueError(f"The RA/Dec of the image are in {system}, not in J2000, ICRS or B1950")
+    if system == "ICRS" or not equinox > 1000 or (system, equinox) == ("FK5", 2000):  # (AIPS has 0 for none)
         return None
     from astropy import units as u
     from astropy.coordinates import SkyCoord
     from astropy.wcs.utils import wcs_to_celestial_frame
 
-    axes = SkyCoord([0, 90, 0] * u.deg, [0, 0, 90] * u.deg, frame=wcs_to_celestial_frame(wcs))
-    return np.array(axes.icrs.cartesian.xyz.value)
+    frame = wcs_to_celestial_frame(wcs)
+    if when is not None and system.startswith("FK4"):
+        frame = frame.replicate_without_data(obstime=when)
+    # FK4 has a part of the aberration in it and is not quite a turn of the sky: it is one near the image
+    lon, lat = wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]]
+    points = SkyCoord([lon, lon] * u.deg, [lat, lat - math.copysign(1, lat)] * u.deg, frame=frame)
+
+    def axes(points):
+        middle, other = points.cartesian.xyz.value.T
+        along = other - (other @ middle) * middle
+        along /= np.linalg.norm(along)
+        return np.array([middle, along, np.cross(middle, along)])
+
+    return axes(points.icrs).T @ axes(points)
 
 
 def _named_observer(header):
@@ -424,7 +458,9 @@ def _in_space(site, times):
 def source_pixels(base, layer, x, y, limbs=False):
     """Where the points of the Sun at the pixels (x, y) of the picture
     ``base`` are in the image ``layer`` (both a :class:`Place`): two arrays of
-    its pixels, NaN where that image cannot have them.
+    its pixels, NaN where that image cannot have them. On the disk they are on
+    the Sun's surface; where ``layer`` does not see that, in the corona it has
+    before it, if any.
 
     With ``limbs`` also how far each point is from the Sun's centre as the one
     and as the other sees it, in the Sun's radii: where it is 1, on the limb,
@@ -436,9 +472,13 @@ def source_pixels(base, layer, x, y, limbs=False):
         found = layer.pixels(v, sky)
         return (*found, None, None) if limbs else found
     here, there = base.observer, layer.observer
-    surface = _to_surface(v, here.distance)
-    r = np.where(np.isfinite(surface), surface, _to_screen(v, here, there))
-    w, hidden = _as_seen(there, _points(here, v, r))
+    surface, screen = _to_surface(v, here.distance), _to_screen(v, here, there)
+    w, hidden = _as_seen(there, _points(here, v, np.where(np.isfinite(surface), surface, screen)))
+    # Where the other cannot see the surface, what it sees beside the Sun may stand before it
+    with np.errstate(invalid="ignore"):
+        before = hidden & (screen < surface)
+    if before.any():
+        w[before], hidden[before] = _as_seen(there, _points(here, v[before], screen[before]))
     off_centre = _radii(w, layer.sun_angle) if limbs else None
     w[hidden] = np.nan
     found = layer.pixels(w)
@@ -552,10 +592,12 @@ def _points(observer, v, r):
 
 def _as_seen(observer, points):
     """(the directions of ``points``, in Stonyhurst axes, for ``observer``;
-    which of them the Sun hides)."""
+    which of them the Sun hides). What is no farther than the Sun's centre
+    counts as seen: the surface to a tenth of a degree behind the limb. There
+    begins what is beside the Sun, and a line between the two would be blank."""
     west, north, up = np.moveaxis(points @ observer.axes().T, -1, 0)
     w = np.stack([observer.distance - up, west, north], axis=-1)
     far = np.linalg.norm(w, axis=-1)
     w /= far[..., None]
     with np.errstate(invalid="ignore"):
-        return w, far > _to_surface(w, observer.distance) + _BEHIND
+        return w, far > np.maximum(_to_surface(w, observer.distance), observer.distance) + _BEHIND

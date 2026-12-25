@@ -5,12 +5,9 @@ Image-processing helpers that used to live in ``utils.py`` are now in the
 backwards compatibility but emit a DeprecationWarning.
 """
 
-# Import rate limiting utilities from local module
-from .rate_limiter import (
-    RateLimitedSession,
-    CachedSession,
-    get_global_session,
-)
+# Of rate_limiter.py, imported once they are asked for: it needs requests, which
+# takes longer to import than all the rest here
+_RATE_LIMITED = ("RateLimitedSession", "CachedSession", "get_global_session")
 
 # Old utils.py name -> processing submodule that now provides it
 _MOVED_TO_PROCESSING = {
@@ -31,6 +28,10 @@ _MOVED_TO_PROCESSING = {
 
 
 def __getattr__(name):
+    if name in _RATE_LIMITED:
+        from . import rate_limiter
+
+        return getattr(rate_limiter, name)
     if name in _MOVED_TO_PROCESSING:
         import importlib
         import warnings
@@ -45,8 +46,4 @@ def __getattr__(name):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-__all__ = [
-    "RateLimitedSession",
-    "CachedSession",
-    "get_global_session",
-]
+__all__ = list(_RATE_LIMITED)

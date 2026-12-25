@@ -10,6 +10,7 @@ get their own copy, so changing what they get back cannot leak into the cache.
 
 import copy
 import logging
+import math
 import os
 import re
 import threading
@@ -20,6 +21,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from .fits_io import _image_hdu_index, is_fits, readable_image_path
+from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
 
@@ -213,16 +215,40 @@ def pixel_steps(csys):
     turned against the sky are not the sizes of its pixels unless they are
     square: the turn holds the rest."""
     increments = csys.increment()["numeric"][0:2]
+    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ pixel_turn(csys)
+
+
+def pixel_turn(csys):
+    """How the pixel grid of the CASA coordinate system ``csys`` is turned
+    against its axes: a 2x2 matrix that goes with its increments, whose sizes
+    and signs CASA chooses (not those of the CDELT of a FITS header). The
+    CROTA of axes in plain numbers, as LASCO's SOLAR-X, is not in it."""
     on_sky = "Direction" in [str(kind) for kind in csys.coordinatetype()]
     # (CASA gives the matrix by its columns; a linear one is of all its axes)
-    turn = np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
-    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ turn
+    return np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
 
 
 def pixel_scales_deg(csys):
     """Degrees per pixel along x and y of the CASA coordinate system ``csys``,
     by the axes' own units (radians on the sky, arcsec on linear solar axes)."""
     return [float(v) for v in np.hypot(*pixel_steps(csys))]
+
+
+def beam_in_pixels(major, minor, angle, steps, solar=False):
+    """How a beam lies on the pixels of an image: its major and minor axis in
+    pixels, and the angle in degrees from the x axis towards the y axis at
+    which the major one is. ``angle`` is its position angle, from the north of
+    the image's frame through the east: where RA grows, but where Solar X
+    falls (``solar``). ``steps`` are the image's pixel_steps, in the unit of
+    ``major`` and ``minor``."""
+    turn, east = math.radians(angle), -1 if solar else 1
+    axes = np.array(
+        [[east * math.sin(turn) * major, east * math.cos(turn) * minor],
+         [math.cos(turn) * major, -math.sin(turn) * minor]]
+    )
+    ways, sizes, _ = np.linalg.svd(np.linalg.solve(steps, axes))
+    at = math.degrees(math.atan2(ways[1, 0], ways[0, 0]))
+    return float(sizes[0]), float(sizes[1]), (at + 90) % 180 - 90
 
 
 def world_degrees(csys, x, y):
@@ -343,10 +369,11 @@ def image_header(imagename):
         with fits.open(imagename, memmap=True) as hdul:
             index = _image_hdu_index(hdul)
             header = hdul[index or 0].header.copy()
-            if index is None:
-                _cache_put(_fits_headers, signature, header)
-            else:
+            if index is not None:
                 header.extend(hdul[0].header, unique=True)
+        use_standard_axes(header)
+        if index is None:
+            _cache_put(_fits_headers, signature, header)
     return header.copy()
 
 
