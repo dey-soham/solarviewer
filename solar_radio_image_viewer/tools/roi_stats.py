@@ -153,12 +153,13 @@ def names_shown(pane):
     )
 
 
-def name_place(outline, view, size, gap, clear=()):
+def name_place(outline, view, size, gap, clear=(), taken=()):
     """Where the name of a region stands: (left, bottom) of a text of ``size``
     (width, height), ``gap`` over the left end of its ``outline`` (points), or
     under it where there is no room in ``view`` or one of the points ``clear``
-    is in the way, or else in it. None if it is out of view. ``view`` is
-    (left, bottom, right, top), with up counting up."""
+    is in the way, or else in it; off the ``taken`` places of other names, each
+    (left, bottom, right, top) as ``view`` is, with up counting up. None if it
+    is out of view, or there is no place left for it."""
     (xs, ys), (x1, y1, x2, y2), (width, height) = np.transpose(outline), view, size
     if xs.min() > x2 or xs.max() < x1 or ys.min() > y2 or ys.max() < y1:
         return None
@@ -172,12 +173,16 @@ def name_place(outline, view, size, gap, clear=()):
             crossed = (along >= 0) & (along <= 1)
             beside.append((ys + along * (np.roll(ys, -1) - ys))[crossed])
     beside = np.concatenate(beside)
-    if beside.size:
-        for y in (beside.max() + gap, beside.min() - gap - height):
-            in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
-            if y1 <= y <= y2 - height and not in_the_way:
-                return x, y
-    return x, min(ys.max(), y2) - gap - height
+    others = np.reshape(taken, (-1, 4))
+    others = others[(others[:, 0] < x + width + gap) & (others[:, 2] > x - gap)]
+    in_it = min(ys.max(), y2) - gap - height
+    for y in (*((beside.max() + gap, beside.min() - gap - height) if beside.size else ()), in_it):
+        in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
+        if y is not in_it and (in_the_way or not y1 <= y <= y2 - height):
+            continue
+        if not ((others[:, 1] < y + height) & (others[:, 3] > y)).any():
+            return x, y
+    return None
 
 
 def region_outline(shape, corners, angle=0.0, scale=None):
@@ -442,13 +447,15 @@ class RegionLayer(CanvasOverlay):
             knob, foot = self.turn_handle(corners, angle)
             stalk = knob, (knob + foot) / 2, foot
         named, words, self._words = names_shown(tab), self._words, {}
+        written = []  # where names are already
         for region, points in outlines.items():
             mark = marks.get(region.key) or (RegionMark(line.name(), region.name) if named else None)
             if mark is None:
                 continue
             if mark.placed is not None:  # (its curve is of the pixels there)
                 points = self._outline(painter, region_outline(region.shape, *mark.placed), QColor(mark.colour), halo)
-            self._draw_name(painter, mark, points, halo, stalk if region is selected else (), words)
+            clear = stalk if region is selected else ()
+            self._draw_name(painter, mark, points, halo, clear, words, written, needed=region is chosen)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True, filled=True)
         if self.rms_box is not None:
@@ -468,18 +475,25 @@ class RegionLayer(CanvasOverlay):
             painter.drawRect(box)
         self._write(painter, "RMS box", box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), line, halo)
 
-    def _draw_name(self, painter, mark, points, halo, clear, words):
+    def _draw_name(self, painter, mark, points, halo, clear, words, written, needed):
         """The name of a region beside its outline ``points``, off the points
-        ``clear``; from the pictures ``words`` if it is among them."""
+        ``clear`` and the names ``written``, of which it is one then; from the
+        pictures ``words`` if it is among them. Where they leave it no room it
+        is left out, or over them if it is ``needed``."""
         letters, view = painter.fontMetrics(), painter.clipBoundingRect()
         width = letters.horizontalAdvance(mark.name)
-        place = name_place(
+        around = (
             [(point.x(), -point.y()) for point in points],
             (view.left(), -view.bottom(), view.right(), -view.top()),
             (width, letters.ascent()), 5, [(point.x(), -point.y()) for point in clear],
         )
+        place = name_place(*around, written)
+        if place is None and needed:
+            place = name_place(*around)
         if place is None:
             return
+        x, y, tail = *place, letters.descent()
+        written.append((x, y - tail, x + width, y + letters.ascent() + tail))
         room, ratio = 2, self.devicePixelRatioF()  # (round the letters, for the halo)
         key = mark.name, mark.colour, halo.name(), self.font().key(), ratio
         picture = words.get(key)

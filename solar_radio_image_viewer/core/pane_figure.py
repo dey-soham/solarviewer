@@ -208,6 +208,7 @@ def write_region_names(drawing):
     _line, shadow = contrast_colors(drawing)
     axes.apply_aspect()
     gap = 2.5 / 72 * axes.figure.dpi
+    written = []  # where names are already
     for outline in outlines:
         region = outline._region
         name = axes.text(
@@ -215,14 +216,16 @@ def write_region_names(drawing):
             fontsize=drawing.plot_settings["axis_tick_fontsize"], path_effects=halo(shadow, 1.4), zorder=12,
         )
         name._region = region
-        written = name.get_window_extent()
+        size = name.get_window_extent()
+        width, height = size.width, size.height
         place = name_place(
-            axes.transData.transform(region.outline()), axes.bbox.extents, (written.width, written.height), gap
+            axes.transData.transform(region.outline()), axes.bbox.extents, (width, height), gap, taken=written
         )
         if place is None:
             name.remove()
         else:
             name.set_position(axes.transData.inverted().transform(place))
+            written.append((*place, place[0] + width, place[1] + height))
 
 
 def _leave_out_of_view(axes):
