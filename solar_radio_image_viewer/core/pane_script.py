@@ -21,7 +21,6 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Circle, Ellipse, Rectangle
 from matplotlib.text import Annotation, Text
 
-from ..processing import display_resolution
 from ..processing.fits_io import _image_hdu_index, is_fits
 from ..processing.image_meta import casa_info, pixel_steps, sky_axes
 from ..processing.norms import HistEqNorm
@@ -110,6 +109,8 @@ def _look_at(pane):
         raise CannotWrite("The image is on a server, where a script cannot read it: open a copy on this computer")
     if pane.compared is not None:
         raise CannotWrite(ITSELF_NEEDED)
+    if pane.shown_composite() is not None:
+        raise CannotWrite("A script cannot draw a composite: choose One image (C) first")
     if frame is not None:
         own = FRAMES[pane.native_view[0]]
         raise CannotWrite(f"A script cannot turn the image to {FRAMES[frame]}: show it in {own} first")
@@ -122,9 +123,6 @@ def _look_at(pane):
     if pane._ruler_marks or pane._profile_marks:
         tool = "Ruler" if pane._ruler_marks else "Profile"
         raise CannotWrite(f"A script cannot draw a measured line: leave the {tool} tool first")
-    # (an image that paints something else than its own pixels)
-    if getattr(pane.image_plot.make_image, "__func__", None) is not display_resolution._make_image:
-        raise CannotWrite("A script cannot draw several images in one")
 
 
 def _contours_on(drawing):

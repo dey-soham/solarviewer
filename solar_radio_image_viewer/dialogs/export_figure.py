@@ -56,7 +56,7 @@ CHEQUERS = 8  # px, of what shows through a transparent ground
 SHOWN = (
     ("title", "Title", "The time of the image, what took it and its frequency", "The plot style leaves the title out"),
     ("axes", "Axes", "The coordinates round the image: ticks, numbers and names", ""),
-    ("colorbar", "Colorbar", "The colours' values, beside the image", ""),
+    ("colorbar", "Colorbar", "The colours' values, beside the image; of a composite its key", ""),
     ("beam", "Beam", "The beam in the corner of the image", "No beam is shown on the screen"),
     (
         "overlays",
@@ -365,10 +365,13 @@ class ExportFigureDialog(QDialog):
     def _follow_kind(self):
         """Say how large the file is to be, and whether it can be written."""
         kind, of_pixels = self.choices.kind, self.choices.kind in OF_PIXELS
-        self.dpi_combo.setEnabled(of_pixels)
+        composite = any(pane.painted_composite() is not None for pane in self.panes())
+        self.dpi_combo.setEnabled(of_pixels or composite)
         self.dpi_combo.setToolTip(
             "The pixels to an inch: 300 for print, 150 for a screen"
             if of_pixels
+            else "The pixels to an inch of the composite's picture: all else is sharp at any size"
+            if composite
             else f"A figure in {kind} has no pixels but the image's own"
         )
         problem = "The text leaves no room for the image" if self._no_room else ""

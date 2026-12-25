@@ -193,6 +193,22 @@ class Planes(Sequence):
             return self.number(place)
         raise ValueError(f"Type {self.asked_for}")
 
+    @property
+    def in_time(self):
+        """Whether they are of several times."""
+        return any(axis.epoch is not None for axis in self.axes)
+
+    def times_beside(self, index):
+        """The planes that are what the plane ``index`` is, but for the time,
+        in the order of that: (their numbers, their times)."""
+        which = next(at for at, axis in enumerate(self.axes) if axis.epoch is not None)
+        axis, place = self.axes[which], self.place(index)
+        order = np.argsort(axis.values, kind="stable")
+        return (
+            [self.number([*place[:which], int(at), *place[which + 1 :]]) for at in order],
+            [axis.time(at) for at in order],
+        )
+
     def number(self, place):
         """The number of the plane at ``place`` along the axes."""
         number = 0

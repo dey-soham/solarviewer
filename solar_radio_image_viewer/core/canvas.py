@@ -7,7 +7,6 @@ import time
 
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
-from matplotlib import rcParams
 from matplotlib.figure import Figure
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
 from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
@@ -39,12 +38,6 @@ MIN_IMAGE_IN_VIEW = 0.2
 MIN_ZOOM_BOX = 5
 # Arrow keys pan by this fraction of the view
 KEY_PAN_FRACTION = 0.1
-# gid of the text that says how to open an image while there is none
-EMPTY_HINT_GID = "empty-hint"
-EMPTY_HINT = (
-    "Drop a FITS image, CASA image or dynamic spectrum here\n"
-    "or open one from the File menu"
-)
 # The cursor readout's state while the mouse is off the image
 READOUT_HINT = "off the image"
 # Arrow key -> (x, y) pan steps; Right shows more of the image to the right
@@ -130,18 +123,18 @@ class _ImageCanvas(FigureCanvas):
     key_taken = False
     plotting = False  # while the pane draws its image anew, which ends with a draw of this
 
-    def __init__(self, figure, view_key_handler, plot_pending=None):
+    def __init__(self, figure, view_key_handler, not_seen=None):
         super().__init__(figure)
         self._view_key_handler = view_key_handler
-        self._plot_pending = plot_pending or (lambda: False)
+        self._not_seen = not_seen or (lambda: False)
         self.setFocusPolicy(Qt.WheelFocus)
 
     def draw_idle(self):
         # No draw of the old plot at a new size while a plot is scheduled
         # (a pane changing to or from compact as its layout changes): the
         # plot draws, and a draw of this image costs a good fraction of a
-        # second on the window's thread
-        if self._plot_pending():
+        # second on the window's thread. Nor one of a pane without an image
+        if self._not_seen():
             return
         super().draw_idle()
 
@@ -223,18 +216,23 @@ class CanvasMixin:
     Host attributes/methods used:
 
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
-    ``annotation_picture_stale``, ``_annot_refresh``, ``init_annotations``,
-    ``cursor_readout``, ``image_plot``, ``init_region_editor``, ``_is_panning``,
-    ``_in_measurement_mode``, ``_on_measure_key``,
-    ``_profile_method``, ``_profile_mode``, ``profile_action``, ``ruler_action``,
-    ``_ruler_mode``,
+    ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
+    ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
+    ``image_plot``, ``init_annotations``, ``init_region_editor``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
+    ``_on_measure_key``, ``painted_composite``, ``_profile_method``,
+    ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
-    ``_update_beam_position``, ``_view_anim``, ``window``, ``_zoom_timer``
+    ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
+    ``_zoom_timer``
     """
 
     def setup_canvas(self, parent_layout):
         self.figure = Figure(figsize=(5, 5), dpi=100)
-        self.canvas = _ImageCanvas(self.figure, self.handle_view_key, self._plot_pending)
+        self.current_image_data = None
+        self.canvas = _ImageCanvas(
+            self.figure, self.handle_view_key, lambda: self.current_image_data is None or self._plot_pending()
+        )
 
         # No style sheet on the canvas: one makes Qt drop Matplotlib's
         # WA_OpaquePaintEvent, and then every cursor readout update repaints
@@ -245,7 +243,6 @@ class CanvasMixin:
         self.canvas.setPalette(QPalette())
         parent_layout.addWidget(self.canvas, 1)
 
-        self.current_image_data = None
         self.current_wcs = None
         self.psf = None
         self.current_roi = None
@@ -291,7 +288,7 @@ class CanvasMixin:
         # A resized canvas gets margins for its new size before it is drawn
         self.canvas.mpl_connect("resize_event", lambda event: self.relayout_for_size())
 
-        self.show_empty_hint()
+        self.show_empty_state()
 
     def _show_canvas_page(self, shown=True):
         """The canvas in place of the empty state (or back)."""
@@ -307,9 +304,8 @@ class CanvasMixin:
         self._show_canvas_page()
         self.canvas._update_pixel_ratio()
 
-    def show_empty_hint(self):
-        """Show the empty state (while no image is shown), and say on the
-        figure under it how to open an image."""
+    def show_empty_state(self):
+        """There is no image: the welcome page is in the canvas's place."""
         self._show_canvas_page(False)
         empty = getattr(self, "empty_canvas", None)
         if empty is not None:
@@ -322,18 +318,6 @@ class CanvasMixin:
             self.show_image_context(None)
         if hasattr(self, "zoom_label"):
             self.zoom_label.setText("—")
-        self.figure.text(
-            0.5,
-            0.5,
-            EMPTY_HINT,
-            ha="center",
-            va="center",
-            fontsize=13,
-            linespacing=1.8,
-            color=rcParams["text.color"],
-            alpha=0.6,
-            gid=EMPTY_HINT_GID,
-        )
 
     def set_region_mode(self, mode_id, everywhere=True):
         """Pan, Rectangle or Ellipse. On a compare page the tool is the
@@ -441,14 +425,15 @@ class CanvasMixin:
         self.show_status_message("Showing 1° × 1°")
 
     def reset_view(self, show_status_message=True, animate=False):
-        """Reset the view to show the full image"""
+        """Reset the view to show the full image, of a composite the part it
+        began with."""
         ax = self._nav_axes()
         if ax is None:
             return
 
         # The image's pixels are centred on integers, so it spans N-1 + a pixel
         nx, ny = self.current_image_data.shape[:2]
-        xlim, ylim = (-0.5, nx - 0.5), (-0.5, ny - 0.5)
+        xlim, ylim = self.composite_field() or ((-0.5, nx - 0.5), (-0.5, ny - 0.5))
         if animate:
             self._animate_view(ax, xlim, ylim)
         else:
@@ -483,7 +468,7 @@ class CanvasMixin:
         return timer is not None and timer.isActive()
 
     def handle_view_key(self, event):
-        """Act on a view key (R, 1, +/-, arrows) or a tool key (TOOL_KEYS).
+        """Act on a view key (R, 1, C, +/-, arrows) or a tool key (TOOL_KEYS).
         True if it was one."""
         if event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier):
             return False
@@ -492,6 +477,8 @@ class CanvasMixin:
             self.reset_view(animate=True)
         elif key == Qt.Key_1:
             self.zoom_60arcmin()
+        elif key == Qt.Key_C:
+            self.composite_or_image()
         elif key in (Qt.Key_Plus, Qt.Key_Equal):
             self.zoom_in()
         elif key == Qt.Key_Minus:
@@ -608,7 +595,8 @@ class CanvasMixin:
         if not (w > 0 and h > 0 and img_w > 0 and img_h > 0):
             return factor
         if factor > 1:
-            most = MAX_ZOOM_OUT / min(w / img_w, h / img_h)
+            left, right, bottom, top = self.whole_extent()
+            most = MAX_ZOOM_OUT / min(w / (right - left), h / (top - bottom))
             return min(factor, max(1.0, most))
         rows, cols = self.image_plot.get_size()
         least = MIN_VIEW_PIXELS * max(img_w / cols / w, img_h / rows / h)
@@ -616,7 +604,7 @@ class CanvasMixin:
 
     def _keep_image_in_view(self, xlim, ylim):
         """The limits shifted so that the image still covers part of the view."""
-        x1, x2, y1, y2 = self.image_plot.get_extent()
+        x1, x2, y1, y2 = self.whole_extent()
         return _keep_overlap(xlim, x1, x2), _keep_overlap(ylim, y1, y2)
 
     def _set_view(self, ax, xlim, ylim):
@@ -723,6 +711,8 @@ class CanvasMixin:
         # (nor of the image that is not the one on screen: core/playback.py)
         if A is None or A.ndim != 2 or im.origin != "lower" or self.passing is not None:
             return None, None
+        if self.painted_composite() is not None:
+            return self.composite_overview(ax)
         rows, cols = A.shape
         x1, x2, y1, y2 = im.get_extent()
         dx, dy = (x2 - x1) / cols, (y2 - y1) / rows
@@ -757,6 +747,7 @@ class CanvasMixin:
         The page hears of the settled view (the other panes may follow)."""
         self._settle_timer.stop()
         if self._view_preview.isVisible():
+            self.mark_composite()
             self.canvas.draw_idle()
         page = getattr(self, "page", None)
         if page is not None:
@@ -823,6 +814,8 @@ class CanvasMixin:
     def _no_cursor(self):
         """Nothing to read out: the mouse is not over the image."""
         self._cursor_at = None
+        if self.composite is not None:
+            self.show_layer_values()
         self.cursor_readout.set_state(READOUT_HINT)
 
     def _show_zoom(self, ax):
@@ -923,6 +916,8 @@ class CanvasMixin:
         image (its border, a view wider than it) there are the coordinates
         alone."""
         self._cursor_at = x, y
+        if self.composite is not None:
+            self.show_layer_values(x, y)
         world = ""
         if hasattr(ax, "coords"):  # (an image without a sky frame has only its pixels)
             try:

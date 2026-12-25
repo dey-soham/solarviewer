@@ -15,16 +15,15 @@ the ``drawing`` was made for::
 The marks, names and beams, stand where the view puts them: when that has
 changed they are removed and drawn again, and ``key.settle()`` finds the key
 its place on the image. What the window has is what a file gets; there the key
-is whole (:meth:`Key.whole`). No Qt here.
+has the room it needs (:meth:`Key.stand`). No Qt here.
 """
 
 import math
-from contextlib import contextmanager
 from functools import lru_cache
 
 import numpy as np
 
-from .colour_mixing import MINUS, PLUS, UNPOLARISED, Signed, Table, at_its_brightest, mix
+from .colour_mixing import MINUS, PLUS, UNPOLARIZED, Signed, Table, at_its_brightest, mix
 from .composite import CASING, CASING_ALPHA, DASHES
 from .composite_words import names_beside, short_number, words
 
@@ -38,6 +37,8 @@ _GAP, _EDGE = 12, 10  # points between the image and the key beside it, and the 
 _ENOUGH = 0.98  # of the image's size is left where the key stands beside it
 MOST_NAMES = 5  # contours have their names beside them up to so many
 _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
+_MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
+_CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 
 
 # ------------------------------------------------------------------ the picture
@@ -93,9 +94,9 @@ def _whole_pixels(axes, magnification):
 # ------------------------------------------------------------------- the artists
 
 
-def draw_over(axes, drawing):
-    """The contours of a composite, and the Sun's limb on a picture that does
-    not show it. Returns the artists."""
+def draw_over(axes, drawing, limb=True):
+    """The contours of a composite, and the Sun's ``limb`` on a picture that
+    does not show it. Returns the artists."""
     from matplotlib.collections import LineCollection
     from matplotlib.patheffects import Normal, Stroke
 
@@ -111,7 +112,7 @@ def draw_over(axes, drawing):
     facts = drawing.facts
     disk_seen = any(facts.composite.pictures[i].ring[0] is None for i in facts.under)
     disk_seen |= any(not facts.layers[i].radio for i in facts.coloured)
-    if drawing.paints and drawing.place.shows_the_sun and not disk_seen:
+    if limb and drawing.paints and drawing.place.shows_the_sun and not disk_seen:
         style = dict(color="white", linestyle=(0, (5, 4)), linewidth=1.2, alpha=0.6, zorder=2.9)
         made += axes.plot(*drawing.place.limb(), scalex=False, scaley=False, **style)
     return made
@@ -319,12 +320,16 @@ class Key:
 
     It stands in the first of four ways that leaves the image nearly its size
     (:meth:`fit`): whole; without the peaks; the names alone; the names on the
-    image, in the quietest corner of the view (:meth:`settle`)."""
+    image, in the quietest corner of the view (:meth:`settle`). In a pane so
+    small that they would cover the picture, the colours of the frequencies are
+    in one line from the lowest to the highest."""
 
     def __init__(self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False):
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
         self.words = words(drawing.facts, kelvin)
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
+        self.below = False  # those are not beside the image, but under its axes
+        self.corners = _CORNERS  # of the image, where the names may stand
         self._artist = None
 
     def fit(self, left, right, bottom, top):
@@ -337,7 +342,7 @@ class Key:
         self.columns = 0
         if not self.inside:
             for columns in (3, 2, 1):
-                need = _GAP + self._widths(columns)[1] + _EDGE
+                need = self.width(columns) + _EDGE
                 room = min((right - left) * width, tall)
                 if min((1 - left) * width - need, tall) >= _ENOUGH * room:
                     self.columns, right = columns, 1 - need / width
@@ -350,31 +355,38 @@ class Key:
         view as it is now."""
         self.remove()
         if self.columns:
-            self._artist = self._beside(self.columns)
+            self._artist = self._under_the_axes() if self.below else self._beside(self.columns)
             return
-        self._artist = self._on_image("upper right")
-        # (how much of the axes it takes, with the space to their edges)
-        axes = self.axes.get_window_extent()
-        box = self._artist.get_window_extent(self.axes.figure.canvas.get_renderer())
-        share = (axes.x1 - box.x0) / axes.width, (axes.y1 - box.y0) / axes.height
-        self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share)]
+        share = self._on_image(1)
+        frequencies = self.drawing.facts.composite.kind == "frequencies" and len(self.words.layers) > 1
+        if frequencies and share[0] * share[1] > _MOST_KEY:
+            self.remove()
+            share = self._on_image(0)
+            if share[0] > 1:  # (nor is there room for that)
+                self.remove()
+                return
+        self._artist.loc = self._artist.codes[_quiet_corner(self._to_be_seen(), share, self.corners)]
+
+    @property
+    def beside(self):
+        """Its artist while it stands beside the image, None while on it."""
+        return self._artist if self.columns else None
 
     def remove(self):
         if self._artist is not None:
             self._artist.remove()
             self._artist = None
 
-    @contextmanager
-    def whole(self, below=False):
-        """While a file is saved: all of it, beside the image, or ``below`` the
-        axes where a column is too narrow. It may stand out of the figure:
-        save with ``bbox_inches="tight"``."""
-        self.remove()
-        self._artist = self._under_the_axes() if below else self._beside(3)
-        try:
-            yield
-        finally:
-            self.settle()
+    def stand(self, columns, below=False):
+        """Stand beside the image with so many ``columns``, whatever room there
+        is, or whole ``below`` the axes; with 0 on the image. (For a page, which
+        is laid out round it: core/figure_page.py.)"""
+        self.columns, self.below = columns, below
+        self.settle()
+
+    def width(self, columns):
+        """How far beside the image it reaches with so many ``columns``, in points."""
+        return _GAP + self._widths(columns)[1]
 
     def _beside(self, columns):
         from matplotlib.offsetbox import AnnotationBbox
@@ -398,16 +410,21 @@ class Key:
                            boxcoords="offset points", box_alignment=(0, 1), frameon=False, pad=0, annotation_clip=False)
         )
 
-    def _on_image(self, corner):
+    def _on_image(self, columns):
+        """Put it there. Returns how much of the axes it takes, across and up,
+        with the space to their edges."""
         from matplotlib.offsetbox import AnchoredOffsetbox
 
-        artist = AnchoredOffsetbox(
-            corner, child=self._box(1, INK, INK_SOFT, INK_SOFT, small=True),
+        self._artist = AnchoredOffsetbox(
+            "upper right", child=self._box(columns, INK, INK_SOFT, INK_SOFT, small=True),
             pad=0.75, borderpad=0.9, prop=dict(size=self.size + 0.5),
         )
-        artist.patch.set(facecolor=_GROUND, edgecolor="none", alpha=0.74)
-        artist.patch.set_boxstyle("round", pad=0, rounding_size=0.45)
-        return self._add(artist)
+        self._artist.patch.set(facecolor=_GROUND, edgecolor="none", alpha=0.74)
+        self._artist.patch.set_boxstyle("round", pad=0, rounding_size=0.45)
+        self._add(self._artist)
+        axes = self.axes.get_window_extent()
+        box = self._artist.get_window_extent(self.axes.figure.canvas.get_renderer())
+        return (axes.x1 - box.x0) / axes.width, (axes.y1 - box.y0) / axes.height
 
     def _add(self, artist):
         artist.set_zorder(12)
@@ -437,25 +454,25 @@ class Key:
         """[(what makes its colours or None for a heading, [name, offset, value], far)]"""
         words_ = self.words
         rows = [(self._picture_ramp(i), row[:3], row.far) for i, row in words_.pictures]
-        if self._polarised():
+        if self._polarized():
             return rows  # (the patch says what colour and light are)
         if any(words_.heading):
             rows.append((None, (words_.heading[0], "", words_.heading[1]), False))
         return rows + [(self._layer_ramp(i), row[:3], False) for i, row in words_.layers]
 
-    def _polarised(self):
+    def _polarized(self):
         """Whether both Stokes I and V of an image are drawn."""
         facts = self.drawing.facts
-        return facts.composite.kind == "polarisation" and facts.coloured == [0, 1]
+        return facts.composite.kind == "polarization" and facts.coloured == [0, 1]
 
     def _layer_ramp(self, i):
         facts = self.drawing.facts
         if i not in facts.shown:
             return _NO_IMAGE_RAMP
-        if facts.composite.kind == "polarisation":
-            return UNPOLARISED if i == 0 else (MINUS, PLUS)
-        colour = facts.composite.layers[i].colour or UNPOLARISED
-        return at_its_brightest(colour) if i in facts.coloured else colour
+        if facts.composite.kind == "polarization":
+            return UNPOLARIZED if i == 0 else (MINUS, PLUS)
+        colour = facts.composite.layers[i].colour or UNPOLARIZED
+        return at_its_brightest(colour) if i in facts.coloured else _Line(colour)
 
     def _picture_ramp(self, i):
         facts = self.drawing.facts
@@ -473,29 +490,58 @@ class Key:
         widths = [max((wide(ramp, texts[k], k) for ramp, texts, _ in rows), default=0) for k in range(columns)]
         lines = self.words.foot if columns == 3 else (self.words.short,)
         table = _RAMP[0] + 8 + sum(w + _COLUMN_GAP for w in widths if w) - _COLUMN_GAP if rows else 0
-        patch = _PATCH[0] if self._polarised() else 0
+        patch = _PATCH[0] if self._polarized() else 0
         return widths, max([table, patch, *(_width(line, small) for line in lines)])
 
     def _box(self, columns, ink, soft, warning, small=False):
+        """All of it, or with fewer ``columns``; with none the layers are the
+        line of their colours, under the names of the pictures."""
         from matplotlib.offsetbox import TextArea, VPacker
 
+        if columns == 0:
+            parts = [self._table(1, ink, soft, warning, len(self.words.pictures))] if self.words.pictures else []
+            return VPacker(children=[*parts, self._line_of_colours(ink)], align="left", pad=0, sep=6)
         parts = []
         if self._rows():
             parts.append(self._table(columns, ink, soft, warning))
-        if self._polarised():
-            parts.append(_polarised_patch(self.drawing.facts.layers[1].range.high, ink, soft, self.size, small))
+        if self._polarized():
+            parts.append(_polarized_patch(self.drawing.facts.layers[1].range.high, ink, soft, self.size, small))
         foot = self.words.foot if columns == 3 else [self.words.short] if self.words.short else []
-        if foot and not (small and self._polarised()):  # (the small patch says it)
+        if foot and not (small and self._polarized()):  # (the small patch says it)
             style = dict(color=soft, fontsize=self.size - 0.5, linespacing=1.35)
             parts.append(TextArea("\n".join(foot), textprops=style))
         return VPacker(children=parts, align="left", pad=0, sep=6)
 
-    def _table(self, columns, ink, soft, warning):
-        """A row for each image: its colours, its name, when it was taken, its peak."""
+    def _line_of_colours(self, ink):
+        """The colours of the layers side by side, as along an axis, with the
+        lowest and the highest frequency at its ends."""
+        from matplotlib.offsetbox import DrawingArea
+        from matplotlib.patches import Rectangle
+        from matplotlib.text import Text
+
+        layers = self.words.layers[::-1]
+        low, high = layers[0][1].name, layers[-1][1].name
+        if low.split()[-1] == high.split()[-1]:
+            low = low.rpartition(" ")[0] or low  # (the unit once)
+        each, y, gap = min(6, _LINE / len(layers)), 0.81 * self.size, 5
+        start = _width(low, self.size, _WEIGHTS[0]) + gap
+        end = start + each * len(layers) - 1 + gap
+        line = DrawingArea(end + _width(high, self.size, _WEIGHTS[0]), 2 * y)
+        for k, (i, _row) in enumerate(layers):
+            place = (start + k * each, y - _RAMP[1] / 2 - 0.5), each - 1, _RAMP[1]
+            line.add_artist(Rectangle(*place, facecolor=str(self._layer_ramp(i)), edgecolor="none"))
+        for x, name in ((0, low), (end, high)):
+            style = dict(color=ink, fontproperties=_font(name, self.size, _WEIGHTS[0]), va="center_baseline")
+            line.add_artist(Text(x, y, name, **style))
+        return line
+
+    def _table(self, columns, ink, soft, warning, count=None):
+        """A row for each image, or the first ``count``: its colours, its name,
+        when it was taken, its peak."""
         from matplotlib.offsetbox import DrawingArea
         from matplotlib.text import Text
 
-        rows, size = self._rows(), self.size
+        rows, size = self._rows()[:count], self.size
         if columns < 3:
             rows = [row for row in rows if row[0] is not None]
         widths, line = self._widths(columns)[0], 1.62 * size
@@ -517,6 +563,7 @@ class Key:
 
 
 _RAMP = 24, 7  # points: the bar of an image's colours
+_LINE = 48  # and the most that a line of many images' colours is long
 _COLUMN_GAP = 11
 _WEIGHTS = "medium", "normal", "normal"  # of the names, the offsets, the values
 _PATCH = 134, 34  # points: that of Stokes V and I
@@ -556,11 +603,14 @@ def _characters_of_medium(family):
 def _ramp(area, colour, y):
     """The colours of an image from its faintest to its brightest: from black
     to ``colour`` ("#rrggbb"), or a colormap; of one with a sign from the first
-    of two such colours through black to the second."""
+    of two such colours through black to the second. Of one that has contours
+    alone (a _Line) a piece of them."""
     from matplotlib import colormaps
     from matplotlib.colors import to_rgb
 
     t = np.linspace(0, 1, 64)
+    if isinstance(colour, _Line):
+        return _line(colour, y - 0.5)
     if isinstance(colour, tuple):
         below, above = map(to_rgb, colour)
         rgb = np.maximum(1 - 2 * t, 0)[:, None] * below + np.maximum(2 * t - 1, 0)[:, None] * above
@@ -569,6 +619,19 @@ def _ramp(area, colour, y):
     else:
         rgb = colormaps[colour if colour in colormaps else "gray"](t)[:, :3]
     return _small_image(area, (0, y - _RAMP[1] / 2 - 0.5, _RAMP[0], _RAMP[1]), np.broadcast_to(rgb, (2, 64, 3)))
+
+
+class _Line(str):
+    """The colour ("#rrggbb") of an image of which only contours are drawn."""
+
+
+def _line(colour, y):
+    from matplotlib.lines import Line2D
+    from matplotlib.patheffects import Normal, Stroke
+
+    line = Line2D((1, _RAMP[0] - 1), (y, y), color=str(colour), linewidth=1.8, solid_capstyle="round")
+    line.set_path_effects([Stroke(linewidth=1.8 * CASING, foreground="black", alpha=CASING_ALPHA), Normal()])
+    return line
 
 
 def _small_image(area, place, rgb):
@@ -582,7 +645,7 @@ def _small_image(area, place, rgb):
     return image
 
 
-def _polarised_patch(full, ink, soft, size, small):
+def _polarized_patch(full, ink, soft, size, small):
     """What the colours of Stokes I and V say: V/I from left to right, I upwards."""
     from matplotlib.offsetbox import DrawingArea
     from matplotlib.text import Text
@@ -590,7 +653,7 @@ def _polarised_patch(full, ink, soft, size, small):
     width, height = (96, 20) if small else (_PATCH[0] - 4, _PATCH[1])
     light, part = np.meshgrid(np.linspace(0, 1, 48), np.linspace(-full, full, 129), indexing="ij")
     values = [light.astype(np.float32), (light * part).astype(np.float32)]
-    colours = mix(values, Signed(Table(0, 1, UNPOLARISED), (0, 0), full), threads=False)
+    colours = mix(values, Signed(Table(0, 1, UNPOLARIZED), (0, 0), full), threads=False)
     area = DrawingArea(width + 4, height + 38)
     area.add_artist(_small_image(area, (0, 26, width, height), colours[..., :3]))
     middle, end = width / 2, f"{short_number(100 * full)} %"
@@ -606,14 +669,15 @@ def _polarised_patch(full, ink, soft, size, small):
     return area
 
 
-def _quiet_corner(busy, share):
-    """The corner of the view where a key that takes the ``share`` (across, up)
-    of it hides the least of what is ``busy``. (The lower left has the beams.)"""
+def _quiet_corner(busy, share, corners):
+    """The one of the ``corners`` of the view where a key that takes the
+    ``share`` (across, up) of it hides the least of what is ``busy``. (To the
+    beams at the lower left a wide one at the lower right would reach.)"""
     size = len(busy)
     across, up = (min(size, max(1, round(size * part))) for part in share)
-    corners = {
+    hides = {
         "upper right": busy[-up:, -across:].mean(),
         "upper left": busy[-up:, :across].mean() * 1.02 + 1e-3,
-        "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3,
+        "lower right": busy[:up, -across:].mean() * 1.05 + 2e-3 if share[0] < 0.55 else math.inf,
     }
-    return min(corners, key=corners.get)
+    return min(corners, key=hides.get)

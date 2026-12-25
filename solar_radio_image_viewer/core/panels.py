@@ -460,6 +460,7 @@ class PanelsMixin:
         self.offer_tools(loaded)
         if not loaded:
             self.show_image_summary()
+        self.show_layers()
         self.observation_time = time if loaded else None
         if getattr(self, "page", None) is not None:
             self.page.pane_changed(self)
@@ -474,7 +475,9 @@ class PanelsMixin:
         layout.setContentsMargins(14, 16, 14, 6)
         layout.setSpacing(20)
         layout.addWidget(self._overlays_block())
-        layout.addWidget(self._intensity_block())
+        layout.addWidget(self.setup_layers_block())  # (where there is a composite)
+        self.intensity_block = self._intensity_block()
+        layout.addWidget(self.intensity_block)
         layout.addWidget(self._image_block())
         layout.addStretch()
         return page
@@ -510,7 +513,8 @@ class PanelsMixin:
         """``size`` (what says how large the image is) and, of its
         statistics by name ``found``, those the summary has; nothing
         without an image."""
-        self.image_summary_meta.setText(size)
+        self._image_size = size
+        self.name_image_summary()
         if not size:
             self.image_summary_meta.setToolTip("")
         for name, value in self.image_summary_values.items():
@@ -521,7 +525,7 @@ class PanelsMixin:
 
     def _overlays_block(self):
         self.plot_style_btn = link_button("Plot style…", self.show_plot_customization_dialog)
-        self.plot_style_btn.setToolTip("The figure's title, labels, fonts, colours and margins")
+        self.plot_style_btn.setToolTip("The figure's title, the labels of its axes and colorbar, fonts, colours, ticks and margins")
         block, layout, _ = _block("Overlays", actions=[self.plot_style_btn])
         layout.setSpacing(6)
         grid = QGridLayout()

@@ -10,6 +10,7 @@ Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
 
+import math
 import os
 import shutil
 import tempfile
@@ -23,11 +24,12 @@ from PyQt5.QtWidgets import QFileDialog, QMessageBox
 from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
-from ..processing.image_meta import fits_header
+from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
 from ..processing.stokes import get_available_stokes, unit_name
 from ..processing.workers import reason
+from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import say_image_needed, say_region_needed, show_error
@@ -219,15 +221,24 @@ def _is_box(region):
     return region is None or (region.shape == "rect" and not region.angle)
 
 
+def _square_pixels(tab):
+    """Whether the pixels of ``tab``'s image are as wide as high on the sky."""
+    csys = getattr(tab, "current_wcs", None)
+    return csys is None or math.isclose(*pixel_scales_deg(csys), rel_tol=1e-6)
+
+
 def _crtf_line(tab):
     """The CRTF line of ``tab``'s region, in the pixels of the image shown."""
     region = tab.selected_region
     if _is_box(region):
         return _crtf_box(*tab.roi_at_full_resolution())
     factor = getattr(tab, "_downsample", 1) or 1  # (Fast mode shows fewer)
-    if region.shape == "rect":
-        # Not rotbox: its sense of turning changes with the sign of CDELT1
-        points = [(x * factor, y * factor) for x, y in region.outline()]
+    if region.shape == "rect" or not _square_pixels(tab):
+        # Not rotbox: its sense of turning changes with the sign of CDELT1. And
+        # an ellipse is one in square pixels alone: CASA takes no turned one in
+        # others, and of one upright the first size in pixels of the y axis
+        outline = box_outline(region.corners, region.angle, region.shape == "ellipse", points=360)
+        points = [(x * factor, y * factor) for x, y in outline]
         return "poly[" + ", ".join(f"[{x:.3f}pix, {y:.3f}pix]" for x, y in points) + "]"
     x1, y1, x2, y2 = (v * factor for v in region.corners)
     # An ellipse's angle runs from the y axis, a region's from the x axis
@@ -292,15 +303,17 @@ def _has_other_planes(tab):
 def _all_planes(tab, alone):
     """What to say of an export of ``tab``'s image with all its Stokes planes,
     and of a cube all planes (or ``alone`` the one shown), if that is more
-    than the user sees, or less than the file has."""
+    than the user sees, or less than the file has or than a composite shows."""
     if tab.compared is not None:
         what = f"Stokes {tab.stokes_combo.currentText()}, {tab.difference_title()}"
         return f"It is the {tab.difference_name()} shown: {what}."
     more = ["all the Stokes planes"] if _has_other_planes(tab) else []
     if tab.plane_count > 1 and not alone:
         more.insert(0, f"all {tab.plane_count:,} planes of the cube")
+    composite = tab.shown_composite() is not None
     return " ".join(
-        ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
+        ([f"It is the image of the tab, {tab.own_name()}, without the others of its composite."] if composite else [])
+        + ([f"It is of the plane shown, {tab.plane_shown().label}, not of the whole cube."] if alone else [])
         + ([f"It holds {' and '.join(more)}, not only what is shown."] if more else [])
     )
 
@@ -447,7 +460,8 @@ class ExportsMixin:
         file, whose name says of which kind it is. Whether it is saved."""
         panes, choices = list(dialog.panes()), dialog.choices
         tab = panes[0]
-        name = _export_name(tab, *tab.converted_to(), alone=True) + _product_suffix(tab)
+        name = _export_name(tab, *tab.converted_to(), alone=True)
+        name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
         if len(panes) > 1:
             name += f"_{len(panes)}_images"
         chosen = FIGURES[choices.kind]

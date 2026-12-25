@@ -15,11 +15,14 @@ from ..ui.busy import busy
 from ..ui.errors import (
     ANNOTATION_NEEDED,
     ANNOTATIONS_NEEDED,
+    COMPOSITE_NEEDED,
     CUBE_NEEDED,
     FREQUENCIES_NEEDED,
     IMAGE_NEEDED,
     IN_KELVIN,
     IN_SOLAR_XY,
+    ITSELF_NEEDED,
+    ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     SERIES_NEEDED,
     show_error,
@@ -53,6 +56,9 @@ NEEDS = {
     FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
+    COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
+    ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
+    ITSELF_NEEDED: lambda pane: pane.compared is None,
     CUBE_NEEDED: lambda pane: pane.plane_count > 1,
     # (what makes a new image of the file: of a difference that is another one)
     IN_SOLAR_XY: lambda pane: pane.compared is None,
@@ -122,7 +128,7 @@ class MenusMixin:
     ``launch_radio_data_downloader_gui``, ``offer_sessions``,
     ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
-    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``show_about_dialog``,
+    ``save_tb_map_as_fits``, ``setup_annotate_menu``, ``setup_composite_menu``, ``show_about_dialog``,
     ``show_cache_manager``, ``show_command_palette``, ``show_coordinate_transformation_dialog``,
     ``show_create_video_dialog``, ``show_format_conversion_dialog``,
     ``show_keyboard_shortcuts``, ``show_log_console``, ``show_metadata``,
@@ -276,7 +282,7 @@ class MenusMixin:
         self.disconnect_remote_act.setVisible(False)  # until connected
         self.clear_cache_act = self._action(
             menu, "Manage cache…", self.show_cache_manager,
-            "View and manage cached data (remote files, solar activity, etc.)")
+            "See what is cached (remote files, solar activity, etc.), and clear it")
         menu.aboutToShow.connect(self._update_cache_menu_item)
 
         menu.addSeparator()
@@ -324,7 +330,7 @@ class MenusMixin:
             "Give this window the whole screen, or take it back", "F11")
         self._switch(
             menu, "Timeline", TIMELINE,
-            "The images of a folder in time under the image, to play and to go through",
+            "The images of a folder in time under the image, with their light curve: to play and to go through",
         ).toggled.connect(self._show_timelines)
         self.scroll_zoom_action = self._switch(
             menu, "Scroll to zoom", SCROLL_ZOOM,
@@ -382,6 +388,9 @@ class MenusMixin:
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
+        composite = menu.addMenu("Composite")  # (core/composite_controls.py)
+        self.needs(composite.menuAction(), IMAGE_NEEDED)
+        self.setup_composite_menu(composite)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
@@ -422,7 +431,7 @@ class MenusMixin:
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")
         self._action(menu, "Solar radio calculator…", self.show_radio_calculator,
-                     "Plasma levels, drifting bursts, beams and temperatures, the Sun on a date")
+                     "Plasma frequency and height, drifting bursts, beams and temperatures, the Sun on a date")
         return menu
 
     def _create_download_menu(self, menubar):
@@ -608,12 +617,14 @@ class MenusMixin:
             refused.append((found, None))
         return False
 
-    def say_unopened(self, refused, total=1):
+    def say_unopened(self, refused, total=1, title=None):
         """Why some of the ``total`` paths did not open: ``refused`` has the
-        reason of each, and its details or None."""
-        title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+        reason of each, and its details or None. With a ``title`` that stands
+        over them, and the status bar keeps what it says."""
         reasons = [reason for reason, _ in refused]
-        self.statusBar().showMessage(reasons[0] if total == 1 else title)
+        if title is None:
+            title = "Nothing to open" if total == 1 else f"Could not open {len(refused)} of {total} files"
+            self.statusBar().showMessage(reasons[0] if total == 1 else title)
         message = "\n\n".join(reasons[:SAID_AT_ONCE])
         if len(reasons) > SAID_AT_ONCE:
             message += f"\n\nThe details list all {len(reasons)}."

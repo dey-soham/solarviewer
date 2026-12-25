@@ -4,8 +4,9 @@ View > Command palette… (Ctrl+K), and what it finds in the main window.
 Nothing is told to it. The commands are those of the menus at that moment, and
 the switches and buttons those of the inspector: one that is added there is
 found from then on. The rest is what the active pane can show (its Stokes
-products, stretches, colormaps, units), its tools, the layouts, the open tabs,
-the recent files, and the images of the open folder by a part of their name.
+products, stretches, colormaps, units), its tools, its timeline, the numbers to
+type, the layouts, the open tabs, the recent files, and the images of the open
+folder by a part of their name.
 """
 
 import os
@@ -16,11 +17,13 @@ from PyQt5.QtCore import QSettings
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import QAbstractButton, QCheckBox, QLabel, QPushButton
 
+from ..processing.series import QUANTITIES
 from ..ui.command_palette import CommandPalette, Entry, FolderFiles
 from ..ui.errors import IMAGE_NEEDED
 from ..ui.recent_files import recent_images, told_apart
 from ..ui.stokes_picker import MEANINGS
 from ..ui.stretch_combo import STRETCHES
+from .light_curve import CURVES
 from .session import SUFFIX
 
 # The settings' name of what was used last, by the entries' keys, and how many
@@ -34,6 +37,60 @@ SPELLED_OUT = {
     "RA/Dec": "RA/Dec · equatorial",
     "Solar XY": "Solar XY · helioprojective",
 }
+PLAY = "Play the images of its folder"
+# What else some of them may be looked for as, by what they are called here
+ALSO = {
+    PLAY: "movie animate start stop pause",
+    "Create video…": "movie animation film mp4 gif",
+    "Open image…": "folder",
+    "Export figure…": "save print picture",
+    "Export region as CASA region…": "crtf",
+    "Reopen last session": "restore crash",
+    "Preferences…": "settings options",
+    "Log console": "terminal messages",
+    "Keyboard shortcuts": "keys",
+    "About SolarViewer": "version bug report",
+    "Show the whole image": "reset zoom view fit home",
+    "Show 1° × 1° of the sky, about the middle of the view": "zoom 1 degree",
+    "First file in the folder": "image start",
+    "Last file in the folder": "image end",
+    "Next file in the folder": "image",
+    "Previous file in the folder": "image back",
+    "Next plane": "cube channel frequency",
+    "Previous plane": "cube channel frequency back",
+    "Go to plane…": "cube channel frequency",
+    "Follow the folder": "live watch new images",
+    "File list": "playlist",
+    "Keep for next images": "lock the range",
+    "Reload": "refresh",
+    "Image metadata…": "wcs info properties",
+    "Solar phase centre shift…": "center",
+    "Transform coordinates…": "convert",
+    "Convert image format…": "fits casa",
+    "Solar radio calculator…": "ephemeris",
+    "Solar activity viewer": "goes x-ray",
+    "Rectangle": "box region",
+    "Ellipse": "circle region",
+    "Ruler": "distance length measure",
+    "Profile": "slice cut",
+    "Solar disk": "limb",
+    "Two images side by side": "compare split",
+    "Up to four images in a grid": "compare split",
+    "Up to six images in two rows of three": "compare split",
+    "Switch to light mode": "dark theme",
+    "Switch to dark mode": "light theme",
+    "K · brightness temperature": "kelvin tb",
+    "Solar XY · helioprojective": "x/y arcsec",
+    "Lfrac · The part linearly polarized": "l/i fraction",
+    "Vfrac · The part circularly polarized": "v/i fraction",
+    "Min": "minimum lowest",
+    "Max": "maximum highest",
+}
+# In the timeline's menu, but the menus of the window have them by other names
+ELSEWHERE = ("Create video from these images…", "Hide timeline")
+# Where what is done leaves a movie alone, or sees to it itself. Elsewhere it is
+# done to the image one sees, as with the mouse (core/playback.py)
+WHILE_IT_PLAYS = ("Timeline", "Zoom", "Files of the folder", "Open tab", "Inspector", "View")
 
 
 class CommandPaletteMixin:
@@ -43,7 +100,8 @@ class CommandPaletteMixin:
 
     Host attributes/methods used:
 
-    ``menuBar``, ``open_recent_image``, ``recent_menu``, ``tab_widget``
+    ``_commands``, ``menuBar``, ``open_recent_image``, ``recent_menu``,
+    ``_session_tips``, ``settle_player``, ``tab_widget``, ``tabs``
     """
 
     command_palette = None  # while it is open
@@ -56,15 +114,15 @@ class CommandPaletteMixin:
         pane = self.tab_widget.currentWidget()
         used = QSettings("SolarViewer", "SolarViewer").value(LAST_USED, [], type=list)
         files = FolderFiles(pane._file_list, os.path.basename, pane.open_listed) if pane._file_list else None
-        palette = CommandPalette(self, window_entries(self), used, files)
+        palette = CommandPalette(self, window_entries(self), self._run_entry, used, files)
         palette.closed.connect(lambda: setattr(self, "command_palette", None))
-        palette.chosen.connect(self._run_entry)
         self.command_palette = palette
         self.activateWindow()  # (to be typed in: the tutorial opens it from a window of its own)
 
-    @staticmethod
-    def _run_entry(entry):
+    def _run_entry(self, entry):
         """Do what was chosen in the palette, and remember it."""
+        if entry.place.split(" › ")[0] not in WHILE_IT_PLAYS:
+            self.settle_player(ends=False)
         if entry.lasting:
             settings = QSettings("SolarViewer", "SolarViewer")
             before = [key for key in settings.value(LAST_USED, [], type=list) if key != entry.key]
@@ -76,16 +134,22 @@ def window_entries(window):
     """All that the palette finds in the main ``window`` now, but for the
     images of the open folder (FolderFiles)."""
     page, pane = window.tab_widget.currentPage(), window.tab_widget.currentWidget()
+    # (a greyed command's status tip says what it lacks)
+    does = {action: tip for action, (_needs, tip) in window._commands.items()} | window._session_tips
     entries = []
     for action in window.menuBar().actions():
-        entries += _of_menu(action.menu(), _plain(action.text()), window.recent_menu)
+        entries += _of_menu(action.menu(), _plain(action.text()), does, passed_over=window.recent_menu)
+    entries += _of_timeline(page, pane, {entry.text for entry in entries})
     entries += _of_tools(pane)
     entries += _of_header(pane)
     entries += _of_choices(pane)
+    entries += _of_fields(page, pane)
+    entries += _of_inspector_tabs(page)
     entries += _of_inspector(pane.display_page, "Display")
     entries += _of_inspector(pane.statistics_page, "Statistics")
     if page.layout_size > 1:
         entries += _of_inspector(page._compare_panel, "Compare")
+        entries += _of_synced(page)
     entries += [
         Entry(action.text(), "Layout", action.trigger, tip="Of this tab's images",
               why_not="" if action.isEnabled() else action.toolTip(), state="in use" if action.isChecked() else "")
@@ -93,6 +157,10 @@ def window_entries(window):
     ]
     entries += _of_tabs(window)
     entries += _of_recent_files(window)
+    for entry in entries:
+        entry.also = entry.also or ALSO.get(entry.text, "")
+        if entry.text == PLAY:  # (its key is the image's, not the menu's)
+            entry.keys, entry.state = "Space", "playing" if page.player.playing else ""
     return entries + _of_colormaps(pane)
 
 
@@ -108,35 +176,64 @@ def _said(tip):
 
 
 # --------------------------------------------------------------- the menu bar
-def _of_menu(menu, place, passed_over, reason=""):
-    """The commands in ``menu`` and its sub-menus but ``passed_over``; none
-    acts with a ``reason`` why not."""
+def _of_menu(menu, place, does=None, passed_over=None, reason=""):
+    """The commands in ``menu`` and its sub-menus but ``passed_over``, with
+    what each ``does`` where its own tip may not say so; none acts with a
+    ``reason`` why not."""
     menu.aboutToShow.emit()  # (some are filled, or greyed, only as they open)
     entries = []
     for action in menu.actions():
         name, inner = _plain(action.text()), action.menu()
-        if action.isSeparator() or not action.isVisible() or inner is passed_over:
+        if action.isSeparator() or not action.isVisible() or (inner is not None and inner is passed_over):
             continue
         why_not = reason or ("" if action.isEnabled() else _why_not(action))
         if inner is not None:
-            entries += _of_menu(inner, f"{place} › {name}", passed_over, why_not)
+            entries += _of_menu(inner, f"{place} › {name}", does, passed_over, why_not)
             continue
         state = ""
         if action.isCheckable():
             one_of = action.actionGroup() is not None and action.actionGroup().isExclusive()
             state = ("in use" if one_of else "on") if action.isChecked() else "" if one_of else "off"
         keys = action.shortcut().toString(QKeySequence.NativeText)
-        entries.append(Entry(name, place, action.trigger, action.statusTip(), keys, why_not, state))
+        tip = (does or {}).get(action) or action.statusTip() or _own_tip(action)
+        entries.append(Entry(name, place, action.trigger, tip, keys, why_not, state))
     return entries
+
+
+def _own_tip(action):
+    """The tooltip of ``action``, "" if it has none of its own (Qt gives its
+    text then)."""
+    tip = action.toolTip()
+    return tip if tip != _plain(action.text()).rstrip(".") else ""
 
 
 def _why_not(action):
     """Why a greyed ``action`` cannot act, which its tooltip says."""
-    tip = action.toolTip()  # (its text, with none of its own)
-    return tip if tip != _plain(action.text()).rstrip(".") else "Not now"
+    return _own_tip(action) or "Not now"
 
 
 # -------------------------------------------------------------- the active pane
+def _of_timeline(page, pane, in_menus):
+    """What the timeline under the image has to choose, but for the commands
+    the menus of the window have too (their names, ``in_menus``)."""
+    strip = pane.timeline.strip
+    if not strip.isVisibleTo(page):
+        return []
+    entries = _of_menu(strip.speed_button.menu(), "Timeline › Speed")
+    for entry in entries:
+        entry.also = "faster slower"
+    if strip.frequency_button.isVisibleTo(strip):
+        entries += _of_menu(strip.frequency_menu, "Timeline › Frequency")
+    # ("Mean" alone does not say of what)
+    curves = {QUANTITIES[name].label for name in CURVES} | {"Of the selected region"}
+    for entry in _of_menu(strip.more_button.menu(), "Timeline"):
+        if entry.text in curves:
+            entry.place, entry.also = "Timeline › Curve", "light"
+        if entry.text not in ELSEWHERE and entry.text not in in_menus:
+            entries.append(entry)
+    return entries
+
+
 def _of_tools(pane):
     """The tools and the buttons of the bar under the image. Their tooltips
     say it all: "Rectangle (B): drag to draw a region"."""
@@ -176,17 +273,17 @@ def _of_header(pane):
     return entries
 
 
-def _why_greyed(pane, widget):
+def _why_greyed(pane, widget, line=-1):
     """Why ``widget`` of the ``pane`` cannot act; "" if it can. Its tooltip
-    says so in its last line."""
+    says so in this ``line``, the last or the first."""
     if widget.isEnabledTo(pane.page):
         return ""
-    return IMAGE_NEEDED if pane.current_image_data is None else _said(widget.toolTip())[-1]
+    return IMAGE_NEEDED if pane.current_image_data is None else _said(widget.toolTip())[line]
 
 
 def _of_choices(pane):
     """The Stokes products and the stretches."""
-    entries, needed = [], IMAGE_NEEDED if pane.current_image_data is None else ""
+    entries, needed = [], IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
     combo = pane.stokes_combo
     for index in range(combo.count()):
         item, name = combo.model().item(index), combo.itemText(index)
@@ -204,15 +301,59 @@ def _of_choices(pane):
     return entries
 
 
+def _of_fields(page, pane):
+    """The numbers to type: the keyboard goes to the field, its number
+    selected."""
+
+    def type_in(field):
+        if field in (pane.vmin_entry, pane.vmax_entry, pane.gamma_entry):
+            page.inspector_tabs.setCurrentIndex(0)
+        field.setFocus()
+        field.selectAll()
+
+    levels = "Display › Intensity range"
+    return [
+        Entry(name, place, lambda field=field: type_in(field), " ".join(_said(field.toolTip())),
+              why_not=_why_greyed(pane, field, 0), state=f"{field.text()}{unit}")
+        for name, place, field, unit in (
+            ("Threshold", "Top bar", pane.threshold_entry, " σ"), ("Within", "Top bar", pane.sun_limit_entry, "′"),
+            ("Min", levels, pane.vmin_entry, ""), ("Max", levels, pane.vmax_entry, ""),
+            ("Gamma", levels, pane.gamma_entry, ""),
+        )
+    ]
+
+
+def _of_inspector_tabs(page):
+    """The tabs of the inspector."""
+    tabs = page.inspector_tabs
+    return [
+        Entry(tabs.tabText(index), "Inspector", lambda index=index: tabs.setCurrentIndex(index),
+              f"The {tabs.tabText(index)} tab of the inspector", state="shown" if index == tabs.currentIndex() else "")
+        for index in range(tabs.count()) if tabs.isTabVisible(index)
+    ]
+
+
+def _of_synced(page):
+    """What the panes of the page follow each other on."""
+    popover = page.sync_popover
+    popover.refresh()
+    return [
+        Entry(_plain(switch.text()), "Panes follow each other on", switch.click,
+              "The panes of this tab do it together", state="on" if switch.isChecked() else "off", also="sync link")
+        for switch in popover.switches.values()
+    ]
+
+
 def _of_colormaps(pane):
-    """Every colormap there is. (Sunpy's are there a moment after the start.)"""
-    needed = IMAGE_NEEDED if pane.current_image_data is None else ""
-    now = pane.cmap_combo.currentText()
+    """Every colormap there is, those of the top bar's list first. (Sunpy's
+    are there a moment after the start.)"""
+    needed = IMAGE_NEEDED if pane.current_image_data is None else pane.why_no_colours()
+    now, usual = pane.cmap_combo.currentText(), pane.cmap_combo.preferred_items
     return [
         Entry(name, "Colormap", lambda name=name: pane.cmap_combo.setCurrentText(name),
               "The colours from the lowest value to the highest", why_not=needed,
-              state="in use" if name == now else "", colormap=name)
-        for name in sorted(list(matplotlib.colormaps), key=str.lower)
+              state="in use" if name == now else "", colormap=name, also="reversed" if name.endswith("_r") else "")
+        for name in dict.fromkeys([*usual, *sorted(matplotlib.colormaps, key=str.lower)])
     ]
 
 
@@ -252,11 +393,10 @@ def _of_tabs(window):
     tabs = window.tab_widget
     entries = []
     for index, page in enumerate(window.tabs):
-        shown = page.active_pane
+        path = page.active_pane.source_path() if page.active_pane.imagename else ""
         entries.append(Entry(
-            tabs.tabText(index), "Open tab", lambda page=page: tabs.setCurrentWidget(page),
-            shown.source_path() if shown.imagename else "", state="shown" if page is tabs.currentPage() else "",
-            lasting=False))
+            tabs.tabText(index), "Open tab", lambda page=page: tabs.setCurrentWidget(page), path,
+            state="shown" if page is tabs.currentPage() else "", path=path, lasting=False))
     return entries
 
 
@@ -264,6 +404,6 @@ def _of_recent_files(window):
     paths = recent_images()
     return [
         Entry(f"{name} — {folder}" if folder else name, "Recent session" if path.endswith(SUFFIX) else "Recent image",
-              lambda path=path: window.open_recent_image(path), path, lasting=False)
+              lambda path=path: window.open_recent_image(path), path, also="open", path=path, lasting=False)
         for path, (name, folder) in zip(paths, told_apart(paths))
     ]

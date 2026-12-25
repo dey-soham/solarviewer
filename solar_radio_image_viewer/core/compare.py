@@ -60,7 +60,7 @@ from ..processing.differences import in_words
 from ..processing.regions import STATISTICS
 from ..tools.image_stats import IMAGE_STATISTICS
 from ..ui.activity import FRAME_MS, begin_activity
-from ..ui.busy import busy
+from ..ui.busy import busy, is_busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
@@ -305,8 +305,10 @@ def pane_name(pane):
 def pane_caption(pane):
     """What the header says beside the file name: the plot title's parts
     other than the time (the instrument, the frequency), then the time
-    of day (of a difference both: "13:25:05 − 13:25:00"). "" while there is
-    no image."""
+    of day (of a difference both: "13:25:05 − 13:25:00"). Of a composite there
+    is room for what its tab says. "" while there is no image."""
+    if pane.shown_composite() is not None:
+        return " · ".join(reversed(pane.composite_caption().split(" · ")))
     _path, title, time = (str(what or "") for what in pane.image_on_screen())
     name = pane_name(pane)
     words = []
@@ -328,12 +330,26 @@ def pane_caption(pane):
     return " · ".join(words)
 
 
+def _caption_tip(pane):
+    """What there is no room for in the caption of a pane with a composite."""
+    return pane.plot_title if pane.shown_composite() is not None else ""
+
+
+def _own_caption(pane):
+    """The caption of the image of ``pane`` alone, also beside a composite."""
+    caption = pane_caption(pane)
+    if pane.shown_composite() is None:
+        return caption
+    return " · ".join(filter(None, (pane.own_name(), caption.partition(" · ")[2])))
+
+
 def pane_tags(panes):
     """A few words for each of ``panes`` (pane -> text) that tell it from
     the others: the parts of its caption that are not the same in all of
     them (the time of day, in a series at one frequency). With nothing to
-    tell them by, or one image, the caption's first part."""
-    captions = {pane: pane_caption(pane).split(" · ") for pane in panes if pane_caption(pane)}
+    tell them by, or one image, the caption's first part. A pane with a
+    composite is called by its own image: that is what is measured in it."""
+    captions = {pane: _own_caption(pane).split(" · ") for pane in panes if pane_caption(pane)}
     tags = {}
     for pane in panes:
         parts = captions.get(pane, [])
@@ -347,21 +363,19 @@ def pane_tags(panes):
     return tags
 
 
-class _ElidedLabel(QLabel):
-    """A label that gives way to its neighbours, eliding its text (in the
-    middle, or where ``mode`` says); the whole text is its tooltip."""
+class _Name(QLabel):
+    """The name of a file, that gives way to what is beside it: it is
+    shortened in the middle. The whole text is its tooltip."""
 
-    def __init__(self, role, least=4, parent=None, mode=Qt.ElideMiddle):
+    def __init__(self, role="PaneName", parent=None):
         super().__init__(parent)
         self.setObjectName(role)
         self._full = ""
-        self._mode = mode
-        self._least = least  # the characters it keeps room for
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
 
-    def setFullText(self, text):
+    def setFullText(self, text, tip=""):
         self._full = text
-        self.setToolTip(text)
+        self.setToolTip(tip or text)
         self.updateGeometry()
         self._elide()
 
@@ -370,18 +384,38 @@ class _ElidedLabel(QLabel):
         return QSize(metrics.horizontalAdvance(self._full) + 4, metrics.height())
 
     def minimumSizeHint(self):
-        metrics = self.fontMetrics()
-        return QSize(metrics.horizontalAdvance("M") * self._least, metrics.height())
+        return QSize(0, self.fontMetrics().height())
 
     def resizeEvent(self, event):
         self._elide()
         super().resizeEvent(event)
 
     def _elide(self):
-        shown = self.fontMetrics().elidedText(self._full, self._mode, max(0, self.width() - 2))
-        if shown != self._full and len(shown) < 6:
-            shown = ""  # (a letter either side of "…" says nothing: "S…s")
-        self.setText(shown)
+        self.setText(self._shortened(self.fontMetrics(), max(0, self.width() - 2)))
+
+    def _shortened(self, metrics, room):
+        shown = metrics.elidedText(self._full, Qt.ElideMiddle, room)
+        # (a letter either side of "…" says nothing: "S…s")
+        return shown if shown == self._full or len(shown) >= 6 else ""
+
+
+class _Caption(_Name):
+    """What is said beside the name of a pane's image, all of it before the
+    name has any room. Where that is not enough it leaves out its first
+    parts: the time of day, at its end, is what tells a series' images
+    apart. The whole of it, or more, is its tooltip."""
+
+    def __init__(self, parent=None):
+        super().__init__("Meta", parent)
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+    def _shortened(self, metrics, room):
+        shown = self._full
+        while metrics.horizontalAdvance(shown) > room and " · " in shown:
+            shown = shown.partition(" · ")[2]
+        return metrics.elidedText(shown, Qt.ElideLeft, room)
 
 
 def _repolish(widget):
@@ -584,11 +618,11 @@ class ComparePanel(QWidget):
             badge.setObjectName("PaneBadge")
             badge.setProperty("letter", letter)
             row_layout.addWidget(badge)
-            name = _ElidedLabel("PaneName")
+            name = _Name()
             name.setFullText(pane_name(pane) or "No image")
             row_layout.addWidget(name)
-            caption = _ElidedLabel("Meta", least=8)
-            caption.setFullText(pane_caption(pane))
+            caption = _Caption()
+            caption.setFullText(pane_caption(pane), _caption_tip(pane))
             row_layout.addWidget(caption)
             row_layout.addStretch()
             if pane is page.active_pane:
@@ -643,11 +677,9 @@ class PaneFrame(QFrame):
         self.badge = QLabel("A")
         self.badge.setObjectName("PaneBadge")
         row.addWidget(self.badge)
-        self.name = _ElidedLabel("PaneName")
+        self.name = _Name()
         row.addWidget(self.name)
-        # (cut at its start when the header is narrow: the time of day, at
-        # its end, is what tells a series' images apart)
-        self.caption = _ElidedLabel("Meta", least=12, mode=Qt.ElideLeft)
+        self.caption = _Caption()
         row.addWidget(self.caption)
         row.addStretch()
         # Why a linked pane does not follow the image being edited
@@ -714,7 +746,7 @@ class PaneFrame(QFrame):
     def refresh(self):
         """The header follows the pane's image."""
         self.name.setFullText(pane_name(self.pane) or "No image")
-        self.caption.setFullText(pane_caption(self.pane))
+        self.caption.setFullText(pane_caption(self.pane), _caption_tip(self.pane))
 
     def refresh_icons(self):
         self.close_button.setIcon(QIcon(themed_icon("pane_close.svg")))
@@ -880,7 +912,7 @@ class ImagePage(QWidget):
 
         self._layout_actions = {}
         self._layout_group = self._build_layout_group()
-        self.sync_popover = SyncPopover(self)
+        self.sync_popover = SyncPopover(self, self)  # (it goes with the page)
         self._sync_button = sync_button(self)
         self._sync_button.hide()
         # The file-stepping keys, for the active pane ([ ] { })
@@ -959,7 +991,7 @@ class ImagePage(QWidget):
         editing = QLabel("Editing")
         editing.setObjectName("Hint")
         layout.addWidget(editing)
-        self._editing_name = _ElidedLabel("PaneName", least=6)
+        self._editing_name = _Name()
         layout.addWidget(self._editing_name)
         layout.addStretch()
         self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
@@ -1055,6 +1087,7 @@ class ImagePage(QWidget):
         index = self.slots.index(pane)
         self.slots[index] = None
         frame = self.frames.pop(pane)
+        self._pane_names.pop(pane, None)
         self.player.forget(pane)
         for stack, widget in self._chrome(pane):
             stack.removeWidget(widget)
@@ -1069,6 +1102,7 @@ class ImagePage(QWidget):
         pane.cleanup()
         self._grid.removeWidget(frame)
         frame.setParent(None)
+        theme_manager.forget_with(frame)
         frame.deleteLater()
         self._place_panes()
         self.refresh_timelines()
@@ -1566,7 +1600,18 @@ class ImagePage(QWidget):
         target = self._target_at(event.pos())
         # Not in here: the application the files come from waits for this
         self._opening_drop = True
-        QTimer.singleShot(0, lambda: self._open_dropped(paths, target))
+        window = self.window()
+        QTimer.singleShot(0, lambda: self._open_when_free(paths, target, window))
+
+    def _open_when_free(self, paths, target, window):
+        """A drop comes through while another image loads: ``paths`` wait for
+        that. In tabs of the ``window`` if a session took this page's place."""
+        if is_busy():
+            QTimer.singleShot(100, lambda: self._open_when_free(paths, target, window))
+        elif _qt_deleted(self):
+            window.open_paths(paths)
+        else:
+            self._open_dropped(paths, target)
 
     def _open_dropped(self, paths, target):
         """Open ``paths``, the first where they were dropped (``target``), in
@@ -1645,7 +1690,8 @@ class ImagePage(QWidget):
         """What the tab says: the image, or for several, "Compare:" and
         the date they share (else the first image's name)."""
         if len(self.panes) <= 1:
-            return self._pane_names.get(self._active, "") or self.objectName()
+            composite = self._active.composite_caption() if self._active is not None else ""
+            return composite or self._pane_names.get(self._active, "") or self.objectName()
         dates = [
             str(pane.observation_time)[:10] for pane in self.panes if pane.observation_time
         ]
@@ -1663,7 +1709,7 @@ class ImagePage(QWidget):
         """The time and frequency of a tab's one image ("13:25:00 ·
         110.74 MHz"), which stand for a long file name. There is no room for
         more than the two times of a difference."""
-        if len(self.panes) != 1:
+        if len(self.panes) != 1 or self.panes[0].shown_composite() is not None:
             return ""
         compared = self.panes[0].compared_on_screen()
         times = in_words(compared).clocks if compared is not None else ""

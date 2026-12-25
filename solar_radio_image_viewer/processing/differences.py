@@ -21,6 +21,7 @@ import os
 import tempfile
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
+from itertools import takewhile
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -304,8 +305,13 @@ def base_for(series, index, base):
     there = [i for i in series.spectrum(chosen) if series.frequency_of(i) == here]
     if not there:
         return base
-    times = series.times(here)
-    together = next(found for found in _by_time(series, times) if there[0] in found)
+    times, at = series.times(here), there[0]
+
+    def then(i):
+        return i == at or _one_time(series.frames[i], series.frames[at])
+
+    place = times.index(at)  # (those of its time are beside it)
+    together = [*takewhile(then, reversed(times[:place])), *takewhile(then, times[place:])]
     if index not in together:
         return _named_like(series, index, together)
     if len(together) < len(times):

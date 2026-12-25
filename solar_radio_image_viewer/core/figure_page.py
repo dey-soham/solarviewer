@@ -126,8 +126,12 @@ class _Panel:
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
         # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
         self.axes.patch.set_in_layout(False)
+        # That of a composite has a key for a colorbar (in a small pane it is on the image)
+        self.key = None if drawing.compact_plot or not drawing.plot_colorbar else drawing._composite_key
 
     def write_letter(self, letter):
+        if self.key:
+            self.key.corners = "upper right", "lower right"
         line, shadow = contrast_colors(self.drawing)
         self.axes.annotate(
             f"({letter})", (0, 1), xycoords="axes fraction", xytext=(7, -6), textcoords="offset points",
@@ -281,7 +285,9 @@ class _Layout:
     def settle(self):
         """Measure and place them, until what stands round the images (which
         depends a little on their size) has the room it takes."""
-        image = self._place(np.array([USUAL] * (len(self.panels) + bool(self.bar))))
+        out = np.array([USUAL] * (len(self.panels) + bool(self.bar)))
+        self._fit_keys(out)
+        image = self._place(out)
         for again in range(5):
             out, before = self._measure(), image
             changed = not again and self._share_names(out)
@@ -291,6 +297,29 @@ class _Layout:
                 break
         if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
+        for panel in self.panels:
+            panel.drawing.mark_composite()  # (its names and beams stand where the size puts them)
+
+    def _fit_keys(self, out):
+        """How much the keys of composites say beside the images: all, but on a
+        page of a width chosen no more than leaves the images half of it, or
+        nearly the size they would have without. With nothing beside them the
+        names are on the images. ``out`` follows."""
+        beside = [(panel.key, takes) for panel, takes in zip(self.panels, out) if panel.key and panel.key.drawing.paints]
+
+        def width_of_images(columns):
+            for key, takes in beside:
+                takes[1] = key.width(columns) / 72 if columns else 0
+            return self._width_of_images(out)
+
+        enough = min(0.98 * width_of_images(0), self.wide / 2 / self.columns) if self.wide else 0
+        columns = next(columns for columns in (3, 2, 1, 0) if width_of_images(columns) >= enough)
+        alone = len(self.panels) == 1
+        for panel in self.panels:
+            if panel.key and panel.key.drawing.paints:
+                panel.key.stand(columns)
+            elif panel.key:  # (of contours alone: beside the image is its colorbar)
+                panel.key.stand(3 if alone else 0, below=alone)
 
     def _measure(self):
         renderer = self.figure.canvas.get_renderer()

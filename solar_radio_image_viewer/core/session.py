@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import os
+import socket
 import threading
 import time
 from pathlib import Path, PurePath
@@ -63,7 +64,7 @@ def pane_entry(name, save, restore=None, shown=None):
       needs it.
 
     A pane whose file has no such entry stays as a new one is. What one of the
-    three raises is logged, and the image opens without it."""
+    three raises is logged and said (``files.notes``), and the rest goes on."""
     PANE_ENTRIES[name] = PaneEntry(save, restore, shown)
 
 
@@ -71,13 +72,14 @@ def pane_state(pane, files):
     """The entries of ``pane``, by name: those of a newer SolarViewer that
     came with its image (``pane.session_unknown``) as they were."""
     path, unknown = pane.session_unknown
-    state = dict(unknown) if path == pane.source_path() else {}
+    state = dict(unknown) if path == pane.image_on_screen()[0] else {}
     for name, entry in PANE_ENTRIES.items():
         try:
             saved = plain(entry.save(pane, files))
             json.dumps(saved, allow_nan=False)
         except Exception:
             logger.warning(f"The session goes without the {name} of {pane.source_path()}", exc_info=True)
+            files.notes.append(f"The “{name}” of {os.path.basename(pane.source_path())} could not be saved.")
             continue
         if saved is not None:
             state[name] = saved
@@ -94,7 +96,11 @@ def restore_pane(pane, state, files, shown=False):
         try:
             put(pane, state[name], files)
         except Exception:
-            logger.warning(f"The {name} of a session's image could not be restored", exc_info=True)
+            image = os.path.basename(state["file"]["path"])
+            logger.warning(f"The {name} of {image} in a session could not be restored", exc_info=True)
+            note = f"The “{name}” that the session has of {image} could not be read."
+            if note not in files.notes:  # (nor before its image was there)
+                files.notes.append(note)
 
 
 def unknown_entries(state):
@@ -125,7 +131,7 @@ class Files:
 
     def __init__(self, folder=None):
         self.folder = os.path.abspath(folder) if folder else None
-        self.missing = []  # what is not as it was for want of a file, to say at the end
+        self.notes = []  # what is not as it was, or could not be saved: to say at the end
         self._there = {}  # path -> whether it is there, where that was looked up
 
     def name(self, path):
@@ -143,6 +149,8 @@ class Files:
         """Where the file that ``name`` gave ``named`` for is now; its old path
         if it is nowhere (see ``is_there``)."""
         path, beside = named.get("path") or "", named.get("beside")
+        if self.folder and path and not os.path.isabs(path):  # (written by hand: beside the session)
+            path = os.path.normpath(os.path.join(self.folder, path))
         if not self.folder or not beside or not isinstance(beside, str):
             return path
         near = os.path.normpath(os.path.join(self.folder, beside))
@@ -172,6 +180,19 @@ class Files:
             self.look_up(item)
 
 
+def name_anew(value, old, new):
+    """``value``, a session or a part of one whose files ``old`` finds, with
+    them named as ``new`` does: it goes into another session."""
+    if isinstance(value, dict):
+        if isinstance(value.get("path"), str) and "server" not in value:
+            rest = {key: item for key, item in value.items() if key != "beside"}
+            return {**rest, **new.name(old.find(value))}
+        return {key: name_anew(item, old, new) for key, item in value.items()}
+    if isinstance(value, list):
+        return [name_anew(item, old, new) for item in value]
+    return value
+
+
 def read_session(path):
     """The session in the file ``path``. Raises SessionError, which says why
     it cannot be read."""
@@ -183,7 +204,8 @@ def read_session(path):
     except (OSError, UnicodeDecodeError) as e:
         raise SessionError(f"{name} could not be read: {getattr(e, 'strerror', None) or 'it is not text'}.") from None
     try:
-        session = json.loads(text)
+        # (NaN and Infinity are not JSON, but Python reads them: null, as plain() has them)
+        session = json.loads(text, parse_constant=lambda _name: None)
     except ValueError as e:
         where = f" (line {e.lineno}: {e.msg})" if isinstance(e, json.JSONDecodeError) else ""
         raise SessionError(f"{name} is not a SolarViewer session, or it was cut short{where}.") from None
@@ -225,16 +247,24 @@ def _is_a_tab(tab):
 def write_session(path, session):
     """Write ``session`` to the file ``path``: whole, or not at all. Raises
     SessionError."""
+    try:
+        _write(path, session)
+    except OSError as e:
+        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
+
+
+def _write(path, session):
+    """``write_session``, which raises the OSError itself."""
     partial = f"{path}.{os.getpid()}.part"
     try:
         Path(partial).write_text(as_text(session) + "\n", encoding="utf-8")
         os.replace(partial, path)
-    except OSError as e:
+    except OSError:
         try:
             os.remove(partial)
         except OSError:
             pass
-        raise SessionError(f"{os.path.basename(path)} could not be written: {e.strerror or e}.") from None
+        raise
 
 
 def as_text(value, indent=0, before=0):
@@ -257,9 +287,9 @@ def images_in(session):
     """The ``file`` of every pane of ``session`` that shows one."""
     return [
         pane["file"]
-        for tab in session.get("tabs", [])
-        for pane in tab.get("panes") or []
-        if isinstance(pane, dict) and isinstance(pane.get("file"), dict)
+        for tab in session["tabs"]
+        for pane in tab["panes"]
+        if pane and pane.get("file") and pane["file"].get("path")
     ]
 
 
@@ -277,11 +307,12 @@ class KeptSessions:
     - ``last.svsession``, what was open when it was last closed, and
       ``last-2.svsession``, that of another SolarViewer that ran at the same
       time and was closed before;
-    - for each SolarViewer running, ``<process>.svsession``, what is open in
-      it now. It holds the lock of ``<process>.lock`` for as long as it runs,
-      whichever way it ends: a session nobody holds the lock of is one that
-      was cut short (a crash, a power cut). It is offered, until it is opened
-      again or old, to the next one started, which takes its lock over.
+    - for each SolarViewer running, ``<computer>-<process>.svsession``, what is
+      open in it now. It holds the lock of the ``.lock`` of that name for as
+      long as it runs, whichever way it ends: a session nobody holds the lock
+      of is one that was cut short (a crash, a power cut). It is offered, until
+      it is opened again or old, to the next one started, which takes its lock
+      over.
 
     ``keep`` may be called from a thread."""
 
@@ -303,7 +334,7 @@ class KeptSessions:
                 self.cut_short.append(path)
         for lock in self.folder.glob("*.lock"):
             # (one that ended before it had anything to keep)
-            if lock.stem not in self._held and not lock.with_suffix(SUFFIX).exists() and self._hold(lock.stem):
+            if lock.stem not in self._held and not os.path.exists(lock.with_suffix(SUFFIX)) and self._hold(lock.stem):
                 self._let_go(lock.stem, remove=True)
         self.cut_short.sort(key=_written_at, reverse=True)
         for path in self.cut_short[:]:
@@ -314,7 +345,7 @@ class KeptSessions:
     def to_reopen(self):
         """The paths of what was open last, the newest first: the sessions
         that were cut short, and those of the last closing."""
-        closed = [path for path in (self.last, self.last_too) if path.exists()]
+        closed = [path for path in (self.last, self.last_too) if os.path.exists(path)]
         return sorted([*self.cut_short, *closed], key=_written_at, reverse=True)
 
     def taken(self, path):
@@ -324,16 +355,19 @@ class KeptSessions:
             self.cut_short.remove(path)
 
     def keep(self, session):
-        """``session`` is what is open now."""
+        """``session`` is what is open now. Raises SessionError."""
         with self._writing:
             if self._closed:
                 return
-            self.folder.mkdir(parents=True, exist_ok=True)
-            if self._own is None:
-                stem = f"{os.getpid()}-{time.time_ns()}"
-                self._hold(stem)
-                self._own = stem
-            write_session(self.folder / f"{self._own}{SUFFIX}", session)
+            try:
+                self.folder.mkdir(parents=True, exist_ok=True)
+                if self._own is None:
+                    stem = f"{socket.gethostname()}-{os.getpid()}-{time.time_ns()}"
+                    self._hold(stem)
+                    self._own = stem
+                _write(self.folder / f"{self._own}{SUFFIX}", session)
+            except OSError as e:
+                raise SessionError(f"{self.folder} cannot be written to: {e.strerror or e}.") from None
 
     def close(self, session=None):
         """SolarViewer is closed, with ``session`` open: that is the last one
@@ -360,16 +394,17 @@ class KeptSessions:
             fcntl = None
         lock = None
         if fcntl is not None:
-            lock = open(self.folder / f"{stem}.lock", "a")
             try:
+                lock = open(self.folder / f"{stem}.lock", "a")
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 lock.close()
                 return False
-            except OSError:  # (a disk of a network that has no locks)
-                lock.close()
+            except OSError:  # (a folder one may not write to, a disk of a network that has no locks)
+                if lock is not None:
+                    lock.close()
                 lock = None
-        if lock is None and stem.split("-")[0] != str(os.getpid()) and _runs(stem.split("-")[0]):
+        if lock is None and _may_run(stem):
             return False
         self._held[stem] = lock
         return True
@@ -386,11 +421,16 @@ class KeptSessions:
             lock.close()
 
 
-def _runs(pid):
-    """Whether a process ``pid`` runs."""
+def _may_run(stem):
+    """Whether the SolarViewer that the session ``stem`` is of may run, as far
+    as can be told without its lock: one on another computer, which has the
+    same folder over the network, may."""
     import psutil
 
-    return pid.isdigit() and psutil.pid_exists(int(pid))
+    computer, _, pid = stem.rpartition("-")[0].rpartition("-")
+    if computer and computer != socket.gethostname():
+        return True
+    return pid.isdigit() and int(pid) != os.getpid() and psutil.pid_exists(int(pid))
 
 
 def _written_at(path):
