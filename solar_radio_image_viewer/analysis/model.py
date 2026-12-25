@@ -79,6 +79,7 @@ class Model(QObject):
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
         self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
+        self._channels_wanted = None  # (want_channels)
         self._asked = ()  # the images whose headers were asked for last
         self._beside_of = ""  # the folder that was looked beside
         self._subjects = Subjects()
@@ -295,26 +296,37 @@ class Model(QObject):
         self._measure_soon.start()
         self.renewed.emit()
 
+    def want_channels(self, how):
+        """All channels of a cube are measured too, while there is a spectrum
+        of them to look at: ``how`` is "on screen" for those of the image on
+        screen, "mean" for those of all images chosen, None for none."""
+        if how != self._channels_wanted:
+            self._channels_wanted = how
+            self.measure()
+
     # -------------------------------------------------------- the numbers
-    def job(self, region):
-        """What is measured for ``region`` (a Region; None: the whole image);
-        None while it is not known where it is in the files."""
+    def job(self, region, plane=None):
+        """What is measured for ``region`` (a Region; None: the whole image)
+        in the ``plane`` of that number, or in the one shown; None while it is
+        not known where it is in the files."""
         settings = self.subject.settings
+        if plane is not None:
+            settings = settings._replace(plane=plane)
         if region is None:
             return Job(settings)
         drawn = region.drawn
         spec = drawn.spec if drawn.copy is None else self._specs.get(drawn)
         return Job(settings, spec, drawn.image if self.follow else None) if spec else None
 
-    def table(self, region):
+    def table(self, region, plane=None):
         """The Table of ``region`` in the images of ``series``, or None."""
-        job = self.job(region) if self.series is not None else None
+        job = self.job(region, plane) if self.series is not None else None
         return self.measurer.table(job) if job else None
 
-    def values(self, region, quantity):
+    def values(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, its unit): in the unit
         most images have, without the others."""
-        table = self.table(region)
+        table = self.table(region, plane)
         if table is None:
             return np.full(len(self.measurer.paths), np.nan), ""
         values, unit = table.values[quantity], table.unit
@@ -340,8 +352,15 @@ class Model(QObject):
                 threading.Thread(
                     target=self._place, args=(region.drawn, self.subject.settings), name="time-series", daemon=True
                 ).start()
-        regions = [region for region in self.subject.regions if self.job(region)]
-        self.measurer.measure([self.job(region) for region in (None, *regions)], self._order())
+        regions = [None, *(region for region in self.subject.regions if self.job(region))]
+        order = self._order()
+        parts = [([self.job(region) for region in regions], order)]
+        if self._channels_wanted is not None:
+            mean = self._channels_wanted == "mean"
+            places = order if mean else np.array([self.on_screen] if self.on_screen is not None else [], int)
+            channels = [([self.job(region, plane) for region in regions], places) for plane, _hz in self.subject.channels]
+            parts = [*parts, *channels] if mean else [*channels, *parts]
+        self.measurer.measure(*parts)
         self.grown.emit()
 
     @property
@@ -485,6 +504,8 @@ class Model(QObject):
         place = self._place_on_screen()
         if place != self.on_screen:
             self.on_screen = place
+            if self._channels_wanted == "on screen" and self.subject.channels:
+                self._measure_soon.start()
             self.moved.emit()
 
     def place_on(self, track):
@@ -525,6 +546,11 @@ class Model(QObject):
         images = [image for image in self.beside.files if os.path.dirname(image) == folder]
         pane.open_in_folder(folder, images, images.index(path))
 
+    def go_to_plane(self, plane):
+        """Have the pane show that plane of its cube."""
+        if not is_busy():
+            self.pane.go_to_plane(plane)
+
     def scrub(self, place):
         """The mark is dragged to the image at ``place``: it is on screen as
         soon as there is a picture of it."""
@@ -549,10 +575,16 @@ class Model(QObject):
             self.go_to(int(track.places[places[-1 if last else 0]]))
 
     def step_frequency(self, way):
-        """The image of the same time at the next frequency, up or down."""
+        """The image of the same time at the next frequency, up or down; of
+        a cube the next channel."""
         if self.pane is None or self.series is None:
             return
-        if not self.with_beside:
+        if self.subject.channels and len(self.tracks) < 2:
+            planes = [plane for plane, _hz in self.subject.channels]
+            at = (planes.index(self.pane.plane) if self.pane.plane in planes else 0) + way
+            if 0 <= at < len(planes):
+                self.go_to_plane(planes[at])
+        elif not self.with_beside:
             self.pane.timeline.step_frequency(way)
         elif self.on_screen is not None:
             order = self.series.spectrum(self.on_screen)

@@ -86,6 +86,7 @@ class _ValueAxis(pg.AxisItem):
         super().__init__("left")
         self.enableAutoSIPrefix(False)
         self.logarithmic, self.power = False, 0
+        self.empty = True  # no value is known: there is nothing to say
 
     def tickSpacing(self, minVal, maxVal, size):
         least = abs(maxVal - minVal) * self.APART / max(size, 1)
@@ -101,6 +102,8 @@ class _ValueAxis(pg.AxisItem):
         return [(1.0, [math.log10(value) for value in ticks])]
 
     def tickStrings(self, values, scale, spacing):
+        if self.empty:
+            return [""] * len(values)
         if self.logarithmic:
             return [readable_number(10.0**value, 6) for value in values]
         return even_texts([value / 10.0**self.power for value in values], spacing / 10.0**self.power)
@@ -159,6 +162,8 @@ class SeriesPlot(pg.PlotWidget):
         view = _View()
         view.plot = self
         super().__init__(viewBox=view, axisItems={"bottom": axis, "left": _ValueAxis()})
+        for side in ("bottom", "left"):
+            self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
         self.hideButtons()
         self.setMenuEnabled(False)
         self.setMouseEnabled(False, False)
@@ -265,11 +270,12 @@ class SeriesPlot(pg.PlotWidget):
             if len(values):
                 low = values.min() if low is None else min(low, values.min())
                 high = values.max() if high is None else max(high, values.max())
-        if low is None:
+        axis = self.getAxis("left")
+        axis.empty = low is None
+        if axis.empty:
             low, high = (0.0, 1.0)
         room = ROOM * (high - low) or (0.2 if self.logarithmic else 0.05 * abs(high) or 1.0)
         self.getViewBox().setYRange(float(low - room), float(high + room), padding=0)
-        axis = self.getAxis("left")
         size, self.power = max(abs(low), abs(high)), 0
         if not self.logarithmic and size > 0 and not 1e-2 <= size < 1e5:
             self.power = 3 * math.floor(math.log10(size) / 3)

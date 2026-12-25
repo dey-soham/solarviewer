@@ -13,6 +13,9 @@ from ..processing.series import RegionSpec, Settings
 from ..processing.stokes import uses_rms
 
 
+CHANNELS = 256  # of a cube, that a spectrum is made of at most
+
+
 class Drawn(NamedTuple):
     """A region as it was drawn: its outline, in the pixels of an image."""
 
@@ -41,6 +44,7 @@ class Subject(NamedTuple):
     selected: object = None  # the key of the one selected on the image
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
     plane: Optional[Plane] = None  # the one shown (processing/planes.py)
+    channels: tuple = ()  # (which plane it is, Hz) of each channel of a cube, by frequency
     differs: bool = False  # whether the pane shows a difference, which is not what is measured
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
@@ -73,7 +77,7 @@ class Subjects:
         unit = pane.converted_to()[1]
         selected = pane.selected_region.key if pane.selected_region is not None else None
         return Subject(
-            files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.plane_shown(),
+            files, _settings_of(pane), self._regions_of(pane), selected, unit, pane.plane_shown(), _channels_of(pane),
             pane.difference is not None, pane.timeline.written,
         )
 
@@ -104,6 +108,20 @@ class Subjects:
 def _copy_of(pane):
     """The pane's image in other coordinates than its file's, as Drawn has it."""
     return (pane.imagename, file_signature(pane.imagename)) if pane.converted_to()[0] is not None else None
+
+
+def _channels_of(pane):
+    """(which plane it is, Hz) of each channel of the pane's cube, at the place
+    along its other axes that is shown: by frequency, and of very many only
+    every so many."""
+    planes, apart = pane.planes(), 1
+    for axis, at in zip(planes.axes, planes.place(pane.plane)):
+        if axis.frequencies is not None:
+            first = pane.plane - at * apart
+            found = sorted((frequency, first + step * apart) for step, frequency in enumerate(axis.frequencies.tolist()))
+            return tuple((plane, frequency) for frequency, plane in found[:: -(-len(found) // CHANNELS)])
+        apart *= axis.size
+    return ()
 
 
 def _settings_of(pane):

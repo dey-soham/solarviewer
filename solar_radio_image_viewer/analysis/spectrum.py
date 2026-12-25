@@ -1,6 +1,8 @@
 """
 The page of spectra: what a region measures against frequency, in the images
-of one time or as the mean over some time, with a power law through it.
+of one time or as the mean over some time, with a power law through it. The
+frequencies are those of the images or, where these have but one and are cubes,
+those of their channels.
 """
 
 import math
@@ -9,6 +11,7 @@ import numpy as np
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
+from ..core.timeline import frequency_names
 from ..processing.series import QUANTITIES
 from ..ui.styles import SPACE_XS, theme_manager
 from ..ui.widgets import NumberEdit
@@ -131,9 +134,9 @@ class SpectrumPage(Page):
         missing = super().missing()
         if missing is not None or model.series is None:
             return missing
-        timed = [track for track in model.tracks if track.frequency is not None]
-        if len(timed) < 2:
-            where = f"these are all at {timed[0].name}" if timed else "these do not say theirs"
+        known = [track for track in model.tracks if track.frequency is not None]
+        if len(known) < 2 and not self._channels:
+            where = f"these are all at {known[0].name}" if known else "these do not say theirs"
             needs = f"A spectrum needs images of several frequencies: {where}"
             if model.beside is None or model.with_beside:
                 return Missing(f"{needs}.")
@@ -141,7 +144,7 @@ class SpectrumPage(Page):
             return Missing(
                 f"{needs}, and the folders beside theirs hold {count - 1} more.", f"Measure all {count}", model.take_beside,
             )
-        if model.frequency is not None:
+        if model.frequency is not None and len(known) > 1:
             return Missing(
                 f"Only the images at {model.chosen[0].name} are chosen. A spectrum needs those of all frequencies.",
                 "All frequencies", lambda: model.choose_frequency(None),
@@ -151,13 +154,31 @@ class SpectrumPage(Page):
         return None
 
     @property
+    def _channels(self):
+        """(which plane it is, Hz) of each channel of the cube on screen, if
+        the spectrum is of these."""
+        several = len([track for track in self.model.tracks if track.frequency is not None]) > 1
+        return () if several else self.model.subject.channels
+
+    def channels(self):
+        return ("mean" if self.mean else "on screen") if self._channels else None
+
+    @property
     def _tracks(self):
         return [track for track in self.model.chosen if track.frequency is not None]
 
     @property
     def _frequencies(self):
         """In MHz, lowest first."""
-        return np.array([track.frequency / 1e6 for track in self._tracks])
+        hertz = [hz for _plane, hz in self._channels] or [track.frequency for track in self._tracks]
+        return np.array(hertz) / 1e6
+
+    @property
+    def _names(self):
+        """Of the frequencies: "110.74 MHz"."""
+        if self._channels:
+            return frequency_names([hz for _plane, hz in self._channels])
+        return [track.name for track in self._tracks]
 
     def _place(self, frequencies):
         """Where they are on the axis."""
@@ -173,6 +194,11 @@ class SpectrumPage(Page):
 
     def values(self, region, quantity):
         """(what ``region`` measures at each frequency, the unit)."""
+        if self._channels:
+            found = [self.model.values(region, quantity, plane) for plane, _hz in self._channels]
+            shown = self.model.wanted if self.mean else [] if self.model.on_screen is None else [self.model.on_screen]
+            unit = next((unit for values, unit in found if np.isfinite(values).any()), found[0][1])
+            return np.array([_mean(values[shown]) for values, _unit in found]), unit
         values, unit = self.model.values(region, quantity)
         if not self.mean:
             places = self._images()
@@ -180,9 +206,7 @@ class SpectrumPage(Page):
         means = []
         for track in self._tracks:
             shown = self.model.places_in(track)
-            known = values[track.places[shown.start : shown.stop]]
-            known = known[np.isfinite(known)]
-            means.append(known.mean() if len(known) else np.nan)
+            means.append(_mean(values[track.places[shown.start : shown.stop]]))
         return np.array(means), unit
 
     def _find_entries(self, on_white=False):
@@ -253,7 +277,7 @@ class SpectrumPage(Page):
 
     @property
     def _unit(self):
-        return self.model.values(None, self.quantity)[1]
+        return self.values(None, self.quantity)[1] if self._channels else self.model.values(None, self.quantity)[1]
 
     # ------------------------------------------------------- the image on screen
     def move(self):
@@ -264,26 +288,32 @@ class SpectrumPage(Page):
             self.renew()
             return
         model = self.model
-        frequency = None if model.on_screen is None else model.series.frequency_of(model.on_screen)
-        at = next((at for at, track in enumerate(self._tracks) if track.frequency == frequency), None)
-        self._mark(at)
+        if model.on_screen is None:
+            here, there = None, []
+        elif self._channels:
+            here, there = model.subject.plane.index, [plane for plane, _hz in self._channels]
+        else:
+            here, there = model.series.frequency_of(model.on_screen), [track.frequency for track in self._tracks]
+        self._mark(there.index(here) if here in there else None)
 
     _time_drawn = None
 
     def _time_shown(self):
         """What stands for the images of the time on screen."""
+        if self._channels:
+            return self.model.on_screen
         return None if self.model.series is None or not self._tracks else tuple(self._images().tolist())
 
     def _mark(self, at):
         """Mark the frequency ``at`` (None: none)."""
-        tracks = self._tracks
         if at is None or not self._entries:
             self.plot.set_mark(None)
             self.list.show_values("", ["—"] * len(self._entries), self._law_texts())
             return
-        self.plot.set_mark(float(self._place(self._frequencies)[at]), tracks[at].name)
+        name = self._names[at]
+        self.plot.set_mark(float(self._place(self._frequencies)[at]), name)
         values = [self.value_text(curve.values[at]) for _key, _region, curve in self._entries]
-        self.list.show_values(f"at {tracks[at].name}", values, self._law_texts())
+        self.list.show_values(f"at {name}", values, self._law_texts())
 
     def _law_texts(self):
         """The index of each curve's power law."""
@@ -305,6 +335,10 @@ class SpectrumPage(Page):
 
     def _go_to(self, at):
         """The image at the frequency ``at``, of the time on screen."""
+        if self._channels and at is not None:
+            self.model.go_to_plane(self._channels[at][0])
+            self.move()
+            return
         place = self._images()[at] if at is not None else -1
         if place >= 0:
             self.model.go_to(int(place))
@@ -318,16 +352,18 @@ class SpectrumPage(Page):
             (curve, curve.values[at], self.value_text(curve.values[at]))
             for key, _region, curve in self._entries if key not in self.hidden
         ]
-        return Reading(float(self._place(self._frequencies)[at]), self._tracks[at].name, lines)
+        return Reading(float(self._place(self._frequencies)[at]), self._names[at], lines)
 
     # ------------------------------------------------- what of it is written down
     def _when(self):
-        """Of which time the spectrum is."""
-        model = self.model
+        """Of which time the spectrum is, and of which channels."""
+        model, of = self.model, ""
+        if self._channels:
+            of = f", {len(self._channels)} channels of {'each cube' if self.mean else 'the cube'}"
         if self.mean:
-            return "mean over the time range"
+            return f"mean over the time range{of}"
         frame = model.series.frames[model.on_screen]
-        return "images without times" if frame.time is None else f"{frame.time:%Y-%m-%d %H:%M:%S} UT"
+        return ("images without times" if frame.time is None else f"{frame.time:%Y-%m-%d %H:%M:%S} UT") + of
 
     def drawing(self):
         entries, plot = self._find_entries(on_white=True), self.plot
@@ -360,10 +396,18 @@ class SpectrumPage(Page):
 
     def _used(self):
         """The places of the images the spectrum is made of."""
+        if self._channels:
+            return np.flatnonzero(self.model.wanted).tolist() if self.mean else [self.model.on_screen]
         if not self.mean:
             return [place for place in self._images().tolist() if place >= 0]
         shown = [(track, self.model.places_in(track)) for track in self._tracks]
         return [place for track, places in shown for place in track.places[places.start : places.stop].tolist()]
+
+
+def _mean(values):
+    """Of those that are known."""
+    known = values[np.isfinite(values)]
+    return float(known.mean()) if len(known) else np.nan
 
 
 def index_text(law):

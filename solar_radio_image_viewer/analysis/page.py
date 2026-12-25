@@ -278,6 +278,11 @@ class Page(QWidget):
             )
         return None
 
+    def channels(self):
+        """Which channels of a cube it shows, besides the one on screen
+        (Model.want_channels)."""
+        return None
+
     def has_numbers(self):
         """Whether there is anything to take along."""
         return not self._missing and any(np.isfinite(curve.values).any() for curve in self.plot.curves)
@@ -300,6 +305,7 @@ class Page(QWidget):
         """There may be something else to show."""
         self._missing = self.missing()
         self.controls.setEnabled(not self._missing)
+        self.model.want_channels(self.channels())
         self.grow()
 
     def grow(self):

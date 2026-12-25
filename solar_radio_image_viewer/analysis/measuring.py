@@ -102,6 +102,21 @@ def _own(note, which):
     return rest.capitalize() if whose in ("The region", str(which)) else ""
 
 
+def _groups(jobs):
+    """What of ``jobs``, (a Job, its Table) each, the engine measures at once:
+    {(settings, reference): [(region, table)]}. Regions drawn on different
+    images are measured one after the other, the whole image along with the
+    first of them."""
+    groups = OrderedDict()
+    for job, table in jobs:
+        groups.setdefault((job.settings, job.reference), []).append((job.region, table))
+    for key in [key for key in groups if key[1] is None and len(groups) > 1]:
+        other = next((key_ for key_ in groups if key_[0] == key[0] and key_ != key), None)
+        if other is not None and all(region is None for region, _table in groups[key]):
+            groups[other] = groups.pop(key) + groups[other]
+    return groups
+
+
 class Measurer(QObject):
     """Has one series of images measured, on a thread of its own. What was
     measured is kept: going back to a region, or looking at another part of
@@ -122,7 +137,7 @@ class Measurer(QObject):
         self._tables = OrderedDict()  # Job -> its Table, the one asked for last at the end
         self._reading = None  # what stands for the thread reading the headers
         self._run = None  # and for the one that measures
-        self._asked = (), None  # the tables it fills, and the images
+        self._asked = []  # what it finds: (the tables it fills, the images) of each part
         self._series_read.connect(self._take_series)
         self._ended.connect(self._end)
 
@@ -196,29 +211,23 @@ class Measurer(QObject):
         self._tables[job] = table
         return table
 
-    def measure(self, jobs, places):
-        """Find what is not known yet of ``jobs`` in the images at ``places``
-        (an array), in that order, and nothing else any more."""
+    def measure(self, *parts):
+        """Find what is not known yet of ``parts``, one after the other, and
+        nothing else any more. Each is (jobs, the places of the images to find
+        them in: an array, in that order)."""
         self.rest()
         self.failed = False
-        tables = [self.table(job) for job in jobs]
-        while len(self._tables) > max(len(jobs), ROWS_KEPT // max(1, len(self.paths))):
+        parts = [([(job, self.table(job)) for job in jobs], places) for jobs, places in parts]
+        asked = sum(len(jobs) for jobs, _places in parts)
+        while len(self._tables) > max(asked, ROWS_KEPT // max(1, len(self.paths))):
             self._tables.popitem(last=False)
-        self._asked = tables, places
+        self._asked = [([table for _job, table in jobs], places) for jobs, places in parts]
         self._count()
         if self.done == self.total:
             return
-        # Regions drawn on different images are measured one after the other,
-        # the whole image along with the first of them
-        groups = OrderedDict()
-        for job, table in zip(jobs, tables):
-            groups.setdefault((job.settings, job.reference), []).append((job.region, table))
-        for key in [key for key in groups if key[1] is None and len(groups) > 1]:
-            other = next((key_ for key_ in groups if key_[0] == key[0] and key_ != key), None)
-            if other is not None and all(region is None for region, _table in groups[key]):
-                groups[other] = groups.pop(key) + groups[other]
         run = self._run = object()
-        threading.Thread(target=self._measure, args=(run, groups, places), name="time-series", daemon=True).start()
+        parts = [(_groups(jobs), places) for jobs, places in parts]
+        threading.Thread(target=self._measure, args=(run, parts), name="time-series", daemon=True).start()
 
     def rest(self):
         """Measure nothing for now."""
@@ -230,16 +239,14 @@ class Measurer(QObject):
 
     def _count(self):
         """How far it is with what was asked for."""
-        tables, places = self._asked
-        self.total = 0 if places is None else len(places)
-        known = np.ones(self.total, bool)
-        for table in tables:
-            known &= table.done[places]
-        self.done = int(known.sum())
+        self.done = self.total = 0
+        for tables, places in self._asked:
+            self.total += len(places)
+            self.done += int(np.logical_and.reduce([table.done[places] for table in tables]).sum())
 
-    def _measure(self, run, groups, places):
-        """On a thread: measure ``groups`` ({(settings, reference): [(region,
-        table)]}) in the images at ``places``."""
+    def _measure(self, run, parts):
+        """On a thread: measure ``parts``, (what _groups gives, the places of
+        the images) of each."""
         told = time.monotonic()
 
         def took(row, place, tables):
@@ -250,26 +257,29 @@ class Measurer(QObject):
                 told = time.monotonic()
                 self._tell(self.grown)
 
+        def find(groups, places):
+            for (settings, reference), wanted in groups.items():
+                regions, tables = zip(*wanted)
+                regions = [region and region._replace(name=str(which)) for which, region in enumerate(regions)]
+                known = np.logical_and.reduce([table.done[places] for table in tables])
+                missing = places[~known].tolist()
+                if not missing or self._run is not run:
+                    continue
+                # (a process stays free, for the pictures of the images)
+                measure_series(
+                    [self.paths[place] for place in missing], settings, regions, MEASURED,
+                    reference=reference, follow_sun=reference is not None, workers=max(1, WORKERS - 1),
+                    on_result=lambda index, row: took(row, missing[index], tables),
+                    cancelled=lambda: self._run is not run,
+                )
+
         try:
-            start, sizes = 0, iter(PARTS)
-            size = next(sizes)
-            while start < len(places) and self._run is run:
-                part = places[start : start + size]
-                start, size = start + size, next(sizes, size)
-                for (settings, reference), wanted in groups.items():
-                    regions, tables = zip(*wanted)
-                    regions = [region and region._replace(name=str(which)) for which, region in enumerate(regions)]
-                    known = np.logical_and.reduce([table.done[part] for table in tables])
-                    missing = part[~known].tolist()
-                    if not missing:
-                        continue
-                    # (a process stays free, for the pictures of the images)
-                    measure_series(
-                        [self.paths[place] for place in missing], settings, regions, MEASURED,
-                        reference=reference, follow_sun=reference is not None, workers=max(1, WORKERS - 1),
-                        on_result=lambda index, row: took(row, missing[index], tables),
-                        cancelled=lambda: self._run is not run,
-                    )
+            for groups, places in parts:
+                start, sizes = 0, iter(PARTS)
+                size = next(sizes)
+                while start < len(places) and self._run is run:
+                    find(groups, places[start : start + size])
+                    start, size = start + size, next(sizes, size)
         except Exception:
             logger.exception("The images could not be measured")
             self.failed = self._run is run
