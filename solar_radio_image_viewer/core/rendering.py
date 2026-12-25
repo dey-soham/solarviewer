@@ -16,7 +16,7 @@ from matplotlib.patches import Ellipse
 
 from ..processing.norms import stretch_norm
 from ..processing.image_meta import casa_info, casa_obs_time, fits_header
-from ..processing.image_meta import header_time, plane_frequency
+from ..processing.image_meta import header_time, pixel_turn, plane_frequency
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
@@ -80,36 +80,25 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-_WCS_KEYS = re.compile(
-    r"^(CTYPE|CRPIX|CRVAL|CDELT|CUNIT|CROTA|LONPOLE|LATPOLE|PC\d_\d|CD\d_\d)"
-)
-
-
-def _pixel_rotation(header):
-    """The 2x2 PC matrix of a FITS ``header``'s first two axes (how the
-    pixel grid is turned against the sky, as LASCO's is by its roll), or
-    None when it is the identity or cannot be read. The reference pixel,
-    value and increment say nothing of it, so a display WCS built from
-    them alone needs it too. ``header`` may be a plain dict: only the
-    coordinate keywords are read, so odd values elsewhere do no harm."""
-    import warnings
+def _pixel_rotation(csys, header):
+    """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
+    turned against the sky, as LASCO's is by its roll), or None when it is
+    the identity or cannot be read. The reference pixel, value and increment
+    of ``csys`` say nothing of it, so a display WCS built from them alone
+    needs it too. ``header`` is that of a FITS image, or None: a CROTA of
+    axes in plain numbers is not in ``csys``."""
+    from ..coordinates.sky_grid import sky_wcs
 
     try:
-        from astropy.io import fits
-        from astropy.wcs import WCS
-
-        keys = fits.Header()
-        for key, value in dict(header).items():
-            if _WCS_KEYS.match(str(key)) and isinstance(value, (int, float, str)):
-                keys[key] = value
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            pc = np.asarray(WCS(keys).sub([1, 2]).wcs.get_pc(), dtype=float)
-    except Exception:
+        pc = pixel_turn(csys)
+        if header and str(header["CTYPE1"]).upper().startswith("SOLAR"):
+            own = sky_wcs(header).wcs
+            if own.has_crota() and not own.has_cd():
+                pc = own.get_pc()
+    except Exception as e:
+        logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
-    if pc.shape != (2, 2) or not np.all(np.isfinite(pc)):
-        return None
-    if np.allclose(pc, np.eye(2), atol=1e-9):
+    if np.allclose(pc, np.eye(2), atol=1e-9) or not np.all(np.isfinite(pc)):
         return None
     return pc
 
@@ -1077,9 +1066,6 @@ class RenderingMixin:
                         header["CTYPE1"],
                         header["CTYPE2"],
                     ]
-                    rotation = _pixel_rotation(header)
-                    if rotation is not None:
-                        wcs_obj.wcs.pc = rotation
                 except Exception as e:
                     logger.error(f"Error getting projection: {e}")
                     self.show_status_message(
@@ -1113,6 +1099,9 @@ class RenderingMixin:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
+        rotation = _pixel_rotation(csys_tool, header if fits_flag else None)
+        if wcs_obj is not None and rotation is not None:
+            wcs_obj.wcs.pc = rotation
         return wcs_obj
 
     def _draw_image_axes(

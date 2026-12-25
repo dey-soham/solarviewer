@@ -205,10 +205,17 @@ def pixel_steps(csys):
     turned against the sky are not the sizes of its pixels unless they are
     square: the turn holds the rest."""
     increments = csys.increment()["numeric"][0:2]
+    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ pixel_turn(csys)
+
+
+def pixel_turn(csys):
+    """How the pixel grid of the CASA coordinate system ``csys`` is turned
+    against its axes: a 2x2 matrix that goes with its increments, whose sizes
+    and signs CASA chooses (not those of the CDELT of a FITS header). The
+    CROTA of axes in plain numbers, as LASCO's SOLAR-X, is not in it."""
     on_sky = "Direction" in [str(kind) for kind in csys.coordinatetype()]
     # (CASA gives the matrix by its columns; a linear one is of all its axes)
-    turn = np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
-    return np.diag([float(v) * unit for v, unit in zip(increments, axis_degrees(csys))]) @ turn
+    return np.array(csys.lineartransform("direction" if on_sky else "linear")).T[:2, :2]
 
 
 def pixel_scales_deg(csys):

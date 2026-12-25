@@ -212,6 +212,8 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     except WcsError as e:
         logger.info("Coordinates that cannot be read, %s: %s", path, e)
         raise ValueError("The coordinates in the header of the image cannot be read") from e
+    if not header:
+        _complete(wcs, record)
     axis = str(wcs.wcs.ctype[wcs.wcs.lng]).upper()
     if not axis.startswith(("RA", "HPLN")):
         raise ValueError("The axes of the image are neither RA/Dec nor Solar X/Y")
@@ -222,7 +224,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
     if axis.startswith("HPLN"):
         return Place(wcs, "solar", shape, _named_observer(header) or _near_the_earth(header, when))
 
-    equinox = _to_j2000(wcs)
+    equinox = _to_j2000(wcs, when)
     if when is None:
         return Place(wcs, "radec", shape, equinox=equinox, why="does not say when it was taken")
     sun, observer = _sun_of(header, record, path, when)
@@ -256,6 +258,22 @@ def in_degrees(wcs):
     return wcs
 
 
+def _complete(wcs, record):
+    """Gives the ``wcs`` a CASA image is drawn with what that leaves out: the
+    system of its RA/Dec, its poles and the slant of its projection, by its
+    coordsys ``record``."""
+    sky = next((part for name, part in (record or {}).items() if name.startswith("direction")), None)
+    if sky is None:
+        return
+    w = wcs.wcs
+    systems = {"J2000": ("FK5", 2000.0), "B1950": ("FK4", 1950.0)}
+    w.radesys, w.equinox = systems.get(sky["system"], (sky["system"], math.nan))
+    w.lonpole, w.latpole = sky["longpole"], sky["latpole"]
+    if sky["projection"] == "SIN":
+        w.set_pv([(w.lat + 1, i, slant) for i, slant in enumerate(sky["projection_parameters"], 1)])
+    w.set()
+
+
 def _numbers(wcs):
     """What a WCS in degrees is made of, as a value. (In the header astropy
     sends it as, its numbers are rounded.)"""
@@ -278,18 +296,33 @@ def _wcs_of(numbers):
     return wcs
 
 
-def _to_j2000(wcs):
-    """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, None
-    if they are that (old images can be of 1950)."""
+def _to_j2000(wcs, when):
+    """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, an
+    image taken at ``when``; None if they are that (old images can be of
+    1950). ValueError for others."""
     system, equinox = str(wcs.wcs.radesys).strip().upper(), wcs.wcs.equinox
-    if system in ("", "ICRS", "FK5") and (system == "ICRS" or math.isnan(equinox) or equinox == 2000):
+    if system not in ("", "ICRS", "FK5", "FK4", "FK4-NO-E"):
+        raise ValueError(f"The RA/Dec of the image are in {system}, not in J2000, ICRS or B1950")
+    if system == "ICRS" or not equinox > 1000 or (system, equinox) == ("FK5", 2000):  # (AIPS has 0 for none)
         return None
     from astropy import units as u
     from astropy.coordinates import SkyCoord
     from astropy.wcs.utils import wcs_to_celestial_frame
 
-    axes = SkyCoord([0, 90, 0] * u.deg, [0, 0, 90] * u.deg, frame=wcs_to_celestial_frame(wcs))
-    return np.array(axes.icrs.cartesian.xyz.value)
+    frame = wcs_to_celestial_frame(wcs)
+    if when is not None and system.startswith("FK4"):
+        frame = frame.replicate_without_data(obstime=when)
+    # FK4 has a part of the aberration in it and is not quite a turn of the sky: it is one near the image
+    lon, lat = wcs.wcs.crval[[wcs.wcs.lng, wcs.wcs.lat]]
+    points = SkyCoord([lon, lon] * u.deg, [lat, lat - math.copysign(1, lat)] * u.deg, frame=frame)
+
+    def axes(points):
+        middle, other = points.cartesian.xyz.value.T
+        along = other - (other @ middle) * middle
+        along /= np.linalg.norm(along)
+        return np.array([middle, along, np.cross(middle, along)])
+
+    return axes(points.icrs).T @ axes(points)
 
 
 def _named_observer(header):
