@@ -25,7 +25,7 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
-from ..processing.plot_style import clear_figure
+from ..processing.plot_style import beam_ellipse, clear_figure
 from ..processing.ranges import compute_range, display_range
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
@@ -1525,21 +1525,7 @@ class RenderingMixin:
     def beam_ellipse(self, ax, major_pix, minor_pix, pa_deg):
         """A beam of this size (pixels) and angle, in the lower left corner
         of the view."""
-        xlim, ylim = ax.get_xlim(), ax.get_ylim()
-        return Ellipse(
-            (
-                xlim[0] + (xlim[1] - xlim[0]) * 0.05 + major_pix / 2,
-                ylim[0] + (ylim[1] - ylim[0]) * 0.05 + minor_pix / 2,
-            ),
-            width=major_pix,
-            height=minor_pix,
-            angle=pa_deg,
-            fill=True,
-            edgecolor=self.beam_style.get("edgecolor", "black"),
-            facecolor=self.beam_style.get("facecolor", "white"),
-            linewidth=self.beam_style.get("linewidth", 1.5),
-            alpha=self.beam_style.get("alpha", 0.4),
-        )
+        return beam_ellipse(ax, major_pix, minor_pix, pa_deg, self.beam_style)
 
     # ---- A quick picture of a display range while it is dragged: the
     # image at a few hundred pixels a side (the norm is applied to every

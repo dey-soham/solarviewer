@@ -10,11 +10,12 @@ Video window can say why something is missing.
 import logging
 
 import numpy as np
-from matplotlib.patches import Circle, Ellipse
+from matplotlib.patches import Circle
 
 from ..coordinates.sky_grid import sky_wcs
 from ..coordinates.sun_globe import compass_at, globe_on, meridian_zero, no_frame, north_of, sun_radius
 from ..processing.image_meta import beam_in_pixels, plane_frequency
+from ..processing.plot_style import beam_ellipse
 from ..processing.sun_artists import PlasmaLevels, ScaleBar, SunGrid
 from .coordinates import coordinate_type
 
@@ -138,20 +139,7 @@ def draw_beam(ax, header, style, report=None):
         if report:
             report(f"Beam not drawn: {e}")
         return
-    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
-    ax.add_patch(
-        Ellipse(
-            (x0 + (x1 - x0) * 0.05 + major / 2, y0 + (y1 - y0) * 0.05 + minor / 2),
-            width=major,
-            height=minor,
-            angle=angle,
-            fill=True,
-            edgecolor=style.get("edgecolor", "black"),
-            linewidth=style.get("linewidth", 1.5),
-            facecolor=style.get("facecolor", "white"),
-            alpha=style.get("alpha", 0.4),
-        )
-    )
+    ax.add_patch(beam_ellipse(ax, major, minor, angle, style))
 
 
 def draw_grid(ax, style, report=None):
