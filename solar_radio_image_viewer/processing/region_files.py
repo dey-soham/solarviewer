@@ -33,7 +33,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from .regions import region_reach
+from .regions import region_pixels, region_reach
 from .series import RegionSpec
 from .sky_view import in_sixtieths, other_frame, snap
 
@@ -51,6 +51,10 @@ _CORNERS, _LEAST = 360, 32
 # So that they do by way of the sky, too, it is a hair (pixels) further out
 # there, more than numbers are rounded by. (Read again, snap() takes that back)
 _HAIR, _ROUNDED = 2e-4, 1e-4
+_PIXEL_DECIMALS = 6  # (a file in pixels has the outline as it is)
+# CASA (6.7) also takes pixels whose middles are this near (pixels) outside an
+# ellipse, or a polygon; and there by so much of the number of their row, too
+_NEAR_ELLIPSE, _NEAR_POLYGON, _NEAR_ROW = 2e-4, 4e-4, 1e-5
 
 
 def program_of(path):
@@ -195,12 +199,13 @@ def _one_line(text):
     return " ".join(str(text).split())
 
 
-def _sides(region):
-    """Its middle, and the steps from there to the ends of its width and of
-    its height (pixels)."""
+def _sides(region, by=0.0):
+    """The middle of a region, and the steps from there to the middle of its
+    right side and of its upper one, which are half its width and half its
+    height (pixels). With its outline moved out ``by`` pixels."""
     x1, y1, x2, y2 = region.corners
     turn = math.radians(region.angle)
-    along, up = (x2 - x1) / 2, (y2 - y1) / 2
+    along, up = (x2 - x1) / 2 + by, (y2 - y1) / 2 + by
     return (
         np.array([(x1 + x2) / 2, (y1 + y2) / 2]),
         np.array([math.cos(turn), math.sin(turn)]) * along,
@@ -208,9 +213,17 @@ def _sides(region):
     )
 
 
-def _further(step, by=1.0):
-    """A step from the middle of a region to its edge, a hair longer."""
-    return step * by * (1 + _HAIR / np.linalg.norm(step))
+def _moved(region, image, by, near):
+    """How far the outline of ``region`` is moved out (pixels) in a file, for
+    a program that takes what is ``near`` it, too, to take the same pixels:
+    ``by``, or in where that would take more of them."""
+    def held(by):
+        x1, y1, x2, y2 = region.corners
+        found = region_pixels(region.shape, (x1 - by, y1 - by, x2 + by, y2 + by), region.angle, image.shape)
+        return 0 if found is None else np.count_nonzero(found[1])
+
+    own, inwards = held(0), -near - _HAIR
+    return inwards if held(by + near + _ROUNDED) > own == held(inwards - _ROUNDED) else by
 
 
 def _places(region, image, frame, points):
@@ -221,17 +234,15 @@ def _places(region, image, frame, points):
     return list(zip(x.tolist(), y.tolist()))
 
 
-def _polygon(region, image, frame):
+def _polygon(region, image, frame, near=0.0):
     """The corners of a region, or of a polygon round an ellipse: a list of
     (x, y) in ``frame``."""
-    middle, along, up = _sides(region)
+    middle, along, up = _sides(region, _moved(region, image, _HAIR, near))
     if region.shape == "rect":
-        along, up = _further(along), _further(up)
         points = [-along - up, along - up, along + up, up - along]
     else:
-        round_it = 1 / math.cos(math.pi / _CORNERS)
         t = np.linspace(0, 2 * np.pi, _CORNERS, endpoint=False)
-        points = np.outer(np.cos(t), _further(along, round_it)) + np.outer(np.sin(t), _further(up, round_it))
+        points = (np.outer(np.cos(t), along) + np.outer(np.sin(t), up)) / math.cos(math.pi / _CORNERS)
     return _places(region, image, frame, middle + points)
 
 
@@ -256,9 +267,9 @@ def _measured(steps, along, up):
 def casa_line(region, image, frame):
     """A region as a line of a CASA region file, which is also how CASA's
     tasks are given one."""
-    middle, along, up = _sides(region)
     in_pixels, label = frame == "pixels", _quoted(region.name, "\"'")
     end = ("" if in_pixels else ", coord=J2000") + (f", label={label}" if label else "")
+    near = _NEAR_POLYGON + _NEAR_ROW * image.shape[1]
 
     def place(x, y):
         if in_pixels:
@@ -267,7 +278,8 @@ def casa_line(region, image, frame):
 
     if region.shape == "rect":
         if in_pixels and not region.angle:
-            low, high = _places(region, image, frame, np.reshape(region.corners, (2, 2)))
+            middle, along, up = _sides(region, _moved(region, image, 0, near))
+            low, high = _places(region, image, frame, [middle - along - up, middle + along + up])
             return f"box[{place(*low)}, {place(*high)}]{end}"
         plain = False
     elif in_pixels:
@@ -275,10 +287,10 @@ def casa_line(region, image, frame):
         plain = _keeps(steps if np.linalg.det(steps) > 0 else steps * [1, -1], region)  # (mirrored or not)
     else:
         plain = _keeps(image.steps(frame), region, upright=True)
-        along, up = _further(along), _further(up)
     if not plain:
-        return f"poly[{', '.join(place(*corner) for corner in _polygon(region, image, frame))}]{end}"
-    unit, decimals = ("pix", 4) if in_pixels else ("arcsec", image.decimals)
+        return f"poly[{', '.join(place(*corner) for corner in _polygon(region, image, frame, near))}]{end}"
+    middle, along, up = _sides(region, _moved(region, image, 0 if in_pixels else _HAIR, _NEAR_ELLIPSE))
+    unit, decimals = ("pix", _PIXEL_DECIMALS) if in_pixels else ("arcsec", image.decimals)
     width, height, angle = _measured(image.steps(frame), along, up)
     half = f"{_number(width / 2, decimals)}{unit}", f"{_number(height / 2, decimals)}{unit}"
     ((x, y),) = _places(region, image, frame, [middle])
@@ -289,22 +301,21 @@ def casa_line(region, image, frame):
 
 def _ds9_line(region, image, frame):
     """A region as a line of a DS9 region file."""
-    middle, along, up = _sides(region)
-    steps, (unit, decimals) = image.steps(frame), ("", 4) if frame == "pixels" else ('"', image.decimals)
+    in_pixels, steps = frame == "pixels", image.steps(frame)
     text = _quoted(region.name, "{\"'")
     end = f" # text={text}" if text else ""
 
     def place(x, y):
         if frame == "radec":
             return f"{hours_text(x, image.decimals, '::')},{degrees_text(y, image.decimals, '::')}"
-        if frame == "pixels":
+        if in_pixels:
             return f"{_number(x + 1)},{_number(y + 1)}"
-        return f"{_number(x, decimals + 4)},{_number(y, decimals + 4)}"  # (degrees)
+        return f"{_number(x, image.decimals + 4)},{_number(y, image.decimals + 4)}"  # (degrees)
 
     if not _keeps(steps, region):
         return f"polygon({','.join(place(*corner) for corner in _polygon(region, image, frame))}){end}"
-    if unit:
-        along, up = _further(along), _further(up)
+    middle, along, up = _sides(region, _moved(region, image, 0 if in_pixels else _HAIR, 0))
+    unit, decimals = ("", _PIXEL_DECIMALS) if in_pixels else ('"', image.decimals)
     width, height, angle = _measured(steps, along, up)
     ((x, y),) = _places(region, image, frame, [middle])
     if region.shape == "rect":
@@ -316,7 +327,7 @@ def _ds9_line(region, image, frame):
     return f"ellipse({place(x, y)},{','.join(half)},{_number(angle, 5)}){end}"
 
 
-def _number(value, decimals=4):
+def _number(value, decimals=_PIXEL_DECIMALS):
     text = f"{value:.{decimals}f}".rstrip("0").rstrip(".")
     return "0" if text == "-0" else text
 
