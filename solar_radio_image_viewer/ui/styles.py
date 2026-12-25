@@ -690,9 +690,11 @@ def get_stylesheet(palette, is_dark=True):
         max-height: 40px;
     }}
     QFrame#PaneFrame {{
+        /* (square below: the canvas covers the corners there) */
         background-color: {p['window']};
         border: 1px solid {p['divider']};
-        border-radius: {RADIUS}px;
+        border-top-left-radius: {RADIUS}px;
+        border-top-right-radius: {RADIUS}px;
     }}
     QFrame#PaneFrame[active="true"] {{
         border-color: {p['highlight']};

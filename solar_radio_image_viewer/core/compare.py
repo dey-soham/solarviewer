@@ -1440,6 +1440,7 @@ class ImagePage(QWidget):
         # The plots first: a pane with a plot scheduled skips the draw its
         # resize would ask for, so it draws once, by its plot, at its new
         # size
+        sizes = {pane: pane.canvas.size() for pane in self.panes if pane.canvas.isVisible()}
         self._apply_compact()
         while self._grid.count():
             item = self._grid.takeAt(0)
@@ -1461,11 +1462,13 @@ class ImagePage(QWidget):
                 frame.set_single(single)
                 frame.set_closable(len(self.panes) > 1)
                 self._grid.addWidget(frame, row, column)
+                frame.show()  # (only what is shown takes its room in the grid)
             else:
                 slot = EmptySlot(LETTERS[index], index)
                 slot.addRequested.connect(self.add_image)
                 set_hand_cursor(slot)
                 self._grid.addWidget(slot, row, column)
+                slot.show()
                 self._slots.append(slot)
         rows = 1 + max(row for row, _column in positions)
         columns = 1 + max(column for _row, column in positions)
@@ -1491,7 +1494,11 @@ class ImagePage(QWidget):
             )
         self.update_title()
         if veil is not None:
-            veil.wait_for(pane for pane in self.panes if pane.imagename)
+            self._grid.activate()  # (the canvases have their new sizes)
+            veil.wait_for(  # (a pane that keeps its size has nothing to draw)
+                pane for pane in self.panes
+                if pane.imagename and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
+            )
 
     # ----------------------------------------------------------- drops
     def dragEnterEvent(self, event):
