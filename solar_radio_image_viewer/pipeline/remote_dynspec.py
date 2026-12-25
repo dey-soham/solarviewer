@@ -340,6 +340,7 @@ class Runtime:
     python: str = "python3"
     binds: List[str] = field(default_factory=list)
     tool: str = ""  # "apptainer" or "singularity" (container only)
+    asked: bool = False  # whether it is one the user gave
 
     def command(self, extra_binds=()):
         """argv prefix; append "-" (script on stdin) and the engine arguments."""
@@ -466,6 +467,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             add("container", h)
         else:
             add("python", h)
+    given = len(candidates)
     if env_sif:
         add("container", expand(env_sif))
     dirs = [expand(d) for d in env_dirs.split(":") if d.strip()]
@@ -524,6 +526,7 @@ def detect_runtime(conn, probe_ms=None, hints=(), on_candidate=None):
             continue
         text = _text(out)
         if rc == 0 and "SVCHECK OK" in text:
+            rt.asked = number <= given
             return rt
         d, f = _classify_failure(path, text, kind == "container")
         details.append(d)

@@ -2785,10 +2785,9 @@ class DynamicSpectraDialog(QDialog):
         """What the server reads the data with, in the Container field: its
         placeholder, or under it when it is not what was asked for."""
         used = runtime.container if runtime.kind == "container" else runtime.python
-        asked = self.container_edit.text().strip()
+        other = bool(self.container_edit.text().strip()) and not runtime.asked
         self.container_edit.setPlaceholderText(f"Auto ({posixpath.basename(used)})")
         self.container_edit.setToolTip(f"{self.CONTAINER_TIP}\nIn use: {used}")
-        other = bool(asked) and not used.startswith(asked.rstrip("/"))
         self.runtime_label.setText(f"This one does not work there; {used} is used instead." if other else "", "warning")
         key = self._host_key()
         if key and runtime.kind == "container" and runtime.container:
