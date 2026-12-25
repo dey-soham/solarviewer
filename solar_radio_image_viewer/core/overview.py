@@ -88,7 +88,7 @@ EVERY = 1000  # images whose values the range of all is found from, spread over 
 KNOWN = 4000  # and at most so many whose peaks and ranges are kept, some 6 kB each
 # Bytes: of the pictures kept, but for those in sight, and of those in their colours
 PICTURES, PAINTED = 48 << 20, 24 << 20
-NAMED = 12  # files that are not shown, in the tip that says why
+NAMED = 12  # lines of a tip: the files that are not shown and why, the ranges of a table
 
 # (what the pictures are in the order of; in the menu; its tip)
 ORDERS = (
@@ -237,6 +237,7 @@ class Overview(QWidget):
         pane.timeline.changed.connect(self._follow_timeline)
         pane.timeline.measured.connect(self._measured)
         self._drawn = pane.canvas.mpl_connect("draw_event", lambda _event: self._settle.start(0))
+        pane.keep_range_switch.toggled.connect(lambda _kept: self.follow())  # (for which nothing is drawn)
         set_hand_cursor(self)
         self._show_foot()
 
@@ -472,10 +473,20 @@ class Overview(QWidget):
         self._order_button.setToolTip(
             "A table is in the order of time: “Times” has others" if table else f"The order of the pictures. {tip}"
         )
+        self._tell_ranges()
+
+    def _tell_ranges(self):
+        """The tip of the switch says which range it is: of the table, that of
+        each frequency."""
+        table = self._both.isChecked()
         of_all = "All the images of a frequency" if table else "All the images"
-        self._one_range.setToolTip(
-            f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"
-        )
+        lines = [f"{of_all} in one range, so that their brightness can be compared. Off: each in a range of its own"]
+        if self._one_range.isChecked():
+            rows = frequency_names(self._table.frequencies) if table else [""]
+            for (kind, row), norm in sorted(self._norms.items(), key=lambda item: item[0][1]):
+                words = f"{readable_number(norm.vmin)} to {readable_number(norm.vmax)} {kind[1]}".strip()
+                lines.append(f"{rows[row]}: {words}" if table else f"Now {words}")
+        self._one_range.setToolTip(_listed(lines))
 
     def _choose_way(self, _button):
         self._wants_table = self._both.isChecked()
@@ -562,9 +573,8 @@ class Overview(QWidget):
 
     def _say_left_out(self, files):
         """That some files of the folder have no picture here, and why."""
-        more = [f"and {len(files) - NAMED:,} more"] if len(files) > NAMED else []
         self._left_out.setText(f"{len(files):,} not shown" if files else "")
-        self._left_out.setToolTip("\n".join(files[:NAMED] + more))
+        self._left_out.setToolTip(_listed(files))
         self._bar.fit()
 
     def _on_screen(self):
@@ -814,12 +824,13 @@ class Overview(QWidget):
     # ------------------------------------------------------------- their colours
     def _take_colours(self, look):
         """The colours are those of the ``look`` of the pane. The range is its
-        own where it is kept for the next images; else it is found as its own
-        was, but from the 0.1 to the 99.9 % where that is from the lowest to
-        the highest value and is to hold for all."""
+        own where the user set that, or keeps it for the next images; else it
+        is found as its own was, but from the 0.1 to the 99.9 % where that is
+        from the lowest to the highest value and is to hold for all."""
         pane, one = self._pane, self._one_range.isChecked()
+        given = pane.range_locked or pane.range_by_hand
         # (the image shown can be one there is no difference of, in a look of its own)
-        held = pane._shown_display() if one and pane.range_locked and pane.look_to_come() is None else None
+        held = pane._shown_display() if one and given and pane.look_to_come() is None else None
         rule = pane.range_rule or (None if one else pane.look(None).range)
         if one and rule in (None, "minmax"):
             rule = "p01_999"
@@ -866,6 +877,7 @@ class Overview(QWidget):
                 self._norms[group] = norm
                 renewed = True
         if renewed:
+            self._tell_ranges()
             self.grid.refresh()
 
     def _norm(self, found):
@@ -1117,6 +1129,12 @@ class Overview(QWidget):
         return QSize(640, 480)
 
 
+def _listed(lines):
+    """The tip that has a line for each: of many for the first few."""
+    more = [f"and {len(lines) - NAMED:,} more"] if len(lines) > NAMED else []
+    return "\n".join(lines[:NAMED] + more)
+
+
 def _alike(job, other):
     """Whether two jobs make the same picture, but for its size."""
     return job[2:5] == other[2:5] and job[5]._replace(size=None) == other[5]._replace(size=None)
@@ -1173,7 +1191,8 @@ class OverviewMixin:
     ``current_image_data``, ``difference``,
     ``_file_filter_pattern``, ``_file_list``, ``go_to_file``, ``image_on_screen``, ``imagename``, ``_is_remote_mode``,
     ``_known_beside``, ``look``, ``look_to_come``, ``_nav_axes``, ``_overview_btn``, ``page``,
-    ``place_in_list``, ``plane``, ``range_locked``, ``range_rule``, ``range_unit``, ``reading``,
+    ``keep_range_switch``, ``place_in_list``, ``plane``, ``range_by_hand``, ``range_locked``, ``range_rule``,
+    ``range_unit``, ``reading``,
     ``_show_filter_dialog``, ``show_status_message``, ``_shown_display``, ``source_path``, ``timeline``,
     ``_tool_tips``, ``window``
     """

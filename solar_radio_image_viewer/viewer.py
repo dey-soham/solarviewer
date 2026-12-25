@@ -278,6 +278,7 @@ class SolarRadioImageTab(
         self._looks = {}  # (core/difference.py's Look, by their kind)
 
         self.range_rule = None  # how the range shown was found (show_range_preset)
+        self.range_by_hand = False  # the user typed it, or dragged it on the histogram
         self._range_written = None  # the Min/Max boxes' texts, not the user's own
         # The open settings windows, by name (see settings_window)
         self.settings_windows = {}
