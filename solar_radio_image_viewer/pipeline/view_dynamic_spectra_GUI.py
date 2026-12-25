@@ -53,6 +53,7 @@ from PyQt5 import QtWidgets
 from PyQt5.QtCore import QEvent, Qt, pyqtSlot, QSettings, QSize, QTimer
 from PyQt5.QtGui import QCursor, QKeySequence
 
+from ..processing.plasma import drift_rate
 from ..ui.app import apply_theme
 from ..ui.busy import busy
 from ..ui.styles import (
@@ -74,7 +75,6 @@ from .spectra_common import (
     _channel_medians,
     clock,
     digits_apart,
-    drift_rate,
     folder_apart,
     listed,
     rebin,
