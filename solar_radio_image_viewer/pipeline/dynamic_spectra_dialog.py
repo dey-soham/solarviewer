@@ -1298,6 +1298,7 @@ class _ServerScan(QThread):
         if not self.current():
             return
         try:
+            self.stage.emit("home", conn.get_home_directory())
             raw = remote.inspect_remote(
                 conn, runtime, self.engine_source,
                 self.paths[0] if len(self.paths) == 1 else list(self.paths),
@@ -1311,13 +1312,8 @@ class _ServerScan(QThread):
         try:
             first = self.paths[0].rstrip("/")
             folder = posixpath.dirname(first) if is_ms_name(first) or len(self.paths) > 1 else first
-            home = ""
-            try:
-                home = conn.get_home_directory() or ""
-            except Exception:
-                pass
             problem, _ = remote.check_output(conn, posixpath.join(folder, "x.fits"))
-            self.stage.emit("outdir", {"writable": problem == "ok", "home": home})
+            self.stage.emit("outdir", problem == "ok")
         except Exception:
             pass
         if self.want_partitions and self.current():
@@ -2772,10 +2768,10 @@ class DynamicSpectraDialog(QDialog):
             self._scan_done(token, value)
         elif name == "summary_error":
             self._scan_failed(token, value)
-        elif name == "outdir":
-            self._server_home = value.get("home", "")
-            if not value.get("writable", True) and self._server_home:
-                self._fill_default_output(writable=False)
+        elif name == "home":
+            self._server_home = value if value != "/" else ""  # ("/" is what is said when it is not known)
+        elif name == "outdir" and not value and self._server_home:
+            self._fill_default_output(writable=False)
         elif name == "partitions":
             self._partitions_asked = True
             self._partitions = value
@@ -2997,6 +2993,8 @@ class DynamicSpectraDialog(QDialog):
         self._default_output = default_output_path(paths, remote, writable, home)
         if not self._output_touched:
             self._show_output(self._default_output)
+        elif not self.output_edit.hasFocus():  # (typed before the data was read)
+            self._complete_output()
 
     def _show_output(self, text):
         """An output the window offers, not one the user has set."""
@@ -3016,14 +3014,15 @@ class DynamicSpectraDialog(QDialog):
         if text.endswith("/"):
             text += name
         if server:
-            if text.startswith("~/") and self._server_home:
-                text = self._server_home.rstrip("/") + text[1:]
+            if text.startswith("~/"):  # (stays as it is where the home folder is not known)
+                return self._server_home.rstrip("/") + text[1:] if self._server_home else text
             return posixpath.join(folder, text)
         return os.path.abspath(os.path.join(folder, os.path.expanduser(text)))
 
     def _complete_output(self):
-        """The field says where the file will go, whatever part was typed."""
-        path = self._output_path()
+        """The field says where the file will go, whatever part was typed,
+        as soon as the folder of the data is known."""
+        path = self._output_path() if self._default_output else ""
         if path and path != self.output_edit.text():
             self.output_edit.setText(path)
 
