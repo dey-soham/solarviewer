@@ -104,11 +104,9 @@ class Region:
         self.angle = float(angle)
         self.name = name
 
-    def outline(self, corners=None, angle=None):
-        """The outline as points (pixels of the image), closed; in the box
-        ``corners`` turned by ``angle`` instead of its own if given (while
-        it is dragged)."""
-        return region_outline(self.shape, corners or self.corners, self.angle if angle is None else angle)
+    def outline(self):
+        """The outline as points (pixels of the image), not closed."""
+        return region_outline(self.shape, self.corners, self.angle)
 
     def contains(self, x, y):
         x1, y1, x2, y2 = self.corners
@@ -154,29 +152,45 @@ def names_shown(pane):
     )
 
 
-def name_place(box, view, size, gap):
+def name_place(outline, view, size, gap, clear=()):
     """Where the name of a region stands: (left, bottom) of a text of ``size``
-    (width, height), ``gap`` over the ``box`` round the region, or under it
-    where there is no room in ``view``, or else in it. None if the box is out
-    of view. Boxes are (left, bottom, right, top), with up counting up."""
-    (left, bottom, right, top), (x1, y1, x2, y2), (width, height) = box, view, size
-    if left > x2 or right < x1 or bottom > y2 or top < y1:
+    (width, height), ``gap`` over the left end of its ``outline`` (points), or
+    under it where there is no room in ``view`` or one of the points ``clear``
+    is in the way, or else in it. None if it is out of view. ``view`` is
+    (left, bottom, right, top), with up counting up."""
+    (xs, ys), (x1, y1, x2, y2), (width, height) = np.transpose(outline), view, size
+    if xs.min() > x2 or xs.max() < x1 or ys.min() > y2 or ys.max() < y1:
         return None
-    y = top + gap
-    if y + height > y2:
-        y = bottom - gap - height
-    if y < y1:
-        y = min(top, y2) - gap - height
-    return max(x1 + gap, min(left, x2 - gap - width)), y
+    x = max(x1 + gap, min(xs.min(), x2 - gap - width))
+    # The outline over and under the text is at its lowest and highest at a
+    # corner or at an end of the text
+    beside = [ys[(xs >= x) & (xs <= x + width)]]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        for end in (x, x + width):
+            along = (end - xs) / (np.roll(xs, -1) - xs)  # (of the side after each corner)
+            crossed = (along >= 0) & (along <= 1)
+            beside.append((ys + along * (np.roll(ys, -1) - ys))[crossed])
+    beside = np.concatenate(beside)
+    if beside.size:
+        for y in (beside.max() + gap, beside.min() - gap - height):
+            in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
+            if y1 <= y <= y2 - height and not in_the_way:
+                return x, y
+    return x, min(ys.max(), y2) - gap - height
 
 
-def region_outline(shape, corners, angle=0.0):
+def region_outline(shape, corners, angle=0.0, scale=None):
+    """The outline of a region as points, not closed; to be drawn at a
+    ``scale`` (pixels of the screen to one of the image) no more of them than
+    a round one needs to look round."""
     x1, y1, x2, y2 = corners
     if shape == "rect":
         points = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
     else:
-        t = np.linspace(0, 2 * np.pi, 120, endpoint=False)
         cx, cy, a, b = (x1 + x2) / 2, (y1 + y2) / 2, abs(x2 - x1) / 2, abs(y2 - y1) / 2
+        # (between two points an arc is off the straight line by 5 x radius / points²)
+        count = 120 if scale is None else min(120, 8 + int(7 * math.sqrt(max(a, b) * scale)))
+        t = np.linspace(0, 2 * np.pi, count, endpoint=False)
         points = list(zip(cx + a * np.cos(t), cy + b * np.sin(t)))
     return _turned(points, _centre(corners), angle)
 
@@ -368,6 +382,7 @@ class RegionLayer(CanvasOverlay):
         self.preview = None  # (shape, corners) of a region being drawn
         self.edited = None  # (region, corners, angle) of a region being moved, resized or turned
         self.rms_box = None  # (x1, x2, y1, y2) while its window is open
+        self._words = {}  # the names painted last, as pictures: a halo takes its time
         tab.canvas.region_layer = self  # (the canvas's other overlays raise it)
 
     def refresh(self):
@@ -379,11 +394,15 @@ class RegionLayer(CanvasOverlay):
         ax = tab._nav_axes()
         if ax is None or not (tab.regions or self.preview or self.rms_box):
             return
-        clip = self.axes_rect()
+        clip, (left, right) = self.axes_rect(), ax.get_xlim()
+        scale = clip.width() / abs(right - left)
         line, halo = (QColor(c) for c in contrast_colors(tab))
         selected = tab.selected_region if tab._region_tool() else None
-        edited, edited_corners, edited_angle = self.edited or (None, None, None)
+        edited, *edited_at = self.edited or (None,)
         marks = tab.region_marks or {}
+
+        def drawn_at(region):
+            return edited_at if region is edited else (region.corners, region.angle)
 
         def colour_of(region):
             mark = marks.get(region.key)
@@ -393,20 +412,16 @@ class RegionLayer(CanvasOverlay):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setClipRect(clip)
         chosen = tab.selected_region if len(tab.regions) > 1 else None
+        outlines = {}
         for region in tab.regions:
             if region is not selected:
-                if region is edited:
-                    points = region.outline(edited_corners, edited_angle)
-                else:
-                    points = region.outline()
-                self._outline(painter, points, colour_of(region), halo, strong=region is chosen)
+                points = region_outline(region.shape, *drawn_at(region), scale)
+                outlines[region] = self._outline(painter, points, colour_of(region), halo, strong=region is chosen)
+        stalk = ()
         if selected is not None:
-            if selected is edited:
-                corners, angle = edited_corners, edited_angle
-            else:
-                corners, angle = selected.corners, selected.angle
-            own = colour_of(selected)
-            self._outline(painter, selected.outline(corners, angle), own, halo, strong=True, filled=True)
+            (corners, angle), own = drawn_at(selected), colour_of(selected)
+            points = region_outline(selected.shape, corners, angle, scale)
+            outlines[selected] = self._outline(painter, points, own, halo, strong=True, filled=True)
             if selected.shape == "ellipse":
                 # The box the handles are on, faintly
                 faint = QColor(own)
@@ -416,12 +431,16 @@ class RegionLayer(CanvasOverlay):
                 painter.drawPolygon(QPolygonF(self.to_widget(region_outline("rect", corners, angle))))
             # Its handles, and the round one that turns it on a stalk from its box
             self.draw_handles(painter, corners, angle, own, halo)
-        named = names_shown(tab)
-        for region in tab.regions:
+            knob, foot = self.turn_handle(corners, angle)
+            stalk = knob, (knob + foot) / 2, foot
+        named, words, self._words = names_shown(tab), self._words, {}
+        for region, points in outlines.items():
             mark = marks.get(region.key) or (RegionMark(line.name(), region.name) if named else None)
-            if mark is not None:
-                at = (edited_corners, edited_angle) if region is edited else (region.corners, region.angle)
-                self._draw_mark(painter, mark, region.shape, at, halo)
+            if mark is None:
+                continue
+            if mark.placed is not None:  # (its curve is of the pixels there)
+                points = self._outline(painter, region_outline(region.shape, *mark.placed), QColor(mark.colour), halo)
+            self._draw_name(painter, mark, points, halo, stalk if region is selected else (), words)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True, filled=True)
         if self.rms_box is not None:
@@ -447,28 +466,40 @@ class RegionLayer(CanvasOverlay):
         painter.strokePath(name, QPen(halo, 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.fillPath(name, line)
 
-    def _draw_mark(self, painter, mark, shape, at, halo):
-        """The name of a region that is drawn ``at`` (corners, angle), over
-        where it is measured, and the outline there if that is elsewhere."""
-        colour = QColor(mark.colour)
-        points = region_outline(shape, *(mark.placed or at))
-        if mark.placed is not None:
-            self._outline(painter, points, colour, halo)
-        letters = painter.fontMetrics()
-        box, view = (
-            (area.left(), -area.bottom(), area.right(), -area.top())
-            for area in (QPolygonF(self.to_widget(points)).boundingRect(), painter.clipBoundingRect())
+    def _draw_name(self, painter, mark, points, halo, clear, words):
+        """The name of a region beside its outline ``points``, off the points
+        ``clear``; from the pictures ``words`` if it is among them."""
+        letters, view = painter.fontMetrics(), painter.clipBoundingRect()
+        width = letters.horizontalAdvance(mark.name)
+        place = name_place(
+            [(point.x(), -point.y()) for point in points],
+            (view.left(), -view.bottom(), view.right(), -view.top()),
+            (width, letters.ascent()), 5, [(point.x(), -point.y()) for point in clear],
         )
-        place = name_place(box, view, (letters.horizontalAdvance(mark.name), letters.ascent()), 5)
-        if place is not None:
-            self._write(painter, mark.name, place[0], -place[1], colour, halo)
+        if place is None:
+            return
+        room, ratio = 2, self.devicePixelRatioF()  # (round the letters, for the halo)
+        key = mark.name, mark.colour, halo.name(), self.font().key(), ratio
+        picture = words.get(key)
+        if picture is None:
+            picture = QPixmap(*(math.ceil((length + 2 * room) * ratio) for length in (width, letters.height())))
+            picture.setDevicePixelRatio(ratio)
+            picture.fill(Qt.transparent)
+            on_it = QPainter(picture)
+            on_it.setRenderHint(QPainter.Antialiasing)
+            self._write(on_it, mark.name, room, room + letters.ascent(), QColor(mark.colour), halo)
+            on_it.end()
+        self._words[key] = picture
+        painter.drawPixmap(QPointF(place[0] - room, -place[1] - letters.ascent() - room), picture)
 
     def _outline(self, painter, points, line, halo, strong=False, filled=False):
         """A region's outline: a thin line over a soft halo; ``strong`` (the
         selected region) is a little heavier, and ``filled`` (with the tools
-        that change it, or while one is drawn) faintly filled."""
+        that change it, or while one is drawn) faintly filled. Returns its
+        points on this layer."""
+        points = self.to_widget(points)
         path = QPainterPath()
-        path.addPolygon(QPolygonF(self.to_widget(points)))
+        path.addPolygon(QPolygonF(points))
         path.closeSubpath()
         width = 1.6 if strong else 1.2
         if filled:
@@ -481,6 +512,7 @@ class RegionLayer(CanvasOverlay):
         colour = QColor(line)
         colour.setAlphaF(1.0 if strong else 0.85)
         painter.strokePath(path, QPen(colour, width, Qt.SolidLine, Qt.RoundCap, Qt.MiterJoin))
+        return points
 
 
 class RoiStatsMixin:
@@ -571,6 +603,7 @@ class RoiStatsMixin:
         if follow:
             self._region_checkpoint(region.key)
         self.regions.append(region)
+        self.regions.sort(key=lambda one: one.key)  # (one that comes back does to where it was)
         if select:
             self.select_region(region, follow=False)
         else:

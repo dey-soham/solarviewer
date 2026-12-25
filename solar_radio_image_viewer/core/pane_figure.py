@@ -188,10 +188,9 @@ def write_region_names(drawing):
             fontsize=drawing.plot_settings["axis_tick_fontsize"], path_effects=halo(shadow, 1.4), zorder=12,
         )
         name._region = region
-        xs, ys = axes.transData.transform(region.outline()).T
         written = name.get_window_extent()
         place = name_place(
-            (xs.min(), ys.min(), xs.max(), ys.max()), axes.bbox.extents, (written.width, written.height), gap
+            axes.transData.transform(region.outline()), axes.bbox.extents, (written.width, written.height), gap
         )
         if place is None:
             name.remove()
