@@ -272,6 +272,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
+                self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
                 keep_picture(path, drawer(self.image_plot))
                 self.show_status_message(self.with_range_note(
@@ -395,6 +396,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(local_path, image)
             if loaded:
+                self.canvas.setFocus()
                 self.show_status_message(self.with_range_note(
                     f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
                 ))

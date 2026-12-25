@@ -1246,6 +1246,7 @@ class SolarRadioImageViewerApp(
         self.tab_widget = DocumentTabs()
         self.tab_widget.tabCloseRequested.connect(self.close_tab)
         self.tab_widget.currentChanged.connect(self.update_window_title)
+        self.tab_widget.currentChanged.connect(self._keyboard_to_image)
         self.tab_widget.renamed.connect(self.update_window_title)
         self.tab_widget.add_tab_button.clicked.connect(self.handle_add_tab)
         self.tabs = []
@@ -1427,6 +1428,7 @@ class SolarRadioImageViewerApp(
             self.tabs.append(page)
             self.tab_widget.addTab(page, name)
             self.tab_widget.setCurrentWidget(page)
+            pane.dir_entry.setFocus()  # (a path can be typed at once)
         else:
             self.tabs.insert(place, page)
             self.tab_widget.insertTab(place, page, name)
@@ -1442,6 +1444,16 @@ class SolarRadioImageViewerApp(
     def all_panes(self):
         """Every pane of every tab."""
         return [pane for page in self.tabs for pane in page.panes]
+
+    def _keyboard_to_image(self, _index):
+        """The keyboard has come along to the tab that is shown now: its image
+        has it, for Space, the arrows and the letters. (Qt gives it to the
+        first field of a page never seen, as those of a session are.)"""
+        pane, field = self.tab_widget.currentWidget(), self.focusWidget()
+        if pane is None or pane.current_image_data is None or field is None:
+            return
+        if pane.page.isAncestorOf(field):  # (it is not in the tab strip, say)
+            pane.canvas.setFocus()
 
     def set_tab_title(self, page, title, caption=""):
         """Name ``page``'s tab (``caption``: what stands for a name too long

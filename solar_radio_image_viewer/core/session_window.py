@@ -389,9 +389,18 @@ class SessionsMixin:
                     pages[place] = page
                 if cancelled:
                     break
+        if pages:
+            self._give_image_the_keyboard()
         self._say_restored(name, session, refused, files, pages, cancelled)
         self.open_waiting_images()
         return True if pages else None if cancelled else False
+
+    def _give_image_the_keyboard(self):
+        """As after an image is opened: Space, the arrows and the letters are
+        for the one shown."""
+        pane = self.tab_widget.currentWidget()
+        if pane.current_image_data is not None:
+            pane.canvas.setFocus()
 
     def _place_for(self, place, pages):
         """Where among the tabs the session's tab ``place`` goes: beside those
@@ -546,6 +555,8 @@ class SessionsMixin:
                     files = pane.session_files
                     if open_waiting(pane, connection) is None:
                         return  # (cancelled: the others wait on)
+                    if pane is self.tab_widget.currentWidget():
+                        self._give_image_the_keyboard()
                     self._say_what_is_not_as_it_was([], files, 1)
         finally:
             self._fetching = False
