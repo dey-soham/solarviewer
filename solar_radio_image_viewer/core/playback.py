@@ -825,6 +825,11 @@ class Player(QObject):
             self._want_around_mark()
             self._show_nearest()
 
+    @property
+    def scrubbing(self):
+        """Whether a mark is dragged along the images."""
+        return self._scrub_to is not None
+
     def _want_around_mark(self):
         """Have the pictures of the images around the mark made, that at it
         first."""

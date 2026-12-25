@@ -47,6 +47,7 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
+REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
 
 
 class _Times(QThread):
@@ -94,6 +95,9 @@ class ToolLink(QObject):
         self._request = 0  # the latest request (earlier ones are dropped)
         self._jobs = []
         self._showing = False  # an image is being opened for one, waiting in an event loop
+        self._dragged = None  # the pane and the step a time dragged along in a tool is at
+        self._rests = QTimer(self, singleShot=True, interval=REST_MS)
+        self._rests.timeout.connect(self._let_go)
         self._remote_files = None
         self._tools = []  # the _Tool of each window there, the latest last
         self._starting = {}  # tool name -> until when a launched one may say hello
@@ -478,7 +482,7 @@ class ToolLink(QObject):
         try:
             if images is not files:
                 self._open_in_folder(tab, folder, images, index)
-            elif index != tab._file_list_index:
+            elif not self._drag(tab, images[index], passing) and index != tab._file_list_index:
                 tab._load_file_index(index, stepping=passing is not None)
         finally:
             self._showing = False
@@ -489,6 +493,35 @@ class ToolLink(QObject):
             window = self.main_window
             window.raise_()
             window.activateWindow()
+
+    def _drag(self, tab, step, passing):
+        """The time dragged along in a tool (``passing``), or let go there, is
+        that of the image ``step`` of ``tab``: pictures of the images pass, as
+        while the timeline's mark is dragged, and the one it is let go at is
+        opened. Whether that could be (it is none of those on the timeline)."""
+        self._rests.stop()
+        self._dragged = None
+        player = tab.page.player
+        if passing is None or player.why_not(tab) or tab.timeline.place(step) < 0:
+            return False
+        if passing:
+            player.scrub(tab, step)
+            self._dragged = tab, step
+            self._rests.start()
+        else:
+            player.let_go(tab, step)
+        return True
+
+    def _let_go(self):
+        """The time dragged along rests, or the tool is gone that would say
+        where it was let go."""
+        tab, step = self._dragged
+        if sip.isdeleted(tab) or not tab.page.player.scrubbing:
+            return  # (the user has gone on here)
+        if is_busy():
+            self._rests.start()
+        else:
+            tab.page.player.let_go(tab, step)
 
     def _open_in_folder(self, tab, folder, images, index):
         """Load ``images[index]`` in ``tab``, which then steps through ``folder``."""
