@@ -9,6 +9,7 @@ Arrays are [row, column], rows from the bottom up; positions are pixels
 import logging
 import math
 import threading
+import weakref
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
@@ -106,11 +107,14 @@ class LayerImage:
 
 
 class _Kept:
-    """What was read or worked out last, up to ``most`` bytes of it."""
+    """What was read or worked out last, up to ``most`` bytes of it, and every
+    image that something else holds: a composite of many large ones would else
+    read them all again at each change, and have them twice."""
 
     def __init__(self, most):
         self._most, self._bytes = most, 0
         self._values = OrderedDict()  # key -> (value, its bytes)
+        self._held = weakref.WeakValueDictionary()  # key -> an image
         self._used = set()  # the keys asked for since keep_only_used()
         self._lock = threading.Lock()
 
@@ -118,7 +122,7 @@ class _Kept:
         """The value of the ``key``, None if it is not here."""
         with self._lock:
             if key not in self._values:
-                return None
+                return self._held.get(key)
             self._values.move_to_end(key)
             self._used.add(key)
             return self._values[key][0]
@@ -130,6 +134,8 @@ class _Kept:
             self._bytes += size - self._values.pop(key, (None, 0))[1]
             self._values[key] = value, size
             self._used.add(key)
+            if isinstance(value, LayerImage):
+                self._held[key] = value
             while self._bytes > self._most and len(self._values) > 1:
                 self._drop(next(iter(self._values)))
         return value
@@ -154,6 +160,7 @@ class _Kept:
     def clear(self):
         with self._lock:
             self._values.clear()
+            self._held.clear()
             self._used.clear()
             self._bytes = 0
 
