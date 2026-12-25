@@ -20,6 +20,8 @@ from .archives import fetch_list, utc_today
 
 logger = logging.getLogger(__name__)
 
+DAILY_FILE_DAYS = 30  # what SWPC's daily files hold, today with them
+
 
 @dataclass
 class SolarWindData:
@@ -263,20 +265,17 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
 
     Strategy:
     1. Geomagnetic & Solar Indices:
-       - < 35 days: Daily text files
-       - > 35 days: FTP Archive
+       - the last 30 days: Daily text files
+       - before, or not in those: FTP Archive
     """
     days_ago = (utc_today() - event_date).days
 
     # Fetch Kp/F10.7 Indices
-    # Fetch from daily files (last 30 days)
-    if 0 <= days_ago <= 35:
+    if 0 <= days_ago <= DAILY_FILE_DAYS:
         # Geomagnetic indices (Kp), then solar ones (F10.7)
         geo_text = fetch_list("https://services.swpc.noaa.gov/text/daily-geomagnetic-indices.txt", event_date)
         solar_text = fetch_list("https://services.swpc.noaa.gov/text/daily-solar-indices.txt", event_date)
-        if not geo_text and not solar_text:
-            return None
-        return SolarConditions(
+        conditions = SolarConditions(
             event_date=event_date,
             kp_index=parse_daily_geomagnetic_indices(geo_text or "").get(event_date),
             f107_flux=parse_daily_solar_indices(solar_text or "").get(event_date),
@@ -284,9 +283,12 @@ def fetch_conditions_for_date(event_date: date) -> Optional[SolarConditions]:
             data_source="NOAA SWPC daily indices (30-day archive)",
             failed=[name for name, text in (("kp_index", geo_text), ("f107_flux", solar_text)) if not text],
         )
+        # (one that has just left the daily files is in the archive's)
+        if conditions.kp_index or conditions.f107_flux or days_ago < DAILY_FILE_DAYS - 1:
+            return conditions if geo_text or solar_text else None
 
     # For older data, try FTP archives
-    if days_ago > 35:
+    if days_ago >= DAILY_FILE_DAYS - 1:
         try:
             kp_data, f107_data, failed = fetch_historical_from_ftp(event_date)
             if kp_data or f107_data:
