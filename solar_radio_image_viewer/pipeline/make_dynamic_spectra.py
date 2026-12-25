@@ -112,6 +112,7 @@ UV_STEP_S = 4.0  # uv distances are read this often in time and interpolated bet
 MAX_ARRAY_BYTES = 6 * 1024 ** 3  # refuse a dynamic spectrum larger than this
 BYTES_PER_CELL = 20  # sums float64 + counts int64 + result float32 per (time, column) cell
 ACC_BYTES_TOTAL = 8 * 1024 ** 3  # all workers' per-task accumulators together (16 B per cell)
+# How closely two times or two frequencies are the same (those typed for the ends of the range, too)
 TIME_TOL_S = 1e-5  # TIME values this close below a bin edge belong to the next bin
 FREQ_TOL_HZ = 1.0  # channel centres closer than this are the same column
 
@@ -895,7 +896,7 @@ def plan_columns(unit_freqs, mode="auto", chanavg=0, startfreq=None, endfreq=Non
     """Assign channels of every input (MS / spectral window) to frequency columns.
 
     unit_freqs: list of 1-D channel frequency arrays in Hz.  startfreq/endfreq
-    in MHz (inclusive, either may be None).  Returns (plans, col_freq_hz,
+    in MHz (inclusive, to FREQ_TOL_HZ; either may be None).  Returns (plans, col_freq_hz,
     mode, factor): plans[i] is None for an input outside the range, else a dict
     with c0, c1 (channel range used), starts (first channel of each group,
     relative to c0) and cols (global column of each group); col_freq_hz is
@@ -907,8 +908,8 @@ def plan_columns(unit_freqs, mode="auto", chanavg=0, startfreq=None, endfreq=Non
     keeps every channel unless chanavg is given.
     """
     requested = mode
-    lo = -np.inf if startfreq is None else startfreq * 1e6
-    hi = np.inf if endfreq is None else endfreq * 1e6
+    lo = -np.inf if startfreq is None else startfreq * 1e6 - FREQ_TOL_HZ
+    hi = np.inf if endfreq is None else endfreq * 1e6 + FREQ_TOL_HZ
     freqs = [np.asarray(f, dtype=np.float64) for f in unit_freqs]
     inside = [(len(f) > 0) and bool(np.any((f >= lo) & (f <= hi))) for f in freqs]
     if mode == "auto":
@@ -1156,9 +1157,9 @@ def _row_info(tb, task, start, n):
     ok = np.ones(n, bool)
     ts, te = task["tsel"]
     if ts is not None:
-        ok &= t >= ts
+        ok &= t >= ts - TIME_TOL_S
     if te is not None:
-        ok &= t <= te
+        ok &= t <= te + TIME_TOL_S
     if task["has_flagrow"]:
         ok &= ~tb.getcol("FLAG_ROW", startrow=start, nrow=n).astype(bool)
     dd = tb.getcol("DATA_DESC_ID", startrow=start, nrow=n) if task["multi_dd"] else None
@@ -1390,7 +1391,7 @@ def _prepare(infos, args, rep):
         tmin = max(tmin, args["tstart"])
     if args["tend"] is not None:
         tmax = min(tmax, args["tend"])
-    if tmin > tmax:
+    if tmin > tmax + TIME_TOL_S:
         raise EngineError("no data in the requested time range")
     step, width = max(i["step"] for i in used), args["binwidth"]
     if width < 0.95 * step:
