@@ -15,6 +15,8 @@ import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
 
+_started = None  # in a worker: the jobs_started of its pool, if it has any
+
 
 def process_context(preload=()):
     """Multiprocessing context to use for worker pools.
@@ -30,9 +32,12 @@ def process_context(preload=()):
     return multiprocessing.get_context()
 
 
-def process_pool(processes, preload=()):
-    """A ``multiprocessing.Pool`` using :func:`process_context`."""
-    return process_context(preload).Pool(processes=processes, initializer=start_worker)
+def process_pool(processes, preload=(), started=None):
+    """A ``multiprocessing.Pool`` using :func:`process_context`. ``started``
+    (of :func:`jobs_started`) is there for its jobs to say that they began."""
+    return process_context(preload).Pool(
+        processes=processes, initializer=start_worker, initargs=(started,)
+    )
 
 
 def process_pool_executor(max_workers, preload=()):
@@ -44,13 +49,28 @@ def process_pool_executor(max_workers, preload=()):
     )
 
 
-def start_worker():
+def jobs_started(jobs):
+    """For ``jobs`` jobs of a pool, the id of the process that began each, by
+    :func:`job_starts`; 0 for one that is still waiting."""
+    return process_context().Array("q", max(1, jobs), lock=False)
+
+
+def job_starts(job):
+    """Run first in a job of a pool, with its number: in case the process
+    ends in the middle of it, of which the pool says nothing."""
+    if _started is not None:
+        _started[job] = os.getpid()
+
+
+def start_worker(started=None):
     """Run first in each worker of these pools: the worker ends when the
     process that started it does, and astropy uses the time tables it has
     (see astropy_tables), as in the window's process.
 
     (A worker waits for work for ever: after a crash of the window's process
     it stayed, and with it the forkserver and resource tracker it holds.)"""
+    global _started
+    _started = started
     parent = multiprocessing.parent_process()
     if parent is not None:
         threading.Thread(

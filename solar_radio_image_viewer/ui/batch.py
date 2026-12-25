@@ -53,7 +53,7 @@ from PyQt5.QtWidgets import (
 from ..processing.fits_io import image_stem, is_casa_image, is_fits
 from ..processing.outputs import discard_part, output_name, with_plane
 from ..processing.stokes import STANDARD_STOKES, get_available_stokes
-from ..processing.workers import process_pool, reason
+from ..processing.workers import job_starts, jobs_started, process_pool, reason
 from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .errors import show_error
@@ -65,6 +65,7 @@ def _run_task(job):
     """One task in a worker process: (its index, whether it worked, what the
     worker returned or why it failed), as results arrive in finishing order."""
     worker, index, task = job
+    job_starts(index)
     try:
         value = worker(task)
         # Here, where the index is known: the pool would fail to send it back
@@ -142,13 +143,20 @@ def _workers_that_fit(cores):
     return max(1, min(cores - 1, int(psutil.virtual_memory().available / WORKER_MEMORY)))
 
 
+# What is said of a task whose process ended
+PROCESS_ENDED = (
+    "The process working on it stopped unexpectedly (CASA crashed, or it ran out of memory)"
+)
+
+
 class BatchRunner(QThread):
     """Runs ``worker(task)`` for every task, in up to ``processes`` worker
     processes.
 
     ``result(index, value)`` is emitted as each task finishes, in any order
     (a slow file does not hide those done after it), with what the worker
-    returned; ``error(index, message)`` instead if the worker raised.
+    returned; ``error(index, message)`` instead if the worker raised, or its
+    process ended in the middle of it.
     QThread's ``finished`` follows the last one, and ``aborted`` then says
     whether abort() stopped the batch early. ``cleanup(task)``, if given, is
     called for each task that was not done by then.
@@ -181,9 +189,14 @@ class BatchRunner(QThread):
     def run(self):
         if not self.tasks:
             return
-        pool = process_pool(self.processes, self.preload)
+        import psutil
+
+        started = jobs_started(len(self.tasks))  # (which process works on each)
+        pool = process_pool(self.processes, self.preload, started)
         broken = False
         waiting = set(range(len(self.tasks)))
+        undone = set()  # (whose process ended)
+        suspects = set()
         try:
             jobs = [(self.worker, i, task) for i, task in enumerate(self.tasks)]
             results = pool.imap_unordered(_run_task, jobs)
@@ -191,7 +204,17 @@ class BatchRunner(QThread):
                 try:
                     index, worked, value = results.next(timeout=0.1)
                 except multiprocessing.TimeoutError:
-                    continue  # still working: check for abort again
+                    # Still working, or its process ended: CASA crashed, or the
+                    # system stopped it for its memory. The pool starts another
+                    # and says nothing of the task, which would never be done.
+                    # (Twice: the last result may be on its way)
+                    ended = {i for i in waiting if started[i] and not psutil.pid_exists(started[i])}
+                    for index in sorted(ended & suspects):
+                        waiting.discard(index)
+                        undone.add(index)
+                        self.error.emit(index, PROCESS_ENDED)
+                    suspects = ended
+                    continue
                 except Exception as e:
                     # A task that could not be sent has no index to tell it by,
                     # so the rest of the batch stops, each task reported once
@@ -205,13 +228,13 @@ class BatchRunner(QThread):
                 else:
                     self.error.emit(index, value)
         finally:
-            if self.aborted or broken:
+            if self.aborted or broken or undone:  # (it waits for a task undone)
                 pool.terminate()
             else:
                 pool.close()
             pool.join()
             if self.cleanup is not None:
-                for index in waiting:
+                for index in waiting | undone:
                     self.cleanup(self.tasks[index])
 
 
