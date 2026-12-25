@@ -249,10 +249,10 @@ def globe_grid(globe, spacing, zero=0.0):
     near = [lon for lon in all_lons if abs(lon - zero - globe.lon) <= 90]
     lon_places = places(np.reshape(lons, (-1, 1)), np.arange(4 * len(lats) - 3) * spacing / 4 + lats[0])
     lat_places = places(np.arange(4 * len(near) - 3) * spacing / 4 + near[0], np.reshape(lats, (-1, 1)))
-    around, size = np.radians(np.arange(0, 360 + STEP, STEP)), math.asin(edge)
+    # (the limb: where the line of sight touches the surface)
+    around, size = np.radians(np.arange(0, 360 + STEP, STEP)), math.sqrt(1 - edge**2)
     limb = np.stack(
-        [np.full(len(around), math.cos(size)), math.sin(size) * np.sin(around), math.sin(size) * np.cos(around)],
-        axis=-1,
+        [np.full(len(around), globe.distance - edge), size * np.sin(around), size * np.cos(around)], axis=-1
     )
     return GlobeGrid(lines, limb, lons, lats, lon_places, lat_places)
 
