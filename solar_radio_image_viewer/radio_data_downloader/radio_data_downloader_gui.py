@@ -179,9 +179,9 @@ class RadioDataDownloaderGUI(DownloadWindow):
     """The Radio Data Downloader window."""
 
     SETTINGS_GROUP = SETTINGS_GROUP
-    OPENS_IN = "the Dynamic Spectrum Viewer"
+    OPENS_IN = "the dynamic spectrum viewer"
     OPEN_TEXT = "Open spectrum"
-    OPEN_TIP = "Show the first spectrum in the Dynamic Spectrum Viewer"
+    OPEN_TIP = "Show the first spectrum in the dynamic spectrum viewer"
     RESULTS = ("spectrum", "spectra")
     TILES = ("Fetched", "Converted")
     SUMMARY_ROWS = ("Station", "Window", "Observes", "Output")
