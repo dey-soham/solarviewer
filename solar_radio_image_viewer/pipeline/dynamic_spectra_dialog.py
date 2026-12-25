@@ -74,6 +74,7 @@ from .make_dynamic_spectra import (
     time_grid,
 )
 from .viewer_link import ViewerLink
+from ..remote.file_cache import server_name
 from ..remote.ssh_manager import UnknownHostKey, trust_host_key
 from ..ui.activity import Spinner, begin_activity
 from ..ui.app import apply_theme
@@ -2312,8 +2313,7 @@ class DynamicSpectraDialog(QDialog):
         self._plan_changed()
 
     def _host_key(self):
-        host = getattr(self._conn, "host", "") if self._conn is not None else ""
-        return f"container/{host}" if host else None
+        return f"container/{server_name(self._conn)}" if self._conn is not None else None
 
     # ---------------------------- startup / connection --------------------
 
@@ -2432,7 +2432,7 @@ class DynamicSpectraDialog(QDialog):
         server, connected = self._is_server(), self._connected()
         connecting = server and self._conn_connecting
         silent = self._state == REMOTE and self._offline_since is not None  # (each look at the job calls it again)
-        host = self._conn.host if self._conn is not None else ""
+        host = server_name(self._conn) if self._conn is not None else ""
         shown = self.server_btn.fontMetrics().elidedText(host, Qt.ElideMiddle, self.HOST_WIDTH)
         self.server_btn.setText(f"Server ({shown})" if host else "Server")
         self.server_btn.setToolTip(
@@ -2514,9 +2514,9 @@ class DynamicSpectraDialog(QDialog):
             QMessageBox.warning(self, "Server not available", str(e))
             return
         dialog = ConnectionDialog(self)
-        followed = self._handle if self._state == REMOTE else None  # (a job whose server gives no answer)
+        following = self._state == REMOTE  # (a job, whose server gives no answer)
         env = os.environ.get("SOLARVIEWER_SSH")
-        if followed is not None or self._conn is not None and not self._connected():
+        if following or self._conn is not None and not self._connected():
             dialog.connect_to(self._conn.connect_params)
         elif env and self._conn is None:
             try:
@@ -2524,19 +2524,20 @@ class DynamicSpectraDialog(QDialog):
             except (ValueError, TypeError, AttributeError):
                 pass
         conn = dialog.get_connection() if dialog.exec_() == QDialog.Accepted else None
-        if followed is not None:
+        if following:
             if conn is not None:
-                self._signed_in_again(conn, followed)
+                self._signed_in_again(conn)
         elif conn is not None:
             self._connected_ok(conn)
         elif self._conn is None and self._is_server():
             self._switch_view("local")
             self._scan_soon()
 
-    def _signed_in_again(self, conn, handle):
-        """Go on following a job over a new connection to its server."""
-        if conn.host != handle.host:
-            QMessageBox.warning(self, "Another server", f"The job is on {handle.host}, not on {conn.host}: "
+    def _signed_in_again(self, conn):
+        """Go on following the job over a new connection to its server."""
+        there, here = server_name(self._conn), server_name(conn)
+        if here != there:
+            QMessageBox.warning(self, "Another server", f"The job is on {there}, not on {here}: "
                                                         "sign in to that one to follow it.")
             _Task(conn.disconnect).start()
             return
@@ -2553,7 +2554,8 @@ class DynamicSpectraDialog(QDialog):
     def _connected_ok(self, conn):
         before, self._conn = self._conn, conn
         self._conn_connecting = False
-        if before is not None and self._is_server() and (before.host, before.username) == (conn.host, conn.username):
+        if before is not None and self._is_server() and (
+                server_name(before), before.username) == (server_name(conn), conn.username):
             # a lost connection made again: the settings, and what was found there, stand
             if self._summary is None:
                 self._scan_soon()
@@ -3185,7 +3187,7 @@ class DynamicSpectraDialog(QDialog):
         from ..remote import RemoteFileBrowser, RemoteFileCache
 
         if start.startswith("/"):
-            RemoteFileBrowser._last_paths[self._conn.host] = start
+            RemoteFileBrowser._last_paths[server_name(self._conn)] = start
         picked = []
         browser = RemoteFileBrowser(self._conn, cache=RemoteFileCache(), parent=self, pick="folder")
         browser.setWindowTitle(title)
