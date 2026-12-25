@@ -23,7 +23,7 @@ import time
 from collections import OrderedDict
 from concurrent.futures import CancelledError
 from concurrent.futures.process import BrokenProcessPool
-from itertools import chain, islice, zip_longest
+from itertools import chain, islice, takewhile, zip_longest
 from typing import NamedTuple, Optional
 
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
@@ -211,6 +211,11 @@ def _size(picture):
     return 1000 if picture.pixels is None else picture.pixels.nbytes
 
 
+def _passed_over(step, picture):
+    """What the status bar says of an image that cannot be shown."""
+    return f"Passed over {os.path.basename(str(step).rstrip('/'))}: {picture.left_out}"
+
+
 def _give_memory_back():
     """The system has the memory again of what was dropped, which glibc
     keeps for this process."""
@@ -362,6 +367,7 @@ class Player(QObject):
         self._holding = False  # the movie stands still for a moment
         self._scrub_to = None  # the place the timeline's mark is dragged to
         self._passed_over = set()  # files said not to open
+        self._to_say = ""  # of one that steps went past, once they rest
         self._settling = False
         self._closed = False
         self._watching = False
@@ -620,7 +626,7 @@ class Player(QObject):
             self.stop(f"None of the images can be shown: {name}: {picture.left_out}")
             return
         if not known:
-            next(iter(self._held)).show_status_message(f"Passed over {name}: {picture.left_out}", flush=False)
+            next(iter(self._held)).show_status_message(_passed_over(step, picture), flush=False)
         self._due = time.monotonic() - 1 / self.fps  # (the next one in its place)
 
     def _read_ahead(self):
@@ -692,9 +698,19 @@ class Player(QObject):
                 self._want_steps((pane, *followers), STEPS_AHEAD)
                 return False
             frame[one] = step, picture, held
+            if one is pane:
+                self._note_passed_over(pane, step, held)
         self._show_steps(frame)
         self._want_steps((pane, *followers), STEPS_AHEAD)
         return True
+
+    def _note_passed_over(self, pane, to, held):
+        """A step of ``pane`` goes ``to`` an image past others that cannot be
+        shown: each is said once."""
+        for step in takewhile(lambda step: step != to, self._ahead(pane, *self._way)):
+            if step not in self._passed_over:
+                self._passed_over.add(step)
+                self._to_say = _passed_over(step, pictures.get(self.source(pane).job(step, held)))
 
     def _show_steps(self, frame):
         """The panes show pictures, pane -> (step, picture, held), and go over
@@ -896,8 +912,11 @@ class Player(QObject):
         """The steps rest: the panes go over to where they led."""
         if is_busy():
             self._rest.start(50)  # (in the middle of something else)
-        else:
-            self.settle()
+            return
+        self.settle()
+        pane, message, self._to_say = self._page.active_pane, self._to_say, ""
+        if message and pane is not None:
+            pane.show_status_message(message, flush=False)
 
     def _go_over(self, wanted):
         """The panes go over to other images: ``wanted`` is pane -> (step,
@@ -1035,6 +1054,8 @@ class Player(QObject):
             if on:
                 app.installEventFilter(self)
                 _watching.add(self)
+                # ("Loaded …" is said of the image before)
+                self._page.active_pane.show_status_message("", flush=False)
             else:
                 app.removeEventFilter(self)
                 _watching.discard(self)

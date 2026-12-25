@@ -1634,6 +1634,7 @@ class ImagePage(QWidget):
         header and the tab name that one."""
         if self.layout_size > 1:
             self.frames[pane].refresh()
+            self.cursor_values.name_images()
         self.pane_renamed(pane, pane_name(pane))
 
     def title(self):
