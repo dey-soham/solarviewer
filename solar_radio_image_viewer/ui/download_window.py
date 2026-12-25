@@ -84,6 +84,16 @@ def facts(text):
     return "\u00a0· ".join(parts)
 
 
+def read_time(text, form):
+    """The time that ``text`` gives in the ``form``; None when it is no time,
+    or of a year no archive has (near those that Python's dates end with)."""
+    try:
+        moment = datetime.strptime(text.strip(), form)
+    except ValueError:
+        return None
+    return moment if 1900 <= moment.year < 3000 else None
+
+
 def plural(n, noun):
     """``n`` with its ``noun`` (one, several): "1 image", "13 images"."""
     return f"{n} {noun[n != 1]}"
@@ -543,13 +553,7 @@ class DownloadWindow(QDialog):
     def range_times(self):
         """(start, end) as the two fields hold them, None where one is not a
         time."""
-        out = []
-        for edit in (self.start_edit, self.end_edit):
-            try:
-                out.append(datetime.strptime(edit.text().strip(), TIME_FORMAT))
-            except ValueError:
-                out.append(None)
-        return tuple(out)
+        return tuple(read_time(edit.text(), TIME_FORMAT) for edit in (self.start_edit, self.end_edit))
 
     def _range_problem(self):
         """What is wrong with the two fields, or ""; the wrong one is marked."""
@@ -575,11 +579,8 @@ class DownloadWindow(QDialog):
     def _start_edited(self, _text):
         start, _ = self.range_times()
         if start is not None:  # the end keeps its distance
-            try:
-                self.end_edit.setText((start + timedelta(seconds=self._window_seconds)).strftime(TIME_FORMAT))
-                self.end_edit.setCursorPosition(0)
-            except OverflowError:  # (the year 9999, half typed)
-                pass
+            self.end_edit.setText((start + timedelta(seconds=self._window_seconds)).strftime(TIME_FORMAT))
+            self.end_edit.setCursorPosition(0)
         self.update_summary()
 
     def _end_edited(self, _text):
@@ -922,6 +923,9 @@ class DownloadWindow(QDialog):
         try:
             os.makedirs(folder, exist_ok=True)
         except OSError as e:
+            if self._phase == "ended":  # (its page would hide what is said here)
+                self._set_phase("form")
+                self.update_summary()
             set_tone(self.size_label, "error")
             self.size_label.setText(_escape(f"Cannot make the folder: {e.strerror or e}"))
             return
@@ -1148,12 +1152,10 @@ class DownloadWindow(QDialog):
         """The window's ×: a running download is asked about."""
         if self.is_downloading():
             answer = ask_about([self], self)
-            if answer == "background":
-                event.ignore()
-                self.hide()
-                return
             if answer != "stop":
                 event.ignore()
+                if answer == "background" and self.is_downloading():  # (it may have ended meanwhile)
+                    self.hide()
                 return
         self.stop_work()
         self._closing = True

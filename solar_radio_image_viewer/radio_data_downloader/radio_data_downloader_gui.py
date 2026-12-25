@@ -67,6 +67,7 @@ from ..ui.download_window import (
     facts,
     link,
     plural,
+    read_time,
     show_downloader,
     window_text,
 )
@@ -399,10 +400,8 @@ class RadioDataDownloaderGUI(DownloadWindow):
         return self.mode_buttons[0].isChecked()
 
     def day(self):
-        try:
-            return datetime.strptime(self.day_edit.text().strip(), DAY_FORMAT).date()
-        except ValueError:
-            return None
+        moment = read_time(self.day_edit.text(), DAY_FORMAT)
+        return moment and moment.date()
 
     def times(self):
         """(start, end) of the request, UT. A whole day is what the source
