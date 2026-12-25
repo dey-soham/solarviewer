@@ -272,6 +272,8 @@ def _why_not(columns, kind):
             f"It is a {kind or 'calibration'} table, which holds real numbers "
             "(delays, say), not complex gains."
         )
+    if "POLY_COEFF_AMP" in columns:
+        return "It holds the coefficients of polynomials (BPOLY) or splines (GSPLINE), not complex gains."
     missing = {"ANTENNA1", "CPARAM", "FLAG", "SPECTRAL_WINDOW_ID", "TIME"} - columns
     if "CPARAM" not in missing:
         return f"It has no {', '.join(sorted(missing))} column." if missing else "It has no solutions."
