@@ -539,7 +539,7 @@ def normalize_summary(raw):
         "bytes": int(_first(raw, "bytes", "total_bytes", default=sum(i["bytes"] for i in items)) or 0),
         "rows": int(_first(raw, "est_rows", "rows", "nrow", "total_rows",
                            default=sum(i["nrow"] for i in items)) or 0),
-        "corr": [c for c in PRODUCTS if any(c in (e.get("corr") or ()) for e in entries)],
+        "corr": [c for c in ("I", *PRODUCTS) if any(c in (e.get("corr") or ()) for e in entries)],
         "failed": [
             f"{os.path.basename(f['path'])}: {f['error'].replace(f['path'], os.path.basename(f['path']))}"
             for f in (raw.get("failed") or [])
@@ -2295,7 +2295,8 @@ class DynamicSpectraDialog(QDialog):
         self.pol_combo.clear()
         self.pol_combo.addItem("Stokes I", "I")
         for product in corr:
-            self.pol_combo.addItem(f"Stokes {product}" if product in STOKES else product, product)
+            if product != "I":  # (some data holds that itself)
+                self.pol_combo.addItem(f"Stokes {product}" if product in STOKES else product, product)
         self.pol_combo.setCurrentIndex(max(0, self.pol_combo.findData(self._product)))
         self.pol_combo.blockSignals(False)
         hands = [c for c in LINEAR[:2] if c in corr] or [c for c in CIRCULAR[:2] if c in corr]
