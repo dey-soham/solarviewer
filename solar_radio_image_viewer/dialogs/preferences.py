@@ -37,6 +37,7 @@ from ..ui.looks import (
     USUAL_STRETCH,
     usual_look,
 )
+from ..ui.recent_files import REOPEN_AT_START
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.stretch_combo import StretchCombo
 from ..ui.styles import (
@@ -318,6 +319,27 @@ class PreferencesDialog(QDialog):
 
     def _startup_tab(self):
         tab, layout = self._tab()
+        grid = form_block(layout, longest=LONGEST)
+        grid.addWidget(self._name("Start with"), 0, 0, Qt.AlignTop)
+        self.start_choices = []
+        for text, tip in (
+            ("An empty window", "The start page, with the recent files and the last session to open from"),
+            ("The last session", "The tabs and images that were open when SolarViewer was last closed, as they were"),
+        ):
+            button = QPushButton(text)
+            button.setCheckable(True)
+            button.setAutoExclusive(True)
+            button.setAutoDefault(False)
+            button.setToolTip(tip)
+            self.start_choices.append(button)
+        reopens = self.settings.value(REOPEN_AT_START, False, type=bool)
+        self.start_choices[reopens].setChecked(True)
+        self._keep(REOPEN_AT_START, self.start_choices[1].isChecked)
+        grid.addWidget(segmented(self.start_choices), 0, 1, Qt.AlignLeft)
+        grid.addWidget(self._hint(
+            "Started with a file, SolarViewer opens that. After a crash it starts empty, and offers what was open."
+        ), 1, 1)
+
         self.check_updates = self._switch(
             layout,
             CHECK_AT_STARTUP,
@@ -388,7 +410,7 @@ class PreferencesDialog(QDialog):
         restart = waiting and ask(
             self,
             "Restart SolarViewer now?",
-            f"Starting again changes {' and '.join(waiting)}. It closes the images that are open.",
+            f"Starting again changes {' and '.join(waiting)}. The images that are open come back.",
             "Restart now",
             "Later",
         )

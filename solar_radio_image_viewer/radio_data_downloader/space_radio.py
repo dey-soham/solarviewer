@@ -22,6 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 
+from ..utils.network import plain_reason
 from . import radio_data_downloader as rdd
 from .radio_data_downloader import _check, _say
 
@@ -565,7 +566,7 @@ def spacecraft_spectra(
             except MissingPackage:
                 raise
             except Exception as e:
-                _say(progress, f"Could not read {item['name']}: {e}")
+                _say(progress, f"Could not read {item['name']}: {plain_reason(e)}")
                 spectrum = None
             read.add(item["url"])
             if counts:

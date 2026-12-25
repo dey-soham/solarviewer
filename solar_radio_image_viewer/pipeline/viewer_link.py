@@ -19,9 +19,11 @@ ENV = "SOLARVIEWER_LINK"
 
 class ViewerLink(QObject):
     """Connected to SolarViewer when launched from it; ``message`` carries
-    each instruction it sends, as a dict."""
+    each instruction it sends, as a dict (nothing is read before someone
+    listens), and ``lost`` says it is gone."""
 
     message = pyqtSignal(dict)
+    lost = pyqtSignal()
 
     def __init__(self, tool, parent=None):
         super().__init__(parent)
@@ -35,7 +37,7 @@ class ViewerLink(QObject):
             return
         self._socket = socket
         socket.readyRead.connect(self._read)
-        socket.disconnected.connect(self._lost)
+        socket.disconnected.connect(self._disconnected)
         self.send({"hello": tool, "pid": os.getpid()})
 
     @property
@@ -52,7 +54,14 @@ class ViewerLink(QObject):
         self._socket.write((json.dumps(message) + "\n").encode())
         return self._socket.waitForBytesWritten(1000)
 
+    def listen(self, obey):
+        """Give ``obey`` each message from now on, and those that came before."""
+        self.message.connect(obey)
+        self._read()
+
     def _read(self):
+        if not self.receivers(self.message):
+            return
         while self._socket is not None and self._socket.canReadLine():
             try:
                 message = json.loads(bytes(self._socket.readLine()).decode())
@@ -61,5 +70,6 @@ class ViewerLink(QObject):
             if isinstance(message, dict):
                 self.message.emit(message)
 
-    def _lost(self):
+    def _disconnected(self):
         self._socket = None
+        self.lost.emit()

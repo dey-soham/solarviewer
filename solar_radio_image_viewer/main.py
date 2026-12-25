@@ -127,6 +127,7 @@ Examples:
   solarviewer image.fits           # Open image.fits in standard viewer
   solarviewer a.fits b.fits        # Open each in a tab of its own
   solarviewer folder/              # Open the first image of a folder
+  solarviewer burst.svsession      # Open a saved session: its tabs and images
   sv image.fits                    # Same as above using short command
 """,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -136,7 +137,7 @@ Examples:
         "paths",
         nargs="*",
         metavar="path",
-        help="An image (FITS or CASA), a dynamic spectrum, or a folder of images to open",
+        help="An image (FITS or CASA), a dynamic spectrum, a saved session, or a folder of images to open",
     )
     parser.add_argument(
         "-f",

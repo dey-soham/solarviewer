@@ -73,7 +73,7 @@ from .ui.app import SETTINGS
 from .ui.date_picker import attach_date_picker
 from .ui.geometry import fit_to_screen
 from .ui.icons import launcher_icon, themed_icon, transport_icon
-from .ui.styles import FONT_META, FONT_SMALL, MONO_FAMILY, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone, theme_manager, themed
+from .ui.styles import FONT_META, FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
 from .ui.widgets import Ground, empty_note, kicker, link_button, segmented, vrule
 from .video.ui.progress import WorkDialog
 
@@ -781,12 +781,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setAccessibleName(f"{name} time, UTC")
         field.setToolTip(tip)
         field.setPlaceholderText("YYYY-MM-DD HH:MM:SS")
-        font = QFont(field.font())
-        font.setFamily(MONO_FAMILY)
-        field.setFont(font)
         # Room for a whole time and the calendar button, and little more:
-        # there are two of them (polished first: the theme sets the font's size)
-        field.ensurePolished()
+        # there are two of them
+        set_mono(field, small=True)
         room = field.fontMetrics().horizontalAdvance("0000-00-00 00:00:00") + FIELD_ROOM
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
@@ -3009,13 +3006,26 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
 
 def main():
+    """The command heliobrowser."""
     import sys
 
     from .ui.app import create_app
+    from .utils.command_line import command, utc
 
-    app = create_app()
-    window = HelioviewerBrowser()
-    window.show()
+    parser = command(
+        "Helioviewer browser: images of SDO, SOHO, STEREO and others around a time",
+        "  heliobrowser                     # Open it on the range last used\n"
+        "  heliobrowser 2023-03-10          # Images of that day\n"
+        "  heliobrowser 2023-03-10T13:25    # Images around that time",
+    )
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), whose images are loaded at once")
+    args = parser.parse_args()
+    app = create_app(args.theme)
+    asked = {"at": args.time}
+    if args.time is not None and not isinstance(args.time, datetime):
+        midnight = datetime.combine(args.time, time())
+        asked = {"start": midnight, "end": midnight + timedelta(days=1)}
+    window = open_helioviewer(**asked)  # noqa: F841 (kept, or it would go again)
     sys.exit(app.exec_())
 
 

@@ -9,10 +9,9 @@ from PyQt5.QtWidgets import (
     QDialog,
 )
 from PyQt5.QtCore import Qt, QSize, pyqtSignal
-from PyQt5.QtGui import QIcon
 from .geometry import fit_to_screen
-from .icons import get_resource_path
-from .styles import CONTROL_HEIGHT, get_icon_path, theme_manager, set_hand_cursor
+from .icons import launcher_icon
+from .styles import CONTROL_HEIGHT, theme_manager, set_hand_cursor
 from .widgets import button_bar, dialog_layout
 
 
@@ -158,8 +157,7 @@ class ColormapSelector(QWidget):
 
     def _update_search_icon(self):
         """Update the search icon based on the current theme."""
-        icon_filename = get_icon_path("search.png")
-        self.search_button.setIcon(QIcon(get_resource_path(f"assets/{icon_filename}")))
+        self.search_button.setIcon(launcher_icon("search.png"))
 
     def _on_theme_changed(self, theme):
         """Handle theme change by updating the search icon."""

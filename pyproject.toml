@@ -30,7 +30,10 @@ dependencies = [
     "casatools>=6.4.0",
     "casatasks>=6.4.0",
     "sunpy[image,map,net,timeseries,visualization]>=5.0.0",
-    "pillow",
+    # (Image.Transform and Image.Resampling, for composites)
+    "pillow>=9.1",
+    # the contours of composites; matplotlib brings it only since 3.6
+    "contourpy>=1.0.1",
     # Not on macOS: it has no wheels there, so pip would compile it, which
     # needs the casacore C++ libraries and fails on most Macs. Only the
     # Calibration Table Visualizer and Create Dynamic Spectra (run on this
@@ -82,6 +85,7 @@ include = ["solar_radio_image_viewer*"]
 
 [tool.setuptools.package-data]
 "solar_radio_image_viewer.assets" = ["*.png", "*.svg", "*.fits", "*.ttf"]
+"solar_radio_image_viewer.solar_data_downloader" = ["*.md"]
 
 # ---------------------------------------------------------------- dev tools
 

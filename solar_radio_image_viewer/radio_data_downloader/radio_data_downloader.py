@@ -41,7 +41,7 @@ import pandas as pd
 from scipy import interpolate
 from scipy.signal import medfilt
 
-from ..utils.network import plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
 
 
 class Cancelled(Exception):
@@ -53,7 +53,7 @@ class ArchiveUnreachable(OSError):
 
 
 class NotSent(OSError):
-    """The archive lists the file but does not send it."""
+    """The archive lists the file but does not send it (whole)."""
 
 
 class Bursts(list):
@@ -146,17 +146,25 @@ def _page(url):
 def _listing(url):
     """The file and folder names a folder's page links to; [] when the
     archive has no such folder. Raises ArchiveUnreachable when it cannot be
-    asked."""
-    hrefs = re.findall(r'href="([^"?/][^"?]*)"', _page(url) or "")
-    return [href.rstrip("/") for href in hrefs if "://" not in href]
+    asked, or answers with a page of another kind."""
+    html = _page(url)
+    if html is None:
+        return []
+    names = folder_links(html)
+    if names is None:
+        _pages.pop(url, None)  # (asked again, it may be the list)
+        raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {NO_FOLDER_PAGE}")
+    return names
 
 
 def fetch(url, path, should_stop=None, progress=None):
-    """Download ``url`` to ``path``, unpacking a .gz on the way. The file
-    appears only when complete (a part file until then), so a stopped or
-    failed download never leaves something that looks finished. Raises
-    NotSent when the archive refuses the file, ArchiveUnreachable when it
-    cannot be asked or stops in the middle."""
+    """Download ``url`` to ``path``, unpacking a .gz unless ``path`` is one
+    too. The file appears only when complete (a part file until then), so a
+    stopped or failed download never leaves something that looks finished.
+    Raises NotSent when the archive refuses the file or answers with a page,
+    ArchiveUnreachable when it cannot be asked or stops in the middle."""
+    from ..utils.whole_files import NotWhole, check_whole
+
     _prefer_ipv4()
     part = path + ".part"
     try:
@@ -170,7 +178,8 @@ def fetch(url, path, should_stop=None, progress=None):
             promised = response.headers.get("Content-Length")
             if promised is not None and out.tell() != int(promised):  # (a lost connection just ends the reads)
                 raise ConnectionError(f"{out.tell()} of {promised} bytes came")
-        if url.endswith(".gz"):
+        check_whole(part)
+        if url.endswith(".gz") and not path.endswith(".gz"):
             unpacked = part + ".unpacked"
             with gzip.open(part, "rb") as f_in, open(unpacked, "wb") as f_out:
                 shutil.copyfileobj(f_in, f_out)
@@ -178,6 +187,8 @@ def fetch(url, path, should_stop=None, progress=None):
         os.replace(part, path)
     except urllib.error.HTTPError as e:
         raise NotSent(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
+    except NotWhole as e:
+        raise NotSent(f"{urlsplit(url).hostname}: {e}") from e
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         raise ArchiveUnreachable(f"{urlsplit(url).hostname}: {plain_reason(e)}") from e
     finally:
@@ -273,7 +284,8 @@ def _rstn_name_pattern(day, bom=False):
 
 def rstn_day_file(site, day):
     """(url, name) of the station's file for ``day``, None when the archive
-    has none. Raises ArchiveUnreachable when no archive could be asked."""
+    has none. Raises ArchiveUnreachable when that is not known: none could be
+    asked, or Learmonth's own could not and NOAA's copy has not the day."""
     config = RSTN_SITES[site]
     unreachable = None
     if config.get("bom"):
@@ -294,6 +306,8 @@ def rstn_day_file(site, day):
     except ArchiveUnreachable:
         if unreachable is not None or not config.get("bom"):
             raise
+    if unreachable is not None:  # (it may have the day that NOAA has not)
+        raise unreachable
     return None
 
 
@@ -468,12 +482,11 @@ def fill_nan(arr: np.ndarray) -> np.ndarray:
 
 
 def clean_rstn(times, freqs, levels, do_flag=True, flag_cal_time=True, bkg_sub=False, progress=None):
-    """Sort an SRS day by time and frequency and clean it: flag the known
-    bad channels and the calibration periods, fill the flagged samples
-    along frequency, blank the top channels and, with ``bkg_sub``, divide
+    """Sort an SRS day by time and frequency and clean it: blank the
+    calibration periods (whole spectra), fill the known bad channels from
+    those beside them, blank the top channels and, with ``bkg_sub``, divide
     each channel by its median. Returns (times, freqs, data)."""
     order_t = np.argsort(times, kind="stable")
-    freqs = np.round(freqs, 1)
     order_f = np.argsort(freqs, kind="stable")
     times = times[order_t]
     freqs = freqs[order_f]
@@ -489,11 +502,10 @@ def clean_rstn(times, freqs, levels, do_flag=True, flag_cal_time=True, bkg_sub=F
         c_std = np.nanstd(c)
         data[np.where(c > 1 + (10 * c_std)), :] = np.nan
 
-    _say(progress, "Interpolating missing data…")
-    for i in range(data.shape[0]):
-        data[i, :] = fill_nan(data[i, :])
-
-    if do_flag and data.shape[1] > 780:
+    if do_flag:
+        _say(progress, "Filling the bad channels…")
+        for i in range(data.shape[0]):
+            data[i, :] = fill_nan(data[i, :])
         data[:, 780:] = np.nan
 
     if bkg_sub:
@@ -678,9 +690,9 @@ def rstn_spectrum(
     unique = np.concatenate([[True], np.diff(times.astype("int64")) > 0])
     times, data = times[unique], data[unique]
     path = os.path.join(output_dir, rstn_output_name(site, start, end, whole_day, do_flag, flag_cal_time, bkg_sub))
-    steps = ["flagged bad channels" if do_flag else None,
-             "flagged calibration periods" if flag_cal_time else None,
-             "each channel divided by its median" if bkg_sub else None]
+    steps = ["known bad channels filled from those beside them, channels from 174.5 MHz up blank" if do_flag else None,
+             "calibration periods blank" if flag_cal_time else None,
+             "each channel divided by its median over the day's file" if bkg_sub else None]
     history = [f"Source: RSTN {site} Solar Radio Spectrograph ({', '.join(f['name'] for f in files)})"]
     if any(steps):
         history.append("Processing: " + ", ".join(s for s in steps if s))
@@ -909,7 +921,7 @@ def ecallisto_spectra(
         except Cancelled:
             raise
         except Exception as e:
-            _say(progress, f"Could not download {item['name']}: {e}")
+            _say(progress, f"Could not download {item['name']}: {plain_reason(e)}")
             failure = e
             continue
         fetched += 1
@@ -930,7 +942,7 @@ def ecallisto_spectra(
             try:
                 times, freqs, data, _ = read_callisto(raw)
             except Exception as e:
-                _say(progress, f"Could not read {item['name']}: {e}")
+                _say(progress, f"Could not read {item['name']}: {plain_reason(e)}")
                 continue
             if crop:
                 inside = (times >= lo) & (times <= hi)

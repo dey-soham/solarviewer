@@ -18,7 +18,7 @@ from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont
 import matplotlib.pyplot as plt
 from ..ui.busy import busy
-from ..ui.styles import FONT_META, MONO_FAMILY, palette_for as get_palette
+from ..ui.styles import FONT_META, mono_font, palette_for as get_palette
 import pyqtgraph as pg
 
 from .spectra_common import (
@@ -33,12 +33,17 @@ from .spectra_common import (
 )
 logger = logging.getLogger(__name__)
 
+MARK = "#00f2ff"  # what is marked on the spectrum: a drift, a time, a sample
+
+
+def mark_colour(light):
+    """MARK, or on a ``light`` image a darker one that shows on it."""
+    return "#00708c" if light else MARK
+
 
 def tick_font():
     """A plot's tick values: monospace, in the meta size."""
-    font = QFont(MONO_FAMILY, FONT_META)
-    font.setStyleHint(QFont.TypeWriter)
-    return font
+    return mono_font(FONT_META)
 
 
 def frequency_text(mhz, places=3):
@@ -361,6 +366,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
     samplePicked = pyqtSignal(float, float)
     # The view moved or zoomed along time
     timesInView = pyqtSignal()
+    # The spectrum was drawn (again), or taken off
+    drawn = pyqtSignal()
 
     AXIS_WIDTH = 52  # of the frequency axis (the time bar lines up with it)
     AXIS_HEIGHT = 30  # of the time axis
@@ -419,7 +426,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._boxes = []  # outlines (Keep regions)
         self._extra_items = []  # images of further stretches (uneven axes)
         self._auto_downsample = True  # each pixel of the screen the mean of its samples
-        self._image_is_light = False  # the crosshair dark on it if so
+        self._image_is_light = False  # what is marked on it dark if so
+        self._thinned = np.empty(0, np.uint8)  # some of the image drawn, in the LUT's steps
 
         # Setup PyQtGraph
         self._setup_pyqtgraph()
@@ -728,7 +736,9 @@ class PyQtGraphSpectrumCanvas(QWidget):
             levels.set_range(self._vmin, self._vmax)
 
         image = self._to_lut_indices(self._data)
-        self._image_is_light = self._mostly_light(image)
+        step = max(1, int(np.ceil(max(image.shape) / 128)))
+        self._thinned = image[::step, ::step].reshape(-1)
+        self._judge_lightness()
         time_layout, freq_layout = self._layouts
         blocks = [(t, f) for t in time_layout.parts() for f in freq_layout.parts()]
         items = self._image_items(len(blocks))
@@ -783,6 +793,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._align_share_plot()
         self._mark_profile()
         self._read_again()
+        self.drawn.emit()
 
     # Values sampled for the percentile limits (enough for stable limits)
     LIMIT_SAMPLES = 1_000_000
@@ -830,21 +841,18 @@ class PyQtGraphSpectrumCanvas(QWidget):
             out[start : start + self.CHUNK] = indices
         return out.reshape(data.shape)
 
-    def _mostly_light(self, indices):
+    def _judge_lightness(self):
         """Whether the image as shown is mostly light (its mean luminance
-        over half): the crosshair is then dark, else light, so it differs
-        from the image in brightness on any colormap and with any colour
-        vision (as tools.preview.contrast_colors does for images)."""
-        lut = self._current_lut
-        if lut is None or indices.size == 0:
-            return False
-        step = max(1, int(np.ceil(max(indices.shape) / 128)))
-        sample = indices[::step, ::step].reshape(-1)
-        sample = sample[sample > 0]  # (0: NaN, not drawn)
-        if sample.size == 0:
-            return False
-        rgb = np.asarray(lut, np.float64)[sample, :3] / 255.0
-        return float((rgb @ [0.2126, 0.7152, 0.0722]).mean()) > 0.5
+        over half): the crosshair and the marks are then dark, else light, so
+        they differ from the image in brightness on any colormap and with any
+        colour vision (as tools.preview.contrast_colors does for images)."""
+        light, sample = False, self._thinned[self._thinned > 0]  # (0: NaN, not drawn)
+        if self._current_lut is not None and sample.size:
+            rgb = np.asarray(self._current_lut, np.float64)[sample, :3] / 255.0
+            light = float((rgb @ [0.2126, 0.7152, 0.0722]).mean()) > 0.5
+        if light != self._image_is_light:
+            self._image_is_light = light
+            self._recolour_marks()
 
     @staticmethod
     def _take(image, selector, axis):
@@ -1098,6 +1106,8 @@ class PyQtGraphSpectrumCanvas(QWidget):
             # Re-apply LUT to current image
             for item in [self.image_item] + self._extra_items:
                 item.setLookupTable(self._transparent_lut)
+            self._judge_lightness()
+            self.drawn.emit()
 
     def set_smart_scale(self, scale_option):
         """Set the percentile scale option."""
@@ -1201,7 +1211,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
                 start_pos.x(), start_pos.y(), 0, 0
             )
             # Neon Cyan main line
-            self._roi_rect_item.setPen(pg.mkPen("#00f2ff", width=2.5))
+            self._roi_rect_item.setPen(pg.mkPen(MARK, width=2.5))
 
             # Clip the ViewBox so child items don't paint outside
             from PyQt5.QtWidgets import QGraphicsItem
@@ -1308,7 +1318,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         """The line of the measurement, from the start clicked to (x, y)."""
         x1, y1 = self._drift_points[0]
         if self._drift_line is None:
-            self._drift_line = pg.PlotDataItem(pen=pg.mkPen("#00f2ff", width=1.5, style=Qt.DashLine))
+            self._drift_line = pg.PlotDataItem(pen=self._mark_pen(1.5, Qt.DashLine))
             self.plot_item.vb.addItem(self._drift_line, ignoreBounds=True)
             self._drift_items.append(self._drift_line)
         self._drift_line.setData([x1, x], [y1, y])
@@ -1319,19 +1329,39 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._drift_points.append((x, y))
         (t1, f1) = self._drift_points[0]
         if len(self._drift_points) == 1:
-            dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=pg.mkBrush("#00f2ff"), pen=None)
+            dot = pg.ScatterPlotItem([t1], [f1], size=9, brush=self._mark_pen(1).color(), pen=None)
             self.plot_item.vb.addItem(dot)
             self._drift_items.append(dot)
             return
         (t2, f2) = self._drift_points[1]
         self._clear_drift()
         line = pg.PlotDataItem(
-            [t1, t2], [f1, f2], pen=pg.mkPen("#00f2ff", width=2.5),
-            symbol="o", symbolSize=9, symbolBrush="#00f2ff", symbolPen=None,
+            [t1, t2], [f1, f2], pen=self._mark_pen(2.5),
+            symbol="o", symbolSize=9, symbolBrush=self._mark_pen(1).color(), symbolPen=None,
         )
         self.plot_item.vb.addItem(line)
         self._drift_items.append(line)
         self.driftMeasured.emit(t1, self._freq_at(f1), t2, self._freq_at(f2))
+
+    def _mark_pen(self, width, style=Qt.SolidLine):
+        """The pen of a mark, in the colour that shows on the image."""
+        return pg.mkPen(mark_colour(self._image_is_light), width=width, style=style)
+
+    def _recolour_marks(self):
+        """The image has turned light, or dark: what is marked on it follows."""
+        colour = self._mark_pen(1).color()
+        if self._time_marker is not None:
+            self._time_marker.setPen(self._mark_pen(1.5, Qt.DashLine))
+        for item in self._drift_items:
+            if item is self._drift_line:
+                item.setPen(self._mark_pen(1.5, Qt.DashLine))
+            elif isinstance(item, pg.PlotDataItem):
+                item.setPen(self._mark_pen(2.5))
+                item.setSymbolBrush(colour)
+            else:
+                item.setBrush(colour)
+        if self._profile_mark is not None:
+            self._profile_mark.setBrush(colour)
 
     def mark_time(self, t):
         """A dashed line at time ``t`` (None removes it)."""
@@ -1339,9 +1369,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
             self.plot_item.vb.removeItem(self._time_marker)
             self._time_marker = None
         if t is not None:
-            self._time_marker = pg.InfiniteLine(
-                pos=t, angle=90, pen=pg.mkPen("#00f2ff", width=1.5, style=Qt.DashLine)
-            )
+            self._time_marker = pg.InfiniteLine(pos=t, angle=90, pen=self._mark_pen(1.5, Qt.DashLine))
             self.plot_item.vb.addItem(self._time_marker)
 
     def time_marked(self):
@@ -1427,7 +1455,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         x_low, width, y_low, height = self._extent
         if x_low <= x <= x_low + width and y_low <= y <= y_low + height:
             self._profile_mark = pg.ScatterPlotItem(
-                [x], [y], symbol="+", size=15, brush=pg.mkBrush("#00f2ff"), pen=pg.mkPen("#001133", width=0.5),
+                [x], [y], symbol="+", size=15, brush=self._mark_pen(1).color(), pen=pg.mkPen("#001133", width=0.5),
             )
             self.plot_item.vb.addItem(self._profile_mark, ignoreBounds=True)
 
@@ -1561,6 +1589,7 @@ class PyQtGraphSpectrumCanvas(QWidget):
         self._cursor_at = None
         self._leave_sample()
         self.date_label.setText("")
+        self.drawn.emit()
 
     def _theme_palette(self):
         parent = self.parent()
@@ -1646,6 +1675,7 @@ class OverviewStrip(QWidget):
         self._view = (0.0, 1.0)  # the part shown, as fractions of the file
         self._drag = None  # while dragging: True (moving), "left" or "right" (an edge)
         self._span = ""  # "12.5 h", "3 days"
+        self._image_times = []  # (fraction of the file, whether it is the active one) of each
         self.setMouseTracking(True)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Click or drag to go to a time. Drag an edge of the outline to show more or less")
@@ -1665,6 +1695,13 @@ class OverviewStrip(QWidget):
                     self._span = f"{round(seconds / length, 1):g} {unit}"
                     break
         self.update()
+
+    def set_image_times(self, marks):
+        """A thin line where each image on screen in SolarViewer is: ``marks``
+        of (its place, a fraction of the file, whether it is the active one)."""
+        if marks != self._image_times:
+            self._image_times = marks
+            self.update()
 
     def set_full_data(self, data_downsampled, freqs=None):
         """The file's overview, (freq, time), its channels at ``freqs`` (the
@@ -1730,6 +1767,16 @@ class OverviewStrip(QWidget):
             self._image = QImage(rgb.data, w, h, 3 * w, QImage.Format_RGB888).copy()
         self.update()
 
+    def drawer(self):
+        """What draws the small picture of the file for the recent list
+        (ui/previews.py), None with no file."""
+        from ..ui.previews import SIZE
+
+        image = self._image  # (never drawn into again: a thread can read it)
+        if image is None:
+            return None
+        return lambda: image.scaled(SIZE, SIZE, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
     def update_view_percent(self, start_pct, end_pct):
         """Outline the part shown (fractions of the file)."""
         self._view = (max(0.0, start_pct), min(1.0, end_pct))
@@ -1771,6 +1818,12 @@ class OverviewStrip(QWidget):
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(QRectF(x0 + 1, rect.top() + 1, x1 - x0 - 2, rect.height() - 2))
             painter.setClipPath(clip)
+
+        # Where the images are, the active one's line over the others'
+        for place, active in sorted(self._image_times, key=lambda mark: mark[1]):
+            colour = QColor(MARK)
+            colour.setAlphaF(1.0 if active else 0.5)
+            painter.fillRect(QRectF(round(rect.left() + place * rect.width()), rect.top(), 1, rect.height()), colour)
 
         # The kicker
         if self._image is not None:

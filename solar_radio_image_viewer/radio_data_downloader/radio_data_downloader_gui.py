@@ -51,7 +51,6 @@ from ..ui.download_parts import (
     _duration_text,
     _escape,
     _label,
-    _monospace,
     _muted,
     _segments,
     _short_home,
@@ -67,10 +66,11 @@ from ..ui.download_window import (
     facts,
     link,
     plural,
+    read_time,
     show_downloader,
     window_text,
 )
-from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_tone, theme_manager
+from ..ui.styles import SPACE_L, SPACE_S, SPACE_XS, set_mono, set_tone, theme_manager
 from ..ui.widgets import kicker, kicker_row, rule
 from ..utils.network import plain_reason
 
@@ -95,8 +95,8 @@ BURST_TYPES = {
 
 # sources.OPTIONS: the text of each, its tooltip, and whether it is on at first
 OPTION_TEXTS = {
-    "flag_channels": ("Flag bad channels", "Blank the frequency channels known to carry interference, then fill them in", True),
-    "flag_calibration": ("Flag calibration periods", "Blank the spikes of the daily calibrations, then fill them in", True),
+    "flag_channels": ("Flag bad channels", "Blank the frequency channels known to carry interference, then fill them in from those beside them", True),
+    "flag_calibration": ("Flag calibration periods", "Blank the spectra of the daily calibrations", True),
     "divide_median": ("Divide by each channel's median", "Relative intensity: flattens the receiver's frequency response", False),
     "subtract_background": ("Subtract each channel's median", "Remove the constant background of each channel (the horizontal stripes)", False),
     "keep_raw": ("Keep downloaded files", "Leave the archive's files next to the spectra", False),
@@ -291,7 +291,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         grid.setHorizontalSpacing(SPACE_S)
         grid.setVerticalSpacing(SPACE_XS)
         grid.addWidget(_label("Day", "Meta"), 0, 0)
-        self.day_edit = _monospace(QLineEdit(day.strftime(DAY_FORMAT)))
+        self.day_edit = set_mono(QLineEdit(day.strftime(DAY_FORMAT)), small=True)
         self.day_edit.setPlaceholderText(DAY_HINT)
         self.day_edit.setToolTip(f"UTC, as {DAY_HINT} (Alt+Down: calendar)")
         self.day_edit.setAccessibleName("Day, UTC")
@@ -399,10 +399,8 @@ class RadioDataDownloaderGUI(DownloadWindow):
         return self.mode_buttons[0].isChecked()
 
     def day(self):
-        try:
-            return datetime.strptime(self.day_edit.text().strip(), DAY_FORMAT).date()
-        except ValueError:
-            return None
+        moment = read_time(self.day_edit.text(), DAY_FORMAT)
+        return moment and moment.date()
 
     def times(self):
         """(start, end) of the request, UT. A whole day is what the source

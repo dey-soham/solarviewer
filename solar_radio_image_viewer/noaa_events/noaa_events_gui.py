@@ -36,26 +36,11 @@ except ImportError:
     print("PyQt5 is required. Install with: pip install PyQt5")
     sys.exit(1)
 
-try:
-    # Try relative imports (when run as module)
-    from . import noaa_events as ne
-    from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, set_hand_cursor, themed
-except ImportError:
-    # Fallback for standalone execution
-    # Add project root to path to allow absolute imports
-    import sys
-    import os
-
-    current_dir = os.path.dirname(os.path.abspath(__file__))
-    project_root = os.path.abspath(os.path.join(current_dir, "../../"))
-    if project_root not in sys.path:
-        sys.path.insert(0, project_root)
-
-    from solar_radio_image_viewer.noaa_events import noaa_events as ne
-    from solar_radio_image_viewer.ui.styles import SPACE_L, SPACE_M, SPACE_S, theme_manager, set_hand_cursor, themed
 from ..solar_context.active_regions import region_number
 from ..solar_context.archives import NotCovered, still_growing, utc_today
 from ..solar_context.cme_alerts import DONKI_FIRST
+from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_mono, theme_manager, themed
+from . import noaa_events as ne
 from .cache import _noaa_cache
 from .conditions_tab import ConditionsTabMixin
 from .context_images_tab import ContextImagesTabMixin
@@ -620,7 +605,7 @@ class NOAAEventsViewer(
         before = self._day_button("fd_back.svg", "Day before", "Alt+Left", -1)
         bar.addWidget(before)
 
-        self.date_edit = QLineEdit()
+        self.date_edit = set_mono(QLineEdit(), small=True)
         self.date_edit.setMinimumWidth(130)
         self.date_edit.setMaximumWidth(150)
         attach_date_picker(self.date_edit, lambda text: self._date_committed(), fmt=DATE_FORMAT)
@@ -1436,12 +1421,6 @@ class NOAAEventsViewer(
 
         return None
 
-    def set_date_from_fits(self, fits_date: Optional[date]):
-        """Set the date from a FITS file's DATE-OBS."""
-        if fits_date:
-            self._set_date(fits_date)
-            self._date_committed()
-
 
 def _open_viewer(parent):
     """The window of the viewer ``parent`` is in, if one is open: the menu
@@ -1483,24 +1462,21 @@ def show_noaa_events_viewer(parent=None, initial_date: Optional[date] = None):
 
 
 def main():
-    import argparse
+    """The command viewsolaractivity."""
+    from ..ui.app import create_app
+    from ..utils.command_line import command, utc
 
-    # Parse command line arguments
-    parser = argparse.ArgumentParser(description="SolarViewer's Solar activity window")
-    parser.add_argument(
-        "--theme",
-        choices=["light", "dark"],
-        default=None,
-        help="Set application theme (light or dark; default: the one SolarViewer uses)",
+    parser = command(
+        "Solar activity: the flares, radio bursts, CMEs, spectra and images of a day",
+        "  viewsolaractivity                     # Open it on yesterday\n"
+        "  viewsolaractivity 2023-03-10          # Fetch what there is of that day\n"
+        "  viewsolaractivity 2023-03-10T13:25    # The same, the cursor at that time",
     )
+    parser.add_argument("time", nargs="?", type=utc, help="A date, or a time (UTC), to open on")
     args = parser.parse_args()
 
-    from ..ui.app import create_app
-
     app = create_app(args.theme)
-
-    viewer = NOAAEventsViewer()
-    viewer.show()
+    viewer = show_noaa_events_viewer(initial_date=args.time)  # noqa: F841 (kept, or it would go again)
     code = app.exec_()
     # What is left is waiting on a socket, and has nothing to save: Python would
     # wait for it, up to the longest timeout

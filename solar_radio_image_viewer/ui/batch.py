@@ -857,9 +857,9 @@ class BatchWindow(QDialog):
         layout.addWidget(self.files_rule)
         self.files_head = self._label("", "Meta")
         layout.addWidget(self.files_head)
-        from .download_parts import _monospace
+        from .styles import set_mono
 
-        self.files_list = _monospace(self._label("", "Meta"))
+        self.files_list = set_mono(self._label("", "Meta"))
         self.files_list.setWordWrap(True)
         self.files_list.setAlignment(Qt.AlignTop | Qt.AlignLeft)
         self.files_list.setTextInteractionFlags(Qt.TextSelectableByMouse)

@@ -1,9 +1,23 @@
-"""Failures of the network in words for the user (no Qt here)."""
+"""What came over the network: failures in words for the user, and whether a
+page is the list of a folder's files (no Qt here)."""
 
 import asyncio
 import re
 import socket
 from urllib.error import HTTPError, URLError
+
+
+# What the page of a web folder has also when there is nothing in the folder
+_FOLDER_PAGE = re.compile(r'index of|parent directory|href="(\.\./?"|\?C=)', re.IGNORECASE)
+NO_FOLDER_PAGE = "a web page came in place of the list of files"
+
+
+def folder_links(html):
+    """The names of files and folders the page of a web folder links to. None
+    if ``html`` is a page of another kind (that the archive is being
+    repaired, say): what the folder holds is not known then."""
+    names = re.findall(r'<a\s[^>]*?href="([^":?/][^":?]*)"', html)
+    return [name.rstrip("/") for name in names] if names or _FOLDER_PAGE.search(html) else None
 
 
 def plain_reason(error) -> str:

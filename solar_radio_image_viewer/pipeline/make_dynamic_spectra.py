@@ -81,8 +81,11 @@ import os
 
 # The engine parallelises with processes: keep BLAS/OpenMP from starting a thread
 # pool per worker (they spin and burn CPU).  Must be set before numpy is imported.
-for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
-    os.environ.setdefault(_k, "1")
+# (Not where this file is imported, as the window does for the planning: what
+# that process starts would inherit it.)
+if __name__ == "__main__":
+    for _k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+        os.environ.setdefault(_k, "1")
 
 import re
 import sys
@@ -112,6 +115,7 @@ UV_STEP_S = 4.0  # uv distances are read this often in time and interpolated bet
 MAX_ARRAY_BYTES = 6 * 1024 ** 3  # refuse a dynamic spectrum larger than this
 BYTES_PER_CELL = 20  # sums float64 + counts int64 + result float32 per (time, column) cell
 ACC_BYTES_TOTAL = 8 * 1024 ** 3  # all workers' per-task accumulators together (16 B per cell)
+# How closely two times or two frequencies are the same (those typed for the ends of the range, too)
 TIME_TOL_S = 1e-5  # TIME values this close below a bin edge belong to the next bin
 FREQ_TOL_HZ = 1.0  # channel centres closer than this are the same column
 
@@ -707,8 +711,9 @@ def summarize(paths, datacolumn="DATA", max_workers=4, progress=None):
             "name": i["name"], "path": i["path"], "nrow": i["nrow"],
             "nchan": i["nchan"], "nspw": i["nspw"],
             "fmin_mhz": i["fmin"] / 1e6, "fmax_mhz": i["fmax"] / 1e6,
-            "windows": [[f.min() / 1e6, f.max() / 1e6, len(f)] for f in  # of each spectral window
-                        {v["spw"]: v["freq"] for v in i["dd"].values() if len(v["freq"])}.values()],
+            # of each data description (a spectral window with its correlations)
+            "windows": [[v["freq"].min() / 1e6, v["freq"].max() / 1e6, len(v["freq"]), v["corr"]]
+                        for v in i["dd"].values() if len(v["freq"])],
             "tmin_mjds": i["tmin"], "tmax_mjds": i["tmax"], "step_s": i["step"],
             "bytes": i["bytes"],
             "ncorr": max([len(v["corr"]) for v in i["dd"].values()] or [0]),
@@ -872,8 +877,7 @@ def _merge_centres(centre_lists, tol=FREQ_TOL_HZ):
     srt = allc[order]
     new = np.concatenate(([True], np.diff(srt) > tol))
     cid = np.cumsum(new) - 1
-    ncol = int(cid[-1]) + 1
-    freqs = np.array([srt[cid == k].mean() for k in range(ncol)]) if ncol < 50000 else srt[new]
+    freqs = np.add.reduceat(srt, np.flatnonzero(new)) / np.bincount(cid)
     col_of = np.empty(len(allc), np.int64)
     col_of[order] = cid
     out, k = [], 0
@@ -895,7 +899,7 @@ def plan_columns(unit_freqs, mode="auto", chanavg=0, startfreq=None, endfreq=Non
     """Assign channels of every input (MS / spectral window) to frequency columns.
 
     unit_freqs: list of 1-D channel frequency arrays in Hz.  startfreq/endfreq
-    in MHz (inclusive, either may be None).  Returns (plans, col_freq_hz,
+    in MHz (inclusive, to FREQ_TOL_HZ; either may be None).  Returns (plans, col_freq_hz,
     mode, factor): plans[i] is None for an input outside the range, else a dict
     with c0, c1 (channel range used), starts (first channel of each group,
     relative to c0) and cols (global column of each group); col_freq_hz is
@@ -907,8 +911,8 @@ def plan_columns(unit_freqs, mode="auto", chanavg=0, startfreq=None, endfreq=Non
     keeps every channel unless chanavg is given.
     """
     requested = mode
-    lo = -np.inf if startfreq is None else startfreq * 1e6
-    hi = np.inf if endfreq is None else endfreq * 1e6
+    lo = -np.inf if startfreq is None else startfreq * 1e6 - FREQ_TOL_HZ
+    hi = np.inf if endfreq is None else endfreq * 1e6 + FREQ_TOL_HZ
     freqs = [np.asarray(f, dtype=np.float64) for f in unit_freqs]
     inside = [(len(f) > 0) and bool(np.any((f >= lo) & (f <= hi))) for f in freqs]
     if mode == "auto":
@@ -1156,9 +1160,9 @@ def _row_info(tb, task, start, n):
     ok = np.ones(n, bool)
     ts, te = task["tsel"]
     if ts is not None:
-        ok &= t >= ts
+        ok &= t >= ts - TIME_TOL_S
     if te is not None:
-        ok &= t <= te
+        ok &= t <= te + TIME_TOL_S
     if task["has_flagrow"]:
         ok &= ~tb.getcol("FLAG_ROW", startrow=start, nrow=n).astype(bool)
     dd = tb.getcol("DATA_DESC_ID", startrow=start, nrow=n) if task["multi_dd"] else None
@@ -1390,7 +1394,7 @@ def _prepare(infos, args, rep):
         tmin = max(tmin, args["tstart"])
     if args["tend"] is not None:
         tmax = min(tmax, args["tend"])
-    if tmin > tmax:
+    if tmin > tmax + TIME_TOL_S:
         raise EngineError("no data in the requested time range")
     step, width = max(i["step"] for i in used), args["binwidth"]
     if width < 0.95 * step:
@@ -1712,7 +1716,7 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     if not show:
         matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.dates import UTC, AutoDateLocator, date2num, num2date
+    from matplotlib.dates import MINUTELY, SECONDLY, UTC, AutoDateLocator, date2num, num2date
     from matplotlib.ticker import FuncFormatter
     from astropy.time import Time
 
@@ -1743,13 +1747,16 @@ def make_plot(times_s, spectrum, freq_hz, path=None, show=False, fmt=None, title
     length = (x[-1] - x[0]) * 86400
     first, last = (num2date(v, UTC).strftime("%Y-%m-%d") for v in (x[0], x[-2]))
     dates = first if first == last else "%s to %s" % (first, last)
-    if length >= 2 * 86400:
+    if length > 86400:  # (the same time of day comes again)
         clock, cut, dates = "%Y-%m-%d\n%H:%M", None, ""
     elif length >= 6:
         clock, cut = "%H:%M" if length >= 600 else "%H:%M:%S", None
     else:
         clock, cut = "%H:%M:%S.%f", -5 if length >= 1 else -3  # (of the microseconds)
-    ax.xaxis.set_major_locator(AutoDateLocator(UTC))
+    locator = AutoDateLocator(UTC, minticks=3, maxticks=8 if dates else 6)  # (as many labels as have room)
+    for unit in (MINUTELY, SECONDLY):
+        locator.intervald[unit] = [1, 2, 5, 10, 15, 30]
+    ax.xaxis.set_major_locator(locator)
     ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: num2date(v, UTC).strftime(clock)[:cut]))
     ax.set_xlabel("Time (UTC)" + (", " + dates if dates else ""))
     if path:

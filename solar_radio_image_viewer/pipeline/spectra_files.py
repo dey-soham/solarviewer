@@ -25,7 +25,7 @@ from ..ui.background import Cancelled, run_in_thread, wait_for
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.open_image import SPECTRUM_FILTER
-from ..ui.recent_files import forget_spectrum, last_image_folder, recent_spectra, remember_spectrum
+from ..ui.recent_files import forget_spectrum, keep_picture, last_image_folder, recent_spectra, remember_spectrum
 from .spectra_common import _RemoteRead, _local_block_stats, _size_text, read_view
 
 logger = logging.getLogger(__name__)
@@ -271,7 +271,8 @@ class SpectraFilesMixin:
 
     ``LARGE_FILE``, ``TITLE``, ``_NOISE_NAMES``, ``_bandpass_scope``,
     ``_cache_page``, ``_completeLoad``, ``_data_cache``, ``_display_data``,
-    ``_forget_measurements``, ``_get_slice_data``, ``_is_bandpass_enabled``,
+    ``_follow_image``, ``_forget_measurements``, ``_get_slice_data``,
+    ``_is_bandpass_enabled``,
     ``_previewing``, ``_redisplay``, ``_remote_reads``, ``_restore_masks``,
     ``_select_region``, ``_total_pages``, ``_updateNavigationStats``,
     ``_update_mask_summary``, ``_update_status_summary``,
@@ -926,7 +927,7 @@ class SpectraFilesMixin:
         self._data_cache.clear()
         self._cached_bandpass_profile = None
         self._goto_time = None
-        self._range = None
+        self._range, self._range_agreed = None, 0
         self._current_page = self._page_origin = 0
         self._masks = []
         self._keeps = []
@@ -944,6 +945,7 @@ class SpectraFilesMixin:
         restored = self._restore_masks()
         self._scale_open = not self._scale_chosen
         self._show_view(file.view, choose_mode=True)
+        self._follow_image()
         if self.canvas.hovered is None:
             self.updateHoverInfo("", "", None)
         self.canvas.graphics_widget.setFocus()  # (for the arrow keys and the letters)
@@ -956,6 +958,7 @@ class SpectraFilesMixin:
         self.statusBar().showMessage(" · ".join(said), 5000 if len(said) == 1 else 12000)
         if remote is None:
             remember_spectrum(fileName)
+            keep_picture(fileName, self.minimap.drawer())
 
     def _name_window(self):
         """The window's title names the file shown; the metadata window, if

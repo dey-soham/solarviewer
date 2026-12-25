@@ -278,9 +278,19 @@ def _tool_button(action):
     return button
 
 
+# The overlays that go from pane to pane with the display: their switches and
+# their styles. (Contours do not: they are of images of their own.)
+SHARED_OVERLAYS = ("beam", "grid", "solar_disk", "sun_grid", "scale_bar")
+
+
 def overlay_box(pane, name):
     """``pane``'s own switch for the overlay ``name`` ("solar_disk", "grid")."""
     return getattr(pane, f"show_{name}_checkbox")
+
+
+def overlay_style(pane, name):
+    """``pane``'s own style (a dictionary) of the overlay ``name``."""
+    return getattr(pane, f"{name}_style")
 
 
 def pane_name(pane):
@@ -452,6 +462,8 @@ class ComparePanel(QWidget):
         for name, tip in (
             ("solar_disk", "Draw the solar disk on every pane"),
             ("grid", "Draw the coordinate grid on every pane"),
+            ("sun_grid", "Draw the Sun's longitudes and latitudes on every pane"),
+            ("scale_bar", "Draw a scale bar and a compass on every pane"),
         ):
             switch = QCheckBox()
             switch.setObjectName("Switch")
@@ -468,7 +480,9 @@ class ComparePanel(QWidget):
             (self.full_axes_switch, "Axes"),
             (self.colorbar_switch, "Colorbar"),
             (self.overlay_switches["solar_disk"], "Solar disk"),
-            (self.overlay_switches["grid"], "Grid"),
+            (self.overlay_switches["grid"], "Coordinate grid"),
+            (self.overlay_switches["sun_grid"], "Sun grid"),
+            (self.overlay_switches["scale_bar"], "Scale bar"),
         )):
             switch.setText(label)
             switches.addWidget(toggle_row(switch), index // 2, index % 2)
@@ -937,12 +951,8 @@ class ImagePage(QWidget):
         self._editing_name = _ElidedLabel("PaneName", least=6)
         layout.addWidget(self._editing_name)
         layout.addStretch()
-        button = link_button("Apply to all panes", self.apply_display_to_all)
-        button.setToolTip(
-            "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match"
-        )
-        layout.addWidget(button)
+        self._editing_apply = link_button("Apply to all panes", self.apply_display_to_all)
+        layout.addWidget(self._editing_apply)
         row.hide()
         return row
 
@@ -955,7 +965,13 @@ class ImagePage(QWidget):
         self._editing_badge.setText(letter)
         self._editing_badge.setProperty("letter", letter)
         _repolish(self._editing_badge)
-        self._editing_name.setFullText(pane_name(pane) or "No image")
+        name = pane_name(pane)
+        self._editing_name.setFullText(name or "No image")
+        self._editing_apply.setEnabled(bool(name))
+        self._editing_apply.setToolTip(
+            "Give every pane this pane's colormap, stretch, gamma and overlays, "
+            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+        )
 
     # ----------------------------------------------------------- panes
     def _chrome(self, pane):
@@ -991,11 +1007,12 @@ class ImagePage(QWidget):
         else:
             self.slots[slot] = pane
             self._place_panes()
-        # The overlays every pane draws, the new one draws too
+        # The overlays every pane draws, the new one draws too, and alike
         for name in self._compare_panel.overlay_switches:
             box = overlay_box(pane, name)
             others = [p for p in self.panes if p is not pane]
             if others and all(overlay_box(p, name).isChecked() for p in others):
+                overlay_style(pane, name).update(overlay_style(self._active, name))
                 box.setChecked(True)
             box.toggled.connect(lambda _on: self._compare_panel.refresh_overlays())
         if self._active is None:
@@ -1274,8 +1291,8 @@ class ImagePage(QWidget):
 
     def apply_display_to_all(self):
         """Give every pane the active pane's colormap, stretch, gamma and
-        overlay switches (not its contours, which are images of their
-        own), and its range where the Stokes product and unit match."""
+        overlays (SHARED_OVERLAYS), and its range where the Stokes product
+        and unit match."""
         source = self._active
         if source is None:
             return
@@ -1287,14 +1304,10 @@ class ImagePage(QWidget):
             vmin, vmax = float(source.vmin_entry.text()), float(source.vmax_entry.text())
         except ValueError:
             vmin = vmax = None
-        overlays = [
-            box.isChecked()
-            for box in (
-                source.show_beam_checkbox,
-                source.show_grid_checkbox,
-                source.show_solar_disk_checkbox,
-            )
-        ]
+        overlays = {
+            name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
+            for name in SHARED_OVERLAYS
+        }
         others = [pane for pane in self.panes if pane is not source]
         with busy("Applying the display to the panes…", self) as task:
             for index, pane in enumerate(others):
@@ -1312,11 +1325,6 @@ class ImagePage(QWidget):
 
     def _take_display(self, pane, cmap, stretch, gamma, unit, vmin, vmax, overlays):
         """``pane`` shows the display given, and draws again."""
-        boxes = (
-            pane.show_beam_checkbox,
-            pane.show_grid_checkbox,
-            pane.show_solar_disk_checkbox,
-        )
         controls = (
             pane.cmap_combo,
             pane.stretch_combo,
@@ -1324,7 +1332,7 @@ class ImagePage(QWidget):
             pane.gamma_entry,
             pane.vmin_entry,
             pane.vmax_entry,
-            *boxes,
+            *(overlay_box(pane, name) for name in overlays),
         )
         for control in controls:
             control.blockSignals(True)
@@ -1339,8 +1347,9 @@ class ImagePage(QWidget):
             if vmin is not None and pane.range_key() == unit:
                 pane.show_range(vmin, vmax)
                 pane.show_range_preset(None)
-            for box, on in zip(boxes, overlays):
-                box.setChecked(on)
+            for name, (on, style) in overlays.items():
+                overlay_box(pane, name).setChecked(on)
+                overlay_style(pane, name).update(style)
         finally:
             for control in controls:
                 control.blockSignals(False)
@@ -1369,6 +1378,22 @@ class ImagePage(QWidget):
         self._resize_slots(size)
         self._place_panes()
 
+    def arrange(self, size, slots, full_axes=False, colorbar=False):
+        """Lay a new page out as a session has it, before its images are
+        there: ``size`` slots with a pane in each of ``slots`` (its first
+        pane in the first of them). Returns the panes, by their slots."""
+        for switch, on in (
+            (self._compare_panel.full_axes_switch, full_axes),
+            (self._compare_panel.colorbar_switch, colorbar),
+        ):
+            switch.setChecked(bool(on))
+        if size not in self._layout_actions or size <= max(slots):
+            size = self._fitting_layout(max(slots) + 1)
+        self.slots = [None] * size
+        self.slots[slots[0]] = self._active
+        self.set_layout(size)
+        return {slot: self.slots[slot] or self.new_pane(slot) for slot in slots}
+
     def _resize_slots(self, size):
         """``size`` slots: more are empty at the end; with fewer, the panes
         keep their slots if they fit, else close up from the first."""
@@ -1377,13 +1402,6 @@ class ImagePage(QWidget):
             self.slots = panes + [None] * (size - len(panes))
         else:
             self.slots = (self.slots + [None] * size)[:size]
-
-    def add_slot(self):
-        """One more slot: the next bigger layout."""
-        for size, _icon, _tip in LAYOUTS:
-            if size > self.layout_size:
-                self.set_layout(size)
-                return
 
     def _veil(self):
         """The picture of the image area that covers the change of layout
@@ -1422,6 +1440,7 @@ class ImagePage(QWidget):
         # The plots first: a pane with a plot scheduled skips the draw its
         # resize would ask for, so it draws once, by its plot, at its new
         # size
+        sizes = {pane: pane.canvas.size() for pane in self.panes if pane.canvas.isVisible()}
         self._apply_compact()
         while self._grid.count():
             item = self._grid.takeAt(0)
@@ -1443,11 +1462,13 @@ class ImagePage(QWidget):
                 frame.set_single(single)
                 frame.set_closable(len(self.panes) > 1)
                 self._grid.addWidget(frame, row, column)
+                frame.show()  # (only what is shown takes its room in the grid)
             else:
                 slot = EmptySlot(LETTERS[index], index)
                 slot.addRequested.connect(self.add_image)
                 set_hand_cursor(slot)
                 self._grid.addWidget(slot, row, column)
+                slot.show()
                 self._slots.append(slot)
         rows = 1 + max(row for row, _column in positions)
         columns = 1 + max(column for _row, column in positions)
@@ -1473,7 +1494,11 @@ class ImagePage(QWidget):
             )
         self.update_title()
         if veil is not None:
-            veil.wait_for(pane for pane in self.panes if pane.imagename)
+            self._grid.activate()  # (the canvases have their new sizes)
+            veil.wait_for(  # (a pane that keeps its size has nothing to draw)
+                pane for pane in self.panes
+                if pane.imagename and (_plot_due(pane) or pane.canvas.size() != sizes.get(pane))
+            )
 
     # ----------------------------------------------------------- drops
     def dragEnterEvent(self, event):

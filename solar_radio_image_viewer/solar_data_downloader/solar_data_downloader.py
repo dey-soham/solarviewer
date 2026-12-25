@@ -14,7 +14,8 @@ floats.
 - IRIS slit-jaw images: one file per exposure with that exposure's time,
   pointing and exposure time, DN/s, north up
 - SOHO/EIT: the level 1 product where SDAC has it (dark, flat, degridding,
-  degradation and exposure corrected), else level 0 made DN/s; north up
+  degradation and exposure corrected), else level 0 made DN/s, with the
+  corrected start time of its header; north up
 - SOHO/LASCO C2 and C3: level 0.5 calibrated to mean solar brightness as
   NRL's level 1 pipeline does (bias, exposure, calibration factor,
   vignetting, C3 stray-light ramp and mask, distortion), north up; see
@@ -37,6 +38,7 @@ and minutes.
 """
 
 import asyncio
+import errno
 import os
 import re
 import shutil
@@ -55,8 +57,8 @@ import numpy as np
 from astropy.io import fits
 import astropy.units as u
 
-from .lasco_calibration import whole_file
-from ..utils.network import plain_reason
+from ..utils.network import NO_FOLDER_PAGE, folder_links, plain_reason
+from ..utils.whole_files import whole_file
 
 try:
     from aiapy.calibrate import register, update_pointing, correct_degradation
@@ -163,11 +165,13 @@ def prefer_ipv4():
 
 
 def _downloader(max_conn, max_splits, timeout, progress):
-    """A parfive Downloader that abandons a file when no data has arrived for
+    """A downloader that abandons a file when no data has arrived for
     ``timeout`` seconds (a stalled connection), so the retry loop can try it
     again. A slow file that keeps receiving data is never cut off."""
     import aiohttp
-    from parfive import Downloader, SessionConfig
+    from parfive import SessionConfig
+
+    from .transfers import Downloader
 
     timeouts = aiohttp.ClientTimeout(total=None, sock_connect=timeout, sock_read=timeout)
     if prefer_ipv4():
@@ -188,8 +192,8 @@ def _downloader(max_conn, max_splits, timeout, progress):
 @contextmanager
 def _signals_given_back():
     """parfive takes SIGINT and SIGTERM over for its downloads and does not
-    give them back: a stop asked while the files are prepared would go
-    unheard."""
+    give them back: a stop asked before the next one, or while the files are
+    prepared, would go unheard."""
     if threading.current_thread() is not threading.main_thread():
         yield  # (it only takes them in the main thread)
         return
@@ -201,22 +205,36 @@ def _signals_given_back():
             signal.signal(number, handler)
 
 
-def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
-    """The parfive Results of ``download()``, with ``again(results)`` for the
-    files that failed, up to ``max_retries`` times. Told to stop, parfive
-    removes the files it was in the middle of and lists them as failed:
-    tried again they would be cut off under their final names, and taken
-    for complete the next time."""
+def _transfer(download):
+    """The parfive Results of ``download()``. Told to stop, parfive removes
+    the files it was in the middle of and lists them as failed."""
     with _signals_given_back():
         results = download()
-        for retry in range(1, max_retries + 1):
-            if any(isinstance(error.exception, asyncio.CancelledError) for error in results.errors):
-                raise KeyboardInterrupt
-            if not results.errors:
-                break
-            print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries})...", flush=True)
-            time.sleep(2)
-            results = again(results)
+    if any(isinstance(error.exception, asyncio.CancelledError) for error in results.errors):
+        raise KeyboardInterrupt
+    return results
+
+
+def _worth_another_try(error):
+    """Whether a file that failed may arrive the next time: not one that the
+    archive gave no address for, nor one that the disk has no room for."""
+    no_room = errno.ENOSPC, errno.EDQUOT, errno.EFBIG
+    return bool(error.url) and getattr(error.exception, "errno", None) not in no_room
+
+
+def _fetch(download, again, max_retries=DEFAULT_MAX_RETRIES):
+    """The parfive Results of ``download()``, with ``again(results)`` for the
+    files that failed, up to ``max_retries`` times."""
+    results, given_up = _transfer(download), []
+    for retry in range(1, max_retries + 1):
+        given_up += [error for error in results.errors if not _worth_another_try(error)]
+        results.errors[:] = [error for error in results.errors if _worth_another_try(error)]
+        if not results.errors:
+            break
+        print(f"\nRetrying {len(results.errors)} failed downloads (attempt {retry}/{max_retries}); {len(results)} files are here", flush=True)
+        time.sleep(2)
+        results = _transfer(lambda: again(results))
+    results.errors.extend(given_up)
     _report_errors(results)
     return results
 
@@ -262,7 +280,9 @@ def _report_errors(downloaded):
     if not failed:
         print(f"\nSuccessfully downloaded {len(downloaded)} files.", flush=True)
         return
-    reasons = Counter(plain_reason(error.exception) for error in downloaded.errors).most_common(5)
+    reasons = Counter(
+        plain_reason(error.exception) if error.url else "the archive gave no address for it" for error in downloaded.errors
+    ).most_common(5)
     if not len(downloaded):
         none = "The file did not arrive" if failed == 1 else f"None of the {failed} files arrived"
         raise ArchiveError(f"{none}: {'; '.join(reason for reason, _ in reasons)}")
@@ -489,9 +509,8 @@ def _standard_header(smap, steps, extra=None):
         meta.pop(key, None)
     if str(meta.get("ctype1", "")).upper().startswith("SOLAR"):
         meta["ctype1"], meta["ctype2"] = "HPLN-TAN", "HPLT-TAN"
-    for key in ("cunit1", "cunit2"):
-        if str(meta.get(key, "")).upper() == "ARCSEC":
-            meta[key] = "arcsec"
+    for key, unit in zip(("cunit1", "cunit2"), smap.spatial_units):
+        meta[key] = unit.to_string("fits")  # (EIT writes none, which would mean degrees)
     if extra:
         meta.update(extra)
     history = meta.get("history")
@@ -518,6 +537,11 @@ def _strip_fits(name):
         if name.lower().endswith(ending):
             return name[: -len(ending)]
     return name
+
+
+# Ends the name of a coronagraph or EUVI image that could not be calibrated, so
+# that it does not take the place of one that was
+UNCALIBRATED = "_uncalibrated"
 
 
 def _out_name(path, output_dir, suffix="_prepped"):
@@ -561,11 +585,30 @@ def _read_map(path):
 
 
 # per-instrument preparation ------------------------------------------------
+def _eit_level_0(smap, steps):
+    """An EIT level 0 map with what its header says in its own way and level 1
+    has as a matter of course: that SOHO was upside down (for about half of
+    each year since 2003), and the start time corrected for the clock on
+    board, minutes from the DATE_OBS."""
+    from sunpy.map import Map
+
+    meta = dict(smap.meta, bunit="DN")
+    meta["crota2"] = -float(meta.get("sc_roll") or 0)
+    corrected = re.search(r"CORRECTED DATE_OBS\s*=\s*'([^']+)'", str(meta.get("comment", "")))
+    if corrected:
+        steps.append(f"Start time by the header's CORRECTED DATE_OBS (DATE_OBS is {meta.get('date_obs')})")
+        meta["date_obs"] = corrected.group(1)
+    steps.append("Level 0: not corrected for the dark current, grid, flat field and degradation")
+    return Map(smap.data, meta)
+
+
 def _prepare_generic(path, output_dir, options, per_second):
     """North up, reference coordinate centred, per second when asked,
     standard header."""
     steps = []
     smap = _read_map(path)
+    if smap.meta.get("instrume") == "EIT" and not smap.meta.get("level"):
+        smap = _eit_level_0(smap, steps)
     if per_second:
         smap = _per_second(smap, steps)
     smap = _north_up(smap, steps)
@@ -591,12 +634,16 @@ def _prepare_aia(path, output_dir, options):
 
     steps = []
     smap = Map(path)
+    header_pointing = "Pointing as in the level 1 header: "
     if options.get("pointing_table") is not None:
         try:
             smap = update_pointing(smap, pointing_table=options["pointing_table"])
             steps.append("Pointing updated from the JSOC master pointing table")
         except Exception as e:
             print(f"  - Warning: could not update the pointing: {e}", flush=True)
+            steps.append(header_pointing + plain_reason(e))
+    else:
+        steps.append(header_pointing + "the master pointing table could not be fetched")
     if options.get("apply_psf"):
         smap = aia_deconvolve(smap, iterations=25)
         steps.append("PSF deconvolved (Richardson-Lucy, 25 iterations)")
@@ -608,6 +655,8 @@ def _prepare_aia(path, output_dir, options):
             steps.append("Corrected for the instrument degradation")
         except Exception as e:
             print(f"  - Warning: could not correct the degradation: {e}", flush=True)
+            steps.append(f"Not corrected for the instrument degradation: {plain_reason(e)}")
+            options = dict(options, apply_degradation=False)  # (its name says so)
     if options.get("apply_exposure_norm", True):
         smap = _per_second(smap, steps)
     smap = _standard_header(smap, steps, {"lvl_num": 1.5})
@@ -620,11 +669,14 @@ def _prepare_iris_sji(path, output_dir, options):
     """One 2-D file per slit-jaw exposure of an IRIS level 2 cube, each with
     its own time, exposure time and pointing from the cube's auxiliary
     table, in DN/s and turned north up. Exposures with no data are skipped,
-    and with a cadence set only one exposure per interval is kept."""
+    and those outside ``options["window"]``: a cube holds a whole
+    observation, of hours. With a cadence set only one exposure per
+    interval is kept."""
     from sunpy.map import Map
 
     outputs = []
     sample = float(options.get("sample") or 0)
+    begin, end = options.get("window") or (datetime.min, datetime.max)
     with fits.open(path) as hdul:
         header = hdul[0].header
         cube = hdul[0].data
@@ -669,6 +721,8 @@ def _prepare_iris_sji(path, output_dir, options):
                 continue
             seconds = column("TIME", i)
             when = start + timedelta(seconds=seconds) if (start is not None and seconds is not None) else None
+            if when is not None and not begin <= when <= end:
+                continue
             if sample and when is not None and last_kept is not None:
                 if (when - last_kept).total_seconds() < sample - 0.5:
                     continue
@@ -707,8 +761,8 @@ def _prepare_secchi(paths, output_dir, options):
     extension; EUVI becomes counts per second with the bias, filter and
     flat corrected; everything north up. When the calibration files
     cannot be fetched or the file is not one the port handles, the images
-    are prepared as before (north up, counts per second; a triplet as 2/3
-    of the sum of its images) and the HISTORY says so."""
+    are north up in counts per second (a triplet as 2/3 of the sum of its
+    images), and their names and HISTORY say so."""
     from . import secchi_calibration
 
     paths = [paths] if isinstance(paths, str) else list(paths)
@@ -736,7 +790,7 @@ def _prepare_cor_group(paths, output_dir, options, note=None):
             smap = _per_second(smap, steps)
             smap = _north_up(smap, steps)
             smap = _standard_header(smap, steps)
-            outputs.append(_save_map(smap, _out_name(p, output_dir)))
+            outputs.append(_save_map(smap, _out_name(p, output_dir, UNCALIBRATED)))
         return outputs
     maps = [_per_second(_read_map(p), []) for p in paths]
     reference = maps[1]
@@ -756,7 +810,7 @@ def _prepare_cor_group(paths, output_dir, options, note=None):
     stem = re.sub(r"_[a-z]\dc[12][AB]$", "", _strip_fits(os.path.basename(paths[0])))
     detector = str(reference.meta.get("detector", "cor")).lower()
     craft = str(reference.meta.get("obsrvtry", "STEREO_A"))[-1].upper()
-    return [_save_map(smap, os.path.join(output_dir, f"{stem}_{detector}{craft}_total_brightness.fits"))]
+    return [_save_map(smap, os.path.join(output_dir, f"{stem}_{detector}{craft}_total_brightness{UNCALIBRATED}.fits"))]
 
 
 def _cor_groups(paths):
@@ -773,7 +827,8 @@ def _prepare_lasco(path, output_dir, options):
     distortion) and turned north up, with NRL's monthly minimum background
     in a BACKGROUND extension, by lasco_calibration.py. When the
     calibration files cannot be fetched, the image is prepared like the
-    other SOHO data (north up, counts per second) and the HISTORY says so."""
+    other SOHO data (north up, counts per second), and its name and HISTORY
+    say so."""
     from . import lasco_calibration
 
     try:
@@ -785,7 +840,7 @@ def _prepare_lasco(path, output_dir, options):
         smap = _per_second(smap, steps)
         smap = _north_up(smap, steps)
         smap = _standard_header(smap, steps)
-        return [_save_map(smap, _out_name(path, output_dir))]
+        return [_save_map(smap, _out_name(path, output_dir, UNCALIBRATED))]
 
 
 PREPARERS = {
@@ -809,6 +864,8 @@ def _prepare_one(kind, item, output_dir, options):
     name = ", ".join(os.path.basename(p) for p in (item if isinstance(item, list) else [item]))
     try:
         outputs = PREPARERS[kind](item, output_dir, options)
+        if not outputs:
+            return outputs, [f"{name} holds no image from the time asked for"]
         return outputs, [f"Processed {name} -> {', '.join(os.path.basename(o) for o in outputs)}"]
     except Exception as e:
         return None, [f"Warning: could not process {name}: {e}"]
@@ -819,7 +876,7 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
     groups) of ``kind`` for SolarViewer, several at a time in worker
     processes. Returns the output paths; an item that fails stays as it was
     downloaded and its path is returned instead. The originals are deleted
-    unless ``keep_originals``."""
+    unless ``keep_originals``: True, or the names of those to keep."""
     options = dict(options or {})
     items = list(items)
     if not items:
@@ -866,15 +923,24 @@ def prepare_files(kind, items, output_dir, options=None, keep_originals=False, w
             final.extend(originals)
             continue
         final.extend(outputs)
-        if not keep_originals:
+        if keep_originals is not True:
             for p in originals:
-                if p not in outputs and os.path.exists(p):
+                if p not in outputs and os.path.basename(p) not in (keep_originals or ()) and os.path.exists(p):
                     try:
                         os.remove(p)
                     except OSError:
                         pass
     print(f"Successfully processed {sum(o is not None for o in results)} of {len(items)} files.", flush=True)
     return final
+
+
+def _originals_to_keep(keep_originals, output_dir):
+    """What prepare_files is to keep: everything, or with ``keep_originals``
+    off what is in the folder before the download, which the user chose to
+    keep then."""
+    if keep_originals:
+        return True
+    return frozenset(os.listdir(output_dir)) if os.path.isdir(output_dir) else frozenset()
 
 
 def _unpack_archives(paths, output_dir):
@@ -891,7 +957,7 @@ def _unpack_archives(paths, output_dir):
                     if not member.isfile() or not re.search(r"\.(fits|fts|fit)(\.gz)?$", member.name, re.I):
                         continue
                     target = os.path.join(output_dir, os.path.basename(member.name))
-                    with tar.extractfile(member) as src, open(target, "wb") as dst:
+                    with whole_file(target) as unfinished, tar.extractfile(member) as src, open(unfinished, "wb") as dst:
                         shutil.copyfileobj(src, dst)
                     out.append(target)
             os.remove(p)
@@ -966,8 +1032,8 @@ def _search(label, *query, archive="The VSO"):
 
 def _search_by_hour(attrs, start_dt, end_dt, label):
     """Fido searches for ``attrs`` over each hour of the range: the results
-    that found something. Raises ArchiveError when no search reached the
-    provider. The VSO's MDI provider (SHA) answers a search longer than
+    that found something. Raises ArchiveError when none did and an hour could
+    not be searched. The VSO's MDI provider (SHA) answers a search longer than
     about an hour with an arbitrary slice of it (00:00 to 06:00 lists one
     magnetogram, 00:00 to 01:00 alone lists 45)."""
     from sunpy.net import attrs as a
@@ -991,7 +1057,7 @@ def _search_by_hour(attrs, start_dt, end_dt, label):
             continue
         if result.file_num:
             results.append(result)
-    if hours and len(failures) == len(hours):
+    if failures and not results:  # (the images may be in the hours that failed)
         raise failures[0]
     if failures:
         print(f"  Warning: {len(failures)} of {len(hours)} hours were not searched. {failures[0]}", flush=True)
@@ -1168,6 +1234,7 @@ def download_aia_with_fido(
         return []
     if dry_run:
         return _listed(result)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = _fetch_sdo(result, output_dir)
     return _finish_aia(downloaded, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
 
@@ -1241,6 +1308,7 @@ def download_aia(
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _jsoc_export(record, email, output_dir, segment="image")
     start_dt, end_dt = _parse_time(start_time), _parse_time(end_time)
     return _finish_aia(files, output_dir, start_dt, end_dt, skip_calibration, apply_psf, apply_degradation, apply_exposure_norm, keep_originals)
@@ -1278,6 +1346,7 @@ def download_hmi_with_fido(series, start_time, end_time, output_dir, skip_calibr
         return []
     if dry_run:
         return _listed(result)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = _fetch_sdo(result, output_dir)
     return _finish_hmi(downloaded, output_dir, skip_calibration, keep_originals)
 
@@ -1293,6 +1362,7 @@ def download_hmi(series, start_time, end_time, output_dir, email=None, interval_
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _jsoc_export(record, email, output_dir)
     return _finish_hmi(files, output_dir, skip_calibration, keep_originals)
 
@@ -1310,6 +1380,7 @@ def download_mdi(series, start_time, end_time, output_dir, email=None, skip_cali
         return []
     if dry_run:
         return _jsoc_times(record)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = [str(p) for p in _jsoc_export(record, email, output_dir)]
     if skip_calibration or not files:
         if files:
@@ -1338,9 +1409,9 @@ def _row_wavelength(row):
 def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=None, skip_calibration=False, sample=None, keep_originals=False, dry_run=False):
     """Download IRIS level 2 slit-jaw cubes (``wavelength`` 1330, 1400, 2796
     or 2832 Å, any when None) and split them into one north-up image per
-    exposure. Rasters are spectra, which SolarViewer does not show, so only
-    slit-jaw images are offered. ``sample`` thins the exposures to one per
-    that many seconds."""
+    exposure in the time range. Rasters are spectra, which SolarViewer does
+    not show, so only slit-jaw images are offered. ``sample`` thins the
+    exposures to one per that many seconds."""
     from sunpy.net import attrs as a
 
     _quiet()
@@ -1365,6 +1436,7 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
     if dry_run:  # one time per observation (a cube of exposures)
         return _listed(table[rows])
     print(f"Found {len(rows)} files. Downloading...", flush=True)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(result[0, rows], output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:
@@ -1372,7 +1444,7 @@ def download_iris(start_time, end_time, output_dir, obs_type="SJI", wavelength=N
             print(f"Successfully downloaded {len(files)} IRIS files.", flush=True)
         return files
     print("  Processing: one file per exposure, counts per second, north up", flush=True)
-    return prepare_files("iris_sji", files, output_dir, {"sample": sample, "workers": 2}, keep_originals)
+    return prepare_files("iris_sji", files, output_dir, {"sample": sample, "window": (start_dt, end_dt), "workers": 2}, keep_originals)
 
 
 # ----------------------------------------------------------------------- SOHO
@@ -1430,6 +1502,8 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
             if l1:
                 print(f"  Taking the {len(l1)} EIT level 1 files (calibrated) of {len(table)} listed", flush=True)
                 result = result[0, l1]
+            elif len(table):
+                print("  Warning: SDAC has only level 0 of these EIT images: counts, without dark, flat-field and degradation correction", flush=True)
             if sample:
                 result = _table(result)[_thin_rows(result, sample)]
         results = [result]
@@ -1438,6 +1512,7 @@ def download_soho(instrument, start_time, end_time, output_dir, wavelength=None,
         return []
     if dry_run:
         return _listed([when for result in results for when in _row_times(result)])
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(results, output_dir)
     files = _unpack_archives(_fits_extension([str(p) for p in downloaded]), output_dir)
     if skip_calibration or not files:
@@ -1477,7 +1552,7 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     """The SUVI files NOAA holds in the time range as (time, wavelength,
     satellite, url), in time order, all from one satellite (the one with
     the most files, GOES-East on a tie) so that no image comes twice.
-    Raises ArchiveError when no page of the archive could be read."""
+    Raises ArchiveError when there is none and a page could not be read."""
     from concurrent.futures import ThreadPoolExecutor
     from urllib.request import urlopen
 
@@ -1494,7 +1569,8 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
         url = _suvi_folder(job[0], level, job[1], job[2])
         try:
             with urlopen(url, timeout=60) as response:
-                return job, url, response.read().decode("utf-8", "replace"), None
+                page = response.read().decode("utf-8", "replace")
+            return job, url, page, None if folder_links(page) is not None else OSError(NO_FOLDER_PAGE)
         except HTTPError as e:  # 404: that satellite has no such day
             return job, url, "", None if e.code == 404 else e
         except Exception as e:
@@ -1503,17 +1579,17 @@ def _suvi_files(start_dt, end_dt, wavelength=None, level="2"):
     jobs = [(sat, wave, day) for sat in SUVI_SATELLITES for wave in waves for day in days]
     with ThreadPoolExecutor(8) as pool:
         pages = list(pool.map(read, jobs))
-    errors = [error for *_, error in pages if error is not None]
-    if errors and len(errors) == len(pages):
-        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
-    if errors:
-        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     by_satellite = {}
     for (sat, wave, _), url, page, _ in pages:
         for match in pattern.finditer(page):
             when = datetime.strptime(match.group(3), stamp)
             if start_dt <= when <= end_dt:
                 by_satellite.setdefault(sat, []).append((when, wave, sat, url + match.group(1)))
+    errors = [error for *_, error in pages if error is not None]
+    if errors and not by_satellite:  # (the images may be behind the page that failed)
+        raise ArchiveError(f"NOAA's SUVI archive could not be read: {plain_reason(errors[0])}") from errors[0]
+    if errors:
+        print(f"  Warning: {len(errors)} of {len(pages)} pages of the archive could not be read ({plain_reason(errors[0])})", flush=True)
     if not by_satellite:
         return []
     best = max(by_satellite, key=lambda sat: (len(by_satellite[sat]), -SUVI_SATELLITES.index(sat)))
@@ -1542,6 +1618,7 @@ def download_goes_suvi(start_time, end_time, output_dir, wavelength=None, level=
     if dry_run:
         return _listed([row[0] for row in found])
     print(f"Found {len(found)} files from GOES-{found[0][2]}. Downloading...", flush=True)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     files = _fetch_urls([row[3] for row in found], output_dir)
     if skip_calibration or not files:
         if files:
@@ -1582,6 +1659,7 @@ def download_stereo(start_time, end_time, output_dir, spacecraft="A", instrument
         return []
     if dry_run:  # one time per COR sequence
         return _listed(result, hold=0 if instrument == "EUVI" else 180)
+    keep_originals = _originals_to_keep(keep_originals, output_dir)
     downloaded = robust_fido_fetch(result, output_dir)
     files = [str(p) for p in downloaded]
     if skip_calibration or not files:

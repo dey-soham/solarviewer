@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PyQt5.QtCore import QObject, Qt, QThread, pyqtSignal
+from PyQt5.QtCore import QObject, Qt, QThread, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
@@ -17,6 +17,7 @@ from PyQt5.QtWidgets import (
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ask, show_error, show_warning
+from ..ui.previews import previews_folder
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +87,7 @@ _CACHES = {
     "masks": ("Dynamic spectrum masks", "The masks drawn on dynamic spectra. Clearing forgets them."),
     "noaa": ("Solar activity", "Events, active regions, conditions and spectrographs."),
     "helioviewer": ("Helioviewer frames", "Images of the Helioviewer browser, kept to 2 GB."),
+    "previews": ("Previews", "The small pictures of the recent files on the start page."),
     "other": (
         "Other downloads",
         "Calibration tables for LASCO and SECCHI images, time tables, and answers of web services.",
@@ -112,13 +114,14 @@ def _cache_paths(key):
         # (all but the slices, and the cache's list of what it has)
         return [path for path in _inside(remote) if path.name not in ("pieces", "cache_metadata.json")]
     if key == "other":
-        listed = {remote, _masks_dir(), root / "noaa_events", _helioviewer_dir()}
+        listed = {remote, _masks_dir(), root / "noaa_events", _helioviewer_dir(), previews_folder()}
         return [path for path in _inside(root) if path not in listed]
     return {
         "pieces": [_pieces_dir()],
         "masks": [_masks_dir()],
         "noaa": [root / "noaa_events"],
         "helioviewer": [_helioviewer_dir()],
+        "previews": [previews_folder()],
         "sunpy": _sunpy_dirs(),
         "old": [_legacy_dir()],
     }[key]
@@ -275,7 +278,8 @@ class RemoteModeMixin:
 
     ``all_panes``, ``browse_remote_act``, ``clear_cache_act``,
     ``connect_remote_act``, ``disconnect_remote_act``, ``_open_dialogs``,
-    ``reconnect_remote_act``, ``remote_cache``, ``remote_connection``,
+    ``open_waiting_images``, ``reconnect_remote_act``, ``refresh_welcome``,
+    ``remote_cache``, ``remote_connection``,
     ``remote_status_btn``, ``statusBar``, ``tab_widget``
     """
 
@@ -469,6 +473,9 @@ class RemoteModeMixin:
 
         for pane in self.all_panes():
             pane.follow_server()
+        self.refresh_welcome()
+        if connected:
+            QTimer.singleShot(0, self.open_waiting_images)
 
     def _on_remote_status_clicked(self):
         """The status bar's button: connect, disconnect at once, or make the
@@ -599,6 +606,7 @@ class RemoteModeMixin:
                 RemoteFileBrowser._listing_cache.clear()
 
         self._update_cache_menu_item()
+        self.refresh_welcome()
         if cleared:
             self.statusBar().showMessage(f"Cleared: {', '.join(cleared)}", 8000)
         left = [_CACHES[key][0] for key in selected_keys if not any(c.startswith(_CACHES[key][0]) for c in cleared)]

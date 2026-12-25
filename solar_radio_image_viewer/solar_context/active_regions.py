@@ -51,11 +51,6 @@ class ActiveRegion:
     recent_flares: List[str] = field(default_factory=list)
 
     @property
-    def location_formatted(self) -> str:
-        """Format location with hemisphere indicators."""
-        return self.location
-
-    @property
     def is_complex(self) -> bool:
         """Check if region has complex magnetic configuration."""
         return "Gamma" in self.mag_type or "Delta" in self.mag_type

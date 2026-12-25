@@ -27,7 +27,7 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 from PyQt5.QtCore import QPointF, QRectF, QSettings, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QBrush, QColor, QFont, QFontMetricsF, QImage, QPainter, QPen, QPixmap
+from PyQt5.QtGui import QBrush, QColor, QFontMetricsF, QImage, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QCheckBox,
     QFrame,
@@ -43,7 +43,7 @@ from PyQt5.QtWidgets import (
 from .helioviewer_api import RSUN_ARCSEC, earth_correction
 from .helioviewer_catalog import FAR_OBSERVATORIES
 from .noaa_events.widgets import ImageZoomView
-from .ui.styles import FONT_META, MONO_FAMILY, SPACE_S, palette_for, themed
+from .ui.styles import FONT_META, SPACE_S, mono_font, palette_for, themed
 from .ui.widgets import kicker, link_button
 
 logger = logging.getLogger(__name__)
@@ -437,13 +437,6 @@ def _pen(colour, width=1.0, style=Qt.SolidLine):
     return pen
 
 
-def _mono(font: QFont, size=FONT_META) -> QFont:
-    font = QFont(font)
-    font.setFamily(MONO_FAMILY)
-    font.setPointSizeF(size)
-    return font
-
-
 class _Labels:
     """The overlays' text on ``frame``: with a dark edge, so that it reads on
     a bright region and on the grey of a difference, and no label over
@@ -494,7 +487,7 @@ class _Labels:
         return QRectF(at.x(), at.y() - self.metrics.ascent(), self.width(text), self.metrics.height())
 
 
-def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None, font: Optional[QFont] = None):
+def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF, palette=None):
     """Draw the overlays over the image: ``painter`` in device coordinates,
     ``canvas`` placing the image on it, ``clip`` the part of the device in
     view. The same call paints the view and an exported frame. They lie on
@@ -507,7 +500,7 @@ def draw_overlays(painter: QPainter, scene: Scene, canvas: Canvas, clip: QRectF,
     painter.save()
     painter.setRenderHint(QPainter.Antialiasing)
     painter.setClipRect(frame)
-    painter.setFont(_mono(font or painter.font()))
+    painter.setFont(mono_font(FONT_META))
     show = scene.show
     labels = _Labels(painter, frame)
     if show.get("axes", True):  # (first: the other labels keep off its numbers)
@@ -893,7 +886,7 @@ class FrameView(ImageZoomView):
             return
         painter.save()
         painter.setWorldMatrixEnabled(False)
-        draw_overlays(painter, scene, self.canvas(), QRectF(self.viewport().rect()), font=self.font())
+        draw_overlays(painter, scene, self.canvas(), QRectF(self.viewport().rect()))
         painter.restore()
 
     # -- the limb check
@@ -1261,6 +1254,6 @@ def overlay_painter(view: FrameView) -> Callable[[QPainter, QRectF], None]:
     def paint(painter: QPainter, rect: QRectF, scene: Optional[Scene] = None):
         scene = scene or view.overlay_scene()
         if scene is not None:
-            draw_overlays(painter, scene, Canvas(), rect, font=view.font())
+            draw_overlays(painter, scene, Canvas(), rect)
 
     return paint

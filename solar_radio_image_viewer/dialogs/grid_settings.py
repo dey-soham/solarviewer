@@ -17,7 +17,7 @@ class GridSettingsDialog(QDialog):
 
     def __init__(self, parent=None, grid_style=None):
         super().__init__(parent)
-        self.setWindowTitle("Grid settings")
+        self.setWindowTitle("Coordinate grid settings")
         self.parent_viewer = parent
         style = grid_style or {}
         layout = dialog_layout(self)
@@ -38,7 +38,7 @@ class GridSettingsDialog(QDialog):
 
     def on_apply(self):
         """Apply settings without closing dialog."""
-        apply_overlay_style(self.parent_viewer, "grid", "Grid", self.get_settings())
+        apply_overlay_style(self.parent_viewer, "grid", "Coordinate grid", self.get_settings())
 
     def get_settings(self):
         """Return the current settings."""

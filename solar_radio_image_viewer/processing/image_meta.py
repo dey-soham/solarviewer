@@ -123,6 +123,18 @@ def brightness_unit(path):
     return str(unit or "").strip()
 
 
+def flux_scale(unit):
+    """Which of the units the viewer converts between the brightness ``unit``
+    is: "jy" (Jy/beam), "k", or None for any other."""
+    unit = (unit or "").strip().lower()
+    return "k" if unit == "k" else "jy" if "jy" in unit and "beam" in unit else None
+
+
+def own_view(path):
+    """(sky frame, flux_scale) that the image ``path`` is in itself."""
+    return sky_frame(path), flux_scale(brightness_unit(path))
+
+
 def file_signature(path):
     """Identity of ``path``'s current contents, or None if it cannot be read.
 
@@ -421,4 +433,37 @@ def plane_frequency(header=None, csys_record=None):
             continue
         if frequency is not None:
             return frequency
+    return None
+
+
+def channel_width(header=None, csys_record=None):
+    """How wide in Hz one channel of an image is, or None: the step of the
+    frequency axis of its coordinate system (``csys_record``) or of its FITS
+    ``header``. An image made of a whole band is one channel as wide as that."""
+    from astropy import units as u
+
+    try:
+        for name, part in (csys_record or {}).items():
+            if name.startswith("spectral") and "wcs" in part:
+                step, unit = part["wcs"]["cdelt"] * part["wcs"].get("pc", 1.0), part["unit"]
+                return abs(float(step) * u.Unit(unit or "Hz").to(u.Hz)) or None
+        for axis in range(1, 10):
+            if str((header or {}).get(f"CTYPE{axis}", "")).strip().upper().startswith("FREQ"):
+                step = header.get(f"CDELT{axis}", header.get(f"CD{axis}_{axis}", 0.0))
+                return abs(float(step) * u.Unit(str(header.get(f"CUNIT{axis}") or "Hz")).to(u.Hz)) or None
+    except (TypeError, ValueError, KeyError) as e:
+        logger.debug("No width of the channels in a header: %s", e)
+    return None
+
+
+def exposure_time(header):
+    """How long the exposure of an image was, in seconds, or None when its
+    FITS ``header`` does not say."""
+    for key in ("EXPTIME", "XPOSURE", "EXPOSURE"):
+        try:
+            seconds = float((header or {}).get(key))
+        except (TypeError, ValueError):  # (without it, or words)
+            continue
+        if 0 < seconds < float("inf"):
+            return seconds
     return None

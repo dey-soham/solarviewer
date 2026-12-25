@@ -25,6 +25,7 @@ import threading
 import time
 from concurrent.futures import Future, wait
 from concurrent.futures.process import BrokenProcessPool
+from contextlib import contextmanager
 
 from PyQt5.QtCore import QEventLoop, Qt, QTimer
 from PyQt5.QtWidgets import (
@@ -33,6 +34,7 @@ from PyQt5.QtWidgets import (
     QDialogButtonBox,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QVBoxLayout,
 )
 
@@ -133,6 +135,9 @@ def wait_for(parent, label, future, on_cancel=None):
     :class:`Cancelled`.
     """
     if not future.done() and _gui_thread():
+        if _whole is not None:
+            _whole.wait(label, future, on_cancel)
+            return future.result()
         # At first the window repaints, and user input waits until the work
         # is done, as it did while work blocked the window. (Short passes:
         # an event loop that leaves input waiting spins while input is queued.)
@@ -176,10 +181,15 @@ class _WaitDialog(QDialog):
         spinner = Spinner(22, self)
         spinner.show()
         row.addWidget(spinner, 0, Qt.AlignTop)
-        text = QLabel(label)
-        text.setWordWrap(True)
-        row.addWidget(text, 1)
+        self.text = QLabel(label)
+        self.text.setWordWrap(True)
+        row.addWidget(self.text, 1)
         layout.addLayout(row)
+        self.progress = QProgressBar()  # for work in several parts (one_wait)
+        self.progress.setObjectName("ThinProgress")
+        self.progress.setTextVisible(False)
+        self.progress.hide()
+        layout.addWidget(self.progress)
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         buttons.button(QDialogButtonBox.Cancel).setAutoDefault(False)  # (no accent on it)
         buttons.rejected.connect(self.reject)
@@ -212,6 +222,80 @@ def _wait_with_dialog(parent, label, future, on_cancel):
         if on_cancel is not None:
             on_cancel()
         raise Cancelled()
+
+
+_whole = None  # the work in several parts under way, if any
+
+
+@contextmanager
+def one_wait(parent):
+    """The waits in the ``with`` block are for parts of one piece of work (the
+    images of a session): one dialog, once it has taken a while, says which
+    part it is at and how far that is, and its Cancel stops them all. The
+    block is given the work: call its ``part`` before each."""
+    global _whole
+    _whole = _WholeWork(parent)
+    try:
+        yield _whole
+    finally:
+        whole, _whole = _whole, None
+        whole.close()
+
+
+class _WholeWork:
+    """See ``one_wait``."""
+
+    def __init__(self, parent):
+        self._parent = parent
+        self._shows_at = time.monotonic() + SHOW_AFTER_MS / 1000
+        self._dialog = self._held = None
+        self._label, self._done, self._total = "", 0, 0
+        self._cancelled = False
+
+    def part(self, label, done, total):
+        """The part ``label`` is next, ``done`` of ``total`` before it. Raises
+        Cancelled if the user cancelled while the last one held the window up."""
+        self._label, self._done, self._total = label, done, total
+        self._turn()
+        if self._cancelled:
+            raise Cancelled()
+
+    def wait(self, label, future, on_cancel):
+        """``wait_for`` within this work."""
+        with begin_activity(label, self._parent, blocking=False):
+            while not future.done():
+                self._turn()
+                if self._cancelled:
+                    if on_cancel is not None:
+                        on_cancel()
+                    raise Cancelled()
+                wait([future], timeout=0.01)
+
+    def _turn(self):
+        """The dialog up to date, and a turn for the events: of the user's
+        only those to it (without it, input waits as in ``wait_for``)."""
+        if self._dialog is None and time.monotonic() >= self._shows_at:
+            self._dialog = _WaitDialog(self._parent, self._label)
+            self._dialog.rejected.connect(self._cancel)
+            self._dialog.progress.show()
+            self._dialog.show()
+            self._held = pills_held()
+            self._held.__enter__()
+        if self._dialog is not None and not self._cancelled:
+            self._dialog.text.setText(self._label)
+            self._dialog.progress.setRange(0, self._total)
+            self._dialog.progress.setValue(self._done)
+        shown = self._dialog is not None and self._dialog.isVisible()
+        QApplication.processEvents(QEventLoop.AllEvents if shown else QEventLoop.ExcludeUserInputEvents)
+
+    def _cancel(self):
+        self._cancelled = True
+
+    def close(self):
+        if self._dialog is not None:
+            self._dialog.hide()
+            self._dialog.deleteLater()
+            self._held.__exit__(None, None, None)
 
 
 def _gui_thread():
