@@ -49,6 +49,7 @@ ALSO = {
     "Preferences…": "settings options",
     "Log console": "terminal messages",
     "Keyboard shortcuts": "keys",
+    "What's new": "whats changes release notes news",
     "About SolarViewer": "version bug report",
     "Show the whole image": "reset zoom view fit home",
     "Show 1° × 1° of the sky, about the middle of the view": "zoom 1 degree",
