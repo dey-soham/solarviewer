@@ -82,6 +82,7 @@ include = ["solar_radio_image_viewer*"]
 
 [tool.setuptools.package-data]
 "solar_radio_image_viewer.assets" = ["*.png", "*.svg", "*.fits", "*.ttf"]
+"solar_radio_image_viewer.solar_data_downloader" = ["*.md"]
 
 # ---------------------------------------------------------------- dev tools
 
