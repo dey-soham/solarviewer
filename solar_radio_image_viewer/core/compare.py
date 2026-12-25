@@ -880,7 +880,7 @@ class ImagePage(QWidget):
 
         self._layout_actions = {}
         self._layout_group = self._build_layout_group()
-        self.sync_popover = SyncPopover(self)
+        self.sync_popover = SyncPopover(self, self)  # (it goes with the page)
         self._sync_button = sync_button(self)
         self._sync_button.hide()
         # The file-stepping keys, for the active pane ([ ] { })

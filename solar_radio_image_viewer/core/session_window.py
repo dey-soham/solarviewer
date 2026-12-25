@@ -336,6 +336,7 @@ class SessionsMixin:
             button.ensurePolished()
             button.setMinimumWidth(button.sizeHint().width())
         box.exec_()
+        box.deleteLater()  # (it would stay with the window, unseen)
         return {here: True, add: False}.get(box.clickedButton())
 
     def _restore(self, session, files, here, name):

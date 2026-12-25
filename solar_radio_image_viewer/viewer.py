@@ -1148,6 +1148,9 @@ class SolarRadioImageTab(
                 timer.stop()
         self.timeline.close()
         self._drop_copies()
+        zoom_box, self._zoom_box = getattr(self, "_zoom_box", None), None
+        if zoom_box is not None:  # (matplotlib keeps the canvas, and so the tab, for as long as this is there)
+            zoom_box.disconnect_events()
         self.figure.clear()
         self.image_plot = None
         self.current_image_data = None
