@@ -124,3 +124,9 @@ def drift_speed(rate, frequency, harmonic=1, model="Newkirk", times=1.0):
     step = 1e-5 * frequency
     ends = [emission_height(f, harmonic, model, times) for f in (frequency - step, frequency + step)]
     return None if None in ends else rate * (ends[1] - ends[0]) / (2 * step) * R_SUN_KM
+
+
+def speed_text(speed):
+    """A source's ``speed`` (km/s), and how much of the speed of light it is;
+    None is where the model has no source of that frequency."""
+    return "outside the model" if speed is None else f"{speed:,.0f} km/s ({speed / LIGHT_KM_S:.2g} c)"

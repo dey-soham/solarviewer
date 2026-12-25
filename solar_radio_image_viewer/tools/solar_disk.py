@@ -101,6 +101,15 @@ class SolarDiskMixin:
         frequency = plane_frequency(header, self._cached_csys_record)
         return None if frequency is None else frequency / 1e6
 
+    def image_date(self):
+        """When the image shown was observed (a Time), or None if it does not
+        say, or not in words that can be read."""
+        self._refresh_metadata_cache()
+        try:
+            return self._observed_at(self._cached_fits_header or {})
+        except ValueError:
+            return None
+
     def _compute_solar_disk_center(self, shape):
         """Place the solar disk where the Sun is on the image (of ``shape``),
         in its size on that day. Where that is not known it goes to the

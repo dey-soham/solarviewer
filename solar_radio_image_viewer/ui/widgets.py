@@ -412,14 +412,16 @@ class PathEdit(QLineEdit):
 
 
 class NumberEdit(QLineEdit):
-    """A field for a number of any size: shown with six figures, as the main
-    window shows its range, and kept in full. A number counts as it is
-    typed; text that is none goes back to the number on leaving the field."""
+    """A field for a number of any size: shown with six ``figures``, as the
+    main window shows its range, and kept in full. A number counts as it is
+    typed; text that is none goes back to the number on leaving the field.
+    It is empty for NaN."""
 
     valueChanged = pyqtSignal(float)
 
-    def __init__(self, value=0.0, parent=None):
+    def __init__(self, value=0.0, parent=None, figures=6):
         super().__init__(parent)
+        self._figures = figures
         self._value = math.nan
         self.textEdited.connect(self._typed)
         self.editingFinished.connect(self._show)
@@ -451,9 +453,16 @@ class NumberEdit(QLineEdit):
             self._value = value
             self.valueChanged.emit(value)
 
+    def _written(self):
+        if math.isnan(self._value):
+            return ""
+        text = f"{self._value:.{self._figures}g}"
+        # (41302 rather than 4.13e+04, however few its figures)
+        return f"{self._value:.0f}" if "e+" in text and abs(self._value) < 1e6 else text
+
     def _show(self):
         if self._number(self.text()) != self._value:  # (else as it was typed)
-            self.setText(f"{self._value:.6g}")
+            self.setText(self._written())
         # A long number would otherwise show its end, hiding sign and digits
         self.setCursorPosition(0)
 
