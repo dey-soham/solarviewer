@@ -46,6 +46,8 @@ STRAIGHT_LINE = "timeSeries/straightLine", True
 ON_IMAGE = "timeSeries/placesOnImage", False
 TIMES = "plasma"  # the colormap of the times
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
+# What a file says of the centroid
+CENTROID_OF = "the centroid of the pixels round the peak of at least half of it, each weighted by what it has above that half"
 
 
 class SourcePositionPage(CurvesPage):
@@ -93,7 +95,7 @@ class SourcePositionPage(CurvesPage):
         settings = QSettings("SolarViewer", "SolarViewer")
         methods, self.method_buttons = choice(
             (
-                (CENTROID, "Centroid", "The centroid of the pixels round the peak that have at least half of it"),
+                (CENTROID, "Centroid", "The centroid of what is brighter than half the peak, round it"),
                 (GAUSSIAN, "Gaussian", "The centre of a Gaussian fitted to the source, on a ground that may slope"),
             ),
             lambda method: self._choose("method", method),
@@ -556,12 +558,12 @@ class SourcePositionPage(CurvesPage):
         said = []
         if all_quantities:
             said.append(
-                "The centroid is that of the pixels round the peak of at least half of it; the names that begin with fit, "
-                "major and minor are of a Gaussian fitted there on a ground that may slope, own_major and own_minor "
-                "without the beam (0: no wider than the beam)"
+                f"The names that begin with centroid are of {CENTROID_OF}. Those that begin with fit, major and minor are of a "
+                "Gaussian fitted there on a ground that may slope, own_major and own_minor without the beam (0: no wider than "
+                "the beam)"
             )
         elif self._method == CENTROID:
-            said.append("Source: the centroid of the pixels round the peak that have at least half of it")
+            said.append(f"Source: {CENTROID_OF}")
         else:
             said.append("Source: a Gaussian fitted to the pixels round the peak, on a ground that may slope")
         if self.quantity in SIZES and not all_quantities:

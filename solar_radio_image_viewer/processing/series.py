@@ -330,8 +330,8 @@ def track_series(
 
     A source stands out from the noise (source_fit.stands_out): where none does
     only the peak is known, and the row's ``note`` says so.
-    The centroid is that of the pixels round the peak of at least half of it;
-    its errors allow for the noise, and for how it changes which pixels these are.
+    The centroid is that of the pixels round the peak of at least half of it,
+    each weighted by what it has above that half.
     The Gaussian is fitted to the pixels round the peak, on a ground that may
     slope as the disk under a source does; where the brightest pixel is but the
     flank of the disk, to the source that stands out from it

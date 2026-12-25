@@ -105,7 +105,7 @@ class Gaussian(NamedTuple):
 
 
 class Centroid(NamedTuple):
-    """The middle of the pixels of a source, weighted by their values."""
+    """The middle of the pixels of a source that have at least half its peak."""
 
     x: float
     y: float
@@ -183,26 +183,27 @@ def fit_gaussian(block, known, at, beam=None, noise=0.0):
 
 
 def stands_out(values, noise):
-    """Whether the brightest of the pixels ``values`` is of a source, not of
-    noise, whose RMS is ``noise`` (NaN: not known, it is then). A ``noise``
-    measured on the Sun is too much: noise it is only if it is that by the
-    scatter of the ``values`` as well."""
-    peak = float(values.max())
+    """Whether the brightest of the pixels ``values`` (NaN: blank) is of a
+    source, not of noise, whose RMS is ``noise`` (NaN: not known, it is then).
+    A ``noise`` measured on the Sun is too much: noise it is only if it is that
+    by the scatter of the ``values`` as well."""
+    peak = float(np.nanmax(values))
     if not peak < LEAST_PEAK * noise:
         return True
-    scatter = 1.4826 * float(np.median(np.abs(values - np.median(values))))  # (the standard deviation, of noise)
+    known = values[np.isfinite(values)]
+    scatter = 1.4826 * float(np.median(np.abs(known - np.median(known))))  # (the standard deviation, of noise)
     return peak >= LEAST_PEAK * scatter
 
 
 def centroid(block, known, at, beam=None, noise=math.nan):
     """The :class:`Centroid` of the source in ``block`` whose brightest pixel
     is ``at``, above zero: that of the pixels round it of at least half its
-    value, of those that are ``known`` (a mask). ``beam`` and ``noise`` (RMS)
-    are those of fit_gaussian.
+    value, of those that are ``known`` (a mask), each weighted by what it has
+    above that half. ``beam`` and ``noise`` (RMS) are those of fit_gaussian.
 
-    Its error is only partly from the noise of those pixels: more of it comes
-    from which of them are above half the peak, by the noise at the edge, and
-    from the edge being made of whole pixels."""
+    (With all of its value a pixel at the edge counts for much or not at all.
+    A source that stays where it is on the Sun then seemed to go up to a
+    quarter of a pixel to and fro, as the Sun moved through the pixels.)"""
     level = HALF * float(block[at])
     held = patch(known & (block >= level), at)
     # (only the part it is in is looked at, and one more pixel round it)
@@ -211,30 +212,31 @@ def centroid(block, known, at, beam=None, noise=math.nan):
     )
     part = tuple(slice(*ends) for ends in zip(corner, end))
     block, known, held = block[part].astype(np.float64), known[part], held[part]
-    total = block[held].sum()
-    middle = [float((axis * block[held]).sum() / total) for axis in np.nonzero(held)]
+    above = block[held] - level
+    total = above.sum()
+    middle = [float((axis * above).sum() / total) for axis in np.nonzero(held)]
     place = [first + along for first, along in zip(corner, middle)]
     if not math.isfinite(noise) or min(block.shape) < 2:
         return Centroid(*place, None)
 
     from scipy.ndimage import binary_dilation
 
-    # A pixel at the edge counts by how much of it is above the level: its
-    # value may take all of it in, or leave it out
-    steep = sum(np.abs(slope) for slope in np.gradient(np.where(known, block, np.nan)))
-    with np.errstate(invalid="ignore", divide="ignore"):
-        edge = binary_dilation(held) & (np.abs(block - level) < steep / 2)
-        weight = held + np.where(edge, level / steep, 0.0)
     x, y = np.meshgrid(*map(np.arange, block.shape), indexing="ij")
     off = np.stack([x - middle[0], y - middle[1]]) / total
-    slopes = off * weight
-    over_edge = (off * level)[:, edge]
-    # (where the peak goes the level goes, and the edge with it)
-    slopes[:, at[0] - corner[0], at[1] - corner[1]] -= HALF * (over_edge / steep[edge]).sum(axis=1)
+    slopes = off * held
+    # (where the peak goes the level goes, under all of them)
+    slopes[:, at[0] - corner[0], at[1] - corner[1]] -= HALF * slopes.sum(axis=(1, 2))
     cell = math.ceil(max(block.shape) / MOST_CELLS)
     for axis, size in enumerate(block.shape, 1):
         slopes = np.add.reduceat(slopes, np.arange(0, size, cell), axis=axis)
-    covariance = noise**2 * _alike(slopes, beam, cell) + over_edge @ over_edge.T / 12
+    # The edge is made of whole pixels. Summed over those, a slope that ends
+    # anywhere in one is off by its steepness times ½ B₂, the Bernoulli
+    # polynomial of where: 1/720 is the mean of its square
+    steep = sum(np.abs(slope) for slope in np.gradient(np.where(known, block, np.nan)))
+    with np.errstate(invalid="ignore"):
+        edge = binary_dilation(held) & (np.abs(block - level) < steep / 2)
+    off_edge = (off * steep)[:, edge]
+    covariance = noise**2 * _alike(slopes, beam, cell) + off_edge @ off_edge.T / 720
     return Centroid(*place, covariance)
 
 
