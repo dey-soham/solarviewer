@@ -76,6 +76,7 @@ from .core.compare import ImagePage
 from .core.composite import CompositeMixin
 from .core.composite_controls import CompositeCommandsMixin, CompositeControlsMixin
 from .core.composite_layers import CompositeLayersMixin
+from .core.copying import CopyingMixin
 from .core.figure_toolbar import FigureToolbarMixin
 from .core.help import HelpMixin
 from .core.loading import LoadingMixin
@@ -83,7 +84,8 @@ from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.planes import PlanesMixin
 from .core.difference import DifferenceMenuMixin, DifferenceMixin
-from .core.playback import PlaybackMixin
+from .core.overview import OverviewMixin
+from .core.playback import TYPED, PlaybackMixin
 from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
 from .core.session import KeptSessions
@@ -112,6 +114,7 @@ from .processing.plot_style import (
     DEFAULT_SUN_GRID_STYLE,
     clear_figure,
     default_style,
+    leave_users_settings,
 )
 
 logger = logging.getLogger(__name__)
@@ -147,9 +150,7 @@ def update_matplotlib_theme():
     rcParams.update(theme_manager.matplotlib_params)
 
 
-# Initialize matplotlib with default theme
-rcParams["axes.linewidth"] = 1.4
-rcParams["font.size"] = 12
+leave_users_settings()
 update_matplotlib_theme()
 mplstyle.use("fast")
 
@@ -179,6 +180,7 @@ class SolarRadioImageTab(
     CompositeMixin,
     CompositeControlsMixin,
     CompositeLayersMixin,
+    OverviewMixin,
     QWidget,
 ):
     content_changed = pyqtSignal()  # its files, how it reads them or its regions may be others
@@ -1160,6 +1162,8 @@ class SolarRadioImageTab(
             if timer is not None:
                 timer.stop()
         self.timeline.close()
+        if self._overview is not None:
+            self._overview.close_down()
         self.forget_composite()
         self.leave_composite_server()
         self._drop_copies()
@@ -1231,6 +1235,7 @@ class SolarRadioImageViewerApp(
     CompositeCommandsMixin,
     FittingMixin,
     ExportsMixin,
+    CopyingMixin,
     ExternalToolsMixin,
     PresetMenuMixin,
     DifferenceMenuMixin,
@@ -1582,7 +1587,10 @@ class SolarRadioImageViewerApp(
             # Leave a text field so the view keys work again
             current_tab = self.tab_widget.currentWidget()
             if current_tab:
-                current_tab.page.player.stop()
+                player = current_tab.page.player
+                if not (player.playing or isinstance(self.focusWidget(), TYPED)):
+                    current_tab.close_overview()  # (a movie stops first, a field is left first)
+                player.stop()
                 current_tab.dir_entry.restore()  # (a path typed and not opened)
                 current_tab.canvas.setFocus()
         elif (

@@ -62,6 +62,7 @@ from ..ui.widgets import (
     kicker_row,
     link_button,
     segmented,
+    take_comma,
     toggle_row,
     vrule,
 )
@@ -296,6 +297,7 @@ class PanelsMixin:
         inline_unit(self.sun_limit_entry, "′")
         layout.addWidget(limit_label)
         layout.addWidget(self.sun_limit_entry)
+        take_comma(self.threshold_entry, self.sun_limit_entry)
         layout.addWidget(vrule())
         # Both apply to the ratios and the angle only: greyed for the rest. (Hidden,
         # they would move the Stokes buttons under the pointer as one picks.)
@@ -656,6 +658,7 @@ class PanelsMixin:
         gamma_layout.addWidget(self.gamma_slider, 1)
         gamma_layout.addWidget(self.gamma_entry)
         layout.addLayout(gamma_layout)
+        take_comma(self.vmin_entry, self.vmax_entry, self.gamma_entry)
 
         # Radial filter: coronagraph images drawn relative to the median
         # at each distance from the Sun (core/radial_filter.py)
@@ -1006,13 +1009,13 @@ class PanelsMixin:
         return starts
 
     def _export_sub_image(self):
-        """Image > Export Region as Sub-Image."""
+        """File > Export region as > Sub-image…"""
         window = self.window()
         if hasattr(window, "save_sub_image"):
             window.save_sub_image()
 
     def _export_region(self):
-        """Image > Export Region as CASA Region."""
+        """File > Export region as > CASA region file…"""
         window = self.window()
         if hasattr(window, "export_casa_region"):
             window.export_casa_region()

@@ -59,6 +59,9 @@ SYNC_WAYS = (
     ("frames", "Frame stepping", False),
     ("range", "Intensity range", False),
 )
+# A new image is shown whole where the view of the others is fewer of its
+# pixels across: a radio image beside a cutout of an active region
+FEWEST_PIXELS = 12
 
 
 # ------------------------------------------------------------ sky positions
@@ -254,13 +257,6 @@ def region_in(leader, region, pane):
     return corners, _snap(math.degrees(math.atan2(ay - cy, ax - cx)))
 
 
-class _Point:
-    """A mouse event's data position, for the region handlers."""
-
-    def __init__(self, xdata, ydata):
-        self.xdata, self.ydata = xdata, ydata
-
-
 # ---------------------------------------------------------------- the sync
 class PaneSync:
     """What keeps a page's panes together; the page calls it as things
@@ -353,18 +349,19 @@ class PaneSync:
             yield
         finally:
             self._joining = outer
+        note = ""
         if outer is None and pane.current_image_data is not None and pane.linked:
-            self.joined(pane)
+            note = self.joined(pane)
         if outer is None:
             # After "Loaded …": the image may have no sky in common with the rest
-            note = self.page.unfollowed_note()
+            note = self.page.unfollowed_note() or note
             if note:
                 pane.show_status_message(note)
 
     def joined(self, pane):
         """``pane`` has a new image: it is reprojected to the sky frame of
         the panes it follows if it is in the other one, then shows what
-        they show (the active one first)."""
+        they show (the active one first). Returns what there is to say of it."""
         others = [p for p in self.page.panes if p is not pane]
         active = self.page.active_pane
         if active in others:
@@ -372,8 +369,14 @@ class PaneSync:
             others.insert(0, active)
         self._take_frame(pane, others)
         viewer = next((p for p in others if self.can_follow(pane, p)), None)
+        note = ""
         if viewer is not None:
-            self._give_view(viewer, [pane])
+            across = self._pixels_in_view(viewer, pane)
+            if across >= FEWEST_PIXELS:
+                self._give_view(viewer, [pane])
+            elif self.on["view"]:
+                shown = f"{across:.0f} pixels" if across >= 1.5 else "one pixel"
+                note = f"{self.page.letter(pane)} is shown whole: what {self.page.letter(viewer)} shows is {shown} of it"
             self.give_regions(viewer, pane)
         key = pane.range_key()
         ranger = next(
@@ -385,6 +388,16 @@ class PaneSync:
         if ranger is not None:
             vmin, vmax = ranger._last_norm_params[:2]
             self._give_range(vmin, vmax, key, [pane])
+        return note
+
+    @staticmethod
+    def _pixels_in_view(leader, pane):
+        """How many pixels of ``pane``'s image the view of ``leader`` is across,
+        along its longer side."""
+        ax, scales, own = leader._nav_axes(), pixel_scales(leader), pixel_scales(pane)
+        if ax is None or scales is None or own is None or not all(own):
+            return math.inf  # (it cannot be told)
+        return max(np.ptp(limits) * scale / size for limits, scale, size in zip((ax.get_xlim(), ax.get_ylim()), scales, own))
 
     def _take_frame(self, pane, others):
         """``pane`` goes into the sky frame of the first linked pane of

@@ -26,7 +26,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ..core.exports import FIGURES
+from ..core.exports import figure_kinds
 from ..pipeline.spectra_common import file_stem, utc, write_replacing
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
@@ -373,7 +373,7 @@ class TimeSeriesWindow(QDialog):
 
     def export_figure(self):
         """The plot as a figure."""
-        path, _kind = self._ask("Export figure", ".png", *FIGURES)
+        path, _kind = self._ask("Export figure", ".png", *figure_kinds("PNG"))
         if path is None:
             return
         drawing, title = self.page.drawing(), f"{self.page.name}: {self.page.sentence()}"

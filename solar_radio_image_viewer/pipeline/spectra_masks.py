@@ -16,7 +16,6 @@ from PyQt5.QtWidgets import (
     QLabel,
     QComboBox,
     QFormLayout,
-    QDoubleSpinBox,
     QSpinBox,
     QCheckBox,
     QGroupBox,
@@ -26,7 +25,7 @@ from PyQt5.QtWidgets import (
 from ..ui.activity import track_thread
 from ..ui.errors import show_error
 from ..ui.styles import SPACE_M, SPACE_XS
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout
 from .rfi_flagging import FILL_METHODS, channels_alone, why_no_edges
 from .spectra_common import _RemoteRead, file_stem, listed, set_tip, set_usable, write_replacing
 logger = logging.getLogger(__name__)
@@ -551,7 +550,7 @@ class SpectraMasksMixin:
         after = QGroupBox("Extend the flags")
         al = QFormLayout(after)
         al.setContentsMargins(SPACE_M, SPACE_XS, SPACE_M, SPACE_XS)
-        gaps = QDoubleSpinBox()
+        gaps = DecimalSpinBox()
         gaps.setRange(0.0, 0.5)
         gaps.setSingleStep(0.05)
         gaps.setSpecialValueText("off")

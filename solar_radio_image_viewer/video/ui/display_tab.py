@@ -5,7 +5,6 @@ Display tab: colours, range, stretch, size, coordinates and unit.
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QMessageBox,
     QPushButton,
     QSpinBox,
@@ -19,7 +18,7 @@ from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
 from ...ui.looks import RADIO_COLORMAPS
 from ...ui.stretch_combo import StretchCombo
-from ...ui.widgets import NumberEdit, segmented
+from ...ui.widgets import DecimalSpinBox, NumberEdit, segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
@@ -81,7 +80,7 @@ class DisplayTabMixin:
         self.stretch_combo = StretchCombo()
         form.addRow(hint("Stretch"), self.stretch_combo)
 
-        self.gamma_spinbox = QDoubleSpinBox()
+        self.gamma_spinbox = DecimalSpinBox()
         self.gamma_spinbox.setRange(0.1, 10.0)
         self.gamma_spinbox.setSingleStep(0.1)
         self.gamma_spinbox.setValue(1.0)
@@ -170,7 +169,7 @@ class DisplayTabMixin:
         form.addRow(hint("Set from"), controls_row(segmented(self._range_buttons), "of the frame shown", stretch=True))
 
         def percentile(value):
-            box = QDoubleSpinBox()
+            box = DecimalSpinBox()
             box.setRange(0, 100)
             box.setDecimals(1)
             box.setSingleStep(0.5)

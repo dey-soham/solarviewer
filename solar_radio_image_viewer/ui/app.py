@@ -9,6 +9,7 @@ window and each tool launched on its own (``viewds``, ``viewlogs``,
 through here, so they are scaled, themed and fonted alike.
 """
 
+import locale
 import math
 import os
 import re
@@ -16,7 +17,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 
-from PyQt5.QtCore import QSettings, Qt, qInstallMessageHandler
+from PyQt5.QtCore import QLocale, QSettings, Qt, qInstallMessageHandler
 from PyQt5.QtGui import QColor, QPalette
 from PyQt5.QtWidgets import QApplication
 
@@ -247,6 +248,10 @@ def create_app(theme=None, argv=None):
         )
         users_scale = os.environ.get("QT_SCALE_FACTOR")
         _setup_scaling(platform, found)
+        # Numbers have a point and months English names in all windows,
+        # whatever the system's language: a box that expects a comma takes
+        # the point of 12.5 for one between thousands, and the number for 125
+        QLocale.setDefault(QLocale.c())
         in_use = _scale_factor(os.environ.get("QT_SCALE_FACTOR"))
         try:
             with _on_platform(platform):
@@ -259,6 +264,8 @@ def create_app(theme=None, argv=None):
                 os.environ.pop("QT_SCALE_FACTOR", None)
             else:
                 os.environ["QT_SCALE_FACTOR"] = users_scale
+        for what in (locale.LC_NUMERIC, locale.LC_TIME):  # (Qt sets the system's, for C's functions and Python's)
+            locale.setlocale(what, "C")
         app.setProperty(UI_SCALE_PROPERTY, in_use)
         if app.platformName() == "wayland":
             qInstallMessageHandler(_quiet_wayland)
@@ -348,4 +355,7 @@ def apply_theme(app=None):
 
     matplotlib = sys.modules.get("matplotlib")
     if matplotlib is not None:
+        from ..processing.plot_style import leave_users_settings
+
+        leave_users_settings()
         matplotlib.rcParams.update(theme_manager.matplotlib_params)

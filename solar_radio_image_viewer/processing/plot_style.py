@@ -9,12 +9,33 @@ main window's plot.
 """
 
 import copy
+import math
 import os
 
 FONT_FAMILY = ["Inter", "DejaVu Sans"]  # (the second for the signs Inter has not: ☉)
 _ASSETS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 _FONT_FILES = ("Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf", "Inter-Bold.ttf")
 _font_params = None
+_settings_are_ours = False
+
+
+def reset_settings():
+    """Matplotlib's settings as it comes, and times in UT. What a user has put
+    into their matplotlibrc is for their own plots: LaTeX for every text,
+    markers on every line or the time of their country would come into ours."""
+    import matplotlib
+
+    matplotlib.rcdefaults()
+    matplotlib.rcParams["timezone"] = "UTC"  # (which rcdefaults leaves as it was)
+
+
+def leave_users_settings():
+    """:func:`reset_settings`, once in each process that draws, before it has
+    settings of its own (the theme's)."""
+    global _settings_are_ours
+    if not _settings_are_ours:
+        _settings_are_ours = True
+        reset_settings()
 
 
 def font_params():
@@ -330,22 +351,44 @@ def plain_numbers(cb):
     cb.formatter, cb.minorformatter = Plain(), Plain()
 
 
-def strip_beside(ax, gap_pt, width_pt):
+def strip_beside(ax, gap_pt, width_pt, along=()):
     """An axes locator: a strip ``width_pt`` wide and as tall as ``ax`` is
     drawn (the box its image settles into, once its aspect is applied),
     ``gap_pt`` to its right, both in points: right on screen, and in a file
-    of another resolution."""
+    of another resolution. Of one along several axes it is as tall as all of
+    ``along``."""
     from matplotlib.transforms import Bbox
 
     def locate(_axes, _renderer):
-        ax.apply_aspect()
-        figure = ax.get_figure(root=True)
-        box, scale = ax.bbox, figure.dpi / 72.0
-        left = box.x1 + gap_pt * scale
-        strip = Bbox.from_extents(left, box.y0, left + width_pt * scale, box.y1)
+        for beside in (ax, *along):
+            beside.apply_aspect()
+        figure = ax.figure  # (or the part of one that has the axes)
+        boxes, scale = [beside.bbox for beside in along or (ax,)], figure.dpi / 72.0
+        left = ax.bbox.x1 + gap_pt * scale
+        low, high = min(box.y0 for box in boxes), max(box.y1 for box in boxes)
+        strip = Bbox.from_extents(left, low, left + width_pt * scale, high)
         return figure.transSubfigure.inverted().transform_bbox(strip)
 
     return locate
+
+
+def beam_ellipse(ax, major, minor, angle, style):
+    """A beam of this size (pixels), its long axis at ``angle`` (degrees from
+    the image's +x), in the lower left corner of the view: all of it, whichever
+    way it is turned."""
+    from matplotlib.patches import Ellipse
+
+    (x0, x1), (y0, y1) = ax.get_xlim(), ax.get_ylim()
+    along, up = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    wide, tall = math.hypot(major * along, minor * up) / 2, math.hypot(major * up, minor * along) / 2
+    style = {**DEFAULT_BEAM_STYLE, **style}
+    return Ellipse(
+        # (an axis may run backwards)
+        (x0 + 0.05 * (x1 - x0) + math.copysign(wide, x1 - x0), y0 + 0.05 * (y1 - y0) + math.copysign(tall, y1 - y0)),
+        width=major, height=minor, angle=angle, fill=True,
+        edgecolor=style["edgecolor"], facecolor=style["facecolor"],
+        linewidth=style["linewidth"], alpha=style["alpha"],
+    )
 
 
 def clear_figure(figure):
@@ -356,7 +399,8 @@ def clear_figure(figure):
             # The axes, and what is on them, are in memory till Python looks for
             # cycles. An image goes at once, where nothing it has refers to it
             image.remove()
-            image.__dict__.pop("make_image", None)  # (see display_resolution.py)
+            for name in ("make_image", "seen_instead"):  # (see display_resolution.py, composite_look.draw_as)
+                image.__dict__.pop(name, None)
             if image.colorbar is not None:
                 image.colorbar.mappable = image.colorbar = None
         figure.delaxes(ax)

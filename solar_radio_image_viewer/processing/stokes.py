@@ -17,7 +17,7 @@ import numpy as np
 
 from .dependencies import ASTROPY_AVAILABLE, CASA_AVAILABLE
 from .fits_io import is_casa_image
-from .image_meta import casa_info, fits_header
+from .image_meta import casa_info, image_header
 
 logger = logging.getLogger(__name__)
 
@@ -328,7 +328,7 @@ def get_available_stokes(imagename):
     labels = None
     if not is_casa_image(imagename) and ASTROPY_AVAILABLE:
         try:
-            labels = fits_stokes_labels(fits_header(imagename))
+            labels = fits_stokes_labels(image_header(imagename))
         except Exception as e:
             logger.warning(f"Could not detect Stokes from FITS: {e}")
             return ["I"]

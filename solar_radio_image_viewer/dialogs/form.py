@@ -9,10 +9,10 @@ import math
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
-from PyQt5.QtWidgets import QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
+from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
 from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
-from ..ui.widgets import kicker
+from ..ui.widgets import DecimalSpinBox, kicker
 
 
 def field_label(text):
@@ -114,7 +114,7 @@ def box_problem(box):
 
 def width_spin(value):
     """A field for the width of a line, in points."""
-    spin = QDoubleSpinBox()
+    spin = DecimalSpinBox()
     spin.setRange(0.5, 5.0)
     spin.setSingleStep(0.5)
     spin.setDecimals(1)
@@ -124,7 +124,7 @@ def width_spin(value):
 
 
 def opacity_spin(value):
-    spin = QDoubleSpinBox()
+    spin = DecimalSpinBox()
     spin.setRange(0.1, 1.0)
     spin.setSingleStep(0.1)
     spin.setValue(value)

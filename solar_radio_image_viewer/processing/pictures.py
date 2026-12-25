@@ -147,12 +147,9 @@ def image_picture(path, reading, look, place):
     drawn in ``look`` at ``place``. It never raises: ``error`` says what is
     wrong with an image that cannot be shown."""
     try:
-        if not os.path.exists(path):
-            return Picture(path, error="the file is not there any more")
-        if still_being_written(path):
-            return Picture(path, error="it is still being written", coming=True)
-        if fits_kind(path) == SPECTRUM:
-            return Picture(path, error="it is a dynamic spectrum")
+        wrong = unreadable(path)
+        if wrong:
+            return Picture(path, **wrong)
         planes, plane = plane_to_show(path, reading.plane, reading.of_planes)
         reading = reading._replace(plane=plane, of_planes=len(planes))
         with copies_for_now(), _converted(path, reading) as (shown, factor):
@@ -160,6 +157,18 @@ def image_picture(path, reading, look, place):
     except Exception as e:
         logger.info(f"No picture of {path}: {e}")
         return Picture(path, error=why(e))
+
+
+def unreadable(path):
+    """Why the file ``path`` has no picture, as the fields of a Picture that
+    say so; {} if it can have one."""
+    if not os.path.exists(path):
+        return {"error": "the file is not there any more"}
+    if still_being_written(path):
+        return {"error": "it is still being written", "coming": True}
+    if fits_kind(path) == SPECTRUM:
+        return {"error": "it is a dynamic spectrum"}
+    return {}
 
 
 def _picture(path, shown, factor, reading, look, place):

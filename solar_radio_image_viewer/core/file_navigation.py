@@ -204,11 +204,12 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``compared``, ``composite_waits``, ``content_changed``, ``contour_layers``, ``converted_to``,
+    ``_against``, ``canvas``, ``close_overview``, ``compared``, ``composite_waits``,
+    ``content_changed``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``place_in_list``, ``plane``,
-    ``_plane_asked``, ``plane_count``, ``_plane_read``,
+    ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_refresh_overview_button``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
@@ -273,6 +274,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
+                self.close_overview()  # (what was picked is to be seen)
                 self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
                 # (what differs from another image is no picture of the file)
@@ -713,6 +715,7 @@ class FileNavigationMixin:
             button.setEnabled(opened)
             name = button.accessibleName()
             button.setToolTip(f"{name}: {use}" if opened else f"{name}, once an image is open")
+        self._refresh_overview_button()
         self.timeline.show_place()
         self.content_changed.emit()
 

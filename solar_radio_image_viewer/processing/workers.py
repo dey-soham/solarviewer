@@ -96,8 +96,9 @@ def job_starts(job):
 
 def start_worker(started=None):
     """Run first in each worker of these pools: the worker ends when the
-    process that started it does, and astropy uses the time tables it has
-    (see astropy_tables), as in the window's process.
+    process that started it does; astropy uses the time tables it has (see
+    astropy_tables) and Matplotlib its own settings (see plot_style), as in
+    the window's process.
 
     (A worker waits for work for ever: after a crash of the window's process
     it stayed, and with it the forkserver and resource tracker it holds.)"""
@@ -109,8 +110,10 @@ def start_worker(started=None):
             target=_exit_when_ended, args=(parent.sentinel,), name="exit-with-parent", daemon=True
         ).start()
     from .astropy_tables import use_local_tables
+    from .plot_style import leave_users_settings
 
     use_local_tables()
+    leave_users_settings()
 
 
 def _exit_when_ended(sentinel):

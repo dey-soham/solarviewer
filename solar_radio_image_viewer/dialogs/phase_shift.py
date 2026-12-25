@@ -11,7 +11,6 @@ import traceback
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import (
     QCheckBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -29,7 +28,7 @@ from ..ui.background import Cancelled, run_in_background
 from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
-from ..ui.widgets import PathEdit, kicker
+from ..ui.widgets import DecimalSpinBox, PathEdit, kicker
 
 NAMES = "centered_*.fits"  # suggested for the shifted images
 
@@ -107,7 +106,7 @@ class PhaseShiftDialog(BatchWindow):
         sigma_row.setContentsMargins(0, 0, 0, 0)
         sigma_row.setSpacing(8)
         sigma_row.addWidget(self.row_label("Threshold"))
-        self.sigma_spinbox = QDoubleSpinBox()
+        self.sigma_spinbox = DecimalSpinBox()
         self.sigma_spinbox.setRange(1.0, 20.0)
         self.sigma_spinbox.setDecimals(1)
         self.sigma_spinbox.setValue(10.0)

@@ -16,7 +16,14 @@ import os
 
 import astropy.units as u
 import numpy as np
-from astropy.coordinates import GCRS, CartesianDifferential, CartesianRepresentation, EarthLocation, SkyCoord
+from astropy.coordinates import (
+    GCRS,
+    CartesianDifferential,
+    CartesianRepresentation,
+    EarthLocation,
+    HeliocentricMeanEcliptic,
+    SkyCoord,
+)
 from astropy.io import fits
 from astropy.time import Time
 
@@ -36,6 +43,11 @@ def IA():
 KNOWN_OBSERVATORIES = ("LOFAR", "MWA", "MEERKAT", "GMRT", "UGMRT")
 RADEC_HISTORY = "Converted from Helioprojective to RA/Dec with SolarViewer"
 OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
+_ECLIPTIC_KEYS = ("HAEX_OBS", "HAEY_OBS", "HAEZ_OBS")
+_CARRINGTON_KEYS = ("CRLN_OBS", "CRLT_OBS", "DSUN_OBS")
+_SUN_RADIUS = 6.957e8  # metres
+_SDO_AWAY = 0.03  # degrees: its orbit is within 0.017 of the Earth, as the Sun sees it
+_OLD_CARRINGTON = 0.0819  # degrees that Carrington's longitude is too high by in the headers of SDO's first years
 EARTH_TURNS = 7.292115e-5  # radians a second
 
 
@@ -148,19 +160,56 @@ def _at_rest(position, obstime):
     )
 
 
+def observer_angles(header, obstime):
+    """Where the observer of the image with the FITS ``header``, taken at
+    ``obstime``, was, if it says: its OBSERVER_KEYS (Stonyhurst's longitude and
+    latitude in degrees, the distance from the Sun in metres); else None.
+
+    SDO's place is best known by where in the ecliptic it is, as sunpy has it
+    too: the angles beside that, in images of AIA, put the Sun up to 50 arcsec
+    off in RA and Dec. Those of HMI, and AIA's synoptic ones, have Carrington's
+    longitude instead."""
+
+    def numbers(keys, far=lambda place: place[-1]):
+        """Those of the ``keys``, if they are there and ``far`` from the Sun."""
+        try:
+            place = [float(header[key]) for key in keys]
+        except (KeyError, TypeError, ValueError):
+            return None
+        return place if np.isfinite(place).all() and far(place) > _SUN_RADIUS else None
+
+    angles = numbers(OBSERVER_KEYS)
+    if not str(header.get("TELESCOP", "")).startswith("SDO"):
+        return angles
+    ecliptic, carrington = numbers(_ECLIPTIC_KEYS, np.linalg.norm), numbers(_CARRINGTON_KEYS)
+    if ecliptic:
+        from sunpy.coordinates import HeliographicStonyhurst
+
+        place = SkyCoord(CartesianRepresentation(*ecliptic, unit=u.m), frame=HeliocentricMeanEcliptic(obstime=obstime))
+        place = place.transform_to(HeliographicStonyhurst(obstime=obstime))
+        return [float(place.lon.deg), float(place.lat.deg), float(place.radius.to_value(u.m))]
+    if angles or not carrington:
+        return angles
+    from sunpy.coordinates import sun
+
+    # (it is that of T_OBS: the Sun turns by more than SDO is away in two minutes)
+    middle = utc_time(header_time({"T_OBS": header.get("T_OBS")}))
+    longitude = (carrington[0] - sun.L0(obstime if middle is None else Time(middle)).deg + 180) % 360 - 180
+    if longitude > _SDO_AWAY:
+        longitude -= _OLD_CARRINGTON
+    return [float(longitude), *carrington[1:]] if abs(longitude) < _SDO_AWAY else None
+
+
 def _observer_from_header(header, obstime):
-    """The observer of the HGLN_OBS, HGLT_OBS and DSUN_OBS in ``header`` in
-    GCRS, or None if they are not all there."""
-    if not all(key in header for key in OBSERVER_KEYS):
+    """The observer of the image with the FITS ``header`` in GCRS, or None if
+    it does not say where that was (see observer_angles)."""
+    angles = observer_angles(header, obstime)
+    if angles is None:
         return None
     from sunpy.coordinates import HeliographicStonyhurst
 
-    observer = SkyCoord(
-        header["HGLN_OBS"] * u.deg,
-        header["HGLT_OBS"] * u.deg,
-        header["DSUN_OBS"] * u.m,
-        frame=HeliographicStonyhurst(obstime=obstime),
-    )
+    lon, lat, distance = angles
+    observer = SkyCoord(lon * u.deg, lat * u.deg, distance * u.m, frame=HeliographicStonyhurst(obstime=obstime))
     return _at_rest(observer.transform_to(GCRS(obstime=obstime)).cartesian, obstime)
 
 
@@ -236,6 +285,27 @@ def telescope_site(fits_file, header):
     return POS, observatory or _telescope_name(header, named)
 
 
+# What of a FITS header says where its telescope was
+SITE_KEYS = (
+    "TELESCOP", "OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-L", "OBSGEO-B", "OBSGEO-H",
+)
+_telescopes = {}  # those values -> what telescope_site says of an image with them
+
+
+def _telescope_of(fits_file, header):
+    """``telescope_site``, once for all images whose headers say the same of
+    their telescope: CASA opens the image for it."""
+    said = tuple(str(header.get(name)) for name in SITE_KEYS) if header else None
+    if said in _telescopes:
+        return _telescopes[said]
+    found = telescope_site(fits_file, header)
+    if said is not None:
+        if len(_telescopes) >= 64:
+            _telescopes.pop(next(iter(_telescopes)))
+        _telescopes[said] = found
+    return found
+
+
 def site_in_header(header):
     """Where the telescope was, if the FITS ``header`` says so well enough for
     telescope_site to go by it: that place, without CASA; else None."""
@@ -255,30 +325,36 @@ def solar_axes(observer, obstime):
     """Where the Sun's centre, the Sun's west and its north are at ``obstime``
     for ``observer`` (a place in GCRS; None: the Earth's centre): three unit
     vectors in RA/Dec, the rows of the matrix that makes a direction in
-    Solar X/Y (x towards the Sun, y west, z north) of one in RA/Dec."""
+    Solar X/Y (x towards the Sun, y west, z north) of one in RA/Dec. Several
+    times, with a place for each, take little longer than one: a matrix each."""
     from sunpy.coordinates import Helioprojective
 
     if observer is None:
         observer = in_space(None, obstime)
+    times = np.atleast_1d(obstime)
+    count = len(times)
+    twice = np.tile(np.arange(count), 2)
+    observer, times = np.atleast_1d(observer)[twice], times[twice]
     # The centre and a point north of it (at the Sun's distance: a position
     # needs one to be moved to the other frame)
     points = SkyCoord(
-        [0, 0] * u.deg,
-        [0, 0.1] * u.deg,
+        np.zeros(2 * count) * u.deg,
+        np.repeat([0, 0.1], count) * u.deg,
         distance=observer.hcrs.distance,
-        frame=Helioprojective(observer=observer, obstime=obstime),
+        frame=Helioprojective(observer=observer, obstime=times),
     ).transform_to(
         GCRS(
-            obstime=obstime,
+            obstime=times,
             obsgeoloc=observer.cartesian.without_differentials(),
             obsgeovel=observer.velocity.to_cartesian(),
         )
     )
-    centre, north = points.represent_as("unitspherical").to_cartesian().xyz.value.T
-    north = north - (north @ centre) * centre
-    north /= np.linalg.norm(north)
+    centre, north = points.represent_as("unitspherical").to_cartesian().xyz.value.T.reshape(2, count, 3)
+    north = north - np.sum(north * centre, axis=1, keepdims=True) * centre
+    north /= np.linalg.norm(north, axis=1, keepdims=True)
     # (north up, west is to the right: against the sense of RA)
-    return np.array([centre, np.cross(centre, north), north])
+    axes = np.stack([centre, np.cross(centre, north), north], axis=1)
+    return axes[0] if obstime.isscalar else axes
 
 
 def radec_of(direction):
@@ -336,33 +412,42 @@ def sun_axes(image, header, obstime):
 def _sun_for(image, header, obstime):
     """(sun_radec's answer, the axes it is from: None for the Sun seen from
     the Earth's centre)."""
-    from astropy.coordinates import get_sun
-
     try:
         key = (os.path.abspath(image), os.path.getmtime(image), obstime.isot)
     except (OSError, TypeError):
         key = None
     if key in _sun_seen:
         return _sun_seen[key]
-    observer = name = None
+    axes = None
     if key is not None:
         try:
-            observer, name = _quietly(_seen_from, image, header if header is not None else {}, obstime)
-            name = name or "the telescope"
+            axes, name = _quietly(_axes_seen, image, header if header is not None else {}, obstime)
         except Exception as e:
             logger.info("The Sun as seen from the Earth's centre for %s: %s", image, e)
-            observer = name = None
-    if observer is None:
+    if axes is None:
+        from astropy.coordinates import get_sun
+
         sun = get_sun(obstime)
         answer = (float(sun.ra.deg), float(sun.dec.deg), None), None
     else:
-        axes = solar_axes(observer, obstime)
-        answer = (*radec_of(axes[0]), name), axes
+        answer = (*radec_of(axes[0]), name or "the telescope"), axes
     if key is not None:
         if len(_sun_seen) >= 64:
             _sun_seen.pop(next(iter(_sun_seen)))
         _sun_seen[key] = answer
     return answer
+
+
+def _axes_seen(image, header, obstime):
+    """The Sun's axes (see solar_axes) as who took the image saw them, and the
+    name of its telescope (None for an image that names none)."""
+    if names_its_observer(header):
+        observer, name = _seen_from(image, header, obstime)
+        return solar_axes(observer, obstime), name
+    from .sun_seen import axes_from
+
+    site, name = _telescope_of(image, header)
+    return axes_from(site, obstime), name
 
 
 def itrf_to_geodetic(x, y, z, scale_factor=1.0):

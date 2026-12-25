@@ -1,14 +1,16 @@
 """The Sun in many images at once, each as the telescope of its image saw it.
 
-``observer.sun_radec`` says where the Sun's centre was for one image, in some
-20 ms. ``suns_seen`` says it for a batch in about the time of one, the same to
-the last digit, and with it which way the Sun's north pole pointed. From the
-two, ``solar_xy`` gives positions on the sky as Solar X/Y.
+``observer.sun_radec`` says where the Sun's centre was for one image.
+``suns_seen`` says it for a batch in about the time of one, the same to the
+last digit, and with it which way the Sun's north pole pointed. From the
+two, ``solar_xy`` gives positions on the sky as Solar X/Y. ``axes_from``
+has the images of a series, one after the other, share that work.
 
 Nothing here loads CASA or sunpy until it is used.
 """
 
 import logging
+import math
 from datetime import timedelta
 from typing import NamedTuple
 
@@ -17,20 +19,27 @@ import numpy as np
 from astropy.coordinates import GCRS, SkyCoord
 from astropy.time import Time
 
-from .observer import _quietly, _seen_from, in_space, names_its_observer, site_in_header, telescope_site
+from .observer import (
+    SITE_KEYS,
+    _quietly,
+    _seen_from,
+    in_space,
+    names_its_observer,
+    site_in_header,
+    solar_axes,
+    telescope_site,
+)
 from .sun_globe import R_SUN_M
 
 logger = logging.getLogger(__name__)
 
-# What of a FITS header says where its telescope was
-_SITE_KEYS = (
-    "TELESCOP", "OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-L", "OBSGEO-B", "OBSGEO-H",
-)
 _sites = {}  # those values (or a CASA image's) -> the telescope's EarthLocation, None if unknown
 _MOST_SITES = 64
 # Between two times this far apart (s) the Sun goes straight, to 0.01 arcsec
 _STRIDE_S = 600
 _strides = {}  # (where it was seen from, the start of a stride) -> its SunSeen then and at the end
+_STRIDES_A_DAY = 86400 // _STRIDE_S
+_axes = {}  # (a telescope's place, a stride) -> the Sun's axes at the four times about it
 # How far north of the Sun's centre the point is that shows which way north is
 _NORTH_ARCSEC = 900.0
 
@@ -121,7 +130,7 @@ def site_of(path, header, record=None):
 def _telescope(header, record):
     """What of an image says where its telescope was, as a key."""
     if header:
-        return tuple(str(header.get(name)) for name in _SITE_KEYS)
+        return tuple(str(header.get(name)) for name in SITE_KEYS)
     return str((record or {}).get("telescope")), str((record or {}).get("telescopeposition"))
 
 
@@ -195,6 +204,35 @@ def axes_of(sun):
     centre = np.array([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)])
     east = np.array([-np.sin(ra), np.cos(ra), 0.0])
     north = np.cos(angle) * np.cross(centre, east) + np.sin(angle) * east
+    return np.array([centre, np.cross(centre, north), north])
+
+
+def axes_from(site, obstime):
+    """The Sun's axes in RA/Dec (``observer.solar_axes``) at ``obstime`` for a
+    telescope at ``site``, an EarthLocation: from a cubic through those at four
+    times ten minutes apart, 1e-6 arcsec from its own. The four are worked
+    out in the time of one, and are there for the next images."""
+    place = obstime.utc.mjd * _STRIDES_A_DAY
+    stride = math.floor(place)
+    key = (*(axis.to_value(u.m) for axis in site.geocentric), stride)
+    if key not in _axes:
+        times = Time((stride + np.arange(-1, 3)) / _STRIDES_A_DAY, format="mjd", scale="utc")
+        try:
+            known = solar_axes(in_space(site, times), times)
+        except Exception as e:  # (one of the four in a time no table covers)
+            logger.info("The Sun at four times about %s: %s", obstime.isot, e)
+            return solar_axes(in_space(site, obstime), obstime)
+        if len(_axes) >= _MOST_SITES:
+            _axes.pop(next(iter(_axes)))
+        _axes[key] = known
+    x = place - stride
+    shares = (
+        -x * (x - 1) * (x - 2) / 6, (x + 1) * (x - 1) * (x - 2) / 2, -(x + 1) * x * (x - 2) / 2, (x + 1) * x * (x - 1) / 6,
+    )
+    centre, _west, north = np.tensordot(shares, _axes[key], 1)
+    centre = centre / np.linalg.norm(centre)
+    north = north - (north @ centre) * centre
+    north = north / np.linalg.norm(north)
     return np.array([centre, np.cross(centre, north), north])
 
 

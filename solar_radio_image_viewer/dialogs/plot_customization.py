@@ -7,7 +7,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -21,7 +20,7 @@ from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QIcon, QPixmap
 
 from ..processing.plot_style import DEFAULT_PLOT_SETTINGS
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..ui.styles import SPACE_M, set_hand_cursor, theme_manager, themed
 from .form import field_label, form_block, swatch_icon, width_spin
 
@@ -168,7 +167,7 @@ class PlotCustomizationDialog(QDialog):
         layout.addWidget(auto)
         grid = form_block(layout, "Margins (fraction of the figure)", pairs=2, longest=LONGEST)
         for place, (name, key, low, high, tip) in enumerate(MARGINS):
-            margin = QDoubleSpinBox()
+            margin = DecimalSpinBox()
             margin.setRange(low, high)
             margin.setSingleStep(0.01)
             margin.setDecimals(3)

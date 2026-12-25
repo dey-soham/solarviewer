@@ -22,8 +22,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# Who saw the Sun, in the header of a helioprojective image
-OBSERVER_KEYS = ("HGLN_OBS", "HGLT_OBS", "DSUN_OBS")
 # An image wider than this (degrees) is that of a heliospheric imager. (Those
 # of LASCO C3, 16 degrees wide, are read in arcseconds by custom)
 WIDE_FIELD = 18
@@ -179,21 +177,15 @@ def other_frame(lon, lat, kind, header):
     them (coordinates/helioprojective.py)."""
     import astropy.units as u
     from astropy.coordinates import GCRS, SkyCoord
-    from sunpy.coordinates import HeliographicStonyhurst, Helioprojective, sun
+    from sunpy.coordinates import Helioprojective, sun
 
-    from ..coordinates.observer import image_time
+    from ..coordinates.observer import _observer_from_header, image_time
 
     obstime = image_time(header)
-    if all(key in header for key in OBSERVER_KEYS):
-        observer = SkyCoord(
-            header["HGLN_OBS"] * u.deg,
-            header["HGLT_OBS"] * u.deg,
-            header["DSUN_OBS"] * u.m,
-            frame=HeliographicStonyhurst(obstime=obstime),
-        )
-        place = observer.transform_to(GCRS(obstime=obstime)).cartesian.without_differentials()
-        radec = GCRS(obstime=obstime, obsgeoloc=place)
-        distance = header["DSUN_OBS"] * u.m
+    observer = _observer_from_header(header, obstime)
+    if observer is not None:
+        radec = GCRS(obstime=obstime, obsgeoloc=observer.cartesian.without_differentials())
+        distance = observer.hcrs.distance
     else:
         observer = "earth"
         radec = GCRS(obstime=obstime)
@@ -224,12 +216,12 @@ def _equinox(header):
     image are of 1950. Without a header (a CASA image) they are taken to be it."""
     from ..coordinates.sky_grid import sky_wcs
     from .image_meta import header_frame, header_time, utc_time
-    from .layer_geometry import _to_j2000
+    from .layer_geometry import to_j2000
 
     if not header or header_frame(header) != "radec":
         return None
     try:
-        return _to_j2000(sky_wcs(header), utc_time(header_time(header)))
+        return to_j2000(sky_wcs(header), utc_time(header_time(header)))
     except ValueError:  # (of the day, say, in which nothing here is converted)
         return None
 

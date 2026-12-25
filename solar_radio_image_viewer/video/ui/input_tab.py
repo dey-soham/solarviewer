@@ -320,6 +320,9 @@ class InputTabMixin:
         if self.remote is not None:
             text += f" on {self.remote.label}"
         notes = [f"{plan.casa} CASA"] if plan.casa else []
+        unticked = sum(path in self._excluded_frames for path in plan.input_files)
+        if unticked:
+            notes.append(f"{len(plan.input_files) - unticked} ticked on the Frames tab")
         if plan.others:
             notes.append(f"{counted(plan.others, 'other file')} left out")
         if notes:

@@ -526,7 +526,8 @@ def _front_window():
 
 
 def _window_of(parent):
-    if _alive(parent):
+    # (no widget: a pane's stand-in, while a figure is saved, core/pane_figure.py)
+    if isinstance(parent, QWidget) and _alive(parent):
         window = parent.window()
         if window.isVisible():
             return window

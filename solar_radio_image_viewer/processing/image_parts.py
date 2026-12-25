@@ -21,7 +21,7 @@ from .fits_io import (
     repacking,
     write_with_beams,
 )
-from .image_meta import beam_shown, casa_info, header_frequency, set_time
+from .image_meta import beam_shown, casa_info, plane_frequency, set_time
 from .maps import beam_arcsec
 from .planes import casa_planes, header_of, header_planes
 from .regions import region_pixels
@@ -112,7 +112,7 @@ def write_plane(imagename, outfile, plane):
     if many_beams:
         _give_beam(header, imagename, planes.channel(plane))
     frequency = planes[plane].frequency
-    if frequency is not None and header_frequency(header) != frequency:
+    if frequency is not None and plane_frequency(header) != frequency:
         header["FREQ"], header["FREQUNIT"] = frequency, "Hz"  # (of an axis of velocities)
     for key in STORAGE_KEYS:
         header.remove(key, ignore_missing=True)
@@ -139,7 +139,7 @@ def _plane_header(header, stokes):
     """The FITS ``header`` for the ``stokes`` product of its image alone, a
     plane of two axes: the frequency is kept by its keyword."""
     plane = header.copy()
-    frequency = header_frequency(header)
+    frequency = plane_frequency(header)
     for key in list(plane):
         axes = re.fullmatch(
             r"(?:NAXIS|CTYPE|CRVAL|CDELT|CRPIX|CUNIT|CROTA)(\d)|(?:PC|CD)0*(\d)_0*(\d)", key
@@ -155,6 +155,21 @@ def _plane_header(header, stokes):
     plane["STOKES"] = stokes
     plane["BUNIT"] = product_unit(stokes, header.get("BUNIT"))
     return plane
+
+
+def with_stokes_axis(header, data, stokes):
+    """The FITS (header, data) of an image of two axes, its ``stokes`` plane,
+    with an axis that says so: one without is taken for Stokes I, here and
+    elsewhere. As it is if it is that, or a product no code of FITS stands
+    for (a ratio, L)."""
+    code = next((code for code, label in FITS_STOKES_CODES.items() if label == stokes), None)
+    if stokes == "I" or code is None:
+        return header, data
+    header = header.copy()
+    header["CTYPE3"], header["CRVAL3"], header["CDELT3"], header["CRPIX3"] = "STOKES", float(code), 1.0, 1.0
+    if "WCSAXES" in header:
+        header["WCSAXES"] = 3
+    return header, data[np.newaxis]
 
 
 def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plane=0, against=None):
@@ -185,7 +200,8 @@ def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plan
             header.add_history(line)
         if read.compared.kind == "ratio":
             header.remove("BUNIT", ignore_missing=True)
-    fits.writeto(outfile, read.pix.T, header, overwrite=True)
+    header, data = with_stokes_axis(header, read.pix.T, stokes)
+    fits.writeto(outfile, data, header, overwrite=True)
 
 
 def cut_region(imagename, outfile, box, region=None):

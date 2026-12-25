@@ -27,7 +27,7 @@ from itertools import chain, islice, takewhile, zip_longest
 from typing import NamedTuple, Optional
 
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QCoreApplication, QEvent, QObject, QSettings, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
@@ -96,6 +96,7 @@ class PictureStore(QObject):
     with the same arguments, the picture is there at once."""
 
     made = pyqtSignal(object)  # the job whose picture is there now
+    cleared = pyqtSignal()  # they were forgotten, and all that was found from them is out of date
     _ended = pyqtSignal(object, object)  # a job and its future, from a thread
 
     def __init__(self):
@@ -106,8 +107,13 @@ class PictureStore(QObject):
         self._making = set()
         self._no_room = set()  # jobs wanted whose pictures had to go for more urgent ones
         self._lost = set()  # jobs that were in the processes when one of them ended
-        self._ended.connect(self._take, Qt.QueuedConnection)
         self._rested = QTimer(self, singleShot=True, interval=RESTED_MS)
+        # The start of SolarViewer imports this module on a thread that then
+        # ends: there no picture would ever arrive, and no timer go off
+        app = QCoreApplication.instance()
+        if app is not None:
+            self.moveToThread(app.thread())
+        self._ended.connect(self._take, Qt.QueuedConnection)
         self._rested.timeout.connect(self._rest)
 
     def want(self, who, jobs):
@@ -137,6 +143,7 @@ class PictureStore(QObject):
         """Forget them all (a file was written again under its name)."""
         self._pictures.clear()
         self._bytes = 0
+        self.cleared.emit()
 
     def _send(self):
         """Have the most urgent ones made that are not there, those of each

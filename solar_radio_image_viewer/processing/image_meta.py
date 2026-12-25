@@ -73,13 +73,6 @@ def casa_obs_time(csys):
     return Time(mjd, ahead / 86400, format="mjd", scale=scale).utc
 
 
-def header_frequency(header):
-    """The frequency (Hz) of a FITS image's first channel, or None if its
-    header names none: what plane_frequency says of it, and with it the title
-    of the image and a series."""
-    return plane_frequency(header)
-
-
 def header_frame(header):
     """What the sky axes of a FITS ``header`` are in: "solar" (Solar X/Y),
     "radec" or None."""

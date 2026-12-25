@@ -21,12 +21,13 @@ from typing import NamedTuple
 import numpy as np
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
 from ..processing.image_meta import fits_header, pixel_scales_deg
 from ..processing.image_parts import cut_region, write_shown
 from ..processing.maps import convert_unit
-from ..processing.stokes import get_available_stokes, unit_name
+from ..processing.stokes import get_available_stokes, unit_name, uses_rms
 from ..processing.workers import reason
 from ..tools.geometry import box_outline
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -47,12 +48,13 @@ class FileKind(NamedTuple):
 FITS = FileKind("FITS files", (".fits", ".fit", ".fts", ".fits.gz"))
 CASA_IMAGE = FileKind("CASA images", (".image", ".im"))
 CASA_REGION = FileKind("CASA regions", (".crtf",))
-FIGURES = (
-    FileKind("PNG files", (".png",)),
-    FileKind("PDF files", (".pdf",)),
-    FileKind("SVG files", (".svg",)),
-)
-FIGURE_DPI = 300
+
+
+def figure_kinds(first):
+    """The kinds of files a figure is saved as, ``first`` ("PNG"...) at first."""
+    kinds = sorted(figure_files.KINDS, key=lambda kind: kind != first)
+    return [FileKind(f"{kind} files", figure_files.KINDS[kind]) for kind in kinds]
+
 
 # What the sky frame or unit an image is converted to adds to its name
 CONVERTED = {"solar": "_hpc", "radec": "_radec", "k": "_TB", "jy": "_flux"}
@@ -360,6 +362,19 @@ class ExportsMixin:
             return None
         return tab
 
+    def _drawn_panes(self, tab):
+        """The panes of ``tab``'s page that have an image, drawn as their
+        controls are: pane -> (row, column). None, having said so, while that
+        of ``tab`` is yet to be drawn."""
+        panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
+        for pane in panes:
+            if pane._plot_pending() and not pane._plot_put_off():
+                pane.plot_from_controls()
+        if tab.image_plot is None:
+            self.statusBar().showMessage("The image is being drawn: try again in a moment", 8000)
+            return None
+        return {pane: place for pane, place in panes.items() if pane.image_plot is not None}
+
     def _tab_with_region(self):
         """The current tab, or None if no region is drawn on it, having said so."""
         tab = self._tab_to_export()
@@ -368,9 +383,9 @@ class ExportsMixin:
             return None
         return tab
 
-    def _ask_where(self, tab, title, name, *kinds, also=()):
+    def _ask_where(self, *asked, **more):
         """The path alone of ``ask_where_and_how``."""
-        return self.ask_where_and_how(tab, title, name, *kinds, also=also)[0]
+        return self.ask_where_and_how(*asked, **more)[0]
 
     def ask_where_and_how(self, tab, title, name, *kinds, also=(), parent=None):
         """Ask where to save an export of ``tab``'s image: beside its file and
@@ -421,39 +436,62 @@ class ExportsMixin:
         return path, how
 
     @contextmanager
-    def _saving(self, tab, what):
-        """While ``what`` of ``tab``'s image is saved: say so if that fails,
-        or is cancelled."""
+    def _saving(self, tab, what, parent=None):
+        """While ``what`` of ``tab``'s image is saved: say so, over the window
+        ``parent`` that saves it, if that fails or is cancelled."""
         try:
             yield
         except Cancelled:
             self.statusBar().showMessage("Export cancelled")
         except Exception as e:
-            _export_failed(self, tab, what, e)
+            _export_failed(parent or self, tab, what, e)
 
-    def _saved(self, what, path, *notes):
+    def _saved(self, what, path, *notes, parent=None):
         """Say that ``what`` is saved, and what the user may not expect of it."""
         QMessageBox.information(
-            self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
+            parent or self, "Exported", "\n\n".join([f"{what} saved to\n{path}", *filter(None, notes)])
         )
 
     # ------------------------------------------------------------ the figure
     def export_data(self):
-        """File > Export figure: the plot as it looks, as a picture."""
+        """File > Export figure…: the plot as a picture, for a paper, a slide
+        or as it is on the screen."""
         tab = self._tab_to_export()
-        if tab is None:
+        panes = self._drawn_panes(tab) if tab is not None else None
+        if panes is None:
             return
+        from ..dialogs.export_figure import ExportFigureDialog
+
+        dialog = ExportFigureDialog(self, tab, panes, self._save_figure)
+        dialog.exec_()
+        dialog.deleteLater()
+
+    def _save_figure(self, dialog):
+        """Save the figure drawn in the Export figure ``dialog``: asks for the
+        file, whose name says of which kind it is. Whether it is saved."""
+        panes, choices = list(dialog.panes()), dialog.choices
+        tab = panes[0]
         name = _export_name(tab, *tab.converted_to(), alone=True)
         name += "_composite" if tab.shown_composite() is not None else _product_suffix(tab)
-        others = tuple(f".{kind}" for kind in tab.figure.canvas.get_supported_filetypes())
-        path = self._ask_where(tab, "Export figure", f"{name}.png", *FIGURES, also=others)
+        if len(panes) > 1:
+            name += f"_{len(panes)}_images"
+        kinds = figure_kinds(choices.kind)
+        path = self._ask_where(
+            tab,
+            "Export figure",
+            name + kinds[0].extensions[0],
+            *kinds,
+            also=tuple(end for ends in figure_files.ALSO.values() for end in ends),
+            parent=dialog,
+        )
         if path is None:
-            return
-        with self._saving(tab, "the figure"):
-            # The figure is the window's: it cannot be drawn on another thread
-            with busy(f"Saving {_name(path)}…", self), tab.figure_to_save():
-                tab.figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
-            self._saved("Figure", path)
+            return False
+        with self._saving(tab, "the figure", parent=dialog):
+            with busy(f"Saving {_name(path)}…", dialog), _written(dialog, path) as partial:
+                dialog.page.write(partial, figure_files.kind_of(path), choices.dpi, choices.transparent)
+            self._saved("Figure", path, parent=dialog)
+            return True
+        return False
 
     # ------------------------------------------------------------- the image
     def export_as_fits(self):
@@ -631,6 +669,10 @@ class ExportsMixin:
                         sun_radius,
                         tab.plane if cube else 0,
                     )
+                elif tab.converted_to()[0] == "radec" and not uses_rms(product):
+                    # The file is in Solar X/Y: not there and back again (but for a
+                    # ratio, which counts in the noise of a box in what is shown)
+                    self._write_from_file(tab, partial, product)
                 else:
                     _reproject(
                         self,
@@ -655,9 +697,31 @@ class ExportsMixin:
                 f"It holds what is shown ({shown}), not the other {' and '.join(others)}." if others else "",
             )
 
+    def _write_from_file(self, tab, path, product):
+        """The ``product`` of the file ``tab`` shows a view of, in the unit it
+        is shown in, as the FITS file ``path``: its pixels are the file's."""
+        source, unit = tab.source_path(), tab.converted_to()[1]
+        label = f"Writing {tab.shown_name()}"
+        job = write_shown, source, path, product, 0, (0, 1, 0, 1), 0, tab.plane
+        if unit is None:
+            run_in_background(self, f"{label}…", *job)
+            return
+        with tempfile.TemporaryDirectory(prefix="solarviewer_export_") as folder:
+            plane = os.path.join(folder, "plane.fits")
+            run_in_background(self, f"{label} (step 1 of 2)…", *job[:2], plane, *job[3:])
+            run_in_background(
+                self,
+                f"{label} (step 2 of 2)…",
+                convert_unit,
+                plane,
+                path,
+                "K" if unit == "k" else "Jy/beam",
+                source if tab.plane_count > 1 else None,  # (one factor for the planes of a cube)
+            )
+
     # ------------------------------------------------------------ the region
     def save_sub_image(self):
-        """Image > Export region as sub-image: the image's pixels in the
+        """File > Export region as > Sub-image…: the image's pixels in the
         region, in all its planes."""
         tab = self._tab_with_region()
         if tab is None:
@@ -697,12 +761,12 @@ class ExportsMixin:
             )
 
     def export_casa_region(self):
-        """Image > Export region as CASA region."""
+        """File > Export region as > CASA region file…"""
         tab = self._tab_with_region()
         if tab is None:
             return
         name = f"{image_stem(tab.source_path())}_region.crtf"
-        path = self._ask_where(tab, "Export region as CASA region", name, CASA_REGION)
+        path = self._ask_where(tab, "Export region as CASA region file", name, CASA_REGION)
         if path is None:
             return
         on_the_sky = tab.converted_to()[0] is not None
