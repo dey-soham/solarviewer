@@ -182,7 +182,7 @@ class PlanesMixin:
     ``compared``, ``contour_layers``, ``_conversion_failed``,
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``_drop_copies``,
-    ``image_file``, ``imagename``,
+    ``end_passing``, ``image_file``, ``imagename``,
     ``on_visualization_changed``, ``page``, ``_prefetch_neighbour_files``,
     ``range_locked``, ``range_rule``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``_shown_display``, ``shown_name``,
@@ -257,6 +257,7 @@ class PlanesMixin:
         own = self.source_path(imagename) == imagename
         plane = read.plane if own else self._plane_to_read()[0]
         if plane != self.plane:
+            self.end_passing()  # (of another image are the numbers that waited until a movie stops)
             for layer in self.contour_layers:  # (those of the image itself are of its plane)
                 if layer["source"] == "same":
                     forget_loaded(layer)
