@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QToolButton,
+    QWidget,
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
@@ -127,7 +128,7 @@ class _CanvasBar(QFrame):
     def fit(self):
         if self._fitting or self.layout() is None:
             return
-        self._fitting = True
+        self._fitting, before = True, self._step
         try:
             need = self._need()
             if self._needs.get(self._step) != need:
@@ -144,6 +145,18 @@ class _CanvasBar(QFrame):
                     break
         finally:
             self._fitting = False
+        if self._step != before:
+            self._lay_out()
+
+    def _lay_out(self):
+        """Give the buttons the room their new look takes at once, the inner
+        layouts first (an outer one asks them only once they are done). Qt
+        comes to it after the image is drawn for its new size: till then they
+        would stand squeezed, or apart, in the room they had."""
+        for widget in reversed(self.findChildren(QWidget)):
+            if widget.layout() is not None:
+                widget.layout().activate()
+        self.layout().activate()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
