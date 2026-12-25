@@ -146,6 +146,8 @@ class Files:
         """Where the file that ``name`` gave ``named`` for is now; its old path
         if it is nowhere (see ``is_there``)."""
         path, beside = named.get("path") or "", named.get("beside")
+        if self.folder and path and not os.path.isabs(path):  # (written by hand: beside the session)
+            path = os.path.normpath(os.path.join(self.folder, path))
         if not self.folder or not beside or not isinstance(beside, str):
             return path
         near = os.path.normpath(os.path.join(self.folder, beside))
@@ -199,7 +201,8 @@ def read_session(path):
     except (OSError, UnicodeDecodeError) as e:
         raise SessionError(f"{name} could not be read: {getattr(e, 'strerror', None) or 'it is not text'}.") from None
     try:
-        session = json.loads(text)
+        # (NaN and Infinity are not JSON, but Python reads them: null, as plain() has them)
+        session = json.loads(text, parse_constant=lambda _name: None)
     except ValueError as e:
         where = f" (line {e.lineno}: {e.msg})" if isinstance(e, json.JSONDecodeError) else ""
         raise SessionError(f"{name} is not a SolarViewer session, or it was cut short{where}.") from None
@@ -281,9 +284,9 @@ def images_in(session):
     """The ``file`` of every pane of ``session`` that shows one."""
     return [
         pane["file"]
-        for tab in session.get("tabs", [])
-        for pane in tab.get("panes") or []
-        if isinstance(pane, dict) and isinstance(pane.get("file"), dict)
+        for tab in session["tabs"]
+        for pane in tab["panes"]
+        if pane and pane.get("file") and pane["file"].get("path")
     ]
 
 

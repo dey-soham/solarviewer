@@ -24,6 +24,7 @@ from ..ui.empty_canvas import LastSession, when
 from ..ui.errors import IMAGE_NEEDED, show_error
 from ..ui.recent_files import REOPEN_AT_START, ask_disk, forget_image, last_image_folder, remember_session
 from ..version import __version__
+from .compare import MAX_PANES
 from .session import (
     FORMAT,
     SUFFIX,
@@ -345,11 +346,14 @@ class SessionsMixin:
         tabs = {}  # the tab's place in the session -> (its state, its panes that can open, by slot)
         for place, tab in enumerate(session["tabs"]):
             panes = {}
-            for slot, state in enumerate(tab.get("panes") or []):
-                named = state.get("file") if isinstance(state, dict) else None
-                if not isinstance(named, dict):
+            for slot, state in enumerate(tab["panes"]):
+                named = state and state.get("file")
+                if not named or not named.get("path"):
                     continue
-                if "server" in named or files.is_there(files.find(named)):
+                if slot >= MAX_PANES:  # (written into the file by hand)
+                    name_of_it = os.path.basename(named["path"])
+                    refused.append((f"{name_of_it} is not opened: a tab holds {MAX_PANES} images at most.", None))
+                elif "server" in named or files.is_there(files.find(named)):
                     panes[slot] = state
                 else:
                     refused.append((f"{files.find(named)} does not exist.", None))
@@ -398,7 +402,7 @@ class SessionsMixin:
     def _page_for(self, tab, states, place):
         """A new page for ``tab``, behind the one shown, and its panes for
         ``states``, by their slots, still empty."""
-        page = self.add_new_tab(str(tab.get("name") or "Tab"), place=place).page
+        page = self.add_new_tab("Tab", place=place).page
         panes = page.arrange(tab.get("layout"), list(states), tab.get("axes"), tab.get("colorbar"))
         for slot, pane in panes.items():
             pane.linked = False  # (until all are there: no pane follows one that opens)
@@ -452,7 +456,8 @@ class SessionsMixin:
                 page.remove_pane(pane)
         active = there.get(tab.get("active_pane")) or next(iter(there.values()))
         page.set_active_pane(active)
-        self.tab_widget.tabBar().rename(self.tabs.index(page), str(tab.get("name") or ""))
+        name = tab.get("name")
+        self.tab_widget.tabBar().rename(self.tabs.index(page), name if isinstance(name, str) else "")
         for index in range(page.inspector_tabs.count()):
             if page.inspector_tabs.tabText(index) == tab.get("inspector") and page.inspector_tabs.isTabVisible(index):
                 page.inspector_tabs.setCurrentIndex(index)
@@ -489,6 +494,8 @@ class SessionsMixin:
             return
         if cancelled:
             said = f"Cancelled: {shown} of {total} images opened"
+        elif not total:
+            said = f"There are no images in {name}"
         else:
             what = "Last session" if name == LAST_SESSION else name
             some, of = (f"{shown} of {total}", total) if refused else (shown, shown)

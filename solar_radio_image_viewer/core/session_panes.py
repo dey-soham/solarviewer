@@ -35,7 +35,8 @@ def open_as_kept(pane, state, path, files, image=None):
     one of a server's) in the empty ``pane`` as ``state``, its entry in a
     session, has it. Returns what on_visualization_changed does."""
     restore_pane(pane, state, files)
-    kept = state.get("image") or {}
+    kept = state.get("image")
+    kept = kept if isinstance(kept, dict) else {}
     # (a view that only a later version knows is left: the file's own is shown)
     frame, unit = (kept.get(name) if str(kept.get(name)) in CONVERTING else None for name in ("frame", "unit"))
     if image is None:  # (the images of a server have no timeline)
