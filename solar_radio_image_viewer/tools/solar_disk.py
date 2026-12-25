@@ -177,6 +177,8 @@ class SolarDiskMixin:
             levels = self.plasma_levels(x, y, self.disk_radius(), self.image_frequency())
             if levels is not None:
                 levels.on(ax)
+            if self.disk_is_outside((x, y)):
+                self.show_status_message("The solar disk is outside this image")
             self._say_if_disk_is_a_guess()
         except Exception as e:
             logger.error(f"Error drawing solar disk: {e}")
@@ -187,6 +189,12 @@ class SolarDiskMixin:
         if self.current_wcs:
             return self.solar_disk_diameter_arcmin / 120.0 / pixel_scales_deg(self.current_wcs)[0]
         return min(self.current_image_data.shape) / 8
+
+    def disk_is_outside(self, centre):
+        """Whether the disk, with its ``centre`` (x, y) there, is beside the
+        image shown, all of it."""
+        beside = [max(-at, at - size, 0) for at, size in zip(centre, self.current_image_data.shape)]
+        return math.hypot(*beside) > self.disk_radius()
 
     def disk_artists(self, x, y, radius):
         """The disk of this centre and radius (pixels), for some axes to add."""
