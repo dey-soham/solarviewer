@@ -8,7 +8,7 @@ import os
 from dataclasses import asdict, dataclass, field, fields
 from tempfile import TemporaryDirectory
 
-from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSettings, QSizeF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QMimeData, QPointF, QRectF, QSettings, QSize, QSizeF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
@@ -21,6 +21,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..core.figure_page import INCH, NoRoom, draw_page
@@ -29,7 +30,7 @@ from ..processing.figure_files import KINDS, MOST_PIXELS, OF_PIXELS
 from ..ui.busy import busy, is_busy
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, palette_for, set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import ScrollPage, button_bar, dialog_layout, segmented
 from .form import field_label, form_block
 
 SETTING = "figure_export"
@@ -139,7 +140,9 @@ class ExportFigureDialog(QDialog):
         left.addWidget(self.size_label)
         columns.addLayout(left, 1)
 
-        right = QVBoxLayout()
+        settings = QWidget()
+        right = QVBoxLayout(settings)
+        right.setContentsMargins(0, 0, 0, 0)
         right.setSpacing(SPACE_L)
         if len(places) > 1:
             self._add_what(right)
@@ -148,7 +151,8 @@ class ExportFigureDialog(QDialog):
         self._add_shown(right)
         self._add_file(right)
         right.addStretch()
-        columns.addLayout(right)
+        self.settings_page = SettingsPage(settings)
+        columns.addWidget(self.settings_page)
 
         box, self.buttons = button_bar(
             primary=("Save…", self._on_save), secondary=("Cancel", self.reject), extras=[("Copy", self.copy)]
@@ -462,6 +466,26 @@ class ExportFigureDialog(QDialog):
         self.choices.keep()
         self._follow_kind()  # (the size alone: it may say so already)
         self.size_label.setText(f"{self.size_label.text()} · Copied")
+
+
+class SettingsPage(ScrollPage):
+    """The choices beside the preview: as wide as they are, and scrolled in a
+    window too low for all of them."""
+
+    def __init__(self, body):
+        super().__init__(body)
+        self.verticalScrollBar().rangeChanged.connect(self._keep_clear)
+
+    def _keep_clear(self, lowest, highest):
+        """A gap to the scroll bar; without one they end where the buttons
+        under them do."""
+        self.setViewportMargins(0, 0, SPACE_S if highest > lowest else 0, 0)
+
+    def sizeHint(self):
+        return self.widget().sizeHint() + QSize(SPACE_S + self.verticalScrollBar().sizeHint().width(), 0)
+
+    def minimumSizeHint(self):
+        return QSize(self.sizeHint().width(), 0)
 
 
 class SideSpinBox(QDoubleSpinBox):

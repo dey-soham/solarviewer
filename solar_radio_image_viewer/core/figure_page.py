@@ -37,7 +37,7 @@ TALLEST = 250 / INCH  # a page whose height nobody chose, as it is written
 # this for a first guess it is measured at nearly the size it ends up in
 USUAL = np.array([44, 69.4, 17.6, 38.9, 0]) / 72
 TICKS = 3 / 72  # what is left at a side without numbers
-MEASURED = 0.2  # inches: no image is placed smaller to be measured
+MEASURED = 0.2  # inches: no image is placed with a longer side smaller than this, to be measured
 
 WORDS = re.compile(r"(?<!\d) | (?=\d)")  # where a title may be broken: a number keeps its unit
 
@@ -390,7 +390,8 @@ class _Layout:
         """Put the panels on a page of just their size, or in the middle of the
         one chosen. Returns how wide there is room for their images to be."""
         room = self._width_of_images(out)
-        image = max(room, MEASURED)  # (without room it can be measured, but nothing else)
+        # (without room it can be measured, but nothing else)
+        image = max(room, MEASURED * min(1, 1 / self.shapes.max()))
         lefts, rights, tops, bottoms = self._round(out, image)
         widths, heights = lefts + image + rights, tops + image * self.shapes + bottoms
         needed = np.array([widths.sum() + (self.columns - 1) * GAP, heights.sum() + (self.rows - 1) * GAP]) + 2 * EDGE

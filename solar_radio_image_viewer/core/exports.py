@@ -344,10 +344,9 @@ class ExportsMixin:
         return tab
 
     def _drawn_panes(self, tab):
-        """The panes of ``tab``'s page that have an image, brought to the ones
-        on their screens and drawn as their controls are: pane -> (row,
-        column). None, having said so, while that of ``tab`` is yet to be drawn."""
-        tab.page.player.hold()
+        """The panes of ``tab``'s page that have an image, drawn as their
+        controls are: pane -> (row, column). None, having said so, while that
+        of ``tab`` is yet to be drawn."""
         panes = {pane: place for pane, place in tab.page.places().items() if pane.current_image_data is not None}
         for pane in panes:
             if pane._plot_pending() and not pane._plot_put_off():
