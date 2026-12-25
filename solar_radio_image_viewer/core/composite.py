@@ -8,22 +8,28 @@ regions, the fits and the exports of data are of that and nothing else, and
 change which images are with it and how they are drawn. When the pane goes to
 another image of the series, or shows its own in another unit or sky frame, the
 composite goes with it before the one drawing of that (``follow_composite``).
+With the first picture under the colours of an image in RA/Dec the pane goes to
+Solar X/Y, and back when the composite is closed.
 
 The images are read, and what takes time is worked out, on a thread. The
-button, the card and the list of layers are in core/composite_controls.py.
+button and the card are in core/composite_controls.py, the list of the images in
+core/composite_layers.py, and what is fetched for it in
+core/composite_pictures.py.
 """
 
 import logging
+import math
 import os
 import threading
 import traceback
 import weakref
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import numpy as np
 from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QImage
 
+from ..processing.companions import HERE
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
 from .session import pane_entry
@@ -51,26 +57,40 @@ class _OtherSeries(Exception):
     """The image shown now has nothing to do with the composite."""
 
 
-def _work_out(composite, place, picture, path, cube, time, before, files, folder, around, stop):
+class _Following(NamedTuple):
+    """How a composite is taken to another image: its own images are those there
+    are of that one's time."""
+
+    files: object  # where they are: companions.HERE, or an OnServer
+    folder: Optional[str]  # in which folder, None: beside the image
+    around: object = None  # the companions.Around of the series, if that is known
+    before: Optional[str] = None  # the image it was made for, None if it is new
+    stays: Optional[list] = None  # the other image is one of its own: it keeps these files of its layers
+
+
+def _work_out(composite, place, picture, path, cube, time, following, stop):
     """On a thread: the ``composite`` as a :class:`_Made`, for the image
     ``path`` that lies at ``place`` and was taken at ``time``; None once
-    ``stop()``. ``cube``: (its planes, the number of the one shown). With
-    ``files`` (of companions) its images are those there are of that time, looked
-    for from ``around`` on, if that is known, or in the ``folder`` where they
-    were; else those it names. ``before``: the image it was made for, if another.
-    ``picture`` is the (view, size) that will be drawn; without a view, the one
-    it begins with."""
-    from ..processing.companions import files_of, look, on_plane
+    ``stop()``. ``cube``: (its planes, the number of the one shown).
+    ``following``: a :class:`_Following` to look for its images; None: they are
+    those it names. ``picture`` is the (view, size) that will be drawn; without a
+    view, the one it begins with."""
+    from ..processing.companions import beside, files_of, look, on_plane
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
-    if files is not None:
+    around = None
+    if following is not None:
+        files, folder, around, before, stays = following
         around = look(path, files, folder, stop) if around is None else around.at(path, stop)
         if around is None:
             return None
-        if before is not None and not around.holds(before):
+        if stays:
+            composite = beside(composite, around, stays, before)
+        elif before is not None and not around.holds(before):
             raise _OtherSeries()
-        composite = composite.with_files(files_of(composite, around, cancelled=stop))
+        else:
+            composite = composite.with_files(files_of(composite, around, cancelled=stop))
     composite = on_plane(composite, *cube)
     images = read_images(composite, stop)
     if images is None or stop():
@@ -87,6 +107,11 @@ def _images_of(composite):
     return layers + [(picture.path, picture.filter) for picture in composite.pictures]
 
 
+def _files(composite):
+    """The files of all its images."""
+    return {image.path for image in (*composite.layers, *composite.pictures) if image.path}
+
+
 def _within(sentence):
     """A ``sentence`` as it goes on after a colon."""
     return sentence[:1].lower() + sentence[1:] if sentence[1:2].islower() else sentence
@@ -101,17 +126,20 @@ class CompositeMixin:
 
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``current_image_data``,
+    ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
+    ``current_image_data``, ``_end_fetching``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
-    ``_nav_axes``, ``offer_composites``, ``page``, ``plane``, ``planes``,
-    ``plot_colorbar``, ``plot_from_controls``, ``plot_is_dark``,
-    ``_plot_pending``, ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
+    ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
+    ``page``, ``plane``, ``planes``, ``plot_colorbar``,
+    ``plot_from_controls``, ``plot_is_dark``, ``_plot_pending``, ``plot_settings``,
+    ``_plots_put_off``, ``_range_preview``,
     ``_refresh_metadata_cache``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``,
-    ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
+    ``show_status_message``, ``show_view``, ``shown_name``, ``shown_place``,
+    ``source_path``, ``_step_view``,
     ``_title_and_time``, ``_title_time``, ``_update_beam_position``,
-    ``_view_kind``
+    ``_view_kind``, ``_view_shown``
     """
 
     composite = None  # the Composite, None where the image is shown alone
@@ -122,15 +150,19 @@ class CompositeMixin:
     composite_folder = None  # the folder its other images are looked for in, None: beside the image
     _composite_drawing = None  # its Drawing on the image shown, None while that has to be made
     _composite_at = None  # the path of the image its files belong to
+    _composite_stays = False  # the pane goes to another image of its composite, which stays as it is
     _composite_server = None  # where images on a server are looked for
     _composite_note = ""  # why it is not on screen
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
-    _composite_view = None  # (the view before it, the view it began with)
+    _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
+    _view_carried = False  # those are of the image before, and the user had not moved the view of that
+    _view_asked = None  # what of the sky the next image is to show, as _sky_view() has it, None: as ever
+    _composite_turned = False  # the pane went to Solar X/Y with it
     _composite_seen = None, None  # the (view, size) of the picture drawn last
     _composite_key = None
     _composite_over = ()  # the artists of its contours, and of the limb
     _composite_marks = ()  # and those of the beams and the names on it
-    _composite_turned = _composite_rest = None  # QTimers for its levels being turned through
+    _composite_turning = _composite_rest = None  # QTimers for its levels being turned through
 
     # ------------------------------------------------------- what is shown
     def shown_composite(self):
@@ -159,11 +191,10 @@ class CompositeMixin:
 
     # ------------------------------------------------------- changing it
     def set_composite(self, composite, around=None):
-        """Show ``composite``; None: the image by itself again. ``around``, the
-        companions.Around of the image, has the files of its layers looked for
-        there; else they are those it names. Returns whether it is shown: if
-        the image has no coordinates, or the user cancels, all stays as it was,
-        and the status bar says so."""
+        """Show ``composite``; None: the image by itself again. ``around``: the
+        companions.Around of the image that it was made from, if it is new.
+        Returns whether it is shown: if the image has no coordinates, or the user
+        cancels, all stays as it was, and the status bar says so."""
         if composite is None:
             self._close_composite()
             return True
@@ -172,11 +203,17 @@ class CompositeMixin:
         if self.compared is not None:
             self.show_status_message(ITSELF_NEEDED)
             return False
-        begins = self.composite is None
+        had = self.composite
+        if composite.pictures and not (had and had.pictures) and self._view_kind()[0] == "radec":
+            shown = self._turn_with(composite, around)
+            if shown is not None:
+                return shown
+        server = around is not None and around.files is not HERE  # (whose images have to be fetched)
         try:
-            made = self._made_again(composite) if around is None else None
+            made = None if server else self._made_again(composite)
             if made is None:
-                made = self._worked_out(composite, None if around is None else around.files, around)
+                following = _Following(around.files, around.folder, around) if server else None
+                made = self._worked_out(composite, following)
         except Cancelled:
             self.show_status_message("Composite cancelled")
             return False
@@ -193,13 +230,64 @@ class CompositeMixin:
         if made is None or self.current_image_data is None or made.path != self.composite_files()[1]:
             return False  # (the pane was closed meanwhile, or went to another image)
         self._end_turning()
-        self._take_composite(made)
+        self._take_composite(made._replace(around=around or made.around))
         self.composite_on = True
         self.close_overview()
-        if begins:
+        if had is None or _files(composite) - _files(had) and self._untouched():
             self._begin_view()
         self.plot_from_controls()
         return True
+
+    def _turn_with(self, composite, around):
+        """The first picture comes under the colours of an image in RA/Dec: the
+        pane goes to Solar X/Y with the new ``composite``, in one drawing.
+        Returns whether that is shown; None where the image cannot be turned."""
+        try:
+            self._copy_in(("solar", self._view_kind()[1]), self.source_path())  # (which show_view then finds)
+        except Cancelled:
+            self.show_status_message("Composite cancelled")
+            return False
+        except Exception as e:
+            logger.info("The image stays in RA/Dec under its composite: %s", e)
+            return None
+        before, had, on = self._sky_view(), self.composite, self.composite_on
+        whole = (had is None or self._untouched()) and self._alone_on_page()
+        self._end_turning()
+        self.composite, self.composite_on, self._composite_drawing = composite, True, None
+        self._composite_seen = None, self._composite_seen[1]
+        if around is not None:
+            self.composite_around, self.composite_folder = around, around.folder
+        # (on a server its images have yet to be fetched)
+        self._composite_at = self.composite_files()[1] if around is None or around.files is HERE else None
+        _panes.add(self)
+        self._show_turned("solar", whole)
+        self._composite_turned = True
+        if had is None or whole:
+            self._composite_view = before if had is None else self._composite_view[0], self._limits()
+        if self.shown_composite() is not None:
+            return True
+        note = self._composite_note  # (cancelled, or it cannot be made)
+        if had is None:
+            self._close_composite()
+        else:
+            self.composite, self.composite_on, self._composite_note = had, on, ""
+            self._composite_turned = False
+            self._show_turned("radec", whole=False)
+        self.show_status_message(note[:1].upper() + note[1:])
+        return False
+
+    def _show_turned(self, frame, whole):
+        """Show the image in another sky ``frame``, for its composite. ``whole``:
+        in the view that begins with, not in that of the same part of the sky."""
+        if whole:
+            view = self._view_shown()
+            (wide, tall) = view.shape
+            self._step_view = view._replace(xlim=(-0.5, wide - 0.5), ylim=(-0.5, tall - 0.5))
+        try:
+            return self.show_view(frame=frame, quiet=True)
+        finally:
+            if whole:
+                self._step_view = self._marks_carried = None
 
     def _made_again(self, composite):
         """``composite`` drawn with the images there are; None if it has
@@ -226,7 +314,7 @@ class CompositeMixin:
             return
         self._take_composite(made)
         if self._composite_rest is None:
-            self._composite_turned = self._single_shot(0, self._draw_turned)
+            self._composite_turning = self._single_shot(0, self._draw_turned)
             self._composite_rest = self._single_shot(REST_MS, self._composite_rests)
         if not self._composite_rest.isActive() and self.begin_range_preview():
             # (what is off the image stays in the figure under it)
@@ -234,7 +322,7 @@ class CompositeMixin:
             off = self._composite_key.beside, self.image_plot.axes.title
             self._range_preview = *figure, [artist for artist in above if artist not in off]
         self._composite_rest.start()
-        self._composite_turned.start()  # (of several turns that wait, the last one is drawn)
+        self._composite_turning.start()  # (of several turns that wait, the last one is drawn)
 
     def _single_shot(self, msec, slot):
         timer = QTimer(self)
@@ -262,13 +350,13 @@ class CompositeMixin:
 
     def _end_turning(self):
         """The levels rest, or something else is drawn."""
-        for timer in (self._composite_turned, self._composite_rest):
+        for timer in (self._composite_turning, self._composite_rest):
             if timer is not None and timer.isActive():
                 timer.stop()
         if self._composite_rest is not None:
             self.end_range_preview()
 
-    def _worked_out(self, composite, files=None, around=None, before=None, view=None):
+    def _worked_out(self, composite, following=None, view=None):
         """What :func:`_work_out` makes of ``composite``, the window drawing
         meanwhile. Raises Cancelled, and ValueError, saying why, if nothing can
         be put on the image."""
@@ -281,7 +369,7 @@ class CompositeMixin:
             return run_in_thread(
                 self, f"Reading {count} images…", _work_out,
                 composite, place, (view, size), path, (self.planes(), self.plane), self._time_of_image(),
-                before, files, self.composite_folder, around, stop.is_set,
+                following, stop.is_set,
             )
         except Cancelled:
             stop.set()
@@ -304,12 +392,14 @@ class CompositeMixin:
         once no pane has one."""
         self._end_composite_work()
         self._end_look()
+        self._end_fetching()
         if self.composite is None:
             return
         self._end_turning()
         self.composite = self.composite_images = self._composite_drawing = self.composite_folder = None
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
-        self._composite_seen = None, None
+        self._view_carried = False
+        self._composite_turned, self._composite_seen = False, (None, None)
         _panes.discard(self)
         if not _panes:
             from ..processing.composite_images import forget
@@ -317,15 +407,24 @@ class CompositeMixin:
             forget()
 
     def _close_composite(self):
-        """The image by itself again, in the view it had before the composite,
-        unless the user has moved that since."""
+        """The image by itself again, in the sky frame it had before the
+        composite, and in the view too unless the user has moved that since."""
         if self.composite is None:
             return
-        ax, views = self._nav_axes(), self._composite_view
+        before = self._composite_view[0] if self._untouched() else None
+        turned = self._composite_turned and self._view_kind()[0] == "solar"
         self.forget_composite()
-        if ax is not None and views is not None and (ax.get_xlim(), ax.get_ylim()) == views[1]:
-            ax.set_xlim(views[0][0])
-            ax.set_ylim(views[0][1])
+        if turned:
+            self._view_asked = before
+            try:
+                if self._show_turned("radec", whole=before is not None):
+                    return
+            finally:
+                self._view_asked = None
+        elif before is not None:
+            ax, limits = self._nav_axes(), self._limits_of(before) or self._whole_image()
+            ax.set_xlim(limits[0])
+            ax.set_ylim(limits[1])
             if self.show_beam_checkbox.isChecked():
                 self._update_beam_position(ax)  # (a quick redraw leaves the beam where it is)
         self.plot_from_controls()
@@ -360,29 +459,31 @@ class CompositeMixin:
         is worked out for it. One of another series ends it."""
         if self.composite is None:
             return
+        self._view_carried = self._view_carried or self._untouched()
         self._composite_note, self._composite_drawing = "", None
         files, path = self.composite_files()
         around = self.composite_around
         if around is not None and around.files is not files:
             around = None
-        other = path != self._composite_at
+        other, stays = path != self._composite_at, self.layer_files() if self._composite_stays else None
         if other and around is not None and not around.holds(path):
-            self.forget_composite()
-            return
+            if not stays:
+                self.forget_composite()
+                return
+            around = None  # (that other image is of another series)
         if self.compared is not None:
             self._composite_note = "a difference has no composite"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
-        gone = any(not layer.path for layer in self.composite.layers)
+        gone = any(not layer.path and not layer.source for layer in self.composite.layers)
+        following = None
+        if other or gone:
+            folder = None if stays and around is None else self.composite_folder
+            before = self._composite_at if other else None
+            following = _Following(files, folder, around, before, stays)
         try:
             with self._plots_put_off():
-                made = self._worked_out(
-                    self.composite,
-                    files if other or gone else None,
-                    around,
-                    self._composite_at if other else None,
-                    self._composite_seen[0],
-                )
+                made = self._worked_out(self.composite, following, self._composite_seen[0])
         except _OtherSeries:
             self.forget_composite()
         except Cancelled:
@@ -410,7 +511,7 @@ class CompositeMixin:
     def composite_files(self):
         """(where the images of its series are: companions.HERE or OnServer;
         the path there) of the image shown."""
-        from ..processing.companions import HERE, OnServer
+        from ..processing.companions import OnServer
 
         connection = self._server_connection() if self._is_remote_mode else None
         if connection is None:
@@ -431,9 +532,11 @@ class CompositeMixin:
     def layer_files(self):
         """The files of the composite's layers where the pane's own is: those on
         the server, not their copies here."""
+        layers = self.composite.layers
         if self._is_remote_mode and self.composite_around is not None:
-            return self.composite_around.files_for(self.composite.layers)
-        return [layer.path for layer in self.composite.layers]
+            there = self.composite_around.files_for(layers)
+            return [layer.path if layer.like else path for layer, path in zip(layers, there)]
+        return [layer.path for layer in layers]
 
     def _place_of_axes(self):
         """The layer_geometry.Place of the image shown, of which the axes are."""
@@ -479,16 +582,77 @@ class CompositeMixin:
         field = drawing and drawing.field()
         return field and (field[:2], field[2:])
 
+    def _limits(self):
+        """(xlim, ylim) of the view now, None without an image."""
+        ax = self._nav_axes()
+        return ax and (ax.get_xlim(), ax.get_ylim())
+
+    def _whole_image(self):
+        """The same of all of the image."""
+        return tuple((-0.5, size - 0.5) for size in self.current_image_data.shape[:2])
+
+    def _sky_view(self):
+        """What of the sky is seen now: (the Place of the image, its limits),
+        with None for those of the whole image."""
+        limits, whole = self._limits(), self._whole_image()
+        return self._place_of_axes(), limits if np.abs(np.subtract(limits, whole)).max() > 0.01 else None
+
+    def _limits_of(self, view):
+        """The limits that show in the image there is now what the ``view``
+        (of _sky_view()) shows: the same middle, and as much round it. None for
+        the whole image, and where it has none of that."""
+        from ..processing.layer_geometry import onto
+
+        place, limits = view
+        if limits is None:
+            return None
+        (x0, x1), (y0, y1) = limits
+        x, y = (x0 + x1) / 2, (y0 + y1) / 2
+        try:
+            xs, ys = onto(place, self._place_of_axes(), np.array([x, x + 1, x]), np.array([y, y, y + 1]))
+        except ValueError as e:
+            logger.info("The view is not kept: %s", e)
+            return None
+        size = math.sqrt(abs((xs[1] - xs[0]) * (ys[2] - ys[0]) - (xs[2] - xs[0]) * (ys[1] - ys[0])))
+        if not (np.isfinite([*xs, *ys]).all() and size):
+            return None
+        wide, tall = size * (x1 - x0) / 2, size * (y1 - y0) / 2
+        return (float(xs[0]) - wide, float(xs[0]) + wide), (float(ys[0]) - tall, float(ys[0]) + tall)
+
+    def limits_asked(self):
+        """The view the image that is to be drawn now has to be seen in, as it is
+        one of the same composite as the last, or alone again; None: as ever."""
+        return self._limits_of(self._view_asked) if self._view_asked is not None else None
+
+    def marks_asked(self):
+        """Where what is marked on the image before lies on the one that is to be
+        drawn now, another of the same composite: as sky_view.marks_map has it.
+        None: as ever."""
+        if not self._composite_stays:
+            return None
+        from ..processing.layer_geometry import onto
+
+        before, now = self._view_asked[0], self._place_of_axes()
+        return None if before == now else lambda xs, ys: onto(before, now, xs, ys)
+
+    def _alone_on_page(self):
+        """On a page of several panes they all keep the view they have together."""
+        return self.page is None or len(self.page.panes) < 2
+
+    def _untouched(self):
+        """Whether the view is the one that the composite began with."""
+        return self._composite_view is not None and self._limits() == self._composite_view[1]
+
     def _begin_view(self):
-        """A new composite is seen whole at first; on a page of several panes
-        they all keep the view they have together."""
-        ax, field = self._nav_axes(), self.composite_field()
-        if ax is None or field is None or self.page is not None and len(self.page.panes) > 1:
+        """A composite is seen whole at first, and again when images come to it
+        unless the user has moved the view since."""
+        field = self.composite_field()
+        if field is None or not self._alone_on_page():
             return
-        before = ax.get_xlim(), ax.get_ylim()
+        ax, before = self._nav_axes(), self._composite_view[0] if self._composite_view else self._sky_view()
         ax.set_xlim(field[0])
         ax.set_ylim(field[1])
-        self._composite_view = before, (ax.get_xlim(), ax.get_ylim())
+        self._composite_view = before, self._limits()
 
     def whole_extent(self):
         """(x0, x1, y0, y1) of all there is to see: of the image, and of a
@@ -570,6 +734,9 @@ class CompositeMixin:
         for artist in self._composite_marks:
             artist.remove()
         self._composite_seen = view_of(axes)
+        if self._view_carried and self._composite_view is not None:
+            self._composite_view = self._composite_view[0], self._limits()
+        self._view_carried = False
         if self.plot_colorbar and not self._composite_key.columns:
             self._composite_key.settle()
         self._composite_marks = draw_marks(axes, drawing, beams=self.show_beam_checkbox.isChecked())
@@ -594,25 +761,28 @@ def _save_composite(pane, files):
     named = (lambda path: path) if pane._is_remote_mode else files.name
     saved = as_saved(pane.composite)
     for layer, path in zip(saved["layers"], pane.layer_files()):
-        layer["path"] = path and named(path)
+        layer["path"] = path and (files.name if layer["like"] else named)(path)
+        layer["like"] = layer["like"] and files.name(layer["like"])
     for picture in saved["pictures"]:
         picture["path"] = picture["path"] and files.name(picture["path"])
     folder = pane.composite_folder and named(pane.composite_folder)
-    return {**saved, "on": pane.composite_on, "of": named(pane.composite_files()[1]), "folder": folder}
+    of = named(pane.composite_files()[1])
+    return {**saved, "on": pane.composite_on, "of": of, "folder": folder, "turned": pane._composite_turned}
 
 
 def _restore_composite(pane, saved, files):
     from ..processing.composite import from_saved
 
     saved = dict(saved)
-    on, own, folder = saved.pop("on"), saved.pop("of"), saved.pop("folder", None)
+    on, own, folder, turned = saved.pop("on"), saved.pop("of"), saved.pop("folder", None), saved.pop("turned", False)
     remote = isinstance(own, str)
     for image in saved["layers"] + saved["pictures"]:
-        named = image["path"]
-        image["path"] = files.find(named) if isinstance(named, dict) else None
+        for of in ("path", "like"):
+            if of in image:
+                image[of] = files.find(image[of]) if isinstance(image[of], dict) else ""
         if image["path"] and not files.is_there(image["path"]):
             files.notes.append(f"A composite goes without {image['path']}: it does not exist.")
-    pane.composite, pane.composite_on = from_saved(saved), bool(on)
+    pane.composite, pane.composite_on, pane._composite_turned = from_saved(saved), bool(on), bool(turned)
     pane._composite_at = own if remote else files.find(own)
     pane.composite_folder = folder if remote or folder is None else files.find(folder)
 

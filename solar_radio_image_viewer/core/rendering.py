@@ -164,8 +164,8 @@ class RenderingMixin:
     ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
-    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``,
-    ``make_room_for_key``, ``mark_composite``, ``measured_points``,
+    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``, ``limits_asked``,
+    ``make_room_for_key``, ``mark_composite``, ``marks_asked``, ``measured_points``,
     ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
@@ -673,7 +673,7 @@ class RenderingMixin:
         # has it: sky_view's limits_for
         kept_view = getattr(self, "_step_view", None)
         if kept_view is not None and stored_xlim is None:
-            limits = limits_for(kept_view, data.shape[:2], wcs_obj, header)
+            limits = self.limits_asked() or limits_for(kept_view, data.shape[:2], wcs_obj, header)
             if limits is not None:
                 stored_xlim, stored_ylim = limits
         # ...and what is marked on it, where that lies on this one
@@ -928,6 +928,7 @@ class RenderingMixin:
                 self._passing_image = True
                 return
             self._marks_carried = view
+            move = self.marks_asked() or move
             if move is not None:
                 self._move_marks(move)
         except Exception:

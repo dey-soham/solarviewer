@@ -18,6 +18,7 @@ from ..dialogs.form import swatch_icon
 from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.layer_list import LayersBlock, Line
 from ..ui.styles import themed
+from .loading import BEAM_TIP, NO_BEAM
 
 COLOURS = "Red", "Vermilion", "Amber", "Yellow", "Green", "Cyan", "Azure", "Blue"  # colour_mixing.PALETTE[8]
 
@@ -30,21 +31,22 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``composite_images``, ``go_to_file``,
-    ``go_to_plane``, ``image_summary_meta``,
-    ``intensity_block``, ``_is_remote_mode``, ``layer_files``,
+    ``composite_files``, ``_composite_stays``, ``composite_images``, ``fetch_image``, ``_fetching``,
+    ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
+    ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
     ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
-    ``plane``, ``planes``,
-    ``_server_image``, ``set_composite``, ``show_composite``,
-    ``show_status_message``, ``shown_composite``, ``source_path``,
+    ``plane``, ``planes``, ``psf``,
+    ``_server_image``, ``set_composite``, ``show_beam_checkbox``, ``show_composite``,
+    ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
     ``stokes_combo``, ``stokes_picker``, ``stretch_combo``, ``_threshold_controls``,
-    ``turn_composite``, ``_update_stokes_combo_state``, ``_view_kind``, ``window``
+    ``turn_composite``, ``_update_stokes_combo_state``, ``_view_asked``, ``_view_kind``, ``window``
     """
 
     layers_block = None
     _image_size = ""  # what the Image block says of the size of the image
     _stokes_held = False  # the Stokes products are greyed for the composite
     _composite_state = False, False, False  # is there one, is it on screen, in the place of the image: as last told
+    _beam_lent = False  # the Beam switch works for the beams of the composite alone
 
     def setup_layers_block(self):
         block = self.layers_block = LayersBlock()
@@ -55,6 +57,7 @@ class CompositeLayersMixin:
         block.colour_wanted.connect(self._offer_colours)
         block.menu_wanted.connect(self._offer_layer_menu)
         block.remove_wanted.connect(self.remove_layer)
+        block.stop_wanted.connect(self.leave_image)
         block.add_wanted.connect(self.offer_composites)
         block.reset_wanted.connect(self.reset_composite)
         block.changed.connect(self._draw_layers_otherwise)
@@ -70,6 +73,7 @@ class CompositeLayersMixin:
         self.layers_block.setVisible(self.composite is not None)
         self.intensity_block.setVisible(not painted)
         self._grey_the_colours(painted)
+        self._offer_the_beam(drawing)
         self.name_image_summary()
         if self.composite is not None:
             self.layers_block.show_which(drawing is not None)
@@ -83,17 +87,32 @@ class CompositeLayersMixin:
 
     def _show_drawing(self, drawing):
         from ..processing.composite import MOST_COLOURS
-        from ..processing.composite_rules import COLOUR_FROM, COLOUR_FROM_OVER, LEVELS, LEVELS_OF_ONE, why_not_one_scale
-        from ..processing.composite_words import title
+        from ..processing.composite_rules import (
+            ABOVE_NOISE,
+            COLOUR_FROM,
+            COLOUR_FROM_OVER,
+            LEVELS,
+            LEVELS_OF_ONE,
+            STOKES_I_FROM,
+            why_not_one_scale,
+        )
+        from ..processing.composite_words import column_text, title
 
         composite, facts = drawing.composite, drawing.facts
+        of_v = composite.kind == "polarization"
         # (under contours alone the block of the image's range is there too)
         folded = "" if drawing.paints else title(facts._replace(time=None))
-        self.layers_block.show_layers(self._layer_lines(), folded)
+        self.layers_block.show_layers(self._layer_lines(), column_text(facts, self._in_kelvin()), folded)
         floor, levels = composite.floor, composite.levels
-        if floor is None:
-            floor = COLOUR_FROM_OVER if facts.under else COLOUR_FROM
-        if levels is None:
+        if composite.kind == "channels" or not any(drawn.radio for drawn in facts.layers):
+            floor = None  # (each on a range of its own, which nothing here changes)
+        elif floor is None and facts.under and not of_v:
+            floor = COLOUR_FROM_OVER
+        elif floor is None:
+            floor = {"polarization": STOKES_I_FROM, "times": 0}.get(composite.kind, COLOUR_FROM)
+        if levels is None and of_v:
+            levels = (ABOVE_NOISE,)
+        elif levels is None:
             levels = LEVELS_OF_ONE if sum(layer.shown for layer in composite.layers) == 1 else LEVELS
         many = len(composite.layers) > MOST_COLOURS
         self.layers_block.show_drawing(
@@ -106,40 +125,75 @@ class CompositeLayersMixin:
     def _layer_lines(self):
         """The Line of each image, from the top down: the highest frequency
         first, as in the key, and the pictures last."""
-        from ..processing.companions import of_channels
         from ..processing.composite_words import layer_row, picture_row
 
-        facts, kelvin = self.shown_composite().facts, self._in_kelvin()
-        layers, pictures = facts.composite.layers, facts.composite.pictures
-        lines, own = [], self.own_layer()
-        for i, layer in enumerate(layers):
-            row, drawn = layer_row(facts, i, kelvin), facts.layers[i]
-            name = os.path.basename(layer.path)
-            if of_channels(layers):
-                name += f", {self.planes()[layer.plane].name}"
-            if drawn.error:
-                tip = drawn.error
-            elif i == own:
-                tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
-            else:
-                tip = f"{name}\nClick to have it as the image of this tab"
-            lines.append(Line(i, row.name, row.offset, row.value, layer.colour, layer.shown, row.drawn, own=i == own, tip=tip))
-        if facts.composite.kind == "frequencies":
+        facts, kelvin, own = self.shown_composite().facts, self._in_kelvin(), self.own_number()
+        composite, lines = facts.composite, []
+        for i, layer in enumerate(composite.layers):
+            lines.append(self._line_of(i, layer, layer_row(facts, i, kelvin), facts.layers[i], own))
+        if composite.kind == "frequencies":
             lines.reverse()
-        for i, picture in enumerate(pictures):
-            row, drawn = picture_row(facts, i), facts.pictures[i]
-            tip = drawn.error or os.path.basename(picture.path)
-            lines.append(
-                Line(len(layers) + i, row.name, row.offset, row.value, "", picture.shown, row.drawn, row.far, tip=tip)
-            )
+        for i, picture in enumerate(composite.pictures):
+            number, row = len(composite.layers) + i, picture_row(facts, i)
+            lines.append(self._line_of(number, picture, row, facts.pictures[i], own))
         return lines
 
-    def own_layer(self):
-        """The number of the layer that is the image of the pane, None if it is
-        not in its composite."""
-        own = os.path.abspath(self.source_path()), self.plane
-        images = [(layer.path and os.path.abspath(layer.path), layer.plane) for layer in self.composite.layers]
-        return images.index(own) if own in images else None
+    def _line_of(self, number, image, row, drawn, own):
+        """The Line of an ``image``, a layer or a picture: what is said of it in
+        the key, ``row``, and how it is ``drawn``; ``own``: which is the pane's."""
+        from ..processing.companions import of_channels
+
+        layers, value, busy = self.composite.layers, row.value, False
+        name = os.path.basename(image.path)
+        if number < len(layers) and of_channels(layers):
+            name += f", {self.planes()[image.plane].name}"
+        waits = self.fetching_words(image)
+        if waits is not None:
+            value, tip, busy = waits
+        elif drawn.error:
+            tip = f"{name}\n{drawn.error}" if name else drawn.error
+        elif number == own:
+            tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
+        else:
+            tip = f"{name}\nClick to have it as the image of this tab"
+        colours, given = self._colours_given(number)
+        return Line(
+            number, row.name, row.offset, value, "" if colours else image.colour, colours, given,
+            image.shown, row.drawn, row.far, own=number == own, busy=busy, tip=tip,
+        )
+
+    def _colours_given(self, number):
+        """(the colours of an image from its faintest to its brightest, what
+        they say); (() and "") of one that has a colour of its own."""
+        from ..processing.colour_mixing import MINUS, PLUS, UNPOLARIZED
+
+        facts = self.shown_composite().facts
+        composite, count = facts.composite, len(facts.layers)
+        if number < count:
+            if composite.kind != "polarization":
+                return (), ""
+            if composite.layers[number].stokes == "I":
+                return ("#000000", UNPOLARIZED), "Its light, which has the colour of Stokes V"
+            return (MINUS, "#000000", PLUS), "Red where it is above 0, blue where it is below"
+        if facts.coloured:
+            return ("#000000", "#dddddd"), "Grey under the colours of the others"
+        from matplotlib import colormaps
+        from matplotlib.colors import to_hex
+
+        name = facts.pictures[number - count].colormap
+        colormap = colormaps[name if name in colormaps else "gray"]
+        return tuple(to_hex(colormap(part)) for part in (0, 0.25, 0.5, 0.75, 1)), "The colours of its instrument"
+
+    def own_number(self):
+        """The number of the image of the composite, its layers before its
+        pictures, that is the one of the pane; None if none is."""
+        composite, plane, product = self.composite, self.plane, self.stokes_combo.currentText()
+        of_v = composite.kind == "polarization"  # (whose two images are of one file)
+        images = [(layer.path, layer.plane, layer.stokes if of_v else product) for layer in composite.layers]
+        images += [(picture.path, plane, product) for picture in composite.pictures]
+        own = os.path.abspath(self.source_path()), plane, product
+        there = (n for n, (path, *of) in enumerate(images) if path and (os.path.abspath(path), *of) == own)
+        return next(there, None)
 
     def _in_kelvin(self):
         return self._view_kind()[1] == "k"
@@ -153,15 +207,11 @@ class CompositeLayersMixin:
         if x is None:
             self.layers_block.show_values()
             return
-        from ..processing.composite_words import figure_text
+        from ..processing.composite_words import column_text, pointer_text
 
-        kelvin = self._in_kelvin()
-        texts = []
-        for value, drawn in zip(drawing.values_at(x, y), (*drawing.facts.layers, *drawing.facts.pictures)):
-            if value is not None and kelvin and drawn.kelvin:
-                value *= drawn.kelvin
-            texts.append("" if value is None else figure_text(value))
-        self.layers_block.show_values(texts)
+        facts, kelvin = drawing.facts, self._in_kelvin()
+        texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(drawing.values_at(x, y))]
+        self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
 
     def name_image_summary(self):
         """The Image block says of which image it is beside a composite."""
@@ -185,6 +235,15 @@ class CompositeLayersMixin:
             self._update_stokes_combo_state(self._available_stokes)
         self._stokes_held = painted
 
+    def _offer_the_beam(self, drawing):
+        """The Beam switch is there too where the image of the pane has no beam
+        but others of its composite have."""
+        lent = drawing is not None and not self.psf and any(drawn.beam for drawn in drawing.facts.layers)
+        if lent or self._beam_lent:
+            self._beam_lent = lent
+            self.show_beam_checkbox.setEnabled(lent or bool(self.psf))
+            self.show_beam_checkbox.setToolTip(BEAM_TIP if lent or self.psf else NO_BEAM)
+
     def why_no_colours(self):
         """Why the colours of the image cannot be changed, "" if they can."""
         return ONE_IMAGE_NEEDED if self.painted_composite() is not None else ""
@@ -192,18 +251,50 @@ class CompositeLayersMixin:
     # ---------------------------------------------------------- the images
     def go_to_layer(self, number):
         """The image of a row is that of the pane from now on. The composite
-        stays as it is: only what is measured is another image."""
+        stays as it is: only what is measured is another image. One that is still
+        to come from Helioviewer is asked for."""
         self.canvas.setFocus()
-        drawn = (*self.composite.layers, *self.composite.pictures)[number]
-        if number >= len(self.composite.layers) or number == self.own_layer():
+        composite, own = self.composite, self.own_number()
+        image, of_layers = (*composite.layers, *composite.pictures)[number], number < len(composite.layers)
+        path = self.layer_files()[number] if of_layers else image.path
+        if number == own or image.source in self._fetching:
             return
-        path = self.layer_files()[number]
-        if not path:
+        if not path and image.source:
+            self.fetch_image(image.source)
+        elif not path:
             self.show_status_message(f"{self._name_of(number)}: no image at this time")
-        elif path == self.composite_files()[1]:  # (another channel of the cube)
-            self.go_to_plane(drawn.plane)
+        elif path == self.composite_files()[1]:  # (another channel of the cube, or V beside I)
+            self._show_part_of(composite, image)
+        elif self._is_remote_mode and not (of_layers and not image.like):
+            self.show_status_message(
+                f"{self._name_of(number)} is on this computer, and the images of this tab on a server: "
+                "its menu opens it in a new tab"
+            )
         else:
-            self.go_to_file(path)
+            self._composite_stays, self._view_asked = True, self._sky_view()
+            try:
+                self.go_to_file(path, None if self._is_remote_mode else self._view_for(path, of_layers))
+            finally:
+                self._composite_stays, self._view_asked = False, None
+            if of_layers and self.composite_files()[1] == path:
+                self._show_part_of(composite, image)
+
+    def _show_part_of(self, composite, layer):
+        """The channel of the cube, or the Stokes parameter, that a ``layer`` of
+        the file shown is of."""
+        if composite.kind == "polarization":
+            self.stokes_combo.setCurrentText(layer.stokes)
+        elif layer.plane != self.plane:
+            self.go_to_plane(layer.plane)
+
+    def _view_for(self, path, of_layers):
+        """The (sky frame, unit) that the image ``path`` of the composite is
+        converted to, for the pane to stay in its own: None each where the file
+        is in that."""
+        from ..processing.image_meta import sky_frame
+
+        frame, unit = self._view_kind()
+        return None if frame == sky_frame(path) else frame, unit if of_layers and unit == "k" else None
 
     def _name_of(self, number):
         return next((line.name for line in self._layer_lines() if line.number == number), "")
@@ -240,8 +331,9 @@ class CompositeLayersMixin:
         alone is no composite."""
         composite = self.composite
         images, count = [*composite.layers, *composite.pictures], len(composite.layers)
-        if number == self.own_layer():
-            self.show_status_message("The image of this tab is always in its composite: hide it with its eye instead")
+        why = self._why_it_stays(number)
+        if why:
+            self.show_status_message(f"{why}: hide it with its eye instead")
             return
         name = self._name_of(number)
         images[number] = None
@@ -252,6 +344,12 @@ class CompositeLayersMixin:
             self.show_status_message(f"{name} taken out: one image is left")
         elif self.set_composite(composite._replace(layers=layers, pictures=pictures)):
             self.show_status_message(f"{name} taken out")
+
+    def _why_it_stays(self, number):
+        """Why an image cannot be taken out, "" if it can."""
+        if self.composite.kind == "polarization":
+            return "Stokes I and V are of one image"
+        return "The image of this tab is always in its composite" if number == self.own_number() else ""
 
     def reset_composite(self):
         """All images shown, in the colours and at the levels they had when it
@@ -268,11 +366,16 @@ class CompositeLayersMixin:
             [layer._replace(colour="", shown=True, low=None, high=None) for layer in composite.layers],
             [picture._replace(shown=True, low=None, high=None) for picture in composite.pictures],
             colour=composite.colour,
+            contours=composite.kind not in ("times", "channels"),  # (as composite_choices makes them)
         )
 
     def _draw_layers_otherwise(self, field, value):
         """The ``field`` of the composite is to be ``value``."""
+        from ..processing.composite_rules import LEVELS
+
         composite = self.composite._replace(**{field: value})
+        if composite.contours and composite.levels is None and composite.kind == "times":
+            composite = composite._replace(levels=LEVELS)  # (it has none by itself)
         if field in ("floor", "levels"):
             self.turn_composite(composite)
         else:
@@ -320,18 +423,24 @@ class CompositeLayersMixin:
         composite, menu = self.composite, QMenu(self)
         menu.setToolTipsVisible(True)
         image = (*composite.layers, *composite.pictures)[number]
-        own, of_layers = number == self.own_layer(), number < len(composite.layers)
+        why = self._why_it_stays(number)
         menu.addAction("Hide" if image.shown else "Show").triggered.connect(lambda: self.hide_layer(number))
         menu.addAction("It alone, or all again").triggered.connect(lambda: self.hide_layer(number, alone=True))
-        if of_layers:
+        if not self._colours_given(number)[0]:
             self._fill_with_colours(menu.addMenu("Colour"), number)
         menu.addSeparator()
         opened = menu.addAction("Open in a new tab")
         opened.setEnabled(bool(image.path))
         opened.triggered.connect(lambda: self._open_layer_apart(number))
+        if image.source in self._fetching:
+            menu.addAction("Stop fetching").triggered.connect(lambda: self.leave_image(number))
+        elif image.source:
+            nearest = menu.addAction("Nearest in time, from Helioviewer")
+            nearest.setToolTip("The image nearest to that of this tab now, where a step has gone away from it")
+            nearest.triggered.connect(lambda: self.fetch_image(image.source))
         remove = menu.addAction("Take out")
-        remove.setEnabled(not own)
-        remove.setToolTip("The image of this tab is always in its composite" if own else "")
+        remove.setEnabled(not why)
+        remove.setToolTip(why)
         remove.triggered.connect(lambda: self.remove_layer(number))
         return menu
 
