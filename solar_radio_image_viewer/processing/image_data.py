@@ -162,7 +162,7 @@ def get_pixel_values_from_image(
         if target_size > 0:
             downsample = downsample_factor((shape[x_idx], shape[y_idx]), target_size)
 
-        csys = ia_tool.coordsys()
+        csys = info.coordsys()
         stokes_idx = (
             dimension_names.index("Stokes") if "Stokes" in dimension_names else None
         )

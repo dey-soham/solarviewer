@@ -80,21 +80,14 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-def _pixel_rotation(csys, header):
+def _pixel_rotation(csys):
     """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
     turned against the sky, as LASCO's is by its roll), or None when it is
     the identity or cannot be read. The reference pixel, value and increment
     of ``csys`` say nothing of it, so a display WCS built from them alone
-    needs it too. ``header`` is that of a FITS image, or None: a CROTA of
-    axes in plain numbers is not in ``csys``."""
-    from ..coordinates.sky_grid import sky_wcs
-
+    needs it too."""
     try:
         pc = pixel_turn(csys)
-        if header and str(header["CTYPE1"]).upper().startswith("SOLAR"):
-            own = sky_wcs(header).wcs
-            if own.has_crota() and not own.has_cd():
-                pc = own.get_pc()
     except Exception as e:
         logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
@@ -1099,7 +1092,7 @@ class RenderingMixin:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
-        rotation = _pixel_rotation(csys_tool, header if fits_flag else None)
+        rotation = _pixel_rotation(csys_tool)
         if wcs_obj is not None and rotation is not None:
             wcs_obj.wcs.pc = rotation
         return wcs_obj
