@@ -93,6 +93,13 @@ def downsample_factor(sky_shape, target_size):
     return 1
 
 
+def _finite(pixels):
+    """``pixels``, changed in place, with the infinite ones blank: they are no
+    brightness, and one of them would be the whole range, or every peak."""
+    pixels[np.isinf(pixels)] = np.nan
+    return pixels
+
+
 def get_pixel_values_from_image(
     imagename,
     stokes,
@@ -194,6 +201,8 @@ def get_pixel_values_from_image(
         # getchunk returns float64 even for a float32 image: keep it float32
         # (half the memory)
         single = ia_tool.pixeltype() == "float"
+        # (that of a FITS file is of its blank pixels, which read as NaN)
+        masked = info.summary["hasmask"] and is_casa_image(imagename)
 
         def read_plane(index):
             """The Stokes plane at ``index``, of this channel, as [x, y]."""
@@ -205,14 +214,16 @@ def get_pixel_values_from_image(
                 blc[stokes_idx] = trc[stokes_idx] = index
             inc = [1] * len(shape)
             inc[x_idx] = inc[y_idx] = downsample
-            chunk = ia_tool.getchunk(blc=blc, trc=trc, inc=inc)
-            pixels = chunk[
-                tuple(
-                    slice(None) if axis in (x_idx, y_idx) else 0
-                    for axis in range(len(shape))
-                )
-            ]
-            return pixels.astype(np.float32) if single else pixels
+            sky = tuple(slice(None) if axis in (x_idx, y_idx) else 0 for axis in range(len(shape)))
+            pixels = ia_tool.getchunk(blc=blc, trc=trc, inc=inc)[sky]
+            if masked:
+                # What the mask leaves out is no part of the image: tclean masks
+                # all that lies outside the primary beam, whatever is there
+                good = ia_tool.getchunk(blc=blc, trc=trc, inc=inc, getmask=True)[sky]
+                pixels = np.where(good, pixels, np.nan)
+            if x_idx > y_idx:
+                pixels = pixels.T
+            return _finite(pixels.astype(np.float32) if single else pixels)
 
         planes = read_planes(labels, stokes, read_plane)
 
@@ -266,7 +277,7 @@ def read_fits_stokes(imagename, stokes, thres, rms_box=(0, 200, 0, 130), plane=0
             index = [place.get(axis, 0) for axis in range(data.ndim - 2)] + [slice(None), slice(None)]
             if stokes_axis is not None:
                 index[data.ndim - stokes_axis] = plane_idx
-            return np.array(data[tuple(index)], dtype=float).T
+            return _finite(np.array(data[tuple(index)], dtype=float).T)
 
         planes = read_planes(labels, stokes, read_plane)
     return stokes_product(stokes, planes, thres, rms_box)

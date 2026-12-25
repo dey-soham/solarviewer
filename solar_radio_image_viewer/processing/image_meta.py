@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 
 import numpy as np
 
-from .fits_io import _image_hdu_index, is_fits, readable_image_path
+from .fits_io import _image_hdu_index, is_fits, readable_image_path, sky_axes_first
 from .solar_axes import use_standard_axes
 
 logger = logging.getLogger(__name__)
@@ -257,7 +257,11 @@ def _summary(ia_tool):
     try:
         return ia_tool.summary(list=False)
     except RuntimeError:
-        return {"axisnames": ia_tool.coordsys().names(), "shape": ia_tool.shape()}
+        return {
+            "axisnames": ia_tool.coordsys().names(),
+            "shape": ia_tool.shape(),
+            "hasmask": any(ia_tool.maskhandler("default")),
+        }
 
 
 def beam_shown(ia_tool, channel=0):
@@ -268,15 +272,24 @@ def beam_shown(ia_tool, channel=0):
 
 
 def _coordsys(ia_tool):
-    """The coordinate system of the image open in ``ia_tool``. CASA leaves out
-    the CROTA of axes in plain numbers, the roll of a LASCO or Hinode image in
-    SOLAR-X: it is put in here, so that all who ask where a pixel is agree."""
-    csys, path = ia_tool.coordsys(), ia_tool.name(strippath=False)
-    if not (str(csys.names()[0]).upper().startswith("SOLAR") and is_fits(path)):
+    """The coordinate system of the image open in ``ia_tool``, with the axes of
+    the sky for its first two, as all who use it take them (a CASA image may
+    have others before them). CASA leaves out the CROTA of axes in plain
+    numbers, the roll of a LASCO or Hinode image in SOLAR-X: it is put in
+    here, so that all who ask where a pixel is agree."""
+    csys = ia_tool.coordsys()
+    names, kinds = [str(name) for name in csys.names()], [str(kind) for kind in csys.coordinatetype()]
+    if "Direction" in kinds and sky_axes(names) != (0, 1):
+        sky = kinds.index("Direction")
+        csys.reorder([sky] + [kind for kind in range(len(kinds)) if kind != sky])
+    if not names[0].upper().startswith("SOLAR"):
         return csys
     from ..coordinates.sky_grid import sky_wcs
 
     try:
+        path = ia_tool.name(strippath=False)  # (CASA has none for an image in double precision)
+        if not is_fits(path):
+            return csys
         own = sky_wcs(fits_header(path)).wcs
         if own.has_crota() and not own.has_cd():
             turn = np.array(csys.lineartransform("linear"))  # (of all its axes)
@@ -368,6 +381,21 @@ def fits_header(imagename):
     return header.copy()
 
 
+def file_header(imagename):
+    """The header of the image in the FITS file ``imagename`` as it is there,
+    also how its values are stored; its sky axes alone are in the words and
+    the order all that reads images knows. Reads the file each time."""
+    from astropy.io import fits
+
+    with fits.open(imagename, memmap=True) as hdul:
+        index = _image_hdu_index(hdul)
+        header = hdul[index or 0].header.copy()
+        if index is not None:
+            header.extend(hdul[0].header, unique=True)
+    use_standard_axes(header)
+    return sky_axes_first(header)
+
+
 def image_header(imagename):
     """What the header of the image in the FITS file ``imagename`` says of it:
     that of fits_header (but for how the values are stored), read without
@@ -376,15 +404,8 @@ def image_header(imagename):
     signature = file_signature(imagename)
     header = _cache_get(_fits_headers, signature)
     if header is None:
-        from astropy.io import fits
-
-        with fits.open(imagename, memmap=True) as hdul:
-            index = _image_hdu_index(hdul)
-            header = hdul[index or 0].header.copy()
-            if index is not None:
-                header.extend(hdul[0].header, unique=True)
-        use_standard_axes(header)
-        if index is None:
+        header = file_header(imagename)
+        if "XTENSION" not in header:  # (of an extension the copy's is another)
             _cache_put(_fits_headers, signature, header)
     return header.copy()
 

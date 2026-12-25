@@ -1,7 +1,8 @@
 """
 Make FITS files CASA cannot read readable everywhere: compressed ones, those
-whose image is not in the primary HDU, and those of the Sun whose axes are
-not named as the standard has it (see solar_axes.py).
+whose image is not in the primary HDU, those of the Sun whose axes are not
+named as the standard has it (see solar_axes.py), those whose first two axes
+are not the sky's, and those of 64-bit whole numbers.
 
 Many EUV products (e.g. GOES SUVI L2, SDO/AIA and HMI from JSOC) store the
 image tile-compressed in extension 1 with an empty primary HDU, and any FITS
@@ -51,6 +52,53 @@ def _is_gzipped(path):
         return f.read(2) == b"\x1f\x8b"
 
 
+_SKY_AXES = ("RA", "DEC"), ("HPLN", "HPLT"), ("SOLAR-X", "SOLAR-Y")
+# What a header says of one axis (CTYPE1, or PV1_2) and of a pair (PC1_2)
+_OF_AN_AXIS = re.compile(
+    r"(NAXIS|CTYPE|CRPIX|CRVAL|CDELT|CUNIT|CROTA|CNAME|PV|PS)(\d+)(_\d+)?|(PC|CD)0*(\d+)_0*(\d+)"
+)
+
+
+def _sky_order(header):
+    """The axes, from 0, of the image with the FITS ``header`` in the order all
+    that reads images takes them in: x and y on the sky, then the others as
+    they come. None if they are in it, or the sky is not among them."""
+    axes = range(int(header.get("NAXIS", 0)))
+    names = [str(header.get(f"CTYPE{axis + 1}") or "").strip().upper() for axis in axes]
+    kinds = [name if name.startswith("SOLAR") else name.partition("-")[0] for name in names]
+    for x, y in _SKY_AXES:
+        if x in kinds and y in kinds:
+            sky = [kinds.index(x), kinds.index(y)]
+            order = sky + [axis for axis in axes if axis not in sky]
+            return None if order == list(axes) else order
+    return None
+
+
+def sky_axes_first(header):
+    """The astropy ``header`` of an image with x and y on the sky for its axes
+    1 and 2, as the copy that is read of it has them (itself, if they are)."""
+    order = _sky_order(header)
+    if order is None:
+        return header
+    from astropy.io import fits
+
+    place = {axis + 1: at for at, axis in enumerate(order, start=1)}
+
+    def renumbered(keyword):
+        found = _OF_AN_AXIS.fullmatch(keyword)
+        if not found:
+            return keyword
+        name, axis, own, matrix, row, column = found.groups()
+        if matrix:
+            return f"{matrix}{place.get(int(row), row)}_{place.get(int(column), column)}"
+        return f"{name}{place.get(int(axis), axis)}{own or ''}"
+
+    cards = [fits.Card(renumbered(card.keyword), card.value, card.comment) for card in header.cards]
+    moved = fits.Header(cards)
+    moved.add_history(f"SolarViewer: axes put in the order {', '.join(str(moved.get(f'CTYPE{at}', '')) for at in place.values())}")
+    return moved
+
+
 def readable_image_path(path, gunzip=True):
     """Return a path whose image data is in the primary HDU of a plain FITS file.
 
@@ -97,8 +145,11 @@ def _resolve(path, stat, gunzip=True):
         # refuses the pixels of whole numbers that BSCALE and BZERO scale)
         with fits.open(path) as hdul:
             index = _image_hdu_index(hdul)
-            image = index is None and hdul[0].header.get("NAXIS", 0) >= 2
-            rename = image and bool(standard_axes(hdul[0].header))
+            first = hdul[0].header
+            image = index is None and first.get("NAXIS", 0) >= 2
+            rename = image and bool(standard_axes(first))
+            if image and (first["BITPIX"] == 64 or _sky_order(first)):
+                index = 0  # (its pixels are written anew as well)
             if index is None and not rename and not (gunzip and image and _is_gzipped(path)):
                 return os.path.abspath(path)
 
@@ -120,15 +171,15 @@ def _resolve(path, stat, gunzip=True):
             os.makedirs(cache_dir, exist_ok=True)
             # Per process, so a background read of the same file cannot clash
             tmp = f"{cached}.{os.getpid()}.part"
-            if rename:
+            if index is not None:
+                _write_image_hdu(hdul, index, tmp)
+            elif rename:
                 _write_renamed(path, tmp)
-            elif index is None:
+            else:
                 # The file as it was before gzip, its other HDUs with it (the
                 # background plane of a LASCO image is one)
                 with gzip.open(path, "rb") as packed, open(tmp, "wb") as plain:
                     shutil.copyfileobj(packed, plain, 1 << 20)
-            else:
-                _write_image_hdu(hdul, index, tmp)
             os.replace(tmp, cached)
             return cached
     except Exception as e:
@@ -140,10 +191,11 @@ def _resolve(path, stat, gunzip=True):
 
 def _write_image_hdu(hdul, index, path):
     """The image HDU ``index`` of ``hdul`` as the primary HDU of a FITS file
-    of its own, ``path``."""
+    of its own, ``path``, with the sky's axes first and numbers CASA reads."""
     hdu = hdul[index]
     header = hdu.header.copy()
-    for keyword in ("XTENSION", "PCOUNT", "GCOUNT", "EXTNAME"):
+    # (the pixels BLANK stands for are read as NaN)
+    for keyword in ("XTENSION", "PCOUNT", "GCOUNT", "EXTNAME", "BLANK"):
         header.remove(keyword, ignore_missing=True)
     # Keep primary-header metadata that the image header lacks
     for card in hdul[0].header.cards:
@@ -158,7 +210,14 @@ def _write_image_hdu(hdul, index, path):
         ):
             header.append(card)
     use_standard_axes(header)
-    write_with_beams(hdul, path, hdu.data, header)
+    data, order = hdu.data, _sky_order(header)
+    if order is not None:
+        header = sky_axes_first(header)
+        # (the axes of an array are those of the file the other way round)
+        data = data.transpose([data.ndim - 1 - axis for axis in reversed(order)])
+    if data.dtype.kind in "iu" and data.dtype.itemsize == 8:
+        data = data.astype(float)
+    write_with_beams(hdul, path, data, header)
 
 
 def write_with_beams(hdul, path, data, header, polarization=None):
