@@ -79,6 +79,7 @@ from .core.loading import LoadingMixin
 from .core.menus import MenusMixin
 from .core.panels import PanelsMixin
 from .core.playback import PlaybackMixin
+from .core.timeline import PaneTimeline
 from .core.remote_mode import NOT_CONNECTED
 from .core.window_dialogs import WindowDialogsMixin
 from .ui import background
@@ -349,6 +350,7 @@ class SolarRadioImageTab(
         layout.addWidget(self._canvas_stack, 1)
 
         on_stage("Building the toolbar…", 90)
+        self.timeline = PaneTimeline(self)
         self.canvas_bar = self.setup_figure_toolbar()
         on_stage("Building the inspector…", 93)
         self.create_inspector()
@@ -360,6 +362,7 @@ class SolarRadioImageTab(
         return (
             self,
             self.top_bar,
+            self.timeline.strip,
             self.canvas_bar,
             self.inspector_header,
             self.display_page,
@@ -1124,6 +1127,7 @@ class SolarRadioImageTab(
         ):
             if timer is not None:
                 timer.stop()
+        self.timeline.close()
         self._drop_copies()
         self.remove_contour_conversions()
         self.figure.clear()

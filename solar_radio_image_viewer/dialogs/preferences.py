@@ -310,11 +310,11 @@ class PreferencesDialog(QDialog):
             "tab keep what the tab shows."
         ), 2, 1)
 
-        # Two switches of the menus, in the menus' words
-        from ..core.menus import AUTO_PRESETS, SCROLL_ZOOM  # (core imports the dialogs)
+        # Switches of the menus, in the menus' words
+        from ..core.menus import AUTO_PRESETS, SCROLL_ZOOM, TIMELINE  # (core imports the dialogs)
 
         self.switches = {}
-        for setting in (AUTO_PRESETS, SCROLL_ZOOM):
+        for setting in (AUTO_PRESETS, SCROLL_ZOOM, TIMELINE):
             action = self.parent().switches[setting]
             self.switches[setting] = self._switch(
                 layout, setting, action.text(), f"{action.statusTip()}.", action.isChecked()

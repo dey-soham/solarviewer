@@ -593,6 +593,7 @@ class RoiStatsMixin:
         else:
             self._region_stats(region)
         self._refresh_region_controls()
+        self.timeline.renew_curve()
         page = getattr(self, "page", None)
         if page is not None:
             page.regions_changed()

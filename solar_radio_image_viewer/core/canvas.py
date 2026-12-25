@@ -230,6 +230,7 @@ class CanvasMixin:
         # Matplotlib sets a white palette, so take the theme's instead (an
         # empty palette inherits it, and follows theme changes).
         self.canvas.setPalette(QPalette())
+        self.canvas.setMinimumSize(16, 16)  # (nothing can be drawn on none, in a small compare page)
         parent_layout.addWidget(self.canvas, 1)
 
         self.current_image_data = None
