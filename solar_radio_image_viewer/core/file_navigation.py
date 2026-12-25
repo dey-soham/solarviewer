@@ -204,7 +204,7 @@ class FileNavigationMixin:
 
     Host attributes/methods used:
 
-    ``_against``, ``composite_waits``, ``contour_layers``, ``converted_to``,
+    ``_against``, ``compared``, ``composite_waits``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
     ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``place_in_list``, ``plane``,
@@ -273,8 +273,10 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(path)
             if loaded:
+                self.canvas.setFocus()  # (for Space, the arrows and the letters)
                 remember_image(path)
-                keep_picture(path, drawer(self.image_plot))
+                # (what differs from another image is no picture of the file)
+                keep_picture(path, drawer(self.image_plot) if self.compared is None else None)
                 self.show_status_message(self.with_range_note(
                     f"Loaded {os.path.basename(path.rstrip('/'))} in {time.time() - start_time:.2f} s"
                 ))
@@ -397,6 +399,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(local_path, image)
             if loaded:
+                self.canvas.setFocus()
                 self.show_status_message(self.with_range_note(
                     f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
                 ))
@@ -628,6 +631,8 @@ class FileNavigationMixin:
         # (a view turned to another frame holds the one plane)
         planes = range(len(self._plane_read[0]))
         near = [(self.imagename, at) for at in (self.plane + 1, self.plane - 1) if at in planes]
+        if not self._known_beside(self.source_path()):
+            near = []  # (a difference is only just asked for)
         if not listed and not near:
             return
         stokes = self.stokes_combo.currentText() if self.stokes_combo else "I"
@@ -1208,7 +1213,7 @@ class FileNavigationMixin:
         let go."""
         if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
             return False
-        if through == "file" and self._step_at_once(kind):
+        if self._step_at_once(kind, through):
             return True
         try:
             return getattr(self, f"_on_{kind}_{through}")()
@@ -1217,16 +1222,16 @@ class FileNavigationMixin:
             self._step_settling = True
             QTimer.singleShot(0, self._step_settled)
 
-    def step_by_button(self, kind):
-        """One of the buttons beside the position in the list: "prev" or
-        "next"."""
-        return self._step_at_once(kind) or getattr(self, f"_on_{kind}_file")()
+    def step_by_button(self, kind, through="file"):
+        """One of the buttons beside the position in the list, or beside the
+        plane's name (``through`` "plane"): "prev" or "next"."""
+        return self._step_at_once(kind, through) or getattr(self, f"_on_{kind}_{through}")()
 
-    def _step_at_once(self, kind):
+    def _step_at_once(self, kind, through):
         """Take a step by a picture of the image it comes to, if that is
         there already: it is on screen at once, and the image follows when
         the steps rest (core/playback.py). Whether it was."""
-        return self.page is not None and self.page.player.step(self, kind)
+        return self.page is not None and self.page.player.step(self, kind, through)
 
     def _step_settled(self):
         self._step_settling = False

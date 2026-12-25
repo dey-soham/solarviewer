@@ -47,14 +47,17 @@ def keep_preview(path, draw, listed):
 
     def keep():
         target = _file_of(path)
-        partial = target.with_suffix(f".{os.getpid()}.part")
+        # (its own: opened twice in a row, a file has two threads at it)
+        partial = target.with_suffix(f".{os.getpid()}-{threading.get_ident()}.part")
         try:
             target.parent.mkdir(parents=True, exist_ok=True)
             if draw().save(str(partial), "PNG") is False:  # (a QImage does not raise)
                 raise OSError(f"{partial} could not be written")
             os.replace(partial, target)
-        except Exception:
-            logger.warning(f"No small picture of {path} could be kept", exc_info=True)
+        except Exception as e:
+            # (for a full disk one line is enough, for each image opened)
+            logger.warning(f"No small picture of {path} could be kept: {e}", exc_info=not isinstance(e, OSError))
+            _remove(partial)
         keep_only(listed())
 
     threading.Thread(target=keep, name="preview", daemon=True).start()
@@ -69,10 +72,14 @@ def keep_only(paths):
     except OSError:
         return  # (none was made yet)
     for picture in gone:
-        try:
-            os.remove(picture)
-        except OSError:
-            pass
+        _remove(picture)
+
+
+def _remove(picture):
+    try:
+        os.remove(picture)
+    except OSError:
+        pass  # (it is not there, or cannot be removed: a cache)
 
 
 def drawer(artist):

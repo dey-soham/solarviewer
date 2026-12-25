@@ -615,7 +615,7 @@ def _restore_composite(pane, saved, files):
         named = image["path"]
         image["path"] = files.find(named) if isinstance(named, dict) else None
         if image["path"] and not files.is_there(image["path"]):
-            files.missing.append(f"A composite goes without {image['path']}: it does not exist.")
+            files.notes.append(f"A composite goes without {image['path']}: it does not exist.")
     pane.composite, pane.composite_on = from_saved(saved), bool(on)
     pane._composite_at = own if remote else files.find(own)
     pane.composite_folder = folder if remote or folder is None else files.find(folder)
