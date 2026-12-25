@@ -322,7 +322,7 @@ def strip_beside(ax, gap_pt, width_pt):
 
     def locate(_axes, _renderer):
         ax.apply_aspect()
-        figure = ax.get_figure(root=True)
+        figure = ax.figure  # (or the part of one that has the axes)
         box, scale = ax.bbox, figure.dpi / 72.0
         left = box.x1 + gap_pt * scale
         strip = Bbox.from_extents(left, box.y0, left + width_pt * scale, box.y1)
