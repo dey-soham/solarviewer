@@ -99,8 +99,8 @@ def sun_pixel(csys, shape, header=None):
     ``csys`` and [x, y] ``shape``, or None if it is not inside the image (or
     cannot be worked out). The ``header`` of a FITS file says what CASA's
     ``csys`` of it does not: that it is in Solar X/Y (the axes HPLN and HPLT
-    are Right Ascension and Declination there), and the time of an image that
-    writes it apart from the day (it is taken at 0:00 there)."""
+    are Right Ascension and Declination there), and its time, wherever it
+    writes that (CASA knows DATE-OBS alone)."""
     try:
         world = list(csys.referencevalue()["numeric"])
         if header_frame(header or {}) == "solar" or "SOLAR-X" in [str(name) for name in csys.names()]:
@@ -110,9 +110,7 @@ def sun_pixel(csys, shape, header=None):
 
             from ..coordinates.observer import image_time
 
-            obs_time = casa_obs_time(csys.epoch())
-            if header is not None and "T" not in str(header.get("DATE-OBS")):
-                obs_time = image_time(header)
+            obs_time = casa_obs_time(csys.epoch()) if header is None else image_time(header)
             if obs_time is None:
                 return None
             sun = get_sun(obs_time)

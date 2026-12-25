@@ -23,7 +23,6 @@ from matplotlib.ticker import FixedFormatter, FixedLocator
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
 from ..processing.pictures import Place, pixel_box
-from ..processing.plot_style import scaled_unit
 from ..processing.sun_artists import NamedLines
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
@@ -264,8 +263,6 @@ class Curtain:
         numbers, line, bare, pixels = self._numbers
         np.asarray(pane.canvas.buffer_rgba())[pixels] = bare[pixels]
         pane.scale_colorbar(numbers, scale, stretch, *picture.range)
-        if not pane.compact_plot and not pane.plot_style().get("colorbar_label"):
-            numbers.set_label(scaled_unit(numbers, pane.display_unit()))
         _copy_ticks(_axis_along(numbers), line)
         line.draw(pane.canvas.get_renderer())
         self._numbers = numbers, line, bare, self._pixels_of(line)

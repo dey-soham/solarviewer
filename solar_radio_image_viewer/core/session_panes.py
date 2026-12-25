@@ -1,8 +1,7 @@
 """
 What a session keeps of a pane (``core/session.py``): how its image is read and
-shown, itself or less another one, its overlays, contours, plot style, zoom,
-regions, annotations and file filter. And ``open_as_kept``, which shows an
-image with all of that.
+shown, its overlays, contours, plot style, zoom, regions, annotations and file
+filter. And ``open_as_kept``, which shows an image with all of that.
 
 An entry goes on the pane while it is empty, quietly (no handler of a control
 runs): the image is then read once and drawn once, with its last settings. What
@@ -24,7 +23,7 @@ from ..tools.converted_view import CONVERTING, Kept
 from ..tools.roi_stats import Region
 from ..ui.looks import DIFFERENCE_COLORMAPS
 from .compare import SHARED_OVERLAYS, overlay_box, overlay_style
-from .difference import DIFFERENCE, RATIO, DifferenceMixin, Look
+from .difference import DIFFERENCE, RATIO, Look
 from .file_navigation import ServerImage
 from .panels import LARGEST
 from .presets import Preset
@@ -82,10 +81,16 @@ def open_waiting(pane, connection, files):
     loaded = open_as_kept(pane, state, copy, files, ServerImage.of(connection, path, copy))
     if loaded:
         pane._remote_file_list = []
-        pane._populate_remote_file_list(on_done=pane.compare_once_listed)
+        pane._populate_remote_file_list(lambda: _with_its_difference(pane))
     else:
         wait_for_server(pane, state)
     return loaded
+
+
+def _with_its_difference(pane):
+    """What an image of a server is less is known once its folder is listed."""
+    if pane.difference is not None and pane.compared is None:
+        pane.set_difference(pane.difference)
 
 
 def _set_quietly(box, on):
@@ -126,148 +131,152 @@ def _restore_image(pane, saved, _files):
 pane_entry("image", _save_image, _restore_image)
 
 
-# ------------------------------------------------------------------ the display
-def _look_saved(look):
-    """How an image is shown, a Look, as a session has it."""
-    (product, unit), low, high = look.display
-    stretch, colormap, gamma = look.controls
-    radial, less_background = look.filters
-    opened, opened_product = look.opened
-    return {
-        "range": [low, high],
-        "of": [product, unit],
-        "range_rule": look.rule,
-        "stretch": stretch,
-        "gamma": gamma,
-        "colormap": colormap,
-        "radial_filter": radial,
-        "less_background": less_background,
-        # (what Reset goes back to)
-        "opened": opened and {**asdict(opened), "product": opened_product},
-    }
-
-
-def _look_from(saved):
-    """The Look that ``_look_saved`` made ``saved`` of."""
-    low, high = saved["range"]
-    display = opened = product = None
-    if low is not None and high is not None and max(abs(float(low)), abs(float(high))) <= LARGEST:
-        display = tuple(saved["of"]), float(low), float(high)
-    if saved["opened"]:
-        known = {field.name: saved["opened"][field.name] for field in fields(Preset) if field.name in saved["opened"]}
-        if isinstance(known["range"], list):
-            known["range"] = tuple(known["range"])
-        opened, product = Preset(**known), saved["opened"]["product"]
-    return Look(
-        None,
-        (saved["stretch"], saved["colormap"], float(saved["gamma"])),
-        (saved["radial_filter"], bool(saved["less_background"])),
-        saved["range_rule"],
-        display,
-        (opened, product),
-    )
-
-
-def _save_display(pane, _files):
-    return {
-        **_look_saved(pane.look_now()),
-        "keep_for_next": pane.range_locked,
-        "by_preset": bool(getattr(pane, "_was_preset_image", False)),
-    }
-
-
-def _restore_display(pane, saved, _files):
-    look = _look_from(saved)
-    if look.display is not None:
-        # The image is drawn in this range if it still is of what that is
-        # (its Stokes product and unit, or a difference)
-        pane._converting = Kept(look.display, True)
-        pane.show_range(*look.display[1:])
-    pane.show_range_preset(look.rule)
-    pane._set_look(*look.controls)
-    radial, less_background = look.filters
-    pane.set_radial_filter(radial, redraw=False)
-    # (set_background_subtraction asks for the image's header, not read yet)
-    pane._subtract_background = less_background
-    _set_quietly(pane.background_checkbox, less_background)
-    pane.keep_range_switch.setChecked(bool(saved["keep_for_next"]))
-    pane._was_preset_image = bool(saved["by_preset"])
-    if look.opened[0] is not None:
-        pane._opened_display, pane._opened_product = look.opened
-
-
-pane_entry("display", _save_display, _restore_display)
-
-
-# ---------------------------------------------------- the image less another one
+# ---------------------------------------------- the difference to another image
 def _name_image(pane, path, files):
-    """The image ``path`` as the session has it: of a copy of a server's, where
-    that is."""
+    """The image ``path`` as the session has it: the copy of a server's by
+    where that is."""
     cache = pane.window().remote_cache
-    there = cache.remote_source(path) if cache is not None else None
-    return {"server": there[0], "path": there[1]} if there else files.name(path)
+    source = cache.remote_source(path) if cache is not None else None
+    return {"server": source[0], "path": source[1]} if source else files.name(path)
 
 
 def _find_image(pane, named, files):
-    """Where that image, or the copy of it, is now, or None."""
-    if "server" in named:
-        cache = pane.window().remote_cache
-        return cache.copy_of(named["server"], named["path"]) if cache is not None else None
-    path = files.find(named)
-    return path if files.is_there(path) else None
+    """Where that image, or the copy of it, is now; its old path if it is
+    nowhere."""
+    if "server" not in named:
+        return files.find(named)
+    cache = pane.window().remote_cache
+    copy = cache.copy_of(named["server"], named["path"]) if cache is not None else None
+    return copy or named["path"]
 
 
 def _save_difference(pane, files):
-    asked, (base, plane) = pane.difference, pane.base_chosen()
-    looks = {kind: look for kind, look in pane._looks.items() if kind != pane._look_kind and look.display}
-    if asked is None and not base and not looks and pane.running_over == DifferenceMixin.running_over:
+    asked = pane.difference
+    if asked is None:
         return None
-    image = pane.source_path(), pane.plane
     return {
-        "shown": asked and {**asked._asdict(), "base": asked.base and _name_image(pane, asked.base, files)},
-        "running_over": [pane.running_over.steps, pane.running_over.seconds],
-        "base": base and {**_name_image(pane, base, files), "plane": plane},
-        # Whose look the display is: that of the image, or of its differences
-        "display_of": pane._look_kind or "image",
-        # How the other of the two was shown last, and whether that was here
+        "kind": asked.kind,
+        "steps": asked.steps,
+        "seconds": asked.seconds,
+        "base": _name_image(pane, asked.base, files) if asked.base else None,  # (null: the first of the images)
+        "base_plane": asked.plane,
+        "shown": pane._look_kind is not None,  # (not of an image that has none before it, say)
+        # How the image itself was shown, or differences where it is shown now
         "looks": {
-            kind or "image": {**_look_saved(look), "of_this_image": look.image == image}
-            for kind, look in looks.items()
+            kind or "image": _look_to_save(pane, look, files)
+            for kind, look in pane._looks.items() if kind != pane._look_kind
         },
     }
 
 
+def _look_to_save(pane, look, files):
+    preset, product = look.opened
+    return {
+        **look._asdict(),
+        "image": look.image and [_name_image(pane, look.image[0], files), look.image[1]],
+        "opened": preset and [asdict(preset), product],
+    }
+
+
+def _kept_look(pane, saved, files):
+    image, display, opened = saved["image"], saved["display"], saved["opened"]
+    if display:
+        of, low, high = display
+        display = tuple(of), float(low), float(high)
+    stretch, colormap, gamma = saved["controls"]
+    return Look(
+        image and (_find_image(pane, image[0], files), int(image[1])),
+        (stretch, colormap, float(gamma)),
+        tuple(saved["filters"]),
+        saved["rule"],
+        display,
+        (_preset(opened[0]), opened[1]) if opened else (None, None),
+    )
+
+
+def _preset(saved):
+    known = {field.name: saved[field.name] for field in fields(Preset) if field.name in saved}
+    if isinstance(known["range"], list):
+        known["range"] = tuple(known["range"])
+    return Preset(**known)
+
+
 def _restore_difference(pane, saved, files):
-    kinds = {"image": None, DIFFERENCE: DIFFERENCE, RATIO: RATIO}
-    looks = {kinds[kind]: _look_from(look) for kind, look in saved["looks"].items()}
-    steps, seconds = saved["running_over"]
-    pane.running_over = Difference("running", int(steps), float(seconds))
-    pane._looks, pane._look_kind = looks, kinds[saved["display_of"]]
-    if pane._look_kind is not None:
+    kind, base = saved["kind"], _find_image(pane, saved["base"], files) if saved["base"] else ""
+    if kind not in WORDS:
+        raise ValueError(f"No difference is called {kind!r}")
+    if base and not files.is_there(base):
+        files.missing.append(f"What was a difference is shown itself: its base, {base}, does not exist.")
+        kind = None
+    pane._looks = {
+        None if of == "image" else of: _kept_look(pane, look, files) for of, look in saved["looks"].items()
+    }
+    if kind is not None:
+        pane.difference = Difference(
+            kind, int(saved["steps"]), float(saved["seconds"]), base, int(saved["base_plane"])
+        )
+        if kind == "running":
+            pane.running_over = pane.difference
+    if saved["shown"]:
+        # (its look comes with the display; without a base the pane goes over
+        # to that of the image once that is read)
+        pane._look_kind = RATIO if saved["kind"] == "ratio" else DIFFERENCE
         pane.cmap_combo.offer(DIFFERENCE_COLORMAPS)
-    if saved["base"]:
-        pane.base = _find_image(pane, saved["base"], files) or "", int(saved["base"]["plane"])
-    shown = saved["shown"]
-    if not shown:
-        return
-    how, base = WORDS[shown["kind"]], shown["base"] and _find_image(pane, shown["base"], files)
-    if base is None:
-        name = os.path.basename(shown["base"]["path"].rstrip("/"))
-        files.missing.append(f"The images are not shown {how} {name}: it is not there any more.")
-        return
-    pane.difference = Difference(shown["kind"], int(shown["steps"]), float(shown["seconds"]), base, int(shown["plane"]))
 
 
-def _name_what_was_compared(pane, saved, _files):
-    if pane.base[0]:
-        pane._base_folder = pane._folder_stepped_through()
-    for kind, look in saved["looks"].items():
-        kind = None if kind == "image" else kind
-        if look["of_this_image"] and kind in pane._looks:
-            pane._looks[kind] = pane._looks[kind]._replace(image=(pane.source_path(), pane.plane))
+def _note_base(pane, _saved, _files):
+    """The base stays that of the images stepped through, which are listed
+    after this."""
+    asked, server = pane.difference, pane._is_remote_mode
+    if asked is not None and asked.base:
+        folder = pane._remote_base_dir if server else os.path.dirname(os.path.abspath(pane.source_path()))
+        pane.base, pane._base_folder = (asked.base, asked.plane), (server, folder)
 
 
-pane_entry("difference", _save_difference, _restore_difference, _name_what_was_compared)
+pane_entry("difference", _save_difference, _restore_difference, _note_base)
+
+
+# ------------------------------------------------------------------ the display
+def _save_display(pane, _files):
+    (product, unit), low, high = pane._shown_display()
+    opened = getattr(pane, "_opened_display", None)
+    return {
+        "range": [low, high],
+        "of": [product, unit],
+        "range_rule": pane.range_rule,
+        "stretch": pane.stretch_combo.currentText(),
+        "gamma": pane._current_gamma(),
+        "colormap": pane.cmap_combo.currentText(),
+        "radial_filter": pane.radial_filter,
+        "less_background": pane.background_subtracted,
+        "keep_for_next": pane.range_locked,
+        "by_preset": bool(getattr(pane, "_was_preset_image", False)),
+        # (what Reset goes back to)
+        "opened": opened and {**asdict(opened), "product": pane._opened_product},
+    }
+
+
+def _restore_display(pane, saved, _files):
+    low, high = saved["range"]
+    if low is not None and high is not None and max(abs(float(low)), abs(float(high))) <= LARGEST:
+        # The image is drawn in this range if it still is of what that is
+        # (its Stokes product and unit)
+        pane._converting = Kept((tuple(saved["of"]), float(low), float(high)), True)
+        pane.show_range(low, high)
+    pane.show_range_preset(saved["range_rule"])
+    pane._set_look(saved["stretch"], saved["colormap"], float(saved["gamma"]))
+    pane.set_radial_filter(saved["radial_filter"], redraw=False)
+    # (set_background_subtraction asks for the image's header, not read yet)
+    pane._subtract_background = bool(saved["less_background"])
+    _set_quietly(pane.background_checkbox, saved["less_background"])
+    pane.keep_range_switch.setChecked(bool(saved["keep_for_next"]))
+    pane._was_preset_image = bool(saved["by_preset"])
+    opened = saved["opened"]
+    if opened:
+        pane._opened_display, pane._opened_product = _preset(opened), opened["product"]
+
+
+pane_entry("display", _save_display, _restore_display)
 
 
 # ------------------------------------------------------------------- the overlays

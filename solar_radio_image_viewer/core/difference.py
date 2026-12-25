@@ -41,7 +41,7 @@ class Look(NamedTuple):
     """How the image was shown when a difference took its place, or a
     difference when the image did."""
 
-    image: Optional[tuple]  # which it was: (its file, its plane)
+    image: tuple  # which it was: (its file, its plane)
     controls: tuple  # stretch, colormap and gamma
     filters: tuple  # the radial filter, and whether its background was taken away
     rule: Optional[str]  # how its range was found (range_rule), and
@@ -59,7 +59,7 @@ class DifferenceMixin:
     ``apply_auto_range``, ``_arriving``, ``background_subtracted``,
     ``cmap_combo``, ``_converting``, ``_current_gamma``,
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
-    ``_file_list``,
+    ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
@@ -132,9 +132,8 @@ class DifferenceMixin:
         return self.base if self._base_folder == self._folder_stepped_through() else ("", 0)
 
     def _folder_stepped_through(self):
-        if self._is_remote_mode:
-            return True, self._remote_base_dir
-        return False, os.path.abspath(self._file_base_dir or os.path.dirname(self.source_path() or ""))
+        folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
+        return self._is_remote_mode, folder
 
     def compare_with(self, path, plane=0):
         """Make the image ``path``, of a cube its ``plane``, the base of those
@@ -211,20 +210,23 @@ class DifferenceMixin:
         """Whether the image ``path`` is shown as a difference too: one of
         those stepped through is. Any other shows itself, unless the display
         is kept for the next images."""
+        if not self.imagename:  # (an empty pane has one from a session alone)
+            return True
         if self._arriving is not None:
             listed = self._arriving.path in self._file_list
         else:
             listed = path == self.source_path() or self.place_in_list(path) >= 0 or self._place_of(path) >= 0
-        # (with no image yet, a session asks for it)
-        return listed or self.range_locked or self.current_image_data is None
+        return listed or self.range_locked
 
     def _image_beside(self, path):
         """The image to compare the file ``path`` with. Raises NotAlike if
         there is none, and Cancelled."""
         if self._is_remote_mode or self._arriving is not None:
             return self._image_on_server(path)
-        if path != self.source_path() and self._place_of(path) < 0:  # (opened from elsewhere)
-            self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path))
+        elsewhere = path != self.source_path() and self._place_of(path) < 0
+        if elsewhere or not self._file_list:  # (the images of a session are listed after they open)
+            pattern = "" if self._file_list else self._file_filter_pattern
+            self._beside = Beside(run_in_thread(self, "Listing the folder…", images_beside, path, pattern))
         elif self._beside is None or self._beside.files is not self._file_list:
             self._beside = Beside(self._file_list)
         if self._beside.knows(path):
@@ -273,12 +275,6 @@ class DifferenceMixin:
         self.difference = against.difference if against is not None else None
         self._compared_by = against
         self.compared, self.not_compared = read.compared, read.refused
-
-    def compare_once_listed(self):
-        """The server's folder of the image a session opened is listed: now it
-        can be shown as the difference the session asked for."""
-        if self.difference is not None and self.compared is None:
-            self.set_difference(self.difference)
 
     def forget_difference(self):
         """There is no image any more, nor what it was compared with."""
@@ -362,17 +358,6 @@ class DifferenceMixin:
         look = self._looks.get(kind)
         return look.controls if look is not None else difference_look(kind == RATIO)
 
-    def look_now(self, image=None):
-        """The Look of what is shown, which is, or was, ``image``."""
-        return Look(
-            image,
-            (self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()),
-            (self.radial_filter, self.background_subtracted),
-            self.range_rule,
-            self._shown_display(),
-            (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
-        )
-
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
         difference, though both are in Jy/beam."""
@@ -398,7 +383,14 @@ class DifferenceMixin:
                 # to a converted view, began with a difference)
                 kept = self._converting.display if self._converting is not None else None
             return False, kept
-        self._looks[self._look_kind] = self.look_now(before)
+        self._looks[self._look_kind] = Look(
+            before,
+            (self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()),
+            (self.radial_filter, self.background_subtracted),
+            self.range_rule,
+            self._shown_display(),
+            (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
+        )
         self._look_kind = kind
         look = self._looks.get(kind)
         self._set_look(*(look.controls if look is not None else difference_look(kind == RATIO)))
@@ -407,8 +399,11 @@ class DifferenceMixin:
         radial, background = look.filters if stays else ("off", False)
         self.set_background_subtraction(background, redraw=False)
         self.set_radial_filter(radial, redraw=False)
-        fits = stays and look.display is not None and look.display[0] == self.range_key()
-        return True, look.display if fits else None
+        if not stays or look.display is None or look.display[0] != self.range_key():
+            return True, None
+        self.show_range_preset(look.rule)
+        self._opened_display, self._opened_product = look.opened
+        return True, look.display
 
     def show_in_its_look(self, kept):
         """Draw the image read again, which go_over_to_look gave another look
@@ -426,9 +421,7 @@ class DifferenceMixin:
                 self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma(),
                 preserve_view=True,
             )
-        if same and kept is not None:
-            self._opened_display, self._opened_product = look.opened
-        else:
+        if not same or kept is None:  # (else go_over_to_look put back what it opened with)
             self.note_opened_display(kept and kept[1:])
 
     def _on_colormap_chosen(self, name):

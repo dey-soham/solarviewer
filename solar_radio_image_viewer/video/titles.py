@@ -7,6 +7,9 @@ the Stokes product shown.
 import os
 from datetime import datetime
 
+from ..processing.instruments import image_source
+from ..processing.stokes import product_title
+
 
 def time_text(when, tenths=False):
     """An observation time in words, "2023-03-10 13:25:00", with the tenths
@@ -24,63 +27,11 @@ def has_tenths(times):
     return any(getattr(when, "microsecond", 0) for when in times or [])
 
 
-def _text(header, key):
-    return str(header.get(key) or "").strip()
-
-
-def _frequency(header):
-    """"110.74 MHz", or "" for an image that is not at a radio frequency."""
-    value, unit = header.get("FREQ"), _text(header, "FREQUNIT") or "Hz"
-    if value is None:
-        for axis in range(1, int(header.get("NAXIS", 0) or 0) + 1):
-            if _text(header, f"CTYPE{axis}").upper().startswith("FREQ"):
-                value, unit = header.get(f"CRVAL{axis}"), _text(header, f"CUNIT{axis}") or "Hz"
-                break
-        else:
-            value, unit = header.get("RESTFRQ") or header.get("RESTFREQ"), "Hz"
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return ""
-    if value <= 0:
-        return ""
-    return f"{value * 1e-6:.2f} MHz" if unit == "Hz" else f"{value:.2f} {unit}"
-
-
-def image_source(header):
-    """The instrument of an image, with its wavelength, or the frequency of a
-    radio image; "" if the header names neither."""
-    telescope, instrument = _text(header, "TELESCOP"), _text(header, "INSTRUME")
-    name, wavelength = "", _text(header, "WAVELNTH")
-    if telescope == "SOHO" and instrument in ("LASCO", "EIT", "MDI"):
-        name = f"SOHO {instrument}"
-        if instrument == "LASCO":
-            return f"{name} {_text(header, 'DETECTOR')}".strip()
-    elif telescope in ("SDO/AIA", "SDO/HMI"):
-        name = telescope
-    elif telescope == "IRIS" or instrument == "SJI":
-        name, wavelength = "IRIS SJI", _text(header, "TWAVE1") or wavelength
-    elif "SUVI" in instrument:
-        name = f"{telescope or 'GOES'} SUVI"
-    elif "GONG" in telescope or "GONG" in instrument:
-        return "GONG Magnetogram"
-    elif telescope == "STEREO" and instrument == "SECCHI":
-        spacecraft = _text(header, "OBSRVTRY") or "STEREO"
-        return f"{spacecraft.replace('_', '-')} {_text(header, 'DETECTOR')}".strip()
-    else:
-        return _frequency(header)
-    # (HMI and MDI have a wavelength too: that of the line they measure)
-    return f"{name} {wavelength} Å" if wavelength and name not in ("SDO/HMI", "SOHO MDI") else name
-
-
 def image_title(header, when, stokes="I", tenths=False):
     """The title of an image: "2023-03-10 13:25:00.3 UT · 110.74 MHz ·
     Stokes V", without what is not known. Stokes I goes without saying."""
     parts = [f"{time_text(when, tenths)} UT" if isinstance(when, datetime) else time_text(when)] if when else []
-    parts.append(image_source(header))
-    if stokes != "I":
-        parts.append(f"Stokes {stokes}" if stokes in ("Q", "U", "V") else stokes)
-    return " · ".join(part for part in parts if part)
+    return " · ".join(filter(None, [*parts, image_source(header), product_title(stokes)]))
 
 
 def fit_lines(lines, width, size):
