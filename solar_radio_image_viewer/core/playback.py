@@ -809,11 +809,12 @@ class Player(QObject):
         pane = self._page.active_pane
         if not self._resting(pane) or not hands_off():
             return
-        held = self._kept(pane)
-        step, picture = self._found(pane, held) or (None, None)
-        if picture is None or not self.source(pane).stands(step, picture, held):
+        panes = pane, *filter(self._can_pass, self._followers(pane))
+        found = {one: self._found(one, self._kept(one)) or (None, None) for one in panes}
+        step, picture = found[pane]
+        if picture is None or not self.source(pane).stands(step, picture, self._kept(pane)):
             return
-        if any(one.curtain.prepare() for one in (pane, *filter(self._can_pass, self._followers(pane)))):
+        if any(one.curtain.prepare(picture) for one, (_step, picture) in found.items()):
             self._preparing.start()
 
     def _resting(self, pane):
