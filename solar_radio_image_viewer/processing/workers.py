@@ -8,12 +8,44 @@ process with no Qt in it. That is also Python 3.14's default on Linux.
 Other platforms keep their default ('spawn' on macOS and Windows).
 """
 
+import logging
 import multiprocessing
 import multiprocessing.connection
 import os
 import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
+
+logger = logging.getLogger(__name__)
+
+# What the main window's workers all use, loaded once in the process they are
+# forked from: each has it at once then, in memory they share. Not CASA, which
+# starts threads as it loads: they would not be there in a process forked then,
+# and whatever waits for them would wait for ever. (numpy sees to its own.)
+SHARED = (
+    "numpy",
+    "astropy.io.fits",
+    "astropy.wcs",
+    "astropy.time",
+    "astropy.coordinates",
+    "matplotlib.figure",
+    "matplotlib.backends.backend_agg",
+)
+
+
+def start_fork_server():
+    """Have the process that workers are forked from start and load SHARED,
+    while the window is still being built: it returns at once. Nothing where
+    workers are not forked from one."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        from multiprocessing import forkserver
+
+        process_context(SHARED)
+        forkserver.ensure_running()
+    except Exception as e:  # (the first worker starts it, then)
+        logger.info("The process for the workers could not be started ahead: %s", e)
 
 
 def process_context(preload=()):

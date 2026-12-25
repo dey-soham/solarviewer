@@ -815,8 +815,11 @@ class CursorValues(QFrame):
         from .compare import pane_tags
 
         for pane, tag in pane_tags(list(self._captions)).items():
+            self._captions[pane].setToolTip(tag)
             if len(tag) > 14:  # (room for the value beside it: its last part, then)
-                tag = tag.split(" · ")[-1][:14]
+                tag = tag.split(" · ")[-1]
+            if len(tag) > 14:  # ("13:25:05 −…", of a difference)
+                tag = f"{tag[:11].rstrip()}…"
             self._captions[pane].setText(tag)
 
     def show_values(self, values):
