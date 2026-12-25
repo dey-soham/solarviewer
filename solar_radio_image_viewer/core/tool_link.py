@@ -526,7 +526,7 @@ class ToolLink(QObject):
         self._showing = True
         try:
             if images is not files:
-                self._open_in_folder(tab, folder, images, index)
+                tab.open_in_folder(folder, images, index)
             elif not self._drag(tab, images[index], passing) and index != tab._file_list_index:
                 tab._load_file_index(index, stepping=passing is not None)
         finally:
@@ -568,21 +568,7 @@ class ToolLink(QObject):
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
-        if is_busy():
+        if is_busy() or tab.page.player.going_over:
             self._rests.start()
         else:
             tab.page.player.let_go(tab, step)
-
-    def _open_in_folder(self, tab, folder, images, index):
-        """Load ``images[index]`` in ``tab``, which then steps through ``folder``."""
-        tab._file_list, tab._file_list_index = list(images), -1  # (till one of them shows)
-        if getattr(tab, "_is_remote_mode", False):
-            tab._load_file_index(index)
-            # The tab's own listing (for its filter and playlist) of the folder
-            # of the image it shows now: the one before, if this did not come
-            tab._remote_base_dir = posixpath.dirname(tab._server_image.path)
-            tab._populate_remote_file_list()
-        else:
-            tab._file_base_dir = folder
-            tab._load_file_index(index)
-            tab._scan_directory_files(rescan_only=True)
