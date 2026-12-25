@@ -25,6 +25,19 @@ def _between(low, high, size):
     return first, max(first, min(size, math.floor(high + HAIR) + 1))
 
 
+def region_reach(shape, corners, angle):
+    """The middle (x, y) of a region, and how far it reaches from there along
+    x and along y; what it is, as :func:`region_pixels` has it."""
+    x1, y1, x2, y2 = corners
+    half_w, half_h = abs(x2 - x1) / 2, abs(y2 - y1) / 2
+    cos_t, sin_t = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    if shape == "ellipse":
+        reach = math.hypot(half_w * cos_t, half_h * sin_t), math.hypot(half_w * sin_t, half_h * cos_t)
+    else:
+        reach = half_w * abs(cos_t) + half_h * abs(sin_t), half_w * abs(sin_t) + half_h * abs(cos_t)
+    return ((x1 + x2) / 2, (y1 + y2) / 2), reach
+
+
 def region_pixels(shape, corners, angle, size):
     """The pixels a region holds of an image of ``size`` [x, y]: the box they
     are in (x1, x2, y1, y2; the ends excluded), and which of the box's pixels
@@ -34,17 +47,9 @@ def region_pixels(shape, corners, angle, size):
     of its box, before it is turned ``angle`` degrees anticlockwise about its
     middle.
     """
-    x1, y1, x2, y2 = corners
-    centre_x, centre_y = (x1 + x2) / 2, (y1 + y2) / 2
-    half_w, half_h = abs(x2 - x1) / 2, abs(y2 - y1) / 2
+    (centre_x, centre_y), (reach_x, reach_y) = region_reach(shape, corners, angle)
+    half_w, half_h = abs(corners[2] - corners[0]) / 2, abs(corners[3] - corners[1]) / 2
     cos_t, sin_t = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-    # How far it reaches along x and y, turned
-    if shape == "ellipse":
-        reach_x = math.hypot(half_w * cos_t, half_h * sin_t)
-        reach_y = math.hypot(half_w * sin_t, half_h * cos_t)
-    else:
-        reach_x = half_w * abs(cos_t) + half_h * abs(sin_t)
-        reach_y = half_w * abs(sin_t) + half_h * abs(cos_t)
     left, right = _between(centre_x - reach_x, centre_x + reach_x, size[0])
     low, high = _between(centre_y - reach_y, centre_y + reach_y, size[1])
 

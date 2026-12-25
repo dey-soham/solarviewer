@@ -218,7 +218,7 @@ class CanvasMixin:
     ``annotating``, ``annotation_cursor``, ``annotation_overlays``,
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
-    ``image_plot``, ``init_annotations``, ``init_region_editor``,
+    ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
     ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
     ``_on_measure_key``, ``overview_open``, ``painted_composite``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
@@ -272,6 +272,7 @@ class CanvasMixin:
         self.curtain = Curtain(self)
         # The regions, over everything else on the canvas
         self._region_layer = RegionLayer(self)
+        self.init_canvas_menu()  # (before the annotations: whether one is under a click it has to know first)
         # ...and the Annotate tool's handles (tools/annotations.py)
         self.init_annotations()
         self._mouse_at = None  # the mouse on the canvas (its pixels), while over the image
@@ -408,8 +409,17 @@ class CanvasMixin:
         self._zoom_about(ax, factor, self._cursor_data_position(ax), animate=True)
         self.show_status_message(message)
 
-    def zoom_60arcmin(self):
-        """Show one degree by one of the sky, about the middle of the view."""
+    def centre_view(self, x, y):
+        """Move the view to have the place (``x``, ``y``) in its middle."""
+        ax = self._nav_axes()
+        if ax is not None:
+            self._animate_view(
+                ax, *((at - (high - low) / 2, at + (high - low) / 2) for at, (low, high) in zip((x, y), self._view_target(ax)))
+            )
+
+    def zoom_60arcmin(self, about=None):
+        """Show one degree by one of the sky, about the middle of the view or
+        the place ``about``."""
         ax = self._nav_axes()
         if ax is None:
             return
@@ -419,9 +429,9 @@ class CanvasMixin:
         from ..shape_annotations import pixel_scales_deg
 
         limits = []
-        for (low, high), scale in zip(self._view_target(ax), pixel_scales_deg(self.current_wcs)):
-            middle, half = (low + high) / 2, 0.5 / scale
-            limits.append((middle - half, middle + half))
+        about = about or [sum(ends) / 2 for ends in self._view_target(ax)]
+        for middle, scale in zip(about, pixel_scales_deg(self.current_wcs)):
+            limits.append((middle - 0.5 / scale, middle + 0.5 / scale))
         self._animate_view(ax, *limits)
         self.show_status_message("Showing 1° × 1°")
 

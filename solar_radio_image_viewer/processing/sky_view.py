@@ -41,6 +41,7 @@ class KeptView(NamedTuple):
     kind: Optional[str]  # its sky frame (wcs_kind)
     wcs: object  # its 2D WCS, or None
     header: dict  # its FITS header, {} without one
+    another: bool = False  # whether a file of another time may replace it
 
 
 def wcs_kind(wcs):
@@ -135,7 +136,7 @@ def _signed(value, decimals):
     return f"{value:.{decimals}f}".replace("-", "−")
 
 
-def _in_sixtieths(value, decimals, marks):
+def in_sixtieths(value, decimals, marks):
     """``value`` (hours or degrees) in sixtieths, each part followed by its
     mark: "23h19m57.9s", "3°53′50″"."""
     parts = round(value * 3600 * 10**decimals)
@@ -162,10 +163,22 @@ def position_text(wcs, x, y):
             return ", ".join(f"{_signed(value * 3600, _decimals(step))}″" for value in (lon, lat))
     if kind != "radec":
         return ", ".join(f"{_signed(value, _decimals(step / 3600))}°" for value in (lon, lat))
-    hours = _in_sixtieths(lon % 360 / 15, _decimals(step / 15), "hms")
+    hours = in_sixtieths(lon % 360 / 15, _decimals(step / 15), "hms")
     if hours.startswith("24h"):  # (rounded up to a whole turn)
         hours = "0h" + hours[3:]
-    return f"{hours} {'−' if lat < 0 else ''}{_in_sixtieths(abs(lat), _decimals(step), '°′″')}"
+    return f"{hours} {'−' if lat < 0 else ''}{in_sixtieths(abs(lat), _decimals(step), '°′″')}"
+
+
+def plain_position(wcs, x, y, system):
+    """The same for a paper, a script or CASA: in plain characters, the frame
+    named, RA/Dec by their ``system`` ("J2000"): "J2000 23h19m57.9s
+    -3d53m50s", "Solar X -123.4 arcsec, Solar Y 456.7 arcsec"."""
+    text, kind = position_text(wcs, x, y).replace("−", "-"), wcs_kind(wcs)
+    if not text or kind == "radec":
+        return text and f"{system} {text.translate(str.maketrans('°′″', 'dms'))}"
+    names = ("Solar X", "Solar Y") if kind == "solar" else [str(name)[:4] for name in wcs.wcs.ctype]
+    values = text.replace("″", " arcsec").replace("°", " deg").split(", ")
+    return ", ".join(f"{name} {value}" for name, value in zip(names, values))
 
 
 def other_frame(lon, lat, kind, header):
@@ -229,10 +242,13 @@ def _equinox(header):
 def _sky_map(view, wcs, header):
     """Where pixels of the image ``view`` was of are in the image of
     ``wcs``, which is in the other sky frame: a function of arrays of
-    pixel positions (xs, ys), giving them as arrays (NaN off the sky)."""
+    pixel positions (xs, ys), giving them as arrays (NaN off the sky).
+    Of ``another`` image: the same places on the Sun."""
     from ..coordinates.sky_grid import turned
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
+    if view.another:  # (on the Sun, which moves on: seen as the one in RA/Dec has it)
+        solar_header = sky_header
     old_units, new_units = unit_scales(view.wcs), unit_scales(wcs)
     equinox = _equinox(sky_header)
 

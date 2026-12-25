@@ -588,22 +588,24 @@ class PaneSync:
                 place = region_in(leader, region, pane)
                 if place is not None:
                     corners, angle = place
-                    pane.add_region(region.shape, corners, key=region.key, angle=angle, follow=False, select=select)
+                    pane.add_region(
+                        region.shape, corners, key=region.key, angle=angle, follow=False, select=select, name=region.name
+                    )
         finally:
             self._busy = False
 
     def region_changed(self, leader, region):
-        """``region`` was moved, resized or turned on ``leader``: its copies
-        in the panes following it follow, each measured again."""
+        """``region`` was moved, resized, turned or renamed on ``leader``: its
+        copies in the panes following it follow, each measured again."""
         if self._busy or not leader.linked:
             return
         self._busy = True
         try:
             for pane in self.followers(leader):
                 copy = pane.region_by_key(region.key)
-                place = region_in(leader, region, pane) if copy is not None else None
-                if place is not None:
-                    pane.edit_region(copy, *place, follow=False)
+                if copy is not None:  # (where the pane cannot have it on the sky, it stays)
+                    place = region_in(leader, region, pane) or (copy.corners, copy.angle)
+                    pane.edit_region(copy, *place, follow=False, name=region.name)
         finally:
             self._busy = False
 
@@ -623,9 +625,11 @@ class PaneSync:
                 corners, angle = place
                 copy = pane.region_by_key(region.key)
                 if copy is None:
-                    pane.add_region(region.shape, corners, key=region.key, angle=angle, follow=False, select=False)
+                    pane.add_region(
+                        region.shape, corners, key=region.key, angle=angle, follow=False, select=False, name=region.name
+                    )
                 else:
-                    pane.edit_region(copy, corners, angle, follow=False)
+                    pane.edit_region(copy, corners, angle, follow=False, name=region.name)
             chosen = source.selected_region
             pane.select_region(pane.region_by_key(chosen.key) if chosen else None, follow=False)
         finally:

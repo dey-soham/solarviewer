@@ -18,6 +18,7 @@ import matplotlib
 from matplotlib.patches import Ellipse, Rectangle
 
 from ..tools.preview import contrast_colors, halo
+from ..tools.roi_stats import name_place, names_shown
 from ..ui.busy import busy
 from ..ui.styles import get_matplotlib_params, palette_for
 
@@ -154,18 +155,48 @@ class _StandIn:
 
 
 def _draw_regions(drawing):
-    """The regions as RegionLayer paints them over the canvas."""
+    """The regions as RegionLayer paints them over the canvas, in the colours
+    of their curves while the Time series window is open."""
     axes = drawing.image_plot.axes
     line, shadow = contrast_colors(drawing)
+    marks = drawing.region_marks or {}
     for region in drawing.regions:
         x1, y1, x2, y2 = region.corners
         kind, at = (Rectangle, region.outline()[0]) if region.shape == "rect" else (Ellipse, ((x1 + x2) / 2, (y1 + y2) / 2))
         outline = kind(
-            at, x2 - x1, y2 - y1, angle=region.angle, fill=False, edgecolor=line, linewidth=0.9, alpha=0.85,
+            at, x2 - x1, y2 - y1, angle=region.angle, fill=False, linewidth=0.9, alpha=0.85,
+            edgecolor=marks[region.key].colour if region.key in marks else line,
             path_effects=halo(shadow, 0.9), zorder=11,
         )
-        outline._region = True
+        outline._region = region
         axes.add_patch(outline)
+
+
+def write_region_names(drawing):
+    """The names of the regions drawn, where they have them on the screen:
+    written once the figure has its size, which says what there is room for."""
+    axes = drawing.image_plot.axes
+    outlines = [patch for patch in axes.patches if getattr(patch, "_region", None)]
+    if not outlines or not (drawing.region_marks or names_shown(drawing)):
+        return
+    _line, shadow = contrast_colors(drawing)
+    axes.apply_aspect()
+    gap = 2.5 / 72 * axes.figure.dpi
+    for outline in outlines:
+        region = outline._region
+        name = axes.text(
+            0, 0, region.name, color=outline.get_edgecolor()[:3], va="bottom", parse_math=False,
+            fontsize=drawing.plot_settings["axis_tick_fontsize"], path_effects=halo(shadow, 1.4), zorder=12,
+        )
+        name._region = region
+        written = name.get_window_extent()
+        place = name_place(
+            axes.transData.transform(region.outline()), axes.bbox.extents, (written.width, written.height), gap
+        )
+        if place is None:
+            name.remove()
+        else:
+            name.set_position(axes.transData.inverted().transform(place))
 
 
 def _leave_out_of_view(axes):

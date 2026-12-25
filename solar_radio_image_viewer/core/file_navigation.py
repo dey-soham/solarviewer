@@ -32,6 +32,7 @@ from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
+from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX
 
 logger = logging.getLogger(__name__)
@@ -96,9 +97,9 @@ _TABLE_USE = {
 
 def what_to_open(path):
     """What opening the local ``path`` means, as (kind, path): IMAGE,
-    SPECTRUM or SESSION, and the file to open, which for a folder is the first
-    image in it, else the first dynamic spectrum, else the first file named
-    like one (to be told what is wrong with it). Or (None, why there is
+    SPECTRUM, SESSION or REGIONS, and the file to open, which for a folder is
+    the first image in it, else the first dynamic spectrum, else the first file
+    named like one (to be told what is wrong with it). Or (None, why there is
     nothing to open, for the user). Reads folders and headers, so on a
     thread."""
     name = os.path.basename(path.rstrip("/")) or path
@@ -110,6 +111,8 @@ def what_to_open(path):
         return None, f"{path} could not be opened: {e.strerror or e}."
     if path.lower().endswith(SUFFIX) and not os.path.isdir(path):
         return SESSION, path
+    if is_region_file(path) and not os.path.isdir(path):
+        return REGIONS, path
     if not os.path.isdir(path) or is_casa_image(path):
         return (SPECTRUM if fits_kind(path) == SPECTRUM else IMAGE), path
     table = casa_table_type(path)
@@ -222,7 +225,7 @@ class FileNavigationMixin:
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
     ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``threshold_entry``, ``update_tab_name_from_path``, ``window``,
+    ``threshold_entry``, ``update_tab_name_from_path``, ``_view_shown``, ``window``,
     ``with_range_note``
     """
 
@@ -304,6 +307,10 @@ class FileNavigationMixin:
         """The image at ``path`` is read, and takes the place of the one the
         tab shows: its name everywhere, and nothing kept of what was made of
         the one before. Its pixels and header follow at once (load_data)."""
+        # What is marked stays where it is if the new image is in the other
+        # sky frame, as the file of an image shown in Solar XY can be
+        view = self._view_shown()
+        self._marks_from = view and view._replace(another=path != self.source_path())
         self._reset_hpc_state()
         self.imagename = path
         self.session_waiting = None

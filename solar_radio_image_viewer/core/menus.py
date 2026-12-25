@@ -25,6 +25,8 @@ from ..ui.errors import (
     NOT_ON_SERVER,
     ONE_IMAGE_NEEDED,
     REGION_NEEDED,
+    REGIONS_NEEDED,
+    SELECTION_NEEDED,
     SERIES_NEEDED,
     show_error,
 )
@@ -39,6 +41,7 @@ from ..ui.recent_files import (
 from ..ui.styles import theme_manager
 from .composite_controls import NOT_OF_THIS, needs_of
 from .file_navigation import what_to_open
+from .region_commands import REGIONS, is_region_file
 from .session import SESSION
 from .timeline import TIMELINE
 
@@ -54,6 +57,8 @@ NEEDS = {
     IMAGE_NEEDED: lambda pane: pane.current_image_data is not None,
     # (one selected, and on the image)
     REGION_NEEDED: lambda pane: pane.selected_region is not None and bool(pane.current_roi),
+    REGIONS_NEEDED: lambda pane: bool(pane.regions),
+    SELECTION_NEEDED: lambda pane: pane.selected_region is not None,
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
     FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
@@ -124,11 +129,11 @@ class MenusMixin:
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
     ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_copy_commands``,
-    ``create_session_commands``,
+    ``create_region_commands``, ``create_region_file_commands``, ``create_session_commands``,
     ``disconnect_remote``,
     ``export_as_casa_image``, ``export_as_fits``, ``export_as_hpc_fits``,
-    ``export_casa_region``, ``export_data``, ``fit_2d_gaussian``,
-    ``handle_add_tab``, ``launch_data_downloader_gui``,
+    ``export_data``, ``fit_2d_gaussian``,
+    ``handle_add_tab``, ``import_regions``, ``launch_data_downloader_gui``,
     ``launch_radio_data_downloader_gui``, ``offer_sessions``,
     ``open_helioviewer_browser``, ``open_session``,
     ``open_spectrum``, ``reconnect_remote``, ``save_sub_image``,
@@ -205,7 +210,7 @@ class MenusMixin:
 
     def _switch(self, menu, text, setting, tip):
         """Add a switch to ``menu``, on at first, kept in the settings as
-        ``setting``. Preferences has it too, in the same words."""
+        ``setting``. Preferences may have it too, in the same words."""
         act = QAction(text, self, checkable=True)
         act.setChecked(QSettings("SolarViewer", "SolarViewer").value(setting, True, type=bool))
         act.toggled.connect(lambda on: QSettings("SolarViewer", "SolarViewer").setValue(setting, on))
@@ -314,8 +319,7 @@ class MenusMixin:
         self._action(export, "Sub-image…", self.save_sub_image,
                      "Save the image's part in the selected region as FITS or a CASA image",
                      "Ctrl+Shift+S", REGION_NEEDED)
-        self._action(export, "CASA region file…", self.export_casa_region,
-                     "Save the outline of the selected region, for CASA's tasks", "Ctrl+R", REGION_NEEDED)
+        self.create_region_file_commands(export)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
@@ -401,6 +405,7 @@ class MenusMixin:
         annotate = menu.addMenu("Annotate")
         self.needs(annotate.menuAction(), IMAGE_NEEDED)
         self.setup_annotate_menu(annotate)
+        self.create_region_commands(menu.addMenu("Regions"))  # (core/region_commands.py)
 
         menu.addSeparator()
         self._action(menu, "Fit 2D Gaussian", self.fit_2d_gaussian,
@@ -538,14 +543,15 @@ class MenusMixin:
 
     def open_path(self, path, tab=None, new_tab=False):
         """Open the local ``path`` where it belongs: a dynamic spectrum in
-        the dynamic spectrum viewer, an image, or the first one of a folder,
-        in ``tab``, else in the current tab (in a new one if that shows an
-        image from a server or, with ``new_tab``, any image). Every way of
+        the dynamic spectrum viewer, a region file on the image of ``tab``,
+        an image, or the first one of a folder, in ``tab``, else in the
+        current tab (in a new one if that shows an image from a server or,
+        with ``new_tab``, any image). Every way of
         opening a file comes through here or ``open_paths``. Returns whether
         it loaded (None if the user cancelled), as ``open_image_path``."""
         kind, found = self._look_into(path)
         if kind != IMAGE:
-            return self._open_no_image(kind, found, tab.batch_refused if tab is not None else None)
+            return self._open_no_image(kind, found, tab.batch_refused if tab is not None else None, tab)
         if tab is None:
             tab = self.tab_widget.currentWidget()
             if tab is None or getattr(tab, "_is_remote_mode", False) or (new_tab and tab.imagename):
@@ -556,9 +562,10 @@ class MenusMixin:
         """Open each of ``paths`` (dropped on the window, or named on the
         command line) where it belongs, as ``open_path``, but the first image
         in the current tab only if that is empty, and the others each in a
-        tab of its own. Many are asked about first. Cancel leaves the rest
-        unopened. What did not open is said at the end, in one window."""
-        total = len(paths)
+        tab of its own, and region files, last, on the image shown then. Many
+        are asked about first. Cancel leaves the rest unopened. What did not
+        open is said at the end, in one window."""
+        paths, total = sorted(paths, key=is_region_file), len(paths)
         every = total <= MANY_FILES or self._ask_about_many(total)
         if every is None:
             return
@@ -613,9 +620,11 @@ class MenusMixin:
             forget_image(path)
         return kind, found
 
-    def _open_no_image(self, kind, found, refused=None):
+    def _open_no_image(self, kind, found, refused=None, tab=None):
         """The rest of ``open_path`` for what _look_into found no image in.
         Of one of several, ``refused`` takes why there is nothing to open."""
+        if kind == REGIONS:
+            return self.import_regions(found, tab, refused)
         if kind == SPECTRUM:
             return self.open_spectrum(found)
         if kind == SESSION:

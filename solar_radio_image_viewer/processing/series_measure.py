@@ -9,7 +9,7 @@ whatever is measured of it.
 
 import logging
 import math
-from functools import cached_property, lru_cache
+from functools import cached_property
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -25,7 +25,7 @@ from .image_meta import (
     world_degrees,
 )
 from .line_cut import Line, values_at
-from .maps import beam_arcsec, is_kelvin, jansky_per_beam, kelvin_in_beam
+from .maps import beam_shape, flux_density, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import region_pixels, statistics
 from .rms import noise_box
@@ -37,8 +37,6 @@ from .temp_files import copies_for_now
 
 logger = logging.getLogger(__name__)
 
-# The solid angle of a beam in units of the product of its two FWHM
-BEAM_AREA = math.pi / (4 * math.log(2))
 # What is positive wherever there is anything: a negative source is none
 POSITIVE = ("I", "RR", "LL", "XX", "YY", "L", "Lfrac")
 # An image that points further from the Sun than this (degrees) is not of it
@@ -246,16 +244,6 @@ def _of_plane(head, planes, plane):
     return head._replace(frame=own, sun=sun)
 
 
-def _beam(beam):
-    """The major and minor axis (FWHM, arcsec) and position angle (degrees)
-    of a CASA ``beam``, or None."""
-    try:
-        major, minor = beam_arcsec(beam)
-        return (major, minor, float(beam["positionangle"]["value"])) if major > 0 and minor > 0 else None
-    except (KeyError, TypeError, ValueError):
-        return None
-
-
 class _Image:
     """An image as the viewer shows it, and what turns its numbers into others."""
 
@@ -312,14 +300,14 @@ class _Image:
     def beam(self):
         """The major and minor axis (FWHM, arcsec) and position angle
         (degrees) of its beam, None without one."""
-        return _beam(self._read.psf)
+        return beam_shape(self._read.psf)
 
     @cached_property
     def kelvin_per_jansky(self):
         """The brightness temperature (K) of 1 Jy/beam, None where it is not
         known: of a cube one for all its planes, by the first channel and its
         beam, as the viewer converts it (processing/maps.py)."""
-        beam = _beam(self._read.info.beam) if self._read.info is not None else self.beam
+        beam = beam_shape(self._read.info.beam) if self._read.info is not None else self.beam
         if beam is None or not self.first_frequency:
             return None
         return kelvin_in_beam(self.first_frequency, beam[0], beam[1])
@@ -384,26 +372,6 @@ class _Image:
         return (0 if whole is None else int(whole[1].sum())) - held.values.size
 
 
-@lru_cache(maxsize=64)
-def _brightness_unit(unit):
-    """What ``unit`` is ("beam", "K" or "pixel" for Jy/beam, K, Jy/pixel), and
-    how many of those it is: ("beam", 0.001) for "mJy/beam". (None, 0.0) for
-    any other."""
-    from astropy import units as u
-
-    flux = jansky_per_beam(unit)  # (in capitals too, as the viewer's K has it)
-    if flux is not None:
-        return "beam", flux
-    if is_kelvin(unit) or unit.upper() == "KELVIN":
-        return "K", 1.0
-    for kind, base in (("K", u.K), ("pixel", u.Jy / u.pix)):
-        try:
-            return kind, float(u.Unit(unit).to(base))
-        except (ValueError, TypeError):  # (it is no unit, or another)
-            continue
-    return None, 0.0
-
-
 class Measured:
     """The pixels a region holds of an image: what the functions of
     ``series.QUANTITIES`` are given. NaN and None are what is not known."""
@@ -435,22 +403,15 @@ class Measured:
     @cached_property
     def flux(self):
         """The flux density in Jy."""
-        kind, scale = _brightness_unit(self.image.unit)
-        total, area = self.statistics["Sum"] * scale, self.image.pixel_area
-        if kind == "pixel":
-            return total * self.image.step**2  # (each stands for those left out)
-        if kind == "beam" and self.image.beam and area:
-            major, minor, _angle = self.image.beam
-            return total * area / (BEAM_AREA * major * minor)
-        if kind == "K" and self.image.first_frequency and area:
-            # (in Jy/beam of any beam, whose size drops out)
-            return total * area / (BEAM_AREA * kelvin_in_beam(self.image.first_frequency, 1, 1))
-        return None
+        image = self.image
+        return flux_density(
+            self.statistics["Sum"], image.unit, image.pixel_area, image.beam, image.first_frequency, image.step**2
+        )
 
     @cached_property
     def brightness(self):
         """The brightness temperature in K of the maximum."""
-        kind, scale = _brightness_unit(self.image.unit)
+        kind, scale = unit_kind(self.image.unit)
         peak = float(self.maximum) * scale
         if kind == "beam" and self.image.kelvin_per_jansky:
             return peak * self.image.kelvin_per_jansky

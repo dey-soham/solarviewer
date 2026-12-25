@@ -143,7 +143,7 @@ class HelpMixin:
         ("Right-drag", "Zoom to the box drawn"),
         ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
         ("Shift-drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
-        ("Right-click", "What can be done with the annotation under the pointer (Annotate tool)"),
+        ("Right-click", "What can be done at that spot, or with the region or (Annotate tool) the annotation there"),
         ("Click  or  Drag on the timeline", "Go to that image; the images pass while it is dragged"),
         ("Scroll on the timeline", "Step from image to image"),
         ("Shift-drag on the timeline", "Mark a part to play alone; a double-click takes the marking away"),

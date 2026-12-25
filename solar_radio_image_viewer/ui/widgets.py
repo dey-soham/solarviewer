@@ -617,7 +617,8 @@ class PercentEdit(QLineEdit):
 
 
 class _UnitPlacer(QObject):
-    """Keeps an inline unit at the right end of its entry as it resizes."""
+    """Keeps an inline unit at the right end of its entry as either gets
+    another size."""
 
     def __init__(self, entry, label):
         super().__init__(entry)
@@ -633,7 +634,7 @@ class _UnitPlacer(QObject):
         )
 
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Resize:
+        if event.type() in (QEvent.Resize, QEvent.LayoutRequest):  # (the latter for the label's text)
             self.place(watched)
         return False
 

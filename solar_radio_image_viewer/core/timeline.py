@@ -602,7 +602,9 @@ class PaneTimeline(QObject):
         region, regions = self._pane.selected_region, self._pane.regions
         if self._of is None or self._of.region is None:
             return WHOLE
-        return f"region {regions.index(region) + 1}" if len(regions) > 1 and region in regions else "region"
+        if len(regions) < 2 or region not in regions:
+            return "region"
+        return region.name if len(region.name) <= CAPTION_WIDTH else f"{region.name[:CAPTION_WIDTH - 1].rstrip()}…"
 
     def state(self):
         """What its curve shows and whether the folder is followed, as a

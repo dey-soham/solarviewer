@@ -304,6 +304,20 @@ def _wcs_of(numbers):
     return wcs
 
 
+def radec_system(header, record=None):
+    """What papers and CASA call the system of an image's RA/Dec, by its
+    ``header`` or a CASA image's coordsys ``record``: "J2000", "ICRS", "B1950"."""
+    if header:
+        system, equinox = header.get("RADESYS") or header.get("RADECSYS"), header.get("EQUINOX") or header.get("EPOCH")
+    else:
+        sky = next((part for name, part in (record or {}).items() if name.startswith("direction")), {})
+        system, equinox = sky.get("system"), None
+    system = str(system or "").strip().upper()
+    if system == "ICRS":
+        return system
+    return "B1950" if system.startswith(("FK4", "B1950")) or not system and equinox == 1950 else "J2000"
+
+
 def to_j2000(wcs, when):
     """The matrix that makes RA/Dec of the year 2000 of those of ``wcs``, an
     image taken at ``when``; None if they are that (old images can be of
