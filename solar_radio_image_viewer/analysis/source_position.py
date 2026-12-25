@@ -217,7 +217,7 @@ class SourcePositionPage(CurvesPage):
         if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):
             return Missing(
                 "Where a source is on the Sun takes sky coordinates and the time of the image: these images lack them.",
-                "Show X on the image", self._show_pixels,
+                "Show X on the image", lambda: self.choose_quantity("x"),
             )
         if self._method == CENTROID:
             return Missing("There is no source here: nothing is 5 times as bright as the noise in the RMS box.")
@@ -225,10 +225,6 @@ class SourcePositionPage(CurvesPage):
         if self.quantity in SIZES:
             return Missing(note)
         return Missing(note, "Use the centroid", lambda: self._choose("method", CENTROID))
-
-    def _show_pixels(self):
-        self.quantity_box.setCurrentIndex(self.quantity_box.findData("x"))
-        self._quantity_chosen()
 
     def _find(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, how well that is known,

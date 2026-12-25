@@ -8,11 +8,11 @@ from typing import NamedTuple
 
 import numpy as np
 import pyqtgraph as pg
-from PyQt5.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QPointF, QRectF, QSizeF, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
-from ..ui.styles import FONT_SMALL, SPACE_S
+from ..ui.styles import FONT_SMALL, SPACE_S, SPACE_XS
 from .plot import NEAR, Marks, SeriesPlot
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
@@ -25,7 +25,7 @@ class Streak(NamedTuple):
     """A speed as a line on the map."""
 
     ends: tuple  # ((x, y), (x, y)) on the axes, the earlier first
-    name: str  # "1"
+    name: str  # "1", "" for the only one
     text: str  # "742 ± 31 km/s"
 
 
@@ -87,13 +87,18 @@ class MapMarks(Marks):
 
     def _name_streak(self, painter, ground, streak, selected, taken):
         """Its speed beside its middle, on the side that it leans away from;
-        nearer to an end where another's (``taken``, rectangles) is."""
+        nearer to an end where another's (``taken``, rectangles) is. Its
+        number, if it has one, is on a disc before that."""
         start, end = (self._plot._screen(*place) for place in streak.ends)
         font = QFont(self.font())
         font.setPointSize(FONT_SMALL)
         font.setWeight(QFont.DemiBold if selected else QFont.Medium)
-        metrics, text = QFontMetricsF(font), "  ".join(filter(None, (streak.name, streak.text)))
-        width, height = metrics.horizontalAdvance(text), metrics.height()
+        metrics = QFontMetricsF(font)
+        height, disc = metrics.height(), QRectF()
+        if streak.name:
+            disc.setSize(QSizeF(max(height, metrics.horizontalAdvance(streak.name) + SPACE_S), height))
+        beside = disc.width() and disc.width() + SPACE_XS  # (the text is)
+        width = beside + metrics.horizontalAdvance(streak.text)
         for part in (0.5, 0.75, 0.25, 0.95, 0.05):
             at = start + (end - start) * part
             box = QRectF(at.x() + SPACE_S, at.y() + 2 if end.y() < start.y() else at.y() - height - 2, width, height)
@@ -103,9 +108,17 @@ class MapMarks(Marks):
                 break
         taken.append(box)
         path = QPainterPath()
-        path.addText(box.left(), box.top() + metrics.ascent(), font, text)
+        path.addText(box.left() + beside, box.top() + metrics.ascent(), font, streak.text)
         painter.strokePath(path, QPen(QColor(0, 0, 0, 190), 3.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         painter.fillPath(path, SEEN)
+        if streak.name:
+            disc.moveTopLeft(box.topLeft())
+            painter.setPen(QPen(SHADOW, 1.2))
+            painter.setBrush(SEEN)
+            painter.drawRoundedRect(disc, height / 2, height / 2)
+            painter.setFont(font)
+            painter.setPen(QColor(0, 0, 0))
+            painter.drawText(disc, Qt.AlignCenter, streak.name)
 
     def _paint_mark(self, painter, palette, ground):
         x = round(self._plot._screen(self.mark).x()) + 0.5

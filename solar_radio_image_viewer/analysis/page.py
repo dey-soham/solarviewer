@@ -505,6 +505,10 @@ class Page(QWidget):
         """What the quantity shown is called."""
         return self.quantities[self.quantity][0]
 
+    def choose_quantity(self, quantity):
+        self.quantity_box.setCurrentIndex(self.quantity_box.findData(quantity))
+        self._quantity_chosen()
+
     def _quantity_chosen(self):
         self.quantity_box.setToolTip(self.quantities[self.quantity][1])
         self.show_anew()

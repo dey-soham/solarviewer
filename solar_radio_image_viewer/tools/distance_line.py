@@ -145,6 +145,13 @@ class LineLayer(SeriesLayer):
         tab.distance_line = DistanceLine(points, before.width if before is not None else 1)
         self.update()
         tab.content_changed.emit()
+        said, lost = "Line drawn · drag one of its points, or all of it · Ctrl+Z undoes it", len(before.speeds) if before else 0
+        if lost:
+            speeds, them = ("the speed along the one before is", "it") if lost == 1 else (
+                f"the {lost} speeds along the one before are", "them"
+            )
+            said = f"Another line: {speeds} gone · Ctrl+Z brings {them} back"
+        tab.show_status_message(said, flush=False)
 
     def _apart(self, one, other):
         """How far two points of the image are from one another on screen."""

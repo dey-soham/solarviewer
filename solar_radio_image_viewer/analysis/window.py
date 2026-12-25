@@ -405,8 +405,11 @@ class TimeSeriesWindow(QDialog):
 
     # ------------------------------------------------------- the keys
     def keyPressEvent(self, event):
-        """The keys of the timeline: along time, along frequency, and play."""
+        """The keys of the timeline: along time, along frequency, and play;
+        and those that undo a change to the regions or to the line, which are
+        drawn on the image, but this window comes to the front after."""
         model, key = self.model, event.key()
+        undoes = {Qt.ControlModifier: "undo_annotation", Qt.ControlModifier | Qt.ShiftModifier: "redo_annotation"}
         does = {
             Qt.Key_Left: lambda: model.step(-1),
             Qt.Key_Right: lambda: model.step(1),
@@ -418,6 +421,9 @@ class TimeSeriesWindow(QDialog):
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
+        elif key == Qt.Key_Z and event.modifiers() in undoes:
+            if model.pane is not None:
+                getattr(model.pane, undoes[event.modifiers()])()
         elif self.page.take_key(key):
             self.page.changed.emit()
         elif does is None or event.modifiers() & ~Qt.KeypadModifier:

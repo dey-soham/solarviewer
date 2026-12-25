@@ -317,6 +317,19 @@ class TimeDistancePage(Page):
     def has_numbers(self):
         return self.map is not None and bool(np.isfinite(self.map.values).any())
 
+    def _unknown(self):
+        """What to say where a map has not a value, or None."""
+        track = self._track
+        if self.map is None or self.has_numbers() or not self.model.cut.done[track.places].all():
+            return None
+        if self.quantity == AS_MEASURED or not np.isfinite(self.model.cut.along[track.places]).any():
+            return Missing("The images have no values along this line: it is off them, or they are blank there.", DRAW, self._draw_line)
+        why = {
+            DIFFERENCE: "No two images that follow one another have a value at the same place along this line.",
+            RATIO: "Along this line the median is above zero nowhere: there is nothing to divide by.",
+        }
+        return Missing(why[self.quantity], "Show it as measured", lambda: self.choose_quantity(AS_MEASURED))
+
     def _find_map(self):
         """The TimeMap of the images at the frequency shown, and what its
         lengths and its values are in."""
@@ -472,9 +485,9 @@ class TimeDistancePage(Page):
         speeds, scale, radius = self._speeds if self.map is not None else [], self._per_length, self._radius
         streaks, rows = [], []
         for number, speed in enumerate(speeds, 1):
-            said = self._speed_said(speed)
-            streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), str(number), said))
-            rows.append((str(number), said, in_radii(speed.value, speed.error, radius) if radius else ""))
+            said, name = self._speed_said(speed), str(number) if len(speeds) > 1 else ""
+            streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), name, said))
+            rows.append((name, said, in_radii(speed.value, speed.error, radius) if radius else ""))
         self.plot.show_streaks(streaks, speeds.index(self._selected) if self._selected in speeds else None)
         self.speed_list.show_speeds(rows)
         self._say_of_speeds()
