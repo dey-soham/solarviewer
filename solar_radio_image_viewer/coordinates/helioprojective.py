@@ -164,7 +164,7 @@ def convert_to_hpc_planes(
     info = casa_info(fits_file)
     psf, csys = info.beam, info.coordsys()
 
-    with fits.open(fits_file, memmap=True) as hdul:
+    with fits.open(fits_file) as hdul:
         header, data = hdul[0].header, hdul[0].data
         source = sky_wcs(header)
         if _is_solar(source):

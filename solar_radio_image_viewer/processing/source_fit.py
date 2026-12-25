@@ -299,6 +299,11 @@ def _fit_from(spread, block, known, at, beam, noise):
             raise NoFit("the source is wider than the region")
         if minor < 1:
             raise NoFit("the source is narrower than a pixel")
+    # Of a source beyond the edge its flank alone is there: what the fit makes
+    # of the rest is off by many times its error (a third in the peak of a
+    # burst whose middle was 5 pixels out)
+    if any(not -0.5 <= centre <= end - 0.5 for centre, end in zip(middle, block.shape)):
+        raise NoFit("the source's middle is outside the region")
 
     left, slopes = _model(parameters, x, y)
     covariance = _covariance(slopes, known[part], part[0].step, beam, float(np.sum((left - values) ** 2)), noise)
