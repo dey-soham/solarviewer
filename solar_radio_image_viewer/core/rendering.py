@@ -559,6 +559,11 @@ class RenderingMixin:
             # A timer, in the wait for what this needs: when that has ended
             self._plot_after_preparing = True
             return
+        if not (self.canvas.width() and self.canvas.height()):
+            # A pane of a page that is being laid out, which has no room yet:
+            # when it has some (relayout_for_size)
+            self._plot_after_room = True
+            return
         with busy(self._draw_label(), self):
             dropped = self.keep_display_filters()
             if dropped:
@@ -1418,8 +1423,6 @@ class RenderingMixin:
         range's ends."""
         ax.set_title("")
         if not self.pane_axes:
-            ax.set_xlabel("")
-            ax.set_ylabel("")
             coords = getattr(ax, "coords", None)
             if coords is not None:
                 for coord in coords:
@@ -1427,6 +1430,8 @@ class RenderingMixin:
                     coord.set_ticklabel_visible(False)
                     coord.set_ticks_visible(False)
             else:
+                ax.set_xlabel("")
+                ax.set_ylabel("")
                 ax.set_xticks([])
                 ax.set_yticks([])
         if cb is not None:
@@ -1828,5 +1833,8 @@ class RenderingMixin:
 
     def relayout_for_size(self):
         """Margins again for a canvas of a new size (the resize hook)."""
+        if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
+            self._plot_after_room = False
+            self.schedule_plot(getattr(self, "_plot_done", None))
         if self.current_image_data is not None and self.figure.axes:
             self._apply_layout_settings()

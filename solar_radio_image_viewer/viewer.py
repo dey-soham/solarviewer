@@ -536,7 +536,7 @@ class SolarRadioImageTab(
                 self.cmap_combo.currentText(),
                 self._current_gamma(),
             )
-        if getattr(self, "_plot_after_preparing", False):
+        if self._plot_put_off():
             return  # not drawn yet: ``done`` waits for that
         done, self._plot_done = getattr(self, "_plot_done", None), None
         if done:
