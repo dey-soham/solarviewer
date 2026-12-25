@@ -20,7 +20,7 @@ from .fits_io import (
     readable_image_path,
     repacking,
 )
-from .image_meta import beam_shown, casa_info, header_frequency
+from .image_meta import beam_shown, casa_info, header_frequency, set_time
 from .maps import beam_arcsec
 from .planes import casa_planes, header_of, header_planes
 from .regions import region_pixels
@@ -89,7 +89,7 @@ def write_plane(imagename, outfile, plane):
         with fits.open(outfile, memmap=False) as hdul:
             header, data = hdul[0].header, hdul[0].data
         if planes[plane].time is not None:
-            header["DATE-OBS"] = planes[plane].time.isoformat()
+            set_time(header, planes[plane].time)
         many_beams = "beams" in (info.beam or {}) or "BMAJ" not in header
     else:
         with fits.open(imagename, memmap=True) as hdul:

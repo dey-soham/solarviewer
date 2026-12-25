@@ -2,7 +2,7 @@ import os
 import numpy as np
 import glob
 from ..processing import dependencies  # noqa: F401  (sqlite3 goes before casatools)
-from casatools import msmetadata, table, image
+from casatools import msmetadata, table
 
 from astropy.io import fits
 from astropy.wcs import WCS
@@ -12,7 +12,7 @@ import multiprocessing
 import shutil
 from ..processing.workers import process_pool, reason
 from ..processing.fits_io import as_fits, image_stem, is_fits, readable_image_path
-from ..processing.image_meta import header_frame
+from ..processing.image_meta import casa_info, header_frame, header_time, record_time, utc_time
 from ..processing.casa_tasks import run_casa_task
 from ..processing.image_parts import STORAGE_KEYS, take_stokes
 from ..processing.outputs import complete, output_name
@@ -217,93 +217,15 @@ class SolarPhaseCenter:
         self.imsize = imsize
 
     def get_observation_time(self, imagename):
-        """
-        Extract observation time from FITS header or CASA image.
-
-        Parameters
-        ----------
-        imagename : str
-            Path to FITS file or CASA image
-
-        Returns
-        -------
-        str or None
-            ISO format observation time string, or None if not found
-        """
+        """When the FITS file or CASA image was taken, "2023-03-10T13:25:00.3"
+        in UTC (or the day alone, where it says no more), or None."""
         obs_time = None
-
         try:
             if os.path.isdir(imagename):
-                try:
-                    ia = image()
-                    ia.open(readable_image_path(imagename))
-
-                    # Get observation date from image miscinfo
-                    misc = ia.miscinfo()
-                    for key in ["date-obs", "DATE-OBS", "obsdate", "OBSDATE"]:
-                        if key in misc and misc[key]:
-                            obs_time = misc[key]
-                            break
-
-                    # Try to extract from the summary which has the observation date
-                    if obs_time is None:
-                        summary = ia.summary(list=False)  # Suppress output
-                        if isinstance(summary, dict):
-                            # Check for 'obsdate' key in summary
-                            if "obsdate" in summary:
-                                date_dict = summary["obsdate"]
-                                if isinstance(date_dict, dict) and "m0" in date_dict:
-                                    from astropy.time import Time
-
-                                    mjd = date_dict["m0"]["value"] / 86400.0
-                                    obs_time = Time(mjd, format="mjd").isot
-
-                    ia.close()
-
-                    # If we still don't have obs_time, try reading from the exported FITS
-                    # since exportfits often preserves DATE-OBS correctly
-                    if obs_time is None and "working_fits" in dir():
-                        # Will be handled by FITS path below
-                        pass
-
-                except Exception as e:
-                    print(f"Error reading CASA image for observation time: {e}")
+                when = record_time(casa_info(imagename).csys_record)
+                obs_time = when and when.isoformat()
             else:
-                header = fits.getheader(readable_image_path(imagename))
-
-                # Check common keywords for observation time
-                time_keywords = [
-                    "DATE-OBS",
-                    "DATE_OBS",
-                    "DATEOBS",
-                    "DATE-BEG",
-                    "DATE-AVG",
-                    "DATE-END",
-                    "OBSDATE",
-                    "OBS-DATE",
-                ]
-
-                for key in time_keywords:
-                    if key in header and header[key]:
-                        obs_time = header[key]
-                        break
-
-                # If only TIME-OBS is available separately, combine with DATE-OBS
-                if obs_time and "T" not in obs_time:
-                    for time_key in ["TIME-OBS", "TIME_OBS", "TIMEOBS"]:
-                        if time_key in header and header[time_key]:
-                            obs_time = f"{obs_time}T{header[time_key]}"
-                            break
-
-                # Handle MJD format
-                if obs_time is None:
-                    for mjd_key in ["MJD-OBS", "MJD_OBS", "MJDOBS"]:
-                        if mjd_key in header and header[mjd_key]:
-                            from astropy.time import Time
-
-                            obs_time = Time(header[mjd_key], format="mjd").isot
-                            break
-
+                obs_time = header_time(fits.getheader(readable_image_path(imagename)))
         except Exception as e:
             print(f"Error extracting observation time: {e}")
 
@@ -338,7 +260,6 @@ class SolarPhaseCenter:
         """
         from astropy.time import Time
 
-        from ..processing.series_frames import utc_time
         from .observer import sun_radec
 
         if not isinstance(obs_time, Time):

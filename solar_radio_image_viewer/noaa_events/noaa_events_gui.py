@@ -50,7 +50,7 @@ from .radio_spectra_tab import RadioSpectraTabMixin
 from .widgets import SORT_ROLE, ElidedLabel, EventTable, bring_up, set_source_note, source_note
 from .workers import FetchWorker, FileSaver, GoesDayWorker, saved_early
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, casa_obs_time, fits_header
+from ..processing.image_meta import casa_info, casa_obs_time, fits_header, header_time
 
 
 from ..ui.activity import ActivityLabel
@@ -1293,23 +1293,9 @@ class NOAAEventsViewer(
 
             # Extract date from header
             if header is not None:
-                # Check DATE-OBS (standard), DATE_OBS (IRIS), and STARTOBS
-                image_time = (
-                    header.get("DATE-OBS")
-                    or header.get("DATE_OBS")
-                    or header.get("STARTOBS")
-                )
-
-                # Special handling for SOHO (DATE-OBS + TIME-OBS)
-                if (
-                    header.get("TELESCOP") == "SOHO"
-                    and header.get("TIME-OBS")
-                    and image_time
-                ):
-                    image_time = f"{image_time}T{header['TIME-OBS']}"
-
+                image_time = header_time(header)
                 if image_time:
-                    extracted_date = self._parse_date_string(str(image_time))
+                    extracted_date = self._parse_date_string(image_time)
 
             # Method 2: CASA image - read csys_record directly from file (like viewer.py)
             if extracted_date is None and imagename:

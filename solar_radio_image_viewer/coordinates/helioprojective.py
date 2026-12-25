@@ -40,7 +40,7 @@ except ImportError:
     sunpy_imported = False
 
 from ..processing.fits_io import is_fits, readable_image_path
-from ..processing.image_meta import casa_info, header_frequency
+from ..processing.image_meta import casa_info, header_frequency, header_time
 from ..processing.image_parts import take_stokes, write_plane
 from ..processing.stokes import (
     fits_stokes_axis,
@@ -94,13 +94,6 @@ def _as_fits(image, name, plane=None):
     finally:
         if os.path.exists(exported):
             os.remove(exported)
-
-
-def _written_time(header, obstime):
-    """``obstime``, read from ``header``, for the DATE-OBS of a new one: as it
-    is there, unless the time is written apart from the day."""
-    written = header.get("DATE-OBS")
-    return written if "T" in str(written) else Time(obstime, precision=6).isot
 
 
 def _is_solar(wcs):
@@ -265,7 +258,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
             observatory=telescope,
         )
     )
-    solar_header["DATE-OBS"] = _written_time(header, obstime)
+    solar_header["DATE-OBS"] = header_time(header)
     solar_header["TELESCOP"] = telescope
     solar_header["INSTRUME"] = header.get("INSTRUME", "Unknown")
     solar_header["OBJECT"] = "Sun"
@@ -483,7 +476,7 @@ def convert_hpc_to_radec(
     for key in _KEPT_KEYS:
         if key in header:
             radec_header[key] = header[key]
-    radec_header["DATE-OBS"] = _written_time(header, obstime)
+    radec_header["DATE-OBS"] = header_time(header)
     beam = _beam(header)
     if beam is not None:
         radec_header["BMAJ"], radec_header["BMIN"], angle = beam

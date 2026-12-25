@@ -47,14 +47,18 @@ def sky_axes(axis_names):
     )
 
 
+_CASA_DAY_0 = "1858-11-17"  # (MJD 0: the date CASA gives an image without one)
+
+
 def casa_obs_time(csys):
-    """Observation time of a CASA image as an astropy Time, from its
+    """Observation time of a CASA image as an astropy Time (UTC), from its
     coordinate system (a coordsys tool, its record, or its epoch), or None if
     the image has no date: CASA then gives MJD 0, a day in 1858."""
     record = csys.torecord() if hasattr(csys, "torecord") else csys
     if not isinstance(record, dict):
         return None
-    m0 = (record.get("obsdate") or record).get("m0") or {}
+    epoch = record.get("obsdate") or record
+    m0 = epoch.get("m0") or {}
     try:
         mjd = float(m0["value"])
     except (KeyError, TypeError, ValueError):
@@ -63,7 +67,8 @@ def casa_obs_time(csys):
         return None
     from astropy.time import Time
 
-    return Time(mjd, format="mjd")
+    scale, ahead = _SCALES.get(str(epoch.get("refer")).upper(), ("utc", 0))
+    return Time(mjd, ahead / 86400, format="mjd", scale=scale).utc
 
 
 def header_frequency(header):
@@ -345,31 +350,126 @@ def image_header(imagename):
     return header.copy()
 
 
+# Where headers say when an image was taken: the first that gives a whole time
+# counts (images of the Nancay Radioheliograph have the day in DATE-OBS and
+# the time in DATE_OBS). DATE-BEG is the standard's word for the start,
+# STARTOBS that of IRIS; T_OBS, of SDO and MDI, is the middle of the exposure.
+# DATE is none of them: the file was written then.
+_START_KEYS = "DATE-OBS", "DATE_OBS", "DATE-BEG", "DATE_BEG", "STARTOBS"
+_CLOCK_KEYS = "TIME-OBS", "TIME_OBS"  # (beside a day alone: SOHO, GONG)
+_OTHER_KEYS = "T_OBS", "DATE-AVG"
+_DAY_NUMBER_KEYS = "MJD-OBS", "MJD_OBS", "MJD-BEG"
+
+# The scales of time that are not UTC, as TIMESYS or the end of a text names
+# them: what astropy calls each, and the seconds to add for that
+_SCALES = {
+    "TAI": ("tai", 0), "IAT": ("tai", 0), "GPS": ("tai", 19),
+    "TT": ("tt", 0), "TDT": ("tt", 0), "ET": ("tt", 0), "TDB": ("tdb", 0),
+}
+
+
 def header_time(header):
-    """The observation time a FITS ``header`` gives, as it is written there,
-    or None: its DATE-OBS, or what some instruments write instead (DATE_OBS:
-    IRIS; STARTOBS), with the TIME-OBS beside a date alone (SOHO level 0).
-    The title of an image and the frames of a series take it from here."""
-    when = header.get("DATE-OBS") or header.get("DATE_OBS") or header.get("STARTOBS")
-    clock = header.get("TIME-OBS")
-    if when and clock and not any(mark in str(when) for mark in "T:"):
-        when = f"{when}T{clock}"
-    return when or None
+    """When the image with the FITS ``header`` was taken, in UTC: "2023-03-10T
+    13:25:00.3"; or the day alone, "2023-03-10", where it gives no more; or
+    what it says, where that cannot be read; None where it says nothing.
+
+    Whatever wants the time of an image asks here (utc_time makes a datetime
+    of it), so that its title, the Sun's place, a series, a video and the
+    lists of its events agree."""
+
+    def texts(keys):
+        found = (str(header.get(key) or "").strip() for key in keys)
+        return [text for text in found if text and not text.startswith(_CASA_DAY_0)]
+
+    scale = str(header.get("TIMESYS") or "").strip().upper()
+    starts, clocks = texts(_START_KEYS), texts(_CLOCK_KEYS)
+    joined = [f"{day}T{clock}" for day in starts for clock in clocks[:1]]
+    for text in starts + joined + texts(_OTHER_KEYS):
+        when = _in_utc(text, scale)
+        if when is not None:
+            return _written(when, text)
+    days = [when for when in (utc_time(f"{text}T00:00") for text in starts) if when is not None]
+    for text in texts(_DAY_NUMBER_KEYS):
+        when = _of_day_number(text, scale)
+        if when is not None and not (days and when == days[0]):  # (the day again)
+            return _written(when)
+    if days:
+        return days[0].date().isoformat()
+    return next(iter(starts + texts(_OTHER_KEYS)), None)
+
+
+def _in_utc(text, scale):
+    """The naive UTC datetime of the time ``text`` of the ``scale`` a header
+    names (its TIMESYS), or of the one ``text`` names itself, as SDO's do
+    ("2023.03.10_13:25:37.30_TAI"); None for what is no time."""
+    named = re.fullmatch(r"(.*\d)[\s_]*(TAI|UTC?|TT|TDB|GPS)", text, re.IGNORECASE)
+    if named:
+        text, scale = named[1], named[2].upper()
+    when = utc_time(text)
+    if when is None or scale not in _SCALES or text.upper().endswith("Z"):
+        return when
+    from astropy.time import Time
+
+    name, ahead = _SCALES[scale]
+    return to_ten_microseconds(Time(when + timedelta(seconds=ahead), scale=name).utc.to_datetime())
+
+
+def _of_day_number(text, scale):
+    """The same of a modified Julian day, to the millisecond (headers seldom
+    write enough digits for more)."""
+    from astropy.time import Time
+
+    try:
+        day = float(text)
+        if not day > 0:
+            return None
+        name, ahead = _SCALES.get(scale, ("utc", 0))
+        when = Time(day, ahead / 86400, format="mjd", scale=name).utc.to_datetime()
+    except (ValueError, OverflowError):
+        return None
+    return when + timedelta(microseconds=round(when.microsecond, -3) - when.microsecond)
+
+
+def _written(when, text=""):
+    """``when`` as headers write it, its seconds with the decimals they have
+    in ``text``: or the titles of a series would change their width."""
+    fraction = f"{when.microsecond:06d}"
+    found = re.search(r":\d\d\.(\d+)", text)
+    decimals = max(len(fraction.rstrip("0")), min(6, len(found[1])) if found else 0)
+    return when.isoformat(timespec="seconds") + (f".{fraction[:decimals]}" if decimals else "")
+
+
+def set_time(header, when):
+    """Have the FITS ``header`` (or a dict of one) say that its image was
+    taken at ``when``, a naive UTC datetime."""
+    header["DATE-OBS"] = when.isoformat(timespec="microseconds")
+    header["TIMESYS"] = "UTC"
 
 
 _TIME = re.compile(
-    r"(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?"
+    r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})[T _]+(\d{1,2}):(\d{1,2})(?::(\d{1,2}(?:\.\d*)?))?"
     r"\s*(?:Z|UTC?|([+-])(\d{2}):?(\d{2}))?",
     re.IGNORECASE,
 )
+_NAMED_MONTH = re.compile(r"(\d{1,2})-([a-z]{3})-(\d{4}|\d\d)(?!\d)", re.IGNORECASE)  # "01-May-23"
+_MONTHS = "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"
+
+
+def _with_month_numbered(found):
+    day, month, year = found[1], found[2].lower(), found[3]
+    if month not in _MONTHS:
+        return found[0]
+    if len(year) == 2:
+        year = ("19" if int(year) >= 50 else "20") + year
+    return f"{year}-{_MONTHS.index(month) + 1}-{day}"
 
 
 def utc_time(text):
     """The naive UTC datetime of a time as headers write it ("2023-03-10T
-    13:25:00.3", with a space or slashes, a zone, 60 seconds), or None. A date
-    alone is no time: the hour is not known."""
+    13:25:00.3", with a space, slashes or dots, a month by its name, a zone,
+    60 seconds), or None. A date alone is no time: the hour is not known."""
     text = re.sub(r"^(\d\d)/(\d\d)/(\d\d)(?!\d)", r"19\3-\2-\1", str(text or "").strip())  # (FITS before 1998)
-    found = _TIME.fullmatch(text)
+    found = _TIME.fullmatch(_NAMED_MONTH.sub(_with_month_numbered, text, count=1))
     if found is None:
         return None
     year, month, day, hour, minute = (int(v) for v in found.groups()[:5])

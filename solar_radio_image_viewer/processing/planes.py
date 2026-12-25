@@ -25,6 +25,7 @@ from .image_meta import (
     fits_header,
     header_time,
     record_time,
+    set_time,
     sky_axes,
     to_ten_microseconds,
     utc_time,
@@ -398,7 +399,7 @@ def header_of(header, planes, plane):
             continue
     time = planes[plane].time
     if time is not None:
-        header["DATE-OBS"] = time.isoformat(timespec="microseconds")
+        set_time(header, time)
     return header
 
 
