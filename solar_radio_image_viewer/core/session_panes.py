@@ -218,7 +218,10 @@ pane_entry("difference", _save_difference, _restore_difference, _note_base)
 
 # ------------------------------------------------------------------ the display
 def _save_display(pane, _files):
-    (product, unit), low, high = pane._shown_display()
+    # (an image that passes before the pane's own is in a display of its own;
+    # with none, it opens in the range it has by itself)
+    shown = pane._shown_display() if pane.passing is None else pane.passing.held
+    (product, unit), low, high = shown or (pane.range_key(), None, None)
     opened = getattr(pane, "_opened_display", None)
     return {
         "range": [low, high],

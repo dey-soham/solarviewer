@@ -71,7 +71,7 @@ def pane_state(pane, files):
     """The entries of ``pane``, by name: those of a newer SolarViewer that
     came with its image (``pane.session_unknown``) as they were."""
     path, unknown = pane.session_unknown
-    state = dict(unknown) if path == pane.source_path() else {}
+    state = dict(unknown) if path == pane.image_on_screen()[0] else {}
     for name, entry in PANE_ENTRIES.items():
         try:
             saved = plain(entry.save(pane, files))

@@ -86,8 +86,9 @@ class SessionsMixin:
 
     Host attributes/methods used:
 
-    ``add_new_tab``, ``all_panes``, ``close_tab``, ``remote_connection``,
-    ``_restarting``, ``say_unopened``, ``tab_widget``, ``tabs``
+    ``add_new_tab``, ``all_panes``, ``close_tab``, ``hold_movie``,
+    ``remote_connection``, ``_restarting``, ``say_unopened``, ``tab_widget``,
+    ``tabs``
     """
 
     kept_sessions = None  # what SolarViewer keeps by itself (KeptSessions)
@@ -105,6 +106,8 @@ class SessionsMixin:
         if not any(pane.current_image_data is not None for pane in self.all_panes()):
             self.statusBar().showMessage(IMAGE_NEEDED)
             return
+        # Of the image one saw giving the command: a movie waits for the answer
+        self.hold_movie()
         name = self._session_path or os.path.join(self._session_folder(), f"session{SUFFIX}")
         path, _ = ask_save_path(self, "Save session", name, SESSION_FILTER, SUFFIX)
         if not path:
@@ -272,7 +275,7 @@ class SessionsMixin:
         if image is not None:
             named = {"server": image.account, "path": image.path}
         else:
-            named = files.name(pane.source_path())
+            named = files.name(pane.image_on_screen()[0])  # (one that is played is not the pane's own)
         return {"file": named, **pane_state(pane, files)}
 
     # -------------------------------------------------------------- opening
