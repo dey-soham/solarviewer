@@ -15,8 +15,10 @@ in which panes. Where the pictures come from it leaves to a source, one for
 each pane: see ``FolderPictures``, whose methods are all it asks for.
 """
 
+import ctypes
 import logging
 import os
+import sys
 import time
 from collections import OrderedDict
 from concurrent.futures import CancelledError
@@ -69,6 +71,7 @@ READY = max(3, WORKERS - 1)
 REST_MS = 250  # after the last quick step the pane goes over to the image
 BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own image are put away
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
+PAUSE_MS = 20  # between the parts of what is prepared while a pane rests
 LONG_MS = 800  # waiting for an image for longer than this is said
 
 # What the user works, among the widgets: the rest can be pressed without effect
@@ -105,7 +108,7 @@ class PictureStore(QObject):
         self._lost = set()  # jobs that were in the processes when one of them ended
         self._ended.connect(self._take, Qt.QueuedConnection)
         self._rested = QTimer(self, singleShot=True, interval=RESTED_MS)
-        self._rested.timeout.connect(lambda: self._make_room(MEMORY_AT_REST))
+        self._rested.timeout.connect(self._rest)
 
     def want(self, who, jobs):
         """``who`` wants the pictures of ``jobs``, the most urgent first, and
@@ -184,6 +187,11 @@ class PictureStore(QObject):
         self._bytes += _size(picture)
         self._make_room(MEMORY)
 
+    def _rest(self):
+        """Nobody has wanted anything for a while."""
+        self._make_room(MEMORY_AT_REST)
+        _give_memory_back()
+
     def _make_room(self, limit):
         """Drop pictures till the rest take no more than ``limit`` bytes: of
         those nobody wants the one used longest ago first, then the least
@@ -201,6 +209,14 @@ class PictureStore(QObject):
 
 def _size(picture):
     return 1000 if picture.pixels is None else picture.pixels.nbytes
+
+
+def _give_memory_back():
+    """The system has the memory again of what was dropped, which glibc
+    keeps for this process."""
+    trim = getattr(ctypes.CDLL(None), "malloc_trim", None) if sys.platform.startswith("linux") else None
+    if trim is not None:
+        trim(0)
 
 
 pictures = PictureStore()
@@ -344,6 +360,8 @@ class Player(QObject):
         self._rest.timeout.connect(self._rested)
         self._ready = QTimer(self, singleShot=True, interval=CALM_MS)
         self._ready.timeout.connect(self._make_ready)
+        self._preparing = QTimer(self, singleShot=True, interval=PAUSE_MS)
+        self._preparing.timeout.connect(self._prepare)
         self._long = QTimer(self, singleShot=True, interval=LONG_MS)
         self._long.timeout.connect(self._say_waiting)
         pictures.made.connect(self._made)
@@ -617,6 +635,8 @@ class Player(QObject):
             self._advance()
         elif self._scrub_to is not None:
             self._show_nearest()
+        else:
+            self._preparing.start()
 
     # ---------------------------------------------------- to other images
     def step(self, pane, kind):
@@ -713,14 +733,33 @@ class Player(QObject):
         """The active pane rests: the images beside its own are made, for the
         next step to show at once."""
         pane = self._page.active_pane
-        if self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible():
-            return
-        if is_busy() or not self._can_pass(pane):
+        if not self._resting(pane):
             return
         self._want_steps((pane, *self._followers(pane)), READY)
         # (and those Alt+Up and Alt+Down go to)
         others = [step for step in (pane.timeline.at_next_frequency(way) for way in (1, -1)) if step]
         self.expect(pane, others)
+        self._preparing.start()
+
+    def _prepare(self):
+        """With the picture for the next step there, the canvas is made ready
+        for it too: a part at a time, for the window to stay free."""
+        pane = self._page.active_pane
+        if not self._resting(pane) or not hands_off():
+            return
+        held = self._kept(pane)
+        step, picture = self._found(pane, held) or (None, None)
+        if picture is None or not self.source(pane).stands(step, picture, held):
+            return
+        if any(one.curtain.prepare() for one in (pane, *self._followers(pane))):
+            self._preparing.start()
+
+    def _resting(self, pane):
+        """Whether ``pane`` is on screen, with its own image and nothing going
+        on: the time to get ready for the next step."""
+        return not (
+            self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible() or is_busy()
+        ) and self._can_pass(pane)
 
     def expect(self, pane, steps):
         """The user may go to these ``steps`` of ``pane`` next: have their
@@ -917,6 +956,7 @@ class Player(QObject):
         self._closed = True
         self._cease()
         self._ready.stop()
+        self._preparing.stop()
         self._watch(False)
         self._held, self._sources = {}, {}
         for who in (self, (self, "expected")):

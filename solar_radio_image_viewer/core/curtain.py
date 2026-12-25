@@ -67,6 +67,22 @@ class Curtain:
         self._draw_bar(picture)
         canvas.update()
 
+    def prepare(self):
+        """Make a part of what is needed for whichever picture comes first
+        after a drawing. Whether there was one left to make."""
+        if self.place is None or self.picture is not None:
+            return False
+        if self._over is None:
+            self._over, self._above = self._drawn_over()
+        elif self._numbers is None and self._pane.colorbar is not None:
+            image = self._pane.image_plot
+            self._numbers = numbers, line, *_ = self._bar_without_numbers(ScalarMappable(image.norm, image.get_cmap()))
+            _copy_ticks(_axis_along(numbers), line)
+            line.get_tightbbox(self._pane.canvas.get_renderer())  # (the first time takes long)
+        else:
+            return False
+        return True
+
     def open(self):
         """No picture any more: the next drawing of the canvas has the pane's
         own image (nothing is drawn here)."""
