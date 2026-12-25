@@ -28,7 +28,6 @@ from PyQt5.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QTextEdit,
@@ -36,6 +35,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.image_meta import header_time, utc_time
 from .activity import Spinner, activity
 from .date_picker import attach_date_picker
 from .download_parts import (
@@ -56,7 +56,7 @@ from .download_parts import (
 from .geometry import available_size
 from .icons import themed_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
-from .widgets import elided_path, kicker, kicker_row, link_button, rule
+from .widgets import ScrollPage, elided_path, kicker, kicker_row, link_button, rule
 
 logger = logging.getLogger(__name__)
 
@@ -122,15 +122,10 @@ def _file_times(path):
             if not holds_its_data(hdul):
                 return None
             for hdu in hdul[:2]:  # (a compressed image's header is in the second)
-                times = []
-                for keys in (("DATE-OBS", "DATE_OBS", "DATE-BEG"), ("DATE-END", "DATE_END")):
-                    text = next((str(hdu.header[k]) for k in keys if hdu.header.get(k)), "")
-                    try:
-                        times.append(datetime.fromisoformat(text.strip().rstrip("Z").replace("/", "-")[:19]))
-                    except ValueError:
-                        times.append(None)
-                if times[0] is not None:
-                    return times[0], max(times[0], times[1] or times[0])
+                first = utc_time(header_time(hdu.header))
+                if first is not None:
+                    last = utc_time(hdu.header.get("DATE-END") or hdu.header.get("DATE_END"))
+                    return first, max(first, last or first)
     return None
 
 
@@ -250,16 +245,9 @@ class LinkText(QLabel):
         self.setFocusPolicy(Qt.StrongFocus if "<a " in text else Qt.NoFocus)
 
 
-class FormArea(QScrollArea):
+class FormArea(ScrollPage):
     """The form: as high as all it holds, and scrolled on a screen too low
     for that."""
-
-    def __init__(self, form):
-        super().__init__()
-        self.setWidgetResizable(True)
-        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setFocusPolicy(Qt.NoFocus)
-        self.setWidget(form)
 
     def sizeHint(self):
         return self.widget().sizeHint()

@@ -18,13 +18,13 @@ from typing import Optional
 import numpy as np
 
 from .fits_io import fits_image_path, is_casa_image
-from .image_meta import file_signature, header_time, image_header, plane_frequency
+from .image_meta import file_signature, header_time, image_header, plane_frequency, utc_time
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
 from .maps import KELVIN, is_kelvin, jansky_per_beam
 from .resampling import Pyramid, radii
 from .rms import edge_noise
-from .series_frames import CUT_SHORT, LOST, cut_short, utc_time, why
+from .series_frames import CUT_SHORT, LOST, cut_short, why
 from .series_pool import series_pool
 from .stokes import (
     fits_stokes_axis,

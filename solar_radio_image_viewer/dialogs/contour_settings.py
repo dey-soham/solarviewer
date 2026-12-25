@@ -10,7 +10,7 @@ import os
 import re
 
 from PyQt5 import sip
-from PyQt5.QtCore import Qt
+from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -243,7 +243,8 @@ class ContourSettingsDialog(QDialog):
 
         self.same_image_radio = QRadioButton("Video image" if self.for_video else "Current image")
         self.same_image_radio.setToolTip(
-            "Contours of each frame's own image" if self.for_video else "Contours of the image shown, whichever it is"
+            "Contours of each frame's own image" if self.for_video
+            else "Contours of the image shown, whichever it is. Of a difference, those of the image itself"
         )
         self.external_image_radio = QRadioButton("Another image")
         self.external_image_radio.setToolTip(
@@ -257,6 +258,8 @@ class ContourSettingsDialog(QDialog):
         )
         self.series_radio.setVisible(self.for_video)
         self._row(layout, field_label("Source"), self.same_image_radio, self.external_image_radio, self.series_radio)
+        self.difference_hint = _hint("The image is shown as a difference: these contours are of the image itself.")
+        layout.addWidget(self.difference_hint)
 
         self.stokes_combo = QComboBox()
         self.stokes_combo.addItems(PRODUCTS)
@@ -454,7 +457,18 @@ class ContourSettingsDialog(QDialog):
         """The rows of the source chosen, and what its RMS box is by default."""
         self.external_group.setVisible(self.external_image_radio.isChecked())
         self.series_group.setVisible(self.series_radio.isChecked())
+        self._show_difference_hint()
         self._show_rms_choice()
+
+    def _show_difference_hint(self):
+        difference = not self.for_video and getattr(self.parent(), "compared", None) is not None
+        self.difference_hint.setVisible(difference and self.same_image_radio.isChecked())
+
+    def changeEvent(self, event):
+        # Come back to, the image may be shown as a difference, or not any more
+        if event.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._show_difference_hint()
+        super().changeEvent(event)
 
     def _update_threshold_use(self, *_):
         """The threshold is for the products that have one."""

@@ -16,7 +16,11 @@ from ..ui.errors import (
     ANNOTATION_NEEDED,
     ANNOTATIONS_NEEDED,
     COMPOSITE_NEEDED,
+    CUBE_NEEDED,
     IMAGE_NEEDED,
+    IN_KELVIN,
+    IN_SOLAR_XY,
+    ITSELF_NEEDED,
     ONE_IMAGE_NEEDED,
     REGION_NEEDED,
     show_error,
@@ -50,6 +54,11 @@ NEEDS = {
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
     ONE_IMAGE_NEEDED: lambda pane: pane.painted_composite() is None,
+    ITSELF_NEEDED: lambda pane: pane.compared is None,
+    CUBE_NEEDED: lambda pane: pane.plane_count > 1,
+    # (what makes a new image of the file: of a difference that is another one)
+    IN_SOLAR_XY: lambda pane: pane.compared is None,
+    IN_KELVIN: lambda pane: pane.compared is None,
 }
 
 # Opened at once, more files than this are asked about first. Of those that
@@ -102,7 +111,8 @@ class MenusMixin:
 
     Host attributes/methods used:
 
-    ``_add_preset_actions``, ``_add_radial_filter_menu``, ``_launch_pipeline_tool``, ``_on_theme_changed``,
+    ``_add_difference_menu``, ``_add_preset_actions``, ``_add_radial_filter_menu``,
+    ``_launch_pipeline_tool``, ``_on_theme_changed``,
     ``_open_preferences_dialog``, ``_toggle_fullscreen``,
     ``_update_cache_menu_item``, ``_update_theme_action_text``,
     ``add_new_tab``, ``close_current_tab``, ``close_tab``, ``create_session_commands``,
@@ -274,10 +284,10 @@ class MenusMixin:
                      needs=IMAGE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
                      "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
-                     "Ctrl+H", IMAGE_NEEDED)
+                     "Ctrl+H", IN_SOLAR_XY)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",
-                     needs=IMAGE_NEEDED)
+                     needs=IN_KELVIN)
 
         menu.addSeparator()
         self._action(menu, "Preferences…", self._open_preferences_dialog,
@@ -324,6 +334,7 @@ class MenusMixin:
         menu = menubar.addMenu("&Image")
         self._action(menu, "Image metadata…", self.show_metadata,
                      "The current image's header and details", "Ctrl+M", IMAGE_NEEDED)
+        self._create_plane_menu(menu)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
@@ -334,6 +345,7 @@ class MenusMixin:
         presets.addSeparator()
         self._add_preset_actions(presets)
         self._add_radial_filter_menu(menu)
+        self._add_difference_menu(menu)
 
         # The Annotate tool's commands (tools/annotations.py)
         annotate = menu.addMenu("Annotate")
@@ -354,6 +366,22 @@ class MenusMixin:
         self._action(menu, "Export region as CASA region…", self.export_casa_region,
                      "Save the outline of the selected region as a CASA region file", "Ctrl+R",
                      REGION_NEEDED)
+
+    def _create_plane_menu(self, image_menu):
+        """Image > Plane of the cube: the control under the image, for the
+        keyboard."""
+        menu = image_menu.addMenu("Plane of the cube")
+        self.needs(menu.menuAction(), CUBE_NEEDED)
+        for text, by, key, tip in (
+            ("Previous plane", -1, ",", "One channel, or time, back in the cube shown"),
+            ("Next plane", 1, ".", "One channel, or time, on in the cube shown"),
+        ):
+            self._action(
+                menu, text, lambda _=False, by=by: self.tab_widget.currentWidget().step_plane_by_key(by), tip, key,
+                CUBE_NEEDED,
+            )
+        self._action(menu, "Go to plane…", lambda: self.tab_widget.currentWidget().plane_stepper.ask(),
+                     "Type the number, the frequency or the time of the plane to show", needs=CUBE_NEEDED)
 
     def _create_tools_menu(self, menubar):
         """Tools: making new images from images, one or a folder of them, and

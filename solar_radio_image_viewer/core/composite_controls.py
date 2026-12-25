@@ -17,7 +17,7 @@ from ..processing.companions import HERE, look
 from ..processing.composite_choices import LATER, MADE, TITLES, Shown, choices, made_of
 from ..processing.instruments import detect_instrument
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import COMPOSITE_NEEDED, IMAGE_NEEDED, say_image_needed
+from ..ui.errors import COMPOSITE_NEEDED, ITSELF_NEEDED, say_image_needed
 from ..ui.icons import launcher_icon
 from ..ui.styles import themed
 from ..ui.widgets import segmented
@@ -77,7 +77,7 @@ class CompositeControlsMixin:
 
     Host attributes/methods used:
 
-    ``_available_stokes``, ``call_later``, ``canvas_bar``, ``composite``, ``composite_around``,
+    ``_available_stokes``, ``call_later``, ``canvas_bar``, ``compared``, ``composite``, ``composite_around``,
     ``composite_files``, ``current_header``, ``current_image_data``,
     ``image_frequency``, ``own_name``, ``page``, ``_place_of_axes``,
     ``set_composite``, ``show_status_message``, ``source_path``,
@@ -95,7 +95,7 @@ class CompositeControlsMixin:
         that."""
         action = self.composite_action = QAction("Composite", self)
         action.setToolTip(BUTTON_TIP)
-        action.triggered.connect(self.offer_composites)
+        action.triggered.connect(lambda: self.offer_composites())  # (not with its state for a folder)
         button = self.composite_button = self._tool_button(action)
         themed(button, lambda _palette: action.setIcon(launcher_icon("composite.svg")))
         return segmented([button])
@@ -106,6 +106,9 @@ class CompositeControlsMixin:
         in ``folder`` if it is not to be those beside it."""
         if self.current_image_data is None:
             say_image_needed(self)
+            return
+        if self.compared is not None:
+            self.show_status_message(ITSELF_NEEDED)
             return
         from ..ui.composite_card import CompositeCard
 
@@ -270,7 +273,7 @@ class CompositeCommandsMixin:
             self._action(
                 menu, TITLES[kind],
                 lambda _on=False, kind=kind: self.tab_widget.currentWidget().make_composite(kind),
-                COMMANDS[kind], needs=IMAGE_NEEDED)
+                COMMANDS[kind], needs=ITSELF_NEEDED)
         menu.addSeparator()
         self._action(
             menu, "Composite or one image", lambda: self.tab_widget.currentWidget().composite_or_image(),

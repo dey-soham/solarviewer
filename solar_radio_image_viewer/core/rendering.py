@@ -15,9 +15,13 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import LogNorm
 from matplotlib.patches import Ellipse
 
-from ..processing.norms import stretch_norm
-from ..processing.image_meta import casa_info, casa_obs_time, fits_header
-from ..processing.image_meta import header_time, plane_frequency
+from ..processing.norms import difference_norm, stretch_norm
+from ..processing.image_meta import casa_info, fits_header
+from ..processing.image_meta import header_time, plane_frequency, record_time
+from ..processing.instruments import image_source
+from ..processing.planes import header_of, info_of
+from ..processing.stokes import product_title
+from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
@@ -35,6 +39,7 @@ from ..processing.sky_view import (
 from ..processing.fits_io import is_fits, readable_image_path
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
+from ..ui.errors import ITSELF_NEEDED
 
 logger = logging.getLogger(__name__)
 
@@ -177,14 +182,15 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``arrow_annotations``, ``beam_style``, ``canvas``, ``composite_field``,
-    ``composite_title``, ``contour_layers``, ``current_image_data``,
-    ``current_wcs``, ``draw_composite_over``, ``draw_contours``,
+    ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``composite_field``, ``composite_title``, ``contour_layers``,
+    ``current_image_data``, ``current_wcs``, ``difference_title``,
+    ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
-    ``grid_style``, ``imagename``,
-    ``init_region_editor``, ``_labels_were_of``, ``make_room_for_key``,
-    ``mark_composite``, ``measured_points``, ``paint_composite``,
-    ``painted_composite``,
+    ``grid_style``, ``_image_filters``, ``imagename``,
+    ``init_region_editor``, ``is_ratio``, ``_labels_were_of``,
+    ``make_room_for_key``, ``mark_composite``, ``measured_points``,
+    ``paint_composite``, ``painted_composite``,
     ``plot_settings``, ``psf``, ``redraw_measurements``, ``shape_annotations``,
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
@@ -416,9 +422,12 @@ class RenderingMixin:
 
     def value_unit(self):
         """The unit of the image's values: the file's for a Stokes plane,
-        none for a ratio (Vfrac, Q/I...), degrees for PANG."""
+        none for a ratio (Vfrac, Q/I..., or one image over another), degrees
+        for PANG."""
         from ..processing.stokes import product_unit, unit_name
 
+        if self.is_ratio():
+            return ""
         unit = getattr(self, "_current_bunit", "") or ""
         combo = getattr(self, "stokes_combo", None)
         return product_unit(combo.currentText(), unit) if combo is not None else unit_name(unit)
@@ -560,6 +569,9 @@ class RenderingMixin:
         background_row = getattr(self, "background_row", None)
         if background_row is not None:
             background_row.setVisible(self.has_background())
+        for widget, tip in getattr(self, "_image_filters", {}).items():
+            widget.setEnabled(self.compared is None)
+            widget.setToolTip(tip if self.compared is None else ITSELF_NEEDED)
 
     def _draw_label(self):
         name = self.shown_name()
@@ -660,7 +672,7 @@ class RenderingMixin:
         self._show_canvas_page()
         self._sync_levels(data, vmin_val, vmax_val)
 
-        norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
+        norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
         if self._try_fast_redraw(
             norm, cmap, stretch, gamma, vmin_val, vmax_val, preserve_view
         ):
@@ -673,7 +685,7 @@ class RenderingMixin:
         state = self._get_render_state()
         self.figure.clear()
         # Fresh norm for the new image (the one above may be attached to the old one)
-        norm = self._make_norm(stretch, vmin_val, vmax_val, gamma, data)
+        norm = self._norm_for(stretch, vmin_val, vmax_val, gamma, data)
 
         # Monkey patch removal if present
         if hasattr(self.figure, "_monkey_patched"):
@@ -762,6 +774,10 @@ class RenderingMixin:
         # its new unit before the new image is loaded)
         self._shown_key = self.range_key()
 
+    def _norm_for(self, *args):
+        """The norm what is shown is drawn with (_make_norm's arguments)."""
+        return self._make_norm(*args) if self.compared is None else difference_norm(*args, self.is_ratio())
+
     @staticmethod
     def _make_norm(stretch, vmin, vmax, gamma, data=None):
         """Matplotlib normalization for a stretch name. ZScale and histeq
@@ -784,7 +800,7 @@ class RenderingMixin:
 
                 try:
                     self._cached_fits_flag = True
-                    self._cached_fits_header = dict(fits_header(self.imagename))
+                    self._cached_fits_header = dict(header_of(fits_header(self.imagename), *self._plane_read))
                 except Exception:
                     try:
                         self._cached_fits_header = dict(fits.getheader(readable_image_path(self.imagename)))
@@ -797,7 +813,7 @@ class RenderingMixin:
             # would take as long to say so again)
             if self._no_coordsys_for != self.imagename:
                 try:
-                    info = casa_info(self.imagename)
+                    info = info_of(casa_info(self.imagename), *self._plane_read)
                     self._cached_csys = info.coordsys()
                     self._cached_summary = info.summary
                     self._cached_csys_record = info.csys_record
@@ -873,12 +889,18 @@ class RenderingMixin:
     def scale_colorbar(self, bar, mappable, stretch, vmin, vmax):
         """Give the colorbar ``bar`` the scale of ``mappable``, drawn with
         ``stretch`` from ``vmin`` to ``vmax``."""
+        from ..processing.plot_style import scaled_unit
+
         # update_normal gives the colorbar its ticks afresh, so a compare
-        # pane's strip is styled again
+        # pane's strip is styled again, and the power of ten found again that
+        # the ticks beside an image are counted in
         bar.update_normal(mappable)
         if self.compact_plot and self.pane_colorbar:
             self._style_compact_colorbar(bar, *_drawn_range(mappable.norm, stretch, vmin, vmax))
-        elif stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
+            return
+        if not self.plot_style().get("colorbar_label"):
+            bar.set_label(scaled_unit(bar, self.display_unit()))
+        if stretch in ("power", "histeq", "sqrt", "arcsinh", "log"):
             try:
                 from ..processing.plot_style import drop_outside_ticks
 
@@ -1251,17 +1273,16 @@ class RenderingMixin:
 
     @staticmethod
     def _full_title(title, product):
-        """``title`` with the Stokes product shown, unless that is I (a
-        figure of Stokes V, saved, must say so)."""
-        if product in ("", "I"):
-            return title
-        return f"{title} · Stokes {product}" if product in ("Q", "U", "V") else f"{title} · {product}"
+        """``title`` with the Stokes product shown."""
+        return " · ".join(filter(None, [title, product_title(product)]))
 
     def _set_plot_title(self, ax, fits_flag, header, csys_record):
         """Title with observation time, frequency / instrument."""
         if self.current_image_data is None:
             return
-        title, image_time = self._title_and_time(fits_flag, header, csys_record, self.shown_name())
+        title, image_time = self._title_and_time(
+            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
+        )
         full = self._full_title(title, self.stokes_combo.currentText())
         if self.shown_composite() is not None:
             title = full = self.composite_title(full, image_time)
@@ -1269,134 +1290,33 @@ class RenderingMixin:
         ax.set_title("" if self.compact_plot else self._fit_title(full))
         self.show_observation_time(image_time)
 
-    def _title_and_time(self, fits_flag, header, csys_record, name):
+    def _title_and_time(self, fits_flag, header, csys_record, name, planes, plane, compared):
         """What the plot's title says of the image called ``name``, whose
         FITS header and CASA record these are, and its observation time
-        (None if it has none)."""
-        # Display the image time in UTC and freq in MHz as a title
-        if self.current_image_data is not None:
-            # Get the image time and frequency
-            try:
-                temp_flag = False
-                image_time = None
-                image_freq = None
-                if fits_flag:
-                    try:
-                        image_time = header_time(header)
-                        # Keep upto one decimal place if image_time seconds have more than one decimal place
-                        if image_time and "T" in str(image_time):
-                            date = image_time.split("T")[0]
-                            time_str = image_time.split("T")[1]
-                            time_parts = time_str.split(":")
-                            seconds = time_parts[-1]
-                            if "." in seconds:
-                                seconds = seconds[:4]
-                            image_time = (
-                                f"{date}T{time_parts[0]}:{time_parts[1]}:{seconds}"
-                            )
-                        temp_flag = True
-                    except Exception as e:
-                        logger.error(f"Error getting image time: {e}")
-                        self.show_status_message(f"Error getting image time: {e}")
-                        image_time = None
-
-                frequency = plane_frequency(header if fits_flag else None, csys_record)
-                if frequency is not None:
-                    image_freq = f"{frequency * 1e-6:.2f} MHz"
-
-                if not temp_flag:
-                    t = casa_obs_time(csys_record)
-                    if t is not None:
-                        t.precision = 1
-                        image_time = t.iso
-                    else:
-                        image_time = None
-
-                when = self._title_time(image_time) if image_time else None
-                if fits_flag:
-                    if (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "LASCO"
-                    ):
-                        title = f"{when} · {header['TELESCOP']} {header['INSTRUME']} {header.get('DETECTOR', '')}"
-                    elif (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "EIT"
-                    ):
-                        wl = header.get("WAVELNTH", "")
-                        title = (
-                            f"{when} · {header['TELESCOP']} {header['INSTRUME']} {wl} Å"
-                            if wl
-                            else f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
-                        )
-                    elif (
-                        header.get("TELESCOP") == "SOHO"
-                        and header.get("INSTRUME") == "MDI"
-                    ):
-                        title = (
-                            f"{when} · {header['TELESCOP']} {header['INSTRUME']}"
-                        )
-                    elif header.get("TELESCOP") == "SDO/AIA":
-                        wl = header.get("WAVELNTH", "")  # (a converted image may lack it)
-                        title = f"{when} · {header['TELESCOP']} {wl} Å" if wl else f"{when} · {header['TELESCOP']}"
-                    elif header.get("TELESCOP") == "SDO/HMI":
-                        title = f"{when} · {header['TELESCOP']}"
-                    elif (
-                        header.get("INSTRUME") == "SJI"
-                        or header.get("TELESCOP") == "IRIS"
-                    ):
-                        # IRIS SJI
-                        wl = header.get("TWAVE1", header.get("WAVELNTH", ""))
-                        title = (
-                            f"{when} · IRIS SJI {wl} Å"
-                            if wl
-                            else f"{when} · IRIS SJI"
-                        )
-                    elif "SUVI" in str(header.get("INSTRUME", "")):
-                        # GOES SUVI
-                        sat = header.get("TELESCOP", "GOES")
-                        wl = header.get("WAVELNTH", "")
-                        title = (
-                            f"{when} · {sat} SUVI {wl} Å"
-                            if wl
-                            else f"{when} · {sat} SUVI"
-                        )
-                    elif "GONG" in str(header.get("TELESCOP", "")) or "GONG" in str(
-                        header.get("INSTRUME", "")
-                    ):
-                        # GONG
-                        title = f"{when} · GONG Magnetogram"
-                    elif (
-                        header.get("TELESCOP") == "STEREO"
-                        and header.get("INSTRUME") == "SECCHI"
-                    ):
-                        # STEREO SECCHI (COR1, COR2, EUVI)
-                        obs = header.get("OBSRVTRY", "STEREO").replace("_", "-")
-                        det = header.get("DETECTOR", "")
-                        title = f"{when} · {obs} {det}"
-
-                    elif image_time is not None and image_freq is not None:
-                        title = f"{when} · {image_freq}"
-                    elif image_time is not None and image_freq is None:
-                        title = when
-                    elif image_time is None and image_freq is not None:
-                        title = image_freq
-                    else:
-                        title = name or "No Image"
-
-                elif image_time is not None and image_freq is None:
-                    title = when
-                elif image_time is None and image_freq is not None:
-                    title = image_freq
-                elif image_time is not None and image_freq is not None:
-                    title = f"{when} · {image_freq}"
-                else:
-                    title = name or "No Image"
-                return title, image_time
-            except Exception as e:
-                logger.error(f"Error getting title: {e}")
-                self.show_status_message(f"Error getting title: {e}")
-        return name or "No Image", None
+        (None if it has none). It is the ``plane`` of its ``planes``, and of
+        a difference ``compared`` says of what."""
+        if self.current_image_data is None:
+            return name or "No Image", None
+        try:
+            header = header if fits_flag else {}
+            image_time = header_time(header)
+            if not fits_flag and (when := record_time(csys_record)) is not None:
+                image_time = when.isoformat(timespec="milliseconds")
+            if image_time:
+                image_time = re.sub(r"(:\d\d\.\d)\d+$", r"\1", image_time)  # (to a tenth of a second)
+            frequency = plane_frequency(header, csys_record)
+            if frequency is not None:
+                frequency = planes.frequency_text(plane) or f"{frequency * 1e-6:.2f} MHz"
+            words = in_words(compared) if compared is not None else Words()
+            when = words.times or (self._title_time(image_time) if image_time else "")
+            source = image_source(header, words.frequencies or frequency or "")
+            title = " · ".join(filter(None, [when, source]))
+            facts = [title or ("" if words.files else name), words.files, words.planes or planes.title(plane)]
+            return " · ".join(filter(None, facts)) or "No Image", image_time
+        except Exception as e:
+            logger.error(f"Error getting title: {e}")
+            self.show_status_message(f"Error getting title: {e}")
+            return name or "No Image", None
 
     def _add_colorbar(self, ax, im, stretch, vmin_val, vmax_val):
         """Add the colorbar (dropping out-of-range ticks for non-linear
@@ -1512,7 +1432,8 @@ class RenderingMixin:
         frame = wcs_kind(self._get_wcs_object(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
         ))
-        return {"title": self.source_path(), "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
+        title = " ".join(filter(None, [self.source_path(), self.difference_title()]))
+        return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
 
     def plot_style(self):
         """``plot_settings``, less the labels that would misname what is
@@ -1716,7 +1637,7 @@ class RenderingMixin:
         vmin, vmax = display_range(vmin, vmax)
         # (histeq equalizes on the whole image, as the full draw will)
         full = self._range_preview[0]
-        norm = self._make_norm(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
+        norm = self._norm_for(self.stretch_combo.currentText(), vmin, vmax, self._current_gamma(), full)
         self.image_plot.set_norm(norm)
         self._blit_preview()
 

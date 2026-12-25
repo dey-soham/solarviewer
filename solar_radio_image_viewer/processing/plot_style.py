@@ -303,12 +303,14 @@ def scaled_unit(cb, unit):
     largest = max((abs(v) for v in (cb.norm.vmin, cb.norm.vmax) if v is not None), default=0)
     axis = cb.ax.xaxis if cb.orientation == "horizontal" else cb.ax.yaxis
     formatter = axis.get_major_formatter()
+    axis.get_offset_text().set_visible(True)  # (of other values, it was put away below)
     if not isinstance(formatter, ScalarFormatter) or not (math.isfinite(largest) and largest > 0):
         return unit
     power = 3 * math.floor(math.log10(largest) / 3)
     if not unit or -3 < power < 6:
         return unit
     formatter.set_powerlimits((power, power))
+    formatter.set_useOffset(False)  # (nor is anything taken off the ticks of a narrow range)
     axis.get_offset_text().set_visible(False)
     return f"$10^{{{power}}}$ {unit}"
 

@@ -22,12 +22,13 @@ class SolarEventsMixin:
 
     Host attributes/methods used:
 
-    ``current_image_data``, ``imagename``, ``parent``, ``shown_name``,
+    ``current_image_data``, ``imagename``, ``parent``, ``plane_shown``, ``shown_name``,
     ``show_status_message``, ``source_path``
     """
 
     def _observation_datetime(self):
-        """When the current image was taken, as a datetime, or None: from its
+        """When the current image was taken, as a datetime, or None: the time
+        shown of a cube of times; else from its
         header (as the plot title reads it, so a LASCO date with slashes and a
         separate TIME-OBS count), its CASA coordinate system, or a date in
         its file name; a plain date if the source gives no time."""
@@ -36,6 +37,8 @@ class SolarEventsMixin:
         imagename = self.source_path()
         if not imagename:
             return None
+        if (time := self.plane_shown().time) is not None:
+            return time
         header = None
         if is_fits(imagename):
             try:

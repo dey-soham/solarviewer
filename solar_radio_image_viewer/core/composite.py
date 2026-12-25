@@ -25,7 +25,7 @@ from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QImage
 
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import show_error
+from ..ui.errors import ITSELF_NEEDED, show_error
 from ..ui.styles import theme_manager
 
 logger = logging.getLogger(__name__)
@@ -98,11 +98,11 @@ class CompositeMixin:
 
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
-    ``_cached_summary``, ``compact_plot``, ``current_image_data``,
+    ``_cached_summary``, ``compact_plot``, ``compared``, ``current_image_data``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``_nav_axes``,
-    ``offer_composites``, ``page``, ``plot_from_controls``, ``_plot_pending``,
-    ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
+    ``offer_composites``, ``page``, ``plane``, ``planes``, ``plot_from_controls``,
+    ``_plot_pending``, ``plot_settings``, ``_plots_put_off``, ``_range_preview``,
     ``_refresh_metadata_cache``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_name``, ``shown_place``, ``source_path``,
@@ -162,6 +162,9 @@ class CompositeMixin:
             self._close_composite()
             return True
         if self.current_image_data is None:
+            return False
+        if self.compared is not None:
+            self.show_status_message(ITSELF_NEEDED)
             return False
         begins = self.composite is None
         try:
@@ -353,7 +356,9 @@ class CompositeMixin:
         if other and around is not None and not around.holds(path):
             self.forget_composite()
             return
-        if not self.composite_on or self.composite_waits:
+        if self.compared is not None:
+            self._composite_note = "a difference has no composite"
+        if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path for layer in self.composite.layers)
         try:
@@ -421,19 +426,19 @@ class CompositeMixin:
     def _time_of_image(self):
         """When the image shown was taken (UTC, naive), None if it does not
         say."""
-        from ..processing.image_meta import casa_obs_time, header_time
-        from ..processing.series_frames import utc_time
+        from ..processing.image_meta import header_time, record_time, utc_time
 
         if self._cached_fits_flag:
             return utc_time(header_time(self._cached_fits_header))
-        return utc_time(casa_obs_time(self._cached_csys_record))
+        return record_time(self._cached_csys_record)
 
     def own_name(self):
         """What the image shown is, whatever is on screen with it: "110.74
         MHz", "SDO AIA 171 Å", else the name of its file."""
         self._refresh_metadata_cache()
         title, time = self._title_and_time(
-            self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys_record or {}, self.shown_name()
+            self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys_record or {},
+            self.shown_name(), self.planes(), self.plane, self.compared,
         )
         return title.removeprefix(self._title_time(time)).removeprefix(" · ") if time else title
 

@@ -35,7 +35,9 @@ NAMES = "centered_*.fits"  # suggested for the shifted images
 
 
 class PhaseShiftDialog(BatchWindow):
-    """Shifts one image, or a folder of images, to the true solar centre."""
+    """Shifts one image, or a folder of images, to the true solar centre.
+    ``plane`` is the Plane of ``imagename`` on screen: of a cube the Sun is
+    measured in that one, and the whole of it is shifted."""
 
     VERB = "Shift"
     RUNNING = "Shifting"
@@ -44,8 +46,9 @@ class PhaseShiftDialog(BatchWindow):
     SUMMARY_ROWS = ("Image", "Reference", "From", "Method", "Stokes", "Output", "Speed")
     WIDEST_LABEL = "Find the Sun by"
 
-    def __init__(self, parent=None, imagename=None, batch_mode=False):
+    def __init__(self, parent=None, imagename=None, batch_mode=False, plane=None):
         super().__init__(parent, "Solar phase centre shift")
+        self._shown = (imagename, plane) if plane is not None and plane.name else None
         folder, pattern = beside(imagename)
 
         # Images
@@ -278,7 +281,19 @@ class PhaseShiftDialog(BatchWindow):
         info["rows"]["Method"] = (
             "Gaussian fit" if self.use_gaussian() else f"Centre of mass above {self.sigma_spinbox.value():g} × RMS"
         )
+        plane = self._plane_of(self._reference(images))
+        if plane is not None:
+            info["rows"]["Method"] += f", in {plane.name}"
+            info["tips"]["Method"] = f"The Sun is found in {plane.label}, and all the planes are shifted as it is"
         return info
+
+    def _reference(self, images):
+        """The image the Sun is measured in, "" before one is chosen."""
+        return self.reference_image_edit.text().strip() if self.batch_mode() else (images or [""])[0]
+
+    def _plane_of(self, path):
+        """The plane on screen of the cube ``path``, None of another image."""
+        return self._shown[1] if self._shown is not None and path == self._shown[0] else None
 
     # ------------------------------------------------------------- running
     def run(self):
@@ -290,8 +305,9 @@ class PhaseShiftDialog(BatchWindow):
         tasks = self.outputs_to_make(images)
         if not tasks:
             return
-        reference = self.reference_image_edit.text().strip() if self.batch_mode() else images[0]
-        name = _base(reference)
+        reference = self._reference(images)
+        plane = self._plane_of(reference)
+        name = _base(reference) + (f" ({plane.name})" if plane is not None else "")
         # Named so that a leftover goes with the session's other temporary files
         export = os.path.join(tempfile.gettempdir(), f"temp_hpc_phase_{os.getpid()}.fits")
         try:
@@ -303,6 +319,7 @@ class PhaseShiftDialog(BatchWindow):
                 self.use_gaussian(),
                 self.sigma_spinbox.value(),
                 export,
+                None if plane is None else plane.index,
             )
         except Cancelled:
             _remove(export)
@@ -402,15 +419,16 @@ def _position(shift):
     return f"RA {shift['true_ra'] % 360:.4f}°, Dec {shift['true_dec']:.4f}°".replace("-", "−")
 
 
-def measure_reference(reference, use_gaussian, sigma, export):
-    """The shift the image ``reference`` shows, as cal_solar_phaseshift gives
-    it, for the worker process. A CASA image is read as the FITS file
+def measure_reference(reference, use_gaussian, sigma, export, plane=None):
+    """The shift the image ``reference`` shows (of a cube its first plane, or
+    the ``plane`` with that number), as cal_solar_phaseshift gives it, for
+    the worker process. A CASA image, or a plane, is read as the FITS file
     ``export``: Cancel kills this process, and the caller knows that name and
     can remove the file, unlike the one cal_solar_phaseshift would write next
     to the image."""
     from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
 
-    with as_fits(reference, export) as image:
+    with as_fits(reference, export, plane) as image:
         if sky_frame(image) is None:
             raise ValueError(NO_SKY)
         return SolarPhaseCenter(msname=None).cal_solar_phaseshift(

@@ -10,15 +10,22 @@ drawing; the tab's state changes only once the read is complete.
 import logging
 import os
 
-import numpy as np
 from PyQt5.QtWidgets import (
     QMessageBox,
 )
 from ..ui.background import Cancelled, run_in_background, wait_for
 from ..ui.busy import busy
 from ..processing.fits_io import is_fits
-from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
+from ..processing.image_meta import (
+    casa_info,
+    coordsys_from_record,
+    fits_header,
+    plane_frequency,
+    sky_shape,
+)
+from ..processing.planes import header_of, info_of
 from ..processing.prefetch import image_prefetcher
+from ..processing.ranges import compute_range
 from ..processing.image_data import (
     default_rms_box,
     downsample_factor,
@@ -42,13 +49,15 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``_cached_imagename``, ``_is_already_hpc``, ``contour_layers``,
+    ``about_the_middle``, ``_against``, ``_cached_imagename``,
+    ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``schedule_plot``, ``set_range``,
+    ``noaa_events_btn``, ``_plane_to_read``,
+    ``schedule_plot``, ``set_range``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
-    ``source_path``, ``stokes_combo``, ``stokes_picker``, ``tb_btn``,
-    ``threshold``
+    ``source_path``, ``stokes_combo``, ``stokes_picker``,
+    ``_take_comparison``, ``_take_plane``, ``tb_btn``, ``threshold``
     """
 
     batch_position = None  # (n, of) while this tab opens one of several images
@@ -158,19 +167,21 @@ class LoadingMixin:
         rms_box,
         target_size,
         fallback_stokes,
+        against,
         new_image=False,
     ):
-        """The :class:`ImageRead` of these inputs: read ahead by the
-        prefetcher, or now in the worker process (``new_image``: as
-        read_new_image does, in one job)."""
+        """The :class:`ImageRead` of these inputs, and of the plane shown (of
+        an image with as many): read ahead by the prefetcher, or now in the
+        worker process (``new_image``: as read_new_image does, in one job)."""
         label = self.load_label(imagename)
         # Let a background read of this file finish before reading it again
         image_prefetcher.settle(
             imagename, wait=lambda future: wait_for(self, label, future)
         )
         sun_radius = self.sun_limit()
+        plane = self._plane_to_read()
         read = image_prefetcher.take(
-            imagename, stokes, threshold, rms_box, target_size, sun_radius
+            imagename, stokes, threshold, rms_box, target_size, sun_radius, *plane, against
         )
         if read is None:
             read = run_in_background(
@@ -184,6 +195,8 @@ class LoadingMixin:
                 target_size,
                 fallback_stokes,
                 sun_radius,
+                *plane,
+                against,
             )
             read.remember()
         return read
@@ -212,6 +225,7 @@ class LoadingMixin:
         """
         target_size = self._load_target_size()
         rms_box = tuple(self.current_rms_box)
+        against = self._against(imagename, self._plane_to_read()[0])
         read = self._read_image(
             imagename,
             stokes,
@@ -219,6 +233,7 @@ class LoadingMixin:
             rms_box,
             target_size,
             fallback_stokes,
+            against,
             new_image=auto_adjust_rms,
         )
         if (
@@ -238,10 +253,13 @@ class LoadingMixin:
                     rms_box,
                     target_size,
                     None,
+                    against,
                 )._replace(available=read.available)
         if on_read is not None:
             on_read()
         self.current_rms_box = list(rms_box)
+        self._take_plane(imagename, read)
+        self._take_comparison(read, against)
         if fallback_stokes is not None:
             self._offer_available_stokes(read.available, stokes, read.stokes)
 
@@ -293,7 +311,7 @@ class LoadingMixin:
         # Store the FITS header for TB calculation
         try:
             if is_fits(imagename):
-                self.current_header = dict(fits_header(imagename))
+                self.current_header = dict(header_of(fits_header(imagename), read.planes, read.plane))
                 bunit = self.current_header.get("BUNIT", "").lower()
                 self._current_bunit = self.current_header.get("BUNIT", "")
 
@@ -334,14 +352,14 @@ class LoadingMixin:
                 # Try to get header from CASA image
                 try:
                     # Get CASA image info
-                    info = casa_info(imagename)
+                    info = info_of(casa_info(imagename), read.planes, read.plane)
                     csys = info.coordsys()
 
                     # Build header dict from CASA info
                     self.current_header = {}
 
                     # Get beam info
-                    beam = info.beam
+                    beam = self.psf
                     if beam and "major" in beam:
                         self.current_header["BMAJ"] = (
                             beam["major"]["value"] / 3600
@@ -355,11 +373,9 @@ class LoadingMixin:
                         )
 
                     # Get frequency
-                    refval = csys.referencevalue()["numeric"]
-                    for i, unit in enumerate(csys.units()):
-                        if unit == "Hz":
-                            self.current_header["CRVAL3"] = refval[i]
-                            break
+                    frequency = plane_frequency(None, info.csys_record)
+                    if frequency is not None:
+                        self.current_header["CRVAL3"] = frequency
 
                     # Get units
                     bunit = info.brightness_unit
@@ -478,11 +494,9 @@ class LoadingMixin:
 
         data = self.current_image_data
         if data is not None:
+            self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()
-            # (a ratio with nothing above its threshold has no pixel at all)
-            finite = np.isfinite(data).any()
-            dmin = float(np.nanmin(data)) if finite else float("nan")
-            dmax = float(np.nanmax(data)) if finite else float("nan")
+            dmin, dmax = self.about_the_middle(*compute_range(data, "minmax"))
             self.set_range(dmin, dmax)
             # (min to max of what is drawn, unless a filter changes that)
             plain = self.radial_filter == "off" and not self.background_subtracted

@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtCore import QEvent, QPointF, QSize, Qt
 from PyQt5.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from ..ui.errors import ITSELF_NEEDED
 from ..ui.icons import get_resource_path, launcher_icon
 from ..ui.styles import SPACE_S, themed
 from ..ui.widgets import segmented
@@ -24,6 +25,7 @@ from ..tools import (
 )
 from ..tools.annotation_ui import tool_icon
 from .composite_controls import BUTTON_TIP
+from .planes import PlaneStepper
 from .playback import APART
 
 logger = logging.getLogger(__name__)
@@ -167,8 +169,9 @@ class FigureToolbarMixin:
 
     Host attributes/methods used:
 
-    ``_on_first_file``, ``_on_last_file``, ``_show_filter_dialog``,
-    ``_show_playlist_dialog``, ``step_by_button``, ``_toggle_annotate_mode``,
+    ``compared``, ``_on_first_file``, ``_on_last_file``, ``plane_stepper``,
+    ``setup_composite_button``, ``_show_filter_dialog``, ``_show_playlist_dialog``, ``step_by_button``,
+    ``step_plane``, ``_toggle_annotate_mode``,
     ``_toggle_profile_mode``, ``_toggle_ruler_mode``, ``reset_view``,
     ``set_region_mode``, ``zoom_60arcmin``, ``zoom_in``, ``zoom_out``
     """
@@ -315,6 +318,13 @@ class FigureToolbarMixin:
         ):
             nav.addWidget(widget)
         layout.addLayout(nav)
+        # Of a cube, its planes too
+        self.plane_stepper = PlaneStepper(
+            self._nav_button("Previous plane", lambda: self.step_plane(-1), NAV_MARKS["prev"]),
+            self._nav_button("Next plane", lambda: self.step_plane(1), NAV_MARKS["next"]),
+            self,
+        )
+        layout.addWidget(self.plane_stepper)
         layout.addStretch()
 
         # Zoom at the right: in, how far in, out, reset, one degree
@@ -377,6 +387,9 @@ class FigureToolbarMixin:
     def offer_tools(self, offered):
         """The tools, the zoom buttons and that for a composite, greyed while
         there is no image to use them on."""
-        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items(), (self.composite_action, BUTTON_TIP)):
+        for action, tip in (*self._tool_tips.items(), *self._zoom_tips.items()):
             action.setEnabled(offered)
             action.setToolTip(tip if offered else f"{tip}\nOpen an image first")
+        self.composite_action.setEnabled(offered and self.compared is None)
+        why = "" if self.composite_action.isEnabled() else ITSELF_NEEDED if offered else "Open an image first"
+        self.composite_action.setToolTip("\n".join(filter(None, (BUTTON_TIP, why))))

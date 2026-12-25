@@ -21,7 +21,7 @@ from astropy.io import fits
 from astropy.time import Time
 
 from ..processing.fits_io import readable_image_path
-from ..processing.image_meta import header_time
+from ..processing.image_meta import header_time, utc_time
 
 logger = logging.getLogger(__name__)
 
@@ -88,8 +88,6 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
 def day_alone(header):
     """Whether the FITS ``header`` gives the day its image was taken, but not
     the time."""
-    from ..processing.series_frames import utc_time
-
     text = header_time(header)
     return utc_time(text) is None and utc_time(f"{text}T00:00:00") is not None
 
@@ -99,11 +97,8 @@ def observed_at(header):
     of the day if it gives the day alone, see day_alone), or None if it does
     not say: for the solar disk and what is drawn with it. Raises ValueError
     for a date that cannot be read."""
-    from ..processing.series_frames import utc_time
-
-    # (DATE is when the file was written: better than nothing)
-    date = header_time(header) or header.get("T_OBS") or header.get("DATE")
-    return Time(utc_time(date) or str(date).replace("/", "-")) if date else None
+    text = header_time(header)
+    return None if text is None else Time(utc_time(text) or text)
 
 
 def image_time(header):
@@ -111,8 +106,6 @@ def image_time(header):
     its time together or written apart. Raises ValueError, which says why, for
     one that does not say, or gives the day alone: the Sun moves by a degree
     in one."""
-    from ..processing.series_frames import utc_time
-
     text = header_time(header)
     if text is None:
         raise ValueError("The image does not say when it was taken (it has no DATE-OBS)")

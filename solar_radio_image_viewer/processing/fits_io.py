@@ -415,21 +415,27 @@ def write_fits(image, fits_path, stokeslast=True):
             os.remove(plain)
 
 
-def export_casa_image(path, fits_path, stokeslast=True):
+def export_casa_image(path, fits_path, stokeslast=True, box=None):
     """Write CASA image ``path`` to FITS file ``fits_path``, leaving out
     extra keywords that clash with those written from the image itself
-    (``path`` is not changed). With CASA's tools, which are not thread-safe:
-    for a process of its own."""
+    (``path`` is not changed): all of it, or its pixels in ``box``, the first
+    and the last along each axis. With CASA's tools, which are not
+    thread-safe: for a process of its own."""
     from .dependencies import IA as image
 
     tool = image()
     tool.open(path)
     try:
         misc = tool.miscinfo()
-        if not any(_RESERVED_KEYWORD.match(key) for key in misc):
+        region = {}
+        if box is not None:
+            from casatools import regionmanager
+
+            region["region"] = regionmanager().box(*box)
+        elif not any(_RESERVED_KEYWORD.match(key) for key in misc):
             write_fits(tool, fits_path, stokeslast)
             return
-        copy = tool.subimage()  # in memory
+        copy = tool.subimage(**region)  # in memory
         try:
             copy.setmiscinfo({k: v for k, v in misc.items() if not _RESERVED_KEYWORD.match(k)})
             write_fits(copy, fits_path, stokeslast)
@@ -440,15 +446,21 @@ def export_casa_image(path, fits_path, stokeslast=True):
 
 
 @contextmanager
-def as_fits(path, copy):
+def as_fits(path, copy, plane=None):
     """The FITS file to read for the image ``path``: itself (see
     readable_image_path), or for a CASA image its export to ``copy``, which is
-    gone afterwards."""
-    if not is_casa_image(path):
+    gone afterwards. Of a cube the one ``plane`` with that number, if it is
+    given: always such a copy (see image_parts.write_plane)."""
+    if plane is None and not is_casa_image(path):
         yield readable_image_path(path)
         return
     try:
-        export_casa_image(path, copy)
+        if plane is None:
+            export_casa_image(path, copy)
+        else:
+            from .image_parts import write_plane
+
+            write_plane(path, copy, plane)
         yield copy
     finally:
         if os.path.exists(copy):
