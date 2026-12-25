@@ -379,6 +379,8 @@ class Player(QObject):
         self._ready.timeout.connect(self._make_ready)
         self._preparing = QTimer(self, singleShot=True, interval=PAUSE_MS)
         self._preparing.timeout.connect(self._prepare)
+        self._nearer = QTimer(self, singleShot=True, interval=PAUSE_MS)
+        self._nearer.timeout.connect(self._show_nearest)
         self._long = QTimer(self, singleShot=True, interval=LONG_MS)
         self._long.timeout.connect(self._say_waiting)
         pictures.made.connect(self._made)
@@ -846,6 +848,12 @@ class Player(QObject):
         """Whether a mark is dragged along the images."""
         return self._scrub_to is not None
 
+    @property
+    def going_over(self):
+        """Whether a pane goes over to another image this very moment: what a
+        timer or a signal calls now comes in the middle of it."""
+        return self._settling
+
     def _want_around_mark(self):
         """Have the pictures of the images around the mark made, that at it
         first."""
@@ -863,6 +871,13 @@ class Player(QObject):
         """Show the image nearest to the one the mark is at, if it is nearer
         than the one on screen, or that one's picture is of another view."""
         to = self._scrub_to
+        if to is None:
+            return  # (let go meanwhile)
+        if self._settling:
+            # An image is being opened: another opened in the middle of that
+            # would leave the pane with the name of one and the pixels of the other
+            self._nearer.start()
+            return
         old = any(pane.passing is not None and pane.passing.picture.place != pane.curtain.place for pane in self._held)
         for off in range(min(abs(to - self._at) + old, 30)):
             for place in {to - off, to + off}:

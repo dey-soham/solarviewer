@@ -518,7 +518,7 @@ class ToolLink(QObject):
         tab, step = self._dragged
         if sip.isdeleted(tab) or not tab.page.player.scrubbing:
             return  # (the user has gone on here)
-        if is_busy():
+        if is_busy() or tab.page.player.going_over:
             self._rests.start()
         else:
             tab.page.player.let_go(tab, step)
