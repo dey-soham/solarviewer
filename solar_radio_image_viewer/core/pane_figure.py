@@ -71,10 +71,10 @@ def draw_pane(pane, figure, dark=False, shown=AS_ON_SCREEN, compact=False):
     ``compact``: as a pane of a compare page has it, if it is one. The pane has
     to have drawn its image. Returns the stand-in that drew: a pane of its own,
     with its ``figure``, ``image_plot`` and ``colorbar``."""
-    drawing = _StandIn(pane, figure, dark, shown, compact)
-    image, axes = pane.image_plot, pane.image_plot.axes
-    vmin, vmax, stretch, _gamma = pane._last_norm_params
-    with busy(), look(dark):
+    with busy(), look(dark):  # (a plot of the pane that is due is drawn on the way in)
+        drawing = _StandIn(pane, figure, dark, shown, compact)
+        image, axes = pane.image_plot, pane.image_plot.axes
+        vmin, vmax, stretch, _gamma = pane._last_norm_params
         drawing.draw_plot(
             copy.deepcopy(image.norm),  # (one of its own: a norm tells its image of every change)
             image.get_cmap(),
@@ -168,10 +168,13 @@ def _draw_regions(drawing):
 
 
 def _leave_out_of_view(axes):
-    """Matplotlib writes a text beyond the view all the same: over what stands
-    beside the image on a page, or over the next image."""
+    """Matplotlib writes a text beyond the view all the same, and draws an arrow
+    from there: over what stands beside the image on a page, or over the next
+    image."""
     (x0, x1), (y0, y1) = (sorted(ends) for ends in (axes.get_xlim(), axes.get_ylim()))
     for text in axes.texts:
         x, y = text.get_position()
-        if text.get_transform() == axes.transData and not (x0 <= x <= x1 and y0 <= y <= y1):
+        if getattr(text, "arrow_patch", None) is not None:
+            text.arrow_patch.set_clip_box(axes.bbox)
+        elif text.get_transform() == axes.transData and not (x0 <= x <= x1 and y0 <= y <= y1):
             text.set_visible(False)

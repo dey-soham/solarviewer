@@ -124,6 +124,8 @@ class _Panel:
         self.shape = abs((y1 - y0) / (x1 - x0))  # the height of the image, of its width
         self._title = self.axes.get_title().strip()
         self.axes.title.set_text(self._title)  # (one left out is a space, which has a height)
+        # (the ground of a WCSAxes is at the image's first pixel until it is drawn)
+        self.axes.patch.set_in_layout(False)
 
     def write_letter(self, letter):
         line, shadow = contrast_colors(self.drawing)

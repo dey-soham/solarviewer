@@ -191,12 +191,11 @@ class ExportFigureDialog(QDialog):
             self._choose_what,
         )
         self.letters_box = QCheckBox("Letters")
-        self.letters_box.setToolTip("(a), (b)… in the corner of each image")
         self.letters_box.setChecked(self.choices.letters)
         self.letters_box.toggled.connect(lambda on: self._choose("letters", on))
         grid.addLayout(row, 0, 0, 1, 2)
         grid.addWidget(self.letters_box, 1, 0, 1, 2)
-        self.letters_box.setEnabled(self.choices.whole_page)
+        self._offer_letters()
 
     def _add_size(self, layout):
         grid = form_block(layout, "Size", longest=LONGEST)
@@ -281,8 +280,8 @@ class ExportFigureDialog(QDialog):
         self._draw_page_soon(pause)
 
     def _choose_what(self, whole_page):
-        self.letters_box.setEnabled(whole_page)
         self._choose("whole_page", whole_page)
+        self._offer_letters()
         self._offer_shown()
 
     def _choose_size(self, size):
@@ -345,6 +344,11 @@ class ExportFigureDialog(QDialog):
             spin.blockSignals(True)
             spin.setValue(value)
             spin.blockSignals(False)
+
+    def _offer_letters(self):
+        several = self.choices.whole_page
+        self.letters_box.setEnabled(several)
+        self.letters_box.setToolTip("(a), (b)… in the corner of each image" if several else "One image needs no letter")
 
     def _offer_shown(self):
         """What there is on the panes to show can be left out."""
@@ -456,6 +460,7 @@ class ExportFigureDialog(QDialog):
                         data.setData(MIME[kind], file.read())
         QApplication.clipboard().setMimeData(data)
         self.choices.keep()
+        self._follow_kind()  # (the size alone: it may say so already)
         self.size_label.setText(f"{self.size_label.text()} · Copied")
 
 
