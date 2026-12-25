@@ -143,7 +143,10 @@ def open_local_spectrum(path):
     return hdul
 
 
-_SECONDS_PER = {"d": 86400.0, "h": 3600.0, "min": 60.0, "ms": 0.001}
+_SECONDS_PER = {
+    "d": 86400.0, "day": 86400.0, "days": 86400.0, "h": 3600.0, "hr": 3600.0, "hour": 3600.0, "hours": 3600.0,
+    "min": 60.0, "minute": 60.0, "minutes": 60.0, "ms": 1e-3, "msec": 1e-3, "us": 1e-6, "ns": 1e-9,
+}
 _SECOND_NAMES = ("s", "sec", "second", "seconds")
 
 
@@ -616,9 +619,9 @@ class SpectraFilesMixin:
         self.logger.info("Times read from the UTC column (TIME_MJD is single precision)")
         return seconds
 
-    def _interpret_time_column(self, t_raw, header):
+    def _interpret_time_column(self, t_raw, header, unit=None):
         """Interpret a raw TIME column from a FITS binary table (None if it
-        holds no time)."""
+        holds no time), in the ``unit`` it gives (TUNIT)."""
         if t_raw.dtype.kind in "SU":  # (written out: 2023-02-25T13:00:00)
             from astropy.time import Time as AstroTime
 
@@ -628,6 +631,9 @@ class SpectraFilesMixin:
                 raise NotASpectrum(f"its first time, {t_raw[0]}, is not written as a date and time") from None
         if not np.isfinite(t_raw).any():
             return None
+        per_second = _SECONDS_PER.get(str(unit or "").strip().lower(), 1.0)
+        if per_second < 86400.0:  # (days may be a date, below)
+            t_raw, per_second = t_raw * per_second, 1.0
         t_first = float(t_raw[np.isfinite(t_raw)][0])
 
         # Each candidate: (label, conversion_func producing MJD-seconds)
@@ -681,12 +687,13 @@ class SpectraFilesMixin:
         # Not a date, with a date to go by: seconds of that day, or from that
         # start (e-CALLISTO's TIME column)
         start, date_only = observation_start(header)
-        if start is not None and 0 <= t_first < 1.5 * 86400:
+        seconds, first_s = t_raw * per_second, t_first * per_second
+        if start is not None and 0 <= first_s < 1.5 * 86400:
             start_s = start.mjd * 86400.0
             day_s = np.floor(start.mjd) * 86400.0
-            if abs(day_s + t_first - start_s) <= 1.0:
-                return day_s + t_raw
-            return (day_s if date_only else start_s) + t_raw
+            if abs(day_s + first_s - start_s) <= 1.0:
+                return day_s + seconds
+            return (day_s if date_only else start_s) + seconds
 
         # --- Fallback: range-based heuristic ---
         if 600000 < t_first < 800000:
@@ -698,7 +705,7 @@ class SpectraFilesMixin:
         elif 10000 < t_first < 30000:
             return (t_raw + 40587.0) * 86400.0
         else:
-            return t_raw
+            return seconds
 
     def openFile(self, fileName=None, remote=None):
         """Open a FITS file; asks with a file dialog if no path is given.
@@ -880,7 +887,7 @@ class SpectraFilesMixin:
                 elif "TIME" in columns:
                     t_raw = np.array(hdu.data["TIME"].tolist()).flatten()
                     if len(t_raw) > 0:
-                        time_axis = self._interpret_time_column(t_raw, header)
+                        time_axis = self._interpret_time_column(t_raw, header, columns["TIME"].unit)
             column = next((c for c in columns.values() if _FREQUENCY_COLUMN.match(c.name)), None)
             if column is not None and freq_axis is None:
                 f_raw = np.array(hdu.data[column.name].tolist()).flatten()
