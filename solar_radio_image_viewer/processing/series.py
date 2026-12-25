@@ -136,9 +136,19 @@ SOURCE_QUANTITIES = {
     "peak_solar_y": Quantity("Solar Y of the peak", None, _in("arcsec")),
     # Of the pixels round the peak of at least half of it, weighted by their values
     "centroid_x": Quantity("X of the centroid", None, _in("px")),
+    "centroid_x_error": Quantity("Error of the centroid's X", None, _in("px")),
     "centroid_y": Quantity("Y of the centroid", None, _in("px")),
+    "centroid_y_error": Quantity("Error of the centroid's Y", None, _in("px")),
     "centroid_solar_x": Quantity("Solar X of the centroid", None, _in("arcsec")),
+    "centroid_solar_x_error": Quantity("Error of the centroid's Solar X", None, _in("arcsec")),
     "centroid_solar_y": Quantity("Solar Y of the centroid", None, _in("arcsec")),
+    "centroid_solar_y_error": Quantity("Error of the centroid's Solar Y", None, _in("arcsec")),
+    # Seen from the Sun's centre: how far, and in which direction (from solar
+    # north through east)
+    "centroid_distance": Quantity("Distance of the centroid from the Sun's centre", None, _in("arcsec")),
+    "centroid_distance_error": Quantity("Error of the centroid's distance", None, _in("arcsec")),
+    "centroid_position_angle": Quantity("Position angle of the centroid", None, _in("deg")),
+    "centroid_position_angle_error": Quantity("Error of the centroid's position angle", None, _in("deg")),
     # A Gaussian on a sloping ground (processing/source_fit.py): its peak is
     # above that, which is ``fit_ground`` under its centre
     "fit_peak": Quantity("Peak of the Gaussian", None, _same),
@@ -152,6 +162,10 @@ SOURCE_QUANTITIES = {
     "fit_solar_x_error": Quantity("Error of the Gaussian's Solar X", None, _in("arcsec")),
     "fit_solar_y": Quantity("Solar Y of the Gaussian", None, _in("arcsec")),
     "fit_solar_y_error": Quantity("Error of the Gaussian's Solar Y", None, _in("arcsec")),
+    "fit_distance": Quantity("Distance of the Gaussian from the Sun's centre", None, _in("arcsec")),
+    "fit_distance_error": Quantity("Error of the Gaussian's distance", None, _in("arcsec")),
+    "fit_position_angle": Quantity("Position angle of the Gaussian", None, _in("deg")),
+    "fit_position_angle_error": Quantity("Error of the Gaussian's position angle", None, _in("deg")),
     # Its size as seen, the beam in it: on the sky, with the position angle of
     # the major axis from north through east (from solar north in Solar X/Y)...
     "major": Quantity("FWHM, major axis", None, _in("arcsec")),
@@ -160,10 +174,20 @@ SOURCE_QUANTITIES = {
     "minor_error": Quantity("Error of the minor axis", None, _in("arcsec")),
     "angle": Quantity("Position angle", None, _in("deg")),
     "angle_error": Quantity("Error of the position angle", None, _in("deg")),
+    # ... without the beam, where the image has one: an axis is 0 when the
+    # source is no wider than the beam there...
+    "own_major": Quantity("FWHM without the beam, major axis", None, _in("arcsec")),
+    "own_major_error": Quantity("Error of the major axis without the beam", None, _in("arcsec")),
+    "own_minor": Quantity("FWHM without the beam, minor axis", None, _in("arcsec")),
+    "own_minor_error": Quantity("Error of the minor axis without the beam", None, _in("arcsec")),
+    "own_angle": Quantity("Position angle without the beam", None, _in("deg")),
+    "own_angle_error": Quantity("Error of the position angle without the beam", None, _in("deg")),
     # ... and on the image, with its angle as a RegionSpec has it: from x
     "major_px": Quantity("FWHM on the image, major axis", None, _in("px")),
     "minor_px": Quantity("FWHM on the image, minor axis", None, _in("px")),
     "angle_px": Quantity("Angle on the image", None, _in("deg")),
+    # How large the Sun looked to whoever took the image, to have a length in solar radii
+    "sun_radius": Quantity("Radius of the Sun", None, _in("arcsec")),
 }
 
 
@@ -240,7 +264,7 @@ def measure_series(
 
 def cut_series(
     paths, settings, line, width=1, *, reference=None, follow_sun=False,
-    workers=None, on_result=None, cancelled=None,
+    workers=None, on_scale=None, on_result=None, cancelled=None,
 ):
     """The values along ``line`` in every image of ``paths``: a time-distance
     map. ``line`` is two or more points (x, y) in pixels of the image
@@ -258,7 +282,9 @@ def cut_series(
       NaN off an image, where it is blank and for an image that was not read;
     - ``distance``: how far each value is along the line from its first point,
       in ``distance_unit``: "arcsec", or "px" when the image ``reference``
-      has no coordinates;
+      has no coordinates; and ``sun_radius``, the Sun's in that image in
+      arcsec, or None where it is not known. ``on_scale(distance, unit,
+      radius)`` is told these three before the first image is measured;
     - ``rows``: a :class:`Row` for each of ``paths``, whose ``values`` is its
       row of the array; ``frames``, the :class:`Frame` of each;
     - ``line`` and ``width``, as asked for, and ``cancelled``.
@@ -282,11 +308,14 @@ def cut_series(
             on_result(index, row._replace(values=table[index]))
 
     run = _Run(paths, settings, reference, follow_sun, workers, cancelled, place=True)
+    scale = (along.along, "px") if run.scales is None else (along.distance(*run.scales), "arcsec")
+    if on_scale is not None:
+        on_scale(*scale, run.sun_radius)
     rows = run.rows("line", (line, width), lambda: None, took)
     result = _result([row._replace(values=table[at]) for at, row in enumerate(rows)], line=line, width=width)
     result["values"] = table
-    result["distance"] = along.along if run.scales is None else along.distance(*run.scales)
-    result["distance_unit"] = "px" if run.scales is None else "arcsec"
+    result["distance"], result["distance_unit"] = scale
+    result["sun_radius"] = run.sun_radius
     return result
 
 
@@ -298,7 +327,8 @@ def track_series(
     whole image) through the images of ``paths``: its peak, its centroid and a
     Gaussian fitted to it, as SOURCE_QUANTITIES lists them.
 
-    The centroid is that of the pixels round the peak of at least half of it.
+    The centroid is that of the pixels round the peak of at least half of it;
+    its errors allow for the noise, and for how it changes which pixels these are.
     The Gaussian is fitted to the pixels round the peak, on a ground that may
     slope as the disk under a source does; where the brightest pixel is but the
     flank of the disk, to the source that stands out from it
@@ -350,15 +380,16 @@ class _Run:
         # Where the Sun is in the reference, to move from, or why nothing moves
         self.start = "the image it was drawn on could not be read" if follow_sun else None
         self.scales = None  # arcsec per pixel of the reference, along x and y
+        self.sun_radius = None  # arcsec, in the reference
         if not self.paths:
             return
         reference = self.paths[0] if reference is None else os.fspath(reference)
         if self.suns:
             self._find_suns([reference, *self.paths] if follow_sun else self.paths)
         if follow_sun or place:
-            for _at, found in self._run("look_at", [(reference, self._sun(reference))], self.settings, follow_sun):
+            for _at, found in self._run("look_at", [(reference, self._sun(reference))], self.settings):
                 if found is not None:
-                    start, self.scales = found
+                    start, self.scales, self.sun_radius = found
                     if follow_sun:
                         self.start = start
 
