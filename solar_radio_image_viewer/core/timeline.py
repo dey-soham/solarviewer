@@ -681,6 +681,9 @@ class PaneTimeline(QObject):
 
     def _mark_part(self, part):
         """Only the images from one place to another are played, or all."""
+        if part is not None and self._on_server:
+            self._pane.show_status_message(self._player.why_not(self._pane))
+            return
         self._player.set_part(part and tuple(self.steps[place] for place in part))
         if part is None:
             say = "All the images are played"
