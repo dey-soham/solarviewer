@@ -28,7 +28,15 @@ from ..coordinates.sun_globe import globe_seen, meridian_zero, sun_radius
 from .display_resolution import draw_at_screen_resolution
 from .fits_io import SPECTRUM, fits_kind, still_being_written
 from .image_data import read_background, read_new_image
-from .image_meta import casa_obs_time, coordsys_from_record, header_frame, pixel_scales_deg, sky_shape
+from .image_meta import (
+    beam_in_pixels,
+    casa_obs_time,
+    coordsys_from_record,
+    header_frame,
+    pixel_scales_deg,
+    pixel_steps,
+    sky_shape,
+)
 from .maps import beam_arcsec, convert_unit
 from .norms import stretch_norm
 from .plot_style import USUAL_DIAMETER
@@ -217,22 +225,22 @@ def _facts(path, shown, read, with_sun, grid):
         unit=product_unit(read.stokes, unit),
     )
     if read.csys_record is None:
-        return facts._replace(beam=_beam(read.psf, 1 / 3600)), ""
+        return facts._replace(beam=_beam(read.psf, np.diag([-1, 1]) / 3600)), ""
     sky = _Sky(read.csys_record, header)
     scale = pixel_scales_deg(sky.csys)[0]
     sun, globe = _sun(shown, header, sky, scale, grid) if with_sun or grid else (None, None)
-    facts = facts._replace(beam=_beam(read.psf, scale), sun=sun, globe=globe)
+    facts = facts._replace(beam=_beam(read.psf, pixel_steps(sky.csys), sky.solar), sun=sun, globe=globe)
     return facts, header_frame(header) if header else "solar" if sky.solar else "radec"
 
 
-def _beam(psf, scale):
+def _beam(psf, steps, solar=False):
     """The beam's ellipse, as the window draws it: (width, height, angle)."""
     if not psf or "major" not in psf:
         return None
     major, minor = beam_arcsec(psf)
     angle = psf["positionangle"]["value"]
-    angle = float(angle[0] if isinstance(angle, list) else angle) - 90
-    return float(major) / 3600 / scale, float(minor) / 3600 / scale, angle
+    angle = float(angle[0] if isinstance(angle, list) else angle)
+    return beam_in_pixels(float(major) / 3600, float(minor) / 3600, angle, steps, solar)
 
 
 def _sun(path, header, sky, scale, grid):
