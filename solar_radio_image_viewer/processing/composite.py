@@ -53,7 +53,7 @@ from .composite_images import bright_part, contour, read_images, worked_out
 from .composite_rules import Range, facts_of
 from .image_meta import image_header
 from .instruments import detect_instrument, is_browse_image, is_coronagraph
-from .layer_geometry import onto, place_of, source_pixels
+from .layer_geometry import beam_on, onto, place_of, source_pixels
 from .resampling import level_of, radii, resample
 
 # As many colours can be told apart as areas, and as many as contours
@@ -439,6 +439,12 @@ class Drawing:
             return np.split(np.column_stack([x, y]), np.cumsum([len(path) for path in paths])[:-1])
 
         return worked_out.get(("line", image.key, level, self.place), make)
+
+    def beam(self, number):
+        """The beam of a layer as it lies on the image shown: [n, 2] of its
+        pixels round (0, 0), None if it is not known."""
+        beam = self.facts.layers[number].beam
+        return None if beam is None else beam_on(self.place, self._images[number].place, beam)
 
     # -------------------------------------------------- places and values
 

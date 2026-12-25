@@ -56,6 +56,8 @@ class Drawn(NamedTuple):
     beam: Optional[tuple] = None  # major and minor axis in arcsec, position angle in degrees
     kelvin: Optional[float] = None  # what makes a brightness temperature (K) of its values, None if not known
     ring: tuple = (None, None)  # what is seen of a picture, from and to in solar radii
+    colormap: str = ""  # that of its instrument, "" if it has none
+    radio: bool = True  # sources on noise, not a picture that fills its frame
     browse: bool = False  # its values are those of a picture of 8 bits, not measured ones
 
 
@@ -181,8 +183,8 @@ def _problem(image, place):
 
 def _drawn(image, **more):
     """The Drawn of an ``image``, with what its header says."""
-    facts = {name: getattr(image, name) for name in ("name", "time", "frequency", "unit", "peak", "beam", "browse")}
-    return Drawn(**{**facts, "sigma": image.sigma, **more})
+    said = "name", "time", "frequency", "unit", "peak", "sigma", "beam", "colormap", "radio", "browse"
+    return Drawn(**{**{name: getattr(image, name) for name in said}, **more})
 
 
 def _typed(layer, rule):
