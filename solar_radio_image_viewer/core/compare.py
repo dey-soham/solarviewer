@@ -328,12 +328,20 @@ def pane_caption(pane):
     return " · ".join(words)
 
 
+def _own_caption(pane):
+    caption = pane_caption(pane)
+    if pane.shown_composite() is None:
+        return caption
+    return f"{pane.own_name()} · {caption.rpartition(' · ')[2]}"
+
+
 def pane_tags(panes):
     """A few words for each of ``panes`` (pane -> text) that tell it from
     the others: the parts of its caption that are not the same in all of
     them (the time of day, in a series at one frequency). With nothing to
-    tell them by, or one image, the caption's first part."""
-    captions = {pane: pane_caption(pane).split(" · ") for pane in panes if pane_caption(pane)}
+    tell them by, or one image, the caption's first part. A pane with a
+    composite is called by its own image: that is what is measured in it."""
+    captions = {pane: _own_caption(pane).split(" · ") for pane in panes if pane_caption(pane)}
     tags = {}
     for pane in panes:
         parts = captions.get(pane, [])
