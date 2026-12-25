@@ -9,6 +9,7 @@ Nothing here loads CASA or sunpy until it is used.
 """
 
 import logging
+from datetime import timedelta
 from typing import NamedTuple
 
 import astropy.units as u
@@ -26,6 +27,9 @@ _SITE_KEYS = (
 )
 _sites = {}  # those values (or a CASA image's) -> the telescope's EarthLocation, None if unknown
 _MOST_SITES = 64
+# Between two times this far apart (s) the Sun goes straight, to 0.01 arcsec
+_STRIDE_S = 600
+_strides = {}  # (where it was seen from, the start of a stride) -> its SunSeen then and at the end
 # How far north of the Sun's centre the point is that shows which way north is
 _NORTH_ARCSEC = 900.0
 
@@ -49,12 +53,8 @@ def suns_seen(images):
     only to find a telescope it has not met yet."""
     together = {}  # where they were seen from -> their places in ``images``
     for place, (_path, header, record, _when) in enumerate(images):
-        if names_its_observer(header):
-            key = (place,)  # (each has an observer of its own)
-        elif header:
-            key = tuple(str(header.get(name)) for name in _SITE_KEYS)
-        else:
-            key = (str((record or {}).get("telescope")), str((record or {}).get("telescopeposition")))
+        # (one that names its observer has one of its own)
+        key = (place,) if names_its_observer(header) else _seen_at(header, record)
         together.setdefault(key, []).append(place)
 
     suns = [None] * len(images)
@@ -68,6 +68,35 @@ def suns_seen(images):
         for place, sun in zip(places, found):
             suns[place] = sun
     return suns
+
+
+def sun_seen(path, header, record, when):
+    """The :class:`SunSeen` of one image, given as to ``suns_seen``, or None:
+    for images that come one at a time. Those of a series share the work,
+    which is done for the start and the end of the ten minutes they are in."""
+    if names_its_observer(header):
+        return suns_seen([(path, header, record, when)])[0]
+    into = timedelta(seconds=(when.minute * 60 + when.second) % _STRIDE_S, microseconds=when.microsecond)
+    key = (_seen_at(header, record), when - into)
+    if key not in _strides:
+        if len(_strides) >= _MOST_SITES:
+            _strides.pop(next(iter(_strides)))
+        ends = (when - into, when - into + timedelta(seconds=_STRIDE_S))
+        _strides[key] = suns_seen([(path, header, record, end) for end in ends])
+    first, last = _strides[key]
+    if first is None or last is None:
+        return None
+    part = into.total_seconds() / _STRIDE_S
+    ra, dec, north = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first, last))
+    return SunSeen(ra % 360, dec, north)
+
+
+def _seen_at(header, record):
+    """What of an image's header, or a CASA image's record, says where its
+    telescope was."""
+    if header:
+        return tuple(str(header.get(name)) for name in _SITE_KEYS)
+    return str((record or {}).get("telescope")), str((record or {}).get("telescopeposition"))
 
 
 def _alone(key, image):
