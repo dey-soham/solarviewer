@@ -28,7 +28,7 @@ from ..processing.ranges import compute_range, display_range  # noqa: F401
 from ..processing.regions import statistics
 from ..processing.rms import noise_box
 from ..ui.busy import busy
-from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED
+from ..ui.errors import BACKGROUND_NEEDED, IMAGE_NEEDED, ITSELF_NEEDED
 from ..ui.looks import GAMMA_MAX, GAMMA_MIN, usual_look
 from ..ui.stretch_combo import stretch_name
 
@@ -484,6 +484,7 @@ class PresetMenuMixin:
         from .radial_filter import MODES
 
         radial_menu = menu.addMenu("Radial filter")
+        self.needs(radial_menu.menuAction(), IMAGE_NEEDED)
         group = QActionGroup(self)
         group.setExclusive(True)
         self.radial_filter_actions = {}
@@ -525,5 +526,7 @@ class PresetMenuMixin:
         for action in (*self.radial_filter_actions.values(), self.background_action):
             action.setEnabled(itself)
             action.setToolTip("" if itself else ITSELF_NEEDED)
-        self.background_action.setEnabled(has and itself)
+        if itself and not has:
+            self.background_action.setEnabled(False)
+            self.background_action.setToolTip(BACKGROUND_NEEDED)
         self.background_action.setChecked(has and tab.background_subtracted)
