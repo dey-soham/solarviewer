@@ -19,6 +19,7 @@ from .fits_io import (
     is_fits,
     readable_image_path,
     repacking,
+    write_with_beams,
 )
 from .image_meta import beam_shown, casa_info, header_frequency, set_time
 from .maps import beam_arcsec
@@ -53,6 +54,13 @@ def take_stokes(header, data, stokes):
     return header, plane
 
 
+def stokes_place(header, stokes):
+    """Which plane along the Stokes axis of the image is its ``stokes``, from
+    0; the first, if it is made from others."""
+    labels = fits_stokes_labels(header)
+    return labels.index(stokes) if stokes in labels else 0
+
+
 def write_as_fits(imagename, outfile, stokes=None):
     """Write the image to the FITS file ``outfile``: all of it, as it is, or
     its ``stokes`` plane alone (see :func:`take_stokes`)."""
@@ -61,7 +69,7 @@ def write_as_fits(imagename, outfile, stokes=None):
     if stokes is not None:
         with as_fits(imagename, f"{outfile}.whole.fits") as path, fits.open(path) as hdul:
             header, data = take_stokes(hdul[0].header, hdul[0].data, stokes)
-            fits.writeto(outfile, data, header, overwrite=True)
+            write_with_beams(hdul, outfile, data, header, stokes_place(hdul[0].header, stokes))
     elif is_casa_image(imagename):
         export_casa_image(imagename, outfile)
     elif not is_fits(imagename):
@@ -168,6 +176,8 @@ def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plan
             header = fits.getheader(path)
     else:
         header = fits.getheader(fits_image_path(imagename))
+        if header.get("CASAMBM"):  # (one for each Stokes plane)
+            _give_beam(header, imagename, 0)
     header = _plane_header(header, stokes)
     header.add_history(f"Stokes product {stokes}, saved with SolarViewer")
     if read.compared is not None:
@@ -194,13 +204,13 @@ def cut_region(imagename, outfile, box, region=None):
             box, inside = held[0], held[1].T  # (as the file has its pixels: [y, x])
         xlow, xhigh, ylow, yhigh = box
         part = np.array(data[..., ylow:yhigh, xlow:xhigh])
-    if region is not None and not inside.all():
-        if not np.issubdtype(part.dtype, np.floating):
-            part = part.astype(np.float32)  # (an integer cannot be blank)
-        part[..., ~inside] = np.nan
-    for axis, low in ((1, xlow), (2, ylow)):
-        header[f"CRPIX{axis}"] = float(header.get(f"CRPIX{axis}", 0.0)) - low
-    for key in STORAGE_KEYS:
-        header.remove(key, ignore_missing=True)
-    header.add_history(f"Pixels {xlow + 1} to {xhigh}, {ylow + 1} to {yhigh} cut out with SolarViewer")
-    fits.writeto(outfile, part, header, overwrite=True)
+        if region is not None and not inside.all():
+            if not np.issubdtype(part.dtype, np.floating):
+                part = part.astype(np.float32)  # (an integer cannot be blank)
+            part[..., ~inside] = np.nan
+        for axis, low in ((1, xlow), (2, ylow)):
+            header[f"CRPIX{axis}"] = float(header.get(f"CRPIX{axis}", 0.0)) - low
+        for key in STORAGE_KEYS:
+            header.remove(key, ignore_missing=True)
+        header.add_history(f"Pixels {xlow + 1} to {xhigh}, {ylow + 1} to {yhigh} cut out with SolarViewer")
+        write_with_beams(hdul, outfile, part, header)
