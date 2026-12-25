@@ -21,7 +21,7 @@ from .fits_io import fits_image_path, is_casa_image
 from .image_meta import file_signature, header_time, image_header, plane_frequency, utc_time
 from .instruments import colormap_of, detect_instrument, is_browse_image, short_name
 from .layer_geometry import Place, needs_casa, place_of
-from .maps import KELVIN, is_kelvin, jansky_per_beam
+from .maps import is_kelvin, jansky_per_beam, kelvin_in_beam
 from .resampling import Pyramid, radii
 from .rms import edge_noise
 from .series_frames import CUT_SHORT, LOST, cut_short, why
@@ -98,7 +98,7 @@ class LayerImage:
             return None, "does not say how large its beam is"
         if not frequency:
             return None, "does not say what frequency it is at"
-        return KELVIN * flux / (frequency / 1e9) ** 2 / (self.beam[0] * self.beam[1]), ""
+        return flux * kelvin_in_beam(frequency, *self.beam[:2]), ""
 
 
 # ------------------------------------------------------------ what is kept
@@ -110,6 +110,7 @@ class _Kept:
     def __init__(self, most):
         self._most, self._bytes = most, 0
         self._values = OrderedDict()  # key -> (value, its bytes)
+        self._used = set()  # the keys asked for since keep_only_used()
         self._lock = threading.Lock()
 
     def find(self, key):
@@ -118,6 +119,7 @@ class _Kept:
             if key not in self._values:
                 return None
             self._values.move_to_end(key)
+            self._used.add(key)
             return self._values[key][0]
 
     def keep(self, key, value):
@@ -126,9 +128,21 @@ class _Kept:
         with self._lock:
             self._bytes += size - self._values.pop(key, (None, 0))[1]
             self._values[key] = value, size
+            self._used.add(key)
             while self._bytes > self._most and len(self._values) > 1:
-                self._bytes -= self._values.popitem(last=False)[1][1]
+                self._drop(next(iter(self._values)))
         return value
+
+    def keep_only_used(self):
+        """Let go of what was not asked for since this was last called."""
+        with self._lock:
+            for key in [key for key in self._values if key not in self._used]:
+                self._drop(key)
+            self._used.clear()
+
+    def _drop(self, key):
+        self._bytes -= self._values.pop(key)[1]
+        self._used.discard(key)
 
     def get(self, key, make):
         """The value of the ``key``, made by ``make()`` if it is not here."""
@@ -139,12 +153,13 @@ class _Kept:
     def clear(self):
         with self._lock:
             self._values.clear()
+            self._used.clear()
             self._bytes = 0
 
 
 def _bytes(value):
     if isinstance(value, LayerImage):
-        return 2 * value.pyramid.rows.nbytes  # (with the smaller copies of it)
+        return value.pyramid.rows.nbytes * 4 // 3  # (with the smaller copies of it)
     if isinstance(value, (tuple, list)):
         return 100 + sum(map(_bytes, value))
     return getattr(value, "nbytes", 100)
@@ -158,6 +173,14 @@ def forget():
     """Let go of everything kept: no composite is shown any more."""
     _images.clear()
     worked_out.clear()
+
+
+def keep_only_used():
+    """Let go of what was not used since the last call: for a worker process
+    after each of its pictures. It is one of many, and all would keep as much
+    as the window's process does."""
+    _images.keep_only_used()
+    worked_out.keep_only_used()
 
 
 # --------------------------------------------------------------------- reading
@@ -195,14 +218,15 @@ def read_images(composite, cancelled=None, here=False):
 
 
 def read_several(wanted):
-    """What :func:`read_images` has read in a worker process."""
-    return [_read(one) for one in wanted]
+    """What :func:`read_images` has read in a worker process. (It keeps them:
+    the worker does not.)"""
+    return [_read(one, keep=False) for one in wanted]
 
 
-def _read(one):
+def _read(one, keep=True):
     path = one[0]
     try:
-        return _images.get(_key(*one), lambda: _read_file(*one))
+        return _images.get(_key(*one), lambda: _read_file(*one)) if keep else _read_file(*one)
     except Exception as e:
         logger.info("%s has no place in a composite: %s", path, e)
         return CUT_SHORT if cut_short(path) else why(e)
@@ -266,8 +290,11 @@ def _plane(header, data, stokes, plane):
 
     def read_plane(index):
         place = {**at, stokes_axis: index}
-        # (numpy has the axes of the file the other way round)
-        return np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        with np.errstate(over="ignore"):
+            # (numpy has the axes of the file the other way round)
+            rows = np.array(data[tuple(place[axis] for axis in range(data.ndim, 2, -1))], dtype=np.float32)
+        rows[np.isinf(rows)] = np.nan  # (no brightness: one pixel of it would be the peak)
+        return rows
 
     return stokes_product(stokes, read_planes(labels, stokes, read_plane), 0, None)
 

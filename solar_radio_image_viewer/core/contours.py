@@ -463,13 +463,10 @@ class ContoursMixin:
         """Where the image shown lies, in the pixels it is drawn in: its
         layer_geometry.Place. ValueError, saying why, if no other image can
         be put on it."""
-        return place_of(
-            self._cached_fits_header or {},
-            self.current_image_data.shape,
-            self._cached_wcs_obj,
-            self.imagename,
-            self._cached_csys_record,
-        )
+        header, path = self._cached_fits_header, self.imagename
+        if header:  # (as those put on it: its axes are drawn without its equinox)
+            return place_of(header, path=path).every(self._downsample)
+        return place_of({}, self.current_image_data.shape, self._cached_wcs_obj, path, self._cached_csys_record)
 
     def _contour_place(self, layer):
         """The Place of the image ``layer`` was read from, in the pixels read."""

@@ -16,7 +16,7 @@ from matplotlib.patches import Ellipse
 
 from ..processing.norms import difference_norm, stretch_norm
 from ..processing.image_meta import beam_in_pixels, casa_info, fits_header
-from ..processing.image_meta import header_time, pixel_steps, plane_frequency, record_time
+from ..processing.image_meta import header_time, pixel_steps, pixel_turn, plane_frequency, record_time
 from ..processing.instruments import image_source
 from ..processing.planes import header_of, info_of
 from ..processing.stokes import product_title
@@ -86,50 +86,27 @@ def _plain_number(value):
     return f"{value:.2g}"
 
 
-_WCS_KEYS = re.compile(
-    r"^(CTYPE|CRPIX|CRVAL|CDELT|CUNIT|CROTA|LONPOLE|LATPOLE|PC\d_\d|CD\d_\d)"
-)
-
-
-def _pixel_turn(csys, header):
-    """The 2x2 PC matrix of an image's first two axes (how the pixel grid is
+def _pixel_rotation(csys, header):
+    """The 2x2 PC matrix of an image's first two axes (how its pixel grid is
     turned against the sky, as LASCO's is by its roll), or None when it is
     the identity or cannot be read. The reference pixel, value and increment
-    say nothing of it, so a display WCS built from them alone needs it too.
+    of ``csys`` say nothing of it, so a display WCS built from them alone
+    needs it too. ``header`` is that of a FITS image, or None: a CROTA of
+    axes in plain numbers is not in ``csys``."""
+    from ..coordinates.sky_grid import sky_wcs
 
-    It is the one that goes with the increments of the CASA coordinate system
-    ``csys``: those need not be the header's (of a CD matrix it has none, and
-    of oblong pixels that are turned CASA makes its own). Of linear axes, for
-    which CASA leaves a CROTA2 out, it is that of the FITS ``header``."""
     try:
-        if "Direction" in [str(kind) for kind in csys.coordinatetype()]:
-            pc = np.array(csys.lineartransform("direction"), dtype=float).T[:2, :2]  # (it is by columns)
-        else:
-            pc = _header_pc(header or {})
+        pc = pixel_turn(csys)
+        if header and str(header["CTYPE1"]).upper().startswith("SOLAR"):
+            own = sky_wcs(header).wcs
+            if own.has_crota() and not own.has_cd():
+                pc = own.get_pc()
     except Exception as e:
-        logger.info("How the pixels are turned could not be read: %s", e)
+        logger.debug("How the pixels are turned cannot be read: %s", e)
         return None
-    if pc.shape != (2, 2) or not np.all(np.isfinite(pc)) or np.allclose(pc, np.eye(2), atol=1e-9):
+    if np.allclose(pc, np.eye(2), atol=1e-9) or not np.all(np.isfinite(pc)):
         return None
     return pc
-
-
-def _header_pc(header):
-    """The PC matrix of the first two axes of a FITS ``header``. It may be a
-    plain dict: only the coordinate keywords are read, so odd values elsewhere
-    do no harm."""
-    import warnings
-
-    from astropy.io import fits
-    from astropy.wcs import WCS
-
-    keys = fits.Header()
-    for key, value in dict(header).items():
-        if _WCS_KEYS.match(str(key)) and isinstance(value, (int, float, str)):
-            keys[key] = value
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        return np.asarray(WCS(keys).sub([1, 2]).wcs.get_pc(), dtype=float)
 
 
 def _strip_above(ax, gap_pt, height_pt):
@@ -1137,14 +1114,13 @@ class RenderingMixin:
                 )
                 wcs_obj = None
 
-            turn = _pixel_turn(csys_tool, header)
-            if wcs_obj is not None and turn is not None:
-                wcs_obj.wcs.pc = turn
-
         except Exception as e:
             logger.error(f"Error getting projection: {e}")
             self.show_status_message(f"Error getting projection: {e}")
             wcs_obj = None
+        rotation = _pixel_rotation(csys_tool, header if fits_flag else None)
+        if wcs_obj is not None and rotation is not None:
+            wcs_obj.wcs.pc = rotation
         return wcs_obj
 
     def _draw_image_axes(
