@@ -25,6 +25,7 @@ from .region_histogram import RegionHistogram
 logger = logging.getLogger(__name__)
 
 NO_REGION_HINT = "No selection. Draw a rectangle or ellipse on the image."
+REGION_DELETED = "Region deleted (Ctrl+Z brings it back)"
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
 # The selected region's handles: their size, and how near the mouse must be
@@ -673,7 +674,7 @@ class RoiStatsMixin:
         self._take_region_off(region)
         if follow:
             self._tell_followers("region_deleted", region.key)
-            self.show_status_message("Region deleted (Ctrl+Z brings it back)")
+            self.show_status_message(REGION_DELETED)
 
     def clear_regions(self):
         """Delete every region."""
@@ -685,7 +686,7 @@ class RoiStatsMixin:
             self._take_region_off(region)
             self._tell_followers("region_deleted", region.key)
         self.show_status_message(
-            "Region deleted (Ctrl+Z brings it back)" if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
+            REGION_DELETED if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
         )
 
     def confirm_clear_regions(self):

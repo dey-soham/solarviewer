@@ -26,7 +26,7 @@ from ..dialogs.form import readable_number
 from ..processing.image_meta import pixel_scales_deg
 from ..processing.maps import beam_shape, flux_density
 from ..processing.regions import STATISTICS, region_pixels, statistics
-from ..tools.roi_stats import NO_REGION_HINT
+from ..tools.roi_stats import NO_REGION_HINT, REGION_DELETED
 from ..ui.widgets import ElidedLabel, kicker, link_button
 
 FLUX = "Flux density"
@@ -49,20 +49,29 @@ NOTHING = Measured(dict.fromkeys(STATISTICS, np.nan), 0, np.nan)
 
 
 def _heading(text, *links):
-    """(the row of a block's heading, its label): ``text`` as a kicker,
-    shortened if it is long, and ``links`` with dots between them."""
+    """(the row of a block's heading, its label, what its links are in):
+    ``text`` as a kicker, shortened if it is long, and ``links`` with dots
+    between them."""
     row = QHBoxLayout()
     row.setSpacing(6)
     label = ElidedLabel(text.upper(), "Kicker", Qt.ElideRight, least=5)
     label.setFont(kicker("").font())
     row.addWidget(label, 1)
+    beside = QWidget()
+    keep = beside.sizePolicy()
+    keep.setRetainSizeWhenHidden(True)  # (what is below stays where it is)
+    beside.setSizePolicy(keep)
+    inside = QHBoxLayout(beside)
+    inside.setContentsMargins(0, 0, 0, 0)
+    inside.setSpacing(6)
     for number, link in enumerate(links):
         if number:
             dot = QLabel("·")
             dot.setObjectName("Meta")
-            row.addWidget(dot)
-        row.addWidget(link)
-    return row, label
+            inside.addWidget(dot)
+        inside.addWidget(link)
+    row.addWidget(beside)
+    return row, label, beside
 
 
 def _link(text, slot, tip):
@@ -181,8 +190,12 @@ class RegionTable(QTableWidget):
             self.refresh()  # (it may be called otherwise: another has this name)
 
     def keyPressEvent(self, event):
-        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._region(self.currentRow()) is not None:
-            self._pane.delete_region(self._region(self.currentRow()))
+        row = self.currentRow()
+        if event.key() in (Qt.Key_Delete, Qt.Key_Backspace) and self._region(row) is not None:
+            self._pane.delete_region(self._region(row))
+            if self._pane.regions:  # (the next one, to go on from)
+                self._pane.select_region(self._region(min(row, len(self._pane.regions) - 1)))
+                self._pane.show_status_message(REGION_DELETED)
         else:
             super().keyPressEvent(event)
 
@@ -213,7 +226,7 @@ class RegionPanelMixin:
         layout = QVBoxLayout(self.regions_block)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
-        heading, _label = _heading(
+        heading, _label, _links = _heading(
             "Regions",
             _link("Copy table", lambda: window().copy_regions_table(),
                   "Copy where all the regions are and their numbers: a spreadsheet takes them as cells"),
@@ -230,13 +243,12 @@ class RegionPanelMixin:
         layout = QVBoxLayout(block)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
-        self.delete_region_btn = _link("Delete", self.delete_region, "Delete the selected region (Delete key)")
-        self._region_links = (
+        heading, self.region_heading, self._region_links = _heading(
+            "Region",
             _link("Edit…", lambda: window().show_region_editor(), "Type its name, where it is, its size and its angle"),
             _link("Copy", lambda: window().copy_region_numbers(), "Copy where the region is and its numbers, as text"),
-            self.delete_region_btn,
+            _link("Delete", self.delete_region, "Delete the selected region (Delete key)"),
         )
-        heading, self.region_heading = _heading("Region", *self._region_links)
         layout.addLayout(heading)
         self.info_label = QLabel(NO_REGION_HINT)
         self.info_label.setObjectName("Hint")
@@ -278,8 +290,7 @@ class RegionPanelMixin:
         """The regions, which is selected, or the image are others: the
         table follows, and the heading of the selected one."""
         region = self.selected_region
-        for link in self._region_links:
-            link.setVisible(region is not None)
+        self._region_links.setVisible(region is not None)
         self.region_heading.setFullText((region.name if region else "Region").upper())
         # (one that is not selected can be, there)
         self.regions_block.setVisible(len(self.regions) > (region is not None))
