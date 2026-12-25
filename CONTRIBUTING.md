@@ -62,7 +62,9 @@ that CASA and astropy both understand.
 image was taken by `processing/image_meta.header_time()`, its frequency by
 `plane_frequency()` there, what took it by
 `processing/instruments.image_source()`, the planes of a cube by
-`processing/planes.py`. No list of keywords of your own.
+`processing/planes.py`, and which units it can be converted between by
+`flux_scale()` (how many Jy/beam a unit is: `processing/maps.jansky_per_beam()`).
+No list of keywords or units of your own.
 
 **The file and its views.** Solar X/Y and K are views of the file the user
 opened (`tools/converted_view.py`). Name, save beside, or hand on
@@ -90,7 +92,9 @@ a composite, which never changes: `pane.set_composite()` puts another in its
 place. The pane keeps one image of its own, and the cursor, statistics,
 regions, fits and data exports are of that one. What needs the colours of the
 one image asks `pane.why_no_colours()`, or needs `ONE_IMAGE_NEEDED` in the
-menus.
+menus. What a choice of files makes together is sorted out by
+`composite_sorting.composite_of()` alone, and a composite that plays or is
+filmed is painted by `composite_pictures.composite_picture()`.
 
 **What a pane is set to** comes back with a session. A feature that keeps
 something new about a pane registers it with `core/session.pane_entry()`: how
@@ -197,9 +201,15 @@ and polarization; Matplotlib's own *colormap* and *colorbar*. Commands and
 labels in sentence case, tools by common nouns ("the dynamic spectrum
 viewer"), "folder" rather than "directory". One name for one thing.
 
-**Settings and files.** Recently opened images live in `QSettings`
-(`ui/recent_files.py`); temporary files go in the system temporary folder
-and are removed when their tab closes (`SolarRadioImageTab.cleanup`).
+**Settings and files.** Read a setting with
+`utils/saved_settings.saved(key, default)`: a value that another version, or a
+slip in the file, left in a form it cannot be read in is the default then, and
+no reason not to start. Temporary files go in a folder of the process
+(`processing/temp_files.session_folder()`) and are removed when their tab
+closes (`SolarRadioImageTab.cleanup`), or at the next start if the process was
+killed. Text that a user or a header gives goes through
+`processing/plot_style.drawable()` before Matplotlib draws it: a slip in TeX
+is then drawn as typed.
 
 ## Pull requests
 
