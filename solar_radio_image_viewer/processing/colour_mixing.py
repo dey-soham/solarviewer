@@ -47,8 +47,8 @@ PALETTE = {
     7: ("#f4353d", "#f68d5b", "#f7c513", "#bafea4", "#18eef4", "#3eb7f9", "#4d7cff"),
     8: ("#f52034", "#f18161", "#eeba4f", "#fcee04", "#9dffb8", "#2ee3f0", "#0cb1f6", "#4c7bff"),
 }
-# Where a polarised source is not, where V is above 0 and where it is below
-UNPOLARISED, PLUS, MINUS = "#f2f2f5", "#ff4a36", "#3a8bff"
+# Where a polarized source is not, where V is above 0 and where it is below
+UNPOLARIZED, PLUS, MINUS = "#f2f2f5", "#ff4a36", "#3a8bff"
 
 POWER = 3.5  # how much the stronger images win the colour
 GLOW = 0.25  # what a colour shines of its own light where the picture under it has something to show
@@ -235,7 +235,7 @@ class Signed:
     def __init__(self, table, noise, full):
         self.table, self.full = table, float(full)
         self.noise = tuple(float(sigma) for sigma in noise)
-        none, plus, minus = (_oklab(linear(colour)) for colour in (UNPOLARISED, PLUS, MINUS))
+        none, plus, minus = (_oklab(linear(colour)) for colour in (UNPOLARIZED, PLUS, MINUS))
         t = np.linspace(-1, 1, 2049)[:, None]
         self._light = _from_oklab(none + np.where(t >= 0, plus - none, minus - none) * abs(t)).astype(np.float32)
 

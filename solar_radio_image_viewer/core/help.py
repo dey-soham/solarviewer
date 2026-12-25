@@ -93,6 +93,7 @@ class HelpMixin:
     VIEW_KEYS = [
         ("R", "Reset the view"),
         ("1", "Zoom to 1° × 1°"),
+        ("C", "Composite of several images; with one, the image alone or the composite again"),
         ("+  or  =", "Zoom in"),
         ("-", "Zoom out"),
         ("Arrow keys", "Pan"),

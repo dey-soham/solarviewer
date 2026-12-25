@@ -29,8 +29,8 @@ def contrast_colors(tab):
     the image's own colours decide, as most of it is usually background.
     """
     image = getattr(tab, "image_plot", None)
-    if image is None:
-        return "white", "black"
+    if image is None or getattr(tab, "painted_composite", lambda: None)() is not None:
+        return "white", "black"  # (a composite is light on black)
     norm = image.norm
     key = (id(image), image.get_cmap().name, type(norm), norm.vmin, norm.vmax)
     cached = getattr(tab, "_contrast_cache", None)
