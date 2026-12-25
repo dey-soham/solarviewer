@@ -1032,8 +1032,8 @@ def _search(label, *query, archive="The VSO"):
 
 def _search_by_hour(attrs, start_dt, end_dt, label):
     """Fido searches for ``attrs`` over each hour of the range: the results
-    that found something. Raises ArchiveError when no search reached the
-    provider. The VSO's MDI provider (SHA) answers a search longer than
+    that found something. Raises ArchiveError when none did and an hour could
+    not be searched. The VSO's MDI provider (SHA) answers a search longer than
     about an hour with an arbitrary slice of it (00:00 to 06:00 lists one
     magnetogram, 00:00 to 01:00 alone lists 45)."""
     from sunpy.net import attrs as a
@@ -1057,7 +1057,7 @@ def _search_by_hour(attrs, start_dt, end_dt, label):
             continue
         if result.file_num:
             results.append(result)
-    if hours and len(failures) == len(hours):
+    if failures and not results:  # (the images may be in the hours that failed)
         raise failures[0]
     if failures:
         print(f"  Warning: {len(failures)} of {len(hours)} hours were not searched. {failures[0]}", flush=True)
