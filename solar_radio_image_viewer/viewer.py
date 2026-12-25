@@ -1672,6 +1672,7 @@ class SolarRadioImageViewerApp(
         link = getattr(self, "_tool_link", None)
         if link is not None:
             link.close_tools()
+        self.end_starting_tools()
         # Tabs get no close event of their own when the window closes
         for page in self.tabs:
             page.cleanup()
