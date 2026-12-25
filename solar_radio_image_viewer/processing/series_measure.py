@@ -26,6 +26,7 @@ from .image_meta import (
 )
 from .line_cut import Line, values_at
 from .maps import beam_arcsec, is_kelvin, jansky_per_beam, kelvin_in_beam
+from .planes import image_planes
 from .regions import region_pixels, statistics
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
@@ -229,6 +230,22 @@ def _heads(items, suns):
     return heads
 
 
+def _of_plane(head, planes, plane):
+    """The _Head of the plane of this number of a cube with these ``planes``:
+    ``head``, which is of its file, with the plane's own frequency and time,
+    and the Sun at that time."""
+    if not plane:
+        return head
+    shown, frame, sun = planes[plane], head.frame, head.sun
+    own = frame._replace(frequency=shown.frequency or frame.frequency, time=shown.time or frame.time)
+    if sun is not None and own.time != frame.time:
+        from ..coordinates.sun_seen import sun_seen
+
+        header = _header(head.path)
+        sun = sun_seen(head.path, header, None if header else casa_info(head.path).csys_record, own.time)
+    return head._replace(frame=own, sun=sun)
+
+
 def _beam(beam):
     """The major and minor axis (FWHM, arcsec) and position angle (degrees)
     of a CASA ``beam``, or None."""
@@ -243,11 +260,10 @@ class _Image:
     """An image as the viewer shows it, and what turns its numbers into others."""
 
     def __init__(self, head, settings):
-        self.head, self.frame = head, head.frame
         self.notes = []
         # The box of a new image depends on its size as it is read
-        factor = downsample_factor(self.frame.shape, settings.target_size)
-        box = settings.rms_box or default_rms_box([-(-n // factor) for n in self.frame.shape])
+        factor = downsample_factor(head.frame.shape, settings.target_size)
+        box = settings.rms_box or default_rms_box([-(-n // factor) for n in head.frame.shape])
         with copies_for_now():
             read = (read_image if settings.rms_box else read_new_image)(
                 head.path,
@@ -259,6 +275,9 @@ class _Image:
                 plane=settings.plane,
                 of_planes=settings.of_planes,
             )
+            self.head = _of_plane(head, read.planes, read.plane)
+        self.frame = self.head.frame
+        self.first_frequency = head.frame.frequency  # of a cube: that of its file
         self.pix = read.pix
         # Every ``step``th pixel was read (one CASA cannot open is read whole)
         self.step = 1 if self.pix.shape == tuple(self.frame.shape) else factor
@@ -301,9 +320,9 @@ class _Image:
         known: of a cube one for all its planes, by the first channel and its
         beam, as the viewer converts it (processing/maps.py)."""
         beam = _beam(self._read.info.beam) if self._read.info is not None else self.beam
-        if beam is None or not self.frame.frequency:
+        if beam is None or not self.first_frequency:
             return None
-        return kelvin_in_beam(self.frame.frequency, beam[0], beam[1])
+        return kelvin_in_beam(self.first_frequency, beam[0], beam[1])
 
     @cached_property
     def noise(self):
@@ -423,9 +442,9 @@ class Measured:
         if kind == "beam" and self.image.beam and area:
             major, minor, _angle = self.image.beam
             return total * area / (BEAM_AREA * major * minor)
-        if kind == "K" and self.image.frame.frequency and area:
+        if kind == "K" and self.image.first_frequency and area:
             # (in Jy/beam of any beam, whose size drops out)
-            return total * area / (BEAM_AREA * kelvin_in_beam(self.image.frame.frequency, 1, 1))
+            return total * area / (BEAM_AREA * kelvin_in_beam(self.image.first_frequency, 1, 1))
         return None
 
     @cached_property
@@ -490,6 +509,9 @@ def look_at(items, settings, follow):
             try:
                 with copies_for_now():
                     record = casa_info(head.path).csys_record
+                    planes = image_planes(head.path)
+                    if settings.of_planes in (None, len(planes)) and settings.plane < len(planes):
+                        head = _of_plane(head, planes, settings.plane)
                 sky = _Sky(record, _header(head.path))
                 # (every ``factor``th pixel is read, from the first)
                 scales = tuple(float(v) * factor for v in np.hypot(*sky.at_reference))
@@ -543,7 +565,7 @@ def _row(head, settings, start, suns, measure, arguments):
                 sun = image.sun[:2]
             except _NoPlace:
                 pass
-        return Row(head.frame, values, image.unit, placed, sun, " · ".join(image.notes))
+        return Row(image.frame, values, image.unit, placed, sun, " · ".join(image.notes))
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)
         return Row(head.frame, None, error=CUT_SHORT if cut_short(head.path) else why(e))

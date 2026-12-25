@@ -170,7 +170,7 @@ SOURCE_QUANTITIES = {
 class Row(NamedTuple):
     """What was measured of one image of a series."""
 
-    frame: Frame  # its header, as it was when the image was read
+    frame: Frame  # its header, as it was when the image was read; of a cube, for the plane measured
     values: object  # what the function that made the row says
     unit: str = ""  # of the image's values: stokes.product_unit
     # Where it was measured, in pixels of this image: the RegionSpecs (None
@@ -392,7 +392,8 @@ class _Run:
                 rows[at] = Row(Frame(self.paths[at], error=LOST), nothing(), error=LOST)
             else:
                 row, signature = found
-                remember_frame(signature, row.frame)
+                if not self.settings.plane:  # (else it is that of the plane)
+                    remember_frame(signature, row.frame)
                 rows[at] = row._replace(values=nothing()) if row.error else row
             if on_result is not None:
                 on_result(at, rows[at])
