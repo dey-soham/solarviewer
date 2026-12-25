@@ -7,15 +7,46 @@ Executed in a separate process (to avoid casatasks/PyQt5 conflicts) by
     python -m solar_radio_image_viewer.processing.imfit \
         IMAGENAME BOX RESULT_FILE DOOFF STOKES
 
-DOOFF is ``True`` or ``False``. The JSON written to RESULT_FILE has the form
+DOOFF is ``True`` or ``False``. The first channel is fitted: the one shown.
+The JSON written to RESULT_FILE has the form
 ``{"success": True, "results": {...}}`` or
-``{"success": False, "error": ..., "traceback": ...}``.
+``{"success": False, "error": ..., "traceback": ...}``, with the ``"reason"``
+in words if the image has no such plane.
+
+The place, the peak and their errors are imfit's. What it makes of them holds
+for an image in Jy/beam, in RA/Dec, with square pixels, and is worked out here
+for every image:
+
+- Size: imfit takes the axes of the ellipse it fitted from the pixels to the
+  sky one by one. Unless the pixels are square, those are not its axes there.
+- Angles: imfit's go from the north to where the longitude grows, the east in
+  RA/Dec but the west in Solar X/Y, where it also takes the beam from the
+  source as if the beam were mirrored too. Here they go through the east.
+- Flux: imfit's is in K times an area for an image in K, and the sum over the
+  pixels, called Jy, for a unit it does not know. Here it is in Jy, or left
+  out, with ``"flux_unknown"`` saying why.
 """
 
+import contextlib
 import json
+import math
+import os
 import sys
+import tempfile
 
 import numpy as np
+
+from .dependencies import IA
+from .fits_io import is_fits
+from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency
+from .image_parts import write_shown
+from .maps import KELVIN, beam_arcsec, is_kelvin, jansky_per_beam
+from .series_measure import BEAM_AREA, _Sky
+from .source_fit import deconvolved
+from .stokes import StokesUnavailable, casa_stokes_labels, unit_name
+
+_AXES = ("majoraxis", "minoraxis", "positionangle")
+_ARCSEC = math.degrees(1) * 3600  # in a radian
 
 
 def safe_get(d, keys, default=None):
@@ -41,178 +72,192 @@ def safe_get(d, keys, default=None):
         return default
 
 
-def run_imfit(imagename, box_param, result_file, dooff, stokes_param):
+class _Image:
+    """What is read of the image before the fit, apart from its pixels."""
+
+    def __init__(self, imagename):
+        info = casa_info(imagename)
+        header = fits_header(imagename) if is_fits(imagename) else {}
+        self.unit = brightness_unit(imagename)
+        self.beam = None  # (major, minor, angle), in arcsec and degrees
+        if info.beam and "major" in info.beam:
+            self.beam = (*beam_arcsec(info.beam), info.beam["positionangle"]["value"])
+        self.frequency = plane_frequency(header, None if header else info.csys_record)
+        self.sky = _Sky(info.csys_record, header)
+        axes = [name.lower() for name in info.summary["axisnames"]]
+        # (none for an image without a Stokes axis)
+        self.stokes = casa_stokes_labels(info.coordsys()) if "stokes" in axes else None
+
+    def flux_unknown(self):
+        """Why the flux of a source in the image is not known, or ""."""
+        if is_kelvin(self.unit):
+            return "" if self.frequency else "the image does not say what frequency it is at"
+        if jansky_per_beam(self.unit) is not None:
+            return "" if self.beam else "the image does not say how large its beam is"
+        if self.unit.lower() == "jy/pixel":
+            return ""
+        return f"the image is in {self.unit}" if self.unit else "the image does not say its unit"
+
+    def flux(self, peak, major, minor, to_sky):
+        """The flux in Jy of a Gaussian of this ``peak`` in the image's unit;
+        ``to_sky`` takes its pixels to arcsec."""
+        if is_kelvin(self.unit):
+            # That of a beam as large as the source, with that peak
+            return peak * major * minor * (self.frequency / 1e9) ** 2 / KELVIN
+        if self.unit.lower() == "jy/pixel":
+            return peak * BEAM_AREA * major * minor / abs(np.linalg.det(to_sky))
+        return peak * jansky_per_beam(self.unit) * major * minor / (self.beam[0] * self.beam[1])
+
+
+@contextlib.contextmanager
+def _plane_alone(imagename, stokes):
+    """A FITS file, while the block runs, of the first channel of the
+    ``stokes`` plane of an image, made from its correlations if it has no such
+    plane. Without the image's unit, which imfit may not know (its values stay
+    as they are)."""
+    from astropy.io import fits
+
+    with tempfile.TemporaryDirectory() as folder:
+        made = os.path.join(folder, "plane.fits")
+        write_shown(imagename, made, stokes, 0, (0, 1, 0, 1), 0)
+        fits.delval(made, "BUNIT")
+        yield made
+
+
+def _fit(imagename, stokes, box, dooff, alone):
+    """What imfit returns, for the image itself or its plane ``alone``."""
     from casatasks import imfit
 
-    try:
+    def errors_known(found):
+        # (True for a fit that found nothing)
+        return math.isfinite(safe_get(found, ["results", "component0", "peak", "error"], 0.0))
+
+    if not alone:
         # Use box parameter (allows stokes) instead of region (doesn't allow stokes)
-        fit_results = imfit(
-            imagename=imagename,
-            box=box_param,
-            dooff=dooff,
-            stokes=stokes_param,
-        )
+        found = imfit(imagename=imagename, box=box, chans="0", stokes=stokes, dooff=dooff)
+        if errors_known(found):
+            return found
+    with _plane_alone(imagename, stokes) as plane:
+        found = imfit(imagename=plane, box=box, dooff=dooff)
+        if errors_known(found):
+            return found
+        # imfit takes the noise from what the fit leaves over in the box, and a
+        # blank pixel there makes that NaN: it is given that of the others
+        left = os.path.join(os.path.dirname(plane), "left")
+        imfit(imagename=plane, box=box, dooff=dooff, residual=left)
+        ia_tool = IA()
+        ia_tool.open(left)
+        try:
+            values = np.squeeze(ia_tool.getchunk())
+        finally:
+            ia_tool.close()
+        x1, y1, x2, y2 = (int(edge) for edge in box.split(","))
+        rms = float(np.sqrt(np.nanmean(values[x1 : x2 + 1, y1 : y2 + 1] ** 2)))
+        return imfit(imagename=plane, box=box, dooff=dooff, rms=rms)
+
+
+def _size_on_sky(size, errors, to_sky):
+    """The (major, minor, angle) of the ellipse whose axes in the pixels are
+    those of ``size`` when each is taken to the sky by itself, and its errors.
+    ``to_sky`` takes pixels to arcsec to the north and to the east."""
+
+    def ellipse(size):
+        major, minor, angle = size
+        turn = math.radians(angle)
+        along = np.linalg.solve(to_sky, (major * math.cos(turn), major * math.sin(turn)))
+        across = np.array([-along[1], along[0]])
+        across *= minor / np.hypot(*(to_sky @ across))
+        axes = to_sky @ np.column_stack([along, across])
+        (small, large), vectors = np.linalg.eigh(axes @ axes.T)
+        return np.array([math.sqrt(large), math.sqrt(small), math.degrees(math.atan2(vectors[1, 1], vectors[0, 1])) % 180])
+
+    found = ellipse(size)
+    off = np.array([ellipse(np.add(size, step)) - found for step in np.diag(errors)])
+    off[:, 2] = (off[:, 2] + 90) % 180 - 90  # (179° is 2° from 1°)
+    return found, np.hypot.reduce(off)
+
+
+def _in_arcsec(angle):
+    """A CASA quantity that is an ``angle``, in arcsec; None for none."""
+    value = safe_get(angle, ["value"])
+    if value is None:
+        return None
+    return float(value) * (_ARCSEC if safe_get(angle, ["unit"]) == "rad" else 1.0)
+
+
+def _component(comp, image):
+    """The numbers of imfit's component ``comp``, found in an _Image."""
+    shape = comp["shape"]
+    direction = shape["direction"]
+    # (the errors' arcsec are on the sky, not in RA)
+    found = {
+        "ra_rad": safe_get(direction, ["m0", "value"], 0),
+        "dec_rad": safe_get(direction, ["m1", "value"], 0),
+        "ra_err_arcsec": _in_arcsec(safe_get(direction, ["error", "longitude"])),
+        "dec_err_arcsec": _in_arcsec(safe_get(direction, ["error", "latitude"])),
+        "peak_flux": safe_get(comp, ["peak", "value"]),
+        "peak_err": safe_get(comp, ["peak", "error"]),
+        "peak_unit": unit_name(image.unit),
+    }
+    size = [float(safe_get(shape, [axis, "value"], 0)) for axis in _AXES]
+    errors = np.nan_to_num([float(safe_get(shape, [f"{axis}error", "value"], 0)) for axis in _AXES])
+    if image.sky.solar:
+        size[2] = 180 - size[2]
+    to_sky = image.sky.matrix(*comp["pixelcoords"])[::-1]
+    size, errors = _size_on_sky(size, errors, to_sky)
+    found.update(zip(("major_arcsec", "minor_arcsec", "pa_deg"), size))
+    found.update(zip(("major_err", "minor_err", "pa_err"), errors))
+
+    if image.beam:
+        without, without_errors = deconvolved(size, errors, image.beam)
+        found.update(zip(("deconv_major", "deconv_minor", "deconv_pa"), without))
+        found.update(zip(("deconv_major_err", "deconv_minor_err", "deconv_pa_err"), without_errors))
+
+    unknown = image.flux_unknown()
+    if unknown:
+        found["flux_unknown"] = unknown
+    else:
+        found["flux"] = image.flux(found["peak_flux"], size[0], size[1], to_sky)
+        # Its error is the same part of it as in imfit's four fluxes (I, Q, U
+        # and V), where all but one are 0
+        fluxes, off = (np.abs(np.ravel(comp["flux"][name])) for name in ("value", "error"))
+        if fluxes.max() > 0:
+            found["flux_err"] = abs(found["flux"]) * (off / fluxes.max())[fluxes.argmax()]
+    return found
+
+
+def run_imfit(imagename, box_param, result_file, dooff, stokes_param):
+    output = {"success": True, "results": {}}
+    results = output["results"]
+    try:
+        image = _Image(imagename)
+        alone = bool(image.stokes and stokes_param not in image.stokes) or bool(image.flux_unknown())
+        fit_results = _fit(imagename, stokes_param, box_param, dooff, alone)
 
         # Extract the data we need (convert numpy types to Python types)
-        output = {"success": True, "results": {}}
-
-        if fit_results and "results" in fit_results:
-            results = fit_results["results"]
-            if "component0" in results:
-                comp = results["component0"]
-
-                # Position
-                direction = comp.get("shape", {}).get("direction", {})
-                output["results"]["ra_rad"] = float(
-                    safe_get(direction, ["m0", "value"], 0)
-                )
-                output["results"]["dec_rad"] = float(
-                    safe_get(direction, ["m1", "value"], 0)
-                )
-                # Position errors - CASA uses direction.error.longitude (RA) and direction.error.latitude (Dec)
-                # CASA stores these in arcsec (check unit field to confirm)
-                ra_err = safe_get(direction, ["error", "longitude", "value"])
-                ra_err_unit = safe_get(
-                    direction, ["error", "longitude", "unit"], "arcsec"
-                )
-                if ra_err is not None:
-                    # Store in arcsec - convert if needed based on unit
-                    if ra_err_unit == "rad":
-                        output["results"]["ra_err_arcsec"] = (
-                            float(ra_err) * 180 / 3.14159265359 * 3600
-                        )
-                    else:  # assume arcsec
-                        output["results"]["ra_err_arcsec"] = float(ra_err)
-
-                dec_err = safe_get(direction, ["error", "latitude", "value"])
-                dec_err_unit = safe_get(
-                    direction, ["error", "latitude", "unit"], "arcsec"
-                )
-                if dec_err is not None:
-                    if dec_err_unit == "rad":
-                        output["results"]["dec_err_arcsec"] = (
-                            float(dec_err) * 180 / 3.14159265359 * 3600
-                        )
-                    else:  # assume arcsec
-                        output["results"]["dec_err_arcsec"] = float(dec_err)
-
-                # Shape
-                shape = comp.get("shape", {})
-                output["results"]["major_arcsec"] = float(
-                    safe_get(shape, ["majoraxis", "value"], 0)
-                )
-                output["results"]["minor_arcsec"] = float(
-                    safe_get(shape, ["minoraxis", "value"], 0)
-                )
-                output["results"]["pa_deg"] = float(
-                    safe_get(shape, ["positionangle", "value"], 0)
-                )
-
-                # Shape errors - CASA uses "majoraxiserror", "minoraxiserror", "positionangleerror"
-                maj_err = safe_get(shape, ["majoraxiserror", "value"])
-                if maj_err is not None:
-                    output["results"]["major_err"] = float(maj_err)
-
-                min_err = safe_get(shape, ["minoraxiserror", "value"])
-                if min_err is not None:
-                    output["results"]["minor_err"] = float(min_err)
-
-                pa_err = safe_get(shape, ["positionangleerror", "value"])
-                if pa_err is not None:
-                    output["results"]["pa_err"] = float(pa_err)
-
-                # Flux - handle array values
-                flux_val = safe_get(comp, ["flux", "value"])
-                if flux_val is not None:
-                    if isinstance(flux_val, (list, tuple, np.ndarray)):
-                        flux_val = float(flux_val[0]) if len(flux_val) > 0 else 0
-                    output["results"]["flux"] = float(flux_val)
-                output["results"]["flux_unit"] = str(
-                    safe_get(comp, ["flux", "unit"], "Jy")
-                )
-
-                # Flux error - CASA stores as flux.error array
-                flux_err = safe_get(comp, ["flux", "error"])
-                if flux_err is not None:
-                    if isinstance(flux_err, (list, tuple, np.ndarray)):
-                        flux_err = float(flux_err[0]) if len(flux_err) > 0 else None
-                    if flux_err is not None:
-                        # (that of a negative flux has a minus)
-                        output["results"]["flux_err"] = abs(float(flux_err))
-
-                # Peak flux - CASA stores as peak.value (float) and peak.error (float)
-                peak_val = safe_get(comp, ["peak", "value"])
-                if peak_val is not None:
-                    output["results"]["peak_flux"] = float(peak_val)
-                    output["results"]["peak_unit"] = str(
-                        safe_get(comp, ["peak", "unit"], "Jy/beam")
-                    )
-                    # Peak error is a float
-                    peak_err = safe_get(comp, ["peak", "error"])
-                    if peak_err is not None:
-                        output["results"]["peak_err"] = float(peak_err)
-
-        # Deconvolved - uses same key structure as 'results'
-        if fit_results and "deconvolved" in fit_results:
-            deconv_comp = safe_get(fit_results, ["deconvolved", "component0", "shape"])
-            if deconv_comp:
-                output["results"]["deconv_major"] = float(
-                    safe_get(deconv_comp, ["majoraxis", "value"], 0)
-                )
-                output["results"]["deconv_minor"] = float(
-                    safe_get(deconv_comp, ["minoraxis", "value"], 0)
-                )
-                output["results"]["deconv_pa"] = float(
-                    safe_get(deconv_comp, ["positionangle", "value"], 0)
-                )
-                # Deconvolved errors
-                dmaj_err = safe_get(deconv_comp, ["majoraxiserror", "value"])
-                if dmaj_err is not None:
-                    output["results"]["deconv_major_err"] = float(dmaj_err)
-
-                dmin_err = safe_get(deconv_comp, ["minoraxiserror", "value"])
-                if dmin_err is not None:
-                    output["results"]["deconv_minor_err"] = float(dmin_err)
-
-                dpa_err = safe_get(deconv_comp, ["positionangleerror", "value"])
-                if dpa_err is not None:
-                    output["results"]["deconv_pa_err"] = float(dpa_err)
-
+        if safe_get(fit_results, ["results", "component0"]):
+            results.update(_component(fit_results["results"]["component0"], image))
         # Zero offset - CASA stores value in zerooff.value (ndarray) and error in zeroofferr.value (ndarray)
-        zerooff = fit_results.get("zerooff", {}) if fit_results else {}
-        if zerooff:
-            offset_val = safe_get(zerooff, ["value"])
-            if offset_val is not None:
-                if isinstance(offset_val, (list, tuple, np.ndarray)):
-                    offset_val = float(offset_val[0]) if len(offset_val) > 0 else 0
-                output["results"]["offset"] = float(offset_val)
-            output["results"]["offset_unit"] = str(zerooff.get("unit", ""))
-
-        # Zero offset error - stored in separate zeroofferr dict
-        zeroofferr = fit_results.get("zeroofferr", {}) if fit_results else {}
-        if zeroofferr:
-            offset_err = safe_get(zeroofferr, ["value"])
-            if offset_err is not None:
-                if isinstance(offset_err, (list, tuple, np.ndarray)):
-                    offset_err = float(offset_err[0]) if len(offset_err) > 0 else None
-                if offset_err is not None:
-                    output["results"]["offset_err"] = float(offset_err)
-
-        with open(result_file, "w") as f:
-            json.dump(output, f)
+        for name, key in (("offset", "zerooff"), ("offset_err", "zeroofferr")):
+            value = safe_get(fit_results, [key, "value"])
+            if value is not None:
+                results[name] = np.ravel(value)[0]
+        for name, value in list(results.items()):
+            if not isinstance(value, str):
+                if value is None or not math.isfinite(value):
+                    del results[name]  # (not known)
+                else:
+                    results[name] = float(value)
 
     except Exception as e:
         import traceback
 
-        with open(result_file, "w") as f:
-            json.dump(
-                {
-                    "success": False,
-                    "error": str(e),
-                    "traceback": traceback.format_exc(),
-                },
-                f,
-            )
+        output = {"success": False, "error": str(e), "traceback": traceback.format_exc()}
+        if isinstance(e, StokesUnavailable):
+            output["reason"] = str(e)
+
+    with open(result_file, "w") as f:
+        json.dump(output, f)
 
 
 def main(argv=None):

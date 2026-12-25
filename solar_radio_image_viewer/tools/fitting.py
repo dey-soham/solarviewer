@@ -4,6 +4,7 @@
 
 import json
 import logging
+import math
 import os
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from ..ui.errors import say_image_needed, say_region_needed, show_error
 from ..ui.widgets import button_bar, dialog_layout
 
 from ..processing.fits_io import readable_image_path
+from ..processing.stokes import CORRELATIONS, STANDARD_STOKES
 from ..ui.busy import begin_busy, end_busy
 
 logger = logging.getLogger(__name__)
@@ -69,25 +71,48 @@ def ask_fit_offset(parent, note=""):
     return box.clickedButton() is fit
 
 
-def angle_text(arcsec):
-    """An angle in arcsec as degrees, arcmin or arcsec, whichever reads
-    best, with its unit ("8.160 arcmin"); "unresolved" for none."""
+def with_error(value, error):
+    """"40.20 ± 0.23": ``value`` to the digits its ``error`` leaves it, or by
+    itself when the error is not known."""
+    if not error:
+        return readable_number(value)
+    if abs(value) < 1e7 and 1e-5 <= error < 1e7:
+        decimals = max(0, 1 - math.floor(math.log10(error)))
+        return f"{value:,.{decimals}f} ± {error:,.{decimals}f}"
+    return f"{readable_number(value)} ± {readable_number(error, 2)}"
+
+
+def angle_text(arcsec, error=None):
+    """An angle in arcsec (and its ``error``) as degrees, arcmin or arcsec,
+    whichever reads best: the number and the unit after it ("8.160",
+    " arcmin"). "unresolved" for none."""
     if arcsec <= 0:
-        return "unresolved"
-    if arcsec >= 3600:
-        return f"{arcsec / 3600:.3f}°"
-    if arcsec >= 60:
-        return f"{arcsec / 60:.3f} arcmin"
-    return f"{arcsec:.3f} arcsec"
+        return "unresolved", ""
+    size, unit = next(
+        ((size, unit) for size, unit in ((3600, "°"), (60, " arcmin")) if arcsec >= size), (1, " arcsec")
+    )
+    return with_error(arcsec / size, error / size) if error else f"{arcsec / size:.3f}", unit
 
 
-def angle_pair(major, minor):
+def angle_pair(major, minor, errors=(None, None)):
     """A size as "major × minor", the unit said once when both share it."""
-    first, second = angle_text(major), angle_text(minor)
-    unit = first.rpartition(" ")[2]
-    if " " in first and second.endswith(" " + unit):
-        return f"{first.rpartition(' ')[0]} × {second}"
-    return f"{first} × {second}"
+    (first, unit), (second, last_unit) = angle_text(major, errors[0]), angle_text(minor, errors[1])
+    if unit != last_unit:
+        return f"{first}{unit} × {second}{last_unit}"
+    if not unit:
+        return first  # (neither axis is resolved)
+    if any(errors):
+        first, second = f"({first})", f"({second})"
+    return f"{first} × {second}{unit}"
+
+
+ROW_TIPS = {
+    "Size (FWHM)": "The full width at half maximum along the major and the minor axis",
+    "Position angle": "Of the major axis, from the north through the east; in Solar X/Y from solar north",
+    "Flux": "Of the whole Gaussian, without the background",
+    "Peak": "The height of the Gaussian over the background",
+    "Background": "The level fitted under the Gaussian",
+}
 
 
 class FitResultDialog(QDialog):
@@ -108,6 +133,7 @@ class FitResultDialog(QDialog):
                 grid.addWidget(field_label(name), row, 0)
                 label = QLabel(value)
                 label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                label.setToolTip(ROW_TIPS.get(name, ""))
                 grid.addWidget(label, row, 1)
             lines.append("")
             lines.append(title)
@@ -153,10 +179,12 @@ def run_imfit_process(command, env, cwd, stop, result_file, timeout=120):
             if stop.is_set() or time.monotonic() > deadline:
                 process.kill()
                 process.communicate()
+                if os.path.exists(result_file):
+                    os.remove(result_file)
                 if not stop.is_set():
                     raise subprocess.TimeoutExpired(command, timeout)
-                break
-    if stop.is_set():
+                return None
+    if stop.is_set():  # (just as it ended)
         if os.path.exists(result_file):
             os.remove(result_file)
         return None
@@ -189,11 +217,11 @@ class FittingMixin:
 
         imagename = current_tab.imagename
 
-        # CASA imfit fits only the planes I, Q, U and V: a derived product
+        # CASA imfit fits only the planes an image has: a derived product
         # (L, Lfrac, ...) on screen is fitted as Stokes I, and the user told so
         combo = getattr(current_tab, "stokes_combo", None)
         shown = combo.currentText() if combo is not None else "I"
-        stokes = shown if shown in ("I", "Q", "U", "V") else "I"
+        stokes = shown if shown in (*STANDARD_STOKES, *CORRELATIONS) else "I"
         notes = []
         if shown != stokes:
             notes.append(f"The image shows {shown}, which cannot be fitted: the fit uses Stokes I.")
@@ -287,7 +315,8 @@ class FittingMixin:
                 logger.error(f"Fitting failed: {error}\n{tb}")
                 show_error(
                     self, "Gaussian fit failed",
-                    "CASA's imfit could not fit the region. Try one drawn around a single, isolated "
+                    output.get("reason")
+                    or "CASA's imfit could not fit the region. Try one drawn around a single, isolated "
                     "source, a little larger than it.",
                     f"{error}\n\n{tb}".strip(),
                 )
@@ -331,11 +360,10 @@ class FittingMixin:
             minor_arcsec = results.get("minor_arcsec", 0)
             pa_deg = results.get("pa_deg", 0)
 
-            flux = results.get("flux", 0)
-            flux_unit = results.get("flux_unit", "Jy")
+            flux = results.get("flux")  # in Jy, None if it is not known
             flux_err = results.get("flux_err")
-            peak_flux = results.get("peak_flux")
-            peak_unit = results.get("peak_unit", flux_unit)
+            peak_flux = results.get("peak_flux", 0)
+            peak_unit = f" {results.get('peak_unit', '')}".rstrip()
             peak_err = results.get("peak_err")
 
             # Errors for shape
@@ -343,15 +371,14 @@ class FittingMixin:
             minor_err = results.get("minor_err")
             pa_err = results.get("pa_err")
 
-            deconv_major = results.get("deconv_major", 0)
+            deconv_major = results.get("deconv_major")  # None for an image without a beam
             deconv_minor = results.get("deconv_minor", 0)
             deconv_pa = results.get("deconv_pa")
             deconv_major_err = results.get("deconv_major_err")
             deconv_minor_err = results.get("deconv_minor_err")
             deconv_pa_err = results.get("deconv_pa_err")
 
-            offset = results.get("offset", 0)
-            offset_unit = results.get("offset_unit", "")
+            offset = results.get("offset")  # None if none was fitted
             offset_err = results.get("offset_err")
 
             solar = current_tab._is_already_hpc()
@@ -359,7 +386,10 @@ class FittingMixin:
                 # (imfit's longitude and latitude are Solar X and Y here)
                 solar_x = ((ra_deg + 180) % 360 - 180) * 3600
                 solar_y = dec_deg * 3600
-                position = [("Solar X", f"{solar_x:.1f} arcsec"), ("Solar Y", f"{solar_y:.1f} arcsec")]
+                position = [
+                    ("Solar X", f"{with_error(solar_x, ra_err_arcsec)} arcsec"),
+                    ("Solar Y", f"{with_error(solar_y, dec_err_arcsec)} arcsec"),
+                ]
             else:
                 import astropy.units as u
                 from astropy.coordinates import SkyCoord
@@ -367,7 +397,10 @@ class FittingMixin:
                 coord = SkyCoord(ra=ra_deg * u.deg, dec=dec_deg * u.deg)
                 ra_hms = coord.ra.to_string(unit=u.hourangle, sep=":", precision=2)
                 dec_dms = coord.dec.to_string(unit=u.deg, sep=":", precision=2)
-                position = [("RA", ra_hms), ("Dec", dec_dms)]
+                position = [
+                    (name, f"{value} ± {readable_number(error, 2)} arcsec" if error else value)
+                    for name, value, error in (("RA", ra_hms, ra_err_arcsec), ("Dec", dec_dms, dec_err_arcsec))
+                ]
 
             # Get pixel coordinates if available
             ra_pix = None
@@ -461,7 +494,7 @@ class FittingMixin:
                 )
                 print(f"  {'Position Angle (deg)':<25} {beam_pa:>25.2f}")
 
-            if deconv_major > 0 or deconv_minor > 0:
+            if deconv_major is not None:
                 print("-" * 70)
                 print("  IMAGE COMPONENT SIZE (deconvolved from beam):")
                 if deconv_major > 0:
@@ -484,7 +517,7 @@ class FittingMixin:
                     )
                 else:
                     print(f"  {'Minor axis FWHM':<25} {'Unresolved':>25}")
-                if deconv_pa is not None:
+                if deconv_major > 0:
                     deconv_pa_err_str = (
                         f"± {deconv_pa_err:.2f}" if deconv_pa_err else ""
                     )
@@ -496,17 +529,19 @@ class FittingMixin:
 
             print("-" * 70)
             print("  FLUX:")
-            flux_str = f"{flux:.4g} {flux_unit}"
-            flux_err_str = f"± {flux_err:.4g}" if flux_err else ""
-            print(f"  {'Integrated':<25} {flux_str:>25} {flux_err_str:>15}")
+            if flux is None:
+                print(f"  {'Integrated':<25} not known: {results['flux_unknown']}")
+            else:
+                flux_str = f"{flux:.4g} Jy"
+                flux_err_str = f"± {flux_err:.4g}" if flux_err else ""
+                print(f"  {'Integrated':<25} {flux_str:>25} {flux_err_str:>15}")
 
-            if peak_flux is not None:
-                peak_str = f"{peak_flux:.4g} {peak_unit}"
-                peak_err_str = f"± {peak_err:.4g}" if peak_err else ""
-                print(f"  {'Peak':<25} {peak_str:>25} {peak_err_str:>15}")
+            peak_str = f"{peak_flux:.4g}{peak_unit}"
+            peak_err_str = f"± {peak_err:.4g}" if peak_err else ""
+            print(f"  {'Peak':<25} {peak_str:>25} {peak_err_str:>15}")
 
-            if offset != 0 or offset_err:
-                offset_str = f"{offset:.4g} {offset_unit}"
+            if offset is not None:
+                offset_str = f"{offset:.4g}{peak_unit}"
                 offset_err_str = f"± {offset_err:.4g}" if offset_err else ""
                 print(
                     f"  {'Zero-level offset':<25} {offset_str:>25} {offset_err_str:>15}"
@@ -516,17 +551,21 @@ class FittingMixin:
 
             end_busy()
 
-            # The window's rows (the whole table is in the log above)
+            # The window's rows (the log above has the beam and the pixels too)
             component = position + [
-                ("Size (FWHM)", angle_pair(major_arcsec, minor_arcsec)),
-                ("Position angle", f"{pa_deg:.1f}°"),
-                ("Flux", f"{readable_number(flux)} {flux_unit}"),
+                ("Size (FWHM)", angle_pair(major_arcsec, minor_arcsec, (major_err, minor_err))),
+                ("Position angle", f"{with_error(pa_deg, pa_err)}°"),
+                ("Flux", f"{with_error(flux, flux_err)} Jy" if flux is not None else f"Not known: {results['flux_unknown']}"),
+                ("Peak", f"{with_error(peak_flux, peak_err)}{peak_unit}"),
             ]
+            if offset is not None:
+                component.append(("Background", f"{with_error(offset, offset_err)}{peak_unit}"))
             deconvolved = []
-            if deconv_major > 0 or deconv_minor > 0:
-                deconvolved.append(("Size (FWHM)", angle_pair(deconv_major, deconv_minor)))
-                if deconv_pa is not None:
-                    deconvolved.append(("Position angle", f"{deconv_pa:.1f}°"))
+            if deconv_major is not None:
+                size = angle_pair(deconv_major, deconv_minor, (deconv_major_err, deconv_minor_err))
+                deconvolved.append(("Size (FWHM)", size))
+                if deconv_major > 0:
+                    deconvolved.append(("Position angle", f"{with_error(deconv_pa, deconv_pa_err)}°"))
 
             show_fit_result(self, component, deconvolved)
             self.statusBar().showMessage("Gaussian fit completed", 3000)
