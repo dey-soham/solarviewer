@@ -46,7 +46,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .dialogs.try_it import ARROW, TryIt, action_name, find_action, find_target  # noqa: F401  (some used by the tests)
+from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from .ui.widgets import empty_note, key_caps, kicker, rule
