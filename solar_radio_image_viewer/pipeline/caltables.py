@@ -199,6 +199,8 @@ def arrange(arrays):
     kind = str(arrays["kind"])
     if "TIME" not in arrays:
         raise NotShown(_why_not(set(arrays["columns"].tolist()), kind))
+    if kind.endswith("Mueller"):  # (blcal's: ANTENNA1 is only one of the two)
+        raise NotShown(f"Its gains ({kind}) are per baseline, not per antenna.")
     antenna, window_id, time = arrays["ANTENNA1"], arrays["SPECTRAL_WINDOW_ID"], arrays["TIME"]
     antennas, column = np.unique(antenna, return_inverse=True)
     solution = solution_of_rows(time, antenna, window_id)
