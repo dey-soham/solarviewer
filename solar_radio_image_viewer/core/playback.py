@@ -793,9 +793,12 @@ class Player(QObject):
     def _resting(self, pane):
         """Whether ``pane`` is on screen, with its own image and nothing going
         on: the time to get ready for the next step."""
-        return not (
-            self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible() or is_busy()
-        ) and self._can_pass(pane)
+        if self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible():
+            return False
+        if is_busy():
+            self._ready.start()  # (once that is done)
+            return False
+        return self._can_pass(pane)
 
     def expect(self, pane, steps):
         """The user may go to these ``steps`` of ``pane`` next: have their
