@@ -73,10 +73,14 @@ class Curtain:
         if self._over is None:
             self._over, self._above = self._drawn_over()
         elif self._numbers is None and self._pane.colorbar is not None:
-            image = self._pane.image_plot
-            self._numbers = numbers, line, *_ = self._bar_without_numbers(ScalarMappable(image.norm, image.get_cmap()))
+            pane, image = self._pane, self._pane.image_plot
+            vmin, vmax, stretch, _gamma = pane._last_norm_params
+            scale = ScalarMappable(image.norm, image.get_cmap())
+            self._numbers = numbers, line, *_ = self._bar_without_numbers(scale)
+            # (all of it once, as _draw_bar does: Matplotlib makes the ticks the first time, which takes long)
+            pane.scale_colorbar(numbers, scale, stretch, vmin, vmax)
             _copy_ticks(_axis_along(numbers), line)
-            line.get_tightbbox(self._pane.canvas.get_renderer())  # (the first time takes long)
+            line.get_tightbbox(pane.canvas.get_renderer())
         else:
             return False
         return True
