@@ -8,6 +8,7 @@ import re
 from datetime import datetime
 
 import numpy as np
+from PyQt5 import sip
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
@@ -391,14 +392,17 @@ class TimeSeriesWindow(QDialog):
         return self._viewer.ask_where_and_how(self.model.pane, title, name, *kinds, parent=self)
 
     def _save(self, path, save):
+        said = f"Saved {path.rpartition('/')[2]}", path
         try:
             save()
         except Cancelled:
-            self._tell("Saving cancelled")
+            said = "Saving cancelled", ""
         except Exception as e:
-            show_error(self, "Could not save the file", f"Nothing was written to {path}.", e)
-        else:
-            self._tell(f"Saved {path.rpartition('/')[2]}", path)
+            asks = self._viewer if sip.isdeleted(self) else self
+            show_error(asks, "Could not save the file", f"Nothing was written to {path}.", e)
+            return
+        if not sip.isdeleted(self):  # (closed while it was saved)
+            self._tell(*said)
 
     # ------------------------------------------------------- the keys
     def keyPressEvent(self, event):
