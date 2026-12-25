@@ -155,7 +155,7 @@ _IMAGE_KEYS = (
     ("Enter", "Redraw the image; with the **Annotate** tool, change the selected annotation"),
     ("Esc", "Stop the images that play; leave a text field, so that the keys above reach the image; "
             "deselect; give up a half-drawn ruler or profile line"),
-    ("Space", "Play the images of the folder, or stop"),
+    ("Space", "Play the images of the folder, or the cube, or stop"),
     (("[", "]"), "Previous / next file in the folder"),
     (("{", "}"), "First / last file in the folder"),
     (("Ctrl+Tab", "Ctrl+Shift+Tab"), "Next / previous tab"),
@@ -370,7 +370,7 @@ SECTIONS = (
     Section("timeline", "Images", "The timeline", (
         Para("With several images in its folder, the image has a timeline under it: every image at the "
              "time it was taken, with a light curve of them, and the image on screen marked. Images "
-             "without a time are counted instead. A cube of times has one of those ([[planes]])."),
+             "without a time are counted instead. A cube can have one of its own planes ([[planes]])."),
         Heading("Go to an image"),
         Bullets((
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
@@ -607,7 +607,8 @@ SECTIONS = (
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
             "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
-            "the light curve is theirs.",
+            "the light curve is theirs. So has a cube of channels that is alone in its folder; its "
+            "curve is a spectrum.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
         Heading("Difference images"),

@@ -117,7 +117,7 @@ class HelpMixin:
     ]
 
     FILE_KEYS = [
-        ("Space", "Play the images of the folder, or stop"),
+        ("Space", "Play the images of the folder, or the cube, or stop"),
         ("[  or  ]", "Previous / next file in the folder"),
         ("{  or  }", "First / last file in the folder"),
         ("Ctrl+Tab  or  Ctrl+Shift+Tab", "Next / previous tab"),

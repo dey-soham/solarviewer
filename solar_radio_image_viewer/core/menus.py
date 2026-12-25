@@ -353,8 +353,8 @@ class MenusMixin:
 
         menu.addSeparator()
         # (as the timeline under the image has them)
-        play = QAction("Play the images of its folder", self)
-        play.setStatusTip("Show them one after another, or stop (Space)")
+        play = QAction("Play the timeline", self)
+        play.setStatusTip("Show the images of its folder, or the planes of the cube, one after another, or stop (Space)")
         play.triggered.connect(lambda: self.tab_widget.currentWidget().page.player.toggle())
         menu.addAction(play)
         self.needs(play, SERIES_NEEDED)

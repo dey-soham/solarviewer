@@ -157,10 +157,10 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``,
-    ``compared``, ``composite_field``, ``composite_title``,
-    ``contour_layers``, ``current_image_data``, ``current_wcs``,
-    ``difference_title``, ``draw_composite_over``, ``draw_contours``,
+    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``composite_field``, ``composite_title``, ``contour_layers``,
+    ``current_image_data``, ``current_wcs``, ``difference_title``,
+    ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
     ``init_region_editor``, ``is_ratio``, ``_labels_were_of``,

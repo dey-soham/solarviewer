@@ -37,10 +37,10 @@ SPELLED_OUT = {
     "RA/Dec": "RA/Dec · equatorial",
     "Solar XY": "Solar XY · helioprojective",
 }
-PLAY = "Play the images of its folder"
+PLAY = "Play the timeline"
 # What else some of them may be looked for as, by what they are called here
 ALSO = {
-    PLAY: "movie animate start stop pause",
+    PLAY: "movie animate start stop pause images folder cube",
     "Create video…": "movie animation film mp4 gif",
     "Open image…": "folder",
     "Export figure…": "save print picture",

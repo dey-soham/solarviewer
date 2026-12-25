@@ -1,6 +1,6 @@
 """
 The timeline under a pane's image: the images of its folder in time, or the
-times of the cube it shows.
+planes of the cube it shows.
 
 ``PaneTimeline`` knows a pane and what the series engine says of its images
 (processing/series.py), and has the strip (ui/timeline.py) show it. What the
@@ -112,7 +112,8 @@ class PaneTimeline(QObject):
     """The timeline of ``pane``: its ``strip``, and the ``steps`` along it,
     the images at the frequency of the one on screen by the time they were
     taken (as the file list has them, until their headers are read). While
-    the pane shows a cube of times, they are the numbers of its planes."""
+    the pane shows a cube of times, or any cube with no image beside it, they
+    are the numbers of its planes."""
 
     # (a file list, the Series of it, which of them are still being written), from a thread
     _read = pyqtSignal(object, object, object)
@@ -128,7 +129,7 @@ class PaneTimeline(QObject):
         self._lines = {}  # frequency -> Line
         self._line = None  # the one on the track
         self._frequency = None  # and what it is of
-        self._cube = None  # the cube of times the pane shows: (its file, of how many planes)
+        self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
@@ -256,15 +257,23 @@ class PaneTimeline(QObject):
 
     def take_planes(self):
         """The pane has read another image, or plane, and draws it next."""
-        planes = self._pane.planes()
-        cube = (self._pane.source_path(), len(planes)) if planes.in_time else None
-        if cube != self._cube:
-            self._cube = cube
-            if self._player is not None and self._player.part is not None and isinstance(self._player.part[0], int):
-                self._player.set_part(None)  # (it was of the times of another cube)
+        if self._find_cube():
             self._arrange()
-        elif cube is not None:
+        elif self.along_planes:
             self.show_place()  # (each channel has a line of its own)
+
+    def _find_cube(self):
+        """Whether the planes of the cube shown are gone through, or the
+        images beside it. Returns whether that is another cube, or none any
+        more."""
+        planes, before = self._pane.planes(), self._cube
+        through = planes.in_time or (len(planes) > 1 and not self._others)
+        self._cube = (self._pane.source_path(), len(planes)) if through else None
+        if self._cube == before:
+            return False
+        if self._player is not None and self._player.part is not None and isinstance(self._player.part[0], int):
+            self._player.set_part(None)  # (it was of the planes of another)
+        return True
 
     def _on_screen(self):
         """The image on screen, as the file list has it, or the number of the
@@ -286,8 +295,10 @@ class PaneTimeline(QObject):
         if self._to_follow and pane._can_look_again():
             self._to_follow = False
             self._follow_it(True)
+        others = self._find_cube()
         if self._series is None or set(before).isdisjoint(self._files):
-            self._series, self._lines = None, {}
+            self._series, self._lines, others = None, {}, True
+        if others:
             self._arrange()
         if len(self._files) > 1 and not pane._is_remote_mode:
             self._read_series()
@@ -338,11 +349,11 @@ class PaneTimeline(QObject):
 
     def _arrange(self):
         """Have the images at the frequency of the one on screen on the
-        track, or the times of the cube."""
+        track, or the planes of the cube."""
         series, step = self._series, self._on_screen()
         self._frequency, frequencies = None, ()
         if self.along_planes:
-            self._line = Line(*self._pane.planes().times_beside(step))
+            self._line = Line(*self._pane.planes().series_of(step))
         elif series is None:
             self._line = None
         else:
@@ -362,7 +373,9 @@ class PaneTimeline(QObject):
     def _show_track(self):
         """The track is of other images."""
         line, frames = self._line, () if self._series is None or self.along_planes else self._series.frames
-        if line is not None:
+        if self.along_planes:
+            timeless = f"{self._pane.planes().kind.lower()}s of the cube"
+        elif line is not None:
             timeless = "no times in the images"
         elif self._on_server:
             timeless = "on a server"
@@ -381,9 +394,15 @@ class PaneTimeline(QObject):
         self.renew_curve()
 
     @property
+    def _others(self):
+        """Whether there are images beside the one shown: as its folder is
+        listed, or, while it opens, as was found out meanwhile."""
+        return self._beside[0] if self._beside else len(self._files) > 1
+
+    @property
     def wanted(self):
         """Whether there are images to go through."""
-        return self.along_planes or (self._beside[0] if self._beside else len(self._files) > 1)
+        return self.along_planes or self._others
 
     @property
     def _on_server(self):
@@ -574,11 +593,12 @@ class PaneTimeline(QObject):
 
     def _show_bubble(self):
         place, track = self._hovered, self.strip.track
-        picture = self._player.expect(self._pane, [self.steps[place]])[0]
+        step = self.steps[place]
+        picture = self._player.expect(self._pane, [step])[0]
         self._seen = picture is not None
         lines = [self.strip.number_text(place)]
         if track.times is None:
-            lines.append(os.path.basename(self.steps[place].rstrip("/")))
+            lines.append(self._pane.planes()[step].value if self.along_planes else os.path.basename(step.rstrip("/")))
         if track.values is not None and np.isfinite(track.values[place]):
             lines.insert(0, f"{readable_number(track.values[place])} {self._unit}".strip())
         if track.times is not None:
@@ -714,13 +734,13 @@ class PaneTimeline(QObject):
         self._follow.setEnabled(self.following or (can and not cube))
         self._follow.setChecked(self.following)
         self._follow.setToolTip(
-            "These are the times of a cube: a folder of images can be followed" if cube
+            "These are the planes of a cube: a folder of images can be followed" if cube
             else "Add images to the timeline as they are written, and show each new one while the last is on screen"
             if can else "These images are on a server: a folder of this computer can be followed"
         )
         self._to_video.setEnabled(not cube)
         self._to_video.setToolTip(
-            "These are the times of a cube: a video is made of the images of a folder" if cube
+            "These are the planes of a cube: a video is made of the images of a folder" if cube
             else "Make a video file of the images of this folder"
         )
 
