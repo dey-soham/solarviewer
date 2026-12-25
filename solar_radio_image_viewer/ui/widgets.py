@@ -29,12 +29,13 @@ import math
 import re
 
 from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QRegExpValidator
+from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QComboBox,
     QDialogButtonBox,
+    QDoubleSpinBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -421,6 +422,44 @@ class PathEdit(QLineEdit):
         return super().event(event)
 
 
+# 1,656 and 1,234.5, not 12,5 or 0,125
+_THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
+
+
+def with_point(text, cursor):
+    """The ``text`` of a field for a number, and where its ``cursor`` is: a
+    comma just typed, the decimal sign of many a keyboard, is a point, as is
+    the one of a number put in as a whole; between the thousands of one (as
+    numbers are shown here, and copied) there are none."""
+    if text[max(cursor - 1, 0):cursor] == ",":
+        return f"{text[:cursor - 1]}.{text[cursor:]}", cursor
+    plain = _THOUSANDS.sub(lambda number: number[0].replace(",", ""), text)
+    if plain.count(",") == 1 and "." not in plain:
+        plain = plain.replace(",", ".")
+    return plain, max(cursor - len(text) + len(plain), 0)
+
+
+class DecimalSpinBox(QDoubleSpinBox):
+    """A spin box for a number that need not be whole: typed with a point or
+    with a comma, whatever the language of the system."""
+
+    def validate(self, text, cursor):
+        return super().validate(*with_point(text, cursor))
+
+
+class _DecimalSign(QValidator):
+    """Refuses nothing: the field itself says what is wrong with its text."""
+
+    def validate(self, text, cursor):
+        return (QValidator.Acceptable, *with_point(text, cursor))
+
+
+def take_comma(*fields):
+    """The ``fields``, for a number each, take one typed with a comma too."""
+    for field in fields:
+        field.setValidator(_DecimalSign(field))
+
+
 class NumberEdit(QLineEdit):
     """A field for a number of any size: shown with six ``figures``, as the
     main window shows its range, and kept in full. A number counts as it is
@@ -431,6 +470,7 @@ class NumberEdit(QLineEdit):
 
     def __init__(self, value=0.0, parent=None, figures=6):
         super().__init__(parent)
+        take_comma(self)
         self._figures = figures
         self._value = math.nan
         self.textEdited.connect(self._typed)

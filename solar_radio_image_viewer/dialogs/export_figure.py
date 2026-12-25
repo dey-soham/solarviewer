@@ -16,7 +16,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -30,7 +29,7 @@ from ..processing.figure_files import KINDS, MOST_PIXELS, OF_PIXELS
 from ..ui.busy import busy, is_busy
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, palette_for, set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ScrollPage, button_bar, dialog_layout, segmented
+from ..ui.widgets import DecimalSpinBox, ScrollPage, button_bar, dialog_layout, segmented
 from .form import field_label, form_block
 
 SETTING = "figure_export"
@@ -210,7 +209,7 @@ class ExportFigureDialog(QDialog):
         self.size_combo.activated.connect(lambda _index: self._choose_size(self.size_combo.currentData()))
         self.width_spin = SideSpinBox(lambda: self.page and self.page.width * INCH)
         self.height_spin = SideSpinBox(lambda: self.page and self.page.height * INCH)
-        self.text_spin = QDoubleSpinBox()
+        self.text_spin = DecimalSpinBox()
         for spin, name, tip in (
             (self.width_spin, "Width", "Auto: the image is as large as on the screen"),
             (self.height_spin, "Height", "Auto: as tall as the image needs"),
@@ -491,7 +490,7 @@ class SettingsPage(ScrollPage):
         return QSize(self.sizeHint().width(), 0)
 
 
-class SideSpinBox(QDoubleSpinBox):
+class SideSpinBox(DecimalSpinBox):
     """A side of the page in mm; at 0 it is "Auto". A step from there starts at
     ``present()``, the length it has then."""
 

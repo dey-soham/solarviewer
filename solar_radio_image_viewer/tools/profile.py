@@ -15,7 +15,6 @@ from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QDialog,
-    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QLabel,
@@ -33,7 +32,7 @@ from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
 from ..ui.styles import set_hand_cursor, themed
-from ..ui.widgets import button_bar, dialog_layout, segmented
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from .measuring import GIVEN_UP, point_text, take_off
 from .preview import contrast_colors, halo, measure_preview
 
@@ -307,7 +306,7 @@ class ProfileMixin:
     @staticmethod
     def _pixel_spin(value, prefix=""):
         """A position on the image, in pixels; a cut may start off it."""
-        spin = QDoubleSpinBox()
+        spin = DecimalSpinBox()
         spin.setRange(-100000, 100000)
         spin.setDecimals(1)
         spin.setValue(value)
@@ -359,7 +358,7 @@ class ProfileMixin:
         form.addLayout(center_layout, 0, 1)
 
         # Angle input
-        angle_spin = QDoubleSpinBox()
+        angle_spin = DecimalSpinBox()
         angle_spin.setRange(0, 180)
         angle_spin.setDecimals(1)
         angle_spin.setSuffix("°")
@@ -378,7 +377,7 @@ class ProfileMixin:
         form.addWidget(segmented(quick_buttons, stretch=True), 2, 1)
 
         # Length input
-        length_spin = QDoubleSpinBox()
+        length_spin = DecimalSpinBox()
         length_spin.setRange(1, 100000)
         length_spin.setDecimals(1)
         length_spin.setSuffix(" px")

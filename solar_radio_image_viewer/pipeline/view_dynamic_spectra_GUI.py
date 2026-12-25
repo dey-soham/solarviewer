@@ -39,7 +39,6 @@ from PyQt5.QtWidgets import (
     QSlider,
     QComboBox,
     QPushButton,
-    QDoubleSpinBox,
     QSpinBox,
     QToolButton,
     QShortcut,
@@ -69,7 +68,17 @@ from ..ui.cursor_readout import CursorReadout
 from ..ui.empty_canvas import EmptyCanvas, Start
 from ..ui.histogram import LevelsHistogram
 from ..ui.recent_files import clear_recent_spectra, recent_spectra
-from ..ui.widgets import ElidedLabel, ScrollPage, kicker, kicker_row, link_button, segmented, vrule
+from ..ui.widgets import (
+    DecimalSpinBox,
+    ElidedLabel,
+    ScrollPage,
+    kicker,
+    kicker_row,
+    link_button,
+    segmented,
+    take_comma,
+    vrule,
+)
 from .image_position import ImagePositionMixin
 from .spectra_common import (
     PERCENTILES,
@@ -827,12 +836,12 @@ class MainWindow(
         pagesLayout = QHBoxLayout(self.pagesWidget)
         pagesLayout.setContentsMargins(0, 0, 0, 0)
         pagesLayout.setSpacing(8)
-        self.navDurationSpin = QDoubleSpinBox()
+        self.navDurationSpin = DecimalSpinBox()
         self.navDurationSpin.setRange(1.0, 1440.0)
         self.navDurationSpin.setDecimals(1)
         self.navDurationSpin.setValue(15.0)
         self.navDurationSpin.setSuffix(" min")
-        self.navDurationSpin.setButtonSymbols(QDoubleSpinBox.NoButtons)
+        self.navDurationSpin.setButtonSymbols(DecimalSpinBox.NoButtons)
         self.navDurationSpin.setFixedWidth(80)
         self.navDurationSpin.setToolTip("How much time a page holds")
         self.navDurationSpin.valueChanged.connect(self.onNavDurationChanged)
@@ -1217,6 +1226,7 @@ class MainWindow(
         self.vminEntry.setToolTip("The value where the colours begin; Enter applies it")
         self.vminEntry.editingFinished.connect(self.onManualRangeChanged)
         self.vmaxEntry = QLineEdit()
+        take_comma(self.vminEntry, self.vmaxEntry)
         self.vmaxEntry.setMinimumWidth(50)
         self.vmaxEntry.setPlaceholderText("Max")
         self.vmaxEntry.setToolTip("The value where the colours end; Enter applies it")

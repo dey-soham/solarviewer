@@ -11,7 +11,6 @@ from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
-    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QTabWidget,
@@ -21,7 +20,7 @@ from PyQt5.QtWidgets import (
 
 from ..processing.plasma import HARMONICS, MODELS, emission_height
 from ..processing.plot_style import DEFAULT_SOLAR_DISK_STYLE, USUAL_DIAMETER
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout
 from ..ui.styles import SPACE_M, set_hand_cursor
 from .beam_settings import OVERLAY_LONGEST
 from .form import apply_overlay_style, color_combo, field_label, form_block, line_style_combo, opacity_spin, width_spin
@@ -85,7 +84,7 @@ def density_model_combo(current):
 
 def density_times_spin(value):
     """A field for how many times as dense as its model the corona is."""
-    spin = QDoubleSpinBox()
+    spin = DecimalSpinBox()
     spin.setRange(0.1, 100.0)
     spin.setDecimals(1)
     spin.setPrefix("× ")
@@ -250,7 +249,7 @@ class SolarDiskDialog(QDialog):
             ("Centre Y", "The Sun's centre in pixels of the image shown, counted from 0", -1e5, 1e5, 1.0, " px"),
             ("Diameter", "The disk's diameter on the sky; the Sun's is 31.5 to 32.6 arcmin", 1.0, 1e3, 0.1, " arcmin"),
         )):
-            field = QDoubleSpinBox()
+            field = DecimalSpinBox()
             field.setRange(low, high)
             field.setDecimals(2)
             field.setSingleStep(step)

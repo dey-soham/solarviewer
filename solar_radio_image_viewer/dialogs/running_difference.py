@@ -3,11 +3,11 @@ How far back the image is that a running difference takes away: Image >
 Difference > Running over…
 """
 
-from PyQt5.QtWidgets import QDialog, QDoubleSpinBox, QGridLayout, QLabel, QRadioButton, QSpinBox
+from PyQt5.QtWidgets import QDialog, QGridLayout, QLabel, QRadioButton, QSpinBox
 
 from ..processing.differences import Difference
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
-from ..ui.widgets import button_bar, dialog_layout
+from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout
 
 
 class RunningDifferenceDialog(QDialog):
@@ -24,7 +24,7 @@ class RunningDifferenceDialog(QDialog):
         self.by_images, self.by_seconds = QRadioButton("Images"), QRadioButton("Seconds")
         self.by_images.setToolTip("So many images before it, in time, of those at its frequency")
         self.by_seconds.setToolTip("The image nearest to so many seconds before it, of those at its frequency")
-        self.steps, self.seconds = QSpinBox(), QDoubleSpinBox()
+        self.steps, self.seconds = QSpinBox(), DecimalSpinBox()
         self.steps.setRange(1, 99999)
         self.steps.setValue(last.steps)
         self.seconds.setRange(0.1, 1e7)
