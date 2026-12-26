@@ -469,7 +469,7 @@ class RadioDataDownloaderGUI(DownloadWindow):
         source = self.source()
         self.options_row.setVisible(bool(source.options) and (self._options_open or source.switch is None))
         # (one of the options may add a line to the description above them)
-        self._describe_in(2 if self._options_open and source.switch is not None and source.switch.governs else 1)
+        self._describe_in(2 if self._options_open and source.switch is not None else 1)
 
     def on_station_changed(self, *args):
         if self._updating:
@@ -727,13 +727,13 @@ class RadioDataDownloaderGUI(DownloadWindow):
     def _show_form(self):
         """What the form says of itself: the folder and the processing."""
         self.folder_field.show_folder(self.base_dir, self.output_dir()[len(self.base_dir):])
-        switch = self.source().switch
+        source, switch = self.source(), self.source().switch
         if switch is None:
             return
-        on = self.process_switch.isChecked()
+        on, options = self.process_switch.isChecked(), self.options()
         muted = theme_manager.palette["text_secondary" if self.form.isEnabled() else "disabled"]
         self.processing_title.setText(switch.title + _muted(f" · {switch.aside}", muted))
-        self.processing_desc.setText(facts(self.source().processing(self.options()) if on else switch.off))
+        self.processing_desc.setText(facts((source.processing(options) if on else switch.off) + source.besides(options)))
         for key, (_text, tip, _default) in OPTION_TEXTS.items():
             usable = on or key not in switch.governs
             self.option_boxes[key].setEnabled(usable)

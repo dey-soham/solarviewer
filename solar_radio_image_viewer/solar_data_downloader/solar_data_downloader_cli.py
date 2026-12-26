@@ -129,10 +129,13 @@ def get_processing(processing):
 
 
 def get_jsoc_email():
-    email = input("\nEmail address registered at JSOC: ").strip()
-    if not email:
-        print(f"A JSOC export needs a registered email ({sdd.JSOC_REGISTER}).")
-    return email or None
+    while True:
+        email = input("\nEmail address registered at JSOC: ").strip()
+        if sdd.EMAIL.fullmatch(email):
+            return email
+        print(f"A JSOC export needs an email address registered there ({sdd.JSOC_REGISTER}).")
+        if not email:
+            return None
 
 
 def summary(lines):

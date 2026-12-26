@@ -423,7 +423,6 @@ SETTINGS_GROUP = "SolarDownloader"
 # The missions' first and last days are not to the day those of the archive:
 # this near to them it is asked all the same
 ARCHIVE_SLACK = timedelta(days=90)
-EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s.]+")
 
 
 # Runs one downloader function in a separate process: argv[1] is the folder
@@ -536,7 +535,7 @@ class DownloadWorker(QThread):
                     failure = said
                 elif "NO DATA FOUND" in line:
                     self.progress.emit("No data found for this query")
-                elif line and not set(line) <= set("=-"):
+                elif line and not set(line) <= set("=-") and "`.errors`" not in line:  # (parfive's count: ours follows)
                     self.progress.emit(line)
 
             def stderr_line(line):
@@ -1333,7 +1332,7 @@ class SolarDataViewerGUI(DownloadWindow):
 
     def _needed(self):
         """What the form still needs before a download, or ""."""
-        if self.use_jsoc() and not EMAIL.fullmatch(self.email_input.text().strip()):
+        if self.use_jsoc() and not sdd.EMAIL.fullmatch(self.email_input.text().strip()):
             return "A JSOC export needs an email address registered there"
         return self._folder_problem()
 
