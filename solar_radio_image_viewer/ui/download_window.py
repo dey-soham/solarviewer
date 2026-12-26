@@ -469,7 +469,7 @@ class DownloadWindow(QDialog):
         self.start_edit, self.end_edit = QLineEdit(), QLineEdit()
         self._show_times(start, end)
         about = (("Start", self.start_edit, self._start_edited, "The end moves with it"),
-                 ("End", self.end_edit, self._end_edited, "Sets how long the window is"))
+                 ("End", self.end_edit, self._end_edited, "Sets how long the range is"))
         for col, (name, edit, edited, tip) in enumerate(about):
             grid.addWidget(_label(name, "Meta"), 0, col)
             set_mono(edit, small=True)
@@ -478,7 +478,7 @@ class DownloadWindow(QDialog):
             edit.setAccessibleName(f"{name}, UTC")
             edit.textEdited.connect(edited)
             grid.addWidget(edit, 1, col)
-        until_now = ("Until now", "Moves the whole window, so that it ends now",
+        until_now = ("Until now", "Moves the whole range, so that it ends now",
                      lambda: datetime.utcnow() - timedelta(seconds=self._window_seconds))
         attach_date_picker(self.start_edit, self._start_edited, band=lambda: self.range_times()[1], now=until_now)
         attach_date_picker(self.end_edit, self._end_edited, band=lambda: self.range_times()[0])
@@ -555,7 +555,7 @@ class DownloadWindow(QDialog):
         set_tone(self.end_edit, "error" if end is None or backwards else None)
         if start is None or end is None:
             return f"Write the {'start' if start is None else 'end'} as {TIME_HINT}"
-        return "The end has to be after the start" if backwards else ""
+        return "The end must be after the start" if backwards else ""
 
     def set_window(self, start, end):
         """Show the time range from ``start`` to ``end``."""

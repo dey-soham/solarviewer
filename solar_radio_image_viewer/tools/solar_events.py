@@ -85,10 +85,10 @@ class SolarEventsMixin:
                     main_window._noaa_events_viewer = viewer
 
         except Exception as e:
-            logger.exception("Could not open the solar activity viewer")
-            from ..ui.errors import show_error
+            logger.exception("Could not open Solar activity")
+            from ..ui.errors import OPEN_FAILED, show_error
 
-            show_error(self, "Could not open the solar activity viewer", "The window could not be opened.", e)
+            show_error(self, "Could not open Solar activity", OPEN_FAILED, e)
 
     def radio_field(self):
         """The image's field ``(x1, y1, x2, y2)`` in arcsec, the lowest and
@@ -139,6 +139,6 @@ class SolarEventsMixin:
                 )
         except Exception as e:
             logger.error("Could not open the Helioviewer browser: %s", e, exc_info=True)
-            from ..ui.errors import show_error
+            from ..ui.errors import OPEN_FAILED, show_error
 
-            show_error(self, "Could not open the Helioviewer browser", "The window could not be opened.", e)
+            show_error(self, "Could not open the Helioviewer browser", OPEN_FAILED, e)

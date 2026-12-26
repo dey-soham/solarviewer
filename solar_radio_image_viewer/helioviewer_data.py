@@ -255,7 +255,7 @@ def plan_frames(
     When Helioviewer cannot be asked at all the error is raised: a plan
     without frames always means that the archive has none in the range."""
     if end <= start:
-        raise ValueError("The end must come after the start")
+        raise ValueError("The end must be after the start")
     plan = Plan(source=source, start=start, end=end, step_s=step_s, view=view)
     times: List[datetime] = []
     message = ""

@@ -1272,8 +1272,8 @@ class RenderingMixin:
             facts = [title or ("" if words.files else name), words.files, words.planes or planes.title(plane)]
             return " · ".join(filter(None, facts)) or "No Image", image_time
         except Exception as e:
-            logger.error(f"Error getting title: {e}")
-            self.show_status_message(f"Error getting title: {e}")
+            logger.error(f"No time and frequency for the title: {e}")
+            self.show_status_message("The time and frequency of the image could not be read: the title is its name")
             return name or "No Image", None
 
     def _add_colorbar(self, ax, im, stretch, vmin_val, vmax_val):

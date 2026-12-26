@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 from ..processing import fits_io
 from ..ui.activity import track_thread
 from ..ui.background import Cancelled, run_in_thread
-from ..ui.errors import ask, show_error, show_warning
+from ..ui.errors import OPEN_FAILED, ask, show_error, show_warning
 from ..ui.previews import previews_folder
 
 logger = logging.getLogger(__name__)
@@ -339,7 +339,7 @@ class RemoteModeMixin:
             show_error(
                 self,
                 "Could not open the connection dialog",
-                "The window could not be opened. Try again; the details say what went wrong.",
+                OPEN_FAILED,
                 traceback.format_exc(),
             )
 

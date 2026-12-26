@@ -28,7 +28,7 @@ from ..solar_context import radio_images as ri
 from ..solar_context.archives import still_growing, utc_today
 from ..ui.activity import ActivityLabel
 from ..ui.download_parts import abandon, abandoned
-from ..ui.errors import show_error
+from ..ui.errors import OPEN_FAILED, show_error
 from ..ui.saving import ask_save_path
 from ..ui.styles import CONTROL_HEIGHT, SPACE_M, SPACE_S, SPACE_XS, set_tone
 from ..ui.widgets import chips, empty_note, link_button
@@ -1023,7 +1023,7 @@ class ContextImagesTabMixin:
         try:
             browser = open_helioviewer(self.window(), **target)
         except Exception as e:
-            show_error(self, "Could not open the Helioviewer browser", "The window could not be opened.", e)
+            show_error(self, "Could not open the Helioviewer browser", OPEN_FAILED, e)
             return None
         browser.time_chosen.connect(self._time_chosen_in_browser)
         return browser

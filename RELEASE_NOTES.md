@@ -40,7 +40,7 @@
 *   **Go On With a Selection**: Compare up to six images in the panes of a new tab, put the frequencies of one time, or three times, into one composite, make a figure of up to 24 for a paper or a video of them, or copy their names.
 
 ### Cubes and Difference Images
-*   **Planes of a Cube**: An image with several channels or times has a control under it, "3 / 64 · 102.30 MHz". Its arrows, or `,` and `.`, step through the planes with the view, the regions and the display as they are; press the name to go to a number, a frequency, a wavelength or a time. Only the first plane could be seen before.
+*   **Planes of a Cube**: An image with several channels or times has a control under it, "Channel 3 / 64 · 102.30 MHz". Its arrows, or `,` and `.`, step through the planes with the view, the regions and the display as they are; press the name to go to a number, a frequency, a wavelength or a time. Only the first plane could be seen before.
 *   **Difference Images**: **Image > Difference** shows the image minus the one before it (**Running**, or **Running over…** so many images or seconds), minus a base, or divided by it. The title names both times, and `[` and `]` go on from difference to difference. In RA/Dec the two are laid on each other by the Sun, which moves 2.5′ an hour there.
 *   **Played Like Images** (Space): The times of a cube, the channels of one that is alone in its folder, and the differences of a folder. **Create video…** films the planes of a cube, too.
 *   **One Plane Alone**: **File > Export image as > Plane of the cube…** saves the plane shown, with its own frequency or time, as FITS or as a CASA image.
@@ -173,7 +173,7 @@
 *   **Saved as Shown**: A cleaned file is what you see: from Range too, with the averaging going on over the pages. Its history names the masks, the flagging and the background.
 *   **RFI Flagging and Background**: The flagging says how much it flags, and leaves what lies beside a blank channel or a gap. Channels of zeros, or in decibels, no longer blacken the spectrum.
 *   **Profile Window**: Light curve and spectrum in one window that follows your clicks and the cleaning. One that you let go of keeps its curves, to compare with the next.
-*   **Export Figure…** (Ctrl+E): The view as PNG or PDF, with round times and frequencies along its axes.
+*   **Export Figure…** (Ctrl+E): The view as PNG, PDF or SVG, with round times and frequencies along its axes.
 *   **Colours a File Opens In**: A few strong interference lines no longer leave the rest almost black, and Log reaches from the lowest to the highest value of the range.
 *   **More Files**: Stokes cubes, `.fits.gz` and `.fz`, frequencies in Hz, times written as text, bands or times out of order.
 *   **Undo and Revert**: Revert takes off masks, Keep boxes, flags, background and averaging in one step that can be undone. It has no key any more: Ctrl+R was the one that exports a region in the main window.

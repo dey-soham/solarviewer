@@ -38,6 +38,12 @@ LITTLE_WORDS = ("a", "an", "of", "the")
 
 
 # --------------------------------------------------------------------- matching
+def _low(text):
+    """``text`` in small letters, and with the hyphen of a keyboard for a dash
+    ("1-99%", "time-distance")."""
+    return text.lower().replace("–", "-")
+
+
 @dataclass(eq=False)
 class Entry:
     """Something the palette finds, and does."""
@@ -57,7 +63,7 @@ class Entry:
     begins: tuple = field(init=False, repr=False)  # where its words start
 
     def __post_init__(self):
-        self.low = self.text.lower()
+        self.low = _low(self.text)
         self.begins = _begins(self.low)
 
     @property
@@ -160,7 +166,7 @@ def found(query, entries, used=(), files=None):
     front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
     nothing is called that, those that say it of what they do ("theme") come
     before those that merely have its letters."""
-    words = query.lower().split()
+    words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
@@ -168,7 +174,7 @@ def found(query, entries, used=(), files=None):
     in_folder = list(files.found(words)) if files is not None else []
     if not in_folder and not any(typed for _points, typed in fits):
         fits = [
-            (max(points, 42 * all(_starts_a_word(word, entry.tip.lower()) for word in words)), False)
+            (max(points, 42 * all(_starts_a_word(word, _low(entry.tip)) for word in words)), False)
             for entry, (points, _typed) in zip(entries, fits)
         ]
     ranked = []
@@ -477,7 +483,7 @@ class CommandPalette(QWidget):
     # ----------------------------------------------------------- what it finds
     def _find(self, query):
         entries = found(query, self._entries, self._used, self._files)
-        self.model.show(entries, query.lower().split())
+        self.model.show(entries, _low(query).split())
         if entries:
             self.list.setCurrentIndex(self.model.index(0))
             self.list.scrollToTop()
