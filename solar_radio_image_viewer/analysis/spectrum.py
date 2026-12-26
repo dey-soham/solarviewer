@@ -22,10 +22,11 @@ from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
 POWER_LAW = "timeSeries/powerLaw", True
-BAND_WIDTH = 60  # px, of a field for a frequency
+BAND_WIDTH = 76  # px, of a field for a frequency: "110.736"
 WITHOUT_LAW = ("x_peak", "y_peak")  # where something is does not go by a power law
 LAW = "value = a × frequency ^ index, by least squares of the logarithms. The error\nis from the scatter of the points round the line"
 ABOVE_ZERO = ".\nOnly values above zero have a logarithm: the others are left out"
+NO_LAW = "no index: fewer than 2 points above zero"
 
 
 class SpectrumPage(Page):
@@ -240,12 +241,18 @@ class SpectrumPage(Page):
             self.axis.mark_on_screen()
 
     def notes(self):
-        """The index of each curve's power law, and what it leaves out."""
+        """The index of each curve's power law and what it leaves out, or why
+        there is none."""
+        if not self._law:
+            return [("", "")] * len(self._entries)
         texts, count = [], int(np.count_nonzero(self._in_band)) if self._entries else 0
-        for key, _region, _curve in self._entries:
-            law = self._laws_shown.get(key) if self._law else None
-            some = f", from {law.count} of {count} points" if law is not None and law.count < count else ""
-            texts.append(("", "") if law is None else (f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
+        for key, *_rest in self._entries:
+            law = self._laws_shown.get(key)
+            if law is None:
+                texts.append((NO_LAW, LAW + ABOVE_ZERO))
+                continue
+            some = f", from {law.count} of {count} points" if law.count < count else ""
+            texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
         return texts
 
     # ------------------------------------------------- what of it is written down

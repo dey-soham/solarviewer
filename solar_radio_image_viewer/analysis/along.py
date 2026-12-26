@@ -160,10 +160,15 @@ class FrequencyAxis(Axis):
         return "Frequency (MHz)"
 
     def name_on_screen(self):
-        """The same with the time that is on screen, for the plot there."""
+        """The same with the time that is on screen, for the plot there, and
+        at how many of the frequencies there is an image of it."""
         track, model = self.model.track_on_screen(), self.model
         at = model.place_on(track) if track is not None and model.timed else None
-        return self.name() if at is None else f"{self.name()} · at {self.page.time_text(track.x[at])} UT"
+        if at is None:
+            return self.name()
+        there = self.images() >= 0 if not self.channels else np.ones(1, bool)
+        some = "" if there.all() else f" · {np.count_nonzero(there)} of {len(there)} frequencies"
+        return f"{self.name()} · at {self.page.time_text(track.x[at])} UT{some}"
 
     def said_when(self):
         """Of which time the values are, for a file's head."""
