@@ -136,7 +136,8 @@ class MainWindowMixin:
                 self._use_server(None)  # the main window's image is on this computer
             self._take_files(path)
         self._copy_viewer_settings(main_window)
-        self._set_fixed_range(self._viewer_range(tab))
+        if tab.difference is None or tab.compared is not None:  # (else its range is of no difference)
+            self._set_fixed_range(self._viewer_range(tab))
         self._copy_viewer_look(main_window)
         self._take_viewer_composite(tab)
         self._copy_visible_area(tab)
@@ -189,11 +190,36 @@ class MainWindowMixin:
 
         self.radial_combo.setCurrentIndex(max(0, self.radial_combo.findData(tab.radial_filter)))
         self.background_check.setChecked(tab.background_subtracted and tab.has_background())
+        self._take_viewer_difference(tab)
 
         _, coordinates, unit = viewer_image(main_window)
         self.coordinates_combo.setCurrentIndex(self.coordinates_combo.findData(coordinates))
         self.unit_combo.setCurrentIndex(self.unit_combo.findData(unit))
         self.wcs_coords_check.setChecked(tab.current_wcs is not None)
+
+    def _take_viewer_difference(self, tab):
+        """The frames show what ``tab`` shows of its images: these themselves,
+        or as a difference with the same other ones."""
+        asked = tab.difference
+        self.difference_combo.setCurrentIndex(self.difference_combo.findData(asked.kind if asked else "none"))
+        self._settle_look()
+        if asked is None:
+            return
+        if tab.compared is None:  # (what it shows is the base itself, say)
+            self._show_look_of_change()
+        elif itself := tab.controls_of_image():
+            self._looks["image"] = self._look_with(*itself)
+        if asked.kind == "running":
+            self.difference_over_combo.setCurrentText("seconds" if asked.seconds else "images")
+            self.difference_steps_spinbox.setValue(asked.steps)
+            self.difference_seconds_spinbox.setValue(asked.seconds or self.difference_seconds_spinbox.value())
+            return
+        base, plane = tab.base_shown()
+        if self.remote is not None:  # (there: that is of the copy here)
+            base = tab._file_list[tab.base_place()] if tab.base_place() >= 0 else ""
+        elif base and tab.plane_count > 1:
+            base = plane_path(base, plane, tab.planes().kind)
+        self.difference_base_edit.setText(base)
 
     def _begin_with_field(self, tab):
         """The view that a composite in ``tab`` begins with is the region at

@@ -2,6 +2,8 @@
 Display tab: colours, range, stretch, size, coordinates and unit.
 """
 
+import posixpath
+
 from PyQt5.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -14,11 +16,13 @@ import matplotlib.pyplot as plt
 from ...core.presets import get_preset, resolve_cmap
 from ...processing.colormaps import ensure_solar_colormaps
 from ...processing.instruments import of_coronagraph
+from ...processing.planes import cube_of
 from ...processing.radial_filter import MODES
 from ...ui.background import Cancelled, run_in_background
-from ...ui.looks import RADIO_COLORMAPS
+from ...ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS, difference_look, usual_look
+from ...ui.open_image import choose_image
 from ...ui.stretch_combo import StretchCombo
-from ...ui.widgets import DecimalSpinBox, NumberEdit, segmented
+from ...ui.widgets import DecimalSpinBox, NumberEdit, PathEdit, segmented
 from ..coordinates import COORDINATE_NAMES, COORDINATES, ConversionError
 from ..creator import reference_range
 from ..frame_data import UNITS, why_no_unit
@@ -45,6 +49,22 @@ RANGES = (
 
 FIXED, PER_FRAME, GLOBAL = range(3)  # range_mode_combo's items
 
+# What a frame shows of its image: (text, options["difference"]). Saved
+# settings have the texts, of which the first word counts
+DIFFERENCES = (
+    ("None", "none"),
+    ("Running (each frame minus the one before)", "running"),
+    ("Base (each frame minus the base)", "base"),
+    ("Ratio (each frame divided by the base)", "ratio"),
+)
+# Whose colours and range that has, and the controls these are in
+LOOKS = {"none": "image", "running": "difference", "base": "difference", "ratio": "ratio"}
+LOOK_WIDGETS = (
+    "colormap_combo", "stretch_combo", "gamma_spinbox", "range_mode_combo", "vmin_spinbox", "vmax_spinbox",
+    "lower_percentile_spinbox", "upper_percentile_spinbox",
+)
+OF_CHANGE = 0.1, 99.9  # the percentiles of a difference (ui.looks.DIFFERENCE_RANGE)
+
 
 class DisplayTabMixin:
     """Display tab: colours, range, stretch, size, coordinates and unit. Mixed into VideoCreationDialog."""
@@ -67,10 +87,7 @@ class DisplayTabMixin:
 
         self.colormap_combo = QComboBox()
         ensure_solar_colormaps()
-        # The main window's first choices, then all there are
-        self.colormap_combo.addItems(RADIO_COLORMAPS)
-        self.colormap_combo.insertSeparator(self.colormap_combo.count())
-        self.colormap_combo.addItems(sorted(set(plt.colormaps()) - set(RADIO_COLORMAPS), key=str.lower))
+        self._offer_colormaps(RADIO_COLORMAPS)
         self.colormap_combo.setMaxVisibleItems(18)
         self.colormap_combo.setToolTip(
             "Colours from the lowest value to the highest: the usual ones first,\n"
@@ -97,19 +114,7 @@ class DisplayTabMixin:
         self._preset_row = controls_row(self.preset_button, stretch=True)
         form.addRow(hint("Preset"), self._preset_row)
 
-        self.difference_combo = QComboBox()
-        for text, mode in (
-            ("None", "none"),
-            ("Running (each frame minus the previous)", "running"),
-            ("Base (each frame minus the first)", "base"),
-        ):
-            self.difference_combo.addItem(text, mode)
-        self.difference_combo.setToolTip(
-            "Difference movies show what changes. Auto ranges become symmetric\n"
-            "about zero; a diverging colormap (e.g. RdBu_r, coolwarm) suits them.\n"
-            "A running difference starts at the second frame."
-        )
-        form.addRow(hint("Difference"), self.difference_combo)
+        self._create_difference_rows(form)
 
         # For coronagraph images, as in the main window
         self.radial_combo = QComboBox()
@@ -137,10 +142,74 @@ class DisplayTabMixin:
             )
         }
 
+        self._settle_look()
+
         self.colorbar_check = QCheckBox("Show colorbar")
         self.colorbar_check.setChecked(True)
         self.colorbar_check.setToolTip("The colours and the values they stand for, beside the image")
         form.addRow(hint(""), self.colorbar_check)
+
+    def _create_difference_rows(self, form):
+        self.difference_combo = QComboBox()
+        for text, kind in DIFFERENCES:
+            self.difference_combo.addItem(text, kind)
+        self.difference_combo.setToolTip(
+            "Show what changes, as Image > Difference does in the main window: each\n"
+            "image less another of its frequency, laid on it by the Sun. Auto ranges\n"
+            "reach as far to both sides of no change. The base is no frame, nor is an\n"
+            "image with none before it. Contours and the line plot stay those of the\n"
+            "images themselves."
+        )
+        self.difference_combo.currentIndexChanged.connect(self._follow_display_choices)
+        self.difference_combo.activated.connect(self._change_look)
+        form.addRow(hint("Difference"), self.difference_combo)
+
+        self.difference_steps_spinbox, self.difference_seconds_spinbox = QSpinBox(), DecimalSpinBox()
+        self.difference_steps_spinbox.setRange(1, 99999)
+        self.difference_seconds_spinbox.setRange(0.1, 1e7)
+        self.difference_seconds_spinbox.setDecimals(1)
+        self.difference_seconds_spinbox.setValue(60)
+        self.difference_over_combo = QComboBox()
+        self.difference_over_combo.addItems(["images", "seconds"])
+        self.difference_over_combo.currentIndexChanged.connect(self._follow_display_choices)
+        for widget in (self.difference_steps_spinbox, self.difference_seconds_spinbox, self.difference_over_combo):
+            widget.setToolTip(
+                "How far before the image the one is that is subtracted: so many images,\n"
+                "or the one nearest to so many seconds"
+            )
+        for box in (self.difference_steps_spinbox, self.difference_seconds_spinbox):
+            box.setKeyboardTracking(False)
+        self._over_row = controls_row(
+            (self.difference_steps_spinbox, 1), (self.difference_seconds_spinbox, 1), self.difference_over_combo
+        )
+        form.addRow(hint("Over"), self._over_row)
+
+        self.difference_base_edit = PathEdit()
+        self.difference_base_edit.setPlaceholderText("The first image in time")
+        self.difference_base_edit.setToolTip(
+            "The image all others are compared with, of any folder: type, paste or\n"
+            "choose it. Empty for the first in time, at each frequency."
+        )
+        browse = QPushButton("Browse…")
+        browse.setToolTip("Choose the base")
+        browse.clicked.connect(self._browse_base)
+        self._base_row = controls_row((self.difference_base_edit, 1), browse)
+        form.addRow(hint("Base"), self._base_row)
+
+    def _offer_colormaps(self, first):
+        """List all colormaps, those named ``first`` before the others."""
+        combo = self.colormap_combo
+        names = [combo.itemText(index) for index in range(combo.count())]
+        if names[: len(first)] == list(first):
+            return
+        shown, was_blocked = combo.currentText(), combo.blockSignals(True)
+        combo.clear()
+        combo.addItems(first)
+        combo.insertSeparator(combo.count())
+        combo.addItems(sorted(({*plt.colormaps(), *names} - {*first, ""}), key=str.lower))
+        if shown:
+            combo.setCurrentText(shown)
+        combo.blockSignals(was_blocked)
 
     def _create_range_group(self, layout):
         _, form = form_group("Range scaling", layout)
@@ -268,9 +337,21 @@ class DisplayTabMixin:
     def _follow_display_choices(self, *_):
         """Enable what the stretch and the range mode use, and one image but not
         a composite, with tooltips that say why the rest is off."""
+        kind = self._difference()
+        self._visualization_form.show_row(self._over_row, kind == "running")
+        self._visualization_form.show_row(self._base_row, kind in ("base", "ratio"))
+        by_seconds = self.difference_over_combo.currentText() == "seconds"
+        self.difference_steps_spinbox.setVisible(not by_seconds)
+        self.difference_seconds_spinbox.setVisible(by_seconds)
+        self._offer_colormaps(RADIO_COLORMAPS if kind == "none" else DIFFERENCE_COLORMAPS)
         painted, stretch = self._paints_composite(), self.stretch_combo.currentText()
         for widget, tip in self._of_one_image.items():
             enable_with_reason(widget, not painted, tip, OWN_COLOURS)
+        if not painted:
+            enable_with_reason(
+                self.preset_button, kind == "none", self._of_one_image[self.preset_button],
+                "For the images themselves: a difference has colours and a range of its own",
+            )
         enable_with_reason(
             self.gamma_spinbox,
             stretch == "power" and not painted,
@@ -340,9 +421,71 @@ class DisplayTabMixin:
             why = reasons[0] if reasons and all(reasons) else ""
             set_item_enabled(self.unit_combo, index, not why, f"The image {why}")
 
+    # ---------- Differences ----------
+
     def _difference(self):
-        """Which images are subtracted: none where a composite has their place."""
+        """What the frames show of their images: "none" where a composite has
+        their place."""
         return "none" if self._paints_composite() else self.difference_combo.currentData()
+
+    def _difference_options(self):
+        """What the video's options say of it (see frame_difference.asked_of)."""
+        kind = self._difference()
+        if kind == "none":
+            return {"difference": kind}
+        if kind != "running":
+            return {"difference": kind, "difference_base": self.difference_base_edit.text().strip()}
+        if self.difference_over_combo.currentText() == "seconds":
+            return {"difference": kind, "difference_seconds": self.difference_seconds_spinbox.value()}
+        return {"difference": kind, "difference_steps": self.difference_steps_spinbox.value()}
+
+    def _browse_base(self):
+        typed = cube_of(self.difference_base_edit.text().strip())[0]
+        if self.remote is not None:
+            path = self._pick_remote("file", posixpath.dirname(typed) or self.input_directory_edit.text().strip())
+        else:
+            path = choose_image(self, "Choose the base", self.get_smart_start_directory(typed))
+        if path:
+            self.difference_base_edit.setText(path)
+
+    def _settle_look(self):
+        """The colours and the range in the controls are those of what is chosen
+        as Difference: so they are after settings were taken over."""
+        self._look, self._looks = LOOKS[self.difference_combo.currentData()], {}
+
+    def _change_look(self, *_):
+        """The user went over to a difference, to a ratio or back: to the colours
+        and the range that had here last, or has in the main window at first (a
+        range of the images themselves has no change in it)."""
+        before, self._look = self._look, LOOKS[self.difference_combo.currentData()]
+        if self._look == before:
+            return
+        values = self._settings_state()["widgets"]
+        self._looks[before] = {name: values[name] for name in LOOK_WIDGETS}
+        if self._look in self._looks:
+            self._apply_widget_values(self._looks[self._look])
+        elif self._look == "image":
+            self._apply_widget_values(self._look_with(*usual_look()))
+        else:
+            self._show_look_of_change()
+
+    def _look_with(self, stretch, colormap, gamma):
+        """The values of LOOK_WIDGETS of images in these colours, with the
+        range a new window finds."""
+        look = {name: self._defaults["widgets"][name] for name in LOOK_WIDGETS}
+        return {**look, "stretch_combo": stretch, "colormap_combo": colormap, "gamma_spinbox": gamma}
+
+    def _show_look_of_change(self):
+        """The colours and the range that a difference opens with in the main
+        window, found in each frame."""
+        stretch, colormap, gamma = difference_look(self._look == "ratio")
+        self.colormap_combo.setCurrentText(colormap)
+        self.stretch_combo.setCurrentText(stretch)
+        self.gamma_spinbox.setValue(gamma)
+        for box, share in zip((self.lower_percentile_spinbox, self.upper_percentile_spinbox), OF_CHANGE):
+            box.setValue(share)
+        if self.range_mode_combo.currentIndex() == FIXED:
+            self.range_mode_combo.setCurrentIndex(PER_FRAME)
 
     # ---------- Range ----------
 

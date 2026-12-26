@@ -19,6 +19,7 @@ those of the image first (coordinates/same_place.py).
 import logging
 import math
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from itertools import takewhile
@@ -409,7 +410,7 @@ def compare(read, against, imagename, threshold, rms_box, target_size, sun_radiu
     try:
         if against.path and (error := read_frame(against.path).error):
             raise NotAlike(f"{_name(against.path)} cannot be read: {error}")
-        path, at = _the_other(source, plane, against)
+        path, at = other_plane(source, plane, against)
         inputs = threshold, rms_box, target_size, sun_radius
         return _compared(read, against.difference.kind, imagename, (source, plane), (path, at), inputs)
     except NotAlike as e:
@@ -423,7 +424,7 @@ def compare(read, against, imagename, threshold, rms_box, target_size, sun_radiu
     return read._replace(refused=reason)
 
 
-def _the_other(source, plane, against):
+def other_plane(source, plane, against):
     """The (path, plane) the ``plane`` of the image ``source`` is compared
     with. In a cube of times the image before is in the cube itself. A cube
     of channels is compared channel by channel with that of another time; the
@@ -494,21 +495,29 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
     if not uses_rms(stokes) and own.unit != other.unit:
         raise NotAlike(f"{name} is in {other.unit or 'no unit'}, this image in {own.unit or 'no unit'}")
 
-    sides = _side(source, own_plane, own), _side(path, plane, other)
-    moved = _sun_moved(*sides)
-    reference, laid = _read_like(path, plane, (imagename, read.plane), source, moved, stokes, *inputs)
+    sides = side_of(source, own_plane), side_of(path, plane)
+    reference, laid = _read_like(path, plane, (imagename, read.plane), source, sun_moved(*sides), stokes, *inputs)
     if reference.shape != read.pix.shape:
         raise NotAlike(f"{name} is read in other pixels than this image")
-    # (an image of light reaches to its edges: no box there has but noise)
-    floor = 3 * calm_noise(reference) if kind == "ratio" and own.frequency is None else None
-    pix = difference(read.pix, reference, kind, floor)
-    if stokes == "PANG":  # (angles of directions without a sense: 89 and -89 degrees are 2 apart)
-        pix = (pix + 90) % 180 - 90
+    pix = pixels_compared(read.pix, reference, kind, stokes, of_light=own.frequency is None)
     return read._replace(pix=pix, compared=Compared(kind, *sides, laid))
 
 
-def _side(path, plane, frame):
-    planes = image_planes(path)
+def pixels_compared(pix, reference, kind, stokes, of_light):
+    """``pix`` less ``reference`` or divided by it, as a Difference of that
+    ``kind`` has them: both [x, y], of the ``stokes`` product, and of images
+    ``of_light`` or of a radio frequency."""
+    # (an image of light reaches to its edges: no box there has but noise)
+    floor = 3 * calm_noise(reference) if kind == "ratio" and of_light else None
+    pix = difference(pix, reference, kind, floor)
+    if stokes == "PANG":  # (angles of directions without a sense: 89 and -89 degrees are 2 apart)
+        pix = (pix + 90) % 180 - 90
+    return pix
+
+
+def side_of(path, plane):
+    """The ``plane`` of the image ``path`` as a :class:`Side`."""
+    planes, frame = image_planes(path), read_frame(path)
     frequency = planes.frequency_text(plane) if planes.axes else ""
     if not frequency and frame.frequency is not None:
         frequency = f"{frame.frequency / 1e6:.2f} MHz"
@@ -522,23 +531,33 @@ def _read_like(path, plane, shown, source, moved, stokes, threshold, rms_box, ta
     """The pixels of the ``plane`` of the image ``path`` as ``shown``, an
     image and its plane, is: at the same places, and in its unit, both of
     which can be others than those of ``source``, the file that was opened.
-    And by what they were laid on its pixels, "" if they lie there, and the
-    Sun has not ``moved`` between them."""
-    inputs, laid = (stokes, threshold, rms_box, target_size, None, sun_radius), ""
-    turned = shown[0] != source and sky_frame(shown[0]) != sky_frame(source)
-    if turned or not _same_pixels(path, source) or moved:
-        from ..coordinates.same_place import lay_on
-
-        with session_folder("reference") as folder:
-            reference = os.path.join(folder, "reference.fits")
-            laid = lay_on(path, plane, *shown, reference)
-            read = read_image(reference, *inputs)
-    else:
-        read = read_image(path, *inputs, plane)
+    And by what they were laid on its pixels (see laid_on)."""
+    with laid_on(path, plane, shown, source, moved) as (reference, at, laid):
+        read = read_image(reference, stokes, threshold, rms_box, target_size, None, sun_radius, at)
     unit = unit_name(brightness_unit(shown[0]))
     if uses_rms(stokes) or unit == unit_name(brightness_unit(source)):
         return read.pix, laid
     return read.pix * unit_factor(path, _header(path), "K" if unit == "K" else "Jy/beam"), laid
+
+
+@contextmanager
+def laid_on(path, plane, shown, source, moved):
+    """(a file, the number of a plane in it, by what it was laid there): the
+    ``plane`` of the image ``path`` at the places of the pixels of ``shown``,
+    an image and its plane, which is ``source`` or a copy of that in the other
+    sky frame. It is itself, laid by "", where its pixels lie there and the
+    Sun has not ``moved`` between them; else a file that goes when the block
+    ends. Raises NotAlike if it cannot be laid there."""
+    turned = shown[0] != source and sky_frame(shown[0]) != sky_frame(source)
+    if not turned and _same_pixels(path, source) and not moved:
+        yield path, plane, ""
+        return
+    from ..coordinates.same_place import lay_on
+
+    with session_folder("reference") as folder:
+        reference = os.path.join(folder, "reference.fits")
+        laid = lay_on(path, plane, *shown, reference)
+        yield reference, 0, laid
 
 
 def _header(path):
@@ -549,7 +568,7 @@ def _header(path):
     return {"BUNIT": info.brightness_unit, "FREQ": plane_frequency(None, info.csys_record)}
 
 
-def _sun_moved(own, other):
+def sun_moved(own, other):
     """Whether the Sun went so far through the sky between two images (each a
     Side) that it is seen: at one RA and Dec they show other places of it. In
     Solar X/Y they do not."""

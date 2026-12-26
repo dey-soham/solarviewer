@@ -112,6 +112,10 @@ class PresetsMixin:
         "unit_combo",
         "wcs_coords_check",
         "difference_combo",
+        "difference_over_combo",
+        "difference_steps_spinbox",
+        "difference_seconds_spinbox",
+        "difference_base_edit",
         "radial_combo",
         "background_check",
         "track_rotation_check",
@@ -209,6 +213,7 @@ class PresetsMixin:
             self._use_server(None)
         self._offer_composite(state.get("composite"))
         self._apply_widget_values({**self._defaults["widgets"], **state.get("widgets", {})})
+        self._settle_look()
         self.viewer_plane = tuple(state.get("plane") or (0, None))
         self._excluded_frames = set(state.get("excluded_frames", []))
         self._set_rms_box(state.get("rms_box"))
@@ -256,6 +261,8 @@ class PresetsMixin:
             elif name == "stretch_combo":
                 key = "histeq" if value.lower() == "histogram equalization" else value.lower()
                 widget.setCurrentIndex(max(0, widget.findData(key)))  # (1.3 kept the names)
+            elif name == "difference_combo":  # (1.3 had other words in brackets)
+                widget.setCurrentIndex(max(0, widget.findText(value.partition(" ")[0], Qt.MatchStartsWith)))
             elif isinstance(widget, QLineEdit) and not isinstance(widget, NumberEdit):
                 widget.setText(value)
             elif isinstance(widget, QComboBox):

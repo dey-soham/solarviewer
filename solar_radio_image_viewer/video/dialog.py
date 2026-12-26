@@ -292,7 +292,7 @@ class VideoCreationDialog(
             "coordinates": self.coordinates_combo.currentData(),
             "coordinate_cache": self._coordinate_cache,
             "unit": self.unit_combo.currentData(),
-            "difference": self._difference(),
+            **self._difference_options(),
             "radial_filter": self.radial_combo.currentData(),
             "subtract_background": self.background_check.isChecked(),
             # Overlays
