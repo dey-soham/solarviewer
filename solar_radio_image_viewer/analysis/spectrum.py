@@ -25,6 +25,7 @@ POWER_LAW = "timeSeries/powerLaw", True
 BAND_WIDTH = 60  # px, of a field for a frequency
 WITHOUT_LAW = ("x_peak", "y_peak")  # where something is does not go by a power law
 LAW = "value = a × frequency ^ index, by least squares of the logarithms. The error\nis from the scatter of the points round the line"
+ABOVE_ZERO = ".\nOnly values above zero have a logarithm: the others are left out"
 
 
 class SpectrumPage(Page):
@@ -168,14 +169,18 @@ class SpectrumPage(Page):
             )))
         return entries
 
+    @property
+    def _in_band(self):
+        """Whether each frequency is one of those the power law is to go through."""
+        frequencies, (low, high) = self.axis.frequencies, self.band or (0, math.inf)
+        return (frequencies >= low * (1 - 1e-9)) & (frequencies <= high * (1 + 1e-9))
+
     def _laws(self, entries):
         """{key: the PowerLaw through the points of the band} of the curves
         that have one."""
         if not self._law:
             return {}
-        frequencies = self.axis.frequencies
-        low, high = self.band or (0, math.inf)
-        inside = (frequencies >= low * (1 - 1e-9)) & (frequencies <= high * (1 + 1e-9))
+        frequencies, inside = self.axis.frequencies, self._in_band
         laws = {key: fit_power_law(frequencies[inside], curve.values[inside]) for key, _region, curve in entries}
         return {key: law for key, law in laws.items() if law is not None}
 
@@ -235,11 +240,12 @@ class SpectrumPage(Page):
             self.axis.mark_on_screen()
 
     def notes(self):
-        """The index of each curve's power law."""
-        texts = []
+        """The index of each curve's power law, and what it leaves out."""
+        texts, count = [], int(np.count_nonzero(self._in_band)) if self._entries else 0
         for key, _region, _curve in self._entries:
             law = self._laws_shown.get(key) if self._law else None
-            texts.append(("", "") if law is None else (f"index {index_text(law)}", LAW))
+            some = f", from {law.count} of {count} points" if law is not None and law.count < count else ""
+            texts.append(("", "") if law is None else (f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
         return texts
 
     # ------------------------------------------------- what of it is written down
