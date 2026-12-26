@@ -51,7 +51,7 @@ from .colour_mixing import (
     side_by_side,
 )
 from .composite_images import bright_part, contour, worked_out
-from .composite_rules import Range, facts_of
+from .composite_rules import CLEAR, LEVELS, Range, facts_of
 from .image_meta import image_header
 from .instruments import MAGNETOGRAPHS, detect_instrument, is_browse_image, is_coronagraph
 from .layer_geometry import beam_on, onto, place_of, source_pixels
@@ -509,9 +509,10 @@ class Drawing:
         return _round([self._frame(image, ring) for image, ring in zip(self._images, rings) if image is not None])
 
     def field(self):
-        """The view to begin with, a square: the Sun's disk and every source
-        down to a quarter of its peak, but no more than the images cover; round
-        a coronagraph's picture, all of that. None if nothing is drawn."""
+        """The view to begin with, a square: the Sun's disk and the sources
+        (bright_part) down to a quarter of the peak, but no more than the images
+        cover; round a coronagraph's picture, all of that. None if nothing is
+        drawn."""
         composite, place, facts = self.composite, self.place, self.facts
         outer = max((facts.pictures[i].ring[1] or 0 for i in facts.under), default=0)
         if outer > 2 and place.shows_the_sun:
@@ -523,7 +524,7 @@ class Drawing:
             whole = self.extent()
             return whole and _square(whole)
         boxes = [_box(*place.limb())] if place.shows_the_sun else []
-        boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD))) for image in shown]
+        boxes += [_box(*onto(image.place, place, *bright_part(image, FIELD, LEVELS[0], CLEAR))) for image in shown]
         return _within(_square(_round(boxes), MARGIN), _square(_round([self._frame(image) for image in shown])))
 
     def _frame(self, image, outer=None):

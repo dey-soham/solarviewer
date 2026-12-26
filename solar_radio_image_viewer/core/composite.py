@@ -183,7 +183,8 @@ class CompositeMixin:
     _composite_stays = False  # the pane goes to another image of its composite, which stays as it is
     _composite_server = None  # where images on a server are looked for
     _composite_note = ""  # why it is not on screen
-    composite_ranges = None  # what its images are drawn in while a movie goes on (Composite.held)
+    # What its images are drawn in while a movie goes on (Composite.held), () for each in its own
+    composite_ranges = None
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
     _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
     _view_carried = False  # those are of the image before, and the user had not moved the view of that
@@ -366,7 +367,7 @@ class CompositeMixin:
     def hold_composite(self, ranges):
         """The images of the composite are drawn in these ``ranges``
         (Composite.held) while a movie goes on in them, and with None each in
-        its own again."""
+        its own again; (): each in its own, in a movie."""
         if ranges == self.composite_ranges:
             return
         self.composite_ranges = ranges

@@ -425,11 +425,18 @@ def _contour(image, level):
     return found
 
 
-def bright_part(image, share):
-    """The corners, pixels (x, y), of the box that holds what an image has
-    above this ``share`` of its peak."""
+def bright_part(image, share, main, clear):
+    """The corners, pixels (x, y), of the box that holds the sources of an image
+    down to this ``share`` of its peak, or to ``clear`` times its noise: the
+    strongest, and those that reach ``main`` of the peak and are as clear.
+    (At low frequencies the weaker ones far out are noise and sidelobes.)"""
+    from scipy.ndimage import label
+
     rows, side = image.pyramid.smaller(1024)
-    left, right, bottom, top = _bounds(rows >= share * float(np.fmax.reduce(rows, axis=None)))
+    peak, noise = float(np.fmax.reduce(rows, axis=None)), clear * image.sigma
+    parts, _count = label(rows >= min(max(share * peak, noise), main * peak), np.ones((3, 3)))
+    sources = np.unique(parts[rows >= min(max(main * peak, noise), peak)])
+    left, right, bottom, top = _bounds(np.isin(parts, sources))
     x, y = np.array([left, left, right, right]), np.array([bottom, top, bottom, top])
     return (x + 0.5) * side - 0.5, (y + 0.5) * side - 0.5
 
