@@ -136,9 +136,14 @@ class WindowDialogsMixin:
                 with busy("Opening Create video…", self):
                     from ..video.dialog import VideoCreationDialog
 
-                    # Store reference to prevent garbage collection
-                    self._video_dialog = VideoCreationDialog(self, self._current_file())
-                    self._video_dialog.show()
+                    self._video_dialog = video = VideoCreationDialog(self, self._current_file())
+
+                    def gone():
+                        if self._video_dialog is video:
+                            self._video_dialog = None
+
+                    video.destroyed.connect(gone)
+                    self._show_and_keep(video)
             if only:
                 self._video_dialog.take_only(only, limits)
         except Exception:
