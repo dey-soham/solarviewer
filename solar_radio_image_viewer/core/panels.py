@@ -65,6 +65,7 @@ from ..ui.widgets import (
     toggle_row,
     vrule,
 )
+from .figure_toolbar import _CanvasBar
 from .loading import BEAM_TIP
 from .presets import AUTO_RANGES
 from .session import SUFFIX
@@ -218,11 +219,12 @@ class PanelsMixin:
     def create_top_bar(self):
         """The bar above the image: the file, Stokes, the threshold, the
         colormap and the stretch. Returns the widget."""
-        bar = QFrame()
+        bar = _CanvasBar()
         bar.setObjectName("TopBar")
         layout = QHBoxLayout(bar)
         layout.setContentsMargins(14, 7, 14, 7)
         layout.setSpacing(14)
+        rules = vrule(), vrule()
 
         # The file: typed or pasted and entered, or chosen with the icon
         self.dir_entry = PathEdit()
@@ -244,7 +246,7 @@ class PanelsMixin:
         self.browse_action.setToolTip("Open a FITS file or CASA image (Ctrl+O)")
         self.browse_action.triggered.connect(self.select_file_or_directory)
         layout.addWidget(self.dir_entry, 1)
-        layout.addWidget(vrule())
+        layout.addWidget(rules[0])
 
         # Stokes
         self.stokes_label = QLabel("Stokes")
@@ -302,7 +304,10 @@ class PanelsMixin:
         layout.addWidget(limit_label)
         layout.addWidget(self.sun_limit_entry)
         take_comma(self.threshold_entry, self.sun_limit_entry)
-        layout.addWidget(vrule())
+        layout.addWidget(rules[1])
+        # Where the window has no room for all of it (a laptop at 200%) the
+        # words go, which the buttons, the units and the tooltips say as well
+        bar.optional = [[*rules, self.stokes_label], [thresh_label, limit_label]]
         # Both apply to the ratios and the angle only: greyed for the rest. (Hidden,
         # they would move the Stokes buttons under the pointer as one picks.)
         self._threshold_controls = {
