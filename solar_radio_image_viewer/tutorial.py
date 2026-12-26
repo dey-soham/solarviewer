@@ -1208,9 +1208,9 @@ SECTIONS = (
             "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
             "takes them as text).",
             "**Image at cursor** (it shows the time, as **Image at 10:42:05**) shows, in SolarViewer's "
-            "current tab, the image of that tab's folder nearest that time (and frequency). It needs "
-            "the viewer opened from SolarViewer and an image of the series open there. A click on "
-            "the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "current tab, the image of that tab's folder nearest that time (and frequency; a cube at its "
+            "channel nearest that). It needs the viewer opened from SolarViewer and an image of the series "
+            "open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
         )),
         Heading("Clean and save"),
         Bullets((
