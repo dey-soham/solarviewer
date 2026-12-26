@@ -11,6 +11,11 @@ outlasts a moment, a pill low in the window says what it is, with a spinner:
     task.update(done=3, total=12)   # any thread
     task.finish()
 
+``over`` is the part of the window that the work is about, such as a preview
+that is being drawn: the pill lies low in that part instead. A window can name
+the part for all of its work, as the main window does the images: the widget
+that its ``activity_area()`` returns.
+
 ``blocking=True`` (the default, for work on the GUI thread) also sets the wait
 cursor; ``busy()`` in ``ui.busy`` is this without a label. Use
 ``blocking=False`` for work in a thread or process that leaves the window
@@ -42,10 +47,11 @@ import weakref
 from contextlib import contextmanager
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QObject, QRectF, Qt, QTimer, pyqtSignal
+from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QPainter
 from PyQt5.QtWidgets import (
     QApplication,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QSplashScreen,
@@ -142,7 +148,7 @@ class Activity:
     be called from any thread; ``finish`` from the GUI thread, more than once
     if need be."""
 
-    def __init__(self, label, window=None, blocking=False):
+    def __init__(self, label, window=None, blocking=False, over=None):
         self.label = label or DEFAULT_LABEL
         self.done = None
         self.total = None
@@ -150,6 +156,7 @@ class Activity:
         self.finished = False
         self.begun = time.monotonic()
         self.window = weakref.ref(window) if window is not None else None
+        self._over = weakref.ref(over) if over is not None else None
 
     @property
     def place(self):
@@ -157,6 +164,11 @@ class Activity:
         has gone, or its wrapper has) the one in front."""
         window = self.window() if self.window is not None else None
         return window if _alive(window) else _front_window()
+
+    @property
+    def over(self):
+        """The widget of that window to show over (see _part_of)."""
+        return _part_of(self.place, self._over() if self._over is not None else None)
 
     @property
     def text(self):
@@ -216,8 +228,32 @@ class _Part(Activity):
         pass
 
 
+def _part_of(window, part=None):
+    """The widget of ``window`` that a pill lies over: the ``part`` that the
+    work is about, else the one that the window names for all its work, else
+    the window itself; as far as it can be seen."""
+    named = getattr(window, "activity_area", None)
+    for find in (lambda: part, named):
+        widget = find() if find is not None else None
+        if _alive(widget) and widget.isVisible() and widget.window() is window:
+            return widget
+    return window
+
+
+def _room(window, over):
+    """What a pill over ``over`` lies low in, as a rectangle of ``window``,
+    and how far above its foot. A notice there (ui.notice) stays uncovered."""
+    room = QRect(over.mapTo(window, QPoint(0, 0)), over.size())
+    above = indicator.PILL_ABOVE_BOTTOM if over is window else indicator.PILL_ABOVE_LABELS
+    for notice in window.findChildren(QFrame, "Notice", Qt.FindDirectChildrenOnly):
+        if not notice.isHidden() and notice.geometry().intersects(room):
+            room.setBottom(notice.y() - 1)
+            above = indicator.PILL_ABOVE_NOTICE
+    return room, above
+
+
 class _Pill(QWidget):
-    """The pill itself, over a window's contents."""
+    """The pill itself, over a window's contents or a part of them."""
 
     def __init__(self, window):
         super().__init__(window)
@@ -228,22 +264,34 @@ class _Pill(QWidget):
         self.text = ""
         self.fraction = None
         self.shown_at = 0.0
+        self._over = None
         self.hide()
-        window.installEventFilter(self)
 
-    def present(self, text, fraction):
+    def present(self, text, fraction, over):
+        """Say ``text``, low in the middle of ``over``: the window, or a widget in it."""
         self.text = text
         self.fraction = fraction
-        self.setGeometry(pill_rect((self.window().width(), self.window().height()), text, self.font()))
+        if self._over is None or self._over() is not over:
+            self._over = weakref.ref(over)
+            over.installEventFilter(self)
+        self.settle()
         if not self.isVisible():
             self.shown_at = time.monotonic()
             self.show()
         self.raise_()
         self.update()
 
+    def settle(self):
+        """Take its place as things are now."""
+        over = self._over()
+        if not _alive(over):
+            return
+        room, above = _room(self.window(), over)
+        self.setGeometry(pill_rect((room.width(), room.height()), self.text, self.font(), above).translated(room.topLeft()))
+
     def eventFilter(self, watched, event):
-        if event.type() == QEvent.Resize and self.isVisible():
-            self.present(self.text, self.fraction)
+        if event.type() in (QEvent.Resize, QEvent.Move) and self.isVisible() and watched is self._over():
+            self.settle()
         return False
 
     def paintEvent(self, _event):
@@ -330,34 +378,35 @@ class _Hub(QObject):
     def on_theme(self, _theme):
         self.send_style()
 
-    def _anchor(self, window=None):
-        """The window to show over, for the indicator process."""
-        window = window if _alive(window) else _front_window()
+    def _anchor(self, activity=None):
+        """The window ``activity`` is to be shown on, and which part of the
+        screen it is to be shown over, for the indicator process."""
+        window = activity.place if activity is not None else _front_window()
         if window is None or not window.isVisible() or window.isMinimized():
             return None
-        geometry = window.geometry()
+        room, above = _room(window, activity.over if activity is not None else _part_of(window))
+        room.translate(window.geometry().topLeft())
         return {
             "wid": int(window.winId()),
-            "geometry": [geometry.x(), geometry.y(), geometry.width(), geometry.height()],
+            "geometry": [room.x(), room.y(), room.width(), room.height()],
+            "above": above,
             "active": QApplication.applicationState() == Qt.ApplicationActive,
         }
 
     def _pulse(self):
-        self.pipe.send({"t": "pulse", "anchor": self._anchor(self._current_window())})
+        self.pipe.send({"t": "pulse", "anchor": self._anchor(self._current())})
 
-    def _current_window(self):
-        for activity in reversed(self.activities):
-            if activity.place is not None:
-                return activity.place
-        return None
+    def _current(self):
+        """The latest activity that there is a window for."""
+        return next((activity for activity in reversed(self.activities) if activity.place is not None), None)
 
     # Activities
 
-    def begin(self, label, parent, blocking):
+    def begin(self, label, parent, blocking, over=None):
         if not label and self.activities:
             return _Part(self.activities[-1])
         window = _window_of(parent)
-        activity = Activity(label, window, blocking)
+        activity = Activity(label, window, blocking, over)
         self.activities.append(activity)
         self.ids[activity] = self.next_id
         self.pipe.send(
@@ -365,7 +414,7 @@ class _Hub(QObject):
                 "t": "begin",
                 "id": self.next_id,
                 "label": activity.label,
-                "anchor": self._anchor(window),
+                "anchor": self._anchor(activity),
             }
         )
         self.next_id += 1
@@ -431,7 +480,7 @@ class _Hub(QObject):
                 if outer.total:
                     count = outer
                     break
-        pill.present(pill_text(activity.label, count.done, count.total), count.fraction)
+        pill.present(pill_text(activity.label, count.done, count.total), count.fraction, activity.over)
 
     # Frames
 
@@ -547,16 +596,17 @@ def stop_indicator():
         _the_hub.heart.stop()
 
 
-def begin_activity(label=None, parent=None, blocking=True):
+def begin_activity(label=None, parent=None, blocking=True, over=None):
     """Announce work until the returned :class:`Activity` is finished.
 
     ``parent`` is any widget of the window it belongs to (by default the one
     in front); ``blocking`` is whether it holds up that window, in which case
-    :func:`ui.busy.begin_busy` is the usual way in, for the cursor.
+    :func:`ui.busy.begin_busy` is the usual way in, for the cursor. ``over``
+    is the widget in that window to show it over, if not the whole window.
     """
     if not _gui_thread() or _closed:
         return _NoActivity(label)
-    return _hub().begin(label, parent, blocking)
+    return _hub().begin(label, parent, blocking, over)
 
 
 def activity(label=None, parent=None, blocking=True):
@@ -567,6 +617,13 @@ def activity(label=None, parent=None, blocking=True):
 
         return busy(label, parent)
     return begin_activity(label, parent, blocking=False)
+
+
+def settle_pills():
+    """Something came where a pill may lie: it takes its place again."""
+    for pill in _the_hub.pills.values() if _the_hub is not None else ():
+        if _alive(pill) and pill.isVisible():
+            pill.settle()
 
 
 @contextmanager

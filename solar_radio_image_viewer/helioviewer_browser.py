@@ -2957,6 +2957,10 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         if labels:
             button.setText(labels[1] if short else labels[0])
 
+    def activity_area(self):
+        """Where a pill says what is going on (ui.activity): over the picture."""
+        return getattr(self, "well", None)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._fit_labels()

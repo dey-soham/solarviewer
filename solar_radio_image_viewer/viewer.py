@@ -1582,6 +1582,13 @@ class SolarRadioImageViewerApp(
         else:
             self.theme_action.setText("Switch to dark mode")
 
+    def activity_area(self):
+        """Where the window says what is going on (ui.activity): over the
+        images, clear of the timeline and the bar under them."""
+        tabs = getattr(self, "tab_widget", None)
+        page = tabs.currentPage() if tabs is not None else None
+        return page._grid_host if page is not None else None
+
     def _update_application_palette(self):
         """Restyle the application (palette and stylesheet) for the theme."""
         apply_theme(QApplication.instance())

@@ -1893,6 +1893,10 @@ class MainWindow(
             if isinstance(child, QtWidgets.QWidget):
                 self._setHandCursorRecursive(child)
 
+    def activity_area(self):
+        """Where a pill says what is going on (ui.activity): over the spectrum."""
+        return getattr(self, "canvas", None)
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if hasattr(self, "fileLabel"):

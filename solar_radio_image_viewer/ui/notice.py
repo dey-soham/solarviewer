@@ -10,6 +10,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, QTimer
 from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QFrame, QGridLayout, QLabel, QSizePolicy, QToolButton
 
+from .activity import settle_pills
 from .icons import themed_icon
 from .saving import show_in_folder
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
@@ -126,6 +127,14 @@ class Notice(QFrame):
         height = layout.heightForWidth(width) if layout.hasHeightForWidth() else self.sizeHint().height()
         left = min(max(over.center().x() - width // 2, SPACE_L), window.width() - SPACE_L - width)
         self.setGeometry(left, max(over.bottom() - SPACE_L - height, SPACE_L), width, height)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        settle_pills()  # (one that lies there goes above it)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        settle_pills()
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.Resize and not self.isHidden():

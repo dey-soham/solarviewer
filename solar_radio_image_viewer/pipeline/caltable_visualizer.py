@@ -575,6 +575,10 @@ class VisualizationApp(QMainWindow):
         self.setup_shortcuts()
         set_hand_cursor(self)
 
+    def activity_area(self):
+        """Where a pill says what is going on (ui.activity): over the plots."""
+        return getattr(self.tab_control.currentWidget(), "stack", None)
+
     def setup_shortcuts(self):
         """The keys, for the tab shown (similar to the main window's)."""
 

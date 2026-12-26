@@ -464,7 +464,7 @@ class ExportFigureDialog(QDialog):
     def _begin(self, steps):
         self._stop_drawing()
         self._steps = steps
-        self._activity = begin_activity("Drawing the figure…", self, blocking=False)
+        self._activity = begin_activity("Drawing the figure…", self, blocking=False, over=self.preview)
         self._go_on()
 
     def _go_on(self, for_so_long=AT_ONCE_S):

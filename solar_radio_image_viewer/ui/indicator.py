@@ -33,6 +33,8 @@ PILL_MARGIN = 14  # inside the pill, left and right
 PILL_RING = 18  # its spinner's diameter
 PILL_GAP = 10  # between the spinner and the text
 PILL_ABOVE_BOTTOM = 56  # clear of a status bar
+PILL_ABOVE_LABELS = 72  # over an image: clear of the labels along its foot
+PILL_ABOVE_NOTICE = 8
 PILL_MIN_WIDTH = 120
 PILL_MAX_WIDTH = 460
 PILL_BESIDE = 24  # least room kept at each side of the window
@@ -80,9 +82,9 @@ def pill_text(label, done=None, total=None):
     return label
 
 
-def pill_rect(window, text, font):
-    """Where the pill saying ``text`` goes in a window of size ``window``
-    (width, height): low and in the middle."""
+def pill_rect(window, text, font, above=PILL_ABOVE_BOTTOM):
+    """Where the pill saying ``text`` goes in a window (or a part of one) of
+    size ``window`` (width, height): in the middle, and ``above`` its foot."""
     room = max(PILL_MIN_WIDTH, min(PILL_MAX_WIDTH, window[0] - 2 * PILL_BESIDE))
     wanted = (
         QFontMetrics(font).horizontalAdvance(text) + 1  # (it rounds down, and the text would be shortened)
@@ -93,7 +95,7 @@ def pill_rect(window, text, font):
     width = max(PILL_MIN_WIDTH, min(room, wanted))
     return QRect(
         (window[0] - width) // 2,
-        max(0, window[1] - PILL_HEIGHT - PILL_ABOVE_BOTTOM),
+        max(0, window[1] - PILL_HEIGHT - above),
         width,
         PILL_HEIGHT,
     )
@@ -245,7 +247,8 @@ def _main():
             self.text = pill_text(activity["label"], done, total)
             self.fraction = (done or 0) / total if total else None
             x, y, width, height = monitor.anchor["geometry"]
-            place = pill_rect((width, height), self.text, self.pill_font)
+            above = monitor.anchor.get("above", PILL_ABOVE_BOTTOM)
+            place = pill_rect((width, height), self.text, self.pill_font, above)
             self.width_now = place.width()
             self.setGeometry(x + place.x(), y + place.y(), place.width(), place.height())
             if not self.isVisible():
