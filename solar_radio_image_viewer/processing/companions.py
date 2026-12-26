@@ -205,13 +205,13 @@ def of_that_time(path, folder, files=HERE, cancelled=None):
         if when is None or not times:
             continue
         nearest = min(times, key=lambda one: abs(times[one] - when))
-        apart = _usual_step(times.values())
+        apart = usual_step(times.values())
         if apart is not None and abs((times[nearest] - when).total_seconds()) <= apart / 2:
             break
     return nearest
 
 
-def _usual_step(times):
+def usual_step(times):
     """The median of the seconds between ``times``, None for one time alone."""
     times = sorted(times)
     steps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]) if b > a)
@@ -593,7 +593,7 @@ class Around:
 
     def _cadence(self, there):
         """The usual time between two of the images ``there``, in seconds."""
-        return _usual_step(self.series.frames[i].time for i in there if self.series.frames[i].time)
+        return usual_step(self.series.frames[i].time for i in there if self.series.frames[i].time)
 
     def near(self, when, frequency):
         """The image at ``frequency`` for the composite of an image of another
