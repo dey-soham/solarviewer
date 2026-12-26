@@ -1014,7 +1014,7 @@ def _ask(client, *query):
     with warnings.catch_warnings(record=True) as said:
         warnings.simplefilter("always")
         table = client().search(*query)
-    reasons = [plain_reason(error) for error in table.errors or []]
+    reasons = [plain_reason(error) for error in getattr(table, "errors", None) or []]
     for warning in said:
         # An archive behind the VSO that fails is told in a warning alone, as
         # "VSO-C500 :soap:Server : why" (D4..: one that does not have such data)
