@@ -5,7 +5,9 @@ and a part of the axis chosen by dragging over it.
 """
 
 import math
+import re
 from dataclasses import dataclass, field, replace
+from html import escape
 
 import numpy as np
 import pyqtgraph as pg
@@ -101,6 +103,13 @@ class _ValueAxis(pg.AxisItem):
         self.enableAutoSIPrefix(False)
         self.logarithmic, self.power = False, 0
         self.empty = True  # no value is known: there is nothing to say
+
+    def labelString(self):
+        """Its name in HTML. The raised digits of the font are too small to be
+        read at this size."""
+        raised = f"<span style='font-size: {FONT_META + 3}pt'>\\1</span>"
+        style = "; ".join(f"{name}: {value}" for name, value in self.labelStyle.items())
+        return f"<span style='{style}'>{re.sub('([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)', raised, escape(self.labelText))}</span>"
 
     def tickSpacing(self, minVal, maxVal, size):
         least = abs(maxVal - minVal) * self.APART / max(size, 1)
