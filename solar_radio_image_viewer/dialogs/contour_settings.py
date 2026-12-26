@@ -48,7 +48,7 @@ from ..ui.item_delegates import DisabledItemDelegate
 from ..ui.open_image import choose_image
 from ..ui.stokes_picker import PRODUCTS, offer_correlations, offer_products
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, set_hand_cursor, set_tone, theme_manager, themed
-from ..ui.widgets import DecimalSpinBox, PathEdit, button_bar, dialog_layout, kicker, segmented
+from ..ui.widgets import DecimalSpinBox, PathEdit, as_typed, button_bar, dialog_layout, kicker, segmented
 from .form import (
     BOX_NAMES,
     BOX_NOTE,
@@ -737,7 +737,7 @@ class ContourSettingsDialog(QDialog):
         self.layer_list.blockSignals(True)
         name = self._layer_name(layer)
         item.setText(name)
-        item.setToolTip(f"{name}\nTick to show its contours, untick to hide them")
+        item.setToolTip(as_typed(f"{name}\nTick to show its contours, untick to hide them"))
         item.setIcon(
             swatch_icon(layer.get("pos_color", "white"), theme_manager.palette["text_faint"])
         )

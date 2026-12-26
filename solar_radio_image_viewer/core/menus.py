@@ -39,6 +39,7 @@ from ..ui.recent_files import (
     told_apart,
 )
 from ..ui.styles import theme_manager
+from ..ui.widgets import as_typed
 from .composite_controls import NOT_OF_THIS, needs_of
 from .file_navigation import what_to_open
 from .region_commands import REGIONS, is_region_file
@@ -528,7 +529,7 @@ class MenusMixin:
             name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
             text = f"{name} — {folder}" if folder else name
             action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(path)
+            action.setToolTip(as_typed(path))
             action.setStatusTip(path)
             action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
         if not paths:

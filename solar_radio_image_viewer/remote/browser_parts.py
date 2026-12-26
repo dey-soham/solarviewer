@@ -49,7 +49,7 @@ from PyQt5.QtWidgets import (
 from ..processing.image_meta import header_time
 from ..ui.activity import ActivityLabel, Spinner
 from ..ui.styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, STATUS_DOT, mono_font, theme_manager
-from ..ui.widgets import kicker, kicker_row, rule
+from ..ui.widgets import as_typed, kicker, kicker_row, rule
 
 _ROOT = QModelIndex()  # the one parent of a flat table model
 
@@ -160,6 +160,12 @@ def breakable_path(folder, separator, longest):
     return f"{separator}\u200b".join(
         name if len(name) < longest else breakable(name, longest=longest) for name in names
     )
+
+
+def no_key(name):
+    """``name`` for a button: a "&" in it would underline the letter after it,
+    and be gone."""
+    return name.replace("&", "&&")
 
 
 def elide_name(text, metrics, room):
@@ -712,7 +718,7 @@ class PathBar(QFrame):
         self._stack.addWidget(self.edit)
 
     def _segment(self, text, target):
-        button = QPushButton(text)
+        button = QPushButton(no_key(text))
         button.setObjectName("PathSegment")
         button.setCursor(Qt.PointingHandCursor)
         button.setFocusPolicy(Qt.NoFocus)
@@ -764,7 +770,7 @@ class PathBar(QFrame):
         for n, (name, target) in enumerate(parts):
             separator = self._separator() if n else None
             button = self._segment(name, target)
-            button.setToolTip(target)
+            button.setToolTip(as_typed(target))
             self._items.append((separator, button))
         self._row.addWidget(self._items[0][1])
         self._row.addWidget(self._more_separator)
@@ -790,7 +796,7 @@ class PathBar(QFrame):
             return widget.sizeHint().width() + spacing
 
         last = self._items[-1][1]
-        last.setText(last.property("name"))
+        last.setText(no_key(last.property("name")))
         needed = sum(width(b) + (width(s) if s else 0) for s, b in self._items)
         hidden = 0
         if needed > room and len(self._items) > 2:
@@ -803,7 +809,8 @@ class PathBar(QFrame):
             metrics = last.fontMetrics()
             name = last.property("name")
             fits = metrics.horizontalAdvance(name) - (needed - room)
-            last.setText(metrics.elidedText(name, Qt.ElideMiddle, max(fits, metrics.horizontalAdvance("…") * 8)))
+            room = max(fits, metrics.horizontalAdvance("…") * 8)
+            last.setText(no_key(metrics.elidedText(name, Qt.ElideMiddle, room)))
         for n, (separator, button) in enumerate(self._items):
             shown = not (1 <= n <= hidden)
             button.setVisible(shown)
@@ -815,7 +822,7 @@ class PathBar(QFrame):
             # It goes to the last folder left out
             target = self._items[hidden][1].property("target")
             self._more.setProperty("target", target)
-            self._more.setToolTip(target)
+            self._more.setToolTip(as_typed(target))
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -1053,7 +1060,7 @@ class PlaceRow(QPushButton):
         self.setFocusPolicy(Qt.NoFocus)
         self.setAutoDefault(False)
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
-        self.setToolTip(path)
+        self.setToolTip(as_typed(path))
         self.setProperty("current", "true" if current else "false")
         self.icon_name = icon_name
         self.label = text
@@ -1880,6 +1887,7 @@ class DetailsPanel(QFrame):
         names = QVBoxLayout()
         names.setSpacing(2)
         self.name_label = QLabel()
+        self.name_label.setTextFormat(Qt.PlainText)
         self.name_label.setObjectName("DetailName")
         self.name_label.setWordWrap(True)
         names.addWidget(self.name_label)
@@ -1907,6 +1915,7 @@ class DetailsPanel(QFrame):
         line.addWidget(self.cache_text, 1)
         self._add_row(grid, "Cache", cache, None)
         self.path_value = self._add_row(grid, "Path", QLabel(), "DetailMono")
+        self.path_value.setTextFormat(Qt.PlainText)
         self.path_value.setProperty("muted", "true")
         self.path_value.setWordWrap(True)
         block.addLayout(grid)
@@ -1985,7 +1994,7 @@ class DetailsPanel(QFrame):
         self.scroll.verticalScrollBar().setValue(0)
         line = self.WIDTH - 2 * self.GAP
         self.name_label.setText(breakable(entry.name, longest=self._letters(self.name_label, line)))
-        self.name_label.setToolTip(entry.name)
+        self.name_label.setToolTip(as_typed(entry.name))
         self.type_label.setText(type_text(entry, kind))
         known = has_size(entry, kind)
         self._show_row("Size", known)
@@ -2006,7 +2015,7 @@ class DetailsPanel(QFrame):
         shown = folder if folder.endswith(separator) else folder + separator
         room = self._letters(self.path_value, line - self.LABEL_WIDTH - 10)
         self.path_value.setText(breakable_path(shown, separator, room))
-        self.path_value.setToolTip(shown)
+        self.path_value.setToolTip(as_typed(shown))
 
     @staticmethod
     def _letters(label, width):

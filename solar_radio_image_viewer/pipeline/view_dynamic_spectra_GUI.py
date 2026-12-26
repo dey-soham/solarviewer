@@ -72,6 +72,7 @@ from ..ui.widgets import (
     DecimalSpinBox,
     ElidedLabel,
     ScrollPage,
+    as_typed,
     kicker,
     kicker_row,
     link_button,
@@ -656,7 +657,7 @@ class MainWindow(
                 alike = [other for other in paths if other != path and os.path.basename(other) == name]
                 shown += f"  ·  {folder_apart(path, alike)}"
             action = menu.addAction(shown.replace("&", "&&"))
-            action.setToolTip(path)
+            action.setToolTip(as_typed(path))
             action.triggered.connect(lambda _=False, p=path: self.openFile(p))
         if not paths:
             menu.addAction("No recent spectra").setEnabled(False)

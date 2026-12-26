@@ -11,6 +11,8 @@ everywhere. (The menus grey such commands, with the same words: core/menus.py.)
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QLabel, QMessageBox
 
+from .widgets import as_typed
+
 IMAGE_NEEDED = "Open an image first: File > Open image… (Ctrl+O), or drop one on the window"
 REGION_NEEDED = "Draw a region first, with the Rectangle (B) or Ellipse (E) tool under the image"
 REGIONS_NEEDED = "There are no regions on this image: draw one, or import a region file"
@@ -49,7 +51,8 @@ def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.O
     ``message``, with ``detail`` (an exception or text) for a bug report. The
     title is in the box as well as on its title bar, which some desktops do
     not show. To wait for it, ``exec_()`` it; to show it and go on, give its
-    ``modality``."""
+    ``modality``. (``message`` may hold formatting: names in it go through
+    ``widgets.as_typed``, as the functions below see to themselves.)"""
     box = QMessageBox(icon, title, title, buttons, parent)
     if modality is not None:
         box.setWindowModality(modality)
@@ -66,18 +69,18 @@ def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.O
 
 def show_error(parent, title, message, detail=None):
     """What went wrong: waits until it is read."""
-    message_box(parent, QMessageBox.Critical, title, message, detail).exec_()
+    message_box(parent, QMessageBox.Critical, title, as_typed(message), detail).exec_()
 
 
 def show_warning(parent, title, message, detail=None):
     """What cannot be done as things are, and what to do: waits until it is read."""
-    message_box(parent, QMessageBox.Warning, title, message, detail).exec_()
+    message_box(parent, QMessageBox.Warning, title, as_typed(message), detail).exec_()
 
 
 def ask(parent, title, message, yes, no="Cancel", icon=QMessageBox.Question):
     """Whether to go on, with buttons that say what they do. ``no`` is what
     Enter and Esc press: what cannot be undone takes a click."""
-    box = message_box(parent, icon, title, message, buttons=QMessageBox.NoButton)
+    box = message_box(parent, icon, title, as_typed(message), buttons=QMessageBox.NoButton)
     go_on = box.addButton(yes, QMessageBox.AcceptRole)
     stop = box.addButton(no, QMessageBox.RejectRole)
     box.setDefaultButton(stop)

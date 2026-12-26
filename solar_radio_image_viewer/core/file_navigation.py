@@ -33,6 +33,7 @@ from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.previews import drawer
 from ..ui.recent_files import forget_image, keep_picture, remember_image
+from ..ui.widgets import as_typed
 from .region_commands import REGIONS, is_region_file
 from .session import SESSION, SUFFIX
 
@@ -485,7 +486,7 @@ class FileNavigationMixin:
                 field.textChanged.disconnect(another)
                 field.setToolTip(usual)
 
-            field.setToolTip(f"On the server. Its copy here is {image.copy}\n\n{usual}")
+            field.setToolTip(as_typed(f"On the server. Its copy here is {image.copy}\n\n{usual}"))
             field.textChanged.connect(another)
 
     def copy_is_here(self, path=None):
@@ -772,12 +773,12 @@ class FileNavigationMixin:
         if place >= 0:
             self._file_pos_label.setText(f"{place + 1}/{total}")
             self._file_pos_label.setToolTip(
-                f"File {place + 1} of {total}: {os.path.basename(self._file_list[place])}\n{where}"
+                as_typed(f"File {place + 1} of {total}: {os.path.basename(self._file_list[place])}\n{where}")
             )
         elif opened:
             self._file_pos_label.setText(f"—/{total}")
             self._file_pos_label.setToolTip(
-                (f"The image shown is not in the list of {total}" if total else "No file listed") + f"\n{where}"
+                as_typed((f"The image shown is not in the list of {total}" if total else "No file listed") + f"\n{where}")
             )
         else:
             self._file_pos_label.setText("—/—")

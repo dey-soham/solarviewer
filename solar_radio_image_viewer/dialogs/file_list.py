@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note
+from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
 
 def _files(count):
@@ -133,7 +133,7 @@ class FileListWindow(QDialog):
                     continue
                 item = QListWidgetItem(os.path.basename(path.rstrip("/")))
                 item.setData(Qt.UserRole, path)
-                item.setToolTip(path)
+                item.setToolTip(as_typed(path))
                 self.list.insertItem(row, item)
         finally:
             self.list.setUpdatesEnabled(True)
@@ -162,7 +162,7 @@ class FileListWindow(QDialog):
             if path in (base, self._base):
                 item, name = self.list.item(row), os.path.basename(path.rstrip("/"))
                 item.setText(f"{name} · base" if path == base else name)
-                item.setToolTip(f"{path}\nThe others are compared with this one" if path == base else path)
+                item.setToolTip(as_typed(f"{path}\nThe others are compared with this one" if path == base else path))
         self._base = base
 
     def _scroll_to_current(self):

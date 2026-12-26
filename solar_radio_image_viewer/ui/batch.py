@@ -58,7 +58,7 @@ from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .errors import show_error
 from .styles import SPACE_L, SPACE_M
-from .widgets import PathEdit, ScrollPage
+from .widgets import PathEdit, ScrollPage, as_typed
 
 
 def _run_task(job):
@@ -611,7 +611,7 @@ class BatchWindow(QDialog):
                 there = stokes in self._planes
                 button.setEnabled(there)
                 button.setToolTip(
-                    f"Stokes {stokes} alone" if there else f"{_base(image)} has no Stokes {stokes} plane"
+                    as_typed(f"Stokes {stokes} alone" if there else f"{_base(image)} has no Stokes {stokes} plane")
                 )
 
     def _stokes_text(self):
@@ -1105,7 +1105,7 @@ class BatchWindow(QDialog):
             name.setVisible(text is not None)
             value.setVisible(text is not None)
             value.setText(_breakable(text) if text else "")
-            value.setToolTip(tips.get(key, ""))
+            value.setToolTip(as_typed(tips.get(key, "")))
         files = info.get("files", [])
         self.files_rule.setVisible(bool(files))
         self.files_head.setVisible(bool(files))

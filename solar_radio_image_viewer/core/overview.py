@@ -66,7 +66,7 @@ from ..ui.errors import IMAGE_NEEDED, ITSELF_NEEDED, NOT_ON_SERVER
 from ..ui.picture_grid import Headings, PictureGrid
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor
 from ..ui.timeline import EPOCH, moment, time_text
-from ..ui.widgets import empty_note, empty_page, link_button, segmented
+from ..ui.widgets import as_typed, empty_note, empty_page, link_button, segmented
 from ..utils.saved_settings import saved
 from .figure_toolbar import _CanvasBar
 from .folder_watch import POLL_MS
@@ -622,7 +622,7 @@ class Overview(QWidget):
     def _say_left_out(self, files):
         """That some files of the folder have no picture here, and why."""
         self._left_out.setText(f"{len(files):,} not shown" if files else "")
-        self._left_out.setToolTip(_listed(files))
+        self._left_out.setToolTip(as_typed(_listed(files)))
         self._bar.fit()
 
     def _on_screen(self):

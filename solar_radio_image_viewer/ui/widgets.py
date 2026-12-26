@@ -14,6 +14,8 @@ Pieces every window is built from, so they all read the same way.
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
+- ``as_typed``: a file's name, or other words that are not ours, for a tooltip
+  or a message
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
 - ``NumberEdit``: a line edit for a number of any size, kept in full
@@ -277,6 +279,14 @@ def elided_path(metrics, path, width):
     return "…" + slash + name
 
 
+def as_typed(text):
+    """``text``, which holds words that are not ours (the name of a file or a
+    folder, say), for a tooltip or a message: Qt takes a "<b>" in one for
+    formatting, unless its signs are written out. A label is told so once and
+    for all: ``setTextFormat(Qt.PlainText)``."""
+    return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
+
+
 class ElidedLabel(QLabel):
     """A label of one line that gives way to its neighbours: text too long
     for it is shortened with "…" (in the ``mode``'s place: the middle keeps
@@ -286,6 +296,7 @@ class ElidedLabel(QLabel):
 
     def __init__(self, text="", role=None, mode=Qt.ElideMiddle, least=4, parent=None):
         super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
         if role:
             self.setObjectName(role)
         self._full = ""
@@ -341,7 +352,7 @@ class ElidedLabel(QLabel):
         shown = self.elided(self._mode, self.width())
         self.setText(shown)
         if self._own_tip:  # (the whole text, only while some of it is hidden)
-            super().setToolTip(self._full if shown != self._full else "")
+            super().setToolTip(as_typed(self._full) if shown != self._full else "")
 
 
 class PathEdit(QLineEdit):
