@@ -240,7 +240,8 @@ class PresetsMixin:
     Host attributes/methods used:
 
     ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
-    ``compared``, ``current_header``, ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
+    ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
+    ``display_unit``, ``gamma_entry``,
     ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
@@ -395,7 +396,7 @@ class PresetsMixin:
         """The preset the image opens with, that of its instrument, or None:
         there is none, it is a difference, or presets are not applied on
         opening."""
-        if self.compared is not None or not self._presets_automatic():
+        if self.difference_of() is not None or not self._presets_automatic():
             return None
         match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
         return None if match is None else get_preset(*match)

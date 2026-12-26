@@ -205,7 +205,7 @@ def write_shown(imagename, outfile, stokes, threshold, rms_box, sun_radius, plan
             _give_beam(header, fits_image_path(imagename), 0)
     header = _plane_header(header, stokes)
     header.add_history(f"Stokes product {stokes}, saved with SolarViewer")
-    if read.compared is not None:
+    if against is not None:
         for line in history(read.compared):
             header.add_history(line)
         if read.compared.kind == "ratio":

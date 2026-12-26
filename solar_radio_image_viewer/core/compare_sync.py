@@ -33,7 +33,7 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -914,11 +914,11 @@ class CursorValues(QFrame):
 
 
 def sync_button(page):
-    """The canvas bar's Synced button, opening the popover."""
-    button = QPushButton()
-    button.setObjectName("NavButton")
+    """The canvas bar's Synced button, opening the popover. (A tool button is
+    never squeezed in a crowded bar, as a NavButton is.)"""
+    button = QToolButton()
+    button.setAutoRaise(True)
+    button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
     button.setToolTip("How the panes follow each other, and which do")
-    # Never squeezed to a sliver in a crowded bar: room for the icon and A B C D E F
-    button.setMinimumWidth(button.fontMetrics().horizontalAdvance("A B C D E F") + 40)
     button.clicked.connect(lambda: page.sync_popover.show_above(button))
     return button

@@ -274,7 +274,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
         # does not know: "mhz" is none, and this is MHz to it)
         solar_header["WAVEUNIT"] = "megahertz"
     else:
-        for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's)
+        for key in ("WAVELNTH", "TWAVE1", "WAVEUNIT"):  # (an EUV image's, and one of IRIS)
             if key in header:
                 solar_header[key] = header[key]
     solar_header["WCSNAME"] = "Helioprojective"
@@ -431,7 +431,7 @@ def convert_and_save_hpc_all_stokes(
 # What a helioprojective image's header says that holds for its RA/Dec copy
 _KEPT_KEYS = (
     "BUNIT", "TELESCOP", "INSTRUME", "FREQ", "FREQUNIT", "OBJECT", "ORIGIN",
-    "STOKES", "RESTFRQ", "WAVELNTH", "WAVEUNIT", *OBSERVER_KEYS,
+    "STOKES", "RESTFRQ", "WAVELNTH", "TWAVE1", "WAVEUNIT", *OBSERVER_KEYS,
 )  # fmt: skip
 
 

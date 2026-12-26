@@ -29,7 +29,7 @@ from ..processing.norms import (
 )
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.composite_look import draw_as
-from ..processing.differences import WORDS, in_words
+from ..processing.differences import WORDS, in_words, saved_difference
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
 from ..processing.instruments import image_source
@@ -625,7 +625,8 @@ def _frame_title(path, header, options, frame_idx, drawing=None, compared=None):
             cube, plane = cube_of(path)
             held = image_planes(cube) if plane is not None else None
             of_cube = (held.title(plane), held.frequency_text(plane)) if held else ("", "")
-            title = image_title(header, *what, *of_cube, in_words(compared) if compared else None)
+            of = compared or saved_difference(header)
+            title = image_title(header, *what, *of_cube, in_words(of) if of else None)
         else:
             title = title_of(drawing.facts, header, *what)
         lines.append(f"{image}{title or 'time not known'}")
