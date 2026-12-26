@@ -67,7 +67,7 @@
 - **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
 - **Calibration table visualizer** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
 - **Log viewer** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
-- **Phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
+- **Solar phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
 
 ### 🧭 The Application
 
@@ -126,7 +126,7 @@ source ~/.sv/bin/activate
 
 Once the virtual environment is active, proceed with the installation below. 
 
-**💡** After running `sv --install` (see Desktop Integration below), you won't need to manually activate the environment to launch the application!
+**💡** After `sv --install` (see Desktop Integration below), SolarViewer starts from the desktop's menu, without activating the environment first.
 
 ### Install from PyPI
 
@@ -408,7 +408,7 @@ solarviewer/
 
 ## 🤝 Contributing
 
-Contributions are welcome! Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
+Contributions are welcome. Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
 .
 
 1. Fork the repository

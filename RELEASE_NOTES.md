@@ -7,7 +7,7 @@
 *   **Better throughout**: every window was gone through, for its looks, its words and what it does when something fails.
 
 ### Results That Change
-*   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar X/Y as if north were up, up to 1900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
+*   **Images That Are Turned**: Images with a roll of their own (raw HMI, SOHO, STEREO) were converted between RA/Dec and Solar XY as if north were up, up to 1,900″ off. The conversion agrees with SunPy's now, to a tenth of a pixel. Coordinates of images described by a CD matrix, or with turned pixels that are not square, were up to half a degree off.
 *   **Brightness Temperature**: Images in mJy/beam were 1,000 times too hot in K.
 *   **Regions**: A region holds the pixels whose middles it holds. Upright rectangles took in up to a pixel more on each side, and the position under the cursor was up to one pixel beside the value shown.
 *   **Contours of Another Image**: Contours of a STEREO or Solar Orbiter image over one taken from Earth lay beside their source, some 140″ for STEREO-A in March 2023 and more the farther apart the two are. They lie on it now, as SunPy has it. Between two RA/Dec images of different times they follow the Sun; they stayed at their place among the stars.
@@ -103,10 +103,10 @@
 *   **Views, Not Copies**: Solar XY and K are views of the file you opened. Going back shows the file itself, and Compare, Create video and the metadata take the file, where they took a temporary copy. The range, the RMS box and the contour levels go along into the new unit.
 *   **Exports**: Start in the image's folder, under a name made from its (`sun_hpc.fits`, `sun_TB.fits`, `sun_region.fits`). Regions of an ellipse or a turned box are blank outside it.
 *   **Nothing to Close After an Export**: What was saved, and where, is said over the image for a few seconds, with a link to its folder, instead of in a box.
-*   **Batch Tools**: Phase centre shift, Transform coordinates, Convert units and Convert image format share one window. It asks once whether to replace the files that are there; no image is ever written over by its own result, and Stop leaves none half written. Images in a folder with square brackets in its name were not found.
+*   **Batch Tools**: Solar phase centre shift, Transform coordinates, Convert units and Convert image format share one window. It asks once whether to replace the files that are there; no image is ever written over by its own result, and Stop leaves none half written. Images in a folder with square brackets in its name were not found.
 
 ### Opening Images
-*   **A Faster Start**: The first image is on screen half a second sooner, a fifth of the wait (1.9 s instead of 2.3 s on the laptop it was measured on).
+*   **A Faster Start**: The first image is on screen after 1.9 s instead of 2.3 s, on the laptop it was measured on.
 *   **Several at Once**: `solarviewer a.fits b.fits folder/ spectrum.fits` and a drop of several files open each where it belongs, a dynamic spectrum in its viewer.
 *   **A File That Does Not Open Changes Nothing**: The image shown stays, with its name and its range, and the message says what the file is: a Measurement Set, a calibration table, a table, an empty folder.
 *   **New Files Are Found**: Next and Last look at the folder again for images written since, and pass over dynamic spectra, files that cannot be read and files still being written.
@@ -118,7 +118,6 @@
 *   **Preferences**: New are the theme, the colormap, stretch and gamma of images without a preset, and a switch that keeps CASA from looking for newer data while SolarViewer starts.
 *   **Mouse Wheel and Enter**: The wheel scrolls the inspector or a window's settings without changing the values it passes over. Enter presses a window's main button; in Plot style it made every font a point smaller.
 *   **Small Screens**: The main window fits a 1080p laptop at 150% (1280 × 720), where the bar under the image was below the edge, and at 200% (960 × 540).
-
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
