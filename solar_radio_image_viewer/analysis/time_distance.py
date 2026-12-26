@@ -322,6 +322,8 @@ class TimeDistancePage(Page):
         track = self._track
         if self.map is None or self.has_numbers() or not self.model.cut.done[track.places].all():
             return None
+        if self.model.cut.apart[track.places].all():
+            return self.another_size("line", self._draw_line)
         if self.quantity == AS_MEASURED or not np.isfinite(self.model.cut.along[track.places]).any():
             return Missing("The images have no values along this line: it is off them, or they are blank there.", DRAW, self._draw_line)
         why = {

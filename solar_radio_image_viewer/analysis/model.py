@@ -16,20 +16,19 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale
-from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series
+from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, read_frame
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
 from ..utils.saved_settings import saved
 from .beside import look_beside
-from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer, tell
+from .measuring import LINE, NOT_MOVED, NUMBERS, SOURCE, Job, Measurer, images, tell
 from .subject import Subject, Subjects
 
 logger = logging.getLogger(__name__)
 
 LOOK_MS = 60  # from a change in the pane to looking at it: several often come at once
 AGAIN_MS = 300  # and from images that pass by to measuring again
-NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
 MJD_1970 = 40587 * 86400.0  # seconds: the plots' times are MJD seconds
 NAMED = 12  # images named in a tooltip, at most
 FOLLOW_SUN = "timeSeries/followSun", True
@@ -98,6 +97,7 @@ class Model(QObject):
         # Drawn on a copy in other coordinates -> its RegionSpec (or points) in
         # the image itself; None: not found yet, False: there is none
         self._specs = {}
+        self._sizes = {}  # an image of another folder that something was drawn on -> its size, None if it is not known
         self._going = None  # the image to go to once the window is free
         self.measurer = Measurer(self)
         self.measurer.read.connect(self._take_series)
@@ -231,6 +231,7 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
+        self._sizes = {}
         self.folder = os.path.commonpath([os.path.abspath(one) for one in set(map(os.path.dirname, self.measurer.paths))])
         self.on_screen = self._place_on_screen()
         self.measure()
@@ -355,13 +356,23 @@ class Model(QObject):
         spec = self._spec_of(drawn)
         if not spec:
             return None
+        size = self._size_of(drawn.image)
         if not self.follow:
-            return Job(settings, spec, finds=finds)
-        return Job(settings, spec, drawn.image, finds, reference_plane=drawn.plane)
+            return Job(settings, spec, finds=finds, size=size)
+        return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, size=size)
 
     def _spec_of(self, drawn):
         """Where in the image itself it was drawn; None while that is not known."""
         return drawn.spec if drawn.copy is None else self._specs.get(drawn)
+
+    def _size_of(self, path):
+        """(nx, ny) of the image ``path``, or None if that is not known."""
+        place = self.series.index_of(path)
+        if place is not None:
+            return self.series.frames[place].shape
+        if path not in self._sizes:
+            self._sizes[path] = read_frame(path).shape
+        return self._sizes[path]
 
     def table(self, region, plane=None):
         """The Table of ``region`` in the images of ``series``, or None."""
@@ -375,7 +386,8 @@ class Model(QObject):
         if not points:
             return None
         return Job(
-            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow, line.drawn.plane
+            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow, line.drawn.plane,
+            self._size_of(line.drawn.image),
         )
 
     @property
@@ -492,8 +504,8 @@ class Model(QObject):
         )
 
     def unmeasured(self):
-        """What to say of the images chosen that could not be measured, and
-        which they are and why; two empty texts if there is none."""
+        """What to say of the images chosen that were not measured, and which
+        they are and why; two empty texts if there is none."""
         if self.series is None:
             return "", ""
         lost = [f"{name[0].upper()}{name[1:]}" for name in self._named(False)]
@@ -503,11 +515,37 @@ class Model(QObject):
         why = {place: text for place, text in list(errors.items()) if chosen[place]}
         why.update((place, frame.error) for place, frame in enumerate(frames) if frame.error)
         said = [f"{self.name_of(place, short=True)}: {text}" for place, text in sorted(why.items())]
-        texts = [f"{len(said):,} image{'' if len(said) == 1 else 's'} could not be measured"] if said else []
+        texts = [f"{images(len(said))} could not be measured"] if said else []
         texts += [f"{name} cannot be placed in the images' own pixels" for name in lost]
         if len(said) > NAMED:
             said[NAMED:] = [f"and {len(said) - NAMED:,} more"]
+        apart = [(f"{name[0].upper()}{name[1:]}", table.job.size, self._apart(table)) for name, table in tables]
+        apart = [(name, size, count) for name, size, count in apart if count]
+        if apart:
+            name, _size, count = apart[0]
+            texts.append(
+                f"{name} is not measured in {images(count)} of another size" if len(apart) == 1
+                else f"{len(apart)} regions are not measured in images of another size"
+            )
+            said += [
+                f"{name} was drawn on an image of {nx} × {ny} pixels: in {images(count)} of another size "
+                "the same pixels are another place" for name, (nx, ny), count in apart
+            ]
+            if not self.follow:
+                said.append("What follows the Sun is measured there, too")
         return " · ".join(texts), "\n".join(said)
+
+    def _apart(self, table):
+        """In how many of the images chosen what ``table`` is of was left out
+        for their size."""
+        return int(np.count_nonzero(table.apart & self.wanted)) if table.apart.any() else 0
+
+    @property
+    def all_apart(self):
+        """Whether all of the images chosen are of another size than those
+        that what is measured in them was drawn on."""
+        tables, count = self.tables(), self.count
+        return bool(tables) and count > 0 and all(self._apart(table) == count for _name, table in tables)
 
     @property
     def wanted(self):

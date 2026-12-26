@@ -17,7 +17,7 @@ from ..ui.widgets import kicker
 from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
-from .measuring import SOURCE
+from .measuring import SOURCE, images
 from .output import Column, Drawing, Sheet
 from .page import (
     ALL_CSV,
@@ -27,7 +27,6 @@ from .page import (
     column_name,
     frame_time,
     frequency_colours,
-    images,
     iso_time,
     key_of,
     length_choice,
@@ -248,6 +247,8 @@ class SourcePositionPage(CurvesPage):
         model = self.model
         if model.series is None or not model.lacks(self.found_as()):
             return None
+        if model.all_apart:
+            return self.another_size("region", self._draw_region)
         if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):
             return Missing(
                 "Where a source is on the Sun is not known: these images have no coordinates or no time, or show another sky.",

@@ -42,7 +42,7 @@ from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
 from ..utils.saved_settings import saved
 from ..version import __version__
-from .measuring import NUMBERS
+from .measuring import NUMBERS, images
 from .output import Column
 from .speeds import RSUN
 
@@ -107,11 +107,6 @@ def iso_time(seconds):
 def frame_time(frame):
     """The same of a Frame, "" of one without a time."""
     return "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds")
-
-
-def images(count):
-    """"59 images"."""
-    return f"{count:,} image{'' if count == 1 else 's'}"
 
 
 def column_name(name):
@@ -577,6 +572,14 @@ class Page(QWidget):
         if self.model.series is None or self.quantity not in self.needs or not self.model.lacks(self.found_as()):
             return None
         return Missing(f"These images have no {self.label.lower()}: it takes {self.needs[self.quantity]}.")
+
+    def another_size(self, what, draw):
+        """What to say where all images are of another size than the one that
+        ``what`` ("region") was drawn on; ``draw`` has it drawn again."""
+        note = f"These images are of another size than the one the {what} is drawn on: the same pixels are another place there."
+        if self.model.follow:  # (they cannot: _show_follow says why)
+            return Missing(note, f"Draw another {what}", draw)
+        return Missing(note, "Follow the Sun", lambda: self.model.choose_follow(True))
 
     def draw(self):
         """The curves, as far as they are known."""

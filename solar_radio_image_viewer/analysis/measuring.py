@@ -34,9 +34,17 @@ logger = logging.getLogger(__name__)
 # the time, not the sums
 MEASURED = ("max", "mean", "flux", "tb", "rms", "min", "noise", "snr", "x_peak", "y_peak")
 NUMBERS, SOURCE, LINE = "numbers", "source", "line"  # what a job finds
+NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
+OTHER_SIZE = "The image is of another size than the one it was drawn on: the same pixels are another place"
+FOUND = {NUMBERS: MEASURED, SOURCE: tuple(SOURCE_QUANTITIES), LINE: ()}  # and which of them have one value an image
 TELL_S = 0.2  # how often it is said that more is known
 PARTS = (64, 512, 4096)  # images asked of the engine at a time: few at first, to have a curve soon
 BYTES_KEPT = 128_000_000  # of tables looked at before, in all
+
+
+def images(count):
+    """"59 images"."""
+    return f"{count:,} image{'' if count == 1 else 's'}"
 
 
 class Job(NamedTuple):
@@ -48,26 +56,27 @@ class Job(NamedTuple):
     finds: str = NUMBERS  # of the region, or where the SOURCE in it is; or the values along a LINE:
     line: tuple = ()  # its points in ``reference``
     width: int = 1  # and how many pixels across it are taken together
-    follows: bool = False  # the line keeps its place on the Sun
+    follows: bool = False  # it keeps its place on the Sun
     reference_plane: Optional[int] = None  # the plane of ``reference``, of a cube of times
+    size: Optional[tuple] = None  # (nx, ny) of the image it was drawn on, if that is known
 
 
 class Table:
     """What is known of a :class:`Job`, for each of the images ``paths``: NaN
-    where a value is not known, or cannot be. ``later``: it is of a later
-    plane of cubes, which has a time or a frequency of its own."""
+    where a value is not known, or cannot be."""
 
-    arrays = ("done", "units", "kelvin", "sun", "placed")
+    arrays = ("done", "units", "kelvin", "sun", "placed", "apart")
 
-    def __init__(self, paths, later=False, names=MEASURED):
-        count, self.later = len(paths), later
-        self.values = {name: np.full(count, np.nan) for name in names}
+    def __init__(self, paths, job):
+        count, self.job = len(paths), job
+        self.values = {name: np.full(count, np.nan) for name in FOUND[job.finds]}
         self.done = np.zeros(count, bool)  # (an image that cannot be measured is done, too)
         self.units = np.full(count, "", object)  # of the images' values
         self.kelvin = np.full(count, np.nan)  # the brightness temperature of 1 in that unit
         self.common = Counter()  # how many images have which unit
         self.sun = np.full((count, 2), np.nan)  # the pixel of the Sun's centre, where that was looked for
         self.placed = np.full((count, 5), np.nan)  # where the region was: its corners and its angle
+        self.apart = np.zeros(count, bool)  # it was left out for its size (OTHER_SIZE)
         self.notes = {}  # place in paths -> what is to be said of the region in this image, a list
         self.said = Counter()  # in how many images each of them is
         self.errors = {}  # place -> why the image cannot be measured
@@ -80,20 +89,24 @@ class Table:
             self._take(place, row, which)
 
     def _take(self, place, row, which):
-        if row.values is not None:
+        notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
+        unmoved = [note for note in notes if note.startswith(NOT_MOVED)]
+        stays = unmoved or not self.job.follows
+        if stays and row.values is not None and self.job.size not in (None, row.frame.shape):
+            self.apart[place], notes = True, [*unmoved, OTHER_SIZE]
+        elif row.values is not None:
             self._take_values(place, row, which)
             self.units[place] = row.unit
             self.common[row.unit] += 1
             self.kelvin[place] = np.nan if row.kelvin is None else row.kelvin
             if row.sun is not None:
                 self.sun[place] = row.sun
-        notes = [note for note in map(partial(_own, which=which), row.note.split(" · ")) if note]
         if notes:
             self.notes[place] = notes
             self.said.update(notes)
         if row.error:
             self.errors[place] = row.error
-        elif self.later:
+        elif self.job.settings.plane > 0:
             self.frames[place] = row.frame
         self.done[place] = True
 
@@ -117,7 +130,7 @@ class Table:
 
     def empty(self, paths):
         """A table of the same kind for the images ``paths``."""
-        return Table(paths, self.later, tuple(self.values))
+        return type(self)(paths, self.job)
 
     def moved(self, paths, now, before):
         """The same for the images ``paths``: those at the places ``now`` were
@@ -139,13 +152,13 @@ class Table:
 
 
 class Cut(Table):
-    """What is known of the values along a line through ``points`` points."""
+    """What is known of the values along a line."""
 
     arrays = (*Table.arrays, "along", "noise")
 
-    def __init__(self, paths, later=False, points=2):
-        super().__init__(paths, later, ())
-        self.placed = np.full((len(paths), points, 2), np.nan)  # the points in each image
+    def __init__(self, paths, job):
+        super().__init__(paths, job)
+        self.placed = np.full((len(paths), len(job.line), 2), np.nan)  # the points in each image
         self.along = None  # the values [image, how far along the line], once it is known how many those are
         self.scale = None  # (how far along each is, in which unit, the Sun's radius in arcsec or None)
         self.noise = np.full(len(paths), np.nan)  # of each image, in its unit
@@ -163,7 +176,7 @@ class Cut(Table):
         self.noise[place] = np.nan if row.noise is None else row.noise
 
     def empty(self, paths):
-        table = Cut(paths, self.later, self.placed.shape[1])
+        table = super().empty(paths)
         if self.scale is not None:
             table.take_scale(*self.scale)
         return table
@@ -190,7 +203,7 @@ def _runs(jobs):
             how.update(line=job.line, width=job.width, follow_sun=job.follows, on_scale=table.take_scale)
             runs.append((partial(cut_series, **how), [table]))
         elif job.finds == SOURCE:
-            how.update(region=job.region, follow_sun=job.reference is not None)
+            how.update(region=job.region, follow_sun=job.follows)
             runs.append((partial(track_series, **how), [table]))
         else:
             groups.setdefault((job.settings, job.reference, job.reference_plane), []).append((job.region, table))
@@ -311,11 +324,7 @@ class Measurer(QObject):
         """The Table of ``job``, as far as it is known."""
         table = self._tables.pop(job, None)
         if table is None:
-            later = job.settings.plane > 0
-            if job.finds == LINE:
-                table = Cut(self.paths, later, len(job.line))
-            else:
-                table = Table(self.paths, later, tuple(SOURCE_QUANTITIES) if job.finds == SOURCE else MEASURED)
+            table = (Cut if job.finds == LINE else Table)(self.paths, job)
         self._tables[job] = table
         return table
 

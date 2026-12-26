@@ -44,9 +44,9 @@ from ..ui.styles import (
 )
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
 from .light_curves import LightCurvesPage
+from .measuring import images
 from .model import MJD_1970, Model
 from .output import as_text, write_csv, write_figure
-from .page import images
 from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
