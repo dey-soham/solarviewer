@@ -192,6 +192,7 @@ class SolarRadioImageTab(
     QWidget,
 ):
     content_changed = pyqtSignal()  # its files, how it reads them or its regions may be others
+    last_word = ""  # what it said last in the status bar
 
     def __init__(self, parent=None, tab_name="", on_stage=None):
         super().__init__(parent)
@@ -356,6 +357,7 @@ class SolarRadioImageTab(
         callers on every mouse move pass False, as the wait would slow them.
         """
         main_window = self.window()
+        self.last_word = message
         try:
             if main_window:
                 main_window.statusBar().showMessage(message, timeout)

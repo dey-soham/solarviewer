@@ -65,6 +65,13 @@ SYNC_WAYS = (
 FEWEST_PIXELS = 12
 
 
+def has_steps(pane):
+    """Whether ``pane`` has another image in its file list to go to, or another
+    plane."""
+    before, after = pane._neighbours()
+    return before >= 0 or after < len(pane._file_list) or pane.plane_count > 1
+
+
 # ------------------------------------------------------------ sky positions
 def _axes_wcs(pane):
     """(the image's axes, its 2D WCS or None), or (None, None) without an image."""
@@ -308,7 +315,8 @@ class PaneSync:
         them. One sky frame is needed for the zoom and the crosshair alone, and
         the range is for what it is of."""
         active, by_place = self.page.active_pane, self.in_sync()
-        stepping = [active, *self.stepping_with(active)] if active is not None else []
+        leads = active is not None and has_steps(active)
+        stepping = [active, *self.stepping_with(active, has_steps)] if leads else []
         who = {
             "view": by_place, "cursor": by_place, "frames": [pane for pane in self.page.panes if pane in stepping],
             "range": self.in_range(),
@@ -504,12 +512,23 @@ class PaneSync:
     @contextmanager
     def at_once(self, panes):
         """``panes`` go over to other images together: of several, none leads
-        the others meanwhile."""
+        the others meanwhile, and the active one has the last word."""
         outer, self._busy = self._busy, self._busy or len(panes) > 1
+        active = self.page.active_pane if len(panes) > 1 else None
+        if active is not None:
+            active.last_word = ""
         try:
             yield
         finally:
             self._busy = outer
+        self._say_again(active)
+
+    @staticmethod
+    def _say_again(pane):
+        """The status bar has the last word of ``pane`` again, after those of
+        the panes that went along with it."""
+        if pane is not None and pane.last_word:
+            pane.show_status_message(pane.last_word, flush=False)
 
     @contextmanager
     def stepping(self, leader):
@@ -533,28 +552,34 @@ class PaneSync:
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
         that show a cube go as far in theirs, if that has so many."""
-        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane + by < pane.plane_count)
+        self._step_too(
+            leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane_on_screen() + by < pane.plane_count
+        )
 
     def _step_too(self, leader, step, *can):
         """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
         until one is cancelled (a step returning None): Cancel stops the
         group, not one pane of it. With the range shared, they open in the
-        leader's range."""
+        leader's range. The last word is the leader's, or that of one that
+        could not go along."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
         panes = self.stepping_with(leader, *can)
         shown = leader._shown_display() if self.on["range"] else None
-        self._busy = True
+        self._busy, tells = True, leader
         task = begin_activity(None, self.page, blocking=False)
         try:
             for index, pane in enumerate(panes, start=1):
                 task.update(label=f"Stepping the linked panes ({index} of {len(panes)})…")
-                pane._given_range = shown
+                pane._given_range, pane.last_word = shown, ""
                 try:
-                    if step(pane) is None:
-                        break
+                    stepped = step(pane)
                 finally:
                     pane._given_range = None
+                if not stepped and pane.last_word:
+                    tells = pane
+                if stepped is None:
+                    break
         finally:
             task.finish()
             self._busy = False
@@ -562,6 +587,7 @@ class PaneSync:
             # (the panes that had no file to step to, or took no range)
             others = [pane for pane in self.page.panes if pane is not leader and pane.linked]
             self._give_range(shown[1], shown[2], shown[0], others)
+        self._say_again(tells)
 
     # ---------------------------------------------------------- range
     def range_changed(self, leader, vmin, vmax):
