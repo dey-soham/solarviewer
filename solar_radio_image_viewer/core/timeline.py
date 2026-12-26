@@ -796,7 +796,9 @@ class PaneTimeline(QObject):
         lines = [self.strip.number_text(place)]
         if track.times is None or track.alike(place):
             lines.append(self._pane.planes()[step].value if self.along_planes else os.path.basename(step.rstrip("/")))
-        if track.values is not None and np.isfinite(track.values[place]):
+        if picture is not None and picture.error:
+            lines.insert(0, "cannot be read")
+        elif track.values is not None and np.isfinite(track.values[place]):
             lines.insert(0, f"{readable_number(track.values[place])} {self._unit}".strip())
         if track.times is not None:
             lines.insert(0, self.strip.when_text(place))

@@ -1040,13 +1040,17 @@ class Player(QObject):
                 return
 
     def let_go(self, pane, step):
-        """The timeline's mark is let go at ``step``."""
+        """The timeline's mark is let go at ``step``. Dragged past one that
+        cannot be read, or let go there, the image on screen stays."""
         if self._scrub_to is None:
             self.go_to(pane, step)
             return
         self._scrub_to = None
-        if step not in self._places:
+        picture = self._frame(self._places[step])[pane][1] if step in self._places else None
+        if step not in self._places or (picture is not None and picture.error):
             self.settle()
+            if picture is not None:
+                pane.show_status_message(_passed_over(self.source(pane).name(step), picture), flush=False)
             return
         frame = self._frame_at(step)
         self._go_over({pane: (where, self.source(pane).at_rest(self._held[pane])) for pane, where in frame.items()})
