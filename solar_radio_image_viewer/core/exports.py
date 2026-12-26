@@ -5,7 +5,8 @@ CASA image, or the part of it in a region. (Its regions: region_commands.py.)
 The image is saved as it is shown: its file, or the copy of it in K or in
 Solar XY (tools/converted_view.py), with every Stokes plane it has. Only the
 helioprojective FITS is of the product shown alone. Of a cube that is all its
-planes, but for what is of one sky frame made from another: the plane shown.
+planes, but for what is of one sky frame made from another: the plane shown,
+which a command of its own saves alone too.
 Of a difference (core/difference.py) it is what is on screen, all its pixels.
 The dialogs start beside the file the user opened, with a name made from its.
 """
@@ -22,7 +23,7 @@ from PyQt5.QtWidgets import QFileDialog, QMessageBox
 from ..processing import figure_files
 from ..processing.casa_tasks import HPC_MODULE, CasaTask, write_sub_image
 from ..processing.fits_io import image_stem, is_casa_image, is_fits, readable_image_path, repacking
-from ..processing.image_parts import cut_region, write_shown
+from ..processing.image_parts import cut_region, write_plane, write_shown
 from ..processing.maps import convert_unit
 from ..processing.region_files import casa_line
 from ..processing.stokes import get_available_stokes, unit_name, uses_rms
@@ -277,6 +278,12 @@ def _all_planes(tab, alone):
     )
 
 
+def _of_all(title, tab, alone):
+    """The ``title`` of the dialog that asks where to save an export of
+    ``tab``'s image: it says so when that is of all planes of a cube."""
+    return title if alone or tab.plane_count < 2 else f"{title}: all {tab.plane_count:,} planes of the cube"
+
+
 def _export_failed(parent, tab, what, error):
     """Say that saving ``what`` of ``tab``'s image failed (called while
     handling ``error``)."""
@@ -502,7 +509,7 @@ class ExportsMixin:
             name += _product_suffix(tab)
         elif is_fits(tab.source_path()) and tab.imagename == tab.source_path():
             name += "_copy"  # (its own name is taken)
-        path = self._ask_where(tab, "Export as FITS", f"{name}.fits", FITS)
+        path = self._ask_where(tab, _of_all("Export as FITS", tab, alone), f"{name}.fits", FITS)
         if path is None:
             return
         with self._saving(tab, "the FITS file"):
@@ -546,7 +553,7 @@ class ExportsMixin:
             name += _product_suffix(tab)
         elif is_casa_image(tab.source_path()) and unit is None and not from_solar:
             name += "_copy"  # (its own name is taken)
-        path = self._ask_where(tab, "Export as CASA image", f"{name}.image", CASA_IMAGE)
+        path = self._ask_where(tab, _of_all("Export as CASA image", tab, alone), f"{name}.image", CASA_IMAGE)
         if path is None:
             return
         note = ""
@@ -591,6 +598,37 @@ class ExportsMixin:
                 )
             self._saved("CASA image", path, note, _all_planes(tab, alone))
 
+    def export_plane(self):
+        """File > Export image as > Plane of the cube: the one shown, alone,
+        in the unit it is shown in."""
+        tab = self._tab_to_export()
+        if tab is None:
+            return
+        if _one_plane(tab):  # (there is no more: a CASA image cannot be in Solar X/Y)
+            self.export_as_fits()
+            return
+        name = _export_name(tab, None, tab.converted_to()[1], alone=True)
+        path, how = self.ask_where_and_how(tab, "Export the plane of the cube", f"{name}.fits", FITS, CASA_IMAGE)
+        if path is None:
+            return
+        shown, label = tab.plane_shown(), f"Writing {_name(path)}"
+
+        def write(to, label):
+            run_in_background(self, label, write_plane, tab.imagename, to, tab.plane, tab.shown_name())
+
+        with self._saving(tab, "the plane"):
+            if how is CASA_IMAGE:
+                with session_folder("export") as folder:
+                    plane = os.path.join(folder, "plane.fits")
+                    write(plane, f"{label} (step 1 of 2)…")
+                    label = f"{label} (step 2 of 2)…"
+                    _casa_export(self, label, "importfits", "imagename", path, fitsimage=plane, overwrite=True)
+            else:
+                with _written(self, path) as partial:
+                    write(partial, f"{label}…")
+            stokes = " with all its Stokes planes" if _has_other_planes(tab) else ""
+            self._saved(how.name[:-1], path, f"It is {shown.label}{stokes}, not the whole cube.")
+
     def save_tb_map_as_fits(self):
         """File > Export image as > Brightness temperature FITS: the image in
         K, whether it is shown so or not."""
@@ -611,7 +649,8 @@ class ExportsMixin:
         name = _export_name(tab, frame, "k" if tab.native_view[1] != "k" else None, alone)
         if is_fits(tab.source_path()) and tab.imagename == tab.source_path() and shown == "k":
             name += "_copy"
-        path = self._ask_where(tab, "Export as brightness temperature FITS", f"{name}.fits", FITS)
+        title = _of_all("Export as brightness temperature FITS", tab, alone)
+        path = self._ask_where(tab, title, f"{name}.fits", FITS)
         if path is None:
             return
         with self._saving(tab, "the brightness temperature map"):

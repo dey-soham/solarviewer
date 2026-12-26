@@ -308,6 +308,9 @@ class MenusMixin:
         self._action(export, "CASA image…", self.export_as_casa_image,
                      "Save the image as a CASA image, with all its Stokes planes, in RA/Dec",
                      needs=IMAGE_NEEDED)
+        self._action(export, "Plane of the cube…", self.export_plane,
+                     "Save the plane shown, alone, as FITS or a CASA image, with all its Stokes planes",
+                     needs=CUBE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
                      "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
                      "Ctrl+H", IN_SOLAR_XY)
