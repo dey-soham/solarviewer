@@ -623,8 +623,8 @@ class Player(QObject):
             return
         if self._holding:
             self._holding = False
-            at = self._at
-            self._begin(self.panes())
+            at, leader = self._at, self.panes()[0]
+            self._begin((leader, *self._followers(leader)))
             self._at = at if at < 0 else self._at
             self._read_ahead()
         after = self._after(self._at, self._onward)
@@ -1170,6 +1170,14 @@ class Player(QObject):
         """``pane`` is the active one from now on: a movie of others ends."""
         if self.playing and pane not in self._held:
             self.stop()
+
+    def followers_changed(self):
+        """The panes that step together may be others now: a movie goes on
+        with those that do."""
+        if self.playing:
+            leader, *others = self.panes()
+            if set(self._followers(leader)) != set(others):
+                self.hold()
 
     def forget(self, pane):
         """``pane`` is closed."""
