@@ -25,7 +25,7 @@ import math
 from contextlib import contextmanager
 
 import numpy as np
-from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -43,7 +43,8 @@ from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.widgets import kicker, kicker_row, link_button, rule, toggle_row
+from ..ui.styles import SPACE_L, SPACE_M
+from ..ui.widgets import Popover, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -706,16 +707,15 @@ class PaneSync:
 
 
 # ------------------------------------------------------------- the widgets
-class SyncPopover(QFrame):
+class SyncPopover(Popover):
     """The Synced button's popover: the ways panes follow each other,
     which panes are in sync, Sync all."""
 
     def __init__(self, page, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
-        self.setObjectName("Card")
+        super().__init__(parent)
         self._page = page
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         layout.setSpacing(8)
         layout.addWidget(kicker("Panes follow each other on"))
         self.switches = {}
@@ -769,7 +769,7 @@ class SyncPopover(QFrame):
     def show_above(self, button):
         self.refresh()
         self.adjustSize()
-        self.move(button.mapToGlobal(QPoint(0, -self.sizeHint().height() - 6)))
+        self.place_over(button, self.sizeHint().height())
         self.show()
 
 

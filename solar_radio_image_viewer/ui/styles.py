@@ -132,7 +132,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   NavList         a QListWidget of sections in a Sidebar
 #   Console         a QPlainTextEdit of log text, monospace
 #   QuietLog        a QTextEdit of small log lines, no frame or fill
-#   PickerPopup     the date picker's popup (ui/date_picker.py paints its ground)
+#   Popover         ui.widgets.Popover, a small window over the page (it paints its ground)
 #   PickerTitle     its month / year title, a flat button
 #   PickerArrow     its earlier / later buttons
 #   PickerRule      the line above its time row
@@ -224,7 +224,7 @@ ROLES = (
     "NavList",
     "Console",
     "QuietLog",
-    "PickerPopup",
+    "Popover",
     "PickerTitle",
     "PickerArrow",
     "PickerRule",
@@ -1130,7 +1130,7 @@ def get_stylesheet(palette, is_dark=True):
         font-family: {MONO_FAMILY};
         font-size: {FONT_SMALL}pt;
     }}
-    QFrame#PickerPopup {{
+    QFrame#Popover {{
         background-color: transparent;
         border: none;
     }}

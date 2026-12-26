@@ -9,7 +9,7 @@ so that Enter makes it.
 
 import math
 
-from PyQt5.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QRectF, Qt, pyqtSignal
 from PyQt5.QtGui import (
     QColor,
     QPainter,
@@ -35,7 +35,7 @@ from ..processing.colour_mixing import palette
 from .icons import launcher_icon
 from .item_delegates import DisabledItemDelegate
 from .styles import SPACE_M, SPACE_S, theme_manager, themed
-from .widgets import kicker_row, link_button, rule
+from .widgets import Popover, kicker_row, link_button, rule
 
 WIDTH = 452
 OPTIONS_WIDTH = 112
@@ -43,7 +43,7 @@ PICTURE = 40, 32
 LEAST = 2  # images that make a composite
 
 
-class CompositeCard(QFrame):
+class CompositeCard(Popover):
     """The card. ``show_choices`` fills it, again when more is known of the
     images there are."""
 
@@ -53,8 +53,7 @@ class CompositeCard(QFrame):
     closed = pyqtSignal()
 
     def __init__(self, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
-        self.setObjectName("Card")
+        super().__init__(parent)
         self.setFixedWidth(WIDTH)
         self.rows = []
         self._wanted = None  # the kind of row that Enter was pressed on before it was known
@@ -146,8 +145,7 @@ class CompositeCard(QFrame):
         self.layout().activate()
         self.setFixedHeight(self.layout().heightForWidth(WIDTH))
         if self._button is not None:
-            corner = self._button.mapToGlobal(QPoint(self._button.width(), 0))
-            self.move(corner.x() - self.width(), corner.y() - self.height() - SPACE_S)
+            self.place_over(self._button, self.height(), right=True)
 
     def _focus_first(self):
         """The keys go to the first row that can be made, or may be, and is not
