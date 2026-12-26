@@ -378,7 +378,8 @@ SECTIONS = (
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
             "time and its value.",
             "Click to go to that image, or drag along: the images pass as you go. The wheel steps "
-            "from one to the next, as `[` and `]` do.",
+            "from one to the next in time; `[` and `]` go by the names of the files, through all "
+            "frequencies.",
             "A stretch without images is a gap in the curve; one too long to be shown at its length "
             "is cut, with two strokes across the line.",
         )),
@@ -411,10 +412,12 @@ SECTIONS = (
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
              "on screen. The menu at its right end chooses another; {Image → Same time, higher "
              "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
-             "the same time there."),
+             "the same time there. Images that play go on at that frequency, and a part that is marked "
+             "is the same time there."),
         Heading("While images are written"),
         Para("**Follow the folder**, in the **…** menu, adds images to the timeline as they are "
-             "written, and shows each new one while the last is on screen."),
+             "written, and shows each new one while the last is on screen. One that is written again "
+             "under its name is read again."),
         Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
