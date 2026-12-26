@@ -477,8 +477,13 @@ class Around:
         """Why there are no :meth:`times` of it, "" if there are."""
         if self.own.time is None:
             return "No time in its header"
-        others, at = len(self._timed()) - 1, "wavelength" if self.own.frequency is None else "frequency"
-        return "" if others > 1 else f"The folder has {'only one' if others else 'no'} other time at its {at}"
+        others = len(self._timed()) - 1
+        many = "only one" if others else "no"
+        if others > 1:
+            return ""
+        if self.own.frequency is None:
+            return f"The folder has {many} image like it at another time"
+        return f"The folder has {many} other time at its frequency"
 
     def _timed(self):
         return [index for index in self._alike(self.own.frequency) if self.series.frames[index].time]
