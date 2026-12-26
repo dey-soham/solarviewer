@@ -134,7 +134,7 @@ SOURCE_QUANTITIES = {
     "peak_y": Quantity("Y of the peak", None, _in("px")),
     "peak_solar_x": Quantity("Solar X of the peak", None, _in("arcsec")),
     "peak_solar_y": Quantity("Solar Y of the peak", None, _in("arcsec")),
-    # Of the pixels round the peak of at least half of it, weighted by their values
+    # Of the pixels round the peak of at least half of it, each weighted by what it has above that half
     "centroid_x": Quantity("X of the centroid", None, _in("px")),
     "centroid_x_error": Quantity("Error of the centroid's X", None, _in("px")),
     "centroid_y": Quantity("Y of the centroid", None, _in("px")),

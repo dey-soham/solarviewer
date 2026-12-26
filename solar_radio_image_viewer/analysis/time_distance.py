@@ -18,7 +18,7 @@ from ..ui.icons import themed_icon
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS, themed
-from ..ui.widgets import NumberEdit, kicker_row, link_button
+from ..ui.widgets import NumberEdit, kicker, kicker_row, link_button
 from ..utils.saved_settings import saved
 from .along import TimeAxis
 from .map_plot import MapPlot, MapReading, Streak
@@ -228,7 +228,6 @@ class TimeDistancePage(Page):
         column.addWidget(units)
 
     def build_list(self, column):
-        head, self.speeds_label = kicker_row("Speeds")
         does, self.drag_buttons = choice(
             (
                 (True, "Drag: speed", "Drag along a streak on the map: its slope is the speed"),
@@ -240,7 +239,7 @@ class TimeDistancePage(Page):
         self.speeds_note = QLabel()
         self.speeds_note.setObjectName("Meta")
         self.speeds_note.setWordWrap(True)
-        for widget in (head, does, self.speed_list, self.speeds_note):
+        for widget in (kicker("Speeds"), does, self.speed_list, self.speeds_note):
             column.addWidget(widget)
 
     # ------------------------------------------------------- what is chosen
