@@ -1168,7 +1168,7 @@ class DHSpectraWorker(StoppableThread):
             pass
         except Exception as e:
             # Final safety net for the entire worker run
-            errors.append(f"Critical worker error: {str(e)}")
+            errors.append(f"The spectra could not be fetched: {e}")
             self.done.emit(results, errors)
 
     def _fetch_source(self, source, name, results, errors, kept=None):
@@ -1191,7 +1191,7 @@ class DHSpectraWorker(StoppableThread):
                 data = kept
             path = data if isinstance(data, os.PathLike) else _noaa_cache.save_spectra(self.event_datetime.date(), source, data)
             self._found(source, path, results)
-            self.progress.emit(f"{name} data found!")
+            self.progress.emit(f"{name} data found")
         except Exception as e:
             if kept:
                 logger.info("%s kept, as the archive failed: %s", source, e)

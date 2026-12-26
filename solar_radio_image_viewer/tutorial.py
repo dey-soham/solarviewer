@@ -306,8 +306,8 @@ SECTIONS = (
             "A tab without an image shows what you can start with: an image, a dynamic spectrum, a "
             "session, a server, a download. **Paste path** opens the path on the clipboard. Under "
             "**Recent** are the last files opened, each with a small picture of it.",
-            "{File → Open recent} lists the last 30 images and spectra opened; the status bar shows "
-            "the full path of the one under the pointer. **Clear list** empties it.",
+            "{File → Open recent} lists the last 30 images, spectra and sessions opened; the status bar "
+            "shows the full path of the one under the pointer. **Clear list** empties it.",
             "Drop files or folders on the window: the first opens in the current tab if it is empty, "
             "the others in new tabs.",
             "An image that takes a while shows **Please wait** with **Cancel**, which stops the "

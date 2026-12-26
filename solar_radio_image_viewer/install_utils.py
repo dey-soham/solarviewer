@@ -149,9 +149,7 @@ def _install_linux():
     # 5. Create Symlinks in ~/.local/bin and configure PATH
     _setup_local_bin_symlinks(executable_path)
 
-    print(
-        "\nInstallation complete! You should now see 'SolarViewer' in your application menu."
-    )
+    print("\nInstalled. SolarViewer is in the application menu now.")
     return True
 
 
@@ -202,7 +200,7 @@ def _uninstall_linux():
     except Exception:
         pass
 
-    print("\nUninstallation complete!")
+    print("\nUninstalled.")
     return True
 
 
@@ -304,7 +302,7 @@ export PATH="{bin_dir}:$PATH"
         else:
             print("Warning: Icon files not found.")
 
-    print(f"\nSuccess! SolarViewer.app created at: {app_bundle}")
+    print(f"\nInstalled: {app_bundle}")
 
     # 5. Create Symlinks and update PATH
     _setup_local_bin_symlinks(solarviewer_exec)
@@ -384,7 +382,7 @@ def _uninstall_mac():
         print("App bundle removed.")
 
     _remove_local_bin_symlinks()
-    print("Uninstallation complete!")
+    print("Uninstalled.")
     return True
 
 

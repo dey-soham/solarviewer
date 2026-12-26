@@ -511,7 +511,7 @@ def main_menu():
         if choice.isdecimal() and 1 <= int(choice) <= len(actions):
             action = actions[int(choice) - 1][1]
             if action is None:
-                print("\nExiting Solar Data Downloader. Goodbye!")
+                print("\nGoodbye.")
                 sys.exit(0)
             action()
         else:
@@ -523,7 +523,7 @@ def main():
     try:
         main_menu()
     except (KeyboardInterrupt, EOFError):
-        print("\n\nExiting Solar Data Downloader. Goodbye!")
+        print("\n\nGoodbye.")
         return 0
 
 

@@ -134,7 +134,7 @@
 *   **Earlier Videos Are Safe**: A video that is cancelled or fails leaves the earlier one of that name as it was; it used to be deleted.
 *   **It Says Why**: An image that cannot be shown is named with its reason, and settings that do not count are greyed and say why.
 *   **Range**: Min and Max hold any value. They were cut to two decimals, which turned images with small values into one flat colour.
-*   **Settings Kept**: The settings are there again when the window is next opened. A new colormap, stretch or overlay no longer reads every frame again.
+*   **Settings Kept**: Opened again on the same view, the window has the settings it closed with. A new colormap, stretch or overlay no longer reads every frame again.
 
 ### Servers
 *   **Stepping Through a Server's Folder**: `[` and `]` step through a server's images as through those of this computer, `.fits.gz` and CASA images too. Each image is fetched once, and again only if it has changed there.
