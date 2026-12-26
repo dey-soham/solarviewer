@@ -79,7 +79,7 @@ Button = namedtuple("Button", "text try_it")  # a button doing ``try_it``
 # The windows whose menu paths the text gives as {scope:Menu → Item}, and
 # the modules that build those menus (the tests look for the names there)
 OTHER_WINDOWS = {
-    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py",)),
+    "ds": ("Dynamic spectrum viewer", ("pipeline/view_dynamic_spectra_GUI.py", "pipeline/image_position.py")),
 }
 
 GROUPS = (
@@ -1269,6 +1269,10 @@ SECTIONS = (
             "current tab, the image of that tab's folder nearest that time (and frequency). It needs "
             "the viewer opened from SolarViewer and an image of the series open there. A click on "
             "the spectrum fixes the time; `Esc` lets it follow the cursor again.",
+            "The other way round, a line stands at the time of the image on screen in SolarViewer, "
+            "with a mark at its frequency, and moves along as you step or play. Drag it, and "
+            "SolarViewer's images pass as you go. The viewer's {ds:View → Follow the image} moves the "
+            "part of the spectrum shown along with it, {ds:View → Image position} takes the line away.",
         )),
         Heading("Clean and save"),
         Bullets((
