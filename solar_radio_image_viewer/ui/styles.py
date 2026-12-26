@@ -1636,6 +1636,13 @@ def get_stylesheet(palette, is_dark=True):
         selection-background-color: {p['highlight_soft']};
         selection-color: {p['text']};
     }}
+    /* (whatever the palette has for a placeholder, Qt 5 draws it at half the
+       strength of the colour a field has here, too faint to read. Two words
+       are no colour to it: what is typed and the placeholder then have the
+       palette's own, which are apply_theme's) */
+    QLineEdit, QLineEdit:disabled, QPlainTextEdit:enabled {{
+        color: none none;
+    }}
 
     /* ===== Qt's own dialogs: its stock icons in the theme's colours ===== */
     /* (a message box with a subject and a detail under it: the subject
