@@ -5,6 +5,7 @@ shown, the pixels in a region.
 For the worker process (reading and writing take a while), so no Qt here.
 """
 
+import os
 import re
 import shutil
 
@@ -15,6 +16,7 @@ from .fits_io import (
     as_fits,
     export_casa_image,
     fits_image_path,
+    history_line,
     is_casa_image,
     is_fits,
     readable_image_path,
@@ -22,7 +24,7 @@ from .fits_io import (
     write_with_beams,
 )
 from .image_meta import beam_shown, casa_info, plane_frequency, set_time
-from .maps import beam_arcsec
+from .maps import beam_arcsec, converted_by, is_kelvin, kelvin_by
 from .planes import casa_planes, header_of, header_planes
 from .regions import region_pixels
 from .stokes import (
@@ -79,13 +81,15 @@ def write_as_fits(imagename, outfile, stokes=None):
             shutil.copyfileobj(*files)
 
 
-def write_plane(imagename, outfile, plane):
+def write_plane(imagename, outfile, plane, name=None):
     """Write one plane of a cube, by its number (see planes.py), with all its
     Stokes to the FITS file ``outfile``: an image like any other, with the
     frequency, the time and the beam of that plane. Nothing else of the cube
-    is read."""
+    is read. Its HISTORY says which plane it is of which file (``name``, where
+    ``imagename`` is a copy of that)."""
     from astropy.io import fits
 
+    name = name or os.path.basename(imagename.rstrip("/"))
     imagename = readable_image_path(imagename)
     if is_casa_image(imagename):
         info = casa_info(imagename)
@@ -99,6 +103,10 @@ def write_plane(imagename, outfile, plane):
         if planes[plane].time is not None:
             set_time(header, planes[plane].time)
         many_beams = "beams" in (info.beam or {}) or "BMAJ" not in header
+        # (the history of the image does not come along)
+        kelvin = kelvin_by(imagename) if is_kelvin(info.brightness_unit) else None
+        if kelvin:
+            header.add_history(converted_by(kelvin))
     else:
         with fits.open(imagename) as hdul:
             planes = header_planes(hdul[0].header)
@@ -116,6 +124,8 @@ def write_plane(imagename, outfile, plane):
         header["FREQ"], header["FREQUNIT"] = frequency, "Hz"  # (of an axis of velocities)
     for key in STORAGE_KEYS:
         header.remove(key, ignore_missing=True)
+    if planes[plane].name:
+        header.add_history(history_line(f"{planes[plane].label}, of {name}, written with SolarViewer"))
     fits.writeto(outfile, data, header, overwrite=True)
 
 

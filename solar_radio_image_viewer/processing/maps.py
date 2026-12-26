@@ -11,13 +11,18 @@ from functools import lru_cache
 
 import numpy as np
 
+from .dependencies import IA
 from .fits_io import as_fits, is_fits, write_with_beams
-from .image_meta import casa_info, fits_header, plane_frequency
+from .image_meta import casa_info, fits_header, known_signature, plane_frequency
+from .planes import header_planes
 
 # The brightness temperature (K) of 1 Jy/beam at 1 GHz in a beam of 1 x 1 arcsec
 KELVIN = 1.222e6
 # The solid angle of a beam in units of the product of its two FWHM
 BEAM_AREA = math.pi / (4 * math.log(2))
+
+# What the HISTORY of an image converted here says of it (see kelvin_by)
+_BY = re.compile(r"1 Jy/beam is ([\d.]+(?:e[+-]\d+)?) K\b")
 
 # Added to the output file's name for the FITS copy of a CASA image it is made from
 TEMP_EXPORT_SUFFIX = ".temp_export.fits"
@@ -97,14 +102,18 @@ def unit_kind(unit):
     return None, 0.0
 
 
-def flux_density(total, unit, pixel_area, beam=None, frequency=None, pixels_each=1):
+def flux_density(total, unit, pixel_area, beam=None, frequency=None, pixels_each=1, kelvin=None):
     """The flux density (Jy) of pixels whose values, in ``unit``, add up to
     ``total``; None where it cannot be known. Of each pixel ``pixel_area`` is
     the size on the sky (square arcsec; None: not known), ``beam`` the major
-    and minor axis (arcsec) of the image, ``frequency`` (Hz) that it was
-    converted to K at, and ``pixels_each`` how many of its file it stands for."""
+    and minor axis (arcsec) and ``frequency`` (Hz) those of its plane, and
+    ``pixels_each`` how many of its file it stands for. ``kelvin`` is what
+    1 Jy/beam was made in an image in K, where that is known (see kelvin_by):
+    else what it is at that frequency."""
     kind, scale = unit_kind(unit)
     total = total * scale
+    if kind == "K" and kelvin and beam:
+        kind, total = "beam", total / kelvin
     if kind == "pixel":
         return total * pixels_each
     if kind == "beam" and beam and pixel_area:
@@ -132,6 +141,31 @@ def kelvin_per_jansky(imagename, header):
     return kelvin_in_beam(frequency, major, minor)
 
 
+@lru_cache(maxsize=64)
+def _kelvin_by(signature):
+    path = signature[0]
+    if is_fits(path):
+        lines = fits_header(path).get("HISTORY", ())
+    else:
+        ia_tool = IA()
+        ia_tool.open(path)
+        try:
+            lines = ia_tool.history(list=False)
+        finally:
+            ia_tool.close()
+    found = [by for by in (_BY.search(str(line)) for line in lines) if by]
+    return float(found[-1][1]) if found else None
+
+
+def kelvin_by(imagename):
+    """What 1 Jy/beam was made in the image ``imagename``, which is in K, if
+    it was converted here, as its HISTORY says; else None. All the channels of
+    a cube got the factor of the first, which the frequency and the beam of
+    another do not tell."""
+    signature = known_signature(imagename)
+    return None if signature is None else _kelvin_by(signature)
+
+
 def unit_factor(imagename, header, unit, cube=None):
     """What the values of the image ``imagename``, whose FITS header is
     ``header``, are multiplied by for ``unit``, "K" or "Jy/beam"; one that is
@@ -147,13 +181,32 @@ def unit_factor(imagename, header, unit, cube=None):
     # (one that does not say its unit is taken to be in the other one)
     if was and (flux is None if kelvin else not is_kelvin(was)):
         raise ValueError(f"The image is in {was}, not in {'Jy/beam' if kelvin else 'K'}")
-    if cube is None:
-        factor = kelvin_per_jansky(imagename, header)
-    elif is_fits(cube):
-        factor = kelvin_per_jansky(cube, fits_header(cube))
-    else:
-        factor = kelvin_per_jansky(cube, {"FREQ": plane_frequency(None, casa_info(cube).csys_record)})
+    if cube is not None:
+        imagename, header = cube, _header_of(cube)
+    # (back by what it was converted by)
+    factor = (not kelvin and kelvin_by(imagename)) or kelvin_per_jansky(imagename, header)
     return factor * (flux or 1) if kelvin else 1 / factor
+
+
+def _header_of(cube):
+    """What the header of the image ``cube`` says that its factor needs."""
+    return fits_header(cube) if is_fits(cube) else {"FREQ": plane_frequency(None, casa_info(cube).csys_record)}
+
+
+def converted_by(kelvin):
+    """The words of HISTORY that ``kelvin_by`` finds."""
+    return f"1 Jy/beam is {kelvin:.9g} K"
+
+
+def _history(was, unit, factor, first=None):
+    """The lines of HISTORY on values converted from the unit ``was`` to
+    ``unit`` by a ``factor``: the one of the channel at ``first`` Hz, if they
+    are of a cube."""
+    lines = [f"Converted from {was or 'no unit'} to {unit} with SolarViewer"]
+    if unit == "K" or jansky_per_beam(was) is None:  # (else from mJy/beam)
+        by = converted_by(factor / (jansky_per_beam(was) or 1) if unit == "K" else 1 / factor)
+        lines.append(f"{by}, all channels by the first ({first / 1e6:.6f} MHz)" if first else by)
+    return lines
 
 
 def convert_unit(imagename, outfile, unit, cube=None):
@@ -175,7 +228,10 @@ def convert_unit(imagename, outfile, unit, cube=None):
         frequency = plane_frequency(header)
         if "RESTFRQ" not in header and frequency is not None:  # (the conversions of coordinates drop the frequency axis)
             header["RESTFRQ"] = frequency
-        header.add_history(f"Converted from {was or 'no unit'} to {unit} with SolarViewer")
+        of = header if cube is None else _header_of(cube)
+        first = plane_frequency(of) if cube is not None or len(header_planes(header)) > 1 else None
+        for line in _history(was, unit, factor, first):
+            header.add_history(line)
         write_with_beams(hdul, outfile, data * factor, header)
     return factor
 

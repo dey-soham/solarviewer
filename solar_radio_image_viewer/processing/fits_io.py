@@ -567,6 +567,11 @@ def export_casa_image(path, fits_path, stokeslast=True, box=None):
         tool.close()
 
 
+def history_line(text):
+    """``text`` as a line of a FITS header's HISTORY, which takes ASCII only."""
+    return "".join(c if " " <= c <= "~" else "?" for c in text.replace(" · ", ", "))
+
+
 @contextmanager
 def as_fits(path, copy, plane=None):
     """The FITS file to read for the image ``path``: itself (see

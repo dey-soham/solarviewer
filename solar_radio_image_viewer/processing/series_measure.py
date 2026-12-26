@@ -25,7 +25,7 @@ from .image_meta import (
     world_degrees,
 )
 from .line_cut import Line, values_at
-from .maps import beam_shape, flux_density, kelvin_in_beam, unit_kind
+from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import region_pixels, statistics
 from .rms import noise_box
@@ -436,8 +436,9 @@ class Measured:
     def flux(self):
         """The flux density in Jy."""
         image = self.image
+        kelvin = kelvin_by(image.head.path) if unit_kind(image.unit)[0] == "K" else None
         return flux_density(
-            self.statistics["Sum"], image.unit, image.pixel_area, image.beam, image.first_frequency, image.step**2
+            self.statistics["Sum"], image.unit, image.pixel_area, image.beam, image.frame.frequency, image.step**2, kelvin
         )
 
     @cached_property
