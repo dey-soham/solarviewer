@@ -607,6 +607,8 @@ def _chip(painter, centre_x, centre_y, text, palette):
 class TimeRow(QWidget):
     """A row of the stack: a gutter, then the window's time column."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
+
     def __init__(self, axis, parent=None):
         super().__init__(parent)
         self.axis = axis

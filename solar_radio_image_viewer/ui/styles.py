@@ -79,6 +79,7 @@ FONT_HEADLINE = 21  # the empty canvas's one line
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
 CONTROL_HEIGHT = 28  # of a button or input, border included, in pixels
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
+TAB_APART = 18  # between a tab's word and the next one's, in pixels
 RADIUS = 6  # of every rounded corner (controls)
 RADIUS_LG = 8  # of containers: segmented groups, cards, menus
 FONT_FAMILY = "'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
@@ -165,6 +166,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   PathSuggestions the QFrame that drops down under it while a path is typed: the
 #                   folders that complete it in a list, or a note
 #   PlaceRow        a flat row button of a places column (current="true": the folder shown)
+#   FocusRing       the QFrame round the control that Tab came to (ui/focus_ring.py)
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
 #                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
@@ -252,6 +254,7 @@ ROLES = (
     "PathEdit",
     "PathSuggestions",
     "PlaceRow",
+    "FocusRing",
     "CommandPalette",
     "PanelSplitter",
     "FileList",
@@ -816,7 +819,7 @@ def get_stylesheet(palette, is_dark=True):
         border: none;
         border-radius: {RADIUS_LG}px;
     }}
-    QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
+    QFrame#StartRow:hover, QFrame#RecentRow:hover {{
         background-color: {p['hover']};
     }}
     QFrame#ChoiceRow {{
@@ -1509,6 +1512,13 @@ def get_stylesheet(palette, is_dark=True):
         margin: {SPACE_XS}px {SPACE_XS}px;
     }}
 
+    /* ===== Where the keys are ===== (ui/focus_ring.py; the inputs below say it by their edge) */
+    QFrame#FocusRing {{
+        background-color: transparent;
+        border: 2px solid {p['highlight']};
+        border-radius: {RADIUS + 3}px;
+    }}
+
     /* ===== Inputs ===== */
     QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox,
     QDateEdit, QTimeEdit, QDateTimeEdit {{
@@ -1793,7 +1803,7 @@ def get_stylesheet(palette, is_dark=True):
         background: transparent;
         color: {p['text_secondary']};
         padding: {SPACE_S}px 0px;
-        margin-right: {SPACE_L + 2}px;
+        margin-right: {TAB_APART}px;
         font-size: {FONT_SMALL}pt;
         font-weight: 500;
         border: none;

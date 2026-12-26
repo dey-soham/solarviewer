@@ -25,6 +25,7 @@ from .. import NO_CASA_LOOK, configure_casa
 from ..processing.casa_data import LOOK_FOR_NEWER
 from ..utils.saved_settings import saved
 from .activity import start_indicator
+from .focus_ring import start_focus_ring
 from .styles import theme_manager
 
 SETTINGS = ("SolarViewer", "SolarViewer")
@@ -280,6 +281,7 @@ def create_app(theme=None, argv=None):
     apply_theme(app)
     theme_manager.register_callback(lambda _theme: apply_theme(app), owner=app)
     start_indicator()
+    start_focus_ring(app)
     return app
 
 

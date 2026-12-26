@@ -162,6 +162,7 @@ class ChoiceRow(QFrame):
     """What can be made: its small picture, its name, what it is made of, and at
     the right what there is to choose about it."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
     asked = pyqtSignal(object)  # its Choice
     elsewhere = pyqtSignal()
 

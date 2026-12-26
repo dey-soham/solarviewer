@@ -198,6 +198,7 @@ class FrameBand(QWidget):
     ``current`` and ``current_changed``, and the user's choices through
     ``cursor_set``."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
     RULER, LANE = 20, 16
     current_changed = pyqtSignal(int)  # the frame to show
     cursor_set = pyqtSignal(object)  # the user chose a time (a datetime)

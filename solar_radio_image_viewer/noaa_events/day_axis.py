@@ -168,6 +168,7 @@ class DayBand(QWidget):
     lane per kind of event. It owns the time column; everything aligned to
     the day reads it through ``DayAxis``."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
     RULER, GOES, GOES_SMALL, LANE, PROTONS = 20, 52, 28, 16, 16
 
     def __init__(self, axis, plot_button, whole_day_button, parent=None):
