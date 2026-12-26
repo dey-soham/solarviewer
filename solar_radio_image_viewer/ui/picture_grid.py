@@ -590,9 +590,9 @@ class PictureGrid(QAbstractScrollArea):
         self.viewport().update()
 
     def contextMenuEvent(self, event):
-        """The menu is of what is selected: of the picture under the mouse
-        alone, if that is not among them."""
-        number = self._picture_at(event.pos())
+        """The menu is of what is selected: of the picture under the mouse (or
+        where the keys are, for the menu key) alone, if that is not among them."""
+        number = self.cursor_at if event.reason() == event.Keyboard else self._picture_at(event.pos())
         if number >= 0 and number not in self.selected:
             self._pick(number, Qt.NoModifier)
         if self.selected:
@@ -635,9 +635,12 @@ class PictureGrid(QAbstractScrollArea):
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
-            self._press, self._dragging = None, False
-            self._scroll_on.stop()
-            self.viewport().update()
+            self._let_go()
+
+    def _let_go(self):
+        self._press, self._dragging = None, False
+        self._scroll_on.stop()
+        self.viewport().update()
 
     def mouseDoubleClickEvent(self, event):
         number = self._picture_at(event.pos())
@@ -774,6 +777,10 @@ class PictureGrid(QAbstractScrollArea):
             self.moved.emit()
         else:
             self._lay_out()
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        self._let_go()  # (with Esc in the middle of a drag the button comes up somewhere else)
 
     def focusInEvent(self, event):
         super().focusInEvent(event)
