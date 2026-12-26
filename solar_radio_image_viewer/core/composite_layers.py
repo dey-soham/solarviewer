@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QColorDialog, QMenu
 
 from ..dialogs.form import swatch_icon
+from ..tools.geometry import pixel_at
 from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.layer_list import LayersBlock, Line
 from ..ui.styles import themed
@@ -31,7 +32,8 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``_composite_stays``, ``composite_images``, ``facts_on_screen``,
+    ``composite_files``, ``_composite_stays``, ``composite_images``,
+    ``current_image_data``, ``facts_on_screen``,
     ``fetch_image``, ``_fetching``,
     ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
@@ -212,8 +214,14 @@ class CompositeLayersMixin:
             return
         from ..processing.composite_words import column_text, pointer_text
 
-        facts, kelvin = drawing.facts, self._in_kelvin()
-        texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(drawing.values_at(x, y))]
+        facts, kelvin, values = drawing.facts, self._in_kelvin(), drawing.values_at(x, y)
+        own, pixel = self.own_number(), pixel_at(x, y, self.current_image_data.shape)
+        if own is not None and pixel is not None and values[own] is not None:
+            # (what the readout says of it, too: turned to solar north or loaded
+            # fast, the pane's image has other pixels than its file)
+            value, factor = float(self.current_image_data[pixel]), (*facts.layers, *facts.pictures)[own].kelvin
+            values[own] = value / factor if kelvin and factor else value
+        texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(values)]
         self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
 
     def layer_numbers(self):
