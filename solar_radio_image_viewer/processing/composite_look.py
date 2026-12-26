@@ -9,7 +9,7 @@ the ``drawing`` was made for::
     draw_over(axes, drawing)          # the contours and the limb
     axes.set_title(title(drawing.facts))   # (of composite_words)
     key = Key(axes, drawing, dark)
-    right = key.fit(left, right, bottom, top)   # the margins of the axes
+    left, right = key.fit(left, right, bottom, top)   # the margins of the axes
     marks = draw_marks(axes, drawing)
 
 The marks, names and beams, stand where the view puts them: when that has
@@ -336,7 +336,8 @@ class Key:
     """The key of a composite on the ``axes``: beside the image where the
     colorbar of an image is, or on it where there is no room. ``dark``: the
     theme of the axes round it; ``kelvin`` as of :func:`words`; ``size`` of its
-    text in points; ``inside``: on the image in any case, as in a small pane.
+    text in points; ``inside``: on the image in any case, as where it has a
+    colorbar beside it.
 
     It stands in the first of four ways that leaves the image nearly its size
     (:meth:`fit`): whole; without the peaks; the names alone; the names on the
@@ -373,23 +374,26 @@ class Key:
         self.corners = _CORNERS  # of the image, where the names may stand
         self._artist = None
 
-    def fit(self, left, right, bottom, top):
+    def fit(self, left, right, bottom, top, still=False):
         """Stand beside the image if there is room between these margins of the
         axes (fractions of the figure, as subplots_adjust has them; ``right`` is
-        that without a key), else on it. Returns the right margin to set."""
+        that without a key), else on it. ``still``: only if there is as much room
+        at both its sides that it stays where it is, as large as it is. Returns
+        the margins left and right to set."""
         width, height = self.axes.figure.get_size_inches() * 72
         (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
         tall = (top - bottom) * height * abs((x1 - x0) / (y1 - y0))  # (as wide as the height lets the image be)
         self.columns = 0
         if not self.inside:
-            enough = _ENOUGH * min((right - left) * width, tall)
+            enough = (1 if still else _ENOUGH) * min((right - left) * width, tall)
             for columns, room in product((3, 2, 1), (self.room, self.taken)):
-                need = self.width(columns, room) + _EDGE
-                if min((1 - left) * width - need, tall) >= enough:
-                    self.columns, self.room, right = columns, room, 1 - need / width
+                edge = 1 - (self.width(columns, room) + _EDGE) / width
+                before = left + max(right - edge, 0) if still else left
+                if min((edge - before) * width, tall) >= enough:
+                    self.columns, self.room, left, right = columns, room, before, min(edge, right) if still else edge
                     break
         self.settle()
-        return right
+        return left, right
 
     def settle(self):
         """Draw it, on the image in the corner where it hides the least of the

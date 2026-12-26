@@ -802,7 +802,8 @@ class CompositeMixin:
             self._composite_key.remove()
         if drawing.paints:
             axes.set_facecolor("black")  # (the ground of a pan, and where no image reaches)
-        inside, view = self.compact_plot or not drawing.paints, self._view_kind()
+        view, figure = self._view_kind(), self._composite_room is None  # (that is laid out by core/figure_page.py)
+        inside = not drawing.paints or self.compact_plot and figure
         size, kelvin = SIZE * self.plot_settings["colorbar_tick_fontsize"] / 10, view[1] == "k"
         of, room, corner = (without_files(self.composite)._replace(floor=None, levels=None), view, size), None, None
         if self._composite_room is not None:
@@ -814,12 +815,14 @@ class CompositeMixin:
         )
         if not self.plot_colorbar:
             return margins  # (a figure that is saved may do without)
-        if not inside:
+        if not (inside or self.compact_plot):
             edge = 1 - KEY_EDGE_PT * self.figure.dpi / 72 / max(self.figure.bbox.width, 1)
             if not self.plot_settings["use_tight_layout"]:
                 edge = min(edge, margins["right"])
             margins = {**margins, "right": edge}
-        margins = {**margins, "right": key.fit(**margins)}
+        # (in a pane among others the image stays in the middle, in line with those of the others)
+        left, right = key.fit(**margins, still=self.compact_plot)
+        margins = {**margins, "left": left, "right": right}
         if room is not None:
             self._composite_room = of, key.taken, key.corner
         return margins
