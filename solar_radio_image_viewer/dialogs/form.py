@@ -72,10 +72,12 @@ def follow_swatches(combo):
     themed(combo, outline)
 
 
-def color_combo(colors, current=None):
+def color_combo(colors, current=None, of=""):
     """A choice of Matplotlib colour names, each with its swatch: the name
-    is the item's data, the text its capitalised form."""
+    is the item's data, the text its capitalised form. ``of`` is its
+    tooltip: what it is the colour of."""
     combo = QComboBox()
+    combo.setToolTip(of)
     for color in colors:
         combo.addItem({"gray": "Grey"}.get(color, color.capitalize()), color)
     combo.setCurrentIndex(max(combo.findData(current), 0))
@@ -154,9 +156,11 @@ def apply_overlay_style(viewer, key, name, style):
 LINE_STYLES = (("Solid", "-"), ("Dashed", "--"), ("Dotted", ":"), ("Dash-dot", "-."))
 
 
-def line_style_combo(current="-"):
-    """A choice of line styles, Matplotlib's name for each its data."""
+def line_style_combo(current="-", of=""):
+    """A choice of line styles, Matplotlib's name for each its data. ``of``
+    is its tooltip: which lines have it."""
     combo = QComboBox()
+    combo.setToolTip(of)
     for name, style in LINE_STYLES:
         combo.addItem(name, style)
     combo.setCurrentIndex(max(combo.findData(current), 0))

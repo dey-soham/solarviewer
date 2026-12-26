@@ -248,7 +248,9 @@ class EditRegionDialog(QDialog):
         self.found_label.setText(text)
         set_tone(self.found_label, "error" if problem else None)
         self.set_button.setEnabled(not problem)
-        self.set_button.setToolTip("What is typed is no place on this image" if problem else "")
+        self.set_button.setToolTip(
+            "What is typed is no place on this image" if problem else "Have the region as typed here; Ctrl+Z takes it back"
+        )
 
     def _set(self):
         self.accept()  # (the window is done with, before the work)

@@ -137,6 +137,7 @@ class ColormapSelector(QWidget):
         self.combo = QComboBox()
         self.combo.addItems(self.preferred_items)
         self.combo.setAccessibleName("Colormap")
+        self.combo.setToolTip("The colours from the low values to the high ones")
         self.combo.currentTextChanged.connect(self.on_combo_changed)
         self.main_layout.addWidget(self.combo, 1)
 

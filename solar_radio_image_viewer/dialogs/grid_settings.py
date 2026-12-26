@@ -22,8 +22,8 @@ class GridSettingsDialog(QDialog):
         style = grid_style or {}
         layout = dialog_layout(self)
         grid = form_block(layout, longest=OVERLAY_LONGEST)
-        self.color_combo = color_combo(COLORS, style.get("color", "white"))
-        self.linestyle_combo = line_style_combo(style.get("linestyle", "--"))
+        self.color_combo = color_combo(COLORS, style.get("color", "white"), "Of the lines, not of the numbers at the axes")
+        self.linestyle_combo = line_style_combo(style.get("linestyle", "--"), "Of the lines across the image")
         self.alpha_spinbox = opacity_spin(style.get("alpha", 0.5))
         for row, (name, field) in enumerate((
             ("Colour", self.color_combo),

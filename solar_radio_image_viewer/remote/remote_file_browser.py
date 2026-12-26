@@ -874,6 +874,7 @@ class RemoteFileBrowser(QDialog):
         self.filter_edit.setFixedWidth(170)
         self.filter_edit.setClearButtonEnabled(True)
         self._search_action = self.filter_edit.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self._search_action.setText("Filter")
         self.filter_edit.textChanged.connect(self._on_filter)
         self.filter_edit.installEventFilter(self)
         row.addWidget(self.filter_edit)

@@ -65,7 +65,7 @@ class SunGridSettingsDialog(QDialog):
             style["spacing"],
         )
         self.spacing_combo.setToolTip("Between one line and the next, in longitude and in latitude")
-        self.color_combo = color_combo(COLORS, style["color"])
+        self.color_combo = color_combo(COLORS, style["color"], "Of the lines and of the labels on them")
         self.linewidth_spinbox = width_spin(style["linewidth"])
         self.alpha_spinbox = opacity_spin(style["alpha"])
         self.labels_checkbox = QCheckBox("Labels")
@@ -126,7 +126,7 @@ class ScaleBarSettingsDialog(QDialog):
             style["corner"],
         )
         self.corner_combo.setToolTip("The corner of the view it stands in, beside the beam or a legend that is there")
-        self.color_combo = color_combo(("auto", *COLORS), style["color"])
+        self.color_combo = color_combo(("auto", *COLORS), style["color"], "Of the bar, its length and the compass")
         self.color_combo.setItemData(0, "Black or white, whichever stands out where the bar is", Qt.ToolTipRole)
         self.compass_checkbox = QCheckBox("Compass")
         self.compass_checkbox.setToolTip(

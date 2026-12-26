@@ -129,6 +129,7 @@ class WhatsNewDialog(TryIt, QDialog):
 
         box, buttons = button_bar(secondary=("Close", self.reject))
         self.notes_link = link_button("All changes on GitHub", lambda: QDesktopServices.openUrl(QUrl(NOTES_PAGE)))
+        self.notes_link.setToolTip("The release notes of every version, in the browser")
         self.notes_link.setAutoDefault(False)
         foot = QHBoxLayout()
         foot.addWidget(self.notes_link)

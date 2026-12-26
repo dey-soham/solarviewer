@@ -43,7 +43,8 @@ class RunningDifferenceDialog(QDialog):
             rows.addWidget(field, row, 1)
         layout.addLayout(rows)
         layout.addSpacing(SPACE_S)
-        box, _buttons = button_bar(primary=("Show", self.accept), secondary=("Cancel", self.reject))
+        box, buttons = button_bar(primary=("Show", self.accept), secondary=("Cancel", self.reject))
+        buttons["Show"].setToolTip("The image as this difference, and those you step to after it")
         layout.addWidget(box)
 
         (self.by_seconds if last.seconds else self.by_images).setChecked(True)

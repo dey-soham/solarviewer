@@ -55,6 +55,7 @@ REGION_TIPS = {
 }
 REGIONS_NOT_FETCHED = "The regions of this date have not been fetched yet. Press Fetch."
 CONDITIONS_VIEWS = ("Regions", "Indices")
+CONDITIONS_TIPS = ("The sunspot groups on the disk that day", "Geomagnetic activity, solar wind, radio flux and sunspots")
 INDEX_CREDITS = (
     'Data sources: <a href="https://kp.gfz-potsdam.de/">GFZ Potsdam</a> (Kp, Hp30, Ap, CC BY 4.0), '
     '<a href="https://wdc.kugi.kyoto-u.ac.jp/dstdir/">WDC Kyoto</a> (Dst), '
@@ -145,7 +146,7 @@ class ConditionsTabMixin:
         layout.setSpacing(SPACE_S)
 
         regions, indices = ScrollPage(self._create_regions_view()), self._create_indices_view()
-        switch, self.conditions_views = view_switch(CONDITIONS_VIEWS, (regions, indices), self)
+        switch, self.conditions_views = view_switch(CONDITIONS_VIEWS, (regions, indices), self, CONDITIONS_TIPS)
         row = QHBoxLayout()
         row.addWidget(switch)
         row.addStretch()

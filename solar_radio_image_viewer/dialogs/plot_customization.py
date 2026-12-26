@@ -82,7 +82,8 @@ class PlotCustomizationDialog(QDialog):
             main = dict(primary=("Apply", lambda: apply(self.get_settings())), secondary=("Close", self.close))
         else:
             main = dict(primary=("OK", self.accept), secondary=("Cancel", self.reject))
-        bar, _ = button_bar(**main, extras=[("Reset to defaults", self.reset_to_defaults)])
+        bar, buttons = button_bar(**main, extras=[("Reset to defaults", self.reset_to_defaults)])
+        buttons["Reset to defaults"].setToolTip("Text, style and margins as SolarViewer comes with them")
         layout.addWidget(bar)
 
         self._show({**DEFAULT_PLOT_SETTINGS, **(settings or {})})
