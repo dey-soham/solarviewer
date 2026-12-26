@@ -11,7 +11,7 @@ DOOFF is ``True`` or ``False``. The first channel is fitted: the one shown.
 The JSON written to RESULT_FILE has the form
 ``{"success": True, "results": {...}}`` or
 ``{"success": False, "error": ..., "traceback": ...}``, with the ``"reason"``
-in words if the image has no such plane.
+in words if the image has no such plane, or CASA is missing.
 
 The place, the peak and their errors are imfit's. What it makes of them holds
 for an image in Jy/beam, in RA/Dec, with square pixels, and is worked out here
@@ -36,6 +36,7 @@ import tempfile
 
 import numpy as np
 
+from .casa_tasks import CasaMissing
 from .dependencies import IA
 from .fits_io import is_fits
 from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency
@@ -253,7 +254,9 @@ def run_imfit(imagename, box_param, result_file, dooff, stokes_param):
         import traceback
 
         output = {"success": False, "error": str(e), "traceback": traceback.format_exc()}
-        if isinstance(e, StokesUnavailable):
+        if isinstance(e, ImportError):  # (its tools may load where its tasks do not)
+            e = CasaMissing(e)
+        if isinstance(e, (StokesUnavailable, CasaMissing)):
             output["reason"] = str(e)
 
     with open(result_file, "w") as f:

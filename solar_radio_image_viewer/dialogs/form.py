@@ -8,7 +8,7 @@ written.
 import math
 
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
+from PyQt5.QtGui import QColor, QFontMetrics, QIcon, QPainter, QPalette, QPixmap
 from PyQt5.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout
 
 from ..ui.styles import FONT_SMALL, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, themed
@@ -167,6 +167,14 @@ def canvas_ground(canvas):
     """Keep ``canvas``'s own ground, white by Matplotlib's choice, in the
     theme's: the figure can fall a pixel short of the widget, showing it."""
     themed(canvas, lambda palette: canvas.setPalette(QPalette(QColor(palette["window"]))))
+
+
+def name_in_title(widget, name, room=450):
+    """An image's ``name`` for the title of a plot in a window like
+    ``widget``: one longer than ``room`` (pixels, in the window's font)
+    shortened in its middle, so that the title, drawn with ``wrap=True``, is
+    in two lines in a narrow window and never wider."""
+    return QFontMetrics(widget.font()).elidedText(name, Qt.ElideMiddle, room)
 
 
 def stat_row(rows, layout):

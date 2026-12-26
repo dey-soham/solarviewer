@@ -152,7 +152,7 @@ class RegionHistogram(QDialog):
             if self.log.isChecked():
                 ax.set_yscale("log")
                 ax.set_ylim(bottom=0.5)  # (a curve goes on to nothing, a bar has a pixel)
-            ax.set_title(self.title)
+            ax.set_title(self.title, wrap=True)
             ax.set_xlabel(self.name)
             ax.set_ylabel("Pixels")
             ax.grid(True, alpha=0.3)

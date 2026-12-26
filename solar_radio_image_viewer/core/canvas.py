@@ -13,6 +13,7 @@ from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..processing.dependencies import NO_COORDINATES
 from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
@@ -434,7 +435,7 @@ class CanvasMixin:
         if ax is None:
             return
         if self.current_wcs is None:
-            self.show_status_message("No 1° × 1° to show: this image has no sky coordinates")
+            self.show_status_message(f"No 1° × 1° to show: {NO_COORDINATES}")
             return
         from ..shape_annotations import pixel_scales_deg
 

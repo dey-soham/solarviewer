@@ -10,6 +10,7 @@ from matplotlib.patches import Circle
 
 from ..coordinates.sun_globe import sun_radius
 from ..dialogs.form import settings_applied
+from ..processing.dependencies import NO_COORDINATES
 from ..processing.image_meta import casa_obs_time, plane_frequency
 from ..processing.plot_style import USUAL_DIAMETER
 from ..processing.sun_artists import PlasmaLevels, remove_from
@@ -73,7 +74,7 @@ class SolarDiskMixin:
                 centre = tuple(float(v) for v in self.current_wcs.topixel(world)["numeric"][:2])
                 return centre, diameter, f"The Sun's centre is at Solar X = Y = 0\n{size}"
             if wcs is None:
-                return None, diameter, "the image has no sky coordinates"
+                return None, diameter, NO_COORDINATES
             if when is None:
                 return None, None, no_date
             from ..coordinates.observer import day_alone, sun_radec
