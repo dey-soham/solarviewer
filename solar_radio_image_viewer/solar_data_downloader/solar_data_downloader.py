@@ -1271,7 +1271,8 @@ def _jsoc_export(record, email, output_dir, segment=None):
         client = drms.Client(email=email)  # (asks JSOC whether it knows the address)
     except Exception as e:
         if type(e) is ValueError:  # (drms's, for one it does not know: an answer that cannot be read is a kind of it)
-            raise ArchiveError(f"JSOC does not know the address {email}: register it at {JSOC_REGISTER}") from None
+            # (not which one: the log beside the images names nobody)
+            raise ArchiveError(f"JSOC does not know this email address: register it at {JSOC_REGISTER}") from None
         raise ArchiveError(f"JSOC could not be asked for the export: {plain_reason(e)}") from e
     print(f"Requesting a JSOC export of {record}", flush=True)
     try:
