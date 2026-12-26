@@ -109,6 +109,7 @@ from .processing.image_data import ImageNotShown, ImageUnreadable
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
+from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -1254,6 +1255,7 @@ class SolarRadioImageViewerApp(
     PresetMenuMixin,
     DifferenceMenuMixin,
     RemoteModeMixin,
+    ReadingOrder,
     QMainWindow,
 ):
     pane_changed = pyqtSignal()  # another pane is the active one, or it has another image

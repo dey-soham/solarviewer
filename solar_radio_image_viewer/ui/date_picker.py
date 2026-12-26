@@ -7,7 +7,7 @@ import calendar
 from datetime import date, datetime, time, timedelta
 
 from PyQt5.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QPen, QPixmap
 from PyQt5.QtWidgets import (
     QAction,
     QApplication,
@@ -20,7 +20,8 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, RADIUS_LG, set_mono, set_tone, theme_manager
+from .styles import CONTROL_HEIGHT, FONT_META, FONT_SMALL, RADIUS, set_mono, set_tone, theme_manager
+from .widgets import Popover
 
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 FIRST_YEAR = 1990  # before any of the archives
@@ -381,7 +382,7 @@ class TimeEdit(QLineEdit):
         event.accept()
 
 
-class DateTimePopup(QFrame):
+class DateTimePopup(Popover):
     """The popup under a field: a month header, the grid, the time and
     Now / Done. Emits ``changed`` with each pick. ``now`` is another button
     in the place of Now: its text, its tooltip and a function giving the time
@@ -390,12 +391,10 @@ class DateTimePopup(QFrame):
     changed = pyqtSignal(object)  # a datetime
 
     def __init__(self, parent=None, with_time=True, now=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        super().__init__(parent)
         self.with_time = with_time
         now_text, now_tip, self.now = now or (
             ("Now", "The current time, UTC", datetime.utcnow) if with_time else ("Today", "Today, UTC", datetime.utcnow))
-        self.setAttribute(Qt.WA_TranslucentBackground)
-        self.setObjectName("PickerPopup")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(12, 10, 12, 12)
         layout.setSpacing(8)
@@ -517,16 +516,6 @@ class DateTimePopup(QFrame):
             self._update_head()
         else:
             super().keyPressEvent(event)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
-        painter.fillPath(path, _color("surface_elevated"))
-        painter.setPen(QPen(_color("border_light"), 1))
-        painter.drawPath(path)
-        painter.end()
 
     def show_under(self, field):
         """Open below ``field`` (above it when there is no room), kept on

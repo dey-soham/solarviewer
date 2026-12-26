@@ -287,6 +287,8 @@ class LayerRow(QFrame):
     """An image of the composite: the eye that hides it, its colour, its name
     and its value. A click makes it the image of the pane."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
+
     def __init__(self, block):
         super().__init__(block)
         self.setObjectName("LayerRow")
