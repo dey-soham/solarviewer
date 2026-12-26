@@ -11,7 +11,7 @@ DESKTOP_TEMPLATE = """[Desktop Entry]
 Version=1.0
 Type=Application
 Name=SolarViewer
-Comment=Visualize and analyse solar radio images
+Comment=Visualize and analyze solar radio images
 
 Exec={exec_path} %F
 Icon={icon_path}

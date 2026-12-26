@@ -1,7 +1,7 @@
 <h1 align="center">🌞 SolarViewer</h1>
 
 <p align="center">
-  <strong>A comprehensive Python toolkit for visualizing and analysing solar radio images</strong>
+  <strong>A comprehensive Python toolkit for visualizing and analyzing solar radio images</strong>
 </p>
 
 <p align="center">

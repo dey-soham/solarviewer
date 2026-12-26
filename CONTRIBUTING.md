@@ -143,7 +143,6 @@ Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
 the window stays responsive and Stop works at once.
 
-
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
 Tell the user about failures with `ui/errors.show_error()`: what went wrong

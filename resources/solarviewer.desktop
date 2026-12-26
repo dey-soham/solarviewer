@@ -2,7 +2,7 @@
 Version=1.0
 Type=Application
 Name=SolarViewer
-Comment=Visualize and analyse solar radio images
+Comment=Visualize and analyze solar radio images
 
 Exec=solarviewer %F
 Icon=solarviewer

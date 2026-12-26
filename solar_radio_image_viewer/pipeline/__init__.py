@@ -6,11 +6,11 @@ This module provides launcher functions for GUI tools originally developed
 for the SIMPL LOFAR pipeline, adapted for use within Solar Radio Image Viewer.
 
 Tools included:
-- Dynamic Spectrum Viewer: View and clean dynamic spectra FITS files
-- Calibration Table Visualizer: Plot the gains of CASA calibration tables, and crossphase files
+- Dynamic spectrum viewer: View and clean dynamic spectra FITS files
+- Calibration table visualizer: Plot the gains of CASA calibration tables, and crossphase files
 - Create dynamic spectra: Make dynamic spectra from Measurement Sets (the window
   needs no casacore: only the machine that runs the engine does)
-- Log Viewer: View, search and follow log files
+- Log viewer: View, search and follow log files
 """
 
 import sys
@@ -78,7 +78,7 @@ LOG_VIEWER_AVAILABLE = True
 
 def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
     """
-    Launch the Dynamic Spectrum Viewer window.
+    Launch the dynamic spectrum viewer's window.
 
     Parameters
     ----------
@@ -115,7 +115,7 @@ def launch_dynamic_spectrum_viewer(parent=None, fits_file=None):
 
 def launch_caltable_visualizer(parent=None, table=None):
     """
-    Launch the Calibration Table Visualizer window.
+    Launch the calibration table visualizer's window.
 
     Parameters
     ----------
@@ -145,7 +145,7 @@ def launch_caltable_visualizer(parent=None, table=None):
 
 def launch_log_viewer(parent=None, log_file=None):
     """
-    Launch the Log Viewer window.
+    Launch the log viewer's window.
 
     Parameters
     ----------
