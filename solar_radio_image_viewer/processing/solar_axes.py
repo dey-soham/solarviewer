@@ -2,9 +2,10 @@
 Where an image of the Sun is, for headers that say it in words of their own.
 
 The standard (Thompson 2006, A&A 449, 791) calls the axes HPLN and HPLT and
-gives angles. Older archives write "Solar-X", or nothing at all; the pixels of
-the Nancay Radioheliograph and of SOLIS are sized in solar radii; GONG has the
-limb it found. Neither CASA nor astropy makes Solar X and Y of those.
+gives angles. Older archives write "Solar-X", or nothing at all, the Nobeyama
+Radioheliograph "solar-west"; the pixels of the Nancay Radioheliograph and of
+SOLIS are sized in solar radii; GONG has the limb it found. Neither CASA nor
+astropy makes Solar X and Y of those.
 
 ``standard_axes`` says it in the standard's words, and fits_io writes them
 into the copy of such an image that is read in its place: whatever reads an
@@ -14,8 +15,8 @@ image then finds the axes it knows. No Qt here.
 import math
 import re
 
-# "Solar-X", "solar_x", "SOLX"
-_SOLAR = re.compile(r"sol(?:ar)?[-_ ]?([xy])", re.IGNORECASE)
+# "Solar-X", "solar_x", "SOLX", "solar-west"
+_SOLAR = re.compile(r"sol(?:ar)?[-_ ]?(?:(x|west)|(y|north))", re.IGNORECASE)
 _ARCSEC = {"arcsec": 1.0, "arcsecs": 1.0, "arcseconds": 1.0, "arcmin": 60.0, "deg": 3600.0, "degree": 3600.0, "degrees": 3600.0}
 _RADII = "solrad", "rsun", "r_sun", "solar radii"
 # What only the header of an image of the Sun has
@@ -84,7 +85,7 @@ def standard_axes(header):
     and for one that does not say enough."""
     names = [str(header.get(key) or "").strip() for key in ("CTYPE1", "CTYPE2")]
     steps = [_number(header, key) for key in ("CDELT1", "CDELT2")]
-    solar = [found and found[1].lower() for found in map(_SOLAR.fullmatch, names)] == ["x", "y"]
+    solar = [found and found.lastindex for found in map(_SOLAR.fullmatch, names)] == [1, 2]
     if names == ["GONGX", "GONGY"]:
         radius = _number(header, "SOLAR-R") or math.degrees(_number(header, "SEMIDIAM") or 0) * 3600
         disk = [_number(header, key) for key in ("FNDLMBMI", "FNDLMBMA")]
