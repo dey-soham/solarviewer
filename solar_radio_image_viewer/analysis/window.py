@@ -31,7 +31,17 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, themed
+from ..ui.styles import (
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    set_hand_cursor,
+    set_mono,
+    set_tone,
+    theme_manager,
+    themed,
+)
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
 from .light_curves import LightCurvesPage
 from .model import MJD_1970, Model
@@ -434,6 +444,7 @@ class TimeSeriesWindow(QDialog):
         """It closes, by its button or by Esc."""
         self.page.leave()
         self.model.close()
+        theme_manager.forget_with(self)
         super().done(result)
 
     def closeEvent(self, event):
