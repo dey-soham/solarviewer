@@ -161,7 +161,7 @@ class RenderingMixin:
 
     ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
     ``composite_field``, ``composite_title``, ``contour_layers``,
-    ``current_image_data``, ``current_wcs``, ``difference_title``,
+    ``current_image_data``, ``current_wcs``, ``difference_of``, ``difference_title``,
     ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
@@ -760,7 +760,7 @@ class RenderingMixin:
 
     def _norm_for(self, *args):
         """The norm what is shown is drawn with (_make_norm's arguments)."""
-        return self._make_norm(*args) if self.compared is None else difference_norm(*args, self.is_ratio())
+        return self._make_norm(*args) if self.difference_of() is None else difference_norm(*args, self.is_ratio())
 
     @staticmethod
     def _make_norm(stretch, vmin, vmax, gamma, data=None):
@@ -1244,7 +1244,7 @@ class RenderingMixin:
         if self.current_image_data is None:
             return
         title, image_time = self._title_and_time(
-            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
+            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.difference_of()
         )
         full = self._full_title(title, self.stokes_combo.currentText())
         if self.shown_composite() is not None:

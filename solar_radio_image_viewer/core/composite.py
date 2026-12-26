@@ -147,7 +147,7 @@ class CompositeMixin:
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
-    ``current_image_data``, ``_end_fetching``,
+    ``current_image_data``, ``difference_of``, ``_end_fetching``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
     ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
@@ -615,7 +615,7 @@ class CompositeMixin:
         self._refresh_metadata_cache()
         title, time = self._title_and_time(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys_record or {},
-            self.shown_name(), self.planes(), self.plane, self.compared,
+            self.shown_name(), self.planes(), self.plane, self.difference_of(),
         )
         return title.removeprefix(self._title_time(time)).removeprefix(" · ") if time else title
 

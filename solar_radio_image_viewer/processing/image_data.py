@@ -71,8 +71,9 @@ class ImageRead(NamedTuple):
     rms_box: Optional[tuple] = None  # the box chosen by read_new_image, if it did
     planes: Planes = Planes()  # what a cube holds
     plane: int = 0  # the one read, its number among them
-    # Of a difference: what the image was compared with, a differences.Compared,
-    # or why it was not and the pixels are its own
+    # Of a difference: what the image was compared with, a differences.Compared
+    # (or was when it was saved as one, see saved_difference), or why it was not
+    # and the pixels are its own
     compared: Optional[tuple] = None
     refused: str = ""
 
@@ -456,11 +457,12 @@ def read_image(
             header = fits_header(imagename)
         except Exception:
             pass
+    from .differences import compare, saved_difference
+
     read = ImageRead(
-        signature, stokes, available, pix, csys_record, psf, info, header, planes=planes, plane=plane
+        signature, stokes, available, pix, csys_record, psf, info, header, planes=planes, plane=plane,
+        compared=saved_difference(header),
     )
     if against is None:
         return read
-    from .differences import compare
-
     return compare(read, against, imagename, threshold, rms_box, target_size, sun_radius)

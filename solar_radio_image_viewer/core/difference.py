@@ -83,6 +83,7 @@ class DifferenceMixin:
 
     difference = None  # the processing.differences.Difference asked for; None: the image itself
     compared = None  # what the pixels shown are of (a Compared); None: the image itself
+    saved_as = None  # ... and where that is itself a difference that was saved, of what
     not_compared = ""  # why they are, while a difference is asked for
     _compared_by = None  # what it was read against (an Against)
     base = "", 0  # the image chosen as the base, and of a cube its plane
@@ -299,12 +300,20 @@ class DifferenceMixin:
         what the pane shows from now on."""
         self.difference = against.difference if against is not None else None
         self._compared_by = against
-        self.compared, self.not_compared = read.compared, read.refused
+        made = against is not None and not read.refused
+        self.compared, self.saved_as = (read.compared, None) if made else (None, read.compared)
+        self.not_compared = read.refused
 
     def forget_difference(self):
         """There is no image any more, nor what it was compared with."""
-        self.difference = self.compared = self._compared_by = None
+        self.difference = self.compared = self.saved_as = self._compared_by = None
         self.not_compared = ""
+
+    def difference_of(self):
+        """What the pixels shown are the difference of (a Compared): of the
+        images compared here, or of those a file was saved as the difference
+        of. None of any other image."""
+        return self.compared or self.saved_as
 
     # ----------------------------------------------------- what is said of it
     def difference_title(self):
@@ -366,17 +375,21 @@ class DifferenceMixin:
     # ------------------------------------------------------------- its look
     def is_ratio(self):
         """Whether what is shown is one image divided by another."""
-        return self.compared is not None and self.compared.kind == "ratio"
+        return self._kind_shown() == RATIO
 
     def _kind_shown(self):
         """Whose look what is shown has: DIFFERENCE, RATIO, or None of the
         image itself."""
-        return None if self.compared is None else RATIO if self.is_ratio() else DIFFERENCE
+        of = self.difference_of()
+        return None if of is None else RATIO if of.kind == "ratio" else DIFFERENCE
 
     def look_to_come(self):
         """The (stretch, colormap, gamma) of the next image, where its look
         is another than that of the one shown: this one is shown itself, as
-        there is nothing to compare it with. None where it is the same."""
+        there is nothing to compare it with. None where it is the same (as
+        it is taken to be beside a difference that was saved)."""
+        if self.difference is None and self.saved_as is not None:
+            return None
         kind = None if self.difference is None else RATIO if self.difference.kind == "ratio" else DIFFERENCE
         if kind == self._look_kind:
             return None
@@ -392,7 +405,7 @@ class DifferenceMixin:
     def usual_range(self):
         """The rule for the range of an image that opens with nothing kept
         and no preset."""
-        return "minmax" if self.compared is None else DIFFERENCE_RANGE
+        return "minmax" if self.difference_of() is None else DIFFERENCE_RANGE
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
@@ -469,7 +482,7 @@ class DifferenceMixin:
     def about_the_middle(self, low, high):
         """The range ``low`` to ``high``, of a difference made to reach as
         far to both sides of no change."""
-        if self.compared is None:
+        if self.difference_of() is None:
             return low, high
         return about_no_change(low, high, self.is_ratio(), self.stretch_combo.currentText())
 

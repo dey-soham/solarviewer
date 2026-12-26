@@ -607,6 +607,22 @@ def history_line(text):
     return "".join(c if " " <= c <= "~" else "?" for c in text.replace(" · ", ", "))
 
 
+CARD = 72  # characters of a line of HISTORY
+
+
+def history_lines(header):
+    """The HISTORY of ``header`` as the lines written: one longer than a card
+    goes on in the next, after a ">" if CASA wrote it."""
+    text = ""
+    for card in header.get("HISTORY", ()):
+        card = str(card)
+        if text and not text.endswith("\n") and card.startswith(">"):
+            card = card[1:]
+        # (a card that is full but for a blank ended in one)
+        text += card.ljust(CARD) if len(card) >= CARD - 1 else f"{card}\n"
+    return text.strip().split("\n") if text else []
+
+
 @contextmanager
 def as_fits(path, copy, plane=None):
     """The FITS file to read for the image ``path``: itself (see

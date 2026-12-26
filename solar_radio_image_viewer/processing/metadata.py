@@ -12,7 +12,7 @@ import re
 from typing import NamedTuple
 
 from .dependencies import IA
-from .fits_io import is_fits, readable_image_path
+from .fits_io import CARD, history_lines, is_fits, readable_image_path
 from .image_meta import OTHER_SPECTRAL_AXES, channel_frequencies, exposure_time, file_header, header_time, utc_time
 from .stokes import fits_stokes_labels, unit_name
 
@@ -54,7 +54,6 @@ _DATA_TYPES = {
     -64: "64-bit floating point",
 }
 
-_CARD = 72  # characters of a line of HISTORY
 _HISTORY_SHOWN = 1500  # characters (a CASA image can have thousands of lines)
 
 
@@ -128,7 +127,7 @@ def _casa_header(path):
         for axis, length in enumerate(size, 1):
             header[f"NAXIS{axis}"] = int(length)
     header.extend(
-        (("HISTORY", line[at : at + _CARD]) for line in history for at in range(0, max(1, len(line)), _CARD)),
+        (("HISTORY", line[at : at + CARD]) for line in history for at in range(0, max(1, len(line)), CARD)),
         end=True,
     )
     return header
@@ -305,16 +304,8 @@ def _processing(header):
 
 
 def _history(header):
-    """The header's HISTORY as the lines written: one longer than a card
-    goes on in the next, after a ">" if CASA wrote it."""
-    text = ""
-    for card in header.get("HISTORY", ()):
-        card = str(card)
-        if text and not text.endswith("\n") and card.startswith(">"):
-            card = card[1:]
-        # (a card that is full but for a blank ended in one)
-        text += card.ljust(_CARD) if len(card) >= _CARD - 1 else f"{card}\n"
-    text = text.strip()
+    """The header's HISTORY, the beginning of a long one."""
+    text = "\n".join(history_lines(header))
     if len(text) > _HISTORY_SHOWN:
         text = f"{text[:_HISTORY_SHOWN].rstrip()}…\nThe rest is in the header"
     return text

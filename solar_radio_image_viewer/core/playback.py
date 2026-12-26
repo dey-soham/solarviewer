@@ -41,6 +41,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.differences import saved_difference
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
@@ -1271,16 +1272,16 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``compared``, ``converted_to``,
+    ``background_subtracted``, ``canvas``, ``converted_to``,
     ``current_image_data``, ``current_rms_box``,
-    ``curtain``, ``difference``, ``dir_entry``, ``figure``, ``_file_list``,
+    ``curtain``, ``difference``, ``difference_of``, ``dir_entry``, ``figure``, ``_file_list``,
     ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
     ``image_plot``, ``image_stats_table``, ``image_summary_values``,
     ``_last_norm_params``, ``layer_numbers``, ``levels``, ``_levels_data_ref``,
     ``_load_target_size``, ``look_to_come``, ``name_layers``, ``observation_time``, ``page``, ``painted_composite``,
     ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
     ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``saved_as``, ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
     ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
     ``_sync_levels``, ``threshold``, ``timeline``
@@ -1330,7 +1331,8 @@ class PlaybackMixin:
         if held is None and plane and another is None:
             shown = self.range_rule or self._shown_display()[1:]
         elif held is None:
-            radial, subtract, shown = "off", False, "minmax" if self.difference is None else DIFFERENCE_RANGE
+            radial, subtract = "off", False
+            shown = "minmax" if self.difference is None and self.saved_as is None else DIFFERENCE_RANGE
             match = self.preset_for()
             if match is not None:
                 preset = get_preset(*match)
@@ -1355,7 +1357,7 @@ class PlaybackMixin:
             return None
         if path is None:
             header, path = getattr(self, "current_header", None), self.source_path()
-        return detect_instrument(header or {}, path)
+        return None if saved_difference(header) else detect_instrument(header or {}, path)
 
     # -------------------------------------------- the image that is on screen
     def show_passing(self, passing, brief=False):
@@ -1418,7 +1420,7 @@ class PlaybackMixin:
     def compared_on_screen(self):
         """What the difference that is on screen is of (a
         differences.Compared), None of an image itself."""
-        return self.compared if self.passing is None else self.passing.picture.compared
+        return self.difference_of() if self.passing is None else self.passing.picture.compared
 
     def _name_on_screen(self):
         """The path field, the position in the list, the plane of a cube, the

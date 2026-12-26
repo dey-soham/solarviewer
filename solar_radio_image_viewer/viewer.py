@@ -859,7 +859,7 @@ class SolarRadioImageTab(
         handed it for its step, if any. A difference has a look of its own,
         which no preset is for."""
         mw = self.window()
-        difference = self.compared is not None
+        difference = self.difference_of() is not None
         auto_presets = (
             hasattr(mw, "auto_preset_act") and mw.auto_preset_act.isChecked() and not difference
         )
@@ -923,7 +923,7 @@ class SolarRadioImageTab(
             self.show_range(low, high)
             return
 
-        if self.compared is None:  # (a difference's reaches as far to both sides)
+        if self.difference_of() is None:  # (a difference's reaches as far to both sides)
             vmin_val, vmax_val = max(vmin_val, dmin), min(vmax_val, dmax)
         if vmax_val <= vmin_val:
             vmax_val = vmin_val + 1e-6
