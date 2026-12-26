@@ -677,11 +677,13 @@ SECTIONS = (
         Heading("What the picture says"),
         Bullets((
             "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
-            "peak on, over a picture of the Sun from 20 %, the brighter the nearer to the peak, and a "
-            "contour at 50 %.",
+            "peak on, over a picture of the Sun from 20 %, or from 5 times its noise (σ) where that is "
+            "more; the brighter the nearer to the peak, and a contour at 50 %.",
             "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
-            "the key beside the picture has the peaks. **One scale** draws all of them up to one "
-            "brightness temperature instead, where every beam and frequency is known.",
+            "the key beside the picture has the peaks. Where several lie over each other the one "
+            "nearest to its peak gives the colour, and the contours show the others. **One scale** "
+            "draws all of them up to one brightness temperature instead, where every beam and "
+            "frequency is known.",
             "The dashed circle is the Sun's limb, where no picture shows it. The dashed ellipses at the "
             "lower left are the largest and the smallest beam.",
             "An image taken a little earlier or later than the title says has its offset beside its "
@@ -696,7 +698,8 @@ SECTIONS = (
             "The eye hides an image, and with `Alt` held down all the others. A click on its colour "
             "offers more colours, a right-click everything there is to do with it.",
             "A click on a row makes its image the tab's own, the one highlighted. The cursor, the "
-            "statistics, the regions and a fit are of that image, the same as without a composite.",
+            "statistics, the regions, a fit and the light curve are of that image, the same as without "
+            "a composite, and say so.",
             "**Colour from** and **Contours at** set from what part of its peak an image is seen, and "
             "where its contours lie: type them (30, 50, 70 for three contours), or turn the mouse "
             "wheel over them. Their switches leave out the colours or the contours.",
@@ -707,7 +710,10 @@ SECTIONS = (
         Heading("From time to time"),
         Bullets((
             "`[` and `]` take every image of a composite to its next time, with the view, the colours "
-            "and what is hidden as they are.",
+            "and what is hidden as they are. `Space` plays it ([[timeline]]), and "
+            "{Tools → Create video…} makes a video of it ([[videos]]).",
+            "While the folder is followed, a new time is shown once its images are there, and an image "
+            "that is written late joins the composite on screen.",
             "A picture from Helioviewer stays until there is a nearer one on this computer. **Nearest in "
             "time, from Helioviewer**, in the menu of its row, fetches the one of the time now shown.",
             "Colormap, stretch and range are those of the one image: they are greyed while the colours "
@@ -1113,8 +1119,9 @@ SECTIONS = (
                  "contours only.", "Tools → Create video…"),
             "**Input**: **Show** **Image series** (one frame for each image of the **Folder** whose "
             "name matches the **Pattern**, in the order of **Sort by**; **Scan** reads the folder "
-            "again) or **Single image** (the same image in every frame, the frames following the "
-            "first contour layer that is a series), and the **Stokes**.",
+            "again), **Single image** (the same image in every frame, the frames following the "
+            "first contour layer that is a series) or **Composite** (the main window's, at the time "
+            "of each image: [[composites]]), and the **Stokes**.",
             "The other tabs: **Contours**, **Frames** (a time range, every n-th frame, frames left "
             "out), **Display** (colormap, stretch, range, difference movies, frame size, "
             "coordinates, unit), **Region**, **Overlays** (time, disk, beam, grids, scale bar, a "
