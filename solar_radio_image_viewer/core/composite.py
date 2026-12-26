@@ -569,7 +569,7 @@ class CompositeMixin:
                 return
             around = None  # (that other image is of another series)
         if self.compared is not None:
-            self._composite_note = "a difference has no composite"
+            self._composite_note = "a difference has no composite: Image > Difference > Off brings it back"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)
