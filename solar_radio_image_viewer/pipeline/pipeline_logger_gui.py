@@ -22,6 +22,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from contextlib import nullcontext
+from heapq import nlargest
 from queue import Empty, Queue
 
 from PyQt5.QtCore import (
@@ -804,6 +805,7 @@ class LogTableModel:
         table.horizontalHeader().setSelectionModel(QItemSelectionModel(self.rows, table))
         table.setShowGrid(False)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setTabKeyNavigation(False)  # (Tab goes on to the next control, not from cell to cell)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         # (not on any key: typing is a search)
         table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
@@ -886,8 +888,12 @@ class LogTableModel:
         widths = []
         for key, font, widest in zip(LogRows.KEYS, self.rows.fonts, self._widths):
             texts = {entry[key] for entry in entries} if key in ("level", "source") else ()
-            if not texts and entries:  # (all characters are as wide)
-                texts = (max((entry[key].expandtabs() for entry in entries), key=len),)
+            if not texts and entries:
+                # All characters are as wide, but for some of other alphabets:
+                # of the lines with any, those that may be the widest are measured
+                texts = [entry[key].expandtabs() for entry in entries]
+                others = (text for text in texts if not text.isascii())
+                texts = [max(texts, key=len), *nlargest(20, others, key=lambda t: len(t.encode("utf-8", "replace")))]
             bold = QFont(font)
             bold.setBold(key == "level")
             widths.append(max(widest, cell_width(texts, bold)))
@@ -1073,6 +1079,8 @@ class PipelineLoggerGUI(QMainWindow):
         self.action_help = action("Help", "What the filters do, and the keyboard shortcuts", "F1", self._show_help_dialog)
         self.action_copy = action("Copy", "Copy the lines selected", "Ctrl+C", self._copy_selected_logs)
         self.action_copy.setShortcutContext(Qt.WidgetShortcut)  # (of the table: see _create_ui)
+        # With all its keys, as Ctrl+Insert: for them the table would copy one cell
+        self.action_copy.setShortcuts(QKeySequence.Copy)
         for keys, slot in (
             ("Ctrl+O", self._open_log_file),
             ("Ctrl+F", self._focus_search),

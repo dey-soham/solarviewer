@@ -36,7 +36,7 @@ class SpectraNavigationMixin:
     ``_bin``, ``_cache_limit``, ``_data_cache``, ``_display_data``,
     ``_end_page_wait``, ``_full_freq_axis``, ``_full_lowres_data``,
     ``_full_time_axis``, ``_image``, ``_is_large_file``, ``_lowres_skip``,
-    ``_modeButtons``, ``_previewing``, ``_read_page``, ``_remote``,
+    ``_modeButtons``, ``_part``, ``_previewing``, ``_read_page``, ``_remote``,
     ``_remote_reads``, ``_server_work``, ``_set_page_label``,
     ``_show_image_positions``, ``_shown_raw``, ``_stop_remote_reads``,
     ``_time_dim``, ``_update_status_summary``,
@@ -205,12 +205,12 @@ class SpectraNavigationMixin:
         QTimer.singleShot(10, lambda: load is self._load and self._loadFullRes(page_to_load))
 
     def _only_preview(self, then):
-        """Whether the page shows as its preview only, saying so: what is
-        wanted (``then``: "draw on it") has to wait for the page itself."""
+        """Whether the page (or the range) shows as its preview only, saying
+        so: what is wanted (``then``: "draw on it") has to wait for it."""
         if not self._previewing():
             return False
-        why = "The page is still loading" if self._pending_page >= 0 else "The page could not be read"
-        self.statusBar().showMessage(f"{why}: {then} once it shows in full", 5000)
+        why = "is still loading" if self._pending_page >= 0 else "could not be read"
+        self.statusBar().showMessage(f"The {self._part()} {why}: {then} once it shows in full", 5000)
         return True
 
     def _completeLoad(self, page_idx, data, time_axis, freq_axis):

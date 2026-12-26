@@ -370,8 +370,9 @@ class SolutionsTab(PlotTab):
     @staticmethod
     def _fill(label, combo, choices):
         """``combo`` with ``choices`` [(text, what it stands for)]; what was
-        chosen stays chosen if it is there again."""
-        before = combo.currentText()
+        chosen stays chosen if it is there again. (The one entry of a menu that
+        did not show, as there was nothing to choose, was not chosen.)"""
+        before = combo.currentText() if combo.count() > 1 else ""
         combo.blockSignals(True)
         combo.clear()
         for text, choice in choices:
