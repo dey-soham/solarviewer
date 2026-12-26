@@ -229,8 +229,10 @@ class PhaseShiftDialog(BatchWindow):
 
     def browse_output(self):
         source = self.image_path_edit.text().strip()
+        # (nothing is written yet: the run asks before it replaces a file)
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save the output as", self.output_for(source) if source else "", "FITS files (*.fits)"
+            self, "Save the output as", self.output_for(source) if source else "", "FITS files (*.fits)",
+            options=QFileDialog.DontConfirmOverwrite,
         )
         if path:
             self.output_path_edit.setText(path if is_fits(path) else f"{path}.fits")
