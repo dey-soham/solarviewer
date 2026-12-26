@@ -52,8 +52,11 @@ ONE_TIME = timedelta(milliseconds=1)
 # How far apart the pixels of two images may lie, in pixels, to be taken as
 # lying at the same places
 SAME_PLACE = 0.01
-# How fast the Sun goes through the sky, at most (degrees in a second)
+# How fast the Sun goes through the sky, at most (degrees in a second), and how
+# many pixels it may have gone between two images for them to be subtracted as
+# they are: that leaves a hundredth of a source as wide as the beam, at its sides
 SUN_SPEED = 1.02 / 86400
+SUN_NEAR = 0.05
 FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
 
 
@@ -543,14 +546,14 @@ def _header(path):
 
 
 def _sun_moved(own, other):
-    """Whether the Sun went further through the sky between two images (each
-    a Side) than their pixels may lie apart: at one RA and Dec they show other
-    places of it. In Solar X/Y they do not."""
+    """Whether the Sun went so far through the sky between two images (each a
+    Side) that it is seen: at one RA and Dec they show other places of it. In
+    Solar X/Y they do not."""
     if None in (own.time, other.time) or sky_frame(own.path) != "radec":
         return False
     apart = abs((own.time - other.time).total_seconds()) * SUN_SPEED
     try:
-        return apart > SAME_PLACE * min(pixel_scales_deg(coordsys_from_record(casa_info(own.path).csys_record)))
+        return apart > SUN_NEAR * min(pixel_scales_deg(coordsys_from_record(casa_info(own.path).csys_record)))
     except Exception:  # (CASA cannot read it: see _same_pixels)
         return False
 
