@@ -14,7 +14,7 @@ from ..processing.series import RegionSpec, Settings
 from ..processing.stokes import uses_rms
 from ..tools.distance_line import DistanceLine
 
-CHANNELS = 256  # of a cube, that a spectrum is made of at most
+CHANNELS = 1024  # of a cube, that a spectrum is made of at most
 
 
 class Drawn(NamedTuple):
@@ -56,15 +56,15 @@ class Subject(NamedTuple):
     line: Optional[Traced] = None
     unit: Optional[str] = None  # the unit the pane shows them in, if not their own
     plane: Optional[Plane] = None  # the one shown (processing/planes.py), of the images that are cubes
-    channels: tuple = ()  # (which plane it is, Hz) of each channel of a cube, by frequency
+    # (which plane it is, its value in ``channels_in``) of each channel of a cube,
+    # the lowest first; of very many only of every so many
+    channels: tuple = ()
+    channels_in: str = "Hz"  # or what wavelengths of light, and velocities, are in: "Å", "km/s"
+    channel: int = 0  # which of them is shown, or is nearest to that
+    channel_count: int = 0  # how many the cube has
     differs: bool = False  # whether the pane shows a difference, which is not what is measured
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
-
-    @property
-    def channel(self):
-        """Which of the ``channels`` is shown, or is nearest to that."""
-        return min(range(len(self.channels)), key=lambda at: abs(self.channels[at][1] - self.plane.frequency))
 
 
 class _Seen(NamedTuple):
@@ -102,7 +102,8 @@ class Subjects:
         selected = pane.selected_region.key if pane.selected_region is not None else None
         return Subject(
             files, planes, _settings_of(pane), self._regions_of(pane), selected, self._line_of(pane), unit,
-            None if planes else pane.plane_shown(), _channels_of(pane), pane.difference is not None, pane.timeline.written,
+            None if planes else pane.plane_shown(), differs=pane.difference is not None,
+            written=pane.timeline.written, **_channels_of(pane),
         )
 
     def forget(self, pane, key):
@@ -164,19 +165,25 @@ def _drawn(spec, pane):
 
 
 def _channels_of(pane):
-    """(which plane it is, Hz) of each channel of the pane's cube, at the place
-    along its other axes that is shown: by frequency, and of very many only
-    every so many. None of a cube of times: there each is an image."""
+    """What the Subject says of the channels of the pane's cube, at the place
+    along its other axes that is shown: nothing of a cube of times, for there
+    each is an image."""
     planes, apart = pane.planes(), 1
     if planes.in_time:
-        return ()
+        return {}
     for axis, at in zip(planes.axes, planes.place(pane.plane)):
-        if axis.frequencies is not None:
-            first = pane.plane - at * apart
-            found = sorted((frequency, first + step * apart) for step, frequency in enumerate(axis.frequencies.tolist()))
-            return tuple((plane, frequency) for frequency, plane in found[:: -(-len(found) // CHANNELS)])
+        if axis.kind == "Channel" and axis.quantity:
+            values, first = axis.values.tolist(), pane.plane - at * apart
+            found = sorted((value, first + step * apart) for step, value in enumerate(values))
+            found = found[:: -(-len(found) // CHANNELS)]
+            return {
+                "channels": tuple((plane, value) for value, plane in found),
+                "channels_in": axis.unit,
+                "channel": min(range(len(found)), key=lambda one: abs(found[one][0] - values[at])),
+                "channel_count": len(values),
+            }
         apart *= axis.size
-    return ()
+    return {}
 
 
 def _settings_of(pane):

@@ -135,6 +135,7 @@ class VideoCreationDialog(
         # converted copy it may show, which is in the temporary folder)
         self.current_file = current_file if viewer_tab(parent) is None else self._viewer_file()
         self.reference_image = None  # the image of the frame shown
+        self.viewer_plane = 0, None  # that of a cube the main window shows, one of how many
 
         self.setWindowTitle("Create video")
         fit_to_screen(self, 1320, 800)

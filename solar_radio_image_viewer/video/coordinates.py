@@ -16,6 +16,7 @@ import tempfile
 from contextlib import contextmanager
 
 from ..processing.fits_io import fits_image_path
+from ..processing.planes import cube_of
 from ..processing.workers import is_damaged
 
 logger = logging.getLogger(__name__)
@@ -47,7 +48,7 @@ def why_unreadable(path, error):
     """What a FrameError says of an image that could not be read. Without the
     file's name, which is said where the message is shown: frames that fail
     the same way are then counted as one problem."""
-    if not os.path.exists(path):
+    if not os.path.exists(cube_of(path)[0]):
         return "is not there"
     if is_damaged(str(error)):
         return "is not a FITS file, or a damaged one"
@@ -69,9 +70,9 @@ def coordinate_type(header):
 
 
 def frame_file(path, options):
-    """The FITS file to read for frame image ``path``: ``path`` itself (or
-    its FITS export, for a CASA image), or a copy converted to
-    ``options["coordinates"]``. Raises FrameError."""
+    """The FITS file to read for frame image ``path``: ``path`` itself (or a
+    FITS file of it, for a CASA image and a plane of a cube), or a copy
+    converted to ``options["coordinates"]``. Raises FrameError."""
     target = options.get("coordinates") or "native"
     if target == "native":
         try:

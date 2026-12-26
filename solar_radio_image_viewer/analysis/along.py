@@ -9,7 +9,17 @@ import numpy as np
 from PyQt5.QtCore import Qt
 
 from ..core.timeline import frequency_names
+from ..processing.planes import decimals
 from .plot import Reading
+
+# What the channels of a cube have, by its unit: (its name, that of the column)
+CHANNELS_HAVE = {
+    "MHz": ("Frequency", "frequency_mhz"),
+    "Å": ("Wavelength", "wavelength_angstrom"),
+    "nm": ("Wavelength", "wavelength_nm"),
+    "µm": ("Wavelength", "wavelength_um"),
+    "km/s": ("Velocity", "velocity_km_s"),
+}
 
 
 class Axis:
@@ -149,15 +159,23 @@ class TimeAxis(Axis):
 
 class FrequencyAxis(Axis):
     """The frequencies of the images of the time on screen, or those of the
-    channels of the cube there: a place is the number of one of them."""
+    channels of the cube there: a place is the number of one of them. The
+    channels can be ``of_light``, too, or of the velocities of a line."""
 
-    def __init__(self, page, plot):
+    def __init__(self, page, plot, of_light=False):
         super().__init__(page, plot)
-        self.logarithmic = True
+        self.logarithmic, self.of_light = True, of_light
         self.time_drawn = None  # that of the images the plot was drawn of (time_shown)
 
+    @property
+    def unit(self):
+        """What the ``frequencies`` are in: "MHz", or "Å", "km/s"."""
+        return self.model.subject.channels_in.replace("Hz", "MHz") if self.channels else "MHz"
+
     def name(self):
-        return "Frequency (MHz)"
+        name, subject = f"{CHANNELS_HAVE[self.unit][0]} ({self.unit})", self.model.subject
+        apart = -(-subject.channel_count // len(self.channels)) if self.channels else 1
+        return f"{name}, of one channel in {apart}" if apart > 1 else name
 
     def when(self, dated=False):
         """The time that is on screen, which the values are of; "" where the
@@ -180,10 +198,11 @@ class FrequencyAxis(Axis):
 
     @property
     def channels(self):
-        """(which plane it is, Hz) of each channel of the cube on screen, if
-        the frequencies are those."""
+        """(which plane it is, Hz, or whatever they have) of each channel of
+        the cube on screen, if the frequencies are those."""
         several = len([track for track in self.model.tracks if track.frequency is not None]) > 1
-        return () if several else self.model.subject.channels
+        subject = self.model.subject
+        return () if several or subject.channels_in != "Hz" and not self.of_light else subject.channels
 
     @property
     def tracks(self):
@@ -191,16 +210,19 @@ class FrequencyAxis(Axis):
 
     @property
     def frequencies(self):
-        """In MHz, lowest first."""
-        hertz = [hz for _plane, hz in self.channels] or [track.frequency for track in self.tracks]
-        return np.array(hertz) / 1e6
+        """In ``unit``, lowest first."""
+        values = [value for _plane, value in self.channels] or [track.frequency for track in self.tracks]
+        return np.array(values) / (1e6 if self.unit == "MHz" else 1)
 
     @property
     def names(self):
         """Of the frequencies: "110.74 MHz"."""
-        if self.channels:
-            return frequency_names([hz for _plane, hz in self.channels])
-        return [track.name for track in self.tracks]
+        if not self.channels:
+            return [track.name for track in self.tracks]
+        values = [value for _plane, value in self.channels]
+        if self.unit == "MHz":
+            return frequency_names(values)
+        return [f"{value:.{decimals(np.array(values), 1)}f} {self.unit}" for value in values]
 
     def places(self, frequencies):
         """Where they are on the axis."""
@@ -221,7 +243,7 @@ class FrequencyAxis(Axis):
         shown."""
         if self.channels:
             at = self.model.on_screen
-            return np.array([np.nan if at is None else of_plane(plane)[at] for plane, _hz in self.channels])
+            return np.array([np.nan if at is None else of_plane(plane)[at] for plane, _value in self.channels])
         images = self.images()
         return np.where(images >= 0, of_plane(None)[images], np.nan)
 

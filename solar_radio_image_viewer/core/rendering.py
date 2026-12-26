@@ -1402,13 +1402,14 @@ class RenderingMixin:
         ))
         # (a composite is another picture than the one image it is made around)
         of = "composite" if self.shown_composite() is not None else self.difference_title()
-        title = " ".join(filter(None, [self.source_path(), of]))
+        plane = f"plane {self.plane}" if self.plane_count > 1 else ""
+        title = " ".join(filter(None, [self.source_path(), plane, of]))
         return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
 
     def plot_style(self):
         """``plot_settings``, less the labels that would misname what is
-        shown: a title typed for another image, a colorbar label for another
-        unit, axis labels for the other sky frame."""
+        shown: a title typed for another image or another plane of the cube, a
+        colorbar label for another unit, axis labels for the other sky frame."""
         style = dict(self.plot_settings)
         for label, now in self._labels_are_of().items():
             if self._labels_were_of.get(label, now) != now:

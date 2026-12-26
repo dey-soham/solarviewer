@@ -65,8 +65,9 @@ def _as_text(state):
 
 def _opened(state):
     """The ``state`` the window opened with as text, less what follows from the
-    time that was on screen: the ranges, the files and the field of a composite."""
-    taken = state.get("composite")
+    time that was on screen, the ranges, the files and the field of a composite,
+    and from the plane of a cube."""
+    state, taken = {**state, "plane": None}, state.get("composite")
     if taken:
         images = {
             name: [{**image, "path": ""} for image in taken["composite"][name]] for name in ("layers", "pictures")
@@ -160,6 +161,7 @@ class PresetsMixin:
         return {
             "widgets": widgets,
             "composite": self.viewer_composite,
+            "plane": self.viewer_plane,
             "contour_layers": self.contour_layers,
             "contour_options": self.contour_options,
             "rms_box": self.rms_box,
@@ -207,6 +209,7 @@ class PresetsMixin:
             self._use_server(None)
         self._offer_composite(state.get("composite"))
         self._apply_widget_values({**self._defaults["widgets"], **state.get("widgets", {})})
+        self.viewer_plane = tuple(state.get("plane") or (0, None))
         self._excluded_frames = set(state.get("excluded_frames", []))
         self._set_rms_box(state.get("rms_box"))
         self._set_contour_layers(
@@ -301,7 +304,7 @@ class PresetsMixin:
             values = settings["widgets"]
             self._apply_widget_values({name: values[name] for name in _ANY_IMAGES if name in values})
         elif _as_text(settings) != _as_text(self._opened_with):
-            self._apply_settings_state(settings)
+            self._apply_settings_state({**settings, "plane": self.viewer_plane})
             self.show_status_message("Settings as this window last closed with (Reset starts anew)")
 
     def _reset_settings(self):

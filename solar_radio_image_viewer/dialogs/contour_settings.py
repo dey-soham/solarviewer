@@ -40,6 +40,7 @@ from ..processing.contour_layers import (
     new_contour_layer,
 )
 from ..processing.image_data import default_rms_box
+from ..processing.planes import Planes, plane_to_show
 from ..processing.stokes import uses_rms
 from ..ui.busy import busy
 from ..ui.geometry import fit_to_screen
@@ -277,6 +278,7 @@ class ContourSettingsDialog(QDialog):
         self.external_group = QWidget()
         rows = QVBoxLayout(self.external_group)
         rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(SPACE_M)
         self.file_path_edit = PathEdit()
         self.file_path_edit.setPlaceholderText("FITS file or CASA image")
         self.file_path_edit.setReadOnly(True)
@@ -285,6 +287,15 @@ class ContourSettingsDialog(QDialog):
         self.browse_button.clicked.connect(self.browse_file)
         row = self._row(rows, field_label("Image"), self.file_path_edit, stretch=False)
         row.addWidget(self.browse_button)
+        # ...and of a cube its plane, listed by number: that can be typed
+        self.plane_row = QWidget()
+        self.plane_label, self.plane_combo = field_label("Channel"), QComboBox()
+        self.plane_combo.setMaxVisibleItems(18)
+        self.plane_combo.setToolTip("Which plane of the cube to draw contours of. Type its number to go to it")
+        plane_row = QVBoxLayout(self.plane_row)
+        plane_row.setContentsMargins(0, 0, 0, 0)
+        self._row(plane_row, self.plane_label, self.plane_combo)
+        rows.addWidget(self.plane_row)
         layout.addWidget(self.external_group)
 
         # Of a series: its folder and the names of its files (videos only)
@@ -597,9 +608,24 @@ class ContourSettingsDialog(QDialog):
             self._take_file(path)
 
     def _take_file(self, path):
+        plane, of_planes = self.plane_combo.currentIndex(), self.plane_combo.count()
+        self.layers[self._current_row]["plane"] = 0  # (that was the other image's)
         self.file_path_edit.setText(path)
+        self._offer_planes(path, plane, of_planes)
         self._update_stokes_combo_for_external(path)
         self._show_rms_choice()
+
+    def _offer_planes(self, path, plane=0, of_planes=None):
+        """The planes of the image ``path`` to choose from, if it is a cube;
+        ``plane`` is chosen, if it has as many as it is one of (see
+        planes.plane_to_show)."""
+        planes, plane = plane_to_show(path, plane, of_planes) if path and os.path.exists(path) else (Planes(), 0)
+        self.plane_combo.clear()
+        self.plane_row.setVisible(len(planes) > 1)
+        if len(planes) > 1:
+            self.plane_label.setText(planes.kind)
+            self.plane_combo.addItems([one.label.partition(" ")[2] for one in planes])
+            self.plane_combo.setCurrentIndex(plane)
 
     def _update_stokes_combo_state(self, available_stokes):
         """Offer the products of an image with ``available_stokes``: its
@@ -693,6 +719,7 @@ class ContourSettingsDialog(QDialog):
             self.layer_label_edit.textChanged,
             self.stokes_combo.currentTextChanged,
             self.file_path_edit.textChanged,
+            self.plane_combo.currentIndexChanged,
             self.same_image_radio.toggled,
             self.series_radio.toggled,
             self.series_dir_edit.textChanged,
@@ -853,6 +880,7 @@ class ContourSettingsDialog(QDialog):
             self.series_dir_edit.setText(layer.get("series_dir", ""))
             self.series_pattern_edit.setText(layer.get("series_pattern", "*.fits"))
             self.file_path_edit.setText(layer["external_image"])
+            self._offer_planes(layer["external_image"], layer["plane"])
             if layer["source"] == "series" and self.for_video:
                 self.series_radio.setChecked(True)
             elif layer["source"] == "external":
@@ -900,6 +928,8 @@ class ContourSettingsDialog(QDialog):
             series_dir=self.series_dir_edit.text().strip(),
             series_pattern=self.series_pattern_edit.text().strip() or "*.fits",
             external_image=self.file_path_edit.text(),
+            # (the planes of one that is not there, now, are not known)
+            plane=max(self.plane_combo.currentIndex(), 0) if self.plane_combo.count() else layer.get("plane", 0),
             stokes=self.stokes_combo.currentText(),
             threshold=self.threshold_spin.value(),
             level_type=self.level_type_combo.currentData(),

@@ -13,6 +13,7 @@ unconditionally.
 """
 
 import gzip
+import itertools
 import logging
 import hashlib
 import math
@@ -246,6 +247,31 @@ def write_with_beams(hdul, path, data, header, polarization=None):
     fits.HDUList(hdus).writeto(path, overwrite=True)
 
 
+def write_scaled(hdul, path, header, factor):
+    """Write the image of the open FITS file ``hdul`` with its values times
+    ``factor``, and this ``header``, as write_with_beams does: a plane at a
+    time, for a cube can be larger than the memory."""
+    from astropy.io import fits
+
+    if os.path.exists(path):
+        os.remove(path)  # (it would be added to)
+    stream = None
+    try:
+        for place in itertools.product(*map(range, hdul[0].shape[:-2])):
+            pixels = hdul[0].section[place] * factor
+            if stream is None:
+                header = header.copy()
+                header["BITPIX"] = -8 * pixels.itemsize
+                stream = fits.StreamingHDU(path, header)
+            stream.write(pixels)
+    finally:
+        if stream is not None:
+            stream.close()
+    if "BEAMS" in hdul:
+        with fits.open(path, mode="append") as written:
+            written.append(hdul["BEAMS"].copy())
+
+
 def _write_renamed(path, copy):
     """The FITS file ``path`` as ``copy``, with the axes of its image in the
     standard's words, and all else as it is."""
@@ -447,18 +473,22 @@ _exported = {}
 
 def fits_image_path(path):
     """A FITS file with ``path``'s image in the primary HDU: for a CASA
-    image a FITS export of it (all axes, Stokes not moved last; cached
-    while the image is unchanged), else ``readable_image_path(path)`` (a
-    gzipped file as it is: astropy reads it).
+    image a FITS export of it (all axes, Stokes not moved last), for a plane
+    of a cube (planes.plane_path) a file of that alone, both cached while the
+    image is unchanged; else ``readable_image_path(path)`` (a gzipped file as
+    it is: astropy reads it).
 
     For code that reads images with astropy only (such as videos); the main
     window reads CASA images with casatools instead.
     """
-    if not is_casa_image(path):
+    from .planes import cube_of
+
+    source, plane = cube_of(path)
+    if plane is None and not is_casa_image(path):
         return readable_image_path(path, gunzip=False)
     from .image_meta import file_signature
 
-    signature = file_signature(path)
+    signature = file_signature(source), plane
     exported = _exported.get(signature)
     if exported and os.path.exists(exported):
         _touch(exported)
@@ -472,7 +502,12 @@ def fits_image_path(path):
         os.makedirs(cache_dir, exist_ok=True)
         # Per process, so a background export of the same image cannot clash
         tmp = f"{cached}.{os.getpid()}.part.fits"
-        export_casa_image(path, tmp, stokeslast=False)
+        if plane is None:
+            export_casa_image(path, tmp, stokeslast=False)
+        else:
+            from .image_parts import write_plane
+
+            write_plane(source, tmp, plane)
         os.replace(tmp, cached)
         _keep_to_size(cached)
     _exported[signature] = cached
@@ -565,6 +600,11 @@ def export_casa_image(path, fits_path, stokeslast=True, box=None):
             copy.close()
     finally:
         tool.close()
+
+
+def history_line(text):
+    """``text`` as a line of a FITS header's HISTORY, which takes ASCII only."""
+    return "".join(c if " " <= c <= "~" else "?" for c in text.replace(" · ", ", "))
 
 
 @contextmanager

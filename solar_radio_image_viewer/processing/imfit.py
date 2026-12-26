@@ -41,7 +41,7 @@ from .dependencies import IA
 from .fits_io import is_fits
 from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency
 from .image_parts import write_shown
-from .maps import BEAM_AREA, KELVIN, beam_arcsec, is_kelvin, jansky_per_beam
+from .maps import BEAM_AREA, KELVIN, beam_arcsec, is_kelvin, jansky_per_beam, kelvin_by
 from .series_measure import _Sky
 from .source_fit import deconvolved
 from .stokes import StokesUnavailable, casa_stokes_labels, unit_name
@@ -84,6 +84,7 @@ class _Image:
         if info.beam and "major" in info.beam:
             self.beam = (*beam_arcsec(info.beam), info.beam["positionangle"]["value"])
         self.frequency = plane_frequency(header, None if header else info.csys_record)
+        self.kelvin = kelvin_by(imagename) if is_kelvin(self.unit) else None  # of 1 Jy/beam, if it was converted here
         self.sky = _Sky(info.csys_record, header)
         axes = [name.lower() for name in info.summary["axisnames"]]
         # (none for an image without a Stokes axis)
@@ -102,6 +103,8 @@ class _Image:
     def flux(self, peak, major, minor, to_sky):
         """The flux in Jy of a Gaussian of this ``peak`` in the image's unit;
         ``to_sky`` takes its pixels to arcsec."""
+        if self.kelvin and self.beam:
+            return peak / self.kelvin * major * minor / (self.beam[0] * self.beam[1])
         if is_kelvin(self.unit):
             # That of a beam as large as the source, with that peak
             return peak * major * minor * (self.frequency / 1e9) ** 2 / KELVIN

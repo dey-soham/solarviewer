@@ -24,8 +24,8 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
-from ..processing.image_meta import pixel_scales_deg
-from ..processing.maps import beam_shape, flux_density
+from ..processing.image_meta import flux_scale, pixel_scales_deg
+from ..processing.maps import beam_shape, flux_density, is_kelvin, kelvin_by
 from ..processing.regions import STATISTICS, region_pixels, statistics
 from ..tools.roi_stats import NO_REGION_HINT, REGION_DELETED
 from ..ui.widgets import ElidedLabel, kicker, link_button
@@ -331,11 +331,15 @@ class RegionPanelMixin:
         """The flux density (Jy) of pixels of the image shown whose values
         add up to ``total``; NaN where the image does not say enough for it."""
         try:
+            unit, image = self.value_unit(), self.imagename
+            if self.converted_to()[1] and flux_scale(unit) == "jy":
+                # (all channels of a cube in K were converted by the factor of the first)
+                total, unit, image = total / self._factor, "K", self.source_path()
             area = float(np.prod(pixel_scales_deg(self.current_wcs))) * 3600**2 if self.current_wcs else None
             frequency = self.image_frequency()
             flux = flux_density(
-                total, self.value_unit(), area, beam_shape(self.psf), frequency and frequency * 1e6,
-                (self._downsample or 1) ** 2,
+                total, unit, area, beam_shape(self.psf), frequency and frequency * 1e6,
+                (self._downsample or 1) ** 2, kelvin_by(image) if is_kelvin(unit) else None,
             )
         except (ArithmeticError, TypeError, ValueError):
             return np.nan

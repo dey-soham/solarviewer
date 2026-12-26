@@ -11,8 +11,9 @@ difference is made in the worker process, and read ahead, as every image is.
 
 Both images are taken as the viewer shows them: the same Stokes product, in
 the unit shown, each pixel less the one at the same place. One whose pixels
-lie elsewhere (another reference pixel, or a view turned to the other sky
-frame) is laid on those of the image first (coordinates/same_place.py).
+lie elsewhere (another reference pixel, a view turned to the other sky frame,
+or an image in RA/Dec taken when the Sun was elsewhere in the sky) is laid on
+those of the image first (coordinates/same_place.py).
 """
 
 import logging
@@ -25,11 +26,20 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .fits_io import is_fits
+from .fits_io import history_line, is_fits
 from .image_data import read_image
-from .image_meta import brightness_unit, casa_info, fits_header, plane_frequency, sky_frame
+from .image_meta import (
+    brightness_unit,
+    casa_info,
+    coordsys_from_record,
+    fits_header,
+    pixel_scales_deg,
+    plane_frequency,
+    sky_frame,
+)
 from .maps import unit_factor
 from .planes import image_planes
+from .rms import calm_noise
 from .series import Series, difference, read_frame, read_frames
 from .series_frames import CUT_SHORT, cut_short, why
 from .stokes import missing_planes, unit_name, uses_rms
@@ -42,6 +52,11 @@ ONE_TIME = timedelta(milliseconds=1)
 # How far apart the pixels of two images may lie, in pixels, to be taken as
 # lying at the same places
 SAME_PLACE = 0.01
+# How fast the Sun goes through the sky, at most (degrees in a second), and how
+# many pixels it may have gone between two images for them to be subtracted as
+# they are: that leaves a hundredth of a source as wide as the beam, at its sides
+SUN_SPEED = 1.02 / 86400
+SUN_NEAR = 0.05
 FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
 
 
@@ -96,6 +111,7 @@ class Compared(NamedTuple):
     kind: str  # as in Difference
     own: Side  # the image shown
     other: Side  # what was taken from it, or what it was divided by
+    laid: str = ""  # by what the other was laid on the pixels of the one, "the Sun" or "the sky"; "" as it was
 
 
 # What stands between the two in a title, and where there is little room
@@ -149,11 +165,12 @@ def history(compared):
     """What the header of a file of a difference says of it, line by line."""
     ratio = compared.kind == "ratio"
     lines = [f"{'Ratio' if ratio else 'Difference'} of two images, saved with SolarViewer"]
-    for word, side in zip(("Image", "Divided by" if ratio else "Minus"), compared[1:]):
+    for word, side in (("Image", compared.own), ("Divided by" if ratio else "Minus", compared.other)):
         when = side.time and side.time.isoformat(timespec="milliseconds")
         lines.append(f"{word}: {', '.join(filter(None, [_name(side.path), side.plane_title, when]))}")
-    # (a FITS header takes ASCII only)
-    return ["".join(c if " " <= c <= "~" else "?" for c in line) for line in lines]
+    if compared.laid:
+        lines.append(f"The second laid on the pixels of the first by {compared.laid}")
+    return [history_line(line) for line in lines]
 
 
 def _name(path):
@@ -260,7 +277,8 @@ def image_before(series, index, asked):
     so many images before it in time, or so many seconds, among those of its
     frequency (or instrument), size and unit. Of several of one time (exports
     beside the images they were made from) it is the one named most like it.
-    Raises NotAlike if there is none."""
+    Where there are none but of another size or unit it is one of these: the
+    comparison says what is the matter with it. Raises NotAlike if there is none."""
     own = series.frames[index]
     order, alike = _its_kind(series, index)
     earlier = _by_time(series, (i for i in reversed(order[: order.index(index)]) if alike(i)))
@@ -284,6 +302,9 @@ def image_before(series, index, asked):
         if found == asked.steps:
             return _named_like(series, index, together)
     if not found:
+        same = (i for i in reversed(order[: order.index(index)]) if series.frames[i].origin == own.origin)
+        for together in _by_time(series, (i for i in same if not _one_time(series.frames[i], own))):
+            return _named_like(series, index, together)
         raise NotAlike(f"there is no image before this one{at}")
     raise NotAlike(f"there {_are(found, 'image')} before this one{at}, not {asked.steps}")
 
@@ -473,13 +494,17 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
     if not uses_rms(stokes) and own.unit != other.unit:
         raise NotAlike(f"{name} is in {other.unit or 'no unit'}, this image in {own.unit or 'no unit'}")
 
-    reference = _read_like(path, plane, imagename, source, stokes, *inputs)
+    sides = _side(source, own_plane, own), _side(path, plane, other)
+    moved = _sun_moved(*sides)
+    reference, laid = _read_like(path, plane, (imagename, read.plane), source, moved, stokes, *inputs)
     if reference.shape != read.pix.shape:
         raise NotAlike(f"{name} is read in other pixels than this image")
-    pix = difference(read.pix, reference, kind)
+    # (an image of light reaches to its edges: no box there has but noise)
+    floor = 3 * calm_noise(reference) if kind == "ratio" and own.frequency is None else None
+    pix = difference(read.pix, reference, kind, floor)
     if stokes == "PANG":  # (angles of directions without a sense: 89 and -89 degrees are 2 apart)
         pix = (pix + 90) % 180 - 90
-    return read._replace(pix=pix, compared=Compared(kind, _side(source, own_plane, own), _side(path, plane, other)))
+    return read._replace(pix=pix, compared=Compared(kind, *sides, laid))
 
 
 def _side(path, plane, frame):
@@ -493,24 +518,27 @@ def _side(path, plane, frame):
     )
 
 
-def _read_like(path, plane, imagename, source, stokes, threshold, rms_box, target_size, sun_radius):
-    """The pixels of the ``plane`` of the image ``path`` as ``imagename`` is
-    shown: at the same places, and in its unit, both of which can be others
-    than those of ``source``, the file that was opened."""
-    inputs = stokes, threshold, rms_box, target_size, None, sun_radius
-    turned = imagename != source and sky_frame(imagename) != sky_frame(source)
-    read = None if turned else read_image(path, *inputs, plane)
-    if turned or not _same_pixels(path, source):
+def _read_like(path, plane, shown, source, moved, stokes, threshold, rms_box, target_size, sun_radius):
+    """The pixels of the ``plane`` of the image ``path`` as ``shown``, an
+    image and its plane, is: at the same places, and in its unit, both of
+    which can be others than those of ``source``, the file that was opened.
+    And by what they were laid on its pixels, "" if they lie there, and the
+    Sun has not ``moved`` between them."""
+    inputs, laid = (stokes, threshold, rms_box, target_size, None, sun_radius), ""
+    turned = shown[0] != source and sky_frame(shown[0]) != sky_frame(source)
+    if turned or not _same_pixels(path, source) or moved:
         from ..coordinates.same_place import lay_on
 
         with session_folder("reference") as folder:
-            laid = os.path.join(folder, "reference.fits")
-            lay_on(path, plane, imagename, laid)
-            read = read_image(laid, *inputs)
-    unit = unit_name(brightness_unit(imagename))
+            reference = os.path.join(folder, "reference.fits")
+            laid = lay_on(path, plane, *shown, reference)
+            read = read_image(reference, *inputs)
+    else:
+        read = read_image(path, *inputs, plane)
+    unit = unit_name(brightness_unit(shown[0]))
     if uses_rms(stokes) or unit == unit_name(brightness_unit(source)):
-        return read.pix
-    return read.pix * unit_factor(path, _header(path), "K" if unit == "K" else "Jy/beam")
+        return read.pix, laid
+    return read.pix * unit_factor(path, _header(path), "K" if unit == "K" else "Jy/beam"), laid
 
 
 def _header(path):
@@ -519,6 +547,19 @@ def _header(path):
         return fits_header(path)
     info = casa_info(path)
     return {"BUNIT": info.brightness_unit, "FREQ": plane_frequency(None, info.csys_record)}
+
+
+def _sun_moved(own, other):
+    """Whether the Sun went so far through the sky between two images (each a
+    Side) that it is seen: at one RA and Dec they show other places of it. In
+    Solar X/Y they do not."""
+    if None in (own.time, other.time) or sky_frame(own.path) != "radec":
+        return False
+    apart = abs((own.time - other.time).total_seconds()) * SUN_SPEED
+    try:
+        return apart > SUN_NEAR * min(pixel_scales_deg(coordsys_from_record(casa_info(own.path).csys_record)))
+    except Exception:  # (CASA cannot read it: see _same_pixels)
+        return False
 
 
 def _same_pixels(path, source):

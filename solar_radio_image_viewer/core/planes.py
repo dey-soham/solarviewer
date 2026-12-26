@@ -166,9 +166,13 @@ class PlaneStepper(QWidget):
         pane.go_to_plane(plane)
 
     def _leave(self):
+        """The plane shown is back in the place of the field. The keys go to
+        the image, unless another widget has them by now: one just clicked."""
         if self._pages.currentWidget() is self._field:
+            typing = self._field.hasFocus()
             self._pages.setCurrentWidget(self._text)
-            self._pane.canvas.setFocus()
+            if typing:
+                self._pane.canvas.setFocus()
 
 
 class PlanesMixin:

@@ -1,7 +1,7 @@
 """
 The planes of a cube: the images it holds one behind the other, along its axes
-that are neither the sky's nor Stokes (frequency, velocity, time, or one whose
-name says nothing). The viewer shows one of them at a time.
+that are neither the sky's nor Stokes (frequency, wavelength, velocity, time, or
+one whose name says nothing). The viewer shows one of them at a time.
 
 A plane is meant by one number, from 0. They are counted along the first of
 these axes, then along the next, in the file's order: all channels of the
@@ -9,6 +9,7 @@ first time, then those of the second.
 """
 
 import math
+import os
 import re
 from collections.abc import Sequence
 from copy import deepcopy
@@ -17,7 +18,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .fits_io import is_fits
+from .fits_io import image_stem, is_casa_image, is_fits
 from .image_meta import (
     OTHER_SPECTRAL_AXES,
     casa_info,
@@ -57,7 +58,7 @@ class Plane(NamedTuple):
 
     index: int  # its number, from 0
     name: str  # "Channel 3 / 64", "Time 2 / 9", "Plane 7 / 12"; "" of an image that is no cube
-    value: str  # "102.30 MHz", "13:25:05.6 UT", "12.5 km/s"; "" where the file does not say
+    value: str  # "102.30 MHz", "1393.75 Å", "13:25:05.6 UT", "12.5 km/s"; "" where the file does not say
     frequency: Optional[float]  # Hz, along an axis of frequencies
     time: Optional[datetime]  # UTC, naive, along an axis of times
 
@@ -82,6 +83,14 @@ class PlaneAxis(NamedTuple):
         """In Hz, or None."""
         return self.values if self.unit == "Hz" else None
 
+    @property
+    def quantity(self):
+        """What its values are: "frequency", "wavelength", "velocity", "time",
+        or "" for anything else."""
+        if self.epoch is not None:
+            return "time"
+        return {"Hz": "frequency", "km/s": "velocity"}.get(self.unit, "wavelength" if self.unit in _LIGHT else "")
+
     def time(self, at):
         """The time (UTC, naive) at step ``at``, or None."""
         if self.epoch is None:
@@ -95,10 +104,12 @@ class PlaneAxis(NamedTuple):
             return ""
         if self.epoch is not None:
             days = self.time(at).date() != self.time(0).date() or self.time(-1).date() != self.time(0).date()
-            clock = self.time(at).strftime("%H:%M:%S.%f")[: 9 + _decimals(self.values, 1)]
+            clock = self.time(at).strftime("%H:%M:%S.%f")[: 9 + decimals(self.values, 1)]
             return f"{self.time(at):%Y-%m-%d} {clock} UT" if days else f"{clock} UT"
         if self.unit == "Hz":
-            return f"{self.values[at] / 1e6:.{_decimals(self.values / 1e6, 2)}f} MHz"
+            return f"{self.values[at] / 1e6:.{decimals(self.values / 1e6, 2)}f} MHz"
+        if self.unit in _LIGHT:
+            return f"{self.values[at]:.{decimals(self.values, 1)}f} {self.unit}"
         return f"{self.values[at]:.7g} {self.unit}".strip()
 
     def nearest(self, value):
@@ -110,10 +121,15 @@ class PlaneAxis(NamedTuple):
         return int(np.argmin(np.abs(self.values - value)))
 
 
-def _decimals(values, fewest):
+# The units of the wavelengths of light, and what is typed for them
+_LIGHT = {"Å": ("å", "a", "aa", "angstrom"), "nm": ("nm",), "µm": ("µm", "um", "micron")}
+
+
+def decimals(values, fewest):
     """How many digits after the point tell ``values`` apart, and one more."""
     step = float(np.min(np.abs(np.diff(values))))
-    return min(6, max(fewest, 1 - math.floor(math.log10(step)))) if step > 0 else fewest
+    # (1393.3 - 1393.2 is a little less than 0.1)
+    return min(6, max(fewest, 1 - math.floor(math.log10(step) + 1e-6))) if step > 0 else fewest
 
 
 class Planes(Sequence):
@@ -173,10 +189,11 @@ class Planes(Sequence):
     def find(self, text, near=0):
         """The number of the plane that ``text`` means, as a user types it:
         its number ("3", from 1), a frequency ("102.3", in MHz unless it
-        says; the nearest channel) or a time of the day ("13:25:05"). Along
-        axes ``text`` says nothing of, the place is that of the plane
-        ``near``. Raises ValueError with what is wrong, for the user."""
-        text = text.strip()
+        says; the nearest channel), a wavelength or a velocity (in the unit
+        they are shown in) or a time of the day ("13:25:05"). Along axes
+        ``text`` says nothing of, the place is that of the plane ``near``.
+        Raises ValueError with what is wrong, for the user."""
+        text = text.strip().replace(",", ".")  # (many write a comma for the point)
         if re.fullmatch(r"\d+", text) and 1 <= int(text) <= len(self):
             return int(text) - 1
         place = self.place(near)
@@ -222,12 +239,8 @@ class Planes(Sequence):
     @property
     def asked_for(self):
         """What find takes, in words: "a number from 1 to 64, or a frequency"."""
-        text = f"a number from 1 to {len(self)}"
-        if any(axis.frequencies is not None for axis in self.axes):
-            text += ", or a frequency"
-        if any(axis.epoch is not None for axis in self.axes):
-            text += ", or a time"
-        return text
+        others = dict.fromkeys(axis.quantity for axis in self.axes if axis.quantity)
+        return ", ".join([f"a number from 1 to {len(self)}", *(f"or a {quantity}" for quantity in others)])
 
 
 def _typed(text, axis, now):
@@ -243,12 +256,36 @@ def _typed(text, axis, now):
             return (midnight - axis.epoch).total_seconds() + 3600 * hour + 60 * minute + second
         when = utc_time(text)
         return None if when is None else (when - axis.epoch).total_seconds()
-    if axis.frequencies is not None:
-        found = re.fullmatch(r"(\d+(?:\.\d*)?|\.\d+)\s*([a-z]*)", text, re.IGNORECASE)
-        units = {unit.to_string().lower(): unit for unit in (u.Hz, u.kHz, u.MHz, u.GHz)}
-        if found and (unit := units.get(found[2].lower() or "mhz")):
-            return float(found[1]) * unit.to(u.Hz)
-    return None
+    found = re.fullmatch(r"([-+−]?(?:\d+(?:\.\d*)?|\.\d+))\s*(\D*)", text)
+    if not found or not axis.quantity:
+        return None
+    if axis.quantity == "wavelength":
+        units = {typed: u.Unit(unit) for unit, words in _LIGHT.items() for typed in words}
+    else:
+        units = (u.MHz, u.Hz, u.kHz, u.GHz) if axis.quantity == "frequency" else (u.km / u.s, u.m / u.s)
+        units = {unit.to_string().replace(" ", "").lower(): unit for unit in units}
+    own = u.Unit(axis.unit)
+    unit = units.get(found[2].lower()) if found[2] else (u.MHz if own == u.Hz else own)
+    return None if unit is None else float(found[1].replace("−", "-")) * unit.to(own)
+
+
+# ------------------------------------------------- a plane as an image of its own
+def plane_path(cube, plane, kind):
+    """What the plane of this number of the image ``cube`` is called where it
+    is an image of its own (a frame of a video), as if the cube were a folder
+    of them: "/data/burst.fits/burst_channel24.fits". ``kind``: what one of
+    them is called (:attr:`Planes.kind`). fits_io.fits_image_path has the file."""
+    return os.path.join(cube, f"{image_stem(cube)}_{kind.lower()}{plane + 1}.fits")
+
+
+def cube_of(path):
+    """(the cube, the number of its plane) that a :func:`plane_path` means;
+    (``path``, None) of the path of any image there is."""
+    cube, name = os.path.split(path)
+    found = re.fullmatch(r".*_(?:channel|time|plane)(\d+)\.fits", name)
+    if found and (os.path.isfile(cube) or is_casa_image(cube)):
+        return cube, int(found[1]) - 1
+    return path, None
 
 
 # ------------------------------------------------------------ what a file has
@@ -339,15 +376,16 @@ def _step_along(kind):
     called; "Plane" for one that says nothing, or is a sky axis."""
     if kind == "STOKES":
         return "Stokes"
-    if kind.startswith("TIME"):
+    if kind.startswith("TIME") or kind in ("UTC", "UT", "GMT"):
         return "Time"
     return "Channel" if kind[:4] in ("FREQ", *OTHER_SPECTRAL_AXES) else "Plane"
 
 
 def _axis(number, kind, values, unit, frequencies, times):
     """The PlaneAxis with these ``values`` in ``unit``: as frequencies along
-    channels (``frequencies()``, or None), as times where the file says since
-    when (``times()``: its own time and what the axis counts from, or None)."""
+    channels (``frequencies()``, or None), as wavelengths along those of light,
+    as times where the file says since when (``times()``: its own time and what
+    the axis counts from, or None)."""
     from astropy import units as u
 
     size = len(values)
@@ -366,6 +404,9 @@ def _axis(number, kind, values, unit, frequencies, times):
             return PlaneAxis(number, kind, size, seconds, "s", epoch)
     if known_unit is not None and known_unit.is_equivalent(u.m / u.s):
         return PlaneAxis(number, kind, size, values * known_unit.to(u.km / u.s), "km/s")
+    if known_unit is not None and kind == "Channel" and known_unit.is_equivalent(u.m):
+        shown = {u.nm: "nm", u.um: "µm"}.get(known_unit, "Å")
+        return PlaneAxis(number, kind, size, values * known_unit.to(u.Unit(shown)), shown)
     # (the number of a plane, counted by a header that knows no more, is no value)
     counted = kind == "Plane" and not unit
     return PlaneAxis(number, kind, size, None if counted else values, unit)
@@ -458,14 +499,16 @@ def _start_at(spectral, axis, at):
     """The ``spectral`` part of a coordsys record made to start at step
     ``at`` of ``axis``. (Evenly spaced from there: one that is given as a
     table, or as a function, does not come through a coordsys tool whole.)"""
-    if axis.frequencies is None:
+    hertz, table = axis.frequencies, spectral.pop("tabular", None)
+    if hertz is None and table is None:
         spectral["wcs"]["crpix"] -= at
         return
-    near = axis.values[[at, at + 1]] if at + 1 < axis.size else axis.values[[at - 1, at]]
-    spectral.pop("tabular", None)
+    if hertz is None:  # (of light)
+        hertz = np.interp(np.arange(axis.size), table["pixelvalues"], table["worldvalues"])
+    near = hertz[[at, at + 1]] if at + 1 < axis.size else hertz[[at - 1, at]]
     spectral["unit"] = "Hz"
     spectral["wcs"] = {
-        "ctype": "FREQ", "crval": float(axis.values[at]), "crpix": 0.0, "cdelt": float(near[1] - near[0]), "pc": 1.0
+        "ctype": "FREQ", "crval": float(hertz[at]), "crpix": 0.0, "cdelt": float(near[1] - near[0]), "pc": 1.0
     }
 
 

@@ -31,6 +31,7 @@ from ..processing.composite_look import draw_as
 from ..processing.fits_io import casa_observation_date, fits_image_path, is_casa_image
 from ..processing.image_meta import fits_header, observation_time
 from ..processing.instruments import image_source
+from ..processing.planes import cube_of, image_planes
 from ..processing.plot_style import (
     DEFAULT_PLOT_SETTINGS,
     apply_plot_settings,
@@ -68,6 +69,7 @@ from .frame_data import (
     converts_unit,
     drawn_data,
     image_facts,
+    image_header,
     load_frame_data,
     unit_factor,
     why_blank,
@@ -197,7 +199,7 @@ def _time_header(path):
     image just DATE-OBS, read without exporting it)."""
     if is_casa_image(path):
         return {"DATE-OBS": casa_observation_date(path)}
-    return fits_header(path)
+    return image_header(path)
 
 
 def observation_sort_key(filepath):
@@ -614,7 +616,11 @@ def _frame_title(path, header, options, frame_idx, drawing=None):
         tenths = options.get("time_tenths", False)
         when = observation_time(header, path, plain_date=True)
         what = when, options.get("stokes", "I"), tenths
-        title = image_title(header, *what) if drawing is None else title_of(drawing.facts, header, *what)
+        if drawing is None:
+            cube, plane = cube_of(path)
+            title = image_title(header, *what, "" if plane is None else image_planes(cube).title(plane))
+        else:
+            title = title_of(drawing.facts, header, *what)
         lines.append(f"{image}{title or 'time not known'}")
         if contour_file:
             try:
@@ -1081,7 +1087,7 @@ def _scan_one(args):
     _quiet_warnings()
     i, path, options, needs = args
     result = {}
-    if not os.path.exists(path):
+    if not os.path.exists(cube_of(path)[0]):
         return i, result  # e.g. not fetched from a server yet
     if "composite" in needs:
         try:
@@ -1871,12 +1877,13 @@ def create_video(
     files, output_file, options, progress_callback=None, problems=None, status_callback=None
 ):
     """
-    Create a video from a list of FITS files.
+    Create a video from a list of images.
 
     Parameters
     ----------
     files : list
-        List of file paths to FITS files.
+        List of file paths to FITS files or CASA images, or of names of the
+        planes of cubes (processing.planes.plane_path), one for each frame.
     output_file : str
         Output file path for the video.
     options : dict

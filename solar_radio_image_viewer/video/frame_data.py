@@ -16,6 +16,7 @@ import numpy as np
 from ..processing.fits_io import fits_image_path
 from ..processing.image_meta import fits_header, flux_scale
 from ..processing.radial_filter import MODES, apply
+from ..processing.planes import cube_of
 from ..processing.stokes import (
     SUN_RADIUS_ARCMIN,
     fits_stokes_axis,
@@ -97,21 +98,23 @@ def converts_unit(options):
 def unit_factor(path, unit):
     """What the values of image ``path`` are multiplied by to be in ``unit``
     ("k" or "jy"), and that unit as it is written."""
-    from ..processing.maps import generate_flux_map, generate_tb_map
+    from ..processing import maps
 
     # (the file's own header: a converted copy lacks the frequency)
-    source = fits_image_path(path)
-    own = unit_name(fits_header(source).get("BUNIT"))
+    source, (cube, plane) = fits_image_path(path), cube_of(path)
+    header = fits_header(source)
+    own = unit_name(header.get("BUNIT"))
     why = why_no_unit(unit, own)
     if why:
         raise FrameError(why)
     if flux_scale(own) == unit:
         return 1.0, own
-    convert = generate_tb_map if unit == "k" else generate_flux_map
-    one, reason = convert(source, None, np.ones((1, 1)))
-    if one is None:
+    try:
+        # (all planes of a cube by one factor, as in the main window)
+        factor = maps.unit_factor(source, header, UNITS[unit], None if plane is None else cube)
+    except ValueError as reason:
         raise FrameError(f"cannot be converted to {UNITS[unit]} ({reason})")
-    return float(one[0, 0]), UNITS[unit]
+    return factor, UNITS[unit]
 
 
 def load_frame_data(path, options):
