@@ -453,5 +453,10 @@ class CompositeCommandsMixin:
             menu, "Composite or one image", lambda: self.tab_widget.currentWidget().composite_or_image(),
             "Show the image of the tab alone, or the composite again (the C key)", needs=COMPOSITE_NEEDED)
         self._action(
-            menu, "Close composite", lambda: self.tab_widget.currentWidget().set_composite(None),
+            menu, "Close composite", self._close_composite,
             "The image of the tab alone from now on, as it was before the composite", needs=COMPOSITE_NEEDED)
+
+    def _close_composite(self):
+        pane = self.tab_widget.currentWidget()
+        pane.set_composite(None)
+        pane.show_status_message("Composite closed")
