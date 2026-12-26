@@ -557,6 +557,7 @@ class PreviewPanel(QWidget):
         self.slider.setRange(0, 0)
         self.slider.setEnabled(False)  # until the frames are known
         self.slider.setToolTip("Frame to preview (arrow keys step one frame)")
+        self.slider.setAccessibleName("Frame")
         controls.addWidget(self.slider, 1)
         self.frame_label = QLabel()
         self.frame_label.setObjectName("DetailMono")

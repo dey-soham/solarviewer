@@ -88,6 +88,7 @@ class InputTabMixin:
 
         self.input_directory_edit = PathEdit()
         self.input_directory_edit.setToolTip("The folder of the images: type, paste or choose it")
+        self.input_directory_edit.setAccessibleName("Folder")
         browse = QPushButton("Browse…")
         browse.setToolTip("Choose the folder of the images")
         browse.clicked.connect(self.browse_input_directory)
@@ -95,6 +96,7 @@ class InputTabMixin:
         form.addRow(hint("Folder"), folder_row)
 
         self.input_pattern_edit = QLineEdit()
+        self.input_pattern_edit.setAccessibleName("Pattern")
         self.input_pattern_edit.setPlaceholderText("For example *.fits, *_171*.fits or *.image (CASA)")
         self.input_pattern_edit.setToolTip(
             "Which files of the folder: * stands for any letters, ? for one"
@@ -115,6 +117,7 @@ class InputTabMixin:
 
         self.sort_combo = QComboBox()
         self.sort_combo.addItems(["Filename", "Date/Time", "Extension"])
+        self.sort_combo.setAccessibleName("Sort by")
         self.sort_combo.setToolTip(
             "The order of the frames\n"
             "Filename: by name, numbers in it as numbers (2 before 10)\n"
@@ -173,6 +176,8 @@ class InputTabMixin:
         fit_width_to_text(self.sun_radius_edit, "0000′")
         inline_unit(self.sun_radius_edit, "′")
         self._ratio_words = hint("Threshold"), hint("Within")
+        for words, edit in zip(self._ratio_words, (self.threshold_edit, self.sun_radius_edit)):
+            edit.setAccessibleName(words.text())
         row = controls_row(
             self.stokes_picker, self._ratio_words[0], self.threshold_edit,
             self._ratio_words[1], self.sun_radius_edit, stretch=True,

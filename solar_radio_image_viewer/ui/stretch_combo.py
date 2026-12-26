@@ -33,6 +33,7 @@ class StretchCombo(QComboBox):
         for index, (key, (name, tip)) in enumerate(STRETCHES.items()):
             self.addItem(name, key)
             self.setItemData(index, tip, Qt.ToolTipRole)
+        self.setAccessibleName("Stretch")
         self.setToolTip("Stretch: how the values between Min and Max are spread over the colours")
 
     def currentText(self):

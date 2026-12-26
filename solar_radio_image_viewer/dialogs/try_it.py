@@ -50,9 +50,12 @@ def find_button(window, name):
     if tab is None:
         return None
     # The tab's own controls, wherever they are shown (the inspector of a
-    # page of several images is the page's, not the tab's)
+    # page of several images is the page's, not the tab's, as is the bar
+    # under the image)
     owned = [value for value in vars(tab).values() if isinstance(value, QAbstractButton)]
-    return next((b for b in owned + tab.findChildren(QAbstractButton) if name in (b.accessibleName(), b.text())), None)
+    for place in (tab, getattr(tab, "canvas_bar", None)):
+        owned += place.findChildren(QAbstractButton) if place is not None else []
+    return next((button for button in owned if name in (button.accessibleName(), button.text())), None)
 
 
 # A target that is no menu command: what it is, and where

@@ -93,8 +93,10 @@ place. The pane keeps one image of its own, and the cursor, statistics,
 regions, fits and data exports are of that one. What needs the colours of the
 one image asks `pane.why_no_colours()`, or needs `ONE_IMAGE_NEEDED` in the
 menus. What a choice of files makes together is sorted out by
-`composite_sorting.composite_of()` alone, and a composite that plays or is
-filmed is painted by `composite_pictures.composite_picture()`.
+`composite_sorting.composite_of()` alone, which of its images is the pane's own by
+`companions.own_image()`, and what a followed folder brings to it by
+`core/composite_following.py`. A composite that plays or is filmed is painted by
+`composite_pictures.composite_picture()`.
 
 **What a pane is set to** comes back with a session. A feature that keeps
 something new about a pane registers it with `core/session.pane_entry()`: how

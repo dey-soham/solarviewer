@@ -227,6 +227,7 @@ class PanelsMixin:
         # The file: typed or pasted and entered, or chosen with the icon
         self.dir_entry = PathEdit()
         self.dir_entry.setPlaceholderText("FITS file or CASA image")
+        self.dir_entry.setAccessibleName("Image shown")
         self.dir_entry.setToolTip(
             "The image shown. Type or paste a path and press Enter, or click "
             "the icon to choose one (Ctrl+O)"
@@ -272,6 +273,7 @@ class PanelsMixin:
         self.threshold_entry = QLineEdit("10")
         fit_width_to_text(self.threshold_entry, "000.0σ")
         self.threshold_entry.setToolTip(threshold_tip)
+        self.threshold_entry.setAccessibleName("Threshold")
         self.threshold_entry.editingFinished.connect(self._on_threshold_edited)
         inline_unit(self.threshold_entry, "σ")
         layout.addWidget(thresh_label)
@@ -294,6 +296,7 @@ class PanelsMixin:
         self.sun_limit_entry = QLineEdit(f"{SUN_RADIUS_ARCMIN:g}")
         fit_width_to_text(self.sun_limit_entry, "000.0′")
         self.sun_limit_entry.setToolTip(limit_tip)
+        self.sun_limit_entry.setAccessibleName("Within")
         self.sun_limit_entry.editingFinished.connect(self._on_sun_limit_edited)
         inline_unit(self.sun_limit_entry, "′")
         layout.addWidget(limit_label)
@@ -643,6 +646,7 @@ class PanelsMixin:
         for column, (name, entry) in enumerate((("Min", self.vmin_entry), ("Max", self.vmax_entry))):
             label = QLabel(name)
             label.setObjectName("Meta")
+            entry.setAccessibleName(name)
             fields.addWidget(label, 0, column)
             fields.addWidget(entry, 1, column)
             range_labels.append(label)
@@ -663,6 +667,8 @@ class PanelsMixin:
         self.gamma_entry.setAlignment(Qt.AlignRight)
         fit_width_to_text(self.gamma_entry, "00.00")
         self.gamma_entry.editingFinished.connect(self.update_gamma_slider)
+        for gamma in (self.gamma_slider, self.gamma_entry):
+            gamma.setAccessibleName("Gamma")
         gamma_layout.addWidget(gamma_label)
         gamma_layout.addWidget(self.gamma_slider, 1)
         gamma_layout.addWidget(self.gamma_entry)

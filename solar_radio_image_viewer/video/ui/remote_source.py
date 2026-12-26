@@ -52,6 +52,7 @@ class RemoteSourceMixin:
         self.images_on_combo = QComboBox()
         self.images_on_combo.addItem("This computer", "local")
         self.images_on_combo.addItem("Server", "server")
+        self.images_on_combo.setAccessibleName("Images on")
         self.images_on_combo.setSizeAdjustPolicy(QComboBox.AdjustToContents)
         self.images_on_combo.setToolTip(
             "Images on an SSH server (the main window's connection; the server\n"

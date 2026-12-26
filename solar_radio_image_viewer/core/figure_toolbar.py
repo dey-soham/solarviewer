@@ -216,6 +216,7 @@ class FigureToolbarMixin:
     def _tool_button(action):
         button = QToolButton()
         button.setDefaultAction(action)
+        button.setAccessibleName(action.toolTip().partition(" (")[0])  # ("Pan", "Rectangle")
         button.setIconSize(ICON_SIZE)
         button.setAutoRaise(True)
         return button

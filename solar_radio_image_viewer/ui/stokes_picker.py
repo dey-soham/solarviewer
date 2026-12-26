@@ -130,6 +130,7 @@ class StokesPicker(QWidget):
         self.combo = _StokesCombo(self._follow)
         self.combo.addItems(list(PRODUCTS))
         self.combo.setItemDelegate(DisabledItemDelegate(self.combo))
+        self.combo.setAccessibleName("More Stokes products")
         self.combo.setToolTip("What can be made of the Stokes planes: linear polarization, ratios, the polarization angle")
         # Its list is of what the buttons do not offer (the items stay, for
         # the tab to read and set)

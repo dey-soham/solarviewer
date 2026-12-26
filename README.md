@@ -341,7 +341,7 @@ Options:
 #### Measuring
 - **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
 - **Image → Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
-- **Time series…** (Ctrl+Shift+T) — The regions measured in all images of the folder
+- **Time series…** (Ctrl+Shift+T) — Light curves, spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
 - **Ruler and Profile** — A distance, a cut through the image; Esc gives up
 - **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
 

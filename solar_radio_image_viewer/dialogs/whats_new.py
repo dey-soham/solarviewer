@@ -46,13 +46,15 @@ NEW = (
               "in time, with their light curve: click in it, or drag along.",
               "Image → Play the timeline", "Space"),
         Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
-              "frequency, with spectra and fits.", "Tools → Time series…"),
+              "frequency, with spectra, fits and speeds.", "Tools → Time series…"),
         Thing("Planes of a cube", "The channels or times of a cube, with a control under the image.",
               "Image → Plane of the cube → Go to plane…", ",  and  ."),
     )),
     ("On the image", (
         Thing("Sun grid", "Longitudes and latitudes on the disk, as the image's observer saw them. Beside it: a scale "
               "bar, and the heights where the corona's plasma frequency is the image's.", ("switch", "Sun grid")),
+        Thing("Regions", "They have names, stand in a table with their numbers, and go to files for CASA and DS9 and "
+              "back. A right-click on the image has what can be done there.", ("tool", "Rectangle")),
         Thing("Image in the dynamic spectrum", "The spectrum shows the time and frequency of the image. Drag the "
               "line there, and the images pass.", "Apps → Dynamic spectrum viewer"),
         Thing("Solar radio calculator", "Plasma frequency, density and height, drift speeds, Jy/beam and K, the Sun's "
