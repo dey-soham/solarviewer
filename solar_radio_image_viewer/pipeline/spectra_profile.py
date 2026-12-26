@@ -209,7 +209,7 @@ class _Values(ValueAxis):
         self.enableAutoSIPrefix(False)
 
     def tickStrings(self, values, scale, spacing):
-        return value_texts(values)
+        return value_texts(values, spacing, max(map(abs, self.range)))  # (it asks for the larger steps first)
 
 
 class ProfilePlot(pg.PlotWidget):
