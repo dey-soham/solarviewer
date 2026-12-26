@@ -728,6 +728,10 @@ class PaneTimeline(QObject):
             of += f" · {curve.done.mean():.0%}" if many else ""
         elif curve and not np.isfinite(strip.track.values).any():
             of, tip = "cannot be told", f"{tip}: these images do not give it"
+        if self._of is not None and self._of.region is not None:
+            tip += "\nThe region stays at its place on the Sun from image to image" if self._of.turned else (
+                "\nThe region has the same pixels in every image; in Solar XY it stays at its place on the Sun"
+            )
         if pane.converted_to()[0] is not None:
             tip += (
                 "\nIt is measured in the files' own pixels: turned to this view, as the "
