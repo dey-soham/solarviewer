@@ -49,7 +49,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import RADIUS, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, themed
-from ..ui.widgets import PathEdit, empty_note, kicker, rule, segmented
+from ..ui.widgets import PathEdit, discard, empty_note, kicker, rule, segmented
 from .browser_parts import ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
@@ -743,8 +743,7 @@ class ConnectionDialog(SnugDialog):
             item = self.rows_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)  # (gone at once; deleteLater waits)
-                widget.deleteLater()
+                discard(widget)
         self._rows = []
         for i, profile in enumerate(self._profiles):
             row = ServerRow(i, profile, self._profile_state(profile))

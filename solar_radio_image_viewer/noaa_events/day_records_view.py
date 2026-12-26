@@ -60,7 +60,8 @@ def view_switch(names, pages, parent, tips):
             page.setVisible(chosen.text() == name)
 
     group.buttonClicked.connect(show)
-    show(buttons[0])
+    for page in pages[1:]:  # (the first is shown with the tab it goes into)
+        page.hide()
     return segmented(buttons), group
 
 

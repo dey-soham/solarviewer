@@ -1060,7 +1060,7 @@ class HelioviewerExportMixin:
             full.toggled.connect(lambda on: _settings().setValue("helioviewer/fits_full_size", on))
             self._use_actions["full"] = full
             menu.addSeparator()
-            self._use_actions["script"] = menu.addAction("Science-data script (sunpy/VSO)…", self.science_data_script)
+            self._use_actions["script"] = menu.addAction("Science-data script (SunPy/VSO)…", self.science_data_script)
             menu.aboutToShow.connect(self._refresh_use_menu)
             self._use_menu = menu
         return self._use_menu

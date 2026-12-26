@@ -258,6 +258,15 @@ def empty_page(note, button):
     return page
 
 
+def discard(widget):
+    """``widget`` is gone now, and deleted when the event loop comes to it.
+    (Hidden by itself first: Qt shows what came into a layout a moment later,
+    as a window of its own if it has lost its parent meanwhile.)"""
+    widget.hide()
+    widget.setParent(None)
+    widget.deleteLater()
+
+
 def with_widest_digits(metrics, text):
     """``text`` with the widest digit for each of its digits: what to measure
     for the room of a text with a time in it. With the width of its own digits

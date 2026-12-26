@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import (
 
 from ...processing.contour_layers import contour_layer_name
 from ...ui.styles import themed
+from ...ui.widgets import discard
 from ..lightcurve import (
     IMAGE_AREAS,
     LAYER_AREAS,
@@ -321,10 +322,7 @@ class OverlaysTabMixin:
         while self._curve_grid.count():
             widget = self._curve_grid.takeAt(0).widget()
             if widget is not None:
-                # Gone now, not when the event loop next deletes it
-                widget.hide()
-                widget.setParent(None)
-                widget.deleteLater()
+                discard(widget)
         sources = [(self._name_of_image(), "image")] + [
             (contour_layer_name(layer, "Image"), layer.get("id"))
             # (the Overlays tab is made before the Contours tab)

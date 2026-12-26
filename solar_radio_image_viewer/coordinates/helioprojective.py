@@ -77,7 +77,7 @@ logger = logging.getLogger(__name__)
 
 def _need_sunpy():
     if not sunpy_imported:
-        raise RuntimeError("Converting coordinates needs sunpy, which is not installed")
+        raise RuntimeError("Converting coordinates needs SunPy, which is not installed")
 
 
 @contextmanager

@@ -75,7 +75,7 @@ _SPEED_TIP = (
     "As the drift tool of the dynamic spectrum viewer has it"
 )
 _LENGTH_TIP = "At the Sun's distance on the date above, by its radius: 1 R☉ is 695,700 km (IAU 2015 Resolution B3)"
-_BY_SUNPY = "By sunpy, from the centre of the Earth"
+_BY_SUNPY = "By SunPy, from the centre of the Earth"
 
 
 def _rows(layout, title=None, copied=True):

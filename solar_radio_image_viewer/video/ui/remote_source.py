@@ -67,8 +67,9 @@ class RemoteSourceMixin:
         self.remote_connection = self.remote_cache = None  # for the contour dialog
         self._folder_here = ""  # the folder on this computer, to come back to
         self.images_on_combo.currentIndexChanged.connect(self._on_images_on_changed)
-        self._update_images_on()
-        return controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
+        row = controls_row(self.images_on_combo, self.connect_server_btn, stretch=True)
+        self._update_images_on()  # (with the button in its row: by itself it would come up as a window)
+        return row
 
     # ---------- The connection ----------
 
