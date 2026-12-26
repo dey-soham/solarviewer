@@ -1037,9 +1037,10 @@ SECTIONS = (
         Bullets((
             "The link button in the bar under the image names the panes that follow each other. "
             "Click it to choose what they share: **Zoom & pan** and **Cursor crosshair** at first. "
-            "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to step every linked pane "
-            "through its own folder (and to play them together, see [[timeline]]), and **Intensity range** for a range set in one pane to go to the "
-            "panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
+            "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to take every linked pane "
+            "along, each to its own image nearest in time (images of another hour go one by one), "
+            "and to play them together ([[timeline]]). **Intensity range** gives a range set in one "
+            "pane to the panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
             "back in.",
             "The link button in a pane's header lets that pane go its own way.",
             "Panes follow each other only within one frame: a pane in the other frame shows **Other "
@@ -1694,8 +1695,9 @@ def to_html(text, palette):
             )
         elif match.group("menu"):
             names = [
-                unbroken(html.escape(n.strip(), quote=False)).replace(" ", "&nbsp;")
-                for n in match.group("menu").split(ARROW)
+                # (a long one breaks at its spaces, for the smallest window to have room for it)
+                unbroken(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
+                for name in map(str.strip, match.group("menu").split(ARROW))
             ]
             parts.append("<b>" + f"&nbsp;{ARROW} ".join(names) + "</b>")
             if match.group("keys"):

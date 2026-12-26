@@ -240,7 +240,7 @@ class PaneTimeline(QObject):
         places = sorted(self.place(step) for step in part)
         if places[0] >= 0:
             return tuple(places)
-        times = [self._time_in_folder(step) for step in part]
+        times = [self._in_folder(step)[0] for step in part]
         if self._line is None or self._line.times is None or None in times:
             return None
         first, last = sorted(self._line.places[self._line.nearest(when)] for when in times)
@@ -248,12 +248,41 @@ class PaneTimeline(QObject):
             first, last = max(0, first - 1), min(len(self.steps) - 1, last + 1)
         return first, last
 
-    def _time_in_folder(self, step):
-        """When an image of the folder was taken, whatever its frequency, in
-        seconds, or None."""
+    def _in_folder(self, step):
+        """(when an image of the folder was taken, in seconds, its frequency
+        in Hz), whichever it is, with None for what is not known."""
         index = None if self._series is None or isinstance(step, int) else self._series.index_of(step)
-        time = None if index is None else self._series.frames[index].time
-        return None if time is None else (time - EPOCH).total_seconds()
+        if index is None:
+            return None, None
+        time = self._series.frames[index].time
+        return time and (time - EPOCH).total_seconds(), self._series.frequency_of(index)
+
+    # ------------------------------------------- beside those of another pane
+    def beside(self, other, step, turn, left, twice):
+        """The image here that goes with the image ``step`` of the timeline
+        ``other``, which was at the frequency ``left`` before: the nearest to
+        it in time. It is ``turn``, whose turn it is by the order of the files
+        (at their end the one on screen), where the time does not tell:
+
+        - it is not known, or the images were taken at other times altogether:
+          two bursts side by side;
+        - several here are of that time: the rounds of a calibration;
+        - ``other`` goes on to another frequency, and here there are several;
+        - both go through one series, and would show each image ``twice``: they
+          stay as far apart in it as they are."""
+        when, frequency = other._in_folder(step)
+        if when is None:
+            when = other.time_of(step)
+        near = self.nearest(when)
+        if near is None or (frequency != left and len(self.frequencies) > 1):
+            return turn
+        mine, theirs = self._line.times, other._line and other._line.times
+        first, last = (when, when) if theirs is None else (theirs[0], theirs[-1])
+        if mine[-1] < first or last < mine[0]:
+            return turn
+        if twice and (self._cube == other._cube if isinstance(step, int) else step in self._line.places):
+            return turn
+        return turn if self.time_of(turn) == self.time_of(near) else near
 
     @property
     def frequency(self):

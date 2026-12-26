@@ -12,8 +12,10 @@ other frame keeps its own view):
 - the cursor crosshair: the mouse in one pane draws a crosshair at the
   same sky position in every linked pane, and the inspector lists the
   value under it in each;
-- frame stepping: next, previous, first or last in one pane steps every
-  linked pane through its own folder (whatever its frame);
+- frame stepping: with next, previous, first or last in one pane every
+  linked pane (whatever its frame) goes to its own image nearest in time,
+  or, where that does not tell (PaneTimeline.beside), the same way through
+  its own folder;
 - the intensity range: a range given to one pane goes to the linked
   panes showing the same Stokes product in the same unit;
 - a region drawn in one pane is drawn at the same sky position in the
@@ -39,6 +41,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..processing.fits_io import IMAGE
 from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
@@ -63,6 +66,13 @@ SYNC_WAYS = (
 # A new image is shown whole where the view of the others is fewer of its
 # pixels across: a radio image beside a cutout of an active region
 FEWEST_PIXELS = 12
+
+
+def has_steps(pane):
+    """Whether ``pane`` has another image in its file list to go to, or another
+    plane."""
+    before, after = pane._neighbours()
+    return before >= 0 or after < len(pane._file_list) or pane.plane_count > 1
 
 
 # ------------------------------------------------------------ sky positions
@@ -270,6 +280,7 @@ class PaneSync:
         self._joining = None
         self.note = ""  # what the last pane to open had to say of its view
         self._stepping = None  # the pane stepping, whose followers step next
+        self._left = None  # the frequency the last to step was at before
 
     # ------------------------------------------------------------ who
     def can_follow(self, pane, leader):
@@ -308,7 +319,8 @@ class PaneSync:
         them. One sky frame is needed for the zoom and the crosshair alone, and
         the range is for what it is of."""
         active, by_place = self.page.active_pane, self.in_sync()
-        stepping = [active, *self.stepping_with(active)] if active is not None else []
+        leads = active is not None and has_steps(active)
+        stepping = [active, *self.stepping_with(active, has_steps)] if leads else []
         who = {
             "view": by_place, "cursor": by_place, "frames": [pane for pane in self.page.panes if pane in stepping],
             "range": self.in_range(),
@@ -504,18 +516,30 @@ class PaneSync:
     @contextmanager
     def at_once(self, panes):
         """``panes`` go over to other images together: of several, none leads
-        the others meanwhile."""
+        the others meanwhile, and the active one has the last word."""
         outer, self._busy = self._busy, self._busy or len(panes) > 1
+        active = self.page.active_pane if len(panes) > 1 else None
+        if active is not None:
+            active.last_word = ""
         try:
             yield
         finally:
             self._busy = outer
+        self._say_again(active)
+
+    @staticmethod
+    def _say_again(pane):
+        """The status bar has the last word of ``pane`` again, after those of
+        the panes that went along with it."""
+        if pane is not None and pane.last_word:
+            pane.show_status_message(pane.last_word, flush=False)
 
     @contextmanager
     def stepping(self, leader):
         """``leader`` steps to another file. With the panes about to step
         too (frame_stepped), its new range is not given to the images they
         are leaving: they take it with their own step."""
+        self._left = leader.timeline.frequency
         hold = self.on["frames"] and self.on["range"] and not self._busy and leader.linked
         if hold:
             self._stepping = leader
@@ -526,35 +550,56 @@ class PaneSync:
                 self._stepping = None
 
     def frame_stepped(self, leader, kind):
-        """``leader`` stepped to another file: the linked panes step the
-        same way through their own folders."""
-        self._step_too(leader, lambda pane: getattr(pane, f"_on_{kind}_file")())
+        """``leader`` stepped to another file: the linked panes go to the
+        image that goes with its, or the same way through their own folders."""
+        player, left = self.page.player, self._left
+        source = player.source(leader)
+        here = source.here()
+
+        def step(pane):
+            its = player.source(pane)
+            turn = next((pane._file_list[place] for place in pane._places_ahead(kind)), its.here())
+            to = its.beside(source, here, turn, left)
+            if to == its.here():
+                return False  # (it is beside that already)
+            if isinstance(to, int):
+                return pane.show_plane(to)
+            place = -1 if to == turn else pane.place_in_list(to)
+            return getattr(pane, f"_on_{kind}_file")() if place < 0 else pane._load_file_index(place, kind=IMAGE)
+
+        self._step_too(leader, step)
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
         that show a cube go as far in theirs, if that has so many."""
-        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane + by < pane.plane_count)
+        self._step_too(
+            leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane_on_screen() + by < pane.plane_count
+        )
 
     def _step_too(self, leader, step, *can):
         """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
         until one is cancelled (a step returning None): Cancel stops the
         group, not one pane of it. With the range shared, they open in the
-        leader's range."""
+        leader's range. The last word is the leader's, or that of one that
+        could not go along."""
         if not self.on["frames"] or self._busy or not leader.linked:
             return
         panes = self.stepping_with(leader, *can)
         shown = leader._shown_display() if self.on["range"] else None
-        self._busy = True
+        self._busy, tells = True, leader
         task = begin_activity(None, self.page, blocking=False)
         try:
             for index, pane in enumerate(panes, start=1):
                 task.update(label=f"Stepping the linked panes ({index} of {len(panes)})…")
-                pane._given_range = shown
+                pane._given_range, pane.last_word = shown, ""
                 try:
-                    if step(pane) is None:
-                        break
+                    stepped = step(pane)
                 finally:
                     pane._given_range = None
+                if not stepped and pane.last_word:
+                    tells = pane
+                if stepped is None:
+                    break
         finally:
             task.finish()
             self._busy = False
@@ -562,6 +607,7 @@ class PaneSync:
             # (the panes that had no file to step to, or took no range)
             others = [pane for pane in self.page.panes if pane is not leader and pane.linked]
             self._give_range(shown[1], shown[2], shown[0], others)
+        self._say_again(tells)
 
     # ---------------------------------------------------------- range
     def range_changed(self, leader, vmin, vmax):

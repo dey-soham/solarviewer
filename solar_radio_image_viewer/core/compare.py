@@ -81,6 +81,7 @@ from .compare_sync import (
     apart,
     format_angle,
     frame_kind,
+    has_steps,
     sync_button,
 )
 from .playback import Player
@@ -727,6 +728,7 @@ class PaneFrame(QFrame):
                 widget.installEventFilter(self)
         self.refresh_icons()
         self.refresh()
+        pane.content_changed.connect(self.refresh_link)  # (its files are read after the image)
 
     def eventFilter(self, watched, event):
         if event.type() == QEvent.MouseButtonPress:
@@ -793,7 +795,7 @@ class PaneFrame(QFrame):
             self.link_button.setToolTip(reason)
         elif on:
             self.link_button.setToolTip(
-                "Follows the other panes (click to let it go its own way)" + own_range(pane, page)
+                "Follows the other panes (click to let it go its own way)" + stays_behind(pane, page)
             )
         else:
             self.link_button.setToolTip("Goes its own way (click to follow the other panes)")
@@ -834,15 +836,21 @@ def unfollowed(pane, page):
     return None, None
 
 
-def own_range(pane, page):
-    """What to say of a linked ``pane`` that keeps its own range while the
-    active pane's is shared, for it is of something else; else ""."""
+def stays_behind(pane, page):
+    """What to say of a linked ``pane`` that has nothing to step to, or keeps
+    its own range while the active pane's is shared, for it is of something
+    else; else ""."""
+    said = ""
+    if pane.current_image_data is None:
+        return said
+    if page.sync.on["frames"] and not has_steps(pane):
+        said += "\nIt does not step along: its file list has no other image"
     shared = page.sync.in_range()
-    if not shared or pane in shared or pane.current_image_data is None:
-        return ""
-    here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
-    there = " · ".join(filter(None, page.active_pane.range_key()))
-    return f"\nIts intensity range is its own: {here} here, {there} in pane {page.letter(page.active_pane)}"
+    if shared and pane not in shared:
+        here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
+        there = " · ".join(filter(None, page.active_pane.range_key()))
+        said += f"\nIts intensity range is its own: {here} here, {there} in pane {page.letter(page.active_pane)}"
+    return said
 
 
 class EmptySlot(QFrame):
@@ -931,7 +939,8 @@ class ImagePage(QWidget):
         splitter.addWidget(column)
 
         inspector = self._build_inspector()
-        inspector.setMinimumWidth(inspector.fontMetrics().averageCharWidth() * 40)
+        # (as narrow as "Jy/beam K RA/Dec Solar XY" and the two buttons beside it)
+        inspector.setMinimumWidth(inspector.fontMetrics().averageCharWidth() * 42)
         splitter.addWidget(inspector)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 0)

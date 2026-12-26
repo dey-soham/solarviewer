@@ -287,6 +287,8 @@ def _save_display(pane, _files):
         "range": [low, high],
         "of": [product, unit],
         "range_rule": pane.range_rule,
+        # (the range the user set, if it is that: opened side by side, images may be in others)
+        "by_hand": [low, high] if pane.range_by_hand else None,
         "stretch": pane.stretch_combo.currentText(),
         "gamma": pane._current_gamma(),
         "colormap": pane.cmap_combo.currentText(),
@@ -306,7 +308,7 @@ def _restore_display(pane, saved, _files):
         # (its Stokes product and unit)
         pane._converting = Kept((tuple(saved["of"]), float(low), float(high)), True)
         pane.show_range(low, high)
-    pane.show_range_preset(saved["range_rule"])
+    pane.show_range_preset(saved["range_rule"], by_hand=saved.get("by_hand") == saved["range"])
     pane._set_look(saved["stretch"], saved["colormap"], float(saved["gamma"]))
     pane.set_radial_filter(saved["radial_filter"], redraw=False)
     # (set_background_subtraction asks for the image's header, not read yet)
