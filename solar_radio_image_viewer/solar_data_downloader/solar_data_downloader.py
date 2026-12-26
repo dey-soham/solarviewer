@@ -648,7 +648,7 @@ def _prepare_aia(path, output_dir, options):
             smap = update_pointing(smap, pointing_table=options["pointing_table"])
             steps.append("Pointing updated from the JSOC master pointing table")
         except Exception as e:
-            print(f"  - Warning: could not update the pointing: {e}", flush=True)
+            print(f"  - Warning: could not update the pointing: {plain_reason(e)}", flush=True)
             steps.append(header_pointing + plain_reason(e))
     else:
         steps.append(header_pointing + "the master pointing table could not be fetched")
@@ -662,7 +662,7 @@ def _prepare_aia(path, output_dir, options):
             smap = correct_degradation(smap, correction_table=options.get("correction_table"))
             steps.append("Corrected for the instrument degradation")
         except Exception as e:
-            print(f"  - Warning: could not correct the degradation: {e}", flush=True)
+            print(f"  - Warning: could not correct the degradation: {plain_reason(e)}", flush=True)
             steps.append(f"Not corrected for the instrument degradation: {plain_reason(e)}")
             options = dict(options, apply_degradation=False)  # (its name says so)
     if options.get("apply_exposure_norm", True):

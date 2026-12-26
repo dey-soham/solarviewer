@@ -38,6 +38,8 @@ def plain_reason(error) -> str:
     that aiohttp and parfive keep of a request that was refused."""
     while type(error).__name__ in ("FailedDownload", "MultiPartDownloadError"):  # (parfive's, one round the other)
         error = getattr(error, "exception", None) or getattr(error, "response", None)
+    if "first error is shown above" in str(error):  # (sunpy's, of a file with several addresses)
+        error = error.__cause__ or error
     if isinstance(error, URLError) and not isinstance(error, HTTPError):
         error = error.reason  # (often another exception)
     if type(error).__module__.partition(".")[0] == "requests":
