@@ -107,7 +107,7 @@ def get_datetime_range():
         end = f"{end_date} {get_time_input('  End time', hour_later[11:])}"
         if end > start:
             return start, end
-        print(f"The end has to be after the start ({start}).")
+        print(f"The end must be after the start ({start}).")
 
 
 def get_cadence(default="1"):

@@ -27,6 +27,7 @@ BACKGROUND_NEEDED = "This image has no background stored with it, as the prepare
 ITSELF_NEEDED = "Not of a difference: show the image itself first, with Image > Difference > Off"
 IN_SOLAR_XY = "Of a difference: show it in Solar XY, then export it as FITS"
 IN_KELVIN = "Of a difference: show it in K, then export it as FITS"
+OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
 
 
 def word_details_button(box):

@@ -13,7 +13,7 @@ from PyQt5.QtWidgets import QMessageBox
 
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.errors import message_box, show_error
+from ..ui.errors import OPEN_FAILED, message_box, show_error
 from ..ui.styles import theme_manager
 from ..ui.recent_files import remember_image
 
@@ -103,7 +103,7 @@ class ExternalToolsMixin:
             show_error(
                 self,
                 "Could not open the Helioviewer browser",
-                "The window could not be opened. Try again; the details say what went wrong.",
+                OPEN_FAILED,
                 traceback.format_exc(),
             )
 

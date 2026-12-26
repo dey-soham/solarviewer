@@ -12,12 +12,11 @@ from ..processing.metadata import get_image_metadata
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
-from ..ui.errors import say_image_needed, show_error
+from ..ui.errors import OPEN_FAILED, say_image_needed, show_error
 from ..ui.recent_files import in_own_cache
 
 logger = logging.getLogger(__name__)
 
-OPEN_FAILED = "The window could not be opened. Try again; the details say what went wrong."
 NOT_IN_A_FOLDER = (
     "The image on screen is from a server, not in a folder of this computer. "
     "Export it as FITS to work on it, or choose other images."
@@ -160,8 +159,8 @@ class WindowDialogsMixin:
             self._noaa_events_viewer = show_noaa_events_viewer(self, when)
 
         except Exception:
-            logger.exception("Could not open the solar activity viewer")
-            show_error(self, "Could not open the solar activity viewer", OPEN_FAILED, traceback.format_exc())
+            logger.exception("Could not open Solar activity")
+            show_error(self, "Could not open Solar activity", OPEN_FAILED, traceback.format_exc())
 
     def show_unit_conversion_dialog(self):
         """Show the dialog for batch unit conversion"""
