@@ -744,6 +744,10 @@ class CompositeMixin:
         """Whether the view is the one that the composite began with."""
         return self._composite_view is not None and self._limits() == self._composite_view[1]
 
+    def _note_view(self):
+        """The view is still that one, in the pixels there are now."""
+        self._composite_view = self._composite_view[0], self._limits()
+
     def _begin_view(self):
         """A composite is seen whole at first, and again when images come to it
         unless the user has moved the view since. (Contours alone begin with
@@ -867,7 +871,7 @@ class CompositeMixin:
             artist.remove()
         self._composite_seen, key = view_of(axes), self._composite_key
         if self._view_carried and self._composite_view is not None:
-            self._composite_view = self._composite_view[0], self._limits()
+            self._note_view()
         self._view_carried = False
         if self.plot_colorbar and not key.columns:
             key.settle()

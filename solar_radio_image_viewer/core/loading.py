@@ -70,11 +70,11 @@ class LoadingMixin:
     ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
-    ``noaa_events_btn``, ``_plane_to_read``, ``range_by``,
-    ``schedule_plot``, ``set_range``,
+    ``noaa_events_btn``, ``_plane_to_read``,
+    ``schedule_plot``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
-    ``_take_comparison``, ``_take_plane``, ``tb_btn``, ``threshold``,
+    ``_take_comparison``, ``_take_plane``, ``take_range``, ``tb_btn``, ``threshold``,
     ``usual_range``
     """
 
@@ -408,10 +408,7 @@ class LoadingMixin:
         if self.current_image_data is not None:
             self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()
-            rule = self.usual_range()
-            dmin, dmax, _note = self.range_by(rule)
-            dmin, dmax = self.set_range(dmin, dmax) or (dmin, dmax)
-            self.show_range_preset(rule)
+            dmin, dmax, _note = self.take_range(self.usual_range())
             self.plot_from_controls()
 
             self.show_status_message(

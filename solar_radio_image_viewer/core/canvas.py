@@ -228,11 +228,11 @@ class CanvasMixin:
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
-    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``, ``_note_view``,
     ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
-    ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
+    ``_untouched``, ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
     ``_zoom_timer``
     """
 
@@ -474,8 +474,11 @@ class CanvasMixin:
             [(edge + 0.5) * now / before - 0.5 for edge in edges]
             for edges, before, now in zip((view.xlim, view.ylim), view.shape, self.current_image_data.shape)
         ]
+        begun = self._untouched()
         self._stop_view_anim()
         self._set_view(self._nav_axes(), *limits)
+        if begun:
+            self._note_view()
         self._settle_view()
 
     def _plot_put_off(self):
@@ -961,9 +964,10 @@ class CanvasMixin:
             return
         value = _format_value(self.current_image_data[pixel], self.value_unit())
         # With a radial filter drawn, or the background taken away, the
-        # image's own value comes first and the drawn one after it
+        # image's own value comes first and the drawn one after it (a
+        # composite is of the images as they are)
         drawn = self.display_data()
-        if drawn is not self.current_image_data:
+        if drawn is not self.current_image_data and self.painted_composite() is None:
             mark = {"off": "less background", "ratio": "× median"}.get(self.radial_filter, "σ")
             value = f"{value}  ({_format_value(drawn[pixel], '')} {mark})"
         self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value, state=self.own_label())

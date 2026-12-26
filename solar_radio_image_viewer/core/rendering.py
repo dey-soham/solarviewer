@@ -27,7 +27,7 @@ from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure
 from ..processing.radial_filter import range_through
-from ..processing.ranges import compute_range, display_range
+from ..processing.ranges import display_range
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
     PASSING,
@@ -159,7 +159,7 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
     ``composite_field``, ``composite_title``, ``contour_layers``,
     ``current_image_data``, ``current_wcs``, ``difference_title``,
     ``draw_composite_over``, ``draw_contours``,
@@ -172,7 +172,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``, ``usual_range``, ``_view_target``
+    ``sun_on_image``, ``take_range``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
 
     # What stands round the image of a plot that is not compact (a figure that
@@ -456,13 +456,7 @@ class RenderingMixin:
         if not redraw or not changed or self.current_image_data is None:
             return
         with busy(self._draw_label(), self):
-            rule = range_through(self.radial_filter)
-            vmin, vmax = compute_range(self.display_data(), rule)
-            vmin, vmax = self.about_the_middle(vmin, vmax)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            if hasattr(self, "show_range_preset"):
-                self.show_range_preset(rule)
+            vmin, vmax, _note = self.take_range(range_through(self.radial_filter))
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
@@ -507,13 +501,7 @@ class RenderingMixin:
             return
         with busy(self._draw_label(), self):
             # (a coronagraph image shown as it is needs its tails cut)
-            rule = range_through(mode) if self.is_coronagraph() else self.usual_range()
-            vmin, vmax = compute_range(self.display_data(), rule)
-            vmin, vmax = self.about_the_middle(vmin, vmax)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            if hasattr(self, "show_range_preset"):
-                self.show_range_preset(rule)
+            vmin, vmax, _note = self.take_range(range_through(mode) if self.is_coronagraph() else self.usual_range())
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
