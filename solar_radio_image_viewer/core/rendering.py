@@ -1403,7 +1403,9 @@ class RenderingMixin:
         frame = wcs_kind(self._get_wcs_object(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys, self._cached_summary
         ))
-        title = " ".join(filter(None, [self.source_path(), self.difference_title()]))
+        # (a composite is another picture than the one image it is made around)
+        of = "composite" if self.shown_composite() is not None else self.difference_title()
+        title = " ".join(filter(None, [self.source_path(), of]))
         return {"title": title, "colorbar_label": self.display_unit(), "xlabel": frame, "ylabel": frame}
 
     def plot_style(self):
