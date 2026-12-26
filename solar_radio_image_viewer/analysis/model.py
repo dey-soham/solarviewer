@@ -20,6 +20,7 @@ from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measu
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
+from ..utils.saved_settings import saved
 from .beside import look_beside
 from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer
 from .subject import Subject, Subjects
@@ -88,7 +89,7 @@ class Model(QObject):
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
         self._unread = False  # and that while the headers of the images were read
-        self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
+        self.follow = saved(*FOLLOW_SUN)
         self.finds = NUMBERS  # what the page on screen shows, of measuring.NUMBERS, SOURCE and LINE
         self._channels_wanted = None  # (want)
         self._asked = (), 0  # the images whose headers were asked for last (_wanted_files)

@@ -21,7 +21,11 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QVBoxLayout,
     QWidget,
 )
@@ -36,6 +40,7 @@ from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
+from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS
 from .output import Column
@@ -114,6 +119,11 @@ def column_name(name):
     return name.lower().replace(" ", "_")
 
 
+def within(name):
+    """The ``name`` of a curve within a sentence: a region's is as it is."""
+    return "the whole image" if name == "Whole image" else name
+
+
 def _dark_enough(colour):
     """``colour``, darkened until a thin line of it shows on white."""
     while 1.05 / (_luminance(colour) + 0.05) < 3:
@@ -165,7 +175,7 @@ def length_choice(chosen):
 def show_length_unit(buttons, known):
     """The ``buttons`` of length_choice show the unit there is: only where the
     Sun's radius is ``known`` any but arcsec. Returns it."""
-    chosen = QSettings("SolarViewer", "SolarViewer").value(*LENGTH_UNIT)
+    chosen = saved(*LENGTH_UNIT)
     unit = chosen if known and chosen in buttons else "arcsec"
     for one, button in buttons.items():
         button.setChecked(one == unit)
@@ -189,6 +199,21 @@ def _line_icon(curve):
     painter.drawLine(2, 7, 16, 7)
     painter.end()
     return QIcon(pixmap)
+
+
+class _CurveBox(QCheckBox):
+    """Shows or hides a curve: its name, cut where the value beside it leaves
+    no room for all of it."""
+
+    def minimumSizeHint(self):
+        return QSize(80, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event):
+        painter, option = QStylePainter(self), QStyleOptionButton()
+        self.initStyleOption(option)
+        room = self.style().subElementRect(QStyle.SE_CheckBoxContents, option, self).width() - self.iconSize().width() - 4
+        option.text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room, Qt.TextShowMnemonic)
+        painter.drawControl(QStyle.CE_CheckBox, option)
 
 
 class CurveList(QWidget):
@@ -219,9 +244,9 @@ class CurveList(QWidget):
                 continue
             key, curve, on = entries[at]
             box.key = key
-            box.setText(curve.name)
+            box.setText(curve.name.replace("&", "&&"))
             box.setIcon(_line_icon(curve))
-            box.setToolTip(f"Show or hide the curve of {curve.name[0].lower()}{curve.name[1:]}")
+            box.setToolTip(f"Show or hide the curve of {within(curve.name)}")
             box.blockSignals(True)
             box.setChecked(on)
             box.blockSignals(False)
@@ -242,7 +267,8 @@ class CurveList(QWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_XS)
-        box = QCheckBox()
+        box = _CurveBox()
+        box.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()

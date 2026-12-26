@@ -13,10 +13,11 @@ from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
 from ..ui.styles import SPACE_XS
 from ..ui.widgets import NumberEdit
+from ..utils.saved_settings import saved
 from .along import FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, key_of
+from .page import Missing, Page, choice, key_of, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
@@ -59,7 +60,7 @@ class SpectrumPage(Page):
         self.build_region_block(column)
         self.law_switch = QCheckBox("Power law")
         self.law_switch.setObjectName("Switch")
-        self.law_switch.setChecked(QSettings("SolarViewer", "SolarViewer").value(*POWER_LAW, type=bool))
+        self.law_switch.setChecked(saved(*POWER_LAW))
         self.law_switch.toggled.connect(self._law_switched)
         column.addWidget(self.law_switch)
         row = QHBoxLayout()
@@ -274,7 +275,7 @@ class SpectrumPage(Page):
             if law is not None:
                 low, high = self.band or self.axis.frequencies[[0, -1]]
                 head.append(
-                    f"Power law, {self.label.lower()} of {curve.name[0].lower()}{curve.name[1:]}: index "
+                    f"Power law, {self.label.lower()} of {within(curve.name)}: index "
                     f"{index_text(law)}, {law.value:.6g} {self._unit} at {law.frequency:.6g} MHz, through {law.count} points "
                     f"from {low:.6g} to {high:.6g} MHz"
                 )

@@ -165,7 +165,7 @@ class Marks(QWidget):
     curves need not be drawn again for each step of the mouse."""
 
     KNOB = 5  # px, the radius of the mark's, as on the timeline
-    ROW = 17  # px, of the readout
+    ROW, NAME = 17, 200  # px, of the readout: a row, and how long a name may be there
     STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide one is at most
 
     def __init__(self, plot):
@@ -306,7 +306,9 @@ class Marks(QWidget):
         line that is a key to it, or None; a name; a text)."""
         names, numbers = QFont(self.font()), mono_font(FONT_SMALL)
         names.setPointSize(FONT_SMALL)
-        name_width = max((QFontMetricsF(names).horizontalAdvance(name) for _pen, name, _text in rows), default=0)
+        metrics = QFontMetricsF(names)
+        rows = [(pen, metrics.elidedText(name, Qt.ElideRight, self.NAME), text) for pen, name, text in rows]
+        name_width = max((metrics.horizontalAdvance(name) for _pen, name, _text in rows), default=0)
         text_width = max((QFontMetricsF(numbers).horizontalAdvance(text) for _pen, _name, text in rows), default=0)
         key = 14 if any(pen is not None for pen, _name, _text in rows) else -SPACE_S
         inner = key + SPACE_S + name_width + 2 * SPACE_S + text_width

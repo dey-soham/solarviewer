@@ -12,12 +12,14 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolBut
 
 from ..core.exports import FileKind
 from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
+from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
 from ..ui.icons import themed_icon
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS, themed
 from ..ui.widgets import NumberEdit, kicker_row, link_button
+from ..utils.saved_settings import saved
 from .along import TimeAxis
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
@@ -38,13 +40,16 @@ WIDEST = 199  # px across the line
 DRAW = "Draw a line on the image"
 
 
-def colours_of(name):
-    """The colormap ``name`` as RGBA bytes [256, 4]."""
+def there_is(name):
+    """The colormap ``name``, or "viridis" where there is none of that name."""
     if name not in matplotlib.colormaps:  # (one of sunpy's, if anything)
         ensure_solar_colormaps()
-    if name not in matplotlib.colormaps:
-        name = "viridis"
-    return matplotlib.colormaps[name](np.linspace(0, 1, 256), bytes=True)
+    return name if name in matplotlib.colormaps else "viridis"
+
+
+def colours_of(name):
+    """The colormap ``name`` as RGBA bytes [256, 4]."""
+    return matplotlib.colormaps[there_is(name)](np.linspace(0, 1, 256), bytes=True)
 
 
 class ColourStrip(QWidget):
@@ -155,9 +160,7 @@ class TimeDistancePage(Page):
     layer_class = LineLayer
 
     def __init__(self, model):
-        self.colormaps = {
-            kind: QSettings("SolarViewer", "SolarViewer").value(*setting) for kind, setting in COLORMAPS.items()
-        }
+        self.colormaps = {kind: saved(*setting) for kind, setting in COLORMAPS.items()}
         self.ranges = {}  # (kind of map, unit) -> (low, high) that was typed
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
@@ -607,13 +610,13 @@ class TimeDistancePage(Page):
         ))
 
     def drawing(self):
-        plot = self.plot
+        plot, product = self.plot, product_title(self.model.subject.settings.stokes)
         name = {
-            AS_MEASURED: "Brightness temperature" if self.unit == "K" else "Brightness",
+            AS_MEASURED: product or ("Brightness temperature" if self.unit == "K" else "Brightness"),
             DIFFERENCE: "Change since the image before",
             RATIO: "Value / median",
         }[self.quantity]
         return MapDrawing(
             self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name,
-            self.levels, self.colormaps[self.quantity], plot.streaks, timed=self.model.timed,
+            self.levels, there_is(self.colormaps[self.quantity]), plot.streaks, timed=self.model.timed,
         )

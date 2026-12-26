@@ -27,6 +27,7 @@ class CurvesPage(Page):
         of to the ``column``."""
         self.region_box = QComboBox()
         self.region_box.setAccessibleName("Region")
+        self.region_box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)  # (a name may be long)
         self.region_box.setToolTip("Which region the curves are of, one for each frequency")
         self.region_box.activated.connect(lambda _index: self.show_anew())
         self.build_region_block(column, self.region_box)

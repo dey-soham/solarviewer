@@ -14,6 +14,7 @@ from ..processing.plasma import R_SUN_KM
 from ..processing.series import SOURCE_QUANTITIES
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import kicker
+from ..utils.saved_settings import saved
 from .along import FrequencyAxis, TimeAxis
 from .curves import CurvesPage, whole_image_grey
 from .measuring import SOURCE
@@ -115,7 +116,6 @@ class SourcePositionPage(CurvesPage):
         column.addLayout(top)
 
     def build_controls(self, column):
-        settings = QSettings("SolarViewer", "SolarViewer")
         methods, self.method_buttons = choice(
             (
                 (CENTROID, "Centroid", "The centroid of what is brighter than half the peak, round it"),
@@ -128,10 +128,10 @@ class SourcePositionPage(CurvesPage):
             column.addWidget(widget)
         self.build_region_box(column)
         self.line_switch, self.places_switch = QCheckBox("Straight line"), QCheckBox("Show on the image")
-        for switch, (setting, first) in ((self.line_switch, STRAIGHT_LINE), (self.places_switch, ON_IMAGE)):
+        for switch, setting in ((self.line_switch, STRAIGHT_LINE), (self.places_switch, ON_IMAGE)):
             switch.setObjectName("Switch")
-            switch.setChecked(settings.value(setting, first, type=bool))
-            switch.toggled.connect(lambda on, setting=setting: self._switched(setting, on))
+            switch.setChecked(saved(*setting))
+            switch.toggled.connect(lambda on, name=setting[0]: self._switched(name, on))
             column.addWidget(switch)
 
     def build_list(self, column):
