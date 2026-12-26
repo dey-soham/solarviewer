@@ -456,6 +456,7 @@ class Player(QObject):
         self._waiting = None  # the activity that says so
         self._holding = False  # the movie stands still for a moment
         self._scrub_to = None  # the place the timeline's mark is dragged to
+        self._asked = {}  # job -> the place its picture was asked for in this drag
         self._went = -math.inf  # when the user last went to another image
         self._passed_over = set()  # files said not to open
         self._to_say = ""  # of one that steps went past, once they rest
@@ -761,12 +762,12 @@ class Player(QObject):
             if self._late:
                 self._timer.start(0)  # (the picture may be there already, and nothing more tells of it)
 
-    def _made(self, _job):
+    def _made(self, job):
         """A picture is there: the one that is waited for, perhaps."""
         if self._late:
             self._advance()
         elif self._scrub_to is not None:
-            self._show_nearest()
+            self._show_nearest(self._asked.get(job))
         else:
             self._preparing.start()
 
@@ -975,6 +976,7 @@ class Player(QObject):
             if self._cease():
                 self.changed.emit()
             self._begin((pane, *self._followers(pane)))
+            self._asked = {}
         if step in self._places:
             self._scrub_to = self._places[step]
             self._want_around_mark()
@@ -1002,11 +1004,14 @@ class Player(QObject):
             for one, held in self._held.items():
                 beside = self._steps[place] if one is pane else self._beside(one, place)
                 jobs.append(self.source(one).job(beside, held))
+                self._asked[jobs[-1]] = place
         pictures.want(self, jobs)
 
-    def _show_nearest(self):
+    def _show_nearest(self, came=None):
         """Show the image nearest to the one the mark is at, if it is nearer
-        than the one on screen, or that one's picture is of another view."""
+        than the one on screen, or that one's picture is of another view.
+        Dragged quickly the mark is far on by now from the place ``came``,
+        whose picture just did: the images follow it."""
         to = self._scrub_to
         if to is None:
             return  # (let go meanwhile)
@@ -1016,15 +1021,23 @@ class Player(QObject):
             self._nearer.start()
             return
         old = any(pane.passing is not None and pane.passing.picture.place != pane.curtain.place for pane in self._held)
-        for off in range(min(abs(to - self._at) + old, 30)):
-            for place in {to - off, to + off}:
-                if not 0 <= place < len(self._steps):
-                    continue
-                frame = self._frame(place)
-                if all(picture is not None and not picture.left_out for _step, picture in frame.values()):
-                    self._at = place
-                    self._show(frame)
-                    return
+        far = abs(to - self._at) + old
+        places = [place for off in range(min(far, 30)) for place in {to - off, to + off}]
+        if came is not None and 30 <= abs(to - came) < far:
+            places.append(came)
+        for place in places:
+            if not 0 <= place < len(self._steps):
+                continue
+            frame = self._frame(place)
+            if any(picture is None or picture.left_out for _step, picture in frame.values()):
+                continue
+            # (one that has to be opened to be on screen would hold up the mark)
+            if place != came or all(
+                self.source(pane).stands(*found, self._held[pane]) for pane, found in frame.items()
+            ):
+                self._at = place
+                self._show(frame)
+                return
 
     def let_go(self, pane, step):
         """The timeline's mark is let go at ``step``."""
@@ -1148,7 +1161,7 @@ class Player(QObject):
                 step = before[place] if 0 <= place <= last else None
                 return self._places.get(step, min(place, len(self._steps) - 1))
 
-            self._at = now(self._at)
+            self._at, self._asked = now(self._at), {}
             if self._scrub_to is not None:
                 self._scrub_to = now(self._scrub_to)
             if self.playing and len(self._steps) < 2:
