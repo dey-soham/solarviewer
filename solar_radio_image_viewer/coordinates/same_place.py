@@ -18,6 +18,7 @@ from ..processing.differences import NotAlike
 from ..processing.fits_io import is_fits
 from ..processing.image_meta import fits_header, header_time, utc_time
 from ..processing.image_parts import _plane_header, write_plane
+from ..processing.planes import header_of, header_planes
 from ..processing.series_measure import NEAR_THE_SUN
 from ..processing.stokes import fits_stokes_axis
 from ..processing.temp_files import session_folder
@@ -25,25 +26,25 @@ from .sky_grid import _between, resample, sky_wcs
 from .sun_seen import suns_seen
 
 
-def lay_on(imagename, plane, other, outfile):
+def lay_on(imagename, plane, other, other_plane, outfile):
     """Write the ``plane`` (its number) of the image ``imagename``, with all
-    its Stokes planes, on the pixels of the image ``other`` to the FITS file
-    ``outfile``. Raises NotAlike if the one points elsewhere than the other."""
+    its Stokes planes, on the pixels of the image ``other``, as they lie at
+    the time of its ``other_plane``, to the FITS file ``outfile``. Returns by
+    what it was laid there, "the Sun" or "the sky". Raises NotAlike if the one
+    points elsewhere than the other."""
     name = os.path.basename(imagename.rstrip("/"))
     with session_folder("reference") as folder:
         own = os.path.join(folder, "plane.fits")
         write_plane(imagename, own, plane)
         with fits.open(own, memmap=False) as hdul:
             header, data = hdul[0].header, hdul[0].data
-        grid_header = _header_of(other, folder)
+        grid_header = _header_of(other, other_plane, folder)
         source, grid = sky_wcs(header), sky_wcs(grid_header)
         to_sun, to_sun_there = _solar_axes(own, header, source), _solar_axes(other, grid_header, grid)
-    if to_sun is not None and to_sun_there is not None:
-        turn = to_sun_there.T @ to_sun
-    elif _is_solar(source) or _is_solar(grid):
+    by_sun = to_sun is not None and to_sun_there is not None
+    if not by_sun and (_is_solar(source) or _is_solar(grid)):
         raise NotAlike(f"it is not known where the Sun was when {name} was taken")
-    else:
-        turn = np.identity(3)
+    turn = to_sun_there.T @ to_sun if by_sun else np.identity(3)
 
     height, width = data.shape[-2:]
     shape = int(grid_header["NAXIS2"]), int(grid_header["NAXIS1"])
@@ -61,15 +62,17 @@ def lay_on(imagename, plane, other, outfile):
         for key in ("CRVAL", "CDELT", "CRPIX"):
             new[f"{key}3"] = header.get(f"{key}{axis}", 1.0)
     fits.writeto(outfile, laid if axis is not None else laid[0], new, overwrite=True)
+    return "the Sun" if by_sun else "the sky"
 
 
-def _header_of(imagename, folder):
-    """The FITS header of an image: of a CASA image that of an export of its
-    first plane, made in ``folder``."""
+def _header_of(imagename, plane, folder):
+    """The FITS header of the ``plane`` of an image: of a CASA image that of
+    an export of it, made in ``folder``."""
     if is_fits(imagename):
-        return fits_header(imagename)
+        header = fits_header(imagename)
+        return header_of(header, header_planes(header), plane)
     exported = os.path.join(folder, "grid.fits")
-    write_plane(imagename, exported, 0)
+    write_plane(imagename, exported, plane)
     return fits.getheader(exported)
 
 
