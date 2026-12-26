@@ -442,7 +442,7 @@ class PresetMenuMixin:
     def _add_preset_actions(self, preset_menu):
         from PyQt5.QtWidgets import QAction, QMenu
 
-        def add_action(menu, label, status_tip, shortcut, method_name, *args):
+        def add_action(menu, label, status_tip, shortcut, needs, method_name, *args):
             action = QAction(label, self)
             if shortcut:
                 action.setShortcut(shortcut)
@@ -451,10 +451,10 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
-            self.needs(action, ONE_IMAGE_NEEDED)
+            self.needs(action, needs)
 
         for mode, auto in AUTO_RANGES.items():
-            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)
+            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, ONE_IMAGE_NEEDED, "apply_auto_range", mode)
         preset_menu.addSeparator()
 
         for name, inst in INSTRUMENTS.items():
@@ -467,6 +467,7 @@ class PresetMenuMixin:
                     inst.variant_names.get(variant) or inst.variant_label.format(variant),
                     f"Set display range and colormap for {preset.label}",
                     inst.shortcuts.get(variant),
+                    (ITSELF_NEEDED, ONE_IMAGE_NEEDED),  # (a difference has a look of its own)
                     "apply_instrument_preset",
                     name,
                     variant,

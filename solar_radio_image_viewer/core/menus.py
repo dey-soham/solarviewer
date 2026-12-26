@@ -222,8 +222,8 @@ class MenusMixin:
 
     def needs(self, action, what):
         """``action`` is greyed, and says so, while the active pane lacks
-        ``what`` (one of NEEDS)."""
-        self._commands[action] = (what, action.statusTip())
+        ``what`` (one of NEEDS, or several: the first of those is said)."""
+        self._commands[action] = ((what,) if isinstance(what, str) else what, action.statusTip())
         # (a menu passes over its greyed entries, so the status bar does not
         # say their tip: a tooltip does. The other entries have none.)
         for menu in action.associatedWidgets():
@@ -241,10 +241,11 @@ class MenusMixin:
             missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
-        for action, (what, tip) in self._commands.items():
-            action.setEnabled(not missing[what])
-            action.setStatusTip(missing[what] or tip)
-            action.setToolTip(missing[what])
+        for action, (needs, tip) in self._commands.items():
+            why = next(filter(None, (missing[what] for what in needs)), "")
+            action.setEnabled(not why)
+            action.setStatusTip(why or tip)
+            action.setToolTip(why)
         self.offer_sessions()
 
     def explain_shortcut(self, event):
