@@ -26,7 +26,7 @@ from ..processing.series_frames import Series, read_frames
 from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
-from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
+from ..ui.timeline import EPOCH, Bubble, TimelineStrip
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of
@@ -648,12 +648,12 @@ class PaneTimeline(QObject):
         picture = self._player.expect(self._pane, [step])[0]
         self._seen = picture is not None
         lines = [self.strip.number_text(place)]
-        if track.times is None:
+        if track.times is None or track.alike(place):
             lines.append(self._pane.planes()[step].value if self.along_planes else os.path.basename(step.rstrip("/")))
         if track.values is not None and np.isfinite(track.values[place]):
             lines.insert(0, f"{readable_number(track.values[place])} {self._unit}".strip())
         if track.times is not None:
-            lines.insert(0, time_text(track.times[place], track.decimals))
+            lines.insert(0, self.strip.when_text(place))
         side = round(Bubble.PICTURE * track.devicePixelRatioF())
         self.strip.show_bubble(place, lines, picture and _small(picture, side), not self._on_server)
 

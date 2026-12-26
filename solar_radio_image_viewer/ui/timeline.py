@@ -90,6 +90,7 @@ class Scale:
         self.width = max(1.0, float(width))
         self.times = None if times is None or count < 2 or times[-1] <= times[0] else np.asarray(times, float)
         self.cuts = []  # the places after which the track is cut
+        self.in_days = False  # the labels are days, or months
         self._ticks = None
         if self.times is None:
             step = self.width / max(1, count - 1)
@@ -143,6 +144,7 @@ class Scale:
         months = step >= 24 * (50 if over_years else 300)
         if months:
             step = tick_step(1, hour, STEPS[len(steps):], SECONDS_ROOM)
+        self.in_days = step >= 24
         ticks, day = [], None
         for first, last in self.pieces():
             start, end = self.times[first] / 3600, self.times[last] / 3600
@@ -150,7 +152,7 @@ class Scale:
             while tick * step <= end + 1e-9:
                 when = moment(tick * step * 3600)
                 # (the date where it changes: at midnight, and past a cut)
-                dated = step >= 24 or (day is not None and when.date() != day)
+                dated = self.in_days or (day is not None and when.date() != day)
                 text = f"{when.day} {when:%b}" if dated else clock(tick * step)
                 if months:
                     text = f"{when:%b %Y}"
@@ -421,10 +423,20 @@ class Track(QWidget):
         painter.fillRect(QRectF(left, 0, right - left, self._base()), ground)
 
     def text_of(self, index):
-        """What the mark says of an image: its time, or its number."""
-        if self.times is None:
+        """What the mark says of an image, among the ruler's labels: its
+        time, its day where these are days, or its number."""
+        if self.scale.times is None:
             return f"{index + 1:,}"
+        if self.scale.ticks() and self.scale.in_days:
+            return f"{moment(self.times[index]):%Y-%m-%d}"
         return time_text(self.times[index], self.decimals)
+
+    def alike(self, index):
+        """Whether the time of an image is that of another, too."""
+        times = self.times
+        return times is not None and any(
+            0 <= beside < self.count and times[beside] == times[index] for beside in (index - 1, index + 1)
+        )
 
     # --------------------------------------------------------------- mouse
     def mousePressEvent(self, event):
@@ -744,7 +756,14 @@ class TimelineStrip(QFrame):
 
     def _time_of(self, index):
         """The time of an image, or without times its number."""
-        return self.track.text_of(index) if self.track.times is not None else self.number_text(index)
+        track = self.track
+        return time_text(track.times[index], track.decimals) if track.times is not None else self.number_text(index)
+
+    def when_text(self, index):
+        """The time of an image, with its date where they go over days."""
+        times = self.track.times
+        dated = times[-1] - times[0] >= 86400
+        return f"{moment(times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
     def number_text(self, index):
         """``14 of 59``"""
