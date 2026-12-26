@@ -673,8 +673,8 @@ class RoiStatsMixin:
         self.select_region(made[0])
 
     def rename_region(self, region, name):
-        """Call ``region`` ``name``, or as it was called at first (""): what
-        it is called then, as :func:`free_name` has it."""
+        """Call ``region`` ``name``, or "Region" with a number (""). Returns
+        what it is called then, as :func:`free_name` has it."""
         others = [other.name for other in self.regions if other is not region]
         name = free_name(name, others)
         if name != region.name:
