@@ -22,7 +22,7 @@ from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..processing.companions import files_of, look, with_own
+from ..processing.companions import files_of, look, own_image
 from ..processing.composite_pictures import composite_picture
 from .playback import FolderPictures
 
@@ -99,10 +99,9 @@ class CompositePictures(FolderPictures):
             display, ranges = held or Held()
             _module, _name, *how = super().job(step, display)
             composite = self._pane.composite.with_files(files)._replace(held=ranges)
-            if not isinstance(step, int):
-                composite = with_own(composite, self._pane.composite, self._pane.composite_files()[1], step)
+            own = None if isinstance(step, int) else own_image(self._pane.composite, self._pane.composite_files()[1])
             dress = self._pane.composite_dress(moves=ranges is not None)
-            self._jobs[step, held] = composite_picture.__module__, composite_picture.__name__, *how, composite, dress
+            self._jobs[step, held] = composite_picture.__module__, composite_picture.__name__, *how, composite, dress, own
         return self._jobs[step, held]
 
     def stands(self, step, picture, held=None):

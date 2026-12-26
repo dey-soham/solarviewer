@@ -9,12 +9,13 @@ limb, the names, the beams and the key.
 No Qt here.
 """
 
+import logging
 from multiprocessing import parent_process
 from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .companions import on_plane
+from .companions import on_plane, with_own
 from .composite import Drawing
 from .composite_images import _fits_of, keep_only_used, read_images
 from .composite_look import Key, draw_as, draw_marks, draw_over
@@ -36,6 +37,8 @@ from .pictures import (
 from .planes import plane_to_show
 from .plot_style import clear_figure, font_params
 
+logger = logging.getLogger(__name__)
+
 
 class Dress(NamedTuple):
     """What the window draws with a composite, and how."""
@@ -51,12 +54,14 @@ class Dress(NamedTuple):
     moves: bool  # a movie goes on: the key stays in its corner, and no names are beside the contours
 
 
-def composite_picture(path, reading, look, place, composite, dress):
+def composite_picture(path, reading, look, place, composite, dress, own=None):
     """The pictures.Picture of the image ``path`` with the ``composite`` that is
-    drawn in its place or over it, whose images are those it names. ``reading``,
+    drawn in its place or over it, whose images are those it names; ``own``:
+    which of them the image before was (companions.with_own). ``reading``,
     ``look`` and ``place`` are as for ``pictures.image_picture``. It is ``whole``
-    also where the key needs more room than the window has given it: that has to
-    make some first."""
+    also where the image has no composite, which the window then says, and where
+    the key needs more room than the window has given it: that has to make some
+    first."""
     from matplotlib import style
 
     if composite.colour or any(picture.shown for picture in composite.pictures):
@@ -64,20 +69,25 @@ def composite_picture(path, reading, look, place, composite, dress):
         reading = reading._replace(view=(reading.view[0], None))
     try:
         with style.context(["fast", font_params()]):  # (lines are simplified as in the window)
-            return picture_by(_picture, path, reading, look, place, composite, dress)
+            return picture_by(_picture, path, reading, look, place, composite, dress, own)
     finally:
         if parent_process() is not None:
             keep_only_used()
 
 
-def _picture(path, shown, factor, reading, look, place, composite, dress):
+def _picture(path, shown, factor, reading, look, place, composite, dress, own):
     read, facts = image_at(place, path, shown, reading, look)
     if facts.whole:
         return facts
+    try:
+        composite, its = with_own(composite, own, path), _place_of(shown, read, facts, reading)
+    except ValueError as e:
+        logger.info(f"{path} is shown without the composite: {e}")
+        return facts._replace(whole=True)
     composite = on_plane(composite, *plane_to_show(path, reading.plane, reading.of_planes))
     when = utc_time(header_time(facts.header)) if facts.header else record_time(facts.csys_record)
     images = read_images(composite, here=True)
-    drawing = Drawing(composite, images, _place_of(shown, read, facts, reading), when, threads=False)
+    drawing = Drawing(composite, images, its, when, threads=False)
     ax, shown_range, norm = axes_at(place, look.paper), None, None
     if drawing.paints:
         ax.set_facecolor("black")

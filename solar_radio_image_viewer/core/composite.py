@@ -77,11 +77,11 @@ def _work_out(composite, held, place, picture, path, cube, time, following, seri
     None: they are those it names. ``series``: the companions.Around of the image,
     if one is known. ``picture`` is the (view, size) that will be drawn; without a
     view, the one it begins with."""
-    from ..processing.companions import beside, farthest, files_of, look, on_plane, with_own
+    from ..processing.companions import beside, farthest, files_of, look, on_plane, own_image, with_own
     from ..processing.composite import Drawing
     from ..processing.composite_images import read_images
 
-    around = None
+    around, composite = None, composite._replace(held=held)
     if following is not None:
         files, folder, around, before, stays = following
         around = look(path, files, folder, stop) if around is None else around.at(path, stop)
@@ -89,21 +89,27 @@ def _work_out(composite, held, place, picture, path, cube, time, following, seri
             return None
         if stays:
             composite = beside(composite, around, stays, before)
-        elif before is not None and not around.holds(before):
+        elif before is not None and not around.holds(before) and not _in_one_folder(files, before, path):
             raise _OtherSeries()
         else:
             there = composite.with_files(files_of(composite, around, cancelled=stop))
-            composite = with_own(there, composite, before, path)
+            composite = with_own(there, own_image(composite, before), path)
     composite = on_plane(composite, *cube)
     images = read_images(composite, stop)
     if images is None or stop():
         return None
-    drawing = Drawing(composite._replace(held=held), images, place, time)
+    drawing, composite = Drawing(composite, images, place, time), composite._replace(held=None)
     view, size = picture
     drawing.prepare(view or drawing.field(), size)
     series, new = around or series, following is None or following.before is None
     apart = farthest(composite, series, stop) if new and series is not None else None
     return _Made(composite, images, drawing, around, path, apart)
+
+
+def _in_one_folder(files, path, other):
+    """Whether two images, where these ``files`` are, are in one folder: those
+    one comes past there (residuals beside the images) do not end a composite."""
+    return files.path.dirname(path) == files.path.dirname(other)
 
 
 def _images_of(composite):
@@ -520,7 +526,9 @@ class CompositeMixin:
     def follow_composite(self):
         """The pane has another image, or its own in another way (converted, in
         larger pixels, another Stokes product), to be drawn next: the composite
-        is worked out for it. One of another series ends it."""
+        is worked out for it. One of another series ends it, unless it is in the
+        same folder: then the composite is of its like or, if there are none,
+        there again at the next image that belongs to it."""
         if self.composite is None:
             return
         self._view_carried = self._view_carried or self._untouched()
@@ -531,7 +539,7 @@ class CompositeMixin:
             around = None
         other, stays = path != self._composite_at, self.layer_files() if self._composite_stays else None
         if other and around is not None and not around.holds(path):
-            if not stays:
+            if not stays and not _in_one_folder(files, self._composite_at, path):
                 self.forget_composite()
                 return
             around = None  # (that other image is of another series)

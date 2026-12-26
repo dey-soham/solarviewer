@@ -307,7 +307,7 @@ class Around:
         path, listing = self.files.path.abspath(path), self._listing
         if not self.up_to_date() or not any(path in group.paths for group in listing.groups):
             return look(path, self.files, listing.folder, cancelled)
-        if self._ends_near(path):
+        if self._ends_near(path) or self.series.index_of(path) is None:  # (the last: a file that is no image)
             return _read(path, self.files, listing, cancelled)
         return Around(path, self.files, listing, self.series, self._part)
 
@@ -560,18 +560,44 @@ def files_of(composite, around, progress=None, cancelled=None):
     return files
 
 
-def with_own(composite, last, before, path):
-    """The ``composite``, that of the image ``path`` that was gone to, with that
-    in it, where the image ``before`` was one of the pictures of the ``last``: in
-    its place, of whatever wavelength it is."""
-    own = next((n for n, picture in enumerate(last.pictures) if picture.path == before), None)
-    if own is None or path in (picture.path for picture in composite.pictures):
+def own_image(composite, path):
+    """Which image of the ``composite`` is that of ``path``: its number, the
+    layers before the pictures, None for none of them."""
+    images = composite.layers + composite.pictures
+    return next((number for number, image in enumerate(images) if image.path == path), None)
+
+
+def with_own(composite, own, path):
+    """The ``composite`` of the image ``path`` that was gone to from its image
+    number ``own`` (own_image). Where that was a picture the image is one too, of
+    whatever wavelength it is: in the place of that of its kind (of the disk, or
+    of the corona), or of the one before, and in a range of its own. Raises
+    ValueError, in words, where it has none: a radio image among pictures of the
+    Sun, or one that nothing belongs with. It may read a header: call it on a
+    thread."""
+    images, count = composite.layers + composite.pictures, len(composite.layers)
+    if own is None or path in (image.path for image in images):
         return composite
     from .composite import pictures_of
+    from .composite_sorting import kind_of
 
-    pictures = list(composite.pictures)
-    pictures[own] = pictures_of([path])[0]._replace(shown=pictures[own].shown)
-    return composite._replace(pictures=tuple(pictures))
+    try:
+        header = image_header(path)
+    except Exception:  # (a CASA image)
+        header = {}
+    is_radio = kind_of(header, path, plane_frequency(header)) == "radio"
+    was_radio = own < count and any(layer.frequency for layer in composite.layers)
+    if is_radio != was_radio or not any(image.path for image in (composite.layers if was_radio else images)):
+        raise ValueError("The image is not one of those it is made of")
+    if own < count:
+        return composite
+    picture, pictures, held = pictures_of([path])[0], list(composite.pictures), composite.held
+    alike = [n for n, one in enumerate(pictures) if (one.ring[0] is None) == (picture.ring[0] is None)]
+    place = own - count if own - count in alike or not alike else alike[0]
+    pictures[place] = picture._replace(shown=pictures[place].shown)
+    if held:
+        held = *held[: count + place], None, *held[count + place + 1 :]
+    return composite._replace(pictures=tuple(pictures), held=held)
 
 
 def _near(layer, when, others, cancelled):
