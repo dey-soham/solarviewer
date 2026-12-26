@@ -270,8 +270,9 @@ def _summed_up(data, rms_box):
     some = data[::step, ::step]
     some = np.sort(some[np.isfinite(some)]).astype(np.float32)
     if step > 1 and len(some):
-        ends = data[np.isfinite(data)]
-        some[0], some[-1] = ends.min(), ends.max()
+        # (picked out first, as those above, it takes half a second for an image of 4096 x 4096 pixels: more than reading it)
+        there = np.isfinite(data)
+        some[0], some[-1] = data.min(where=there, initial=math.inf), data.max(where=there, initial=-math.inf)
     if len(some) > SAMPLE:
         some = some[np.linspace(0, len(some) - 1, SAMPLE).round().astype(int)]
     box = noise_box(data, rms_box)[0]
