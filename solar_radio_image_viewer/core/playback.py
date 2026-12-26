@@ -562,9 +562,9 @@ class Player(QObject):
 
     def _find_part(self):
         """Between which of the steps it plays."""
-        self._low, self._high = 0, len(self._steps) - 1
-        if self.part is not None and all(step in self._places for step in self.part):
-            self._low, self._high = sorted(self._places[step] for step in self.part)
+        leader = next(iter(self._held), None)
+        part = None if leader is None else leader.timeline.places_of(self.part)
+        self._low, self._high = part or (0, len(self._steps) - 1)
 
     def _after(self, place, onward):
         """(the place that comes after ``place``, which way it goes on from
@@ -904,10 +904,11 @@ class Player(QObject):
             and (not pane._is_remote_mode or pane.timeline.along_planes)
         )
 
-    def go_to(self, pane, step):
+    def go_to(self, pane, step, on=False):
         """``pane`` goes to the image of ``step``, those that step with it to
-        the images beside it: by pictures, if they are there."""
-        self._cease()
+        the images beside it: by pictures, if they are there. A movie ends, or
+        plays ``on`` from there."""
+        on = self._cease() and on
         self._begin((pane, *self._followers(pane)))
         self.changed.emit()
         frame = {}
@@ -921,6 +922,8 @@ class Player(QObject):
             self._go_over({one: (where, held) for one, (where, _picture, held) in frame.items()})
             self.moved.emit(pane)
             self._rest.start()  # (for a pane that showed another, and did not come along)
+        if on:
+            self.play()
 
     def scrub(self, pane, step):
         """The timeline's mark is dragged to ``step``: the image nearest to it

@@ -192,7 +192,8 @@ class MenusMixin:
             else:
                 act.setShortcut(shortcut)
         act.setStatusTip(tip)
-        act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
+        if needs != FREQUENCIES_NEEDED:  # (that goes on from the image on screen, with what plays)
+            act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
         act.triggered.connect(slot)
         menu.addAction(act)
         if needs:

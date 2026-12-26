@@ -204,6 +204,31 @@ class PaneTimeline(QObject):
         """The image nearest in time to ``when`` (seconds), None without times."""
         return None if self._line is None else self._line.nearest(when)
 
+    def places_of(self, part):
+        """The places here of the images ``part`` (first, last) of a series,
+        the lower one first. For images at another frequency of the folder:
+        those nearest to them in time, for a part marked on one frequency is
+        the same time at any. None if it is nowhere here."""
+        if part is None:
+            return None
+        places = sorted(self.place(step) for step in part)
+        if places[0] >= 0:
+            return tuple(places)
+        times = [self._time_in_folder(step) for step in part]
+        if self._line is None or self._line.times is None or None in times:
+            return None
+        first, last = sorted(self._line.places[self._line.nearest(when)] for when in times)
+        if first == last:  # (the images here are further apart than that)
+            first, last = max(0, first - 1), min(len(self.steps) - 1, last + 1)
+        return first, last
+
+    def _time_in_folder(self, step):
+        """When an image of the folder was taken, whatever its frequency, in
+        seconds, or None."""
+        index = None if self._series is None or isinstance(step, int) else self._series.index_of(step)
+        time = None if index is None else self._series.frames[index].time
+        return None if time is None else (time - EPOCH).total_seconds()
+
     @property
     def frequency(self):
         """What the images along it were taken at, in Hz, or None."""
@@ -675,9 +700,7 @@ class PaneTimeline(QObject):
         strip.set_fps(player.fps)
         for goes, action in self._goes.items():
             action.setChecked(goes == player.goes)
-        part = None
-        if player.part is not None and all(self.place(step) >= 0 for step in player.part):
-            part = tuple(sorted(self.place(step) for step in player.part))
+        part = self.places_of(player.part)
         strip.track.set_part(part)
         self._play_all.setEnabled(part is not None)
 
@@ -716,10 +739,10 @@ class PaneTimeline(QObject):
         return self._series.frequencies if self._series is not None and not self.along_planes else ()
 
     def step_frequency(self, way):
-        """Go to that image."""
+        """Go to that image. Images that play go on there."""
         step = self.at_next_frequency(way)
         if step is not None:
-            self._player.go_to(self._pane, step)
+            self._player.go_to(self._pane, step, on=True)
         elif self._frequency is not None:
             self._pane.show_status_message(
                 f"{_mhz(self._frequency)} is the {'highest' if way > 0 else 'lowest'} frequency in its folder"
@@ -728,7 +751,7 @@ class PaneTimeline(QObject):
     def _go_to_frequency(self, which):
         step = self.at_frequency(which)
         if step is not None:
-            self._player.go_to(self._pane, step)
+            self._player.go_to(self._pane, step, on=True)
 
     def _build_menu(self):
         menu = QMenu(self.strip)
