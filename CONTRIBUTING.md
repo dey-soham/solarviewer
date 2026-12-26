@@ -212,10 +212,11 @@ viewer"), "folder" rather than "directory". One name for one thing.
 **Settings and files.** Read a setting with
 `utils/saved_settings.saved(key, default)`: a value that another version, or a
 slip in the file, left in a form it cannot be read in is the default then, and
-no reason not to start. Temporary files go in a folder of the process
-(`processing/temp_files.session_folder()`) and are removed when their tab
-closes (`SolarRadioImageTab.cleanup`), or at the next start if the process was
-killed. Text that a user or a header gives goes through
+no reason not to start. Temporary files go in a folder of the process that
+nobody else on the computer can read (`processing/temp_files.session_folder()`,
+or `private_folder()` for what stays while a tab is open) and are removed when
+their tab closes (`SolarRadioImageTab.cleanup`), or at the next start if the
+process was killed. Text that a user or a header gives goes through
 `processing/plot_style.drawable()` before Matplotlib draws it: a slip in TeX
 is then drawn as typed.
 
