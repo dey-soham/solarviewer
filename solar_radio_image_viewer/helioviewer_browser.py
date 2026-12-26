@@ -709,7 +709,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         row.setContentsMargins(SPACE_L, 0, SPACE_L, 0)
         row.setSpacing(SPACE_S)
         row.addWidget(self._step_button("fd_back.svg", "Earlier by the length of the range (Alt+Left)", -1))
-        self.start_edit = self._time_field("Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS")
+        self.start_edit = self._time_field(
+            "Start", "The images start here, UTC: YYYY-MM-DD HH:MM:SS",
+            now=("Until now", "Moves the whole range, so that it ends now", self._until_now))
         row.addWidget(self.start_edit)
         self.to_label = QLabel("–")
         self.to_label.setObjectName("Hint")
@@ -776,8 +778,9 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._summary_slot = None
         return top
 
-    def _time_field(self, name, tip):
-        """Start or End: a time typed or picked, Return loads."""
+    def _time_field(self, name, tip, now=None):
+        """Start or End: a time typed or picked, Return loads. ``now`` is the
+        calendar's button for that (see attach_date_picker)."""
         field = QLineEdit()
         field.setAccessibleName(f"{name} time, UTC")
         field.setToolTip(tip)
@@ -789,7 +792,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         field.setMinimumWidth(room)
         field.setMaximumWidth(room + 32)
         # The calendar shades the days to the range's other end
-        attach_date_picker(field, lambda _text: self._fields_committed(), band=lambda: self._other_end(field))
+        attach_date_picker(field, lambda _text: self._fields_committed(), band=lambda: self._other_end(field), now=now)
         field.editingFinished.connect(self._fields_committed)
         field.returnPressed.connect(self.load)
         return field
@@ -1451,7 +1454,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         self._filled = (start, end)
         self._typed = None
         self._focus = focus
-        if end > start:
+        if not range_problem(start, end):
             self._length = end - start
         self._range_changed()
 
@@ -1503,11 +1506,17 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
                 field.setText(when.strftime(TIME_FORMAT))  # as it was understood
         self._filled = (start, end)
         if start is not None and end is not None:
-            if end > start:
+            if not range_problem(start, end):
                 self._length = end - start
             if self._focus is not None and not start <= self._focus <= end:
                 self._focus = None  # the time of interest is no longer in the range
         return note
+
+    def _until_now(self):
+        """The start of a range as long as this one that ends now, as End then says."""
+        now = datetime.utcnow().replace(microsecond=0)
+        self.end_edit.setText(now.strftime(TIME_FORMAT))
+        return now - (self._length or timedelta(hours=2))
 
     def _fields_committed(self):
         """Start or End was typed into or picked: the span is the user's own."""
