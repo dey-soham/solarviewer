@@ -188,7 +188,7 @@ class PanelsMixin:
     ``_apply_gamma_change``, ``_on_threshold_edited``,
     ``_show_roi_histogram``, ``_toggle_tb_mode``, ``apply_auto_range``,
     ``_on_colormap_chosen``, ``contour_note``, ``current_image_data``, ``imagename``,
-    ``invalidate_contours``, ``launch_helioprojective_viewer``,
+    ``invalidate_contours``, ``launch_helioprojective_viewer``, ``_note_view``,
     ``offer_tools``, ``on_checkbox_changed``, ``on_contours_switched``,
     ``prepare_contours``, ``_contours_cancelled``, ``on_stokes_changed``,
     ``on_stretch_changed``, ``on_visualization_changed``,
@@ -198,8 +198,8 @@ class PanelsMixin:
     ``show_beam_settings``, ``show_contour_settings``, ``show_grid_settings``,
     ``show_noaa_events_for_current_image``,
     ``show_plot_customization_dialog``, ``show_rms_box_dialog``,
-    ``_show_same_part``, ``show_scale_bar_settings``,
-    ``show_status_message``, ``show_sun_grid_settings``, ``_view_shown``,
+    ``show_scale_bar_settings``,
+    ``show_status_message``, ``show_sun_grid_settings``, ``_untouched``,
     ``update_display``, ``update_gamma_slider``,
     ``update_gamma_slider_state``, ``update_gamma_value``
     """
@@ -862,7 +862,7 @@ class PanelsMixin:
             # Contour data is reloaded at the new resolution
             self.invalidate_contours()
             if self.current_image_data is not None and self.imagename:
-                view = self._view_shown()
+                begun = self._untouched()
                 factor, restore = self._rescale_for_fast_load()
                 if self.show_contours_checkbox.isChecked() and not self.prepare_contours():
                     self._contours_cancelled()
@@ -876,8 +876,8 @@ class PanelsMixin:
                     self.downsample_toggle.setChecked(not checked)
                     self.downsample_toggle.blockSignals(False)
                     return
-                if view is not None:
-                    self._show_same_part(view)
+                if begun:
+                    self._note_view()
                 self.show_status_message(self.contour_note() or self._pixels_read())
 
         self.downsample_toggle.stateChanged.connect(update_fast_load_status)
