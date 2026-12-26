@@ -383,17 +383,19 @@ def scaled_unit_of(axis, largest, unit):
 
 def plain_numbers(cb):
     """The numbers beside the logarithmic colorbar ``cb`` as those of a ratio
-    are said: "0.6" and "2", not "6 × 10⁻¹" and "2 × 10⁰"."""
-    from matplotlib.ticker import LogFormatter
+    are said, "0.8", "1" and "1.2", not "8 × 10⁻¹" and "10⁰", and as many
+    above 1 as below it, where a range within a decade has none but tenths."""
+    from matplotlib.ticker import FuncFormatter, LogFormatter, LogLocator, MaxNLocator, NullLocator
 
     if not isinstance(cb.formatter, LogFormatter):
         return
-
-    class Plain(LogFormatter):  # (which of the ticks have a number is its own to say)
-        def _num_to_string(self, value, _low, _high):
-            return f"{value:g}"
-
-    cb.formatter, cb.minorformatter = Plain(), Plain()
+    factor = cb.norm.vmax / cb.norm.vmin
+    if factor < 10:
+        cb.locator = MaxNLocator(8, steps=[1, 2, 5, 10])
+    else:
+        cb.locator = LogLocator(subs=(1, 2, 5) if factor < 1000 else (1,))
+    cb.minorlocator = NullLocator()
+    cb.formatter = FuncFormatter(lambda value, _place: f"{value:g}")
 
 
 def strip_beside(ax, gap_pt, width_pt, along=()):
