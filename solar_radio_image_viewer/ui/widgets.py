@@ -533,7 +533,7 @@ class PercentEdit(QLineEdit):
     def __init__(self, low, high, step=1, several=False, unit="%", parent=None):
         super().__init__(parent)
         self._low, self._high, self._step, self._several = low, high, step, several
-        self._values, self._turned = (), 0
+        self._values, self._turned, self._entered = (), 0, False
         self.setValidator(QRegExpValidator(QRegExp(r"[\d., ]*"), self))
         self.setAlignment(Qt.AlignRight)
         self._unit = inline_unit(self, unit)
@@ -608,8 +608,15 @@ class PercentEdit(QLineEdit):
     def focusInEvent(self, event):
         super().focusInEvent(event)
         self._write()
-        if event.reason() != Qt.MouseFocusReason:
+        self._entered = event.reason() == Qt.MouseFocusReason
+        if not self._entered:
             self.selectAll()
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if self._entered and not self.hasSelectedText():
+            self.selectAll()  # (what is typed next takes the place of what there was)
+        self._entered = False
 
     def focusOutEvent(self, event):
         super().focusOutEvent(event)

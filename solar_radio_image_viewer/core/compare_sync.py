@@ -832,10 +832,13 @@ class CursorValues(QFrame):
         the others (the same frequency beside every one says nothing)."""
         from .compare import pane_tags
 
-        for pane, tag in pane_tags(list(self._captions)).items():
+        tags = pane_tags(list(self._captions))
+        # (its time, or its frequency if that tells more of them apart)
+        part = max((-1, 0), key=lambda place: len({tag.split(" · ")[place] for tag in tags.values()}))
+        for pane, tag in tags.items():
             self._captions[pane].setToolTip(tag)
-            if len(tag) > 14:  # (room for the value beside it: its last part, then)
-                tag = tag.split(" · ")[-1]
+            if len(tag) > 14:  # (room for the value beside it)
+                tag = tag.split(" · ")[part]
             if len(tag) > 14:  # ("13:25:05 −…", of a difference)
                 tag = f"{tag[:11].rstrip()}…"
             self._captions[pane].setText(tag)

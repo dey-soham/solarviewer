@@ -37,7 +37,7 @@ class Of(NamedTuple):
 
     settings: Settings  # as the viewer shows them
     region: Optional[RegionSpec]  # None: the whole image
-    frequency: Optional[float]  # of the images
+    frequency: object  # of the images, or their origin (series_frames.Frame), None for neither
     # The region is drawn on an image turned to other coordinates: it stays at
     # its place on the Sun, and its corners are from the middle of that image
     turned: bool = False

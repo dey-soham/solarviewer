@@ -9,12 +9,15 @@ they say what is seen. composite_look.py draws the key. No Qt here.
 import math
 import os
 import re
+from datetime import timedelta
 from typing import NamedTuple
 
 from .composite_rules import ABOVE_NOISE, NO_IMAGE, frequency_text
 
 NUMBERS = "no", "one", "two", "three", "four", "five", "six", "seven", "eight"
 SOON = 0.5  # seconds: what is no further from the title's time is not said to be
+# From how many seconds on what offset_text says is longer: "+2.4 s", "+12.4 s", "+3 min 29 s"...
+_LONGER = SOON, 10, 60, 600, 3600, 36_000, 86_400, 864_000
 NONE_THERE = "no image"
 FAR, FAR_CORONA = 600, 1800  # seconds from which the time of a picture under the colours is a warning
 
@@ -67,10 +70,17 @@ def what_it_is(facts):
     return f"{what} over {_listed(under)}" if facts.shown and under else what
 
 
+def in_kelvin(facts, kelvin):
+    """Whether the values of the layers are said in K where that is known: with
+    ``kelvin`` (the viewer's switch to brightness temperature), and on one scale
+    over frequencies, which is one of brightness temperature."""
+    return kelvin or facts.one_scale and facts.composite.kind == "frequencies"
+
+
 def words(facts, kelvin=False):
-    """The :class:`Words` of a composite's key. ``kelvin``: peaks in K where
-    that is known (the viewer's switch to brightness temperature)."""
-    composite = facts.composite
+    """The :class:`Words` of a composite's key; ``kelvin`` as of
+    :func:`in_kelvin`, here and in the functions below."""
+    composite, kelvin = facts.composite, in_kelvin(facts, kelvin)
     kind, layers = composite.kind, [i for i, layer in enumerate(composite.layers) if layer.shown]
     layers = [i for i in layers if i in facts.shown or facts.layers[i].error]  # (Stokes I is seen in the colours alone)
     if kind == "frequencies":
@@ -86,9 +96,50 @@ def words(facts, kelvin=False):
     return Words(pictures, heading, tuple((i, layer_row(facts, i, kelvin)) for i in layers), tuple(foot), short)
 
 
+def as_in_others(facts, apart=(0, 0), own=True, kelvin=False):
+    """The ``facts`` of a composite as those of the others of its series may be:
+    one after the other what makes :func:`words` say longer things than now.
+    ``apart``: how many seconds a layer, and a picture, get from the title's time
+    at most; ``own``: each time has ranges, and peaks, of its own."""
+    if facts.time:
+        late = lambda images, most, gap: tuple(
+            drawn._replace(time=facts.time + timedelta(seconds=gap)) if drawn.time and gap <= most else drawn
+            for drawn in images
+        )
+        for gap in sorted({*_LONGER, *apart}):
+            if 0 < gap <= max(apart):
+                yield facts._replace(layers=late(facts.layers, apart[0], gap), pictures=late(facts.pictures, apart[1], gap))
+    if not facts.shown:
+        return
+    # A source that has gone: its colour begins at its noise, and it has no contour
+    layers, weakest = list(facts.layers), facts.shown[0]
+    drawn = layers[weakest]
+    layers[weakest] = drawn._replace(levels=(), range=drawn.range._replace(low=ABOVE_NOISE * drawn.sigma))
+    yield facts._replace(layers=tuple(layers))
+    for number in (444_444, 4.44e6) if own else ():  # (the longest there are: "4.44 × 10⁶")
+        yield _as_large_as(facts, number, in_kelvin(facts, kelvin))
+
+
+def _as_large_as(facts, number, kelvin):
+    """The ``facts`` with ``number`` for the values the key gives of the layers,
+    and with all that goes by these."""
+    of_range, values = facts.composite.kind == "channels", {}
+    for i in facts.shown:
+        drawn = facts.layers[i]
+        values[i] = (drawn.range.high if of_range else drawn.peak) * (kelvin and drawn.kelvin or 1)
+    layers, values = list(facts.layers), {i: value for i, value in values.items() if value}  # (not of an empty image)
+    for i, value in values.items():
+        drawn, more = layers[i], number / (max(values.values()) if facts.one_scale else value)
+        layers[i] = drawn._replace(
+            peak=drawn.peak * more, sigma=drawn.sigma * more, levels=tuple(level * more for level in drawn.levels),
+            range=drawn.range._replace(low=drawn.range.low * more, high=drawn.range.high * more),
+        )
+    return facts._replace(layers=tuple(layers))
+
+
 def layer_row(facts, number, kelvin=False):
     """The :class:`Row` of a layer, shown or not."""
-    composite, drawn = facts.composite, facts.layers[number]
+    composite, drawn, kelvin = facts.composite, facts.layers[number], in_kelvin(facts, kelvin)
     layer = composite.layers[number]
     if composite.kind == "times" and drawn.time:
         days = {other.time.date() for other in facts.layers if other.time}
@@ -129,7 +180,8 @@ def picture_row(facts, number):
 def column_text(facts, kelvin=False, pointer=False):
     """What the values in the list of the layers are, the key's or those at the
     ``pointer``: "Peak, Jy/beam", "At the pointer, Jy/beam"."""
-    kind, units = facts.composite.kind, {_unit(facts.layers[i], kelvin) for i in facts.shown if not facts.layers[i].browse}
+    kind, kelvin = facts.composite.kind, in_kelvin(facts, kelvin)
+    units = {_unit(facts.layers[i], kelvin) for i in facts.shown if not facts.layers[i].browse}
     if pointer:
         unit = units.pop() if len(units) == 1 and kind != "polarization" else ""
         return f"At the pointer{', ' if unit else ''}{unit}"
@@ -165,6 +217,7 @@ def pointer_text(facts, number, value, kelvin=False):
     if value is None:
         return ""
     drawn, picture = (*facts.layers, *facts.pictures)[number], number >= len(facts.layers)
+    kelvin = in_kelvin(facts, kelvin)
     several = len({_unit(facts.layers[i], kelvin) for i in facts.shown}) != 1
     unit = _unit(drawn, kelvin) if picture or several or facts.composite.kind == "polarization" else ""
     return f"{_figure(drawn, value, kelvin)} {unit}".rstrip()
@@ -302,14 +355,12 @@ def _foot_of_frequencies(facts, kelvin):
     composite, shown = facts.composite, [facts.layers[i] for i in facts.shown]
     if not shown:
         return (), ""
-    # (one scale over frequencies is one of brightness temperature)
-    in_kelvin = all(drawn.kelvin for drawn in shown) and (kelvin or facts.one_scale)
-    highs = [_figure(drawn, drawn.range.high, in_kelvin) for drawn in shown]
+    highs = [_figure(drawn, drawn.range.high, kelvin) for drawn in shown]
     scale = ""
     if len(shown) > 1:
         scale = "Each to its own peak" if _to_their_peaks(facts) else "Each on its own range"
         if facts.one_scale and len(set(highs)) == 1:
-            scale = f"One scale, to {highs[0]} {_unit(shown[0], in_kelvin)}".rstrip()
+            scale = f"One scale, to {highs[0]} {_unit(shown[0], kelvin)}".rstrip()
     colour = lines = ""
     if composite.colour:
         colour = f"Colour from {_starts(shown)}"
@@ -330,6 +381,8 @@ def _foot_of_frequencies(facts, kelvin):
         said = [colour, lines]
     else:
         said = [said]
+    if colour and len(shown) > 1:  # (where they overlap the others are not seen in the colours)
+        said.append("The strongest gives the colour")
     short = scale.partition(",")[0]
     if not colour and lines.endswith("%") and _to_their_peaks(facts):
         short = f"{lines} of {'each' if len(shown) > 1 else 'the'} peak"

@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QColorDialog, QMenu
 
 from ..dialogs.form import swatch_icon
+from ..tools.geometry import pixel_at
 from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.layer_list import LayersBlock, Line
 from ..ui.styles import themed
@@ -31,11 +32,12 @@ class CompositeLayersMixin:
     Host attributes/methods used:
 
     ``_available_stokes``, ``canvas``, ``cmap_combo``, ``composite``,
-    ``composite_files``, ``_composite_stays``, ``composite_images``, ``facts_on_screen``,
+    ``composite_files``, ``_composite_stays``, ``composite_images``,
+    ``current_image_data``, ``facts_on_screen``,
     ``fetch_image``, ``_fetching``,
     ``fetching_words``, ``go_to_file``, ``go_to_plane``, ``image_summary_meta``,
     ``intensity_block``, ``_is_remote_mode``, ``layer_files``, ``leave_image``,
-    ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
+    ``numbers_of_label``, ``offer_composites``, ``own_name``, ``page``, ``painted_composite``,
     ``passing``, ``plane``, ``planes``, ``psf``,
     ``_server_image``, ``set_composite``, ``show_beam_checkbox``, ``show_composite``,
     ``show_status_message``, ``shown_composite``, ``_sky_view``, ``source_path``,
@@ -75,7 +77,7 @@ class CompositeLayersMixin:
         self.intensity_block.setVisible(not painted)
         self._grey_the_colours(painted)
         self._offer_the_beam(drawing)
-        self.name_image_summary()
+        self.name_own_image()
         if self.composite is not None:
             self.layers_block.show_which(drawing is not None)
         if drawing is not None:
@@ -212,16 +214,24 @@ class CompositeLayersMixin:
             return
         from ..processing.composite_words import column_text, pointer_text
 
-        facts, kelvin = drawing.facts, self._in_kelvin()
-        texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(drawing.values_at(x, y))]
+        facts, kelvin, values = drawing.facts, self._in_kelvin(), drawing.values_at(x, y)
+        own, pixel = self.own_number(), pixel_at(x, y, self.current_image_data.shape)
+        if own is not None and pixel is not None and values[own] is not None:
+            # (what the readout says of it, too: turned to solar north or loaded
+            # fast, the pane's image has other pixels than its file)
+            value, factor = float(self.current_image_data[pixel]), (*facts.layers, *facts.pictures)[own].kelvin
+            values[own] = value / factor if kelvin and factor else value
+        texts = [pointer_text(facts, i, value, kelvin) for i, value in enumerate(values)]
         self.layers_block.show_values(texts, column_text(facts, kelvin, pointer=True))
 
     def layer_numbers(self):
-        """(the labels of the rows with the values, those with the times): what
-        they say is of the images they name, and not of others that pass on the
-        screen."""
-        rows = self.layers_block.rows if self.shown_composite() is not None else ()
-        return [row.value for row in rows], [row.offset for row in rows]
+        """(the labels of the rows with the values, those with the times and
+        with whose the numbers are): what they say is of the images they name,
+        and not of others that pass on the screen."""
+        if self.shown_composite() is None:
+            return [], []
+        rows, whose = self.layers_block.rows, (self.numbers_of_label, self.image_summary_meta)
+        return [row.value for row in rows], [*(row.offset for row in rows), *whose]
 
     def name_layers(self):
         """The rows of the same at several times have these as their names: those
@@ -235,11 +245,26 @@ class CompositeLayersMixin:
             if row.line.number < len(facts.layers):
                 row.name.setText(layer_row(facts, row.line.number).name)
 
-    def name_image_summary(self):
-        """The Image block says of which image it is beside a composite."""
-        size = self._image_size
-        named = size and self.shown_composite() is not None
-        self.image_summary_meta.setText(f"{self.own_name()} · {size}" if named else size)
+    def own_label(self):
+        """What the pane's image, whose numbers all are, is called among those
+        of the composite on screen: "110.7 MHz", "13:26:01.2", "Stokes V"; ""
+        while it is shown by itself."""
+        from ..processing.composite_words import layer_row, picture_row
+
+        drawing = self.shown_composite()
+        if drawing is None:
+            return ""
+        number, count = self.own_number(), len(drawing.facts.layers)
+        if number is None:  # (it is shown another way than the composite has it: another Stokes)
+            return self.own_name()
+        return (layer_row(drawing.facts, number) if number < count else picture_row(drawing.facts, number - count)).name
+
+    def name_own_image(self):
+        """Beside a composite the inspector says of which image the numbers are."""
+        name, size = self.own_label(), self._image_size
+        self.image_summary_meta.setText(f"{name} · {size}" if name and size else size)
+        self.numbers_of_label.setText(f"Of {name} alone, not of the composite" if name else "")
+        self.numbers_of_label.setVisible(bool(name))
 
     def _grey_the_colours(self, painted):
         """What changes the colours of the pane's image, or which of its Stokes
@@ -284,12 +309,12 @@ class CompositeLayersMixin:
         if not path and image.source:
             self.fetch_image(image.source)
         elif not path:
-            self.show_status_message(f"{self._name_of(number)}: no image at this time")
+            self.show_status_message(f"{self.layer_name(number)}: no image at this time")
         elif path == self.composite_files()[1]:  # (another channel of the cube, or V beside I)
             self._show_part_of(composite, image)
         elif self._is_remote_mode and not (of_layers and not image.like):
             self.show_status_message(
-                f"{self._name_of(number)} is on this computer, and the images of this tab on a server: "
+                f"{self.layer_name(number)} is on this computer, and the images of this tab on a server: "
                 "its menu opens it in a new tab"
             )
         else:
@@ -318,7 +343,7 @@ class CompositeLayersMixin:
         frame, unit = self._view_kind()
         return None if frame == sky_frame(path) else frame, unit if of_layers and unit == "k" else None
 
-    def _name_of(self, number):
+    def layer_name(self, number):
         return next((line.name for line in self._layer_lines() if line.number == number), "")
 
     def hide_layer(self, number, alone=False):
@@ -357,14 +382,16 @@ class CompositeLayersMixin:
         if why:
             self.show_status_message(f"{why}: hide it with its eye instead")
             return
-        name = self._name_of(number)
+        name = self.layer_name(number)
         images[number] = None
         layers = tuple(image for image in images[:count] if image)
         pictures = tuple(image for image in images[count:] if image)
         if len(layers) + len(pictures) < 2:
             self.set_composite(None)
             self.show_status_message(f"{name} taken out: one image is left")
-        elif self.set_composite(composite._replace(layers=layers, pictures=pictures)):
+        elif self.set_composite(
+            composite._replace(layers=layers, pictures=pictures, every=composite.every and number >= count)
+        ):
             self.show_status_message(f"{name} taken out")
 
     def _why_it_stays(self, number):
@@ -389,6 +416,7 @@ class CompositeLayersMixin:
             [picture._replace(shown=True, low=None, high=None) for picture in composite.pictures],
             colour=composite.colour,
             contours=composite.kind not in ("times", "channels"),  # (as composite_choices makes them)
+            every=composite.every,
         )
 
     def _draw_layers_otherwise(self, field, value):
@@ -433,7 +461,7 @@ class CompositeLayersMixin:
         themed(menu, swatches)
 
     def _other_colour(self, number, now):
-        colour = QColorDialog.getColor(QColor(now), self.window(), f"Colour of {self._name_of(number)}")
+        colour = QColorDialog.getColor(QColor(now), self.window(), f"Colour of {self.layer_name(number)}")
         if colour.isValid():
             self.colour_layer(number, colour.name())
 

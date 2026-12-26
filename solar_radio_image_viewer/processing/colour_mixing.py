@@ -166,8 +166,9 @@ class Table:
         if fade is not None:
             left = smooth((np.linspace(low, high, _STEPS - 1) - fade[0]) / (fade[1] - fade[0]))
             strength, share = strength * left, share * left**POWER
+        self.light = linear(colour)
         self.rows = np.zeros((_STEPS, 4), np.float32)  # (the first is that of a blank pixel)
-        for channel, light in enumerate(linear(colour)):
+        for channel, light in enumerate(self.light):
             self.rows[1:, channel] = share * np.float32(light)
         self.rows[1:, 3] = strength
         self._scale = (_STEPS - 2) / (high - low)
@@ -185,22 +186,34 @@ class Table:
 
 class Strongest:
     """Images of which the strongest gives the colour: of several frequencies,
-    or channels. ``tables`` has the :class:`Table` of each."""
+    or channels. ``tables`` has the :class:`Table` of each. With ``grey`` it is
+    grey where all are as strong: what their colours lack for that, as where one
+    of three is not there, is added as far as the faintest of them goes."""
 
-    def __init__(self, tables):
-        self.tables = tables
+    def __init__(self, tables, grey=False):
+        self.tables, self._lack = tables, None
+        light = sum(table.light for table in tables)
+        if grey and light.min() < 0.97 * light.max():  # (those of three add up to it)
+            self._lack = (light.max() - light).astype(np.float32)
 
     def __call__(self, values):
         """(the light in red, green and blue, the largest of them 1; the
         strength) from the ``values`` of the images."""
         light = np.zeros((*values[0].shape, 4), np.float32)
         strongest = np.zeros(values[0].shape, np.float32)
+        faintest = None if self._lack is None else np.ones_like(strongest)
         one = np.empty_like(light)
         for table, value in zip(self.tables, values):
             np.take(table.rows, table.index(value), axis=0, out=one, mode="clip")
             np.maximum(strongest, one[..., 3], out=strongest)
+            if faintest is not None:
+                np.minimum(faintest, one[..., 3], out=faintest)
             light += one
         light = [np.ascontiguousarray(light[..., channel]) for channel in range(3)]
+        if faintest is not None:
+            faintest **= POWER
+            for channel, lack in zip(light, self._lack):
+                channel += lack * faintest
         largest = np.maximum(np.maximum(light[0], light[1]), light[2])
         np.maximum(largest, 1e-12, out=largest)
         for channel in light:
@@ -214,7 +227,7 @@ class Changed(Strongest):
     coloured from twice that."""
 
     def __init__(self, tables, sigma):
-        super().__init__(tables)
+        super().__init__(tables, grey=True)
         self.sigma = float(sigma)
 
     def __call__(self, values):

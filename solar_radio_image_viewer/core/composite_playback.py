@@ -15,13 +15,14 @@ came since, the picture of the Sun nearest in time) is found out on a thread.
 """
 
 import logging
+import os
 import threading
 import time
 from typing import NamedTuple, Optional
 
 from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
 
-from ..processing.companions import files_of, look, with_own
+from ..processing.companions import files_of, look, own_image
 from ..processing.composite_pictures import composite_picture
 from .playback import FolderPictures
 
@@ -49,12 +50,17 @@ class CompositePictures(FolderPictures):
     def renew(self):
         super().renew()
         self._jobs = {}  # (step, held) -> what makes its picture
-        pane = self._pane
-        composite, around, facts = pane.composite, pane.composite_around, pane.shown_composite().facts
+        pane, drawing = self._pane, self._pane.shown_composite()
+        if drawing is None:
+            return  # (it is being made for another image: this is asked again once that is drawn)
+        composite, around, facts = pane.composite, pane.composite_around, drawing.facts
         # What the files known are of, whichever images are shown now
         layers = [(layer.frequency, layer.offset, layer.stokes, layer.like) for layer in composite.layers]
         names = [drawn.name for drawn in facts.layers + facts.pictures]
-        of = around and around.series, composite.kind, layers, names
+        # (and where those are that are the nearest of their kind)
+        nearest = (composite.layers if composite.kind == "channels" else ()) + composite.pictures
+        folders = [os.path.dirname(image.path) for image in nearest]
+        of = around and around.series, composite.kind, layers, names, folders
         if of != self._of:
             self.leave()
             self._of, self._around = of, around
@@ -85,16 +91,17 @@ class CompositePictures(FolderPictures):
     # --- the pictures
     def job(self, step, held=None):
         if (step, held) not in self._jobs:
+            if self._pane.shown_composite() is None:
+                return None  # (it is made for the image that is converted just now)
             files = self._files_at(step)
             if files is None:
                 return None
             display, ranges = held or Held()
             _module, _name, *how = super().job(step, display)
             composite = self._pane.composite.with_files(files)._replace(held=ranges)
-            if not isinstance(step, int):
-                composite = with_own(composite, self._pane.composite, self._pane.composite_files()[1], step)
+            own = None if isinstance(step, int) else own_image(self._pane.composite, self._pane.composite_files()[1])
             dress = self._pane.composite_dress(moves=ranges is not None)
-            self._jobs[step, held] = composite_picture.__module__, composite_picture.__name__, *how, composite, dress
+            self._jobs[step, held] = composite_picture.__module__, composite_picture.__name__, *how, composite, dress, own
         return self._jobs[step, held]
 
     def stands(self, step, picture, held=None):

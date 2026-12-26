@@ -8,6 +8,13 @@ the image with those that belong to its time (video/composite.py). What the
 other tabs say of the colours of one image means nothing then.
 """
 
+import glob
+import os
+import re
+
+from ...core.file_navigation import _own_pattern
+from ...processing.companions import FREQUENCY
+from ...processing.instruments import detect_instrument
 from ..composite import FIXED, paints
 from .helpers import enable_with_reason
 
@@ -24,6 +31,20 @@ RANGE_MODES = (
     "too, and the brightness is not comparable\n"
     "Global auto: each to its highest peak in all frames"
 )
+
+
+def pattern_alike(path, header):
+    """The glob of the images named like ``path``, which has ``header``, and of
+    its frequency or wavelength where its name says that: of a folder with several
+    of each time, one of each."""
+    name, pattern = os.path.basename(path), _own_pattern(path)
+    said, (_, wavelength) = FREQUENCY.search(name), detect_instrument(header, path) or (None, None)
+    if not said and isinstance(wavelength, int) and wavelength:
+        said = re.search(rf"(?<!\d)0*{wavelength}(?!\d)", name)
+    if not said:
+        return pattern
+    before = name[: said.start()][-1:]  # (36.8MHz is not 136.8MHz)
+    return ("*" if before else "") + glob.escape(before + said.group()) + pattern
 
 
 class CompositeSourceMixin:
@@ -74,6 +95,8 @@ class CompositeSourceMixin:
             "stokes": tab.stokes_combo.currentText(),
         })
         self.image_composite_radio.setChecked(True)
+        # (the others of its time are in one frame with it: of a folder that has them all, this one is followed)
+        self.input_pattern_edit.setText(pattern_alike(tab.composite_files()[1], tab._cached_fits_header or {}))
         if drawing.paints and not (keep_range and before):
             self.range_mode_combo.setCurrentIndex(FIXED)
 

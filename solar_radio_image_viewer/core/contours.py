@@ -63,9 +63,10 @@ class ContoursMixin:
     ``_cached_fits_header``, ``_cached_wcs_obj``, ``contour_layers``,
     ``contour_options``, ``current_image_data``, ``current_rms_box``,
     ``imagename``, ``_load_target_size``,
-    ``on_checkbox_changed``, ``_overlay_rows``, ``_plane_read``,
-    ``settings_window``, ``settings_windows``, ``show_contours_checkbox``,
-    ``show_status_message``, ``window``
+    ``on_checkbox_changed``, ``_overlay_rows``, ``own_label``, ``own_name``,
+    ``_plane_read``, ``settings_window``, ``settings_windows``,
+    ``show_contours_checkbox``, ``show_status_message``, ``shown_composite``,
+    ``window``
     """
 
     _contours_drawing = False  # draw_contours is running
@@ -278,7 +279,7 @@ class ContoursMixin:
                     drawn = self._draw_contour_layer(ax, layer, step)
                     if not options.get("legend_show_negative", False):
                         drawn = [sign for sign in drawn if sign == "pos"]
-                    handles.extend(legend_handles(layer, drawn))
+                    handles.extend(legend_handles(layer, drawn, self._image_in_legend()))
         finally:
             self._contours_drawing = False
 
@@ -293,6 +294,15 @@ class ContoursMixin:
             legend._own_contour = all(layer["source"] == "same" for layer in layers)
         if self._contour_notes:
             self.show_status_message(self.contour_note())
+
+    def _image_in_legend(self):
+        """What the legend calls the image that is shown: beside a composite
+        which of its images that is."""
+        composite = self.shown_composite()
+        if composite is None:
+            return "Current image"
+        # (its Stokes follows in any case)
+        return self.own_name() if composite.facts.composite.kind == "polarization" else self.own_label()
 
     def _draw_contour_layer(self, ax, layer, step=""):
         """Draw one layer; returns the signs ("pos"/"neg") it drew. ``step``

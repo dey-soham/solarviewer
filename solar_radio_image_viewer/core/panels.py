@@ -525,7 +525,7 @@ class PanelsMixin:
         statistics by name ``found``, those the summary has; nothing
         without an image."""
         self._image_size = size
-        self.name_image_summary()
+        self.name_own_image()
         if not size:
             self.image_summary_meta.setToolTip("")
         for name, value in self.image_summary_values.items():
@@ -900,6 +900,13 @@ class PanelsMixin:
         layout = QVBoxLayout(page)
         layout.setContentsMargins(14, 16, 14, 16)
         layout.setSpacing(18)
+
+        self.numbers_of_label = QLabel()  # (beside a composite: core/composite_layers.py)
+        self.numbers_of_label.setObjectName("Hint")
+        self.numbers_of_label.setWordWrap(True)
+        self.numbers_of_label.setToolTip("Click another image in the list on the Display tab to have its numbers here")
+        self.numbers_of_label.hide()
+        layout.addWidget(self.numbers_of_label)
 
         # The regions: core/region_panel.py
         for block in self.create_region_blocks(_key_value_table):

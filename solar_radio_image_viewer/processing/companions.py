@@ -26,7 +26,7 @@ from .image_meta import file_signature, image_header, observation_time, plane_fr
 from .instruments import detect_instrument
 from .series_frames import NOT_READ, Frame, Series, header_frame, read_frames
 
-_FREQUENCY = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
+FREQUENCY = re.compile(r"(\d+(?:\.\d+)?)\s*MHz", re.IGNORECASE)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 # How far in time (seconds) an image of another series than that of the image on
 # screen may be from it, or half the time between two of them if that is longer
@@ -38,7 +38,7 @@ NEAR = 600
 
 def name_frequency(path):
     """Frequency (MHz) in a file name, e.g. "..._FREQ_36.81MHz.fits", or None."""
-    match = _FREQUENCY.search(os.path.basename(path))
+    match = FREQUENCY.search(os.path.basename(path))
     return float(match.group(1)) if match else None
 
 
@@ -190,7 +190,8 @@ class _Listing(NamedTuple):
 
     folder: Optional[str]  # where the others were to be looked for, None: beside the image
     folders: list  # (MHz, folder)
-    changes: object  # as files.changes() gave it
+    watched: tuple  # the one that has a folder for each frequency, in a list, and the list of these
+    changes: list  # what files.changes() gave for each of the two, before they were listed
     groups: list  # of _Group
 
 
@@ -198,19 +199,18 @@ def look(path, files=HERE, folder=None, cancelled=None):
     """What there is :class:`Around` the image ``path`` of ``files``; None once
     ``cancelled()``. ``folder``: where the others are, if not beside the image."""
     path = files.path.abspath(path)
-    beside, folders = files.path.dirname(path), []
+    beside, above = files.path.dirname(path), []
     if folder or name_frequency(beside) is not None:
-        folders = frequency_folders(folder or files.path.dirname(beside), files.listdir)
+        above = [folder or files.path.dirname(beside)]
+    changes = [files.changes(above)]
+    folders = [found for place in above for found in frequency_folders(place, files.listdir)]
     folders = folders or [(None, folder or beside)]
     if beside not in [place for _, place in folders]:  # (the images before and after it are still there)
         folders.append((name_frequency(beside), beside))
-    return _read(path, files, _list(path, files, folder, folders), cancelled)
-
-
-def _list(path, files, folder, folders):
-    """The :class:`_Listing` of the ``folders`` as they are now."""
-    changes = files.changes([place for _, place in folders])
-    return _Listing(folder, folders, changes, _groups(path, folders, files))
+    places = [place for _, place in folders]
+    changes.append(files.changes(places))
+    listing = _Listing(folder, folders, (above, places), changes, _groups(path, folders, files))
+    return _read(path, files, listing, cancelled)
 
 
 def _groups(path, folders, files):
@@ -227,10 +227,10 @@ def _groups(path, folders, files):
             alike = [image for image in images if _kind(image) == own]
             if len(alike) > (mhz is None):
                 images = alike
-            named = sorted((_FREQUENCY.sub("", os.path.basename(image)), image) for image in images)
+            named = sorted((FREQUENCY.sub("", os.path.basename(image)), image) for image in images)
             groups.append(_Group(mhz, [image for _, image in named], [name for name, _ in named]))
     if not any(path in group.paths for group in groups):  # (its name is not one of an image)
-        groups.append(_Group(name_frequency(path), [path], [_FREQUENCY.sub("", os.path.basename(path))]))
+        groups.append(_Group(name_frequency(path), [path], [FREQUENCY.sub("", os.path.basename(path))]))
     its = next(group for group in groups if path in group.paths)
     return [group for group in groups if group is its or group.frequency is None or group.frequency != its.frequency]
 
@@ -306,8 +306,8 @@ class Around:
         the end of those that were; None once ``cancelled()``."""
         path, listing = self.files.path.abspath(path), self._listing
         if not self.up_to_date() or not any(path in group.paths for group in listing.groups):
-            return _read(path, self.files, _list(path, self.files, listing.folder, listing.folders), cancelled)
-        if self._ends_near(path):
+            return look(path, self.files, listing.folder, cancelled)
+        if self._ends_near(path) or self.series.index_of(path) is None:  # (the last: a file that is no image)
             return _read(path, self.files, listing, cancelled)
         return Around(path, self.files, listing, self.series, self._part)
 
@@ -342,10 +342,16 @@ class Around:
         """Where the others were looked for, None if beside the image."""
         return self._listing.folder
 
+    @property
+    def watched(self):
+        """The folders where an image may come that belongs to these, or a
+        folder of images at another frequency."""
+        return list(dict.fromkeys(place for places in self._listing.watched for place in places))
+
     def up_to_date(self):
         """Whether its folders are as they were when they were listed (not asked
         of a server)."""
-        return self._listing.changes == self.files.changes([place for _, place in self._listing.folders])
+        return self._listing.changes == [self.files.changes(places) for places in self._listing.watched]
 
     @property
     def own(self):
@@ -554,18 +560,48 @@ def files_of(composite, around, progress=None, cancelled=None):
     return files
 
 
-def with_own(composite, last, before, path):
-    """The ``composite``, that of the image ``path`` that was gone to, with that
-    in it, where the image ``before`` was one of the pictures of the ``last``: in
-    its place, of whatever wavelength it is."""
-    own = next((n for n, picture in enumerate(last.pictures) if picture.path == before), None)
-    if own is None or path in (picture.path for picture in composite.pictures):
+def own_image(composite, path):
+    """Which image of the ``composite`` is that of ``path``: its number, the
+    layers before the pictures, None for none of them."""
+    images = composite.layers + composite.pictures
+    return next((number for number, image in enumerate(images) if image.path == path), None)
+
+
+def with_own(composite, own, path):
+    """The ``composite`` of the image ``path`` that was gone to from its image
+    number ``own`` (own_image). Where that was a picture the image is one too, of
+    whatever wavelength it is: in the place of that of its kind (of the disk, or
+    of the corona), or of the one before, and in a range of its own. Raises
+    ValueError, in words, for an image that is of another kind than those, or
+    that nothing belongs with. It may read headers: call it on a thread."""
+    images, count = composite.layers + composite.pictures, len(composite.layers)
+    if own is None or path in (image.path for image in images):
         return composite
     from .composite import pictures_of
 
-    pictures = list(composite.pictures)
-    pictures[own] = pictures_of([path])[0]._replace(shown=pictures[own].shown)
-    return composite._replace(pictures=tuple(pictures))
+    kind, layers = _kind_of_image(path), [layer.path for layer in composite.layers if layer.path]
+    if kind == "radio" if own >= count else not layers or kind != _kind_of_image(layers[0]):
+        raise ValueError("The image is not one of those it is made of")
+    if own < count:
+        return composite
+    picture, pictures, held = pictures_of([path])[0], list(composite.pictures), composite.held
+    alike = [n for n, one in enumerate(pictures) if (one.ring[0] is None) == (picture.ring[0] is None)]
+    place = own - count if own - count in alike or not alike else alike[0]
+    pictures[place] = picture._replace(shown=pictures[place].shown)
+    if held:
+        held = *held[: count + place], None, *held[count + place + 1 :]
+    return composite._replace(pictures=tuple(pictures), held=held)
+
+
+def _kind_of_image(path):
+    """What the image ``path`` is to a composite: composite_sorting.kind_of."""
+    from .composite_sorting import kind_of
+
+    try:
+        header = image_header(path)
+    except Exception:  # (a CASA image)
+        header = {}
+    return kind_of(header, path, plane_frequency(header))
 
 
 def _near(layer, when, others, cancelled):
@@ -675,6 +711,29 @@ def nearest_like(path, when, cancelled=None, own=""):
         if frame.path == path or _instrument(frame.path) == kind:
             return frame.path
     return path
+
+
+def farthest(composite, around, cancelled=None):
+    """How many seconds a layer, and a picture, of the ``composite`` get from the
+    images of the series ``around`` it that they are shown with, at most. Of the
+    pictures, each the nearest of its kind, the first and the last of those are
+    asked: one that stays the same is not farther from any between them."""
+    series = around.series
+    when = [frame.time for frame in series.frames]
+    own = [index for index in series.times(series.frequency_of(around.index)) if when[index] is not None]
+    at = {layer.frequency for layer in composite.layers if layer.frequency and not (layer.like or layer.offset)}
+    at = {min(series.frequencies, key=lambda known: abs(known - frequency)) for frequency in at if series.frequencies}
+    layers = max(
+        (abs((when[other] - when[index]).total_seconds())
+         for index in own for other in series.spectrum(index) if series.frequency_of(other) in at), default=0.0,
+    )
+    pictures = 0.0
+    for index in {*own[:1], *own[-1:]}:
+        nearest = [nearest_like(picture.path, when[index], cancelled) for picture in composite.pictures]
+        for frame in HERE.frames(nearest, cancelled):
+            if frame.time is not None:
+                pictures = max(pictures, abs((frame.time - when[index]).total_seconds()))
+    return layers, pictures
 
 
 def _instrument(path):

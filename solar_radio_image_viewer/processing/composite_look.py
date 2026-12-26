@@ -21,7 +21,7 @@ has the room it needs (:meth:`Key.stand`). No Qt here.
 import math
 import re
 from functools import lru_cache
-from itertools import zip_longest
+from itertools import product, zip_longest
 
 import numpy as np
 
@@ -43,6 +43,7 @@ _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 _LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
+_TAKEN = 100  # how busy it is under the legend of the pane's contours: there it would hide that
 
 
 # ------------------------------------------------------------------ the picture
@@ -345,12 +346,14 @@ class Key:
 
     From one image of a series to the next it says other numbers. For nothing to
     move with them it takes ``room`` for the widest there have been, those of the
-    key before it (its ``room``, () before the first; None: no more than it
-    needs), and stays in the ``corner`` of that while no other is much quieter,
-    with ``stays`` in any case."""
+    key before it (its ``taken``, () before the first; None: no more than it
+    needs), and where the image leaves it that for those to come too (``others``:
+    composite_words.as_in_others). It stays in the ``corner`` of the one before
+    while no other is much quieter, with ``stays`` in any case."""
 
     def __init__(
-        self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False, room=None, corner=None, stays=False
+        self, axes, drawing, dark=False, kelvin=False, size=SIZE, inside=False, room=None, corner=None, stays=False,
+        others=(),
     ):
         self.axes, self.drawing, self.dark, self.size, self.inside = axes, drawing, dark, size, inside
         self.kelvin, self.corner, self.stays = kelvin, corner, stays
@@ -361,7 +364,9 @@ class Key:
             # (and for what it says while the series is played, in the ranges of one image)
             played = facts._replace(composite=facts.composite._replace(held=drawing.ranges))
             needs += self._needs(words(played, kelvin), True), room
-        self.room = tuple(map(max, zip_longest(*needs, fillvalue=0.0)))
+        self.taken = self.room = _widest(needs)
+        if room is not None:
+            self.room = _widest([self.taken, *(self._needs(words(other, kelvin), True) for other in others)])
         self.columns = 0  # of those beside the image: 3, 2 or 1, 0 where the names are on it
         self.below = False  # those are not beside the image, but under its axes
         self.after = 0  # points: what stands between the image and them, as the colorbar of one under contours
@@ -377,11 +382,11 @@ class Key:
         tall = (top - bottom) * height * abs((x1 - x0) / (y1 - y0))  # (as wide as the height lets the image be)
         self.columns = 0
         if not self.inside:
-            for columns in (3, 2, 1):
-                need = self.width(columns) + _EDGE
-                room = min((right - left) * width, tall)
-                if min((1 - left) * width - need, tall) >= _ENOUGH * room:
-                    self.columns, right = columns, 1 - need / width
+            enough = _ENOUGH * min((right - left) * width, tall)
+            for columns, room in product((3, 2, 1), (self.room, self.taken)):
+                need = self.width(columns, room) + _EDGE
+                if min((1 - left) * width - need, tall) >= enough:
+                    self.columns, self.room, right = columns, room, 1 - need / width
                     break
         self.settle()
         return right
@@ -482,8 +487,8 @@ class Key:
         return self.axes.add_artist(*_of_a_composite([artist]))
 
     def _to_be_seen(self):
-        """[row, column] over the view, small: how bright it is, and much more
-        inside the contours."""
+        """[row, column] over the view, small: how bright it is, much more
+        inside the contours, and most of all where the axes have a legend."""
         from matplotlib.path import Path
 
         (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
@@ -496,6 +501,11 @@ class Key:
             for path in line.paths:
                 path = path[np.isfinite(path).all(axis=1)][:: max(1, len(path) // 60)]
                 busy[Path(path).contains_points(cells).reshape(size, size)] += 2
+        legend = self.axes.get_legend()
+        if legend is not None:
+            box = legend.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
+            (left, low), (right, high) = np.clip(self.axes.transAxes.inverted().transform(box), 0, 1) * size
+            busy[int(low) : math.ceil(high), int(left) : math.ceil(right)] += _TAKEN
         return busy
 
     # --- its box
@@ -640,12 +650,22 @@ _WIDEST_DIGIT = "4"  # in the application's font
 _PATCH = 134, 34  # points: that of Stokes V and I
 
 
+def _widest(needs):
+    """The widths of what every one of the ``needs`` has room in."""
+    return tuple(map(max, zip_longest(*needs, fillvalue=0.0)))
+
+
 def _width(text, size, weight="normal"):
     """How wide a ``text`` is, in points."""
+    from matplotlib import rcParams
+
+    return _measured(text, size, weight, tuple(rcParams["font.family"])) if text else 0.0
+
+
+@lru_cache(maxsize=4096)
+def _measured(text, size, weight, _family):
     from matplotlib.textpath import text_to_path
 
-    if not text:
-        return 0.0
     return text_to_path.get_text_width_height_descent(text, _font(text, size, weight), False)[0]
 
 

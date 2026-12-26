@@ -1060,7 +1060,7 @@ class Player(QObject):
                 self._held[pane] = None
                 if self.playing and not self._settling:
                     self._begin_again()
-        pane.timeline.renew_curve()
+        pane.timeline.redrawn()
         self.ask_again(pane)
 
     def ask_again(self, pane):
@@ -1260,7 +1260,7 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``compared``, ``converted_to``,
+    ``background_subtracted``, ``canvas``, ``compared``, ``composite_to_come``, ``converted_to``,
     ``current_image_data``, ``current_rms_box``,
     ``curtain``, ``difference``, ``dir_entry``, ``figure``, ``_file_list``,
     ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
@@ -1285,7 +1285,7 @@ class PlaybackMixin:
         is drawn now (the methods of FolderPictures): from where they came
         ``before``, renewed, if it still shows the like."""
         kind = FolderPictures
-        if self.shown_composite() is not None:
+        if self.shown_composite() is not None or self.composite_to_come():
             from .composite_playback import CompositePictures as kind
         if type(before) is kind:
             before.renew()

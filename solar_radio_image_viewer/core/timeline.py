@@ -27,6 +27,7 @@ from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip, time_text
+from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
 from .light_curve import CURVES, LightCurve, Of
@@ -111,9 +112,11 @@ class Line:
 class PaneTimeline(QObject):
     """The timeline of ``pane``: its ``strip``, and the ``steps`` along it,
     the images at the frequency of the one on screen by the time they were
-    taken (as the file list has them, until their headers are read). While
-    the pane shows a cube of times, or any cube with no image beside it, they
-    are the numbers of its planes."""
+    taken (as the file list has them, until their headers are read). Of
+    images without a frequency they are all, but beside a composite those of
+    the instrument, or the wavelength, of that one: the others of each time are
+    in it. While the pane shows a cube of times, or any cube with no image
+    beside it, they are the numbers of its planes."""
 
     changed = pyqtSignal()  # another image is on screen, or there are others along it
     measured = pyqtSignal()  # more of the curve is known
@@ -128,9 +131,10 @@ class PaneTimeline(QObject):
         self._growing = set()  # those not all there yet
         self._growing_soon = QTimer(self, singleShot=True, interval=GROWING_MS)
         self._growing_soon.timeout.connect(self._read_series)
-        self._lines = {}  # frequency -> Line
+        self._lines = {}  # (frequency, origin) -> Line
         self._line = None  # the one on the track
-        self._frequency = None  # and what it is of
+        self._frequency = self._origin = None  # and what it is of
+        self._with_composite = False  # whether the pane had a composite on screen then
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
@@ -153,8 +157,10 @@ class PaneTimeline(QObject):
         self._watch.changed.connect(lambda: pane.refresh_file_list())
         self._to_follow = False  # (as a session has it, once there is a folder)
         self._newest_after = None  # the image on screen, while a newer one is to be shown after it
+        self._brought = None  # the newer one that the pane is on its way to
         self._newest_soon = QTimer(self, singleShot=True, interval=300)
-        self._newest_soon.timeout.connect(self._show_newest)
+        self._newest_soon.timeout.connect(self.show_newest)
+        self._composite = CompositeFollowing(self, pane)
 
         self.strip = strip = TimelineStrip(SPEEDS)
         strip.setProperty(APART, True)
@@ -210,6 +216,11 @@ class PaneTimeline(QObject):
         return self._frequency
 
     @property
+    def of_one_kind(self):
+        """Whether they are the images at one frequency, or of one instrument."""
+        return self._frequency is not None or self._origin is not None
+
+    @property
     def left_out(self):
         """What to say of each file of the list that has no place here."""
         frames = () if self._series is None or self.along_planes else self._series.frames
@@ -232,6 +243,7 @@ class PaneTimeline(QObject):
         for timer in (self._measure_soon, self._growing_soon, self._newest_soon):
             timer.stop()
         self._watch.stop()
+        self._composite.close()
         self._curve.forget()
 
     def look_beside(self, path):
@@ -267,7 +279,11 @@ class PaneTimeline(QObject):
             self._take_files()
         step = self._on_screen()
         if step != self._newest_after:
-            self._newest_after = None
+            # (one that was brought is followed by what came while it was on its way)
+            self._newest_after = step if step is not None and step == self._brought else None
+            self._brought = None
+            if self.newer():
+                self._newest_soon.start()
         if self._line is not None and step is not None and step not in self._line.places:
             self._arrange()  # (it is at another frequency)
         self.strip.set_current(self.place_on_screen())
@@ -308,7 +324,7 @@ class PaneTimeline(QObject):
         went."""
         pane, self._beside = self._pane, None
         before, self._files = self._files, pane._file_list
-        if self.following and (pane._is_remote_mode or pane._file_base_dir != self._watch.folder):
+        if self.following and (pane._is_remote_mode or (pane._file_base_dir,) != self._watch.folders):
             self._follow_it(False)
         if self._to_follow and pane._can_look_again():
             self._to_follow = False
@@ -357,7 +373,7 @@ class PaneTimeline(QObject):
         self._arrange()
         if last and self.following:
             self._newest_after = self._on_screen()
-        self._show_newest()
+        self.show_newest()
         self._pane.content_changed.emit()
 
     @property
@@ -370,7 +386,8 @@ class PaneTimeline(QObject):
         track, or the planes of the cube."""
         series, step = self._series, self._on_screen()
         before = self._frequency
-        self._frequency, frequencies = None, ()
+        self._frequency = self._origin = None
+        frequencies, self._with_composite = (), self._pane.composite_is_on()
         if self.along_planes:
             self._line = Line(*self._pane.planes().series_of(step))
         elif series is None:
@@ -380,16 +397,21 @@ class PaneTimeline(QObject):
             if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
                 index = next(iter(series.times(before) or series.times()), None)
             self._frequency, frequencies = None if index is None else series.frequency_of(index), series.frequencies
-            self._line = self._line_at(self._frequency)
+            if index is not None and self._frequency is None and self._with_composite:
+                self._origin = series.frames[index].origin or None
+            self._line = self._line_at(self._frequency, self._origin)
         self._show_track()
         self.strip.set_frequencies(
             frequency_names(frequencies), -1 if self._frequency is None else frequencies.index(self._frequency)
         )
 
-    def _line_at(self, frequency):
-        if frequency not in self._lines:
-            self._lines[frequency] = Line.of_series(self._series, frequency, self._growing)
-        return self._lines[frequency]
+    def _line_at(self, frequency, origin=None):
+        of, series = (frequency, origin), self._series
+        if of not in self._lines:
+            if origin is not None:
+                series = Series([frame for frame in series.frames if frame.origin == origin])
+            self._lines[of] = Line.of_series(series, frequency, self._growing)
+        return self._lines[of]
 
     def _show_track(self):
         """The track is of other images."""
@@ -432,7 +454,7 @@ class PaneTimeline(QObject):
     # ------------------------------------------------- following the folder
     @property
     def following(self):
-        return self._watch.folder is not None
+        return bool(self._watch.folders)
 
     def follow(self, on):
         """Images written into the folder come onto the track as they are
@@ -447,26 +469,42 @@ class PaneTimeline(QObject):
         )
 
     def _follow_it(self, on):
-        self._newest_after = None
+        self._newest_after = self._brought = None
         if on:
             self._watch.watch(self._pane._file_base_dir)
             self._pane.refresh_file_list()
         else:
             self._watch.stop()
+        self._composite.renew()
         self.strip.set_following(on)
 
-    def _show_newest(self):
-        """The last image, if one came after that on screen: unless the user
-        has gone elsewhere since, and once nothing is under way."""
-        after = self._newest_after
-        if after is None or self._player.playing or self.steps[-1:] in ([], [after]):
+    def newer(self):
+        """The images that came after that on screen, and are to be shown after
+        it: none once the user has gone elsewhere, all if its file is gone."""
+        return [] if self._newest_after is None else self.steps[self.place(self._newest_after) + 1 :]
+
+    def show_newest(self):
+        """The last image, if one came after that on screen, once nothing is
+        under way; with a composite, the last whose other images are there."""
+        newer = self.newer()
+        if not newer or self._player.playing:
             return
         if is_busy() or not hands_off():
             self._newest_soon.start()
-        else:
-            self._player.go_to(self._pane, self.steps[-1])
+            return
+        step = self._composite.newest(newer)
+        if step is not None:
+            self._brought = step
+            self._player.go_to(self._pane, step)
 
     # ------------------------------------------------------ the light curve
+    def redrawn(self):
+        """The pane was drawn anew."""
+        if self._frequency is None and self._with_composite != self._pane.composite_is_on():
+            self._arrange()
+        self.renew_curve()
+        self._composite.renew()
+
     def renew_curve(self):
         """The curve may be of something else now: of other images, or of
         these shown another way (another Stokes), or of another region."""
@@ -499,7 +537,7 @@ class PaneTimeline(QObject):
             region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
             size = None if turned else self._size_on_screen()
         cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency, turned, cube, size)
+        return Of(settings, region, self._frequency or self._origin, turned, cube, size)
 
     def _size_on_screen(self):
         """(nx, ny) of the file on screen, None if it is not known."""
@@ -582,6 +620,12 @@ class PaneTimeline(QObject):
             tip += f"\nThe images are measured, not the {pane.difference_name()} on screen"
             if len(lines) > 3:  # (there is no room for more)
                 lines[-2:] = [", ".join(lines[-2:])]
+        elif pane.shown_composite() is not None:
+            # (of one frequency at several times it is of all of them)
+            name = pane.own_name() if pane.composite.kind == "times" else pane.own_label()
+            of = f"of {name}"
+            lines = [*lines, of] if len(lines) < 3 else [*lines[:-1], f"{lines[-1]} {of}"]
+            tip += f"\nIt is {of} alone, not of the composite"
         strip.set_caption(lines, tip, widest=[f"{WHOLE} · 100%" if many else WHOLE])
 
     def _values_of(self, curve):
@@ -790,6 +834,7 @@ class PaneTimeline(QObject):
         self._follow.setToolTip(
             "These are the planes of a cube: a folder of images can be followed" if cube
             else "Add images to the timeline as they are written, and show each new one while the last is on screen"
+            + (". What belongs to the composite joins it" if self._pane.composite is not None else "")
             if can else "These images are on a server, whose folder is not watched: "
             "Next file (]) at the end of it looks there for newer ones"
         )
