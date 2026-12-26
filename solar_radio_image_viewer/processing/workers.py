@@ -13,6 +13,7 @@ import multiprocessing
 import multiprocessing.connection
 import os
 import re
+import signal
 import sys
 import threading
 from concurrent.futures import ProcessPoolExecutor
@@ -97,14 +98,16 @@ def job_starts(job):
 
 def start_worker(started=None):
     """Run first in each worker of these pools: the worker ends when the
-    process that started it does; astropy uses the time tables it has (see
-    astropy_tables) and Matplotlib its own settings (see plot_style), as in
-    the window's process.
+    process that started it does, which is also the one that Ctrl+C in the
+    terminal is for; astropy uses the time tables it has (see astropy_tables)
+    and Matplotlib its own settings (see plot_style), as in the window's
+    process.
 
     (A worker waits for work for ever: after a crash of the window's process
     it stayed, and with it the forkserver and resource tracker it holds.)"""
     global _started
     _started = started
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     parent = multiprocessing.parent_process()
     if parent is not None:
         threading.Thread(
