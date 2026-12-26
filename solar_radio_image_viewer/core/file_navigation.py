@@ -417,6 +417,7 @@ class FileNavigationMixin:
         with page.sync.joining(self) if page is not None else nullcontext():
             loaded = self._open_from(local_path, image)
             if loaded:
+                self.close_overview()  # (it can show none of a server's)
                 self.canvas.setFocus()
                 self.show_status_message(self.with_range_note(
                     f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
