@@ -56,7 +56,8 @@ class LoaderThread(QThread):
     progress = pyqtSignal(int)
     message = pyqtSignal(str)
     finished_loading = pyqtSignal(object)  # Returns the created window
-    error = pyqtSignal(str)  # Signal for loading errors
+    error = pyqtSignal(object)  # What a step ended with, instead of the window
+
     # What holds a step up from outside, how far it is, and a hint; "" when
     # it no longer does (CASA looking for newer data of its own)
     waiting = pyqtSignal(str, str, str)
@@ -109,13 +110,8 @@ class LoaderThread(QThread):
             self.finished_loading.emit(SolarRadioImageViewerApp)
 
         except Exception as e:
-            import traceback
-
-            error_details = "".join(
-                traceback.format_exception(None, e, e.__traceback__)
-            )
             logging.getLogger(__name__).error(f"Error in loader thread: {e}")
-            self.error.emit(error_details)
+            self.error.emit(e)
 
 
 def _in_the_background():
@@ -244,15 +240,20 @@ def main():
     def on_message(msg):
         splash.show_message(msg)
 
-    def on_failure(error_msg):
+    def on_failure(error):
         """Handle startup failure by showing an error dialog."""
+        import traceback
+
+        from .processing import casa_data
+
         splash.hide()  # Hide splash so it doesn't cover the error
 
         show_error(
             None,
             "SolarViewer could not start",
-            "Check that all dependencies are installed and try again; the details say what went wrong.",
-            error_msg,
+            casa_data.why_no_start(error)
+            or "Check that all dependencies are installed and try again; the details say what went wrong.",
+            "".join(traceback.format_exception(None, error, error.__traceback__)),
         )
         sys.exit(1)
 
@@ -309,13 +310,9 @@ def main():
             QTimer.singleShot(0, open_start_image)
 
         except Exception as e:
-            import traceback
-
-            error_details = "".join(
-                traceback.format_exception(None, e, e.__traceback__)
-            )
             logger.error(f"Startup failed: {e}")
-            on_failure(error_details)
+            on_failure(e)
+
 
     loader.progress.connect(on_progress)
     loader.message.connect(on_message)

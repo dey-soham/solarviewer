@@ -102,7 +102,7 @@ from .ui.activity import hint
 from .ui.busy import busy, is_busy, waiting
 from .processing.casa_tasks import CasaMissing
 from .processing.contour_layers import default_contour_options, forget_loaded, new_contour_layer
-from .processing.dependencies import CASA_AVAILABLE
+from .processing.dependencies import CASA_AVAILABLE, NO_CASA
 from .processing.prefetch import image_prefetcher
 from .processing.series_pool import series_pool
 from .processing.image_data import ImageNotShown, ImageUnreadable
@@ -504,7 +504,8 @@ class SolarRadioImageTab(
             self.blank_product_note(),
             self.contour_note(),
             self.composite_note(),
-            "" if CASA_AVAILABLE else "no coordinates: CASA is not installed",
+            "" if CASA_AVAILABLE else f"no coordinates: CASA {NO_CASA}",
+
         )
         return " · ".join([message, *filter(None, notes)])
 

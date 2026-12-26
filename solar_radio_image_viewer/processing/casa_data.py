@@ -101,6 +101,28 @@ def start_note(least=5.0):
     return did, f"It looks once a day. {HOW_TO_STOP}"
 
 
+def why_no_start(error):
+    """What to do about ``error``, which CASA's import ended with, if it is
+    one of casaconfig's own: CASA has its tables nowhere, and could not get
+    them. "" for any other error."""
+    if not type(error).__module__.startswith("casaconfig"):
+        return ""
+    from casaconfig import config
+
+    folder = config.measurespath
+    kind = type(error).__name__
+    if kind in ("AutoUpdatesNotAllowed", "NotWritable"):
+        return (
+            f"CASA keeps the tables it computes with in {folder}, a folder that has to exist and be yours. "
+            "Make it and start SolarViewer again: CASA then downloads them, about 870 MB."
+        )
+    if kind in ("NoNetwork", "RemoteError"):
+        return (
+            f"CASA could not download the tables it computes with, and has none in {folder} yet. "
+            "Connect to the internet and start SolarViewer again."
+        )
+    return f"CASA cannot use the tables it computes with, in {folder}. The details say what is wrong with them."
+
 def _checking(original, report, state):
     """``original`` (asks a server what it has), reported while it runs."""
 
