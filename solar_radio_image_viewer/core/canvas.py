@@ -228,11 +228,11 @@ class CanvasMixin:
     ``annotation_picture_stale``, ``_annot_refresh``, ``composite_field``,
     ``composite_or_image``, ``composite_overview``, ``cursor_readout``,
     ``image_plot``, ``init_annotations``, ``init_canvas_menu``, ``init_region_editor``,
-    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``, ``_note_view``,
+    ``_in_measurement_mode``, ``_is_panning``, ``mark_composite``,
     ``_on_measure_key``, ``overview_open``, ``own_label``, ``painted_composite``, ``_profile_method``,
     ``_profile_mode``, ``profile_action``, ``ruler_action``, ``_ruler_mode``,
     ``show_beam_checkbox``, ``show_status_message``, ``_toggle_ruler_mode``,
-    ``_untouched``, ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
+    ``_update_beam_position``, ``_view_anim``, ``whole_extent``, ``window``,
     ``_zoom_timer``
     """
 
@@ -466,20 +466,6 @@ class CanvasMixin:
 
         if show_status_message:
             self.show_status_message("View reset")
-
-    def _show_same_part(self, view):
-        """Show what ``view`` (sky_view's KeptView) did, now that the same
-        image is read in larger or smaller pixels (Fast load)."""
-        limits = [
-            [(edge + 0.5) * now / before - 0.5 for edge in edges]
-            for edges, before, now in zip((view.xlim, view.ylim), view.shape, self.current_image_data.shape)
-        ]
-        begun = self._untouched()
-        self._stop_view_anim()
-        self._set_view(self._nav_axes(), *limits)
-        if begun:
-            self._note_view()
-        self._settle_view()
 
     def _plot_put_off(self):
         """Whether the last plot asked for waits: for what it needs, or for

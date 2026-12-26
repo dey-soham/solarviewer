@@ -197,6 +197,7 @@ class RenderingMixin:
                 if self.current_image_data is not None
                 else None
             ),
+            "shape": self.current_image_data.shape[:2] if self.current_image_data is not None else None,
             "wcs_id": id(self.current_wcs) if self.current_wcs else None,
             "fits_flag": self._cached_fits_flag,
             # Overlay states
@@ -628,8 +629,7 @@ class RenderingMixin:
         stored_ylim = None
         if preserve_view and self.figure.axes:
             try:
-                # (where it is going, if it glides: the axes it does that on are gone)
-                stored_xlim, stored_ylim = self._view_target(self.figure.axes[0])
+                stored_xlim, stored_ylim = self._view_to_keep(data.shape[:2])
             except Exception:
                 stored_xlim = None
                 stored_ylim = None
@@ -888,6 +888,19 @@ class RenderingMixin:
                 drop_outside_ticks(bar, vmin, vmax)
             except Exception:
                 pass
+
+    def _view_to_keep(self, shape):
+        """The limits that show, in the image of ``shape`` to be drawn now, the
+        part of it that is seen: Fast load reads it in larger or smaller pixels."""
+        # (where it is going, if it glides: the axes it does that on are gone)
+        limits = self._view_target(self.figure.axes[0])
+        drawn = self._last_rendered_state.get("shape", shape)
+        if drawn == shape:
+            return limits
+        return [
+            tuple((edge + 0.5) * now / before - 0.5 for edge in edges)
+            for edges, before, now in zip(limits, drawn, shape)
+        ]
 
     def _view_shown(self, turned=False):
         """The view of the image shown, for the one that replaces it to
