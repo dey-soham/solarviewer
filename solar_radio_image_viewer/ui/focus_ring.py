@@ -1,5 +1,5 @@
 """
-The ring round the control that has the keys.
+The ring round the control that has the keys, and what Enter does there.
 
 Tab and Shift+Tab go from control to control, and where they come to has to
 be seen. Fields and drop-down lists say it with the accent on their own edge
@@ -9,21 +9,28 @@ it. It comes with the keyboard and goes with a click: with the mouse, nobody
 needs it. It stands in for the mark of Qt's style, a shade behind the words
 of a button that is hardly to be seen, and that tool buttons, sliders and
 lists do not have.
+
+A button with the ring is the one Enter presses, as Space does. Qt gives
+Enter to the main button of the window instead, whatever button has the keys:
+Tab to Cancel and Enter had the settings applied, or the download begun.
 """
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEvent, QObject, QRect, Qt
+from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QAbstractScrollArea,
     QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFrame,
     QLabel,
     QLineEdit,
+    QPushButton,
     QRadioButton,
     QTabBar,
+    QToolButton,
 )
 
 from .qt_exit import before_qt_exit
@@ -57,8 +64,15 @@ def in_sight(widget, part):
     return part
 
 
+def main_button(window):
+    """The button of ``window`` that Enter presses from anywhere in it, or None."""
+    return next((button for button in window.findChildren(QPushButton) if button.isDefault()), None)
+
+
 class FocusRing(QFrame):
     """The ring itself, over the contents of the window its control is in."""
+
+    clicked = pyqtSignal()  # its control was, with the mouse
 
     def __init__(self, window):
         super().__init__(window)
@@ -113,6 +127,7 @@ class FocusRing(QFrame):
         if kind == QEvent.MouseButtonPress:
             if watched is self._control or watched is self._watched[-1]:
                 self.leave()
+                self.clicked.emit()
         elif kind in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
             self.settle()
         return False
@@ -124,7 +139,7 @@ class _Keys(QObject):
     def __init__(self, app):
         super().__init__(app)
         self.setObjectName("FocusRingKeys")
-        self._ring = None
+        self._ring = self._button = None
         self._keyed = False  # it is the keyboard that is used, not the mouse
         app.focusChanged.connect(self._moved)
         before_qt_exit(self._stop)
@@ -136,6 +151,12 @@ class _Keys(QObject):
     def _leave(self):
         if self._ring is not None and not sip.isdeleted(self._ring):
             self._ring.leave()
+        if self._button is not None and not sip.isdeleted(self._button):
+            self._button.removeEventFilter(self)
+        self._button = None
+
+    def _clicked(self):
+        self._keyed = False
 
     def _moved(self, _old, now):
         self._leave()
@@ -152,7 +173,26 @@ class _Keys(QObject):
         if self._keyed and not marks_itself(now):
             if self._ring is None or sip.isdeleted(self._ring):  # (it went with its window)
                 self._ring = FocusRing(window)
+                self._ring.clicked.connect(self._clicked)
             self._ring.go_round(now)
+        if isinstance(now, (QPushButton, QToolButton)):
+            self._button = now
+            now.installEventFilter(self)
+
+    def eventFilter(self, button, event):
+        """Enter presses the button with the keys. If a click gave them to
+        it, Enter stays the main button's, or the window's own if it is no
+        dialog; one that only shows something has no main button."""
+        if event.type() != QEvent.KeyPress or event.key() not in (Qt.Key_Return, Qt.Key_Enter):
+            return False
+        if event.modifiers() & ~Qt.KeypadModifier:
+            return False
+        window = button.window()
+        if not self._keyed and (not isinstance(window, QDialog) or main_button(window) is not None):
+            return False
+        if not event.isAutoRepeat():
+            button.click()
+        return True
 
 
 def start_focus_ring(app):

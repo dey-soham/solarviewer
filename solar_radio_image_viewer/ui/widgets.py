@@ -67,10 +67,11 @@ def dialog_layout(dialog):
 
 def button_bar(primary=None, secondary=None, extras=(), parent=None):
     """A dialog's buttons: ``primary`` ("Apply", slot) is the main action,
-    outlined in the accent and what Enter presses; ``secondary`` ("Cancel", slot)
-    closes or cancels; ``extras`` [("Reset", slot), ...] are other actions,
-    kept to the left, with ``secondary`` then ``primary`` at the right (the
-    stylesheet's button-layout, the same on every platform).
+    outlined in the accent and what Enter presses (but for a button that Tab
+    came to: ui.focus_ring); ``secondary`` ("Cancel", slot) closes or
+    cancels; ``extras`` [("Reset", slot), ...] are other actions, kept to the
+    left, with ``secondary`` then ``primary`` at the right (the stylesheet's
+    button-layout, the same on every platform).
 
     Returns (box, buttons) with ``buttons`` the created QPushButtons by
     their text, for enabling, hiding or renaming later.
