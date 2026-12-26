@@ -86,7 +86,7 @@ class ConvertedViewMixin:
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
     ``_note_planes``,
-    ``on_visualization_changed``, ``_opened_display``, ``plane``,
+    ``on_visualization_changed``, ``_opened_display``, ``page``, ``plane``,
     ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
     ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
     ``_temp_file_id``,
@@ -119,8 +119,10 @@ class ConvertedViewMixin:
         )
 
     def launch_helioprojective_viewer(self):
-        """The image in the other sky frame, as the RA/Dec | Solar XY control asks."""
-        self.show_view(frame="radec" if self._view_kind()[0] == "solar" else "solar")
+        """The image in the other sky frame, as the RA/Dec | Solar XY control
+        asks. The linked panes that are in that one it follows from then on."""
+        if self.show_view(frame="radec" if self._view_kind()[0] == "solar" else "solar") and self.page is not None:
+            self.page.sync.linked(self)
 
     def _toggle_tb_mode(self):
         """The image in the other unit, as the Jy/beam | K control asks."""
