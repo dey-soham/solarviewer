@@ -862,6 +862,7 @@ class ImagePage(QWidget):
         self._active = None
         self._pane_names = {}
         self.layout_size = 1
+        self._sync_said = ""  # which panes are in sync, as the status bar said it last
         self.full_axes = False  # compare panes drawn with ticks and labels
         self.colorbar = False  # and a colorbar under each image
         self._veil_widget = None
@@ -1296,7 +1297,12 @@ class ImagePage(QWidget):
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
-            self.window().statusBar().showMessage(said)
+            status = self.window().statusBar()
+            # (each drawing of a pane comes here, too: what a new one says of
+            # its view stays until it, or the panes in sync, change)
+            if said != self._sync_said or status.currentMessage() != (self.sync.note or None):
+                status.showMessage(said)
+            self._sync_said = said
 
     def unfollowed_note(self):
         """Which linked panes cannot follow the active one, for the status
