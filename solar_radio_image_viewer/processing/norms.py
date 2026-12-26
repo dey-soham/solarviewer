@@ -11,13 +11,23 @@ from .ranges import about_no_change
 LOG_DEPTH = 1000.0
 
 
+class RangedLogNorm(LogNorm):
+    """A LogNorm that does not look for a range it has. Matplotlib's takes the
+    logarithm of every pixel for that each time an image or a colorbar gets
+    it: with 4096 x 4096 of them 0.25 s, three times for one picture."""
+
+    def autoscale_None(self, A):
+        if not self.scaled():
+            super().autoscale_None(A)
+
+
 def log_norm(vmin, vmax):
     """The "log" stretch over ``vmin`` to ``vmax``. A logarithm has no place
     for zero and below: a range starting there is drawn from a thousandth of
     ``vmax``, and what lies under it, noise and negatives, in the lowest
     colour instead of as holes in the image."""
     floor = vmin if vmin > 0 else max(vmax / LOG_DEPTH, 1e-30)
-    return LogNorm(vmin=floor, vmax=max(vmax, floor * 1.01), clip=True)
+    return RangedLogNorm(vmin=floor, vmax=max(vmax, floor * 1.01), clip=True)
 
 
 class SqrtNorm(Normalize):
