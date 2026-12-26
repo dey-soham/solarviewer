@@ -1201,9 +1201,16 @@ class Player(QObject):
         return [pane for pane in self._page.sync.stepping_with(leader) if self._can_pass(pane)]
 
     def pane_chosen(self, pane):
-        """``pane`` is the active one from now on: a movie of others ends."""
-        if self.playing and pane not in self._held:
+        """``pane`` is the active one from now on: a movie of others ends, and
+        one that it plays along in goes by its images, those of the timeline
+        that is shown now."""
+        if not self.playing or pane is self.panes()[0]:
+            return
+        if pane not in self._held:
             self.stop()
+            return
+        self._held = {pane: self._held.pop(pane), **self._held}
+        self.hold()
 
     def followers_changed(self):
         """The panes that step together may be others now: a movie goes on
