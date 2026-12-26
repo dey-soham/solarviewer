@@ -56,6 +56,7 @@ logger = logging.getLogger(__name__)
 
 SPEEDS = (2, 5, 10, 15, 25)  # images a second
 GOES = ("loop", "back", "once")  # at the end: from the start again, back and forth, or it stops
+PLANES = "plane"  # what a step goes through that is none through the files (Player.step)
 SPEED, GOING = ("timeline/fps", 10), ("timeline/goes", "loop")  # the settings, and their first values
 
 # The pictures kept, in bytes: while images play, and once they have rested
@@ -729,17 +730,22 @@ class Player(QObject):
     # ---------------------------------------------------- to other images
     def step(self, pane, kind, through="file"):
         """The step ``kind`` ("prev" or "next") of ``pane`` through its file
-        list, and of the panes that step with it, by pictures that are there
-        already; the panes go over to the images when the steps rest. Whether
-        that could be: if not, an ordinary step is to be taken, as it is
-        ``through`` the planes of a cube that are not along its timeline, and
-        from such a cube to another file."""
+        list, and of the panes that step with it, or ``through`` the planes of
+        its cube, by pictures that are there already; the panes go over to the
+        images when the steps rest. Whether that could be: if not, an ordinary
+        step is to be taken, as it is through the planes while other panes
+        come along, and to another file from a cube with its own planes along
+        its timeline."""
         way = {"prev": -1, "next": 1}.get(kind)
-        planes = through == "plane"
-        panes = [pane, *self._followers(pane)]
-        if planes and len(panes) > 1 or any(one.timeline.along_planes != planes for one in panes):
+        planes, passing = through == PLANES, pane.passing
+        if self.playing:
+            self.stop()
+        elif passing is not None and isinstance(passing.step, int) != planes and not is_busy():
+            self.settle()  # (it goes on from the file, or the plane, on its screen)
+        followers = self._followers(pane)
+        if followers if planes else any(one.timeline.along_planes for one in (pane, *followers)):
             return False
-        return self._step(pane, way, along=planes)
+        return self._step(pane, way, along=PLANES if planes else False)
 
     def step_along(self, pane, way):
         """A step of ``pane`` along its timeline, on (1) or back (-1)."""
@@ -796,10 +802,14 @@ class Player(QObject):
 
     def _ahead(self, pane, way, along):
         """The images that come after the one on the screen of ``pane``, or
-        before it (``way`` -1): along its timeline, or by its file list."""
+        before it (``way`` -1): ``along`` its timeline, by its file list, or
+        the PLANES of its cube."""
         if not along and not pane.timeline.along_planes:
             return (pane._file_list[place] for place in pane._places_ahead("next" if way > 0 else "prev"))
-        steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
+        if along == PLANES:
+            steps, place = range(pane.plane_count), pane.plane_on_screen()
+        else:
+            steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
         if place < 0:
             return iter(())
         return (steps[at] for at in (range(place + 1, len(steps)) if way > 0 else range(place - 1, -1, -1)))
@@ -843,8 +853,9 @@ class Player(QObject):
         if not self._resting(pane):
             return
         self._want_steps((pane, *self._followers(pane)), READY)
-        # (and those Alt+Up and Alt+Down go to)
+        # (and those Alt+Up and Alt+Down go to, and . and , in a cube)
         others = [step for step in (pane.timeline.at_next_frequency(way) for way in (1, -1)) if step]
+        others += [plane for plane in (pane.plane + 1, pane.plane - 1) if 0 <= plane < pane.plane_count]
         self.expect(pane, others)
         self._preparing.start()
 

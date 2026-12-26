@@ -148,7 +148,7 @@ class PlaneStepper(QWidget):
 
     def ask(self):
         """The field, in the place of the plane shown."""
-        self._field.setText(str(self._pane.plane + 1))
+        self._field.setText(str(self._pane.plane_on_screen() + 1))
         set_tone(self._field, None)
         self._pages.setCurrentWidget(self._field)
         self._field.selectAll()
@@ -157,7 +157,7 @@ class PlaneStepper(QWidget):
     def _go(self, text):
         pane = self._pane
         try:
-            plane = pane.planes().find(text, pane.plane)
+            plane = pane.planes().find(text, pane.plane_on_screen())
         except ValueError as e:
             set_tone(self._field, "error")
             pane.show_status_message(str(e))
@@ -187,8 +187,8 @@ class PlanesMixin:
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``_drop_copies``,
     ``end_passing``, ``image_file``, ``imagename``,
-    ``on_visualization_changed``, ``page``, ``_prefetch_neighbour_files``,
-    ``range_locked``, ``range_rule``, ``show_range``, ``show_range_preset``,
+    ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
+    ``range_locked``, ``range_rule``, ``show_own``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``_shown_display``, ``shown_name``,
     ``source_path``, ``step_by_key``, ``_taken_range``, ``_view_kind``
     """
@@ -216,6 +216,11 @@ class PlanesMixin:
     def plane_shown(self):
         """The Plane shown."""
         return self._planes[self.plane]
+
+    def plane_on_screen(self):
+        """The number of the plane on screen: that of a picture that passes
+        before the pane's own image, while steps or a movie go on."""
+        return self.plane if self.passing is None else self.passing.picture.plane
 
     def shown_title(self):
         """What the pane shows, for the heading of a window of it:
@@ -326,25 +331,28 @@ class PlanesMixin:
     def go_to_plane(self, index):
         """The user goes to a plane of the image on screen: the panes that
         step with this one move as far through theirs."""
-        if self.page is not None:
+        passing = self.passing
+        if self.page is not None and (self.page.player.playing or passing and passing.path != self.source_path()):
             self.page.player.hold()
         by = index - self.plane
         shown = self.show_plane(index)
+        if shown and self.passing is not None:
+            self.show_own()  # (it was the pane's own, behind the picture of another)
         if shown is not None and by and self.page is not None:
             self.page.sync.plane_stepped(self, by)
         return shown
 
     def step_plane(self, by):
         """Go ``by`` planes on (back if negative), as the keys , and . do."""
-        planes = self.planes()
-        if not 0 <= self.plane + by < len(planes):
+        planes, plane = self.planes(), self.plane_on_screen() + by
+        if not 0 <= plane < len(planes):
             kind = planes.kind.lower()
             self.show_status_message(
                 f"This is the {'last' if by > 0 else 'first'} {kind}" if len(planes) > 1
                 else "This image is no cube: it has one plane"
             )
             return False
-        return self.go_to_plane(self.plane + by)
+        return self.go_to_plane(plane)
 
     def step_plane_by_key(self, by):
         """As the keys , and . step: not on and on after a held one is let
