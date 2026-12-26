@@ -29,6 +29,7 @@ from ..ui.errors import (
     say_image_needed,
     show_error,
 )
+from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..version import __version__
 from .exports import FileKind
@@ -231,7 +232,7 @@ class RegionCommandsMixin:
         pane = self._pane_with_regions()
         if pane is None:
             return
-        last = QSettings("SolarViewer", "SolarViewer").value(LAST_KIND, "", type=str)
+        last = saved(LAST_KIND, "")
         kinds = sorted(KINDS, key=lambda kind: " ".join(kind) != last)
         chosen = self._export_regions(pane, pane.regions, kinds, "Export all regions", "regions")
         if chosen is not None:
@@ -369,6 +370,7 @@ class RegionCommandsMixin:
             return
         from ..dialogs.edit_region import EditRegionDialog
 
+        pane.page.player.stop()  # (it is about the image on screen)
         dialog = EditRegionDialog(self, pane, region_image(pane))
         dialog.exec_()
         dialog.deleteLater()

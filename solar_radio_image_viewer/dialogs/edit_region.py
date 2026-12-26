@@ -218,7 +218,7 @@ class EditRegionDialog(QDialog):
             if not (math.isfinite(lon) and math.isfinite(lat)):
                 raise ValueError("The image does not reach there")
         along, across = self._scales(angle)
-        return lon, lat, width / along, height / across, -((-angle + 180) % 360 - 180)
+        return lon, lat, width / along, height / across, 180 - (180 - angle) % 360
 
     def _corners(self):
         if self._place == self._was:

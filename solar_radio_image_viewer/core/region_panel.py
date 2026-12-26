@@ -273,6 +273,7 @@ class RegionPanelMixin:
         self.export_region_btn = QPushButton("Export")
         self.export_region_btn.setToolTip("Export the region: as a sub-image, or as a region file for CASA or DS9")
         menu = QMenu(self.export_region_btn)
+        menu.aboutToShow.connect(lambda: self.page.player.stop())  # (it is of the image on screen)
         menu.addAction("Sub-image…", lambda: window().save_sub_image())
         menu.addAction("CASA region file…", lambda: window().export_casa_region())
         menu.addAction("DS9 region file…", lambda: window().export_ds9_region())
