@@ -804,6 +804,7 @@ class LogTableModel:
         table.horizontalHeader().setSelectionModel(QItemSelectionModel(self.rows, table))
         table.setShowGrid(False)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        table.setTabKeyNavigation(False)  # (Tab goes on to the next control, not from cell to cell)
         table.setHorizontalScrollMode(QAbstractItemView.ScrollPerPixel)
         # (not on any key: typing is a search)
         table.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed)
