@@ -132,6 +132,7 @@ class PaneTimeline(QObject):
         self._line = None  # the one on the track
         self._frequency = None  # and what it is of
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
+        self._on_track = []  # the steps the strip was given
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
@@ -427,7 +428,11 @@ class PaneTimeline(QObject):
             timeless = "on a server"
         else:  # (of few images they are known at once)
             timeless = "reading the times…" if len(self.steps) >= MANY else " "
+        track, before, self._on_track = self.strip.track, self._on_track, self.steps
+        marked_from = -1 if track.marking is None else self.place(before[track.marking])
         self.strip.set_series(len(self.steps), line and line.times, line.gaps if line else (), timeless)
+        if marked_from >= 0:
+            track.marking = marked_from
         self.strip.set_left_out(self.left_out)
         self.strip.set_current(self.place_on_screen())
         if self._player is not None:
@@ -435,6 +440,7 @@ class PaneTimeline(QObject):
             self._pane.page.series_changed()
         self._show_player()
         self.renew_curve()
+        track.look_again()
         self.changed.emit()
 
     @property

@@ -208,8 +208,9 @@ class Track(QWidget):
         self._press = None  # where the mouse was pressed
         self._dragging = False  # and it was moved from there
         self._drag = -1  # the image the mark is dragged to
-        self._marking = None  # the image a part is marked from
+        self.marking = None  # the image a part is marked from
         self._under = -1  # the image under the mouse
+        self._over = None  # where the mouse is, while it is over the track
         self._turned = 0  # of the wheel, in eighths of a degree
         themed(self, lambda _palette: self.update())
 
@@ -220,7 +221,7 @@ class Track(QWidget):
         self.times = None if times is None else np.asarray(times, float)
         self.decimals = _decimals(self.times)
         self.values = None
-        self.part, self._marking = None, None
+        self.part, self.marking = None, None
         self.current = self._drag = -1
         self._look_at(-1)
         self._renew()
@@ -413,8 +414,8 @@ class Track(QWidget):
 
     def _paint_part(self, painter, palette):
         part = self.part
-        if self._marking is not None and self._under >= 0:
-            part = tuple(sorted((self._marking, self._under)))
+        if self.marking is not None and self._under >= 0:
+            part = tuple(sorted((self.marking, self._under)))
         if part is None:
             return
         ground = QColor(palette["highlight"])
@@ -444,7 +445,7 @@ class Track(QWidget):
             super().mousePressEvent(event)
             return
         if event.modifiers() & Qt.ShiftModifier:
-            self._marking = self.index_at(event.x())
+            self.marking = self.index_at(event.x())
         else:
             self._press = event.x()
         self.update()
@@ -461,6 +462,7 @@ class Track(QWidget):
                 self.dragged.emit(index)
                 self.update()
         else:
+            self._over = event.x()
             self._look_at(index)
 
     def _look_at(self, index):
@@ -472,7 +474,14 @@ class Track(QWidget):
 
     def look_away(self):
         """Nothing is under the mouse, until it moves."""
+        self._over = None
         self._look_at(-1)
+
+    def look_again(self):
+        """There are other images, and the mouse did not move: it is over one
+        of these now."""
+        if self._over is not None and self.count and not self._dragging:
+            self._look_at(self.index_at(self._over))
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.LeftButton:
@@ -480,7 +489,7 @@ class Track(QWidget):
             return
         press, self._press = self._press, None
         dragging, self._dragging = self._dragging, False
-        marking, self._marking = self._marking, None
+        marking, self.marking = self.marking, None
         self._drag = -1
         self.update()
         if marking is not None:
