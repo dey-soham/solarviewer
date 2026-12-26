@@ -406,8 +406,9 @@ SECTIONS = (
             "**Statistics** tab gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
             "say what it shows. In **Solar XY** the region stays at its place on the Sun, in **RA/Dec** "
-            "it has the same pixels in every image. For the curves of several regions, and their "
-            "numbers, see [[time-series]].",
+            "it has the same pixels in every image; only where the pixels are of another size, as another "
+            "frequency's can be, it is put at its place on the Sun. For the curves of several regions, "
+            "and their numbers, see [[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
             "To see all images at once instead of one after another, open the [[overview|overview]].",
@@ -722,8 +723,8 @@ SECTIONS = (
             "draws all of them up to one brightness temperature instead, where every beam and "
             "frequency is known.",
             "The dashed circle is the Sun's limb, where no picture shows it. The dashed ellipses at the "
-            "lower left are the largest and the smallest beam; where one is too large for the part in "
-            "view, that is said beside them.",
+            "lower left are the beams, of more than three the largest and the smallest; where one is too "
+            "large for the part in view, that is said under them.",
             "An image taken a little earlier or later than the title says has its offset beside its "
             "name (+0.7 s). That of a picture is in a warning colour from 10 minutes on, a "
             "coronagraph's from 30. A frequency without an image near in time is not drawn, and says "
@@ -1297,8 +1298,9 @@ SECTIONS = (
             "its source in the Newkirk model (the **Drift** block of the side panel, whose **Copy** "
             "takes them as text).",
             "**Image at cursor** (it shows the time, as **Image at 10:42:05**) shows, in SolarViewer's "
-            "current tab, the image of that tab's folder nearest that time and frequency, and of a cube "
-            "the channel nearest that frequency. It needs the viewer opened from SolarViewer and an image of "
+            "current tab, the image that was being taken then, or the nearest to it, at the frequency "
+            "nearest to that of the cursor: of that tab's folder, or of the FREQ_…MHz folders beside it, "
+            "and of a cube the channel. It needs the viewer opened from SolarViewer and an image of "
             "the series open there. A click on the spectrum fixes the time; `Esc` lets it follow the cursor again.",
             "The other way round, a line stands at the time of the image on screen in SolarViewer, "
             "with a mark at its frequency, and moves along as you step or play. Drag it, and "
