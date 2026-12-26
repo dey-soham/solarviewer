@@ -269,12 +269,15 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
 
     def go_to(self, x, y):
         """Have the image of that time and that frequency on screen: the one
-        nearest to them."""
+        nearest to them of the time shown, if there is one."""
         row, _image = self.map.at(x, y)
         track, plane, *_what = self.images[row]
+        part = self.model.places_in(track)
+        if not part:
+            return
         if plane is not None and plane != self.model.subject.settings.plane:
             self.model.go_to_plane(plane)
-        self.model.go_to(int(track.places[np.argmin(np.abs(track.x - x))]))
+        self.model.go_to(int(track.places[part.start + np.argmin(np.abs(track.x[part.start : part.stop] - x))]))
 
     # ------------------------------------------------- what of it is written down
     def _table(self):

@@ -99,7 +99,9 @@ class RangeEdit(QLineEdit):
         when = (day - datetime(1970, 1, 1)).total_seconds() + 3600 * int(hours) + 60 * int(minutes)
         when += int(seconds or 0) + float(part or 0)
         digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
-        return when + MJD_1970 + (0.499 if self._last else -0.499) * 10.0**-digits
+        # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
+        rounded = (-0.499, 0.499) if digits else (-0.0004, 0.9994)
+        return when + MJD_1970 + rounded[self._last] * 10.0**-digits
 
 
 class TimeSeriesWindow(ReadingOrder, QDialog):
