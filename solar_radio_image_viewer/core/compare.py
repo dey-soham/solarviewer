@@ -67,7 +67,6 @@ from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
 from ..ui.widgets import ScrollPage, kicker_row, link_button, segmented, toggle_row
 from .compare_sync import (
     FRAME_NAMES,
-    SYNC_WAYS,
     CursorValues,
     PaneSync,
     SyncPopover,
@@ -780,7 +779,9 @@ class PaneFrame(QFrame):
         if reason:
             self.link_button.setToolTip(reason)
         elif on:
-            self.link_button.setToolTip("Follows the other panes (click to let it go its own way)")
+            self.link_button.setToolTip(
+                "Follows the other panes (click to let it go its own way)" + own_range(pane, page)
+            )
         else:
             self.link_button.setToolTip("Goes its own way (click to follow the other panes)")
 
@@ -818,6 +819,17 @@ def unfollowed(pane, page):
             "No overlap",
         )
     return None, None
+
+
+def own_range(pane, page):
+    """What to say of a linked ``pane`` that keeps its own range while the
+    active pane's is shared, for it is of something else; else ""."""
+    shared = page.sync.in_range()
+    if not shared or pane in shared or pane.current_image_data is None:
+        return ""
+    here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
+    there = " · ".join(filter(None, page.active_pane.range_key()))
+    return f"\nIts intensity range is its own: {here} here, {there} in pane {page.letter(page.active_pane)}"
 
 
 class EmptySlot(QFrame):
@@ -1248,40 +1260,41 @@ class ImagePage(QWidget):
 
     # ------------------------------------------------------------ sync
     def set_sync(self, key, on):
-        """Turn one way of following each other on or off."""
+        """Turn one way of following each other on, in which the others then
+        have what the active pane has, or off."""
         self.sync.on[key] = bool(on)
-        self.refresh_sync()
-        if key == "view" and on and self._active is not None:
-            self.sync.share_view(self._active)
+        if on and self._active is not None:
+            if key == "view":
+                self.sync.share_view(self._active)
+            elif key == "range":
+                self.sync.share_range(self._active)
+        self.refresh_sync()  # (last: a pane drawn anew says so in the status bar)
 
     def set_linked(self, pane, on):
         """``pane`` follows the others (taking their view, and sharing regions
         with them), or goes its own way."""
         pane.linked = bool(on)
-        self.refresh_sync()
         if on:
             self.sync.linked(pane)
+        self.refresh_sync()
 
     def sync_all(self):
         for pane in self.panes:
             pane.linked = True
-        self.refresh_sync()
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        self.refresh_sync()
 
     def refresh_sync(self):
         """The Synced button, the popover, the headers' link toggles and
         the status bar say which panes are in sync."""
-        in_sync = self.sync.in_sync()
-        letters = " ".join(self.letter(pane) for pane in in_sync)
-        ways = [words for key, words, _default in SYNC_WAYS if self.sync.on[key]]
-        synced = bool(ways) and len(in_sync) >= 2
-        self._sync_button.setText(letters if synced else "")
-        self._sync_button.setIcon(QIcon(themed_icon("link.svg" if synced else "link_off.svg")))
+        shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
+        self._sync_button.setText(shared[0][1] if shared else "")
+        self._sync_button.setIcon(QIcon(themed_icon("link.svg" if shared else "link_off.svg")))
+        said = [f"Panes {letters} follow each other on {what}" for what, letters in shared]
         self._sync_button.setToolTip(
-            (f"Panes {letters} follow each other on {', '.join(ways).lower()}" if synced
-             else "The panes go their own way") + "\nClick for how the panes follow each other"
+            "\n".join([*(said or ["The panes go their own way"]), "Click for how the panes follow each other"])
         )
         for frame in self.frames.values():
             frame.refresh_link()
@@ -1291,8 +1304,7 @@ class ImagePage(QWidget):
         if self.layout_size > 1:
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
             said = f"{count} image{'s' if count != 1 else ''}"
-            if len(in_sync) >= 2 and ways:
-                said += f" · {', '.join(ways).lower()} synced on {letters}"
+            said += "".join(f" · {what} synced on {letters}" for what, letters in shared)
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
