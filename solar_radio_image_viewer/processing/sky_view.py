@@ -4,8 +4,9 @@ in its pane: the next file of a series, or the same image converted
 (Jy/beam | K, RA/Dec | Solar XY).
 
 ``KeptView`` is what the pane showed, ``limits_for`` the axes limits that
-show the same in the new image: the same pixels of an image of the same
-size, the same part of the sky of one in the other sky frame.
+show the same in the new image: the same pixels of an image with pixels
+like its own, the same part of the sky of one with others (as another
+frequency of a series can have) or in the other sky frame.
 ``marks_map`` is where the pixels of the old image lie in the new one,
 for what is marked on it (regions, annotations) to stay on the sky, and
 ``moved_boxes`` the marks moved by it. ``keeps_view`` wraps a method that
@@ -239,12 +240,28 @@ def _equinox(header):
         return None
 
 
-def _sky_map(view, wcs, header):
+def _place(shape, wcs, header):
+    """The layer_geometry.Place of an image of ``shape``, drawn with ``wcs``."""
+    from .image_meta import header_frame
+    from .layer_geometry import place_of
+
+    if header_frame(header) is None:  # (a CASA image: by RA/Dec alone, for no time is known here)
+        return place_of({}, shape, wcs)
+    # (its axes are drawn without the equinox in its header; Fast load has every so many of its pixels)
+    return place_of(header).every(max(1, round(header["NAXIS1"] / shape[0])))
+
+
+def _sky_map(view, shape, wcs, header):
     """Where pixels of the image ``view`` was of are in the image of
-    ``wcs``, which is in the other sky frame: a function of arrays of
-    pixel positions (xs, ys), giving them as arrays (NaN off the sky).
-    Of ``another`` image: the same places on the Sun."""
+    ``shape`` and ``wcs``: a function of arrays of pixel positions (xs,
+    ys), giving them as arrays (NaN off the sky). In the same sky frame,
+    and of ``another`` image: the same places on the Sun."""
     from ..coordinates.sky_grid import turned
+    from .layer_geometry import onto
+
+    if wcs_kind(wcs) == view.kind:
+        old, new = _place(view.shape, view.wcs, view.header), _place(shape, wcs, header)
+        return lambda xs, ys: onto(old, new, xs, ys)
 
     solar_header, sky_header = (header, view.header) if wcs_kind(wcs) == "solar" else (view.header, header)
     if view.another:  # (on the Sun, which moves on: seen as the one in RA/Dec has it)
@@ -273,14 +290,29 @@ def nearby_size(view, shape):
     return all(abs(new - old) <= 0.02 * old for new, old in zip(shape, view.shape))
 
 
+def _other_pixels(view, shape, wcs):
+    """Whether the image of ``shape`` and ``wcs``, in the same sky frame as
+    the one ``view`` was of, has other pixels: as another frequency of a
+    series can, more or fewer of them (but for the pixel or two that those
+    of a ``turned`` view differ by), or larger or smaller ones, or turned.
+    The same pixels are another place on the sky in it."""
+    if view.wcs is None or not view.kind or wcs_kind(wcs) != view.kind:
+        return False
+    if shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape)):
+        return True
+    old, new = (np.diag(unit_scales(one)) @ one.pixel_scale_matrix for one in (view.wcs, wcs))
+    # (alike: from the middle to the edge none gets half a pixel away from where it was)
+    return bool(np.abs(new - old).max() * max(shape) > np.abs(new).max())
+
+
 def _same_sky(view, shape, wcs, header):
     """The limits that show, in the image of ``wcs`` (in the other sky
-    frame than ``view``'s), the part of the sky ``view`` shows: about the
-    same position, as wide and as high on the sky. None if that cannot be
-    found, or none of the image is there."""
+    frame than ``view``'s, or with other pixels), the part of the sky
+    ``view`` shows: about the same position, as wide and as high on the
+    sky. None if that cannot be found, or none of the image is there."""
     try:
         centre = ((view.xlim[0] + view.xlim[1]) / 2, (view.ylim[0] + view.ylim[1]) / 2)
-        x, y = _sky_map(view, wcs, header)([centre[0]], [centre[1]])
+        x, y = _sky_map(view, shape, wcs, header)([centre[0]], [centre[1]])
         x, y = float(x[0]), float(y[0])
         old, new = _pixel_scales(view.wcs), _pixel_scales(wcs)
         half_w = (view.xlim[1] - view.xlim[0]) / 2 * old[0] / new[0]
@@ -309,8 +341,9 @@ def limits_for(view, shape, wcs=None, header=None):
     - a ``turned`` view (of an image reprojected to another sky frame,
       whose size changes by a pixel or two from one file to the next as
       the Sun's axis turns): the limits moved with the image's middle;
-    - an image in the other sky frame (the same one, converted): the same
-      part of the sky, unless the view was of the whole image.
+    - an image with other pixels, or in the other sky frame (the same one,
+      converted): the same part of the sky, unless the view was of the
+      whole image.
     """
     shape, old_shape = tuple(shape), tuple(view.shape)
     kind = wcs_kind(wcs)
@@ -320,6 +353,8 @@ def limits_for(view, shape, wcs=None, header=None):
         if view.turned or view.wcs is None or _whole(view):
             return None
         return _same_sky(view, shape, wcs, header or {})
+    if _other_pixels(view, shape, wcs):
+        return None if _whole(view) else _same_sky(view, shape, wcs, header or {})
     if shape == old_shape:
         return view.xlim, view.ylim
     if view.turned and nearby_size(view, shape):
@@ -342,14 +377,16 @@ def marks_map(view, shape, wcs=None, header=None):
 
     As ``limits_for`` has the view: the same pixels in the same sky
     frame (moved with the image's middle for a ``turned`` view), the same
-    sky positions in the other one.
+    sky positions in the other one, and where the pixels are others.
     """
     shape, old_shape = tuple(shape), tuple(view.shape)
     kind = wcs_kind(wcs)
     if view.kind and kind and kind != view.kind:
         if view.turned:
             return PASSING
-        return _sky_map(view, wcs, header or {}) if view.wcs is not None else None
+        return _sky_map(view, shape, wcs, header or {}) if view.wcs is not None else None
+    if _other_pixels(view, shape, wcs):
+        return _sky_map(view, shape, wcs, header or {})
     if shape != old_shape and view.turned and nearby_size(view, shape):
         dx, dy = (shape[0] - old_shape[0]) / 2, (shape[1] - old_shape[1]) / 2
         return lambda xs, ys: (np.asarray(xs, dtype=float) + dx, np.asarray(ys, dtype=float) + dy)

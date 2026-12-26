@@ -28,7 +28,6 @@ from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
-from ..processing.regions import with_its_pixels
 from .canvas import READOUT_HINT
 from .loading import why_in_short
 from ..processing.sky_view import (
@@ -38,7 +37,6 @@ from ..processing.sky_view import (
     limits_for,
     marks_map,
     moved_boxes,
-    snap,
     wcs_kind,
 )
 from ..processing.fits_io import is_fits, readable_image_path
@@ -968,19 +966,8 @@ class RenderingMixin:
         self.marks_moved += 1
         self.forget_annotation_history()
         regions = list(getattr(self, "regions", []))
-        boxes = [
-            ((x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, region.angle)
-            for region in regions
-            for x1, y1, x2, y2 in [region.corners]
-        ]
-        for region, before, box in zip(regions, boxes, moved_boxes(move, boxes)):
-            if box is not None:
-                cx, cy, width, height, angle = with_its_pixels(before, box) if region.shape == "rect" else box
-                region.corners = tuple(
-                    snap(value)
-                    for value in (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
-                )
-                region.angle = angle
+        for region, box in zip(regions, moved_boxes(move, [region.exact_box for region in regions])):
+            region.carry(box)
 
         shapes = list(getattr(self, "shape_annotations", []))
         boxes = []
