@@ -124,9 +124,9 @@ class PaneTimeline(QObject):
     measured = pyqtSignal()  # more of the curve is known
     # From threads: (which reading of the headers it is, their Series, which files are still
     # being written, file -> its file_signature of those read), and (the files looked at, that
-    # of each, how many seconds it took)
+    # of each, what the composite is told, how many seconds the files took)
     _read = pyqtSignal(object, object, object, object)
-    _looked = pyqtSignal(object, object, float)
+    _looked = pyqtSignal(object, object, object, float)
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -453,16 +453,22 @@ class PaneTimeline(QObject):
         if self._look is not None or self._series is None:
             return
         files = self._look = self._files
+        look_for_late = self._pane.look_for_late_images() if self.following else None
 
         def look():
-            began = time.monotonic()
+            began, late = time.monotonic(), None
             found = signatures(files)
+            took = time.monotonic() - began
+            try:
+                late = look_for_late and look_for_late()
+            except Exception:
+                logger.exception("The images of the composite could not be looked for")
             if not sip.isdeleted(self):
-                self._looked.emit(files, found, time.monotonic() - began)
+                self._looked.emit(files, found, late, took)
 
         threading.Thread(target=look, name="look-at-files", daemon=True).start()
 
-    def _take_look(self, files, found, seconds):
+    def _take_look(self, files, found, late, seconds):
         self._look, self._look_took = None, seconds
         others = {
             path: now for path, now in zip(files, found)
@@ -471,6 +477,8 @@ class PaneTimeline(QObject):
         if others and files is self._files:
             self._signed.update((now[0], now) for now in others.values())
             self._take_anew(set(others))
+        if late:
+            self._pane.take_late_images(*late)
         if self.following or self._plays():
             self._show_newest()
             self._look_in(max(LOOK_S, LOOK_REST * seconds))
@@ -584,7 +592,8 @@ class PaneTimeline(QObject):
     def _show_newest(self):
         """The last image, if one came after that on screen, or this one as
         it was written again: unless the user has gone elsewhere since, and
-        once nothing is under way."""
+        once nothing is under way. Or the composite on screen with those of its
+        images that came after its own."""
         after, to = self._newest_after, None
         if after is not None and self.steps[-1:] not in ([], [after]):
             to = self.steps[-1]
@@ -592,10 +601,13 @@ class PaneTimeline(QObject):
             now, here = self._signed[self._opened[0]], self._on_screen()
             if now != self._tried and here not in self._anew and self.place(here) >= 0:  # (it is whole)
                 to = here
-        if to is None or self._player.playing:
+        short = self.following and self._pane.composite_is_short and self._pane.passing is None
+        if to is None and not short or self._player.playing:
             return
         if is_busy() or not hands_off():
             self._newest_soon.start()
+        elif to is None:
+            self._pane.complete_composite()
         else:
             self._tried = self._signed.get(self._opened[0]) if self._opened is not None else None
             self._player.go_to(self._pane, to)

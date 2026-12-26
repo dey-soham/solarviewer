@@ -23,6 +23,7 @@ import os
 import threading
 import traceback
 import weakref
+from functools import partial
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -102,6 +103,24 @@ def _work_out(composite, held, place, picture, path, cube, time, following, stop
     return _Made(composite, images, drawing, around, path)
 
 
+def _late_images(composite, images, around, path):
+    """On a thread: (``images``, the companions.Around of the image ``path`` as
+    its folders are by now, the file_signature of every file there that belongs
+    in a layer of the ``composite`` of it and is not among those ``images``,
+    which were read for it, or is another than it was)."""
+    from ..processing.fits_io import still_being_written
+    from ..processing.image_meta import file_signature
+
+    around, late = around.at(path), set()
+    for layer, image, file in zip(composite.layers, images, around.files_for(composite.layers)):
+        if file and not layer.like and layer.path in ("", file):  # (what was chosen stays)
+            now = file_signature(file)
+            known = None if isinstance(image, str) else image.key[0]
+            if now not in (None, known) and not still_being_written(file):
+                late.add(now)
+    return images, around, late
+
+
 def _images_of(composite):
     """What is read for each layer and then for each picture of a composite."""
     layers = [(layer.path, layer.stokes, layer.plane) for layer in composite.layers]
@@ -173,6 +192,8 @@ class CompositeMixin:
     _composite_stays = False  # the pane goes to another image of its composite, which stays as it is
     _composite_server = None  # where images on a server are looked for
     _composite_note = ""  # why it is not on screen
+    composite_is_short = False  # images of it were written since it was made
+    _composite_tried = frozenset()  # those it was made again for last, by their file_signature
     composite_ranges = None  # what its images are drawn in while a movie goes on (Composite.held)
     _composite_stop = None  # an Event: nobody waits any more for what a thread works out
     _composite_view = None  # (the view before it as _sky_view() has it, the limits it began with)
@@ -432,7 +453,7 @@ class CompositeMixin:
         self.composite, self.composite_images, self._composite_drawing = made[:3]
         if made.around is not None:
             self.composite_around, self.composite_folder = made.around, made.around.folder
-        self._composite_at, self._composite_note = made.path, ""
+        self._composite_at, self._composite_note, self.composite_is_short = made.path, "", False
         _panes.add(self)
 
     def forget_composite(self):
@@ -548,6 +569,32 @@ class CompositeMixin:
         else:
             if made is not None:
                 self._take_composite(made)
+
+    def look_for_late_images(self):
+        """What finds out, on a thread, which images of the composite on screen
+        were written since it was made, for :meth:`take_late_images`: a pipeline
+        writes those of one time one after another. None if there is nothing to
+        look for."""
+        around = self.composite_around
+        if self.shown_composite() is None or around is None or around.files is not HERE:
+            return None
+        return partial(_late_images, self.composite, self.composite_images, around, self.composite_files()[1])
+
+    def take_late_images(self, images, around, late):
+        """Take what that found."""
+        if images is not self.composite_images:
+            return  # (it was made again meanwhile)
+        known, self.composite_around = self.composite_around, around
+        if around.series is not known.series:
+            self.page.player.steps_changed(self)  # (a movie goes on with those that came)
+        if not late <= self._composite_tried:  # (one that cannot be read is tried once)
+            self.composite_is_short, self._composite_tried = True, late
+
+    def complete_composite(self):
+        """Make the composite on screen again, with the images that came."""
+        self.composite_is_short = False
+        self.follow_composite()
+        self.plot_from_controls()
 
     def settle_composite(self, draw=True):
         """The composite of an image that was to be converted, and was not, or
