@@ -5,6 +5,7 @@ are those of the images or, where these have but one and are cubes, those of
 their channels.
 """
 
+import re
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -339,8 +340,9 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         return ""
 
     def stem(self):
-        region = self._region
-        return "_".join([super().stem(), *(region.name.lower().split() if region else ())])
+        # (a region's name can have what a file's cannot: "AR 13615/16")
+        name = re.sub(r"[^\w.+-]+", "_", self._region.name.lower()).strip("_") if self._region else ""
+        return "_".join(filter(None, (super().stem(), name)))
 
     def _open_in_viewer(self):
         """The spectrum as a file of its own, in the dynamic spectrum viewer."""
