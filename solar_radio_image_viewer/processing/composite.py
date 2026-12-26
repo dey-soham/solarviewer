@@ -18,7 +18,7 @@ with a session and sent to another process. To draw one::
 ``place`` is that of the image whose axes it is drawn in
 (``layer_geometry.place_of``). The first three lines belong on a thread, or in a
 worker process: they read files and take up to some tenths of a second. The
-others then take some hundredths. :func:`frame_picture` does all of it for a
+others then take some hundredths. composite_pictures.py does all of it for a
 finished picture, in a worker process.
 
 What of a composite is None follows from its images, by the rules of
@@ -31,7 +31,6 @@ height) in pixels of the picture. No Qt here.
 
 import math
 from functools import cached_property
-from multiprocessing import parent_process
 from typing import NamedTuple, Optional
 
 import numpy as np
@@ -50,7 +49,7 @@ from .colour_mixing import (
     palette,
     side_by_side,
 )
-from .composite_images import bright_part, contour, keep_only_used, read_images, worked_out
+from .composite_images import bright_part, contour, worked_out
 from .composite_rules import Range, facts_of
 from .image_meta import image_header
 from .instruments import MAGNETOGRAPHS, detect_instrument, is_browse_image, is_coronagraph
@@ -584,59 +583,3 @@ def _within(view, most):
     side = min(view[1] - view[0], most[1] - most[0])
     x, y = (min(max(view[i], most[i]), most[i + 1] - side) for i in (0, 2))
     return x, x + side, y, y + side
-
-
-# --------------------------------------------------------- a finished picture
-
-
-def frame_picture(composite, files, place, view, size, time=None, points=None):
-    """A finished picture, for playing, videos and small pictures: (uint8 [row,
-    column, RGBA], its Facts) of the ``composite`` with the images ``files`` (see
-    ``Composite.with_files``), read here and drawn as :class:`Drawing` does.
-
-    ``points`` is how many pixels of the picture a point is, for the contours to
-    be drawn into it; None: without them. Where neither a colour nor a picture
-    is drawn it is transparent: contours alone lie over the image shown. It is
-    made for a worker process: on one thread, and what goes in and comes out is
-    plain. What a picture was made of is kept there until the next one, so that
-    an image that stays the same is read once. Why a file could not be read is
-    in the Facts."""
-    composite = composite.with_files(files)
-    drawing = Drawing(composite, read_images(composite, here=True), place, time, threads=False)
-    if drawing.paints:
-        picture = drawing.pixels(view, size)
-    else:
-        picture = np.zeros((size[1], size[0], 4), np.uint8)
-    lines = drawing.lines() if points else []
-    if parent_process() is not None:
-        keep_only_used()
-    return _with_lines(picture, lines, view, points) if lines else picture, drawing.facts
-
-
-def _with_lines(picture, lines, view, points):
-    """The ``picture`` of a ``view`` with ``lines`` drawn into it, as
-    composite_look draws them on axes."""
-    from matplotlib.backends.backend_agg import RendererAgg
-    from matplotlib.colors import to_rgba
-    from matplotlib.path import Path
-    from matplotlib.transforms import Affine2D
-
-    height, width = picture.shape[:2]
-    renderer = RendererAgg(width, height, 72 * points)
-    pixels = np.asarray(renderer.buffer_rgba())
-    pixels[...] = picture[::-1]  # (its rows run down)
-    x0, x1, y0, y1 = view
-    place = Affine2D().translate(-x0, -y0).scale(width / (x1 - x0), height / (y1 - y0))
-    for line in lines:
-        path = Path.make_compound_path(*(Path(vertices) for vertices in line.paths))
-        for times, colour in ((CASING, to_rgba("black", CASING_ALPHA)), (1, to_rgba(line.colour))):
-            gc = renderer.new_gc()
-            gc.set_linewidth(times * line.width * points)
-            gc.set_foreground(colour, isRGBA=True)
-            gc.set_joinstyle("round")
-            gc.set_capstyle("butt" if line.dashed else "round")
-            if line.dashed:
-                gc.set_dashes(0, [part * line.width for part in DASHES])
-            renderer.draw_path(gc, path, place)
-            gc.restore()
-    return pixels[::-1].copy()
