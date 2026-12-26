@@ -7,6 +7,7 @@ Matplotlib's rcParams only reach figures made after they are set, so a figure
 that lives through a theme change calls ``follow_theme``.
 """
 
+from .icons import launcher_icon
 from .styles import theme_manager, themed
 
 FONT_SIZE = 9  # of the text of a plot in a tool window
@@ -57,43 +58,33 @@ def follow_theme(widget, figure, canvas, font_size=FONT_SIZE):
     themed(widget, restyle)
 
 
+# What the toolbar's buttons call, and the application's icon for each
+# (Matplotlib's own are much heavier)
+_TOOLBAR_ICONS = {
+    "home": "reset.png",
+    "back": "fd_back.svg",
+    "forward": "fd_forward.svg",
+    "pan": "pan.png",
+    "zoom": "zoom_in.png",
+    "configure_subplots": "sliders.svg",
+    "edit_parameters": "gear_on.svg",
+    "save_figure": "start_download.svg",
+}
+
+
 def figure_toolbar(canvas, parent=None, coordinates=True):
-    """Matplotlib's navigation toolbar at the application's icon size, its
-    icons tinted for the theme and following it. ``coordinates``: whether it
-    shows where the cursor is, at its right end."""
+    """Matplotlib's navigation toolbar with the application's icons, which
+    follow the theme. ``coordinates``: whether it shows where the cursor is,
+    at its right end."""
     from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT
     from PyQt5.QtCore import QSize
 
     toolbar = NavigationToolbar2QT(canvas, parent, coordinates)
     toolbar.setIconSize(QSize(16, 16))
 
-    def retint(_palette):
-        # (Matplotlib tints its icons once, for the window's colours at the time)
-        for _text, _tip, image, callback in toolbar.toolitems:
-            action = toolbar._actions.get(callback)
-            if action is not None:
-                action.setIcon(_faded_when_disabled(toolbar._icon(image + ".png")))
+    def set_icons(_palette):
+        for called, icon in _TOOLBAR_ICONS.items():
+            toolbar._actions[called].setIcon(launcher_icon(icon))
 
-    themed(toolbar, retint)
+    themed(toolbar, set_icons)
     return toolbar
-
-
-def _faded_when_disabled(icon):
-    """``icon`` with a faint look for a button that can do nothing:
-    Matplotlib's are drawn alike on and off."""
-    from PyQt5.QtCore import Qt
-    from PyQt5.QtGui import QIcon, QPainter, QPixmap
-
-    result = QIcon()
-    for pixels in (16, 32):  # (32: for a screen of twice the scale)
-        pixmap = icon.pixmap(pixels, pixels)
-        faded = QPixmap(pixmap.size())
-        faded.setDevicePixelRatio(pixmap.devicePixelRatio())
-        faded.fill(Qt.transparent)
-        painter = QPainter(faded)
-        painter.setOpacity(0.35)
-        painter.drawPixmap(0, 0, pixmap)
-        painter.end()
-        result.addPixmap(pixmap, QIcon.Normal)
-        result.addPixmap(faded, QIcon.Disabled)
-    return result
