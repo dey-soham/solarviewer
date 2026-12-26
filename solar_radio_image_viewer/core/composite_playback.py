@@ -49,8 +49,10 @@ class CompositePictures(FolderPictures):
     def renew(self):
         super().renew()
         self._jobs = {}  # (step, held) -> what makes its picture
-        pane = self._pane
-        composite, around, facts = pane.composite, pane.composite_around, pane.shown_composite().facts
+        pane, drawing = self._pane, self._pane.shown_composite()
+        if drawing is None:
+            return  # (it is being made for another image: this is asked again once that is drawn)
+        composite, around, facts = pane.composite, pane.composite_around, drawing.facts
         # What the files known are of, whichever images are shown now
         layers = [(layer.frequency, layer.offset, layer.stokes, layer.like) for layer in composite.layers]
         names = [drawn.name for drawn in facts.layers + facts.pictures]
