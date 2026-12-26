@@ -157,9 +157,9 @@ def name_place(outline, view, size, gap, clear=(), taken=()):
     """Where the name of a region stands: (left, bottom) of a text of ``size``
     (width, height), ``gap`` over the left end of its ``outline`` (points), or
     under it where there is no room in ``view`` or one of the points ``clear``
-    is in the way, or else in it; off the ``taken`` places of other names, each
-    (left, bottom, right, top) as ``view`` is, with up counting up. None if it
-    is out of view, or there is no place left for it."""
+    is in the way, or else in it, as high as can be; off the ``taken`` places of
+    other names, each (left, bottom, right, top) as ``view`` is, with up counting
+    up. None if it is out of view, or there is no place left for it."""
     (xs, ys), (x1, y1, x2, y2), (width, height) = np.transpose(outline), view, size
     if xs.min() > x2 or xs.max() < x1 or ys.min() > y2 or ys.max() < y1:
         return None
@@ -175,14 +175,22 @@ def name_place(outline, view, size, gap, clear=(), taken=()):
     beside = np.concatenate(beside)
     others = np.reshape(taken, (-1, 4))
     others = others[(others[:, 0] < x + width + gap) & (others[:, 2] > x - gap)]
-    in_it = min(ys.max(), y2) - gap - height
-    for y in (*((beside.max() + gap, beside.min() - gap - height) if beside.size else ()), in_it):
+
+    def lowest_there(y):
+        """Where what is in the way of a name at ``y`` begins, None if nothing is."""
+        there = others[(others[:, 1] < y + height) & (others[:, 3] > y)]
+        return there[:, 1].min() if len(there) else None
+
+    for y in (beside.max() + gap, beside.min() - gap - height) if beside.size else ():
         in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
-        if y is not in_it and (in_the_way or not y1 <= y <= y2 - height):
-            continue
-        if not ((others[:, 1] < y + height) & (others[:, 3] > y)).any():
+        if y1 <= y <= y2 - height and not in_the_way and lowest_there(y) is None:
             return x, y
-    return None
+    y, lowest = min(ys.max(), y2) - gap - height, max(ys.min(), y1)
+    while (under := lowest_there(y)) is not None:
+        y = under - gap - height
+        if y < lowest:
+            return None
+    return x, y
 
 
 def region_outline(shape, corners, angle=0.0, scale=None):

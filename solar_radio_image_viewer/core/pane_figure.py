@@ -198,9 +198,10 @@ def _draw_regions(drawing):
         axes.add_patch(outline)
 
 
-def write_region_names(drawing):
+def write_region_names(drawing, taken=()):
     """The names of the regions drawn, where they have them on the screen:
-    written once the figure has its size, which says what there is room for."""
+    written once the figure has its size, which says what there is room for.
+    ``taken``: where something else is, as tools.roi_stats.name_place has it."""
     axes = drawing.image_plot.axes
     outlines = [patch for patch in axes.patches if getattr(patch, "_region", None)]
     if not outlines or not (drawing.region_marks or names_shown(drawing)):
@@ -208,7 +209,7 @@ def write_region_names(drawing):
     _line, shadow = contrast_colors(drawing)
     axes.apply_aspect()
     gap = 2.5 / 72 * axes.figure.dpi
-    written = []  # where names are already
+    written = list(taken)
     for outline in outlines:
         region = outline._region
         name = axes.text(
