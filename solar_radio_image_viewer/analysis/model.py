@@ -17,6 +17,7 @@ from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale
 from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, read_frame
+from ..processing.temp_files import session_folder
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
@@ -240,6 +241,11 @@ class Model(QObject):
     @property
     def series(self):
         return self.measurer.series if self.tracks else None
+
+    @property
+    def several_frequencies(self):
+        """Whether the images have them, not only the channels of each."""
+        return sum(track.frequency is not None for track in self.tracks) > 1
 
     # ------------------------------------------------------ what is chosen
     @property
@@ -784,6 +790,17 @@ class Model(QObject):
             at = order.index(self.on_screen) + way
             if 0 <= at < len(order):
                 self.go_to(order[at])
+
+    def own_file(self, name):
+        """A path for the file ``name``, which is there as long as SolarViewer
+        is open."""
+        if not hasattr(self._viewer, "_made_files"):
+            self._viewer._made_files = session_folder("made")
+        return os.path.join(self._viewer._made_files.name, name)
+
+    def open_spectrum(self, path):
+        """In the dynamic spectrum viewer."""
+        self._viewer.open_spectrum(path)
 
     def play(self):
         """Play the images one after another, or stop."""

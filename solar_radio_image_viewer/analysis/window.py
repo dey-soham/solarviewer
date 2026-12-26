@@ -29,7 +29,7 @@ from ..core.exports import figure_kinds
 from ..pipeline.spectra_common import file_stem, utc, write_replacing
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
-from ..ui.errors import show_error
+from ..ui.errors import show_error, show_warning
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import (
     SPACE_L,
@@ -44,15 +44,17 @@ from ..ui.styles import (
 )
 from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
+from .dynamic_spectrum import DynamicSpectrumPage
 from .light_curves import LightCurvesPage
 from .measuring import images
 from .model import MJD_1970, Model
-from .output import as_text, write_csv, write_figure
+from .output import as_text, write_figure
 from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
 
-PAGES = (LightCurvesPage, SpectrumPage, TimeDistancePage, SourcePositionPage)  # (a page is a module of its own, and a word here)
+# (a page is a module of its own, and a word here)
+PAGES = (LightCurvesPage, SpectrumPage, DynamicSpectrumPage, TimeDistancePage, SourcePositionPage)
 BESIDE = "beside"  # among the frequencies: those of the folders beside, too
 _TIME = re.compile(r"(?:(\d{4}-\d\d-\d\d)[T ]+)?(\d{1,2}):(\d\d)(?::(\d\d)(\.\d+)?)?")
 
@@ -372,14 +374,18 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             self._tell(f"Copied {len(sheet.columns[0].values):,} rows")
 
     def save_data(self):
-        """The numbers as a CSV file."""
+        """The numbers as a file."""
         path, kind = self._ask("Save data", ".csv", *self.page.data_kinds)
-        if path is not None:
-            sheet = self.page.sheet_of(kind)
-            self._save(path, lambda: run_in_thread(
-                self, f"Saving {file_stem(path)}…", write_replacing, path,
-                lambda partial: write_csv(partial, sheet), lambda: False,
-            ))
+        if path is None:
+            return
+        why = self.page.why_not_written_as(kind)
+        if why:
+            show_warning(self, "Not saved", why)
+            return
+        write = self.page.written_as(kind)
+        self._save(path, lambda: run_in_thread(
+            self, f"Saving {file_stem(path)}…", write_replacing, path, write, lambda: False,
+        ))
 
     def export_figure(self):
         """The plot as a figure."""

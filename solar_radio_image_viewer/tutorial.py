@@ -909,6 +909,20 @@ SECTIONS = (
             "goes through.",
             "A cube has a spectrum of its channels; click one to show it ([[planes]]).",
         )),
+        Heading("Dynamic spectrum of a region"),
+        Para("With several frequencies and several times, **Dynamic spectrum** shows the quantity as the "
+             "colours of a map, time across and frequency up: of the whole image, or of the region "
+             "chosen under **Region** alone, so that two sources seen at once have a dynamic spectrum "
+             "each."),
+        Bullets((
+            "Click on it, and the main window shows the image of that time and frequency. The ring is "
+            "at the image on screen. The up and down arrow keys go to the next frequency.",
+            "**Logarithmic** shows what is faint beside a burst. **÷ median** divides each frequency by "
+            "its median over the time shown: what stays the same fades.",
+            "**Open in the dynamic spectrum viewer** takes it there, for drift rates, profiles, and to "
+            "take out interference and the background ([[spectrum-viewer]]). **Save data…** writes it as FITS "
+            "for that viewer, or as a table.",
+        )),
         Heading("Save the numbers, or a figure"),
         Bullets((
             "**Save data…** writes the numbers shown, or those of every quantity, as a table (CSV) "

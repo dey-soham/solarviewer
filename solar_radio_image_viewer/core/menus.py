@@ -456,7 +456,7 @@ class MenusMixin:
                      "Convert images between CASA image and FITS")
         menu.addSeparator()
         self._action(menu, "Time series…", self.show_time_series,
-                     "Light curves, spectra, time–distance maps and source positions from the images of the folder",
+                     "Light curves, spectra, dynamic spectra, time–distance maps and source positions from the images of the folder",
                      "Ctrl+Shift+T")
         self._action(menu, "Create video…", self.show_create_video_dialog,
                      "Make a video from a sequence of images")

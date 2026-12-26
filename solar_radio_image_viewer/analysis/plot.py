@@ -148,6 +148,18 @@ class _Frequencies(_Labelled, FrequencyAxisItem):
     pass
 
 
+class FrequenciesUp(FrequencyAxisItem):
+    """The frequencies in the place of the values."""
+
+    empty = True  # as that of the values
+
+    def __init__(self):
+        super().__init__("left")
+
+    def tickStrings(self, values, scale, spacing):
+        return [""] * len(values) if self.empty else super().tickStrings(values, scale, spacing)
+
+
 class _View(pg.ViewBox):
     """What the mouse does over the curves is for the plot to say."""
 
@@ -352,7 +364,7 @@ class SeriesPlot(pg.PlotWidget):
     which pyqtgraph must not be in the middle of an event."""
 
     clicked = pyqtSignal(float, object)  # where on the axis; (curve, which of its points) if on one
-    over = Marks  # the class of what lies over it
+    over, values_axis = Marks, _Values  # the classes of what lies over it, and of the axis at its left
     dragged = pyqtSignal(float)  # the mark, to there
     let_go = pyqtSignal(float)  # and where it was let go
     part_chosen = pyqtSignal(object)  # (from, to) dragged over or scrolled to; None: all of it
@@ -364,7 +376,7 @@ class SeriesPlot(pg.PlotWidget):
         axis.enableAutoSIPrefix(False)
         view = _View()
         view.plot = self
-        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": _Values()})
+        super().__init__(viewBox=view, axisItems={"bottom": axis, "left": self.values_axis()})
         for side in ("bottom", "left"):
             self.getAxis(side).setZValue(-1)  # (their grid is under the curves)
         self.hideButtons()

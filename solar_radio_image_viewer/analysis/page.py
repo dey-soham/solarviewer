@@ -43,7 +43,7 @@ from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row,
 from ..utils.saved_settings import saved
 from ..version import __version__
 from .measuring import NUMBERS, images
-from .output import Column
+from .output import Column, write_csv
 from .speeds import RSUN
 
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
@@ -101,7 +101,7 @@ def frequency_colours(count, on_white=None):
 
 def iso_time(seconds):
     """MJD ``seconds`` as a file has it: "2023-03-10 13:25:00.000"."""
-    return utc(seconds).isoformat(sep=" ", timespec="milliseconds")
+    return utc(seconds, 3).isoformat(sep=" ", timespec="milliseconds")
 
 
 def frame_time(frame):
@@ -652,6 +652,15 @@ class Page(QWidget):
     def sheet_of(self, kind):
         """What a file of ``kind``, one of ``data_kinds``, has."""
         return self.sheet(all_quantities=kind is ALL_CSV)
+
+    def written_as(self, kind):
+        """What writes a file of ``kind``: call it with a path, on a thread."""
+        sheet = self.sheet_of(kind)
+        return lambda path: write_csv(path, sheet)
+
+    def why_not_written_as(self, kind):
+        """Why there is no such file of what is shown, or ""."""
+        return ""
 
     def drawing(self):
         """The curves shown (output.Drawing), for a figure."""

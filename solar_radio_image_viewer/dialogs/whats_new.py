@@ -46,7 +46,7 @@ NEW = (
               "in time, with their light curve: click in it, or drag along.",
               "Image → Play the timeline", "Space"),
         Thing("Time series", "How the flux, peak, size and place of a source change through a folder, at every "
-              "frequency, with spectra, fits and speeds.", "Tools → Time series…"),
+              "frequency, with spectra, fits and speeds, and the dynamic spectrum of a region.", "Tools → Time series…"),
         Thing("Planes of a cube", "The channels or times of a cube, with a control under the image. One of them "
               "alone can be saved, or all be made a video.",
               "Image → Plane of the cube → Go to plane…", ",  and  ."),

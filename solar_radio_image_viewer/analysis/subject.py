@@ -67,6 +67,11 @@ class Subject(NamedTuple):
     written: int = 0  # how often the files were written anew
     why: str = ""  # why it cannot be measured: "none", "server"
 
+    @property
+    def one_channel_in(self):
+        """Of how many channels of the cube one is among the ``channels``."""
+        return -(-self.channel_count // len(self.channels)) if self.channels else 1
+
 
 class _Seen(NamedTuple):
     """A region when it was last looked at."""

@@ -1,7 +1,8 @@
 """
-The numbers of a time-distance map: what the images have along a line, as
-measured, as what changed from image to image or over its median along time,
-and how that is put on the even grid of a plot.
+The numbers of the maps against time. Of a time-distance map: what the images
+have along a line, as measured, as what changed from image to image or over its
+median along time. Of a dynamic spectrum: what they have at each frequency. And
+how that is put on the even grid of a plot.
 """
 
 import warnings
@@ -13,6 +14,12 @@ from ..processing.ranges import compute_range
 
 AS_MEASURED, DIFFERENCE, RATIO = "as measured", "difference", "ratio"
 FLOOR = 3  # times the noise of an image: what a median is above to be divided by, as another image is (processing/series.difference)
+
+
+def _which(starts, ends, x):
+    """Which of the spans ``x`` is in, None if in none."""
+    at = int(np.searchsorted(starts, x, "right")) - 1
+    return at if at >= 0 and x < ends[at] else None
 
 
 class TimeMap(NamedTuple):
@@ -32,9 +39,7 @@ class TimeMap(NamedTuple):
     def at(self, x, y):
         """(which image is at ``x``, None if none is; which value along the
         line is nearest to ``y``)."""
-        image = int(np.searchsorted(self.starts, x, "right")) - 1
-        there = image >= 0 and x < self.ends[image]
-        return image if there else None, int(np.argmin(np.abs(self.places - y)))
+        return _which(self.starts, self.ends, x), int(np.argmin(np.abs(self.places - y)))
 
     def picture(self, across, up, size):
         """The map from ``across[0]`` to ``across[1]`` in time and ``up[0]`` to
@@ -44,6 +49,41 @@ class TimeMap(NamedTuple):
         return _on_grid(*spans(self.places), columns.T, up, size[1]).T
 
 
+class Row(NamedTuple):
+    """What the images at one frequency have."""
+
+    starts: np.ndarray  # as those of a TimeMap
+    ends: np.ndarray
+    values: np.ndarray
+
+
+class SpectrumMap(NamedTuple):
+    """Values against time and frequency: the images at each frequency have
+    times of their own."""
+
+    rows: tuple  # a Row for each frequency
+    places: np.ndarray  # where these are on their axis, ascending
+    gaps: tuple = ()  # after which of them others are missing
+
+    @property
+    def reach(self):
+        """(from, to) in frequency, to the edges of the outer rows."""
+        low, high = spans(self.places, self.gaps)
+        return float(low[0]), float(high[-1])
+
+    def at(self, x, y):
+        """(which row is nearest to ``y``; which of its images is at ``x``,
+        None if none is, or the row does not reach to ``y``)."""
+        row = int(np.argmin(np.abs(self.places - y)))
+        low, high = (edges[row] for edges in spans(self.places, self.gaps))
+        return row, _which(self.rows[row].starts, self.rows[row].ends, x) if low <= y <= high else None
+
+    def picture(self, across, up, size):
+        """As that of a TimeMap."""
+        columns = [_on_grid(row.starts, row.ends, row.values[:, np.newaxis], across, size[0]) for row in self.rows]
+        return _on_grid(*spans(self.places, self.gaps), np.concatenate(columns, axis=1).T, up, size[1]).T
+
+
 def usual_step(x, gaps=()):
     """From one of ``x`` to the next, as a rule; ``gaps`` are the numbers of
     the steps that are longer."""
@@ -51,10 +91,10 @@ def usual_step(x, gaps=()):
     return float(np.median(steps)) if len(steps) else 1.0
 
 
-def spans(x, gaps=()):
+def spans(x, gaps=(), step=None):
     """(from where, to where) each of ``x`` counts: half the way to its
-    neighbours; at a gap, and at the ends, half a usual step."""
-    halves, edge = np.diff(x) / 2, usual_step(x, gaps) / 2
+    neighbours; at a gap, and at the ends, half a usual ``step``."""
+    halves, edge = np.diff(x) / 2, (step or usual_step(x, gaps)) / 2
     halves[list(gaps)] = edge
     return x - np.concatenate([[edge], halves]), x + np.concatenate([halves, [edge]])
 
@@ -101,6 +141,50 @@ def shown_as(kind, values, noise, gaps=(), part=slice(None)):
         with np.errstate(invalid="ignore"):
             return values / np.where(median > (lost if lost > 0 else 0), median, np.nan)
     return values
+
+
+def over_median(values, part=slice(None)):
+    """``values`` over the median of the ``part`` of them, NaN where that is
+    not above zero."""
+    known = values[part][np.isfinite(values[part])]
+    median = np.median(known) if len(known) else np.nan
+    return values / (median if median > 0 else np.nan)
+
+
+def by_logarithm(places):
+    """Whether ``places``, ascending and above zero, are more evenly apart by
+    their logarithms."""
+    if len(places) < 3:
+        return False
+    steps, logarithms = np.diff(places), np.diff(np.log(places))
+    return bool(logarithms.std() / logarithms.mean() < steps.std() / steps.mean())
+
+
+def missing_between(places):
+    """After which of many ``places`` some are missing: the next is more than
+    2.5 usual steps away."""
+    steps = np.diff(places)
+    return tuple(np.flatnonzero(steps > 2.5 * np.median(steps)).tolist()) if len(places) >= 8 else ()
+
+
+def one_time(times, apart):
+    """What images of several frequencies are of one time: those less than
+    ``apart`` after the first of them. ``times`` has, for each frequency, those
+    of its images. Returns (the times, each the mean of its images';
+    [time, frequency]: which of the images there it is, -1 where there is none)."""
+    seconds = np.concatenate(times)
+    row = np.repeat(np.arange(len(times)), list(map(len, times)))
+    number = np.concatenate([np.arange(len(some)) for some in times])
+    groups, first = [], -np.inf  # {row: (its number, its time)}
+    for at in np.argsort(seconds, kind="stable").tolist():
+        if seconds[at] - first >= apart or row[at] in groups[-1]:
+            first = seconds[at]
+            groups.append({})
+        groups[-1][row[at]] = number[at], seconds[at]
+    images = np.full((len(groups), len(times)), -1)
+    for line, group in zip(images, groups):
+        line[list(group)] = [one for one, _time in group.values()]
+    return np.array([np.mean([time for _one, time in group.values()]) for group in groups]), images
 
 
 def usual_range(kind, values):

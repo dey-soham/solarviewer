@@ -173,9 +173,8 @@ class FrequencyAxis(Axis):
         return self.model.subject.channels_in.replace("Hz", "MHz") if self.channels else "MHz"
 
     def name(self):
-        name, subject = f"{CHANNELS_HAVE[self.unit][0]} ({self.unit})", self.model.subject
-        apart = -(-subject.channel_count // len(self.channels)) if self.channels else 1
-        return f"{name}, of one channel in {apart}" if apart > 1 else name
+        name, apart = f"{CHANNELS_HAVE[self.unit][0]} ({self.unit})", self.model.subject.one_channel_in
+        return f"{name}, of one channel in {apart}" if self.channels and apart > 1 else name
 
     def when(self, dated=False):
         """The time that is on screen, which the values are of; "" where the
@@ -200,8 +199,7 @@ class FrequencyAxis(Axis):
     def channels(self):
         """(which plane it is, Hz, or whatever they have) of each channel of
         the cube on screen, if the frequencies are those."""
-        several = len([track for track in self.model.tracks if track.frequency is not None]) > 1
-        subject = self.model.subject
+        several, subject = self.model.several_frequencies, self.model.subject
         return () if several or subject.channels_in != "Hz" and not self.of_light else subject.channels
 
     @property

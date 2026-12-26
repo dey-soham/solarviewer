@@ -11,11 +11,12 @@ against frequency.
 - ``model``: both together, with the frequency and the time range chosen, for
   the pages to show
 - ``page``: what the pages have in common; a page a module: ``light_curves``,
-  ``spectrum`` (with ``power_law``), ``time_distance`` (with ``time_map``, its
-  numbers, and ``speeds``). A new one is a module with a ``Page`` of its own,
-  and its name in ``window.PAGES``
-- ``plot``: the curves on screen, ``map_plot``: a time-distance map; ``along``:
-  going along their axis from image to image
+  ``spectrum`` (with ``power_law``), ``dynamic_spectrum``, ``time_distance``
+  (with ``speeds``), ``source_position`` (with ``places``). A new one is a
+  module with a ``Page`` of its own, and its name in ``window.PAGES``
+- ``map_page``: what those with a map have in common, ``time_map``: its numbers
+- ``plot``: the curves on screen, ``map_plot``: the maps; ``along``: going
+  along their axis from image to image
 - ``output``: what a page shows as a table, a CSV file or a figure
 - ``window``: the window itself
 

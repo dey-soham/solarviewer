@@ -6,6 +6,7 @@ picture of each may be kept with them (ui/previews.py).
 """
 
 import os
+import tempfile
 import threading
 
 from PyQt5.QtCore import QSettings
@@ -85,10 +86,11 @@ def recent_images():
 
 def in_own_cache(path):
     """Whether ``path`` is a file the application keeps for itself (one
-    downloaded from a server or from Helioviewer), which nobody would look
-    for or save beside."""
+    downloaded from a server or from Helioviewer, or made for the time it is
+    open), which nobody would look for or save beside."""
     root = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
-    return os.path.abspath(path).startswith(os.path.join(root, "solarviewer") + os.sep)
+    own = os.path.join(root, "solarviewer") + os.sep, os.path.join(tempfile.gettempdir(), "solarviewer_")
+    return os.path.abspath(path).startswith(own)
 
 
 def _put_first(path, key="recent_images"):

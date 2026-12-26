@@ -2,7 +2,7 @@
 
 ## Version 1.4.0
 
-*   **New**: composite images, a timeline that plays a folder with its light curve, the planes of a cube, difference images, time series, a Sun grid and other overlays, an export window for figures, an overview of a folder, sessions and a command palette.
+*   **New**: composite images, a timeline that plays a folder with its light curve, the planes of a cube, difference images, time series and dynamic spectra of the images, a Sun grid and other overlays, an export window for figures, an overview of a folder, sessions and a command palette.
 *   **Put right**: several numbers and positions that 1.3 gave wrong. Read the next section if you measured with it.
 *   **Better throughout**: every window was gone through, for its looks, its words and what it does when something fails.
 
@@ -51,6 +51,7 @@
 *   **Time Series Window** (**Tools > Time series…**, Ctrl+Shift+T): Measures all images of the open folder, or all planes of a cube of times, in the background, beside the main window. It follows the image you work with: another folder, Stokes product or region shows there by itself.
 *   **Light Curves**: A curve for each region and for the whole image, or for each frequency: peak, mean, flux density, brightness temperature, RMS or noise, linear or logarithmic, as measured or divided by the median.
 *   **Spectrum**: The same against frequency, at the time on screen or averaged over several, with a power law fitted to the band you choose, its index and error. Also over the channels or wavelengths of a cube.
+*   **Dynamic Spectrum**: The images at all frequencies as a map of time and frequency, of the whole image or of one region: the dynamic spectrum of a source by itself. Linear or logarithmic, as measured or divided by the median of each frequency. Click on it, and the image of that time and frequency is on screen. It opens in the dynamic spectrum viewer, and is saved for it as FITS.
 *   **Time–Distance**: Draw a line on the image, along the way of a burst or a jet, and see what passes along it in time. It is shown as measured, as a running difference or divided by the median. A line drawn over a track there gives its speed in the plane of the sky in km/s, with the error.
 *   **Source Position**: Where the source in a region is in every image, how far from the Sun's centre and how large, with the speed of a straight line through the places, which can be shown on the image. Every value has its error, the size is without the beam, and the window says when the source jumps or is cut by its region.
 *   **Linked Both Ways**: The image on screen is marked in the plots. Click a point, drag the mark or use the arrow keys to go to another.

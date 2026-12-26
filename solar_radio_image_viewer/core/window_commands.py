@@ -80,7 +80,7 @@ ALSO = {
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
     "Convert image format…": "fits casa",
-    "Time series…": "light curves spectra spectrum flux plot slit velocity source position centroid",
+    "Time series…": "light curves spectra dynamic spectrum flux plot slit velocity source position centroid",
     "Solar radio calculator…": "ephemeris",
     "Solar activity": "goes x-ray xray noaa eovsa stix flares cme events active regions sunspots catalog",
     "Solar data…": "jsoc vso fido euv",

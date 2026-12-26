@@ -1,0 +1,342 @@
+"""
+The page of the dynamic spectrum: what the whole image or a region of it
+measures, against time and frequency, as the colours of a map. The frequencies
+are those of the images or, where these have but one and are cubes, those of
+their channels.
+"""
+
+from typing import NamedTuple, Optional
+
+import numpy as np
+from PyQt5.QtWidgets import QPushButton
+
+from ..core.exports import FileKind
+from ..core.timeline import frequency_names
+from ..pipeline.spectra_common import write_replacing
+from .along import TimeAxis
+from .curves import CurvesPage
+from .map_page import MapPage, there_is
+from .map_plot import MapReading, SpectrumPlot
+from .model import Track
+from .output import Column, MapDrawing, Sheet, write_spectrum
+from .page import Missing, choice, iso_time
+from .time_map import (
+    AS_MEASURED,
+    Row,
+    SpectrumMap,
+    by_logarithm,
+    missing_between,
+    one_time,
+    over_median,
+    spans,
+    usual_range,
+    usual_step,
+)
+
+SPECTRUM_CSV = FileKind("CSV files, the spectrum shown", (".csv",))
+SPECTRUM_FITS = FileKind("FITS files, for the dynamic spectrum viewer", (".fits", ".fit", ".fts"))
+SPECTRUM = "spectrum"  # the one kind of map there is
+
+
+class Images(NamedTuple):
+    """The images at one frequency."""
+
+    track: Track
+    plane: Optional[int]  # of these cubes; None: the images are at that frequency
+    frequency: float  # Hz
+    name: str  # "46.28 MHz"
+
+
+class SpectrumAxis(TimeAxis):
+    """The times of the images. A click on the spectrum goes to the image of
+    that time and of that frequency."""
+
+    def _clicked(self, x, y):
+        if y is None:  # (the mark was let go)
+            super()._clicked(x, None)
+        else:
+            self.page.go_to(x, y)
+
+
+class DynamicSpectrumPage(MapPage, CurvesPage):
+    """The dynamic spectrum of one region, or of the whole image."""
+
+    name = "Dynamic spectrum"
+    tip = "What the whole image or a region measures, against time and frequency: the dynamic spectrum of a source"
+    region_tip = "Drag a box over a source on the image, for the dynamic spectrum of it alone"
+    copies = "Copy the numbers shown, to paste them into a spreadsheet (Ctrl+C)"
+    exports = "Save the spectrum as a figure for a paper: PNG, PDF or SVG"
+    saves = "Save the spectrum as a table (CSV), or as a FITS file for the dynamic spectrum viewer"
+    data_kinds = SPECTRUM_CSV, SPECTRUM_FITS
+    COLORMAPS = {SPECTRUM: ("timeSeries/spectrumColormap", "inferno")}
+    kind = SPECTRUM
+    _by_frequency = True  # (all of one region)
+
+    def __init__(self, model):
+        self.logarithmic = self.divided = False
+        self.map, self.unit = None, ""  # the one shown (a SpectrumMap), and what its values are in
+        self.images = ()  # those of each of its rows (Images)
+        super().__init__(model, SpectrumPlot())
+        self.axis = SpectrumAxis(self, self.plot)
+        self.plot.tell = self._tell
+
+    # --------------------------------------------------------- how it is made
+    def build_controls(self, column):
+        scale, self.scale_buttons = choice(
+            (
+                (False, "Linear", "The colours go by the values"),
+                (True, "Logarithmic", "The colours go by the logarithm of the values: what is faint shows beside a burst"),
+            ),
+            lambda on: self._choose("logarithmic", on),
+        )
+        divide, self.divide_buttons = choice(
+            (
+                (False, "As measured", "The values in their unit"),
+                (
+                    True, "÷ median",
+                    "Each frequency divided by its median over the time shown: what stays\n"
+                    "the same fades, and the frequencies can be compared",
+                ),
+            ),
+            lambda on: self._choose("divided", on),
+        )
+        column.addWidget(scale)
+        column.addWidget(divide)
+        self.build_colours(column)
+        self.build_region_box(column)
+        self.region_box.setToolTip("What the spectrum is of")
+
+    def build_list(self, column):
+        self.open_button = QPushButton("Open in the dynamic spectrum viewer")
+        self.open_button.setAutoDefault(False)
+        self.open_button.setToolTip(
+            "For drift rates, profiles, and to take out interference and the background.\nSave data… keeps the file"
+        )
+        self.open_button.clicked.connect(self._open_in_viewer)
+        column.addWidget(self.open_button)
+
+    def _choose(self, name, on):
+        setattr(self, name, on)
+        self.show_anew()
+
+    # ------------------------------------------------------- what is chosen
+    @property
+    def map_key(self):
+        return self.quantity, self.divided, self.unit
+
+    @property
+    def lowest(self):
+        return 0.0 if self.logarithmic else -np.inf
+
+    @property
+    def channels_there(self):
+        """(which plane it is, Hz) of each channel of the cubes, if the
+        frequencies are those."""
+        subject = self.model.subject
+        return () if self.model.several_frequencies or subject.channels_in != "Hz" else subject.channels
+
+    def channels(self):
+        return "mean" if self.channels_there else None  # (of all images chosen)
+
+    # ------------------------------------------------------- the spectrum
+    def missing(self):
+        what = "dynamic spectrum"
+        return super().missing() or self._one_image(what) or self._one_frequency(what, self.channels_there)
+
+    def has_numbers(self):
+        return self.map is not None and any(np.isfinite(row.values).any() for row in self.map.rows)
+
+    def _unknown(self):
+        missing = super()._unknown()
+        if missing is not None or not self.logarithmic or not self.has_numbers():
+            return missing
+        if any((row.values > 0).any() for row in self.map.rows):
+            return None
+        return Missing("No value here is above zero: there are no logarithms.", "Show it linear", self._show_linear)
+
+    def _show_linear(self):
+        self.scale_buttons[False].setChecked(True)
+        self._choose("logarithmic", False)
+
+    def _find_images(self):
+        """The Images at each frequency, the lowest first."""
+        tracks, channels = self.model.chosen, self.channels_there
+        if channels:
+            names = frequency_names([frequency for _plane, frequency in channels])
+            return tuple(Images(tracks[0], plane, frequency, name) for (plane, frequency), name in zip(channels, names))
+        return tuple(Images(track, None, track.frequency, track.name) for track in tracks if track.frequency is not None)
+
+    def _find_map(self):
+        """The SpectrumMap of what is known by now, its unit and the range of
+        its colours."""
+        model = self.model
+        self.map, self.images, self.unit = None, (), ""
+        if self._missing or model.series is None:
+            return
+        self.images = self._find_images()
+        region, tracks = self._region, [images.track for images in self.images]
+        found = {plane: model.values(region, self.quantity, plane) for plane in {images.plane for images in self.images}}
+        shown = [model.places_in(track) for track in tracks]
+        rows = [found[images.plane][0][images.track.places] for images in self.images]
+        if self.divided:
+            rows = [over_median(values, slice(part.start, part.stop)) for values, part in zip(rows, shown)]
+        else:
+            units = (unit for values, unit in (found[images.plane] for images in self.images) if np.isfinite(values).any())
+            self.unit = next(units, "")
+        step = self._step(tracks)
+        self.map = SpectrumMap(
+            tuple(Row(*spans(track.x, track.gaps, step if len(track.x) < 2 else None), values) for track, values in zip(tracks, rows)),
+            np.log10(self._mhz) if self._logarithmic_axis else self._mhz, missing_between(self._mhz),
+        )
+        seen = np.concatenate([values[part.start : part.stop] for values, part in zip(rows, shown)])
+        typed = self.ranges.get(self.map_key)
+        if typed is None or typed[0] <= self.lowest:
+            typed = usual_range(AS_MEASURED, seen[seen > 0] if self.logarithmic else seen)
+        self.levels = (1.0, 10.0) if self.logarithmic and typed[0] <= 0 else typed  # (nothing is above zero)
+
+    @staticmethod
+    def _step(tracks):
+        """From an image to the next, as a rule."""
+        steps = [usual_step(track.x, track.gaps) for track in tracks if len(track.x) > 1]
+        return float(np.median(steps)) if steps else 1.0
+
+    @property
+    def _mhz(self):
+        return np.array([images.frequency for images in self.images]) / 1e6
+
+    @property
+    def _logarithmic_axis(self):
+        """The frequencies stand on it as evenly as they can."""
+        return by_logarithm(self._mhz)
+
+    @property
+    def values_name(self):
+        return f"{self.label} / median" if self.divided else self.label
+
+    def draw(self):
+        model, plot = self.model, self.plot
+        self._offer_regions(True)
+        self._find_map()
+        track = model.track_on_screen()
+        plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
+        apart = model.subject.one_channel_in if self.channels_there else 1
+        plot.name_values(f"Frequency of one channel in {apart}" if apart > 1 else "Frequency", "MHz", False)
+        plot.getAxis("left").set_scale(bool(self.images) and self._logarithmic_axis, 1.0)
+        plot.getAxis("bottom").numbered = not model.timed
+        plot.name_axis(self.axis.name())
+        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part, self.logarithmic)
+        self.show_colours()
+        self.open_button.setEnabled(model.timed and self.has_numbers())
+        self.move()
+
+    def move(self):
+        self.plot.marks.level = self._level_on_screen()
+        self.axis.mark_on_screen()
+
+    def _level_on_screen(self):
+        """How far up the frequency on screen is, or None."""
+        model = self.model
+        if self.map is None or model.on_screen is None:
+            return None
+        if self.channels_there:
+            at = model.subject.channel
+        else:
+            frequency = model.series.frequency_of(model.on_screen)
+            at = next((at for at, images in enumerate(self.images) if images.frequency == frequency), None)
+        return None if at is None else float(self.map.places[at])
+
+    def show_values(self, where="", at=None):
+        """(The spectrum says what there is under the mouse.)"""
+
+    def _tell(self, x, y):
+        row, image = self.map.at(x, y)
+        if image is None:
+            return None
+        images, value = self.images[row], self.value_text(self.map.rows[row].values[image])
+        return MapReading(x, y, self.axis.text_at(images.track.x[image]), (
+            ("Frequency", images.name), (self.values_name, f"{value} {self.unit}".rstrip()),
+        ))
+
+    def go_to(self, x, y):
+        """Have the image of that time and that frequency on screen: the one
+        nearest to them."""
+        row, _image = self.map.at(x, y)
+        track, plane, *_what = self.images[row]
+        if plane is not None and plane != self.model.subject.settings.plane:
+            self.model.go_to_plane(plane)
+        self.model.go_to(int(track.places[np.argmin(np.abs(track.x - x))]))
+
+    # ------------------------------------------------- what of it is written down
+    def _table(self):
+        """(the time of each row, in seconds or as the images' numbers; the
+        values [time, frequency]) of the time shown."""
+        parts = [self.model.places_in(images.track) for images in self.images]
+        times = [images.track.x[part.start : part.stop] for images, part in zip(self.images, parts)]
+        when, which = one_time(times, self._step([images.track for images in self.images]) / 2)
+        values = np.full(which.shape, np.nan)
+        for column, (row, part) in enumerate(zip(self.map.rows, parts)):
+            there = which[:, column] >= 0
+            values[there, column] = row.values[part.start : part.stop][which[there, column]]
+        return when, values
+
+    def _said(self):
+        """What the numbers are, for a file's head."""
+        region = self._region
+        what = f"Spectrum: {self.label.lower()} of {region.name if region else 'the whole image'}"
+        if self.channels_there:
+            what += f", in {len(self.images):,} channels of each cube"
+        if self.divided:
+            what += ", divided at each frequency by the median over this time range"
+        said = [*self.said_first((self.quantity,)), what]
+        if region is not None:
+            said.append(self.said_of(region))
+        said.append(f"Unit: {self.unit or 1}")
+        if self.model.timed:
+            said.append("Times: images less than half a step apart stand together, at the mean of their times")
+        places = set()
+        for images in self.images:
+            part = self.model.places_in(images.track)
+            places.update(images.track.places[part.start : part.stop].tolist())
+        return (*said, *self.said_last([region], sorted(places)))
+
+    def sheet(self, all_quantities=False):
+        """A row for each time, and a column for each frequency."""
+        when, values = self._table()
+        if self.model.timed:
+            first = Column("time_utc", "Time (UTC)", [iso_time(x) for x in when])
+        else:
+            first = Column("image", "Image", when)
+        columns = (
+            Column(f"{mhz:.7g}", f"{mhz:.7g} MHz", column) for mhz, column in zip(self._mhz.tolist(), values.T)
+        )
+        return Sheet((*self._said(), "The name of a column is its frequency in MHz"), (first, *columns))
+
+    def written_as(self, kind):
+        if kind is not SPECTRUM_FITS:
+            return super().written_as(kind)
+        (when, values), mhz, unit, said = self._table(), self._mhz, self.unit, self._said()
+        return lambda path: write_spectrum(path, when, mhz, values, unit, said)
+
+    def why_not_written_as(self, kind):
+        if kind is SPECTRUM_FITS and not self.model.timed:
+            return "The images have no times, and a dynamic spectrum in a FITS file needs them. Save it as CSV."
+        return ""
+
+    def stem(self):
+        region = self._region
+        return "_".join([super().stem(), *(region.name.lower().split() if region else ())])
+
+    def _open_in_viewer(self):
+        """The spectrum as a file of its own, in the dynamic spectrum viewer."""
+        path = self.model.own_file(f"{self.stem()}.fits")
+        write_replacing(path, self.written_as(SPECTRUM_FITS), lambda: False)
+        self.model.open_spectrum(path)
+
+    def drawing(self):
+        region = self._region
+        name = f"{self.values_name}, {region.name}" if region else self.values_name
+        return MapDrawing(
+            self.map, self.plot.in_sight, self.axis.name(), self.plot.values_label,
+            f"{name} ({self.unit})" if self.unit else name, self.levels, there_is(self.colormaps[self.kind]),
+            timed=self.model.timed, by_logarithm=self.logarithmic, frequencies=self._logarithmic_axis,
+        )

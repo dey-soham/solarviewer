@@ -42,7 +42,7 @@
 ### 📏 Measuring
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
-- **Time series** — Light curves, spectra, time–distance maps and the position of a source through all images of a folder
+- **Time series** — Light curves, spectra, the dynamic spectrum of a region, time–distance maps and the position of a source through all images of a folder
 - **Source fitting** — 2D Gaussian fit with the size deconvolved from the beam
 - **Ruler and profiles** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
@@ -343,7 +343,7 @@ Options:
 #### Measuring
 - **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
 - **Image > Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
-- **Time series…** (Ctrl+Shift+T) — Light curves, spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
+- **Time series…** (Ctrl+Shift+T) — Light curves, spectra, dynamic spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
 - **Ruler and Profile** — A distance, a cut through the image; Esc gives up
 - **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
 

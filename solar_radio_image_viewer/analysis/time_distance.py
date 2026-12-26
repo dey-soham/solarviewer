@@ -3,78 +3,32 @@ The page of time-distance maps: what the images have along a line drawn on
 them, against time, and the speed of what moves along it.
 """
 
-import matplotlib
 import numpy as np
 from PyQt5 import sip
-from PyQt5.QtCore import QSettings, QSize, Qt
-from PyQt5.QtGui import QIcon, QImage, QPainter, QPainterPath
+from PyQt5.QtCore import QSize, Qt
+from PyQt5.QtGui import QIcon
 from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolButton, QVBoxLayout, QWidget
 
 from ..core.exports import FileKind
-from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
+from ..processing.colormaps import DIVERGING
 from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
 from ..ui.icons import themed_icon
-from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
-from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS, themed
-from ..ui.widgets import NumberEdit, kicker, kicker_row, link_button
-from ..utils.saved_settings import saved
+from ..ui.widgets import kicker, kicker_row
 from .along import TimeAxis
+from .map_page import MapPage, there_is
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
-from .page import Missing, Page, choice, iso_time, length_choice, show_length_unit
+from .page import Missing, choice, iso_time, length_choice, show_length_unit
 from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
 SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
-# The colormap of each kind of map: (the setting, its value until one is chosen)
-COLORMAPS = {
-    AS_MEASURED: ("timeSeries/mapColormap", "viridis"),
-    DIFFERENCE: ("timeSeries/differenceColormap", DIVERGING),
-    RATIO: ("timeSeries/mapColormap", "viridis"),
-}
 WIDEST = 199  # px across the line
 DRAW = "Draw a line on the image"
-
-
-def there_is(name):
-    """The colormap ``name``, or "viridis" where there is none of that name."""
-    if name not in matplotlib.colormaps:  # (one of sunpy's, if anything)
-        ensure_solar_colormaps()
-    return name if name in matplotlib.colormaps else "viridis"
-
-
-def colours_of(name):
-    """The colormap ``name`` as RGBA bytes [256, 4]."""
-    return matplotlib.colormaps[there_is(name)](np.linspace(0, 1, 256), bytes=True)
-
-
-class ColourStrip(QWidget):
-    """The colours of a map, from the lowest value to the highest."""
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedHeight(10)
-        self._colours = None
-        self.setToolTip("The colours of the map, from the value at the left to that at the right")
-
-    def show_colours(self, colours):
-        self._colours = colours
-        self.update()
-
-    def paintEvent(self, _event):
-        if self._colours is None:
-            return
-        painter, path = QPainter(self), QPainterPath()
-        painter.setRenderHint(QPainter.Antialiasing)
-        path.addRoundedRect(0, 0, self.width(), self.height(), 3, 3)
-        painter.setClipPath(path)
-        painter.setOpacity(1.0 if self.isEnabled() else 0.4)
-        painter.drawImage(self.rect(), QImage(self._colours.tobytes(), 256, 1, 1024, QImage.Format_RGBA8888))
-        painter.end()
 
 
 class SpeedList(QWidget):
@@ -134,7 +88,7 @@ class SpeedList(QWidget):
             button.setAccessibleName(f"Remove speed {number}")
 
 
-class TimeDistancePage(Page):
+class TimeDistancePage(MapPage):
     """The map of the images at the frequency on screen, or at the one
     chosen."""
 
@@ -158,13 +112,16 @@ class TimeDistancePage(Page):
     exports = "Save the map with its speeds as a figure for a paper: PNG, PDF or SVG"
     finds = LINE
     layer_class = LineLayer
+    COLORMAPS = {
+        AS_MEASURED: ("timeSeries/mapColormap", "viridis"),
+        DIFFERENCE: ("timeSeries/differenceColormap", DIVERGING),
+        RATIO: ("timeSeries/mapColormap", "viridis"),
+    }
+    range_tip = "The range from the 1st to the 99th percentile of the map, as far below zero as above for a difference"
 
     def __init__(self, model):
-        self.colormaps = {kind: saved(*setting) for kind, setting in COLORMAPS.items()}
-        self.ranges = {}  # (kind of map, unit) -> (low, high) that was typed
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
-        self.levels = (0.0, 1.0)
         self._selected = None  # the Speed whose line was clicked last
         self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
@@ -177,32 +134,7 @@ class TimeDistancePage(Page):
 
     # --------------------------------------------------------- how it is made
     def build_controls(self, column):
-        self.colormap_box = ColormapSelector(self, RADIO_COLORMAPS, sorted(matplotlib.colormaps))
-        self.colormap_box.combo.setAccessibleName("Colormap")
-        self.colormap_box.combo.setToolTip("The colours of the map")
-        self.colormap_box.colormapSelected.connect(self._choose_colormap)
-        self.strip = ColourStrip()
-        self.range_edits = low, high = NumberEdit(np.nan, figures=4), NumberEdit(np.nan, figures=4)
-        self.auto_button = link_button("Auto", self._range_by_itself)
-        self.auto_button.setAutoDefault(False)
-        self.auto_button.setToolTip("The range from the 1st to the 99th percentile of the map, as far below zero as above for a difference")
-        ends = QHBoxLayout()
-        ends.setSpacing(SPACE_XS)
-        for edit, name, which in ((low, "Lowest value", "lowest"), (high, "Highest value", "highest")):
-            edit.setAccessibleName(name)
-            edit.setToolTip(f"The value drawn in the {which} colour")
-            edit.editingFinished.connect(self._range_typed)
-        high.setAlignment(Qt.AlignRight)
-        ends.addWidget(low, 1)
-        ends.addWidget(self.auto_button)
-        ends.addWidget(high, 1)
-        colours = QVBoxLayout()
-        colours.setSpacing(SPACE_S)
-        for item in (self.colormap_box, self.strip):
-            colours.addWidget(item)
-        colours.addLayout(ends)
-        column.addLayout(colours)
-
+        self.build_colours(column)
         head, self.length_label = kicker_row("Line")
         self.draw_button = QPushButton(DRAW)
         self.draw_button.setAutoDefault(False)
@@ -244,6 +176,14 @@ class TimeDistancePage(Page):
 
     # ------------------------------------------------------- what is chosen
     @property
+    def kind(self):
+        return self.quantity
+
+    @property
+    def map_key(self):
+        return self.quantity, self.unit
+
+    @property
     def _line(self):
         """The line of the pane (tools/distance_line.DistanceLine), or None."""
         return self.model.pane.distance_line if self.model.pane is not None else None
@@ -251,26 +191,6 @@ class TimeDistancePage(Page):
     @property
     def _track(self):
         return self.model.track_on_screen()
-
-    def _choose_colormap(self, name):
-        setting, _first = COLORMAPS[self.quantity]
-        for kind, (one, _first) in COLORMAPS.items():
-            if one == setting:
-                self.colormaps[kind] = name
-        QSettings("SolarViewer", "SolarViewer").setValue(setting, name)
-        self.show_anew()
-
-    def _range_typed(self):
-        low, high = (edit.value() for edit in self.range_edits)
-        if low < high and (low, high) != self.levels:
-            self.ranges[self.quantity, self.unit] = low, high
-            self.show_anew()
-        else:
-            self._show_levels()
-
-    def _range_by_itself(self):
-        self.ranges.pop((self.quantity, self.unit), None)
-        self.show_anew()
 
     def _choose_width(self, width):
         if self._line is not None and width != self._line.width:
@@ -355,7 +275,7 @@ class TimeDistancePage(Page):
         if unit == "px":
             self.length_unit = unit
         self.map = TimeMap(*spans(track.x, track.gaps), distance * self._per_length, values)
-        self.levels = self.ranges.get((self.quantity, self.unit)) or usual_range(self.quantity, values[shown.start : shown.stop])
+        self.levels = self.ranges.get(self.map_key) or usual_range(self.quantity, values[shown.start : shown.stop])
 
     @property
     def _radius(self):
@@ -372,30 +292,21 @@ class TimeDistancePage(Page):
         model, plot, line = self.model, self.plot, self._line
         model.put_line()
         self._find_map()
-        track, kind = self._track, self.quantity
+        track = self._track
         self.quantity_label.setText(track.name if track is not None and len(model.chosen) > 1 else "")
         plot.step = usual_step(track.x, track.gaps) if track is not None else 0.0
         plot.drags_speed = model.timed and self._drags_speed
         plot.name_values("Distance along the line", self.length_unit, False)
         plot.getAxis("bottom").numbered = not model.timed
         plot.name_axis(self.axis.name())
-        plot.show_map(self.map, self.levels, colours_of(self.colormaps[kind]), model.whole, model.part)
-        self.colormap_box.current_colormap = self.colormaps[kind]
-        self.colormap_box.offer(DIFFERENCE_COLORMAPS if kind == DIFFERENCE else RADIO_COLORMAPS)
-        self._show_levels()
+        plot.show_map(self.map, self.levels, self.colours, model.whole, model.part)
+        self.show_colours()
         self.width_box.blockSignals(True)
         self.width_box.setValue(line.width if line is not None else 1)
         self.width_box.blockSignals(False)
         self.length_label.setText(self._length_text())
         self._show_speeds()
         self.move()
-
-    def _show_levels(self):
-        self.strip.show_colours(colours_of(self.colormaps[self.quantity]))
-        for edit, value in zip(self.range_edits, self.levels):
-            if not edit.hasFocus() or edit.value() == value or not edit.isModified():
-                edit.setValue(value)
-        self.auto_button.setEnabled((self.quantity, self.unit) in self.ranges)
 
     def _length_text(self):
         return "" if self.map is None else f"{self._length(self.map.places[-1])} long"

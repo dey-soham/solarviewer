@@ -45,7 +45,7 @@ from .speeds import (
     speed_text,
     told_otherwise,
 )
-from .time_distance import colours_of
+from .map_page import colours_of
 
 CENTROID, GAUSSIAN = "centroid", "fit"  # as SOURCE_QUANTITIES has their names
 SIZES = ("major", "minor")  # a Gaussian has them

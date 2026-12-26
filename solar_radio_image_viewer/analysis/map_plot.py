@@ -1,6 +1,7 @@
 """
-The time-distance map on screen: time across, the distance along the line up,
-and the speeds that were measured on it.
+The maps on screen, with the time across: a time-distance map has the distance
+along the line up, and the speeds that were measured on it; a dynamic spectrum
+the frequencies.
 """
 
 import math
@@ -13,10 +14,11 @@ from PyQt5.QtGui import QColor, QFont, QFontMetricsF, QPainterPath, QPen
 
 from ..tools.geometry import segment_distance
 from ..ui.styles import FONT_SMALL, SPACE_S, SPACE_XS
-from .plot import NEAR, Marks, SeriesPlot
+from .plot import NEAR, FrequenciesUp, Marks, SeriesPlot
 
 GRIP = 34  # px from its foot, that the mark is dragged by where a drag draws a speed
 LEAST = 4  # px, of a line that is drawn
+RING = 5  # px, the radius of that round the image on screen
 SEEN = QColor(255, 255, 255)  # lines on the map, whatever its colours, over ...
 SHADOW = QColor(0, 0, 0, 150)
 
@@ -38,11 +40,14 @@ class MapReading(NamedTuple):
     rows: tuple  # (name, text) of the rest
 
 
-def coloured(values, levels, colours):
+def coloured(values, levels, colours, logarithmic=False):
     """``values`` as RGBA bytes: ``colours`` [256, 4] from ``levels[0]`` to
-    ``levels[1]``; nothing where there is no value."""
+    ``levels[1]``, evenly or by the logarithm; nothing where there is no value."""
     low, high = levels
     with np.errstate(invalid="ignore"):
+        if logarithmic:
+            values = np.log(np.maximum(values, low))  # (what has none is below the lowest)
+            low, high = math.log(low), math.log(high)
         at = np.clip((values - low) * (255.0 / (high - low)), 0, 255)
     known = np.isfinite(at)
     picture = colours[np.where(known, at, 0).astype(np.uint8)]
@@ -121,9 +126,10 @@ class MapMarks(Marks):
             painter.drawText(disc, Qt.AlignCenter, streak.name)
 
     def _paint_mark(self, painter, palette, ground):
-        x = round(self._plot._screen(self.mark).x()) + 0.5
-        self._stroke(painter, QPointF(x, ground.top()), QPointF(x, ground.bottom()), 1)
+        """(Its line is seen on the map whatever the theme is.)"""
         super()._paint_mark(painter, palette, ground)
+        x = round(self._plot._screen(self.mark).x()) + 0.5
+        self._stroke(painter, QPointF(x, ground.top()), QPointF(x, ground.bottom() - self.KNOB - 1), 1)
 
     def _paint_reading(self, painter, palette, ground):
         reading, at = self.reading, self._plot._screen(self.reading.x, self.reading.y)
@@ -135,6 +141,21 @@ class MapMarks(Marks):
                 painter.setPen(QPen(colour, width))
                 painter.drawLine(start, end)
         self._paint_box(painter, palette, ground, at.x(), reading.title, [(None, *row) for row in reading.rows])
+
+
+class SpectrumMarks(MapMarks):
+    """The image on screen is at a ``level``, too: that of its frequency."""
+
+    def _paint_more(self, painter, palette, ground):
+        """(Nothing else.)"""
+
+    def _paint_mark(self, painter, palette, ground):
+        super()._paint_mark(painter, palette, ground)
+        if self.level is not None:
+            painter.setBrush(Qt.NoBrush)
+            for colour, width in ((SHADOW, 4.4), (SEEN, 2.0)):
+                painter.setPen(QPen(colour, width))
+                painter.drawEllipse(self._plot._screen(self.mark, self.level), RING, RING)
 
 
 class MapPlot(SeriesPlot):
@@ -152,6 +173,7 @@ class MapPlot(SeriesPlot):
     map = _image = None
     streaks, selected = (), None
     drags_speed = True  # a drag draws the line of a speed; else it chooses a part of the time
+    by_logarithm = False  # the colours go by it
     _held = None  # what the mouse has of a line: (which streak, which end or None for all of it, from where, its ends)
     _dragged = None  # (which streak, its ends) meanwhile
 
@@ -164,10 +186,10 @@ class MapPlot(SeriesPlot):
         self.addItem(self._image, ignoreBounds=True)
 
     # -------------------------------------------------------- what it shows
-    def show_map(self, map_, levels, colours, whole, view=None):
-        """Draw ``map_``, a time_map.TimeMap (None: there is none), with
+    def show_map(self, map_, levels, colours, whole, view=None, by_logarithm=False):
+        """Draw ``map_``, one of time_map (None: there is none), with
         ``colours`` from ``levels[0]`` to ``levels[1]``, over the time ``view``."""
-        self.map, self.levels, self.colours = map_, levels, colours
+        self.map, self.levels, self.colours, self.by_logarithm = map_, levels, colours, by_logarithm
         self.whole, self.view = whole, view or whole
         self._draw()
 
@@ -211,7 +233,7 @@ class MapPlot(SeriesPlot):
         size = [max(1, round(length * ratio)) for length in (box.width(), box.height())]
         (left, right), (low, high) = self.in_sight, self.map.reach
         cells = self.map.picture((left, right), (low, high), size)
-        self._image.setImage(coloured(cells, self.levels, self.colours), autoLevels=False)
+        self._image.setImage(coloured(cells, self.levels, self.colours, self.by_logarithm), autoLevels=False)
         self._image.setRect(QRectF(left, low, right - left, high - low))
 
     # -------------------------------------------------------- the mouse
@@ -293,3 +315,14 @@ class MapPlot(SeriesPlot):
             if math.hypot(stop.x() - start.x(), stop.y() - start.y()) > LEAST:
                 self.line_drawn.emit(which, ends)
         self._read_again()
+
+
+class SpectrumPlot(MapPlot):
+    """A dynamic spectrum. ``clicked`` has the place up as well: that of the
+    frequency, where the click was on the map."""
+
+    over, values_axis = SpectrumMarks, FrequenciesUp
+    drags_speed = False
+
+    def _point_at(self, scene_position):
+        return self._place(scene_position)[1] if self.map is not None else None

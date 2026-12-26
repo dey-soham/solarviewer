@@ -6,11 +6,12 @@ figure for a paper.
 
 import csv
 import math
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 import matplotlib.patheffects as effects
 import numpy as np
 from matplotlib.collections import LineCollection
+from matplotlib.colors import LogNorm, Normalize
 from matplotlib.text import Text
 from matplotlib.ticker import FixedLocator, Formatter, FuncFormatter, NullFormatter
 
@@ -69,6 +70,39 @@ def write_csv(path, sheet):
         writer.writerows(sheet.rows)
 
 
+def write_spectrum(path, seconds, mhz, values, unit, head):
+    """A dynamic spectrum as the FITS file that the dynamic spectrum viewer
+    opens: ``values`` [time, frequency] at the MJD ``seconds`` and the ``mhz``.
+    What they are, the lines of ``head``, is in its history."""
+    from astropy.io import fits
+    from astropy.time import Time
+
+    times = Time(seconds / 86400, format="mjd", scale="utc", precision=3)
+    image = fits.PrimaryHDU(np.asarray(values, np.float32))
+    header = image.header
+    if unit:
+        header["BUNIT"] = _ascii(unit)
+    header["DATE-OBS"] = times[0].isot, "time of the first image (UTC)"
+    header["DATE-END"] = times[-1].isot, "time of the last image (UTC)"
+    header["COMMENT"] = "Axis0 = time (see TIME_AXIS), Axis1 = frequency (see FREQ_AXIS)"
+    for line in head:
+        header.add_history(_ascii(line))
+    image.name = "DYNAMIC_SPECTRUM"
+    axes = [
+        fits.BinTableHDU.from_columns([
+            fits.Column("TIME_MJD", "D", "d", array=times.mjd), fits.Column("UTC", "23A", array=times.iso),
+        ], name="TIME_AXIS"),
+        fits.BinTableHDU.from_columns([fits.Column("FREQ_MHz", "D", "MHz", array=np.asarray(mhz, float))], name="FREQ_AXIS"),
+    ]
+    fits.HDUList([image, *axes]).writeto(path, overwrite=True)
+
+
+def _ascii(text):
+    """(All that a FITS header takes.)"""
+    text = text.replace("–", "-").replace("·", "|").replace("÷", "/").replace("×", "x")
+    return text.encode("ascii", "replace").decode("ascii")
+
+
 def as_text(sheet):
     """For the clipboard: a spreadsheet takes it as cells."""
     lines = ["\t".join(column.title for column in sheet.columns)]
@@ -91,17 +125,19 @@ class Drawing(NamedTuple):
 
 
 class MapDrawing(NamedTuple):
-    """A time-distance map, for a figure on white."""
+    """A time-distance map or a dynamic spectrum, for a figure on white."""
 
-    map: object  # a time_map.TimeMap
+    map: object  # a TimeMap or a SpectrumMap of time_map
     view: tuple  # (from, to) in time
     axis: str  # the name of the times
-    distance: str  # that of the distances, with their unit
+    up: str  # that of the distances, or of the frequencies, with their unit
     values: str  # and of the values
     levels: tuple  # (low, high), what the ends of the colormap stand for
     colormap: str
     streaks: tuple = ()  # of map_plot.Streak
     timed: bool = False
+    by_logarithm: bool = False  # the colours go by that of the values
+    frequencies: Optional[bool] = None  # these are up, in MHz (False) or by their log10 (True)
 
 
 class _Evenly(Formatter):
@@ -142,16 +178,24 @@ def _name_axis(ax, d):
 def _draw_map(ax, d):
     (left, right), (low, high) = _place(d, d.view), d.map.reach
     cells = d.map.picture(d.view, (low, high), (COLUMNS, ROWS))
+    if d.by_logarithm:
+        cells = np.maximum(cells, d.levels[0])  # (as on screen: what has no logarithm is below the lowest)
     image = ax.imshow(
         cells.T, origin="lower", aspect="auto", interpolation="nearest", extent=(left, right, low, high),
-        cmap=d.colormap, vmin=d.levels[0], vmax=d.levels[1],
+        cmap=d.colormap, norm=(LogNorm if d.by_logarithm else Normalize)(*d.levels),
     )
     ends = ax.figure.colorbar(image, ax=ax, pad=0.02, extend="neither")
     ends.set_label(d.values)
-    ends.ax.yaxis.set_major_formatter(_Evenly())
-    ax.yaxis.set_major_formatter(_Evenly())
+    if d.by_logarithm:
+        _by_logarithm(ends.ax.yaxis, d.levels)
+    else:
+        ends.ax.yaxis.set_major_formatter(_Evenly())
+    if d.frequencies is None:
+        ax.yaxis.set_major_formatter(_Evenly())
+    else:
+        name_frequencies(ax.yaxis, logarithmic=d.frequencies)
     _name_axis(ax, d)
-    ax.set_ylabel(d.distance)
+    ax.set_ylabel(d.up)
     plain([ax, ends.ax])
     for streak in d.streaks:
         (x1, y1), (x2, y2) = streak.ends
@@ -160,6 +204,14 @@ def _draw_map(ax, d):
             path_effects=[effects.Stroke(linewidth=2.8, foreground="black", alpha=0.6), effects.Normal()],
         )
     _name_streaks(ax, d)
+
+
+def _by_logarithm(axis, reach):
+    """The values of a logarithmic ``axis`` from ``reach[0]`` to ``reach[1]``
+    are written at round ones."""
+    axis.set_major_locator(FixedLocator(log_ticks(*np.log10(reach), size=400, apart=30)))
+    axis.set_major_formatter(FuncFormatter(lambda value, _at: readable_number(value, 6)))
+    axis.set_minor_formatter(NullFormatter())
 
 
 def _name_streaks(ax, d):
@@ -209,9 +261,7 @@ def _draw_curves(ax, d):
             ), autolim=False)
     if d.logarithmic:
         ax.set_yscale("log", nonpositive="mask")
-        ax.yaxis.set_major_locator(FixedLocator(log_ticks(*np.log10(ax.get_ylim()), size=400, apart=30)))
-        ax.yaxis.set_major_formatter(FuncFormatter(lambda value, _at: readable_number(value, 6)))
-        ax.yaxis.set_minor_formatter(NullFormatter())
+        _by_logarithm(ax.yaxis, ax.get_ylim())
     else:
         ax.yaxis.set_major_formatter(_Evenly())
     room = 0.01 * (high - low) or 0.5
