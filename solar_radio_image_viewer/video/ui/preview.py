@@ -262,10 +262,15 @@ class PreviewRenderer(QObject):
         first and shown frames, or all of them where all are read (see
         creator.scan_keys)."""
         from ...processing.fits_io import is_casa_image
+        from ..composite import frames_to_scan
         from ..creator import _convert_one, scan_keys
 
         target = options.get("coordinates") or "native"
-        indices = range(len(files)) if scan_keys(files, options) else sorted({0, index})
+        scans = set(scan_keys(files, options))
+        if scans - {"composite"}:
+            indices = range(len(files))
+        else:  # (of a composite one frame is read, unless all have one range)
+            indices = sorted({0, index}.union(frames_to_scan(options) if scans else ()))
         difference = options.get("difference_files") or []
         paths = [files[i] for i in indices] + [difference[i] for i in indices if i < len(difference)]
         paths = list(dict.fromkeys(paths))
