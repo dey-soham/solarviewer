@@ -502,7 +502,11 @@ def _draw_frame(
     if cmap not in plt.colormaps():
         ensure_solar_colormaps()
     if frame.img is None:
-        frame.img = ax.imshow(data, cmap=cmap, norm=norm, origin="lower", interpolation="none")
+        # (what gets its colours are the pixels of the frame, not first all those of the image: of one of
+        # 4096 x 4096 pixels that is half a GB in each of the processes, and the frame is the same)
+        frame.img = ax.imshow(
+            data, cmap=cmap, norm=norm, origin="lower", interpolation="none", interpolation_stage="data"
+        )
         if painted:
             draw_as(frame.img, lambda: frame.drawing)
     else:
