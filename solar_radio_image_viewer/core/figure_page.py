@@ -328,7 +328,9 @@ class _Panel:
         axis at the left or that of the colorbar."""
         image, names = self.axes.bbox, []
         if hasattr(self.axes, "coords"):
-            names += [c._axislabels for c in self.axes.coords if c.get_axislabel() and "l" in c.get_axislabel_position()]
+            named = [c for c in self.axes.coords if c.get_axislabel() and "l" in c.get_axislabel_position()]
+            # (older versions of astropy have it without the underscore)
+            names += [getattr(c, "_axislabels", None) or c.axislabels for c in named]
         elif self.axes.get_ylabel():
             names.append(self.axes.yaxis.label)
         if self.colorbar is not None and self.colorbar.ax.get_ylabel():
