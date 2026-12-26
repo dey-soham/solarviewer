@@ -67,7 +67,7 @@ def _opened(state):
     """The ``state`` the window opened with as text, less what follows from the
     time that was on screen, the ranges, the files and the field of a composite,
     and from the plane of a cube."""
-    state, taken = {**state, "plane": None}, state.get("composite")
+    state, taken = {**state, "plane": None, "region_image": ""}, state.get("composite")
     if taken:
         images = {
             name: [{**image, "path": ""} for image in taken["composite"][name]] for name in ("layers", "pictures")
@@ -171,6 +171,7 @@ class PresetsMixin:
             "rms_box": self.rms_box,
             "line_plot_curves": self.line_plot_curves,
             "curve_box": self.curve_box,
+            "region_image": self._region_image,
             "excluded_frames": sorted(self._excluded_frames),
             "solar_disk_style": self.solar_disk_style,
             "beam_style": self.beam_style,
@@ -227,6 +228,7 @@ class PresetsMixin:
             # Settings saved with the min/max timeline: its peak and minimum
             self.line_plot_check.setChecked(True)
             self.line_plot_curves = [dict(c) for c in default_line_plot()["curves"]]
+        self._region_image = state.get("region_image") or ""
         self._show_curves()
         for name, defaults in (
             ("solar_disk_style", DEFAULT_SOLAR_DISK_STYLE),

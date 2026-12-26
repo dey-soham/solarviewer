@@ -928,6 +928,7 @@ class RenderingMixin:
             wcs_kind(wcs),
             wcs,
             dict(getattr(self, "current_header", None) or {}),
+            still=self.timeline.turns_along,
         )
 
     def _carry_marks(self, view, shape, wcs, header):

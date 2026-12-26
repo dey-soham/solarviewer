@@ -411,6 +411,8 @@ class OverlaysTabMixin:
     def _set_curve_box(self, box):
         """The box of the line plot (x_min, x_max, y_min, y_max), or None: the
         curves of a box are then of the region shown."""
+        if box and not self.region_enabled.isChecked():
+            self._count_from_frame()
         self.curve_box = tuple(int(v) for v in box) if box else None
         if self.curve_box:
             x_min, x_max, y_min, y_max = self.curve_box

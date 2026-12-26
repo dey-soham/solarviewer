@@ -130,6 +130,12 @@ class Curtain:
         if self._pane.page is not None:
             self._pane.page.player.redrawn(self._pane)
 
+    def series_known(self):
+        """How the view goes from image to image may be another (Place.sun)."""
+        now = self.place and self._place_now()
+        if now and now.sun != self.place.sun:
+            self.redrawn()
+
     def _place_now(self):
         pane = self._pane
         ax = pane._nav_axes()

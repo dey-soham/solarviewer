@@ -145,6 +145,7 @@ class VideoCreationDialog(
         self._preview_request = 0
         self._preview_shown = 0
         self._preview_geometry = None  # of the frame shown (creator.process_image)
+        self._region_image = ""  # the one the region is in pixels of, if that is not the first
         self._last_preview_frame = None
         self._notice = "", 0  # see show_status_message
         self._facts = []  # what kinds of images there are (frame_data.ImageFacts)

@@ -45,7 +45,8 @@ from ..processing.plot_style import (
     title_height,
 )
 from ..processing.ranges import about_no_change, compute_range, display_range
-from ..processing.sky_view import label_sky_axes
+from ..processing.series_frames import read_frames, turn_along
+from ..processing.sky_view import label_sky_axes, suns_middle
 from ..processing.sun_artists import remove_from
 from ..processing.workers import process_pool_executor
 from .composite import (
@@ -428,7 +429,7 @@ def process_image(
 
         # The region shown, and its lower left corner in the full image (for
         # WCS and contours)
-        shift = _rotation_shift(options, header, report)
+        shift = _region_shift(options, header, report)
         whole = data
         drawing = None
         try:
@@ -1008,7 +1009,10 @@ _LOOK_OPTIONS = {
 _LAYER_LOOK = {
     f"{sign}_{what}" for sign in ("pos", "neg") for what in ("color", "linewidth", "linestyle")
 } | {"label", "show_labels"}
-_REGION_OPTIONS = {"region_enabled", "x_min", "x_max", "y_min", "y_max", "track_rotation"}
+_REGION_OPTIONS = {
+    "region_enabled", "region_frame", "x_min", "x_max", "y_min", "y_max", "sun_reference", "track_reference",
+    "track_rotation",
+}
 
 
 def scan_keys(files, options):
@@ -1119,7 +1123,7 @@ def _scan_one(args):
     except FrameError as e:
         logger.warning(f"{file_name(path)} {e}")
         return i, result
-    shift = _rotation_shift(options, header) if needs & {"range", "curves"} else (0, 0)
+    shift = _region_shift(options, header) if needs & {"range", "curves"} else (0, 0)
 
     if "levels" in needs:
         scales = result["levels"] = {}
@@ -1445,12 +1449,14 @@ class _PngFrames:
         pass
 
 
-def _rotation_shift(options, header, report=None):
-    """(dx, dy) pixels by which a region following solar rotation has moved
-    in the image with ``header`` since the reference image. ``report(message)``
-    hears why it stays where it is."""
+def _region_shift(options, header, report=None):
+    """(dx, dy) pixels by which the region, and the line plot's box, lie further
+    along in the image with ``header`` than in the one they were chosen in (see
+    _keep_on_sun): in Solar XY they stay at their place on the Sun, which moves
+    through images that are all of one place in the sky, or follow its rotation.
+    ``report(message)`` hears why they do not follow that."""
     if not (options.get("track_rotation") and options.get("region_enabled")):
-        return 0, 0
+        return _sun_shift(options, header)
 
     def stays(reason):
         if report:
@@ -1484,6 +1490,51 @@ def _rotation_shift(options, header, report=None):
         return stays(str(e))
 
 
+def _sun_shift(options, header):
+    """How many pixels the Sun's middle is from where options["sun_reference"]
+    has it, in the image with ``header``; (0, 0) without that."""
+    before = options.get("sun_reference")
+    now = _suns_middle(header) if before else None
+    return tuple(round(new - old) for new, old in zip(now, before)) if now else (0, 0)
+
+
+def _suns_middle(header):
+    """The pixel (x, y) of the Sun's middle in an image in Solar XY, else None."""
+    from astropy.wcs import WCS
+
+    return suns_middle(WCS(header, naxis=2)) if coordinate_type(header) == "hpc" else None
+
+
+def _keep_on_sun(files, options, source, header):
+    """Say in ``options`` where on the Sun the region and the line plot's box
+    are: they are in pixels of the image options["region_frame"] of ``files``, else
+    of the first, ``source`` with ``header``. In images that go along with the
+    Sun's rotation themselves they stay at these."""
+    for known in ("track_reference", "sun_reference"):
+        options.pop(known, None)
+    chosen_in = options.get("region_frame") or 0
+    if coordinate_type(header) != "hpc" or not (
+        options.get("region_enabled") or (line_plot_options(options) or {}).get("box")
+    ):
+        return
+    if 0 < chosen_in < len(files):
+        with suppress(Exception):  # (one that cannot be read, or was not fetched yet)
+            another = frame_file(files[chosen_in], options)
+            source, header = another, fits_header(another)
+    if options.get("track_rotation") and options.get("region_enabled"):
+        options["track_reference"] = {
+            "file": source,
+            "center": (
+                (options["x_min"] + options["x_max"]) / 2,
+                (options["y_min"] + options["y_max"]) / 2,
+            ),
+        }
+        return
+    cubes = list(dict.fromkeys(cube_of(path)[0] for path in files))
+    if not (read_frames(cubes[:1])[0].pointing and turn_along(read_frames(cubes))):
+        options["sun_reference"] = _suns_middle(header)
+
+
 def region_bounds(options, shape, shift=(0, 0), beyond=False):
     """(x_min, x_max, y_min, y_max), inclusive, of the region shown in an
     image of ``shape`` (rows, columns), moved by ``shift`` pixels; None if
@@ -1514,15 +1565,23 @@ def region_bounds(options, shape, shift=(0, 0), beyond=False):
 
 def crop_region(data, options, header=None, shift=None):
     """(data cut to the region shown, its lower left corner (x, y) in
-    ``data``). The region follows solar rotation if chosen (needs the
-    frame's ``header``, or the ``shift`` from _rotation_shift)."""
+    ``data``). The region moves as _region_shift has it (which needs the
+    frame's ``header``, or gave the ``shift``): where it goes over the edge of the
+    image it is blank there, so that all frames are of one part of the Sun."""
     if shift is None:
-        shift = _rotation_shift(options, header)
+        shift = _region_shift(options, header)
     bounds = region_bounds(options, data.shape, shift)
     if bounds is None:
         return data, (0, 0)
     x_min, x_max, y_min, y_max = bounds
-    return data[y_min : y_max + 1, x_min : x_max + 1], (x_min, y_min)
+    shown = data[y_min : y_max + 1, x_min : x_max + 1]
+    if any(shift):
+        left, right, bottom, top = region_bounds(options, data.shape, shift, beyond=True)
+        beyond = (y_min - bottom, top - y_max), (x_min - left, right - x_max)
+        if np.any(beyond):
+            shown = np.pad(shown.astype(np.result_type(shown, np.float32)), beyond, constant_values=np.nan)
+            x_min, y_min = left, bottom
+    return shown, (x_min, y_min)
 
 
 def pixels_in_view(limits, size):
@@ -1608,7 +1667,8 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         found = _scan_frames(files, options, {"composite"}, executor, scan_progress)
         found = [one["composite"] for one in found if "composite" in one]
         options["composite_shared"] = shared_by_all(found, options, shape)
-    if painted and not options.get("region_enabled", False):
+    whole_view = painted and not options.get("region_enabled", False)
+    if whole_view:
         # (all there is to see is more than the image, or can be)
         whole = zip(("x_min", "x_max", "y_min", "y_max"), options["composite_shared"]["whole"])
         options.update(whole, region_enabled=True)
@@ -1632,17 +1692,8 @@ def prepare_video_options(files, options, executor=None, scan_progress=None):
         shape = options["region_height"], options["region_width"]
         logger.info(f"Region: {shape[1]}x{shape[0]} pixels")
 
-    # A region following solar rotation: its centre in the first image
-    options.pop("track_reference", None)
-    if options.get("track_rotation") and options.get("region_enabled"):
-        if coordinate_type(header) == "hpc":
-            options["track_reference"] = {
-                "file": source,
-                "center": (
-                    (options["x_min"] + options["x_max"]) / 2,
-                    (options["y_min"] + options["y_max"]) / 2,
-                ),
-            }
+    if not whole_view:
+        _keep_on_sun(files, options, source, header)
 
     # One frame size for the whole video, from the first image (or region)
     if "frame_size" not in options:
@@ -1902,6 +1953,8 @@ def create_video(
         - lower_percentile, upper_percentile : what modes 1 and 2 span
         - region_enabled, x_min, x_max, y_min, y_max : only these pixels
           (inclusive) of the images
+        - region_frame : which image the region is in pixels of (0: the first);
+          in Solar XY it stays at its place on the Sun in the others
         - track_rotation : the region moves with the Sun's rotation
         - timestamp, frame_number, filename : lines over the image
         - show_solar_disk, show_beam, show_grid, show_sun_grid, show_scale_bar

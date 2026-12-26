@@ -44,6 +44,9 @@ class KeptView(NamedTuple):
     wcs: object  # its 2D WCS, or None
     header: dict  # its FITS header, {} without one
     another: bool = False  # whether a file of another time may replace it
+    # The images go along with the Sun's rotation (series_frames.turn_along):
+    # it stays at its pixels, which are of one place on the Sun's surface
+    still: bool = False
 
 
 def wcs_kind(wcs):
@@ -338,7 +341,7 @@ def suns_middle(wcs):
 
 def goes_with_the_sun(view):
     """Whether ``view`` moves with the Sun from image to image (limits_for)."""
-    return not _whole(view) and suns_middle(view.wcs) is not None
+    return not (view.still or _whole(view)) and suns_middle(view.wcs) is not None
 
 
 def _on_image(limits, shape):
@@ -350,12 +353,12 @@ def _shift(view, shape, wcs):
     """How many pixels further along x and y the places that ``view`` showed
     are in the image of ``shape`` and ``wcs``, in pixels like those of its own:
     in Solar XY as far as the Sun's middle is, for the Sun moves on through
-    images that are all of one place in RA/Dec; else as far as that of a
-    ``turned`` image is. None if the image is of another size."""
+    images that are all of one place in RA/Dec (a ``still`` one stays); else as
+    far as that of a ``turned`` image is. None if the image is of another size."""
     if shape != tuple(view.shape) and not (view.turned and nearby_size(view, shape)):
         return None
     before, now = suns_middle(view.wcs), suns_middle(wcs)
-    if before and now:
+    if before and now and not view.still:
         # (each step as it is, however small: many of them add up)
         return tuple(new - old if abs(new - old) > 1e-9 else 0 for new, old in zip(now, before))
     return tuple((new - old) / 2 for new, old in zip(shape, view.shape))

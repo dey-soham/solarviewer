@@ -28,6 +28,7 @@ from .image_meta import (
     pixel_scales_deg,
     pixel_size,
     plane_frequency,
+    pointing,
     record_time,
     sky_axes,
     sky_frame,
@@ -76,6 +77,7 @@ class Frame(NamedTuple):
     origin: tuple = ()  # of an image without a frequency: what tells it from those of other instruments
     channels: tuple = ()  # of a cube with several: the lowest and the highest of their frequencies
     cell: tuple = ()  # the size of its pixels on the sky, in arcsec along x and along y; () if it does not say
+    pointing: tuple = ()  # Solar X and Y of its middle in arcsec, of a FITS image in these
 
     @property
     def grid(self):
@@ -94,6 +96,32 @@ def same_places(grid, other):
     return grid[:2] == other[:2] and all(
         abs(one - another) * max(grid[:2]) <= another for one, another in zip(grid[2:], other[2:])
     )
+
+
+# How fast the Sun turns, as it is seen from the Earth, in radians a second
+_TURNS = math.radians(13.2) / 86400
+_RADIUS = 960  # of the Sun, in arcsec
+
+
+def turn_along(frames):
+    """Whether the images of ``frames`` (one size of pixels given) go along with
+    the Sun's rotation, as cut-outs do that follow an active region: what was at
+    a pixel of the first is nearer to that pixel in the others than to the Solar
+    X and Y at which it was. Whole images do not, nor those of one place in the
+    sky, through which the Sun moves fifteen times as fast."""
+    frames = [frame for frame in frames if frame.pointing and frame.time is not None]
+    if len(frames) < 2:
+        return False
+    (x, y), began = frames[0].pointing, frames[0].time
+    across = math.sqrt(max(_RADIUS**2 - y**2, 0))
+    if abs(x) >= across:  # (it looks past the Sun)
+        return False
+    from_pixels = from_place = 0
+    for frame in frames[1:]:
+        turned = across * math.sin(math.asin(x / across) + _TURNS * (frame.time - began).total_seconds()) - x
+        from_pixels += math.hypot(frame.pointing[0] - x - turned, frame.pointing[1] - y)
+        from_place += abs(turned)
+    return from_pixels < from_place / 2
 
 
 def why(error):
@@ -171,6 +199,7 @@ def header_frame(path, header):
             origin=_origin(header) if frequency is None else (),
             channels=_channels(header_planes(header)),
             cell=pixel_size(header),
+            pointing=pointing(header),
         )
     except Exception as e:
         return Frame(path, error=why(e))
@@ -322,6 +351,7 @@ class Series:
         self._at = {}  # which of the frequencies -> its images, in time order
         for index in self._order:
             self._at.setdefault(self._group[index], []).append(index)
+        self._along = {}  # what turns_along says of some of them
         self._timed = {}  # the same with a time alone: (seconds, indices)
         for group, found in self._at.items():
             timed = [i for i in found if self._seconds[i] is not None]
@@ -347,6 +377,18 @@ class Series:
         """The index of the image ``path`` (the first, if it is there twice),
         or None. Paths are compared as absolute ones, links not followed."""
         return self._index.get(os.path.abspath(path))
+
+    def turns_along(self, index):
+        """Whether the image ``index`` is one of several that go along with the
+        Sun's rotation (turn_along)."""
+        own = self._frames[index]
+        if not own.pointing:
+            return False
+        like = own.grid, own.origin, self._group[index]
+        if like not in self._along:
+            at = (i for i in self._at[self._group[index]] if (self._frames[i].grid, self._frames[i].origin) == like[:2])
+            self._along[like] = turn_along([self._frames[i] for i in at])
+        return self._along[like]
 
     def frequency_of(self, index):
         """Which of ``frequencies`` the image ``index`` is at, or None."""

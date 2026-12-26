@@ -539,11 +539,11 @@ class DisplayTabMixin:
             return None
         return self._reference_job(reference_range, mode)
 
-    def _reference_job(self, job, *args, quiet=False):
+    def _reference_job(self, job, *args, path=None, quiet=False):
         """``job(path, options, *args)`` (a function of creator) on the image
-        of the frame shown, in the worker process; None if it can't be read
-        (and a message, unless ``quiet``) or was cancelled."""
-        path, options = self.reference_image, self._video_options()
+        ``path``, else that of the frame shown, in the worker process; None if
+        it can't be read (and a message, unless ``quiet``) or was cancelled."""
+        path, options = path or self.reference_image, self._video_options()
         try:
             # (with it, the image subtracted from it in a difference movie)
             files, _ = self._video_files(options)

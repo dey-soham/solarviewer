@@ -340,9 +340,22 @@ class Model(QObject):
             QSettings("SolarViewer", "SolarViewer").setValue(FOLLOW_SUN[0], on)
             self._chosen_anew()
 
+    @property
+    def moves(self):
+        """Whether the regions, and the line, are moved with the Sun: not
+        through images that go along with its rotation themselves."""
+        return self.follow and not self._turns_along()
+
+    def _turns_along(self):
+        shown = self.pane.source_path() if self.series is not None and self.pane is not None else ""
+        place = self.series.index_of(shown) if shown else None
+        return place is not None and self.series.turns_along(place)
+
     def why_not_follow(self):
         """Why the regions, or the line, cannot follow the Sun through these
         images, or ""."""
+        if self.follow and self._turns_along():
+            return "These images follow the Sun's rotation themselves: at the same pixels it is the same place on the Sun"
         for name, table in self.tables() if self.follow else ():
             for note, count in list(table.said.items()):
                 if note.startswith(NOT_MOVED) and count == np.count_nonzero(table.done):
@@ -381,7 +394,7 @@ class Model(QObject):
         if not spec:
             return None
         grid = self._grid_of(drawn.image)
-        if not self.follow:
+        if not self.moves:
             return Job(settings, spec, finds=finds, grid=grid)
         return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, grid=grid)
 
@@ -411,7 +424,7 @@ class Model(QObject):
         if not points:
             return None
         return Job(
-            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow, line.drawn.plane,
+            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.moves, line.drawn.plane,
             self._grid_of(line.drawn.image),
         )
 

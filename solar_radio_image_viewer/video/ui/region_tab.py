@@ -27,6 +27,7 @@ class RegionTabMixin:
             "(as after dragging a box on the preview)"
         )
         self.region_enabled.toggled.connect(self._follow_region_choices)
+        self.region_enabled.toggled.connect(self._count_from_frame)
         form.addRow(self.region_enabled)
 
         def pixel(value):
@@ -130,22 +131,29 @@ class RegionTabMixin:
         enable_with_reason(
             self.track_rotation_check,
             region and self._on_solar_xy(),
-            "Move the region with the Sun's differential rotation from the first\n"
-            "frame, so that a feature on the disk stays in view",
+            "Move the region with the Sun's differential rotation, so that a\n"
+            "feature on the disk stays in view. Off, it stays at its Solar X and Y",
             "Needs Solar X and Y: choose Helioprojective coordinates on the Display tab"
             if region
             else "Moves a region: show only a part of the image first",
         )
 
+    def _count_from_frame(self, chosen=True):
+        """A region, or a box of the line plot, was ``chosen`` where there was
+        neither: it is in pixels of the image of the frame shown."""
+        if chosen and self.curve_box is None:
+            self._region_image = self.reference_image or ""
+
     def _keep_boxes_on_sky(self, *_):
         """Other coordinates were chosen: the region and the line plot's box,
         in pixels of the image as it was, go where they are on the sky."""
         before, self._boxes_are_in = self._boxes_are_in, self.coordinates_combo.currentData()
-        region, box = self._current_region(), self.curve_box
-        if before == self._boxes_are_in or not self._preview_files or not (region or box):
+        region, box, files = self._current_region(), self.curve_box, self._preview_files
+        if before == self._boxes_are_in or not files or not (region or box):
             return
         self._preview_timer.stop()  # (no frame of the region where it was)
-        moved = self._reference_job(boxes_in_coordinates, before, [region, box], quiet=True)
+        chosen_in = self._region_image if self._region_image in files else files[0]
+        moved = self._reference_job(boxes_in_coordinates, before, [region, box], path=chosen_in, quiet=True)
         if moved is not None:
             if region:
                 self._set_region(moved[0])

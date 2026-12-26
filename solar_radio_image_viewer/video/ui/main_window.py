@@ -248,5 +248,7 @@ class MainWindowMixin:
             bounds += [seen[0] * factor, seen[1] * factor + factor - 1]
         if zoomed:
             self._set_region(bounds)
+            at = tab.place_on_screen()
+            self._region_image = tab._file_list[at] if at >= 0 else tab.source_path()
         else:
             self.region_enabled.setChecked(False)

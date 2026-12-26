@@ -479,6 +479,7 @@ class PaneTimeline(QObject):
         self._signed.update((one[0], one) for one in signed.values() if one is not None)
         self._anew = (self._anew - set(signed)).intersection(self._files)
         self._pane.know_beside(self._files, series)
+        self._pane.curtain.series_known()
         if growing:
             self._growing_soon.start()
         self._arrange()
@@ -732,6 +733,14 @@ class PaneTimeline(QObject):
         cube = pane.source_path() if self.along_planes else ""
         return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
 
+    @property
+    def turns_along(self):
+        """Whether the image on screen is one of several that go along with the
+        Sun's rotation (series_frames.turn_along): the view, and what is marked
+        on it, stay at their pixels."""
+        index = None if self._series is None else self._series.index_of(self._pane.source_path() or "")
+        return index is not None and self._series.turns_along(index)
+
     def _grid_on_screen(self):
         """What pixels the file on screen has (Frame.grid), None if it is not known."""
         step, frames = self._on_screen(), () if self._series is None else self._series.frames
@@ -743,7 +752,7 @@ class PaneTimeline(QObject):
         XY, else that of the image, if it is turned to other coordinates. None:
         they stay at their pixels."""
         pane, converted = self._pane, self._pane.converted_to()[0] is not None
-        if frame_kind(pane) == "solar" and (converted or not self.along_planes):
+        if frame_kind(pane) == "solar" and (converted or not self.along_planes) and not self.turns_along:
             return to_pixel(pane, 0, 0)
         nx, ny = pane.current_image_data.shape
         return (nx / 2, ny / 2) if converted else None

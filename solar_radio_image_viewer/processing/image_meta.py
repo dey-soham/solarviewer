@@ -271,24 +271,56 @@ def pixel_size(header):
     ``header``, in arcsec along x and along y, however they are turned; () if
     it does not say (as coordinates/sky_grid.sky_wcs has it, for thousands of
     headers)."""
-    frame = header_frame(header)
-    usual = "arcsec" if frame == "solar" else "deg"
-    units = [_ARCSEC.get(str(header.get(f"CUNIT{axis}") or usual).strip().lower()) for axis in (1, 2)]
-    if frame is None or None in units:
-        return ()
-    matrix = "CD1_1" in header or "CD1_2" in header
+    steps = _sky_steps(header)
+    return () if steps is None else tuple(round(float(size), 6) for size in np.hypot(*steps))
 
-    def step(row, column):
-        """How far a pixel along ``column`` goes along the axis ``row`` of the sky."""
-        if matrix:
-            return units[row - 1] * float(header.get(f"CD{row}_{column}", 0.0))
-        turn = float(header.get(f"PC{row}_{column}", row == column))
-        return units[row - 1] * float(header.get(f"CDELT{row}", 1.0)) * turn
+
+def pointing(header):
+    """Solar X and Y in arcsec of the middle of the image with this FITS
+    ``header``; () if it is not in these, or does not say. (For thousands of
+    headers: as on a flat sky, which near the Sun is less than a pixel off.)"""
+    steps = _sky_steps(header) if header_frame(header) == "solar" else None
+    if steps is None:
+        return ()
+    try:
+        away = [(float(header[f"NAXIS{axis}"]) + 1) / 2 - float(header.get(f"CRPIX{axis}", 0)) for axis in (1, 2)]
+        start = [_arcsec(header, axis) * float(header.get(f"CRVAL{axis}", 0)) for axis in (1, 2)]
+    except (KeyError, TypeError, ValueError):
+        return ()
+    middle = start + steps @ away
+    return tuple(round(float(value), 3) for value in middle) if np.isfinite(middle).all() else ()
+
+
+def _arcsec(header, axis):
+    """How many arcsec the unit of the sky ``axis`` (1 or 2) of a FITS
+    ``header`` has; None if it is no angle."""
+    usual = "arcsec" if header_frame(header) == "solar" else "deg"
+    return _ARCSEC.get(str(header.get(f"CUNIT{axis}") or usual).strip().lower())
+
+
+def _sky_steps(header):
+    """How far in arcsec one pixel along x and one along y go along the two sky
+    axes of a FITS ``header``: a 2x2 matrix of which each is a column. None if
+    it does not say."""
+    units = [_arcsec(header, axis) for axis in (1, 2)]
+    if header_frame(header) is None or None in units:
+        return None
+
+    def matrix(name, diagonal):
+        return [
+            [float(header.get(f"{name}{row}_{column}", diagonal * (row == column))) for column in (1, 2)] for row in (1, 2)
+        ]
 
     try:
-        return tuple(round(math.hypot(step(1, column), step(2, column)), 6) for column in (1, 2))
+        if "CD1_1" in header or "CD1_2" in header:
+            return np.diag(units) @ matrix("CD", 0)
+        sizes = np.diag([unit * float(header.get(f"CDELT{axis}", 1)) for axis, unit in enumerate(units, 1)])
+        angle = math.radians(float(header.get("CROTA2") or 0))
+        if angle and "PC1_1" not in header and "PC1_2" not in header:
+            return np.array([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]]) @ sizes
+        return sizes @ matrix("PC", 1)
     except (TypeError, ValueError):  # (words, where a number should be)
-        return ()
+        return None
 
 
 def beam_in_pixels(major, minor, angle, steps, solar=False):

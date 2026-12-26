@@ -43,7 +43,7 @@ from .maps import unit_factor
 from .planes import image_planes
 from .rms import calm_noise
 from .series import Series, difference, read_frame, read_frames
-from .series_frames import CUT_SHORT, cut_short, why
+from .series_frames import CUT_SHORT, cut_short, same_places, turn_along, why
 from .stokes import missing_planes, unit_name, uses_rms
 from .temp_files import session_folder
 
@@ -579,7 +579,7 @@ def laid_on(path, plane, shown, source, moved):
     Sun has not ``moved`` between them; else a file that goes when the block
     ends. Raises NotAlike if it cannot be laid there."""
     turned = shown[0] != source and sky_frame(shown[0]) != sky_frame(source)
-    if not turned and _same_pixels(path, source) and not moved:
+    if not turned and (_same_pixels(path, source) or _turned_along(path, source)) and not moved:
         yield path, plane, ""
         return
     from ..coordinates.same_place import lay_on
@@ -636,6 +636,14 @@ def _same_pixels(path, source):
         and np.all(np.abs(np.subtract(one["cdelt"], other["cdelt"])[:2]) * reach < SAME_PLACE * step)
         and np.all(np.abs(np.subtract(one["pc"], other["pc"])[:2, :2]) * reach < SAME_PLACE)
     )
+
+
+def _turned_along(path, source):
+    """Whether the images ``path`` and ``source`` went along with the Sun's
+    rotation from the one to the other, so far that the same pixels are nearer
+    to one place on its surface than the same Solar X and Y."""
+    frames = read_frame(path), read_frame(source)
+    return same_places(*(frame.grid for frame in frames)) and turn_along(frames)
 
 
 def _sky_part(record):
