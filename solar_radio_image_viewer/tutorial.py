@@ -1691,8 +1691,9 @@ def to_html(text, palette):
             )
         elif match.group("menu"):
             names = [
-                unbroken(html.escape(n.strip(), quote=False)).replace(" ", "&nbsp;")
-                for n in match.group("menu").split(ARROW)
+                # (a long one breaks at its spaces, for the smallest window to have room for it)
+                unbroken(html.escape(name, quote=False)).replace(" ", " " if len(name) > 18 else "&nbsp;")
+                for name in map(str.strip, match.group("menu").split(ARROW))
             ]
             parts.append("<b>" + f"&nbsp;{ARROW} ".join(names) + "</b>")
             if match.group("keys"):
