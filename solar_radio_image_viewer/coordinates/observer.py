@@ -51,6 +51,20 @@ _OLD_CARRINGTON = 0.0819  # degrees that Carrington's longitude is too high by i
 EARTH_TURNS = 7.292115e-5  # radians a second
 
 
+def _header_site(header):
+    """Where the FITS ``header`` says the telescope was (its OBSGEO-X, -Y and
+    -Z), or None if it says nothing that can be: a station's place in its
+    array, say. From the Earth's centre that is its radius or more, though one
+    of the three may be small (LOFAR is 461 km from the plane of Greenwich)."""
+    try:
+        place = [float(header[f"OBSGEO-{axis}"]) for axis in "XYZ"]
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not np.linalg.norm(place) > 6e6:  # (nor NaN)
+        return None
+    return EarthLocation.from_geocentric(*place, unit=u.m)
+
+
 def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observatory=None):
     if not fits_file or os.path.isdir(fits_file):
         header = {}  # no file, or a CASA image: it has no OBSGEO keywords to read
@@ -81,20 +95,15 @@ def get_Earthlocation(fits_file="", lat=None, long=None, height=None, observator
         POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
 
     if lat is None or long is None or height is None:
-        try:
-            x = header["OBSGEO-X"]
-            y = header["OBSGEO-Y"]
-            z = header["OBSGEO-Z"]
-            if abs(x) > 1e6 and abs(y) > 1e6 and abs(z) > 1e6:
-                POS = EarthLocation.from_geocentric(x, y, z, unit=u.m)
-            else:
-                logger.warning("Invalid telescope position in the header: looking the observatory up")
+        POS = _header_site(header)
+        if POS is None and "OBSGEO-X" in header:
+            logger.warning("Invalid telescope position in the header: looking the observatory up")
+            try:
                 lat, long, height, observatory = _casa_telescope(fits_file)
                 POS = EarthLocation.from_geodetic(lon=long, lat=lat, height=height)
-        except KeyError:
-            pass  # no OBSGEO keywords: not an error, _seen_from has a backup
-        except Exception as e:
-            logger.error(f"{str(e)}")
+            except Exception as e:
+                logger.error(f"{str(e)}")
+        # (no OBSGEO keywords: not an error, _seen_from has a backup)
     return POS
 
 
@@ -312,13 +321,7 @@ def site_in_header(header):
     name = str(header.get("TELESCOP") or "").strip()
     if name.upper() in KNOWN_OBSERVATORIES:
         return get_Earthlocation(observatory=name)
-    try:
-        x, y, z = (float(header[f"OBSGEO-{axis}"]) for axis in "XYZ")
-    except (KeyError, TypeError, ValueError):
-        return None
-    if min(abs(x), abs(y), abs(z)) <= 1e6:
-        return None  # (a station's place in its array, as LOFAR has it)
-    return EarthLocation.from_geocentric(x, y, z, unit=u.m)
+    return _header_site(header)
 
 
 def solar_axes(observer, obstime):
