@@ -29,7 +29,6 @@ import time
 from dataclasses import dataclass, field, asdict
 from typing import List, Optional
 
-JOBS_SUBDIR = ".solarviewer/dynspec_jobs"
 JOB_NAME = "solarviewer-dynspec"
 logger = logging.getLogger(__name__)
 
