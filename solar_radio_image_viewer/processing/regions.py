@@ -38,6 +38,30 @@ def region_reach(shape, corners, angle):
     return ((x1 + x2) / 2, (y1 + y2) / 2), reach
 
 
+def _upright(box):
+    """Whether the edges of a box run along the rows and columns of pixels, to
+    a quarter of one."""
+    _x, _y, width, height, angle = box
+    return abs(math.sin(math.radians(angle))) * max(width, height) / 2 < 0.25
+
+
+def with_its_pixels(box, moved):
+    """Where a rectangle is that a turn, or pixels of another size, take from
+    ``box`` to ``moved`` (each its middle x and y, width, height and angle),
+    for it to hold what it held. Upright it holds whole rows and columns, those
+    its edges run through too, and so reaches half a pixel further on each side
+    than they say: a small one lost a seventh of its flux by being turned."""
+    x, y, width, height, angle = moved
+    if _upright(box):
+        scales = [now / then for now, then in ((width, box[2]), (height, box[3])) if then] or [1.0]
+        width, height = width + scales[0], height + scales[-1]
+    if _upright(moved):
+        columns, rows = (max(1, round(size)) for size in (width, height))
+        left, low = round(x - (columns - 1) / 2), round(y - (rows - 1) / 2)
+        x, y, width, height, angle = left + (columns - 1) / 2, low + (rows - 1) / 2, columns - 1, rows - 1, 0.0
+    return x, y, width, height, angle
+
+
 def region_pixels(shape, corners, angle, size):
     """The pixels a region holds of an image of ``size`` [x, y]: the box they
     are in (x1, x2, y1, y2; the ends excluded), and which of the box's pixels

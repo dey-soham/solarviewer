@@ -28,7 +28,7 @@ from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 
 from PyQt5 import sip
-from PyQt5.QtCore import QEventLoop, Qt, QTimer
+from PyQt5.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer
 from PyQt5.QtWidgets import (
     QApplication,
     QDialog,
@@ -37,6 +37,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QProgressBar,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..processing.workers import import_modules, process_pool_executor
@@ -200,6 +201,37 @@ class _WaitDialog(QDialog):
         layout.addWidget(buttons)
 
 
+class _KeysOf(QObject):
+    """Lets no window but that of ``dialog`` have a shortcut."""
+
+    def __init__(self, dialog):
+        super().__init__()
+        self._dialog = dialog
+
+    def eventFilter(self, receiver, event):
+        if event.type() != QEvent.Shortcut:
+            return False
+        return not (isinstance(receiver, QWidget) and receiver.window() is self._dialog)
+
+
+@contextmanager
+def only_dialog(dialog):
+    """The ``with`` block shows ``dialog``, a modal one, while the window
+    waits, and handles the events: no other window gets any input, and no pill
+    says the same again. The keys pressed before the dialog was there come as
+    soon as it is, and Qt does not hold shortcuts off a window behind a modal
+    one as it does all else: it only asks which is the active one, and that
+    changes a moment later. ] pressed again would open the next image once
+    more, in the middle of opening it, and Ctrl+W close its tab."""
+    app, keys = QApplication.instance(), _KeysOf(dialog)
+    app.installEventFilter(keys)
+    try:
+        with pills_held():
+            yield
+    finally:
+        app.removeEventFilter(keys)
+
+
 def _wait_with_dialog(parent, label, future, on_cancel):
     """Wait handling events, the (modal) dialog holding off other input.
 
@@ -214,9 +246,9 @@ def _wait_with_dialog(parent, label, future, on_cancel):
     cancelled = []
     # Cancel, Escape and closing the dialog all reject it
     dialog.rejected.connect(lambda: cancelled.append(True))
-    dialog.show()
     try:
-        with pills_held():
+        with only_dialog(dialog):
+            dialog.show()
             while not future.done() and not cancelled:
                 loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
     finally:
@@ -288,9 +320,9 @@ class _WholeWork:
             self._dialog = _WaitDialog(self._parent, self._label)
             self._dialog.rejected.connect(self._cancel)
             self._dialog.progress.show()
-            self._dialog.show()
-            self._held = pills_held()
+            self._held = only_dialog(self._dialog)
             self._held.__enter__()
+            self._dialog.show()
         if self._dialog is not None and not self._cancelled:
             self._dialog.text.setText(self._label)
             self._dialog.progress.setRange(0, self._total)

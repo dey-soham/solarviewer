@@ -302,7 +302,7 @@ class FolderPictures:
     def renew(self):
         """The pane was drawn anew: its pictures are for this drawing, and in
         its look."""
-        self._ways = {}  # held -> how the pictures are made
+        self._ways = {}  # (held, whether of a plane) -> how the pictures are made
         self._against = {}  # step -> what its image is compared with, for a difference
         self._stand = {}  # (step, held) -> whether its picture stands in the drawing
         self._words = {}  # step -> its title, the whole of it, and its time
@@ -375,9 +375,10 @@ class FolderPictures:
         opens by itself. None while it is not known yet what a difference is
         of (the headers of the images are being read)."""
         pane, (path, plane) = self._pane, self._image(step)
-        if held not in self._ways:
-            self._ways[held] = pane.reading(), pane.look(held, isinstance(step, int)), pane.curtain.place
-        reading, look, place = self._ways[held]
+        way = held, isinstance(step, int)
+        if way not in self._ways:
+            self._ways[way] = pane.reading(), pane.look(*way), pane.curtain.place
+        reading, look, place = self._ways[way]
         if pane.difference is not None:
             if step not in self._against:
                 if not pane._known_beside(path):
