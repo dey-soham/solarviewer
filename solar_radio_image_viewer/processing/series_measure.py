@@ -29,9 +29,18 @@ from .maps import beam_shape, flux_density, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import region_pixels, statistics
 from .rms import noise_box
-from .series import QUANTITIES, SOURCE_QUANTITIES, Row
+from .series import BEYOND, QUANTITIES, SOURCE_QUANTITIES, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
-from .source_fit import LEAST_PEAK, NoFit, centroid, deconvolved, ellipse_spread, fit_gaussian, stands_out
+from .source_fit import (
+    LEAST_PEAK,
+    NoFit,
+    centroid,
+    deconvolved,
+    ellipse_spread,
+    fit_gaussian,
+    goes_beyond,
+    stands_out,
+)
 from .stokes import product_unit
 from .temp_files import copies_for_now
 
@@ -643,6 +652,8 @@ def _source(image, move, region):
         if not stands_out(held.values, image.noise):
             image.notes.append(f"There is no source in the region: its peak is less than {LEAST_PEAK:g} times the noise")
         else:
+            if region is not None and goes_beyond(image.pix, held.corner, held.known, (x - left, y - low), sign):
+                image.notes.append(BEYOND)
             middle = centroid(*pixels)
             place("centroid", middle.x + left, middle.y + low, middle.place_errors)
             try:

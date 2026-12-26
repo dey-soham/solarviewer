@@ -191,6 +191,10 @@ SOURCE_QUANTITIES = {
 }
 
 
+# A Row's note of a source whose half-peak pixels are not all in its region
+BEYOND = "The source goes on beyond the region: its centroid is that of the part inside"
+
+
 class Row(NamedTuple):
     """What was measured of one image of a series."""
 
@@ -332,7 +336,8 @@ def track_series(
     A source stands out from the noise (source_fit.stands_out): where none does
     only the peak is known, and the row's ``note`` says so.
     The centroid is that of the pixels round the peak of at least half of it,
-    each weighted by what it has above that half.
+    each weighted by what it has above that half. If those go on beyond the
+    region the ``note`` is BEYOND.
     The Gaussian is fitted to the pixels round the peak, on a ground that may
     slope as the disk under a source does; where the brightest pixel is but the
     flank of the disk, to the source that stands out from it

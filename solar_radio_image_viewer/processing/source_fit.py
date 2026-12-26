@@ -240,6 +240,25 @@ def centroid(block, known, at, beam=None, noise=math.nan):
     return Centroid(*place, covariance)
 
 
+def goes_beyond(plane, corner, inside, at, sign=1):
+    """Whether a source goes on beyond the region it was looked for in: next
+    to the pixels there of at least half its peak are others, outside.
+    ``inside`` is a mask of the region's pixels, from ``corner`` on in the image
+    ``plane``, and ``at`` the brightest of them in it; ``sign`` is -1 for a
+    negative source."""
+    from scipy.ndimage import binary_dilation
+
+    first = np.maximum(np.array(corner) - 1, 0)  # (with one more pixel round it)
+    begin, (wide, high) = np.array(corner) - first, inside.shape
+    around = sign * plane[first[0] : corner[0] + wide + 1, first[1] : corner[1] + high + 1]
+    held = np.zeros(around.shape, bool)
+    held[begin[0] : begin[0] + wide, begin[1] : begin[1] + high] = inside
+    at = tuple(begin + at)
+    with np.errstate(invalid="ignore"):
+        bright = around >= HALF * around[at]
+    return bool((binary_dilation(patch(bright & held, at)) & bright & ~held).any())
+
+
 def patch(mask, at):
     """Which pixels of ``mask`` hang together with the one at ``at``."""
     from scipy.ndimage import label

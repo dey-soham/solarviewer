@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import QCheckBox, QLabel, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
-from ..processing.series import SOURCE_QUANTITIES
+from ..processing.series import BEYOND, SOURCE_QUANTITIES
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import kicker
 from ..utils.saved_settings import saved
@@ -27,6 +27,7 @@ from .page import (
     column_name,
     frame_time,
     frequency_colours,
+    images,
     iso_time,
     key_of,
     length_choice,
@@ -54,6 +55,11 @@ SPEEDS_CSV = FileKind("CSV files, the speeds", (".csv",))
 JUMPS = (
     "It is found further from where it was last than it is wide: the brightest source is not always the same one,\n"
     "and the straight line is not the speed of any. Draw a region round the one you want"
+)
+# Of one that is larger than its region, or leaves it
+CUT = (
+    "The source goes on beyond the edge of the region there: its centroid is that of the part inside, and a Gaussian\n"
+    "has only that to go by. Make the region larger: drag its handles on the image"
 )
 # What a file says of the centroid
 CENTROID_OF = "the centroid of the pixels round the peak of at least half of it, each weighted by what it has above that half"
@@ -362,6 +368,19 @@ class SourcePositionPage(CurvesPage):
             off.append(steps - later * (np.median(steps[timed] / later[timed]) if timed.any() else 0.0))
         return int(np.count_nonzero(np.hypot(*off) > np.nanmedian(wide)))
 
+    def _cut_in(self, track, region):
+        """In how many of the images shown the source goes on beyond its
+        ``region``."""
+        model = self.model
+        if track is not None:
+            shown = [(None, place) for place in track.places[self._part(track)].tolist()]
+        elif self.axis.channels:
+            shown = [(plane, model.on_screen) for plane, _hz in self.axis.channels]
+        else:
+            shown = [(None, place) for place in self.axis.images().tolist() if place >= 0]
+        tables = {plane: model.table(region, plane) for plane in {plane for plane, _place in shown}}
+        return sum(BEYOND in tables[plane].notes.get(place, ()) for plane, place in shown if tables[plane] is not None)
+
     def notes(self):
         """What the straight lines say, and what to know of the values."""
         notes = []
@@ -371,6 +390,10 @@ class SourcePositionPage(CurvesPage):
             if jumps:  # (first: what follows is not to be believed)
                 texts.append(f"jumps {'once' if jumps == 1 else f'{jumps} times'}: more than one source?")
                 tips.append(JUMPS)
+            cut = self._cut_in(track, region) if region is not None else 0
+            if cut:
+                texts.append(f"cut by the region in {images(cut)}")
+                tips.append(CUT)
             if line is not None and not (self.quantity in SIZES and line.slope == 0):
                 texts.append(self._slope_text(line, region))
                 tips.append(f"The slope of the straight line through {line.count} images")
