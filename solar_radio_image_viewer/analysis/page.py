@@ -49,7 +49,7 @@ from .speeds import RSUN
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
 LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
-SIDE = 280  # px, the column of controls
+SIDE = 304  # px, the column of controls: "110.74 MHz" and "1.72941 ± 0.00045" go beside each other
 WHOLE = "whole"  # the key of the whole image's curve
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
