@@ -43,6 +43,7 @@ _MOST_BEAM = 0.36  # of the view: a wider beam would lie over the picture
 _MOST_KEY = 0.25  # of a small image: names that would cover more of it are a line of colours
 _CORNERS = "upper right", "upper left", "lower right"  # for the names (the lower left has the beams)
 _LITTLE = 0.15  # a corner no busier than this beside the quietest will do (1: all white)
+_TAKEN = 100  # how busy it is under the legend of the pane's contours: there it would hide that
 
 
 # ------------------------------------------------------------------ the picture
@@ -486,8 +487,8 @@ class Key:
         return self.axes.add_artist(*_of_a_composite([artist]))
 
     def _to_be_seen(self):
-        """[row, column] over the view, small: how bright it is, and much more
-        inside the contours."""
+        """[row, column] over the view, small: how bright it is, much more
+        inside the contours, and most of all where the axes have a legend."""
         from matplotlib.path import Path
 
         (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
@@ -500,6 +501,11 @@ class Key:
             for path in line.paths:
                 path = path[np.isfinite(path).all(axis=1)][:: max(1, len(path) // 60)]
                 busy[Path(path).contains_points(cells).reshape(size, size)] += 2
+        legend = self.axes.get_legend()
+        if legend is not None:
+            box = legend.get_window_extent(self.axes.figure.canvas.get_renderer()).get_points()
+            (left, low), (right, high) = np.clip(self.axes.transAxes.inverted().transform(box), 0, 1) * size
+            busy[int(low) : math.ceil(high), int(left) : math.ceil(right)] += _TAKEN
         return busy
 
     # --- its box
