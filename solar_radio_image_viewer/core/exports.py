@@ -283,9 +283,10 @@ def _export_failed(parent, tab, what, error):
     import traceback
 
     said = reason(error)
-    if any(path in said and not os.path.exists(path) for path in (tab.imagename, tab.source_path())):
+    image = next((path for path in (tab.imagename, tab.source_path()) if path in said), None)
+    if image and not os.path.exists(image):
         said = f"{tab.shown_name()} is not there any more: it was moved or deleted after it was opened."
-    elif isinstance(error, OSError):
+    elif isinstance(error, OSError) and not image:  # (where it saves, not what it reads)
         said += (
             "\n\nCheck that the folder exists, that you can write to it, and that the disk is not full."
         )
