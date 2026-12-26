@@ -1062,8 +1062,8 @@ def get_stylesheet(palette, is_dark=True):
         background-color: {p['surface_elevated']};
         border: none;
         border-radius: {RADIUS}px;
-        min-height: 26px;
-        max-height: 26px;
+        min-height: 28px;
+        max-height: 28px;
     }}
     QFrame#HeaderSegmented QPushButton {{
         background-color: transparent;
