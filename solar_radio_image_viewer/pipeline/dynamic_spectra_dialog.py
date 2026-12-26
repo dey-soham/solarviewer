@@ -4515,13 +4515,15 @@ class DynamicSpectraDialog(QDialog):
             self.open_btn.setEnabled(True)
 
     def _on_link_message(self, message):
-        """The theme follows SolarViewer's. Its "close" is not for this
-        window: a run may be going, and goes on without SolarViewer."""
+        """The theme follows SolarViewer's, and the window closes with it.
+        Not while a run is going: that goes on without SolarViewer."""
         theme = message.get("theme")
         if theme in ("dark", "light") and theme != self.theme:
             self.theme = theme
             theme_manager.set_theme(theme)
             apply_theme()
+        if message.get("close") and self._state == IDLE:
+            self.close()
 
     def keyPressEvent(self, event):
         """Enter presses the button in focus; in the Data and Container
