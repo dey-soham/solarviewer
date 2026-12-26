@@ -461,7 +461,8 @@ class RenderingMixin:
             else:
                 vmin, vmax = compute_range(data, {"ratio": "p1_99"}.get(self.radial_filter, (-1.5, 4.0)))
             vmin, vmax = self.about_the_middle(vmin, vmax)
-            self.set_range(vmin, vmax)
+            # (the plot takes what the boxes show: the range clamped to the data)
+            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
@@ -513,7 +514,8 @@ class RenderingMixin:
             plain = "p1_99" if self.is_coronagraph() else self.usual_range()
             vmin, vmax = compute_range(data, {"off": plain, "ratio": "p1_99"}.get(mode, (-1.5, 4.0)))
             vmin, vmax = self.about_the_middle(vmin, vmax)
-            self.set_range(vmin, vmax)
+            # (the plot takes what the boxes show: the range clamped to the data)
+            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
             if hasattr(self, "show_range_preset"):
                 self.show_range_preset(None)
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
