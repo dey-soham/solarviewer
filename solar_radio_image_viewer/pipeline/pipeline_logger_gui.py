@@ -1072,6 +1072,8 @@ class PipelineLoggerGUI(QMainWindow):
         self.action_help = action("Help", "What the filters do, and the keyboard shortcuts", "F1", self._show_help_dialog)
         self.action_copy = action("Copy", "Copy the lines selected", "Ctrl+C", self._copy_selected_logs)
         self.action_copy.setShortcutContext(Qt.WidgetShortcut)  # (of the table: see _create_ui)
+        # With all its keys, as Ctrl+Insert: for them the table would copy one cell
+        self.action_copy.setShortcuts(QKeySequence.Copy)
         for keys, slot in (
             ("Ctrl+O", self._open_log_file),
             ("Ctrl+F", self._focus_search),
