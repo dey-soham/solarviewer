@@ -584,8 +584,8 @@ SECTIONS = (
             "An image holding correlations (RR, LL, XX, YY…) offers those in **More** too, and the "
             "Stokes parameters made from them: **I** and **V** from RR and LL, **I** and **Q** from "
             "XX and YY.",
-            "If the next image lacks the product shown, SolarViewer says so (**Stokes parameter "
-            "unavailable**) and shows Stokes I, or the first product the image has.",
+            "If the next image lacks the product shown, the status bar says so, and Stokes I is shown, "
+            "or the first product the image has.",
             "The colorbar and the cursor readout follow the product's unit; the ratios have none.",
         )),
         Heading("Threshold and Within"),
@@ -616,9 +616,7 @@ SECTIONS = (
             "**Jy/beam** | **K** shows a radio image as brightness temperature (K, the Tb) or in its "
             "flux density. It needs an image in Jy/beam (or K) with the beam and the frequency in "
             "its header; otherwise it is greyed.",
-            "Both show converted copies of the image; the file is not changed. After switching both, "
-            "switching back does not always give the file's own values: to see the file as it is on "
-            "disk, open it again ({File → Open recent}).",
+            "Both are views of the file, which is not changed: switching back shows it as it is on disk.",
         )),
         Heading("The cursor"),
         Para("The **Cursor** block at the foot of the inspector follows the pointer over the image: "
