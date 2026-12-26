@@ -53,7 +53,7 @@ ASK = "euv", "corona", "radio"  # which image it is to be, is asked with the car
 _MADE_OF = {
     "frequencies": "a radio image",
     "contours": "a radio image",
-    "stokes": "a radio image",
+    "stokes": "a radio image with Stokes I and V",
     "euv": "a radio image, or one of a coronagraph,",
     "radio": "an image of the extreme ultraviolet, or of a coronagraph,",
     "channels": "an image of the extreme ultraviolet",
@@ -69,7 +69,10 @@ def needs_of(kind):
     """Whether a pane has an image that the composite ``kind`` is made of."""
     if kind == "page":
         return lambda pane: pane.compared is None and len(pane.images_beside()) > 1
-    return lambda pane: pane.compared is None and kind in ROWS[pane.image_kind()]
+    planes = {"I", "V"} if kind == "stokes" else set()
+    return lambda pane: (
+        pane.compared is None and kind in ROWS[pane.image_kind()] and planes <= set(pane._available_stokes)
+    )
 
 
 class _Look(QObject):
