@@ -631,12 +631,15 @@ SECTIONS = (
             "beside the file buttons: **Channel 3 / 64 · 102.30 MHz**. Its arrows, or `,` and `.`, "
             "step to the previous and the next plane, with the view, the regions and the display as "
             "they are.",
-            "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
-            "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
+            "Press the plane's name to go to another: type its number, its frequency (102.3 MHz), its "
+            "wavelength (1400 Å) or its time (13:25:10). {Image → Plane of the cube → Go to plane…} does "
+            "the same.",
             "A cube of times has a [[timeline|timeline]] of them, at the channel shown: `Space` plays "
             "them, and the light curve is theirs. So has a cube of channels that is alone in its folder; its "
             "curve is a spectrum.",
             "The next image (`]`) opens at the same plane, if it has as many.",
+            "In **K** all channels are converted by the factor of the first, as the status bar says; the "
+            "flux density of a region is that of its own channel.",
         )),
         Heading("Difference images"),
         Para("{Image → Difference} shows what changed: the image minus another one."),
@@ -655,12 +658,14 @@ SECTIONS = (
             "is no change; the colormap list offers others, and grey, while a difference is shown. A "
             "ratio is shown on a logarithmic scale about 1. The range, stretch and colormap of the "
             "image come back with it.",
-            "In **K** and **Solar XY** both images are converted first, and then compared.",
+            "In **K** and **Solar XY** both images are converted first, and then compared. In RA/Dec, "
+            "where the Sun moves by about 2.5′ an hour, the two are laid on each other by the Sun.",
             "An image that cannot be compared is shown itself, and the status bar says why: the "
-            "first one, or one of another size, unit or pointing, or without the Stokes product.",
+            "first one, or one of another size, unit or pointing, or without the Stokes product. A base "
+            "at another frequency is taken away all the same, and the title names both frequencies.",
         )),
-        Tip("In RA/Dec the Sun itself moves, by about 2.5′ an hour: for a base from much earlier, "
-            "switch to **Solar XY**, where the two are laid on each other by the Sun."),
+        Tip("{File → Export image as → FITS…} saves the difference shown. Its header names the two "
+            "images, and it opens as a difference again."),
     )),
     Section("composites", "Images", "Composite images", (
         Para("A composite shows several images in one picture, each at its place on the Sun: a burst at "
@@ -911,7 +916,8 @@ SECTIONS = (
             "them, and untick one to hide it; the tabs at the right (**Source**, **Levels**, "
             "**Appearance**, **RMS box**) set the selected layer.",
             "**Source**: the **Current image** (of a difference, the image itself) or **Another "
-            "image** (another frequency or instrument, say), and its Stokes product.",
+            "image** (another frequency or instrument, say), its channel or time if it is a cube, and "
+            "its Stokes product.",
             "**Levels**: the **Level type**, **Fraction** (of the largest absolute value), **Sigma** "
             "(times the noise) or **Absolute**; the presets **5 levels**, **3 levels** and **Dense**; "
             "and the **Positive** and **Negative** levels. A **Negative** level is below zero with or "
@@ -1040,6 +1046,8 @@ SECTIONS = (
             "the tab's own image.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
             ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
+            "{File → Export image as → Plane of the cube…}: the channel or the time shown, alone, with "
+            "its own frequency and beam, as FITS or as a CASA image.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
             "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
             "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
@@ -1154,6 +1162,8 @@ SECTIONS = (
             "settings…** brings them back.",
             "For a brightness that does not change from frame to frame, choose **Global auto** as the "
             "range **Mode** in **Display**.",
+            "A cube makes a video of its channels or its times; of several cubes each frame has the "
+            "plane shown. The line under **Sort by** says which.",
             "**Images on** (in **Input**) can take the images from a server, over the main window's "
             "connection ([[remote]]).",
         )),
