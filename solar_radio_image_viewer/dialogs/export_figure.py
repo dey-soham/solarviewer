@@ -453,9 +453,12 @@ class ExportFigureDialog(QDialog):
         self._out_of_date = False
         self._follow_kind()
         if self._no_room:
-            self.preview.show_text("The text leaves no room for the image.\nChoose a larger size, or smaller text.")
+            self.preview.show_text(f"The text leaves no room for the image.\n{self._more_room()}")
         else:
             yield from self._pixels()
+
+    def _more_room(self):
+        return "Choose a larger size, or smaller text."
 
     def _pixels(self):
         self._pixels_timer.stop()
