@@ -52,7 +52,7 @@ STEPS = (
     *(seconds / 3600 for seconds in (1, 2, 5, 10, 15, 30)), *TICK_STEPS,
     *(24 * days for days in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000)),
 )
-SECONDS_ROOM = 72  # px between labels with seconds in them (LABEL_ROOM: without)
+SECONDS_ROOM = 72  # px between labels with seconds in them, or a year (LABEL_ROOM: without)
 COUNT_ROOM = 40  # and between numbers
 
 CUT = 22  # px, a gap too long to be drawn as long as it is
@@ -138,6 +138,11 @@ class Scale:
         step = tick_step(1, hour, steps, SECONDS_ROOM) if steps[-1] * hour >= SECONDS_ROOM else (
             tick_step(1, hour, STEPS[len(steps):], LABEL_ROOM)
         )
+        # (months with their year, "Mar 2023", where days alone would not say when)
+        over_years = moment(self.times[0]).year != moment(self.times[-1]).year
+        months = step >= 24 * (50 if over_years else 300)
+        if months:
+            step = tick_step(1, hour, STEPS[len(steps):], SECONDS_ROOM)
         ticks, day = [], None
         for first, last in self.pieces():
             start, end = self.times[first] / 3600, self.times[last] / 3600
@@ -147,7 +152,7 @@ class Scale:
                 # (the date where it changes: at midnight, and past a cut)
                 dated = step >= 24 or (day is not None and when.date() != day)
                 text = f"{when.day} {when:%b}" if dated else clock(tick * step)
-                if step >= 24 * 300:
+                if months:
                     text = f"{when:%b %Y}"
                 elif not dated and step >= 1 / 60:
                     text = text[:5]

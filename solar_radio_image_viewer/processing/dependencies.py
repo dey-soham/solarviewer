@@ -3,8 +3,8 @@ Optional heavy dependencies (CASA, astropy) and their availability flags.
 
 Import ``IA``, ``CASA_AVAILABLE``, ``u`` and ``ASTROPY_AVAILABLE`` from here
 rather than importing casatools directly, so CASA logging is configured once.
-``CASA_ERROR`` is why there is no CASA, if there is none (see CasaMissing in
-casa_tasks).
+``CASA_ERROR`` is why there is no CASA, if there is none: calling ``IA`` then
+raises CasaMissing (casa_tasks), which says so.
 """
 
 import logging
@@ -48,12 +48,22 @@ try:
 except ImportError as e:
     CASA_AVAILABLE = False
     CASA_ERROR = str(e)
-    IA = None
+
+    def IA():
+        from .casa_tasks import CasaMissing
+
+        raise CasaMissing(CASA_ERROR)
+
     logger.warning(
         f"CASA is not installed or does not load ({CASA_ERROR}): FITS images are shown "
         "without coordinates, and CASA images not at all. To install it: "
         "pip install casatools casatasks"
     )
+
+# Why the image shown has no place on the sky, within a sentence
+NO_COORDINATES = (
+    "the image has no sky coordinates" if CASA_AVAILABLE else "coordinates are read with CASA, which is not installed"
+)
 
 try:
     import astropy.units as u

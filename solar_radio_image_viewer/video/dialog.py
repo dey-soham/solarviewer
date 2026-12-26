@@ -623,6 +623,11 @@ class VideoCreationDialog(
         else:
             super().keyPressEvent(event)
 
+    def activity_area(self):
+        """Where a pill says what is going on (ui.activity): over the preview."""
+        panel = getattr(self, "preview_panel", None)
+        return panel.image_label if panel is not None else None
+
     def closeEvent(self, event):
         """Handle dialog close event"""
         if self._stopping_video(self.close):

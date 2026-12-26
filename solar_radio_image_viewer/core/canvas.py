@@ -13,6 +13,7 @@ from PyQt5.QtGui import QColor, QCursor, QImage, QPainter, QPalette
 from PyQt5.QtWidgets import QWidget
 
 from ..dialogs.form import readable_number
+from ..processing.dependencies import NO_COORDINATES
 from ..processing.sky_view import position_text
 from ..tools import RegionMode
 from ..tools.geometry import pixel_at
@@ -128,6 +129,14 @@ class _ImageCanvas(FigureCanvas):
         self._view_key_handler = view_key_handler
         self._not_seen = not_seen or (lambda: False)
         self.setFocusPolicy(Qt.WheelFocus)
+        self.mpl_connect("resize_event", self._no_row_less)  # (the first that hears of it)
+
+    def _no_row_less(self, _event):
+        """The figure has its size in inches: times the dots per inch 476 rows
+        may be 475.99999999999994, which Matplotlib before 3.11 cuts to 475,
+        and the last row of the canvas stayed blank."""
+        figure = self.figure
+        figure.set_size_inches(*((side + 1e-6) / figure.dpi for side in figure.bbox.max), forward=False)
 
     def draw_idle(self):
         # No draw of the old plot at a new size while a plot is scheduled
@@ -426,7 +435,7 @@ class CanvasMixin:
         if ax is None:
             return
         if self.current_wcs is None:
-            self.show_status_message("No 1° × 1° to show: this image has no sky coordinates")
+            self.show_status_message(f"No 1° × 1° to show: {NO_COORDINATES}")
             return
         from ..shape_annotations import pixel_scales_deg
 

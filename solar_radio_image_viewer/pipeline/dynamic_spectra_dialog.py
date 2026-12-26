@@ -1091,6 +1091,8 @@ def validate_params(p, summary=None):
 
 _OUTPUT_PROBLEMS = {
     "isdir": "The output is a folder {where}: {output}. Add a file name to it.",
+    "plotdir": "A folder {where} has the name the plot would get: {plot}. Give the output another name.",
+    "notdir": "The output folder is a file {where}: {folder}",
     "nodir": "The output folder does not exist {where}: {folder}",
     "nowrite": "You are not allowed to write to the output folder {where}: {folder}",
     "toolong": "The output file name is too long.",
@@ -1102,20 +1104,23 @@ def output_problem(kind, output, remote=False):
     anything else for nothing), in words."""
     folder = (posixpath if remote else os.path).dirname(output)
     where = "on the server" if remote else "on this computer"
-    return _OUTPUT_PROBLEMS.get(kind, "").format(output=output, folder=folder, where=where)
+    return _OUTPUT_PROBLEMS.get(kind, "").format(
+        output=output, folder=folder, where=where, plot=plot_path_for(output, remote))
 
 
-def check_local_output(output):
-    """What keeps the output file from being written on this computer, or "".
-    Checked before a long run, not after it."""
+def check_local_output(output, plot=""):
+    """What keeps the output file, and its ``plot`` if one is made, from being
+    written on this computer, or "". Checked before a long run, not after it."""
     folder = os.path.dirname(output) or "."
     kind = ""
     if len(os.path.basename(output)) > 255:
         kind = "toolong"
     elif os.path.isdir(output):
         kind = "isdir"
+    elif plot and os.path.isdir(plot):
+        kind = "plotdir"
     elif not os.path.isdir(folder):
-        kind = "nodir"
+        kind = "notdir" if os.path.exists(folder) else "nodir"
     elif not os.access(folder, os.W_OK | os.X_OK):
         kind = "nowrite"
     return output_problem(kind, output)
@@ -2078,8 +2083,10 @@ class DynamicSpectraDialog(QDialog):
             "ncpu": self.ncpu_spin, "download_dir": self.download_edit,
         }
         order = [  # as drawn: each page down its left column, then its right one
+            # (the tabs and the button bar stand before what they pass the focus on
+            # to: left out they come last, and Tab never gets past them)
             self.local_btn, self.server_btn, self.connect_btn, self.resume_btn, self.forget_btn,
-            self.tabs.tabBar(),
+            self.tabs, self.tabs.tabBar(),
             self.data_edit, self.browse_btn,
             self.output_edit, self.output_browse_btn, self.plot_check, self.overwrite_check,
             self.download_check, self.download_edit, self.download_browse_btn,
@@ -2090,7 +2097,7 @@ class DynamicSpectraDialog(QDialog):
             self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin,
             self.container_edit, self.partition_combo, self.mem_spin, self.time_edit,
             self.log_view, self.stop_btn, self.forget_job_btn, self.keep_btn, self.open_btn,
-            self.folder_btn, self.retry_btn, self.log_toggle, self.close_btn, self.run_btn,
+            self.folder_btn, self.retry_btn, self.log_toggle, box, self.close_btn, self.run_btn,
         ]
         for a, b in zip(order, order[1:]):
             self.setTabOrder(a, b)
@@ -3425,9 +3432,9 @@ class DynamicSpectraDialog(QDialog):
     def _local_check(self, p):
         """On this computer (in a thread, a network filesystem can be slow):
         what keeps the output from being written, and which files are there."""
-        problem = check_local_output(p["output"])
-        return {"problem": problem, "exists": [] if problem else [
-            path for path in self._output_files(p) if os.path.exists(path)]}
+        files = self._output_files(p)
+        problem = check_local_output(*files)
+        return {"problem": problem, "exists": [] if problem else [path for path in files if os.path.exists(path)]}
 
     def _remote_check(self, p):
         """The same on the server (in a thread)."""
@@ -4515,13 +4522,15 @@ class DynamicSpectraDialog(QDialog):
             self.open_btn.setEnabled(True)
 
     def _on_link_message(self, message):
-        """The theme follows SolarViewer's. Its "close" is not for this
-        window: a run may be going, and goes on without SolarViewer."""
+        """The theme follows SolarViewer's, and the window closes with it.
+        Not while a run is going: that goes on without SolarViewer."""
         theme = message.get("theme")
         if theme in ("dark", "light") and theme != self.theme:
             self.theme = theme
             theme_manager.set_theme(theme)
             apply_theme()
+        if message.get("close") and self._state == IDLE:
+            self.close()
 
     def keyPressEvent(self, event):
         """Enter presses the button in focus; in the Data and Container

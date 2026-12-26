@@ -382,9 +382,8 @@ def _centre(shape, look, facts):
 
 
 def whole_pixels(figure):
-    """(columns, rows) of the canvas of a ``figure``. Its size in inches times
-    the dots per inch may be a hair less than that, and cut to a whole number
-    it is a row too few."""
+    """(columns, rows) of the canvas of a ``figure``: its size in inches times
+    the dots per inch, cut to whole numbers."""
     return figure.canvas.get_width_height(physical=True)
 
 
@@ -430,6 +429,8 @@ def axes_at(place, paper):
 def put_image(ax, read, facts, shown, factor, reading, look):
     """Have the image on ``ax`` as the window draws it. Returns it (an
     AxesImage) and the range (vmin, vmax) it is in."""
+    from matplotlib.path import Path
+
     path, compared = facts.path, read.compared
     if isinstance(look.range, str) and shown != path and not look.in_view:
         # The window finds the range in the file as it is, then converts it
@@ -446,6 +447,9 @@ def put_image(ax, read, facts, shown, factor, reading, look):
         data.T, origin="lower", cmap=look.cmap, norm=norm, interpolation="nearest", aspect="auto"
     )
     draw_at_screen_resolution(image)
+    # Cut off at a path, as the window's: at a box Matplotlib 3.10 draws a
+    # column more at the edge
+    image.set_clip_path(Path([(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]), ax.transAxes)
     return image, (vmin, vmax)
 
 

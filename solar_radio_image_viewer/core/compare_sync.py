@@ -267,6 +267,7 @@ class PaneSync:
         self.on = {key: default for key, _words, default in SYNC_WAYS}
         self._busy = False
         self._joining = None
+        self.note = ""  # what the last pane to open had to say of its view
         self._stepping = None  # the pane stepping, whose followers step next
 
     # ------------------------------------------------------------ who
@@ -354,9 +355,9 @@ class PaneSync:
             note = self.joined(pane)
         if outer is None:
             # After "Loaded …": the image may have no sky in common with the rest
-            note = self.page.unfollowed_note() or note
-            if note:
-                pane.show_status_message(note)
+            self.note = self.page.unfollowed_note() or note
+            if self.note:
+                pane.show_status_message(self.note)
 
     def joined(self, pane):
         """``pane`` has a new image: it is reprojected to the sky frame of

@@ -18,8 +18,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from PyQt5.QtCore import QSettings, Qt, QRect, QUrl
-from PyQt5.QtGui import QColor, QDesktopServices, QFont, QImage, QPainter, QPen
+from PyQt5.QtCore import QSettings, Qt, QRect
+from PyQt5.QtGui import QColor, QFont, QImage, QPainter, QPen
 from PyQt5.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -39,7 +39,7 @@ from .ui.app import SETTINGS
 from .ui.busy import busy
 from .ui.errors import show_error
 from .ui.geometry import fit_to_screen
-from .ui.saving import ask_save_path
+from .ui.saving import ask_save_path, show_in_folder
 from .ui.segmented_control import SegmentedControl
 from .ui.styles import MONO_FAMILY, SPACE_S
 from .ui.widgets import button_bar, dialog_layout, kicker
@@ -202,14 +202,6 @@ def fetch_ids(frames, progress=None, cancelled=None):
         for frame in group:
             frame.image_id = found.id
     return f"image ids: incomplete, {unknown} of {len(missing)} could not be found" if unknown else ""
-
-
-def show_in_folder(path):
-    """Open the folder holding ``path`` in the system's file manager."""
-    folder = Path(path)
-    if not folder.is_dir():
-        folder = folder.parent
-    QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
 
 
 # ---------------------------------------------------------------- images (QImage: these run on a thread)

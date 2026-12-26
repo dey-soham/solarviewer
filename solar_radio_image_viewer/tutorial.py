@@ -46,7 +46,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from .dialogs.try_it import ARROW, TryIt, action_name, find_action, find_target  # noqa: F401  (some used by the tests)
+from .dialogs.try_it import ARROW, TryIt
 from .ui.geometry import fit_to_screen
 from .ui.styles import FONT_META, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, theme_manager
 from .ui.widgets import empty_note, key_caps, kicker, rule
@@ -116,7 +116,7 @@ _MAIN_WINDOW_LEGEND = (
         "Bar under the image",
         "The tools (**Pan**, **Rectangle**, **Ellipse**, **Ruler**, **Profile**, **Annotate**), the "
         "files of the folder, the zoom, the layouts for [[comparing|comparing images]] and the button "
-        "for [[composites]]. With several images in the folder, the [[timeline]] is above it.",
+        "for [[composites]]. With several images in the folder, the [[timeline|timeline]] is above it.",
     ),
     (
         "Inspector header",
@@ -344,8 +344,8 @@ SECTIONS = (
             "with its instrument's preset; turn on **Keep for next images** to keep the range and the "
             "radial filter instead, for a time series ([[display]]).",
         )),
-        Para("The [[timeline]] under the image shows them all in time, plays them, and goes to any "
-             "of them with a click."),
+        Para("The [[timeline|timeline]] under the image shows them all in time, plays them, and goes to "
+             "any of them with a click."),
         Heading("Tabs"),
         Bullets((
             "Each tab holds an image, with its own folder, Stokes product, display settings, regions "
@@ -405,6 +405,7 @@ SECTIONS = (
             "[[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
+            "To see all images at once instead of one after another, open the [[overview|overview]].",
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
@@ -417,11 +418,33 @@ SECTIONS = (
         Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
+    Section("overview", "Images", "The overview", (
+        Para("{View → Overview} shows all images of the folder at a glance in the place of the image: "
+             "small, each as the image itself would be shown, with its time. A double-click, or "
+             "`Enter`, goes to an image; `Esc` goes back to the one there was."),
+        Bullets((
+            "With images at several frequencies there is a row for each and a column for each time, so "
+            "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
+            "another, by time, or the brightest first, or those that changed most.",
+            "With **One range** all images of a frequency are shown in one range of values, so that "
+            "their brightness can be compared. Without it each has its own.",
+        )),
+        Heading("Go on with several"),
+        Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
+             "frequency at the edge for all of it. In the bar that comes up:"),
+        Bullets((
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Composite** puts the frequencies of one time, or three times, in one picture "
+            "([[composites]]).",
+            "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
+            "**Create video…** a video of them ([[videos]]).",
+        )),
+    )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
              "side by side, and of each image what is shown of it, its range and colours, its overlays "
-             "and contours, the zoom, the regions, the annotations and its [[timeline]]. The images "
-             "themselves stay where they are: a session only says which they are."),
+             "and contours, the zoom, the regions, the annotations and its [[timeline|timeline]]. The "
+             "images themselves stay where they are: a session only says which they are."),
         Steps((
             Item("{File → Save session…} saves what is open to a small file (.svsession).",
                  "File → Save session…"),
@@ -610,8 +633,8 @@ SECTIONS = (
             "they are.",
             "Press the plane's name to go to another: type its number, its frequency (102.3 MHz) or "
             "its time (13:25:10). {Image → Plane of the cube → Go to plane…} does the same.",
-            "A cube of times has a [[timeline]] of them, at the channel shown: `Space` plays them, and "
-            "the light curve is theirs. So has a cube of channels that is alone in its folder; its "
+            "A cube of times has a [[timeline|timeline]] of them, at the channel shown: `Space` plays "
+            "them, and the light curve is theirs. So has a cube of channels that is alone in its folder; its "
             "curve is a spectrum.",
             "The next image (`]`) opens at the same plane, if it has as many.",
         )),
@@ -676,9 +699,9 @@ SECTIONS = (
              "the other way round."),
         Heading("What the picture says"),
         Bullets((
-            "The lowest frequency is red, the highest blue. An image has its colour from 10 % of its "
-            "peak on, over a picture of the Sun from 20 %, or from 5 times its noise (σ) where that is "
-            "more; the brighter the nearer to the peak, and a contour at 50 %.",
+            "The lowest frequency is red, the highest blue. An image has its colour from 10% of its "
+            "peak on, over a picture of the Sun from 20%, or from 5 times its noise (σ) where that is "
+            "more; the brighter the nearer to the peak, and a contour at 50%.",
             "Each image is scaled to its own peak, so that a weak source is seen beside a strong one: "
             "the key beside the picture has the peaks. Where several lie over each other the one "
             "nearest to its peak gives the colour, and the contours show the others. **One scale** "
@@ -1264,8 +1287,9 @@ SECTIONS = (
         )),
         Bullets((
             "**Save to list** keeps the server for next time, under its **Name**. **Remember in "
-            "system keyring** keeps the password, if the keyring package is installed; otherwise it "
-            "is greyed.",
+            "system keyring** keeps the password, or the passphrase asked for with a locked key, if "
+            "the keyring package is installed; otherwise it is greyed. Turned off, it forgets the "
+            "password at once.",
             "While connected, the status bar button names the server; a click on it disconnects at "
             "once, as {File → Remote server → Disconnect} does.",
             "If the connection drops, that button says **Connection lost** and SolarViewer connects "

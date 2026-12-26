@@ -330,11 +330,22 @@ def amplitude_or_phase(gain, what):
 
 
 def unwrapped_phase(gain):
-    """The phase in degrees along the channels of ``gain`` (its first axis)
-    without jumps of 360. Flagged channels stay blank and are passed over."""
+    """The phase in degrees along the channels of ``gain`` without jumps of
+    360. Flagged channels stay blank and are passed over with the slope of the
+    channels beside them: that of a delay can be more than half a turn there."""
     phase = np.angle(gain, deg=True)
-    good = np.isfinite(phase)
-    phase[good] = np.unwrap(phase[good], period=360)
+    good = np.flatnonzero(np.isfinite(phase))
+    if len(good) < 2:
+        return phase
+    apart, steps = np.diff(good), np.diff(phase[good])
+    steps -= 360 * np.round(steps / 360)
+    near = apart == 1
+    total, count = (np.r_[0, np.cumsum(v)] for v in (np.where(near, steps, 0), near))
+    here = np.arange(len(steps))
+    begin, end = np.maximum(here - 16, 0), np.minimum(here + 17, len(steps))
+    slope = (total[end] - total[begin]) / np.maximum(count[end] - count[begin], 1)
+    steps += 360 * np.round(np.where(near, 0, slope * apart - steps) / 360)
+    phase[good[1:]] = phase[good[0]] + np.cumsum(steps)
     return phase
 
 

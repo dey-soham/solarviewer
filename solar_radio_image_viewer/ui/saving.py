@@ -1,12 +1,14 @@
 """
-Saving a file where the user says.
+Saving a file where the user says, and showing where it is.
 """
 
 import os
 
-from PyQt5.QtCore import QBuffer
+from PyQt5.QtCore import QBuffer, QUrl
+from PyQt5.QtGui import QDesktopServices
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+from ..processing.fits_io import is_casa_image
 from ..utils.whole_files import whole_file
 
 
@@ -38,3 +40,9 @@ def save_image(image, path, kind):
         raise OSError(f"It cannot be written as {kind}")
     with whole_file(path) as unfinished, open(unfinished, "wb") as file:
         file.write(data.data())
+
+
+def show_in_folder(path):
+    """Open the folder holding ``path`` in the system's file manager."""
+    folder = path if os.path.isdir(path) and not is_casa_image(path) else os.path.dirname(os.path.abspath(path))
+    QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))

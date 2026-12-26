@@ -46,8 +46,8 @@ class RegionTabMixin:
 
         presets = []
         for percent in (25, 50, 75):
-            button = QPushButton(f"{percent} %")
-            button.setToolTip(f"The middle {percent} % of the image's width and height")
+            button = QPushButton(f"{percent}%")
+            button.setToolTip(f"The middle {percent}% of the image's width and height")
             button.clicked.connect(lambda _=False, p=percent: self.set_region_preset(p / 100))
             presets.append(button)
         form.addRow(hint("Middle"), controls_row(*presets, stretch=True))

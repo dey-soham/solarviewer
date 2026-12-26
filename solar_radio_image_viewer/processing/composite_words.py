@@ -364,13 +364,13 @@ def _foot_of_frequencies(facts, kelvin):
     colour = lines = ""
     if composite.colour:
         colour = f"Colour from {_starts(shown)}"
-        if len(shown) == 1 and colour.endswith(" %") and _to_their_peaks(facts):
+        if len(shown) == 1 and colour.endswith("%") and _to_their_peaks(facts):
             colour += " of the peak"
     if composite.contours:
         parts = [sorted(round(100 * level / drawn.range.high, 1) for level in drawn.levels) for drawn in shown]
         every = sorted(set().union(*parts))
         if every:
-            lines = f"line{'s' if len(every) > 1 else ''} at {_listed([short_number(part) for part in every])} %"
+            lines = f"line{'s' if len(every) > 1 else ''} at {_listed([short_number(part) for part in every])}%"
             if len(shown) > 1 and any(part != every for part in parts):
                 lines += " where clear of the noise"
         else:
@@ -390,15 +390,15 @@ def _foot_of_frequencies(facts, kelvin):
 
 
 def _starts(layers):
-    """From where the ``layers`` have a colour, as the numbers have it: "10 %",
-    "5 σ", "10 % or 5 σ", and "5 to 20 %" where that was typed."""
+    """From where the ``layers`` have a colour, as the numbers have it: "10%",
+    "5 σ", "10% or 5 σ", and "5 to 20%" where that was typed."""
     parts, noise = set(), False
     for drawn in layers:
         if drawn.sigma and math.isclose(drawn.range.low, ABOVE_NOISE * drawn.sigma, rel_tol=1e-6):
             noise = True
         else:
             parts.add(round(100 * drawn.range.low / drawn.range.high, 1) if drawn.range.high else 0.0)
-    said = [" to ".join(short_number(part) for part in dict.fromkeys((min(parts), max(parts)))) + " %"] if parts else []
+    said = [" to ".join(short_number(part) for part in dict.fromkeys((min(parts), max(parts)))) + "%"] if parts else []
     return " or ".join(said + ([f"{ABOVE_NOISE} σ"] if noise else []))
 
 
@@ -417,7 +417,7 @@ def _foot_of_times(facts, kelvin):
     foot = [scale] + (["Grey where nothing changed"] if len(shown) > 1 else [])
     parts = sorted({round(100 * level / drawn.peak, 1) for drawn in shown for level in drawn.levels})
     if parts:
-        foot.append(f"Line{'s' if len(parts) > 1 else ''} at {_listed([short_number(part) for part in parts])} % of each peak")
+        foot.append(f"Line{'s' if len(parts) > 1 else ''} at {_listed([short_number(part) for part in parts])}% of each peak")
     return foot, scale.partition(",")[0]
 
 

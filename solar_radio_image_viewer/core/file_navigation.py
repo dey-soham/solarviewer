@@ -28,6 +28,7 @@ from ..processing.image_meta import file_signature
 from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.busy import waiting
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.previews import drawer
@@ -284,7 +285,9 @@ class FileNavigationMixin:
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         self.timeline.look_beside(path)
-        with page.sync.joining(self) if page is not None else nullcontext():
+        # (one piece of work till its folder is listed: what waits for the end
+        # of that would take the image for one of the folder before)
+        with page.sync.joining(self) if page is not None else nullcontext(), waiting():
             loaded = self._open_from(path)
             if loaded:
                 self.close_overview()  # (what was picked is to be seen)
@@ -415,9 +418,10 @@ class FileNavigationMixin:
         # In a page, the image opens to the frame and view of the panes it
         # follows
         page = getattr(self, "page", None)
-        with page.sync.joining(self) if page is not None else nullcontext():
+        with page.sync.joining(self) if page is not None else nullcontext(), waiting():  # (as for a local one)
             loaded = self._open_from(local_path, image)
             if loaded:
+                self.close_overview()  # (it can show none of a server's)
                 self.canvas.setFocus()
                 self.show_status_message(self.with_range_note(
                     f"Loaded {posixpath.basename(path)} in {time.time() - start_time:.2f} s"
@@ -601,7 +605,7 @@ class FileNavigationMixin:
 
     def _folder_looked_at(self, look, images):
         """The look at the folder has ended (refresh_file_list)."""
-        if sip.isdeleted(self):
+        if sip.isdeleted(self) or self.closed:
             return
         current = look is self._folder_look
         if current:

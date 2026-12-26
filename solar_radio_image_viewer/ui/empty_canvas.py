@@ -368,6 +368,7 @@ class EmptyCanvas(QWidget):
             "RecentRow", tile, os.path.basename(path), _folder_of(path), changed, name_role="Mono", line_mode="path"
         )
         row.tell(path, f"Open {path}")
+        row.aside.setToolTip("When the file was last changed")
         row.clicked.connect(lambda: self.pathRequested.emit(path))
         return row
 

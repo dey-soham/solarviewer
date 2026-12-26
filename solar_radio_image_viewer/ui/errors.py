@@ -33,18 +33,15 @@ def word_details_button(box):
     """Sentence case on the details button of ``box``, after its
     setDetailedText and setWindowModality: Qt writes "Show Details..." back
     then, and on every press (after which it is worded again: queued)."""
-    for button in box.buttons():
-        if box.buttonRole(button) == QMessageBox.ActionRole:
-            # Qt made this button: held by its own handler alone, both would
-            # go in Python's next garbage collection, and a press then crash
-            box.details_button = button
-            button.setText("Show details…")
-            button.clicked.connect(
-                lambda: button.setText(
-                    "Hide details…" if button.text().startswith("Hide") else "Show details…"
-                ),
-                Qt.QueuedConnection,
-            )
+    button = next(button for button in box.buttons() if box.buttonRole(button) == QMessageBox.ActionRole)
+    # Qt made this button: held by its own handler alone, both would go in
+    # Python's next garbage collection, and a press then crash
+    box.details_button = button
+    button.setText("Show details…")
+    button.clicked.connect(
+        lambda: button.setText("Hide details…" if button.text().startswith("Hide") else "Show details…"),
+        Qt.QueuedConnection,
+    )
 
 
 def message_box(parent, icon, title, message, detail=None, buttons=QMessageBox.Ok, modality=None):

@@ -36,6 +36,7 @@ from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
 from ..dialogs import whats_new
 from ..dialogs.form import readable_number
+from ..processing.dependencies import CASA_AVAILABLE
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
 from ..ui.conversion_control import ConversionControl
@@ -402,7 +403,8 @@ class PanelsMixin:
             {"HPC": 0, "RA/DEC": 1},
             "Reproject the image between equatorial (RA/Dec) and helioprojective "
             "(Solar X/Y) coordinates.",
-            "Reprojection needs an image with world coordinates.",
+            "Reprojection needs an image with world coordinates." if CASA_AVAILABLE
+            else "Reprojection needs CASA, which is not installed.",
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)
         self.hpc_btn.clicked.connect(self.launch_helioprojective_viewer)
@@ -786,8 +788,13 @@ class PanelsMixin:
                 f"{name} must be a number{f' (not “{typed}”)' if typed else ''}: the range is unchanged"
             )
             return
-        self.show_range_preset(None)
+        turned = float(self.vmin_entry.text()) > float(self.vmax_entry.text())
+        self.show_range_preset(None, by_hand=True)
         self.update_display()
+        if turned and self.current_image_data is not None:
+            self.show_status_message(
+                f"Min was above Max: the range is {self.vmin_entry.text()} to {self.vmax_entry.text()}"
+            )
 
     def _on_levels_grabbed(self):
         self._levels_preview = self.begin_range_preview()
@@ -796,7 +803,7 @@ class PanelsMixin:
         """The range dragged on the histogram: the fields follow at once,
         the image's preview shortly after."""
         self.show_range(vmin, vmax)
-        self.show_range_preset(None)
+        self.show_range_preset(None, by_hand=True)
         self._levels_range = (vmin, vmax)
         if not self._levels_timer.isActive():
             self._levels_timer.start()
@@ -817,11 +824,11 @@ class PanelsMixin:
         self.show_range(vmin, vmax)
         self.update_display()
 
-    def show_range_preset(self, mode):
+    def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;
-        None: it was given): its button is marked, and the range is worked
-        out by it again when the image is read again."""
-        self.range_rule = mode
+        None: it was given, ``by_hand`` by the user): its button is marked,
+        and the range is worked out by it again when the image is read again."""
+        self.range_rule, self.range_by_hand = mode, by_hand
         self._preset_group.setExclusive(False)
         for preset_mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(preset_mode == mode)

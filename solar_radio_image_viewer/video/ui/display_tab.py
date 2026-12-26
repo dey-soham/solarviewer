@@ -182,7 +182,7 @@ class DisplayTabMixin:
             box.setRange(0, 100)
             box.setDecimals(1)
             box.setSingleStep(0.5)
-            box.setSuffix(" %")
+            box.setSuffix("%")
             box.setValue(value)
             box.setKeyboardTracking(False)
             return box
@@ -307,7 +307,7 @@ class DisplayTabMixin:
                 box,
                 mode != FIXED and not own,
                 f"The share of the pixels {end} which values get the {'lowest' if end == 'below' else 'highest'}\n"
-                "colour: 0–100 % spans the minimum to the maximum",
+                "colour: 0–100% spans the minimum to the maximum",
                 own or "Used by the Auto modes",
             )
 

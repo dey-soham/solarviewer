@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QProgres
 
 from ..ui import background
 from ..ui.activity import begin_activity, pills_held
+from ..ui.busy import waiting
 from ..ui.download_parts import _duration_text
 from ..ui.widgets import button_bar, dialog_layout
 from .browser_parts import ElidedLabel, progress_text
@@ -136,6 +137,7 @@ class DownloadDialog(QDialog):
         layout.addWidget(box)
 
 
+@waiting()  # (nothing else is to begin meanwhile)
 def wait_for_download(parent, thread):
     """Start the DownloadThread ``thread`` and wait for it, the window of
     ``parent`` drawing meanwhile; returns the path of the copy. As every wait
