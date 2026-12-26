@@ -85,10 +85,10 @@ EUVI_FILTER = {
 COR2_DISTORTION = {"A": (1.04872e-05, -0.00801293, -0.243670), "B": (1.96029e-05, -0.0201616, 4.68841)}
 # secchi_rectify.pro: how the pipeline turned each detector's CCD frame
 # before the 2015 superior conjunction (IDL ROTATE codes); the masks are
-# drawn in that frame. From 2015-05-19 to 2023-08-12 STEREO-A flew upside
-# down and the pipeline turned its images by a further 180 degrees.
+# drawn in that frame. (From 2015-05-19 to 2023-08-12 STEREO-A flew upside
+# down and the pipeline turned its images by a further 180 degrees: each
+# image's RECTROTA has that.)
 RECTIFY = {("A", "EUVI"): 6, ("A", "COR1"): 3, ("A", "COR2"): 1, ("B", "EUVI"): 3, ("B", "COR1"): 1, ("B", "COR2"): 3}
-UPSIDE_DOWN = (datetime(2015, 5, 19), datetime(2023, 8, 12))
 # IDL ROTATE codes as the map (x, y) -> (x1, y1) of the output pixel that
 # receives input pixel (x, y), as 2x2 matrices on (x, y) with -1 meaning
 # "counted from the far edge"
@@ -206,12 +206,6 @@ def _polar(header):
 
 def _flag(value):
     return value is True or str(value).strip().upper() in ("T", "TRUE", "1")
-
-
-def _upside_down(header):
-    """Whether STEREO-A flew upside down for this image, so that the
-    pipeline turned it by 180 degrees more than before (get_calimg.pro)."""
-    return UPSIDE_DOWN[0] <= _date_obs(header) < UPSIDE_DOWN[1]
 
 
 def ip_codes(header):
