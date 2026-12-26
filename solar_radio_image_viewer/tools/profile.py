@@ -15,7 +15,6 @@ from PyQt5.QtGui import QFontMetrics
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QDialog,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -31,6 +30,7 @@ from ..ui.busy import busy
 from ..ui.errors import say_image_needed, show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.plot_theme import follow_theme
+from ..ui.saving import ask_save_path
 from ..ui.styles import set_hand_cursor, themed
 from ..ui.widgets import DecimalSpinBox, button_bar, dialog_layout, segmented
 from ..utils.whole_files import whole_file
@@ -566,8 +566,8 @@ class ProfileMixin:
 
         def save_csv():
             stem = os.path.splitext(self.shown_name())[0] + self.shown_suffix()
-            filepath, _ = QFileDialog.getSaveFileName(
-                dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)"
+            filepath, _ = ask_save_path(
+                dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)", ".csv"
             )
             if not filepath:
                 return

@@ -73,6 +73,7 @@ from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
 from ..ui.icons import themed_icon
+from ..ui.saving import ask_save_path
 from ..ui.styles import (
     FONT_SMALL,
     MONO_FAMILY,
@@ -1674,9 +1675,7 @@ class PipelineLoggerGUI(QMainWindow):
         if logs is None:
             return
         suggested = f"{os.path.splitext(self._path)[0]}.csv" if self._path else ""
-        filename, _ = QFileDialog.getSaveFileName(
-            self, "Export logs", suggested, "CSV files (*.csv);;All files (*)"
-        )
+        filename, _ = ask_save_path(self, "Export logs", suggested, "CSV files (*.csv)", ".csv")
         if not filename:
             return
         stop = threading.Event()
