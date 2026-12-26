@@ -159,7 +159,7 @@ class OverlaysTabMixin:
             "Shapes, text and arrows drawn in the main window, at the same\n"
             "sky positions (and sizes in arcsec) in every frame",
             "Draw shapes, text or arrows in the main window, then press\n"
-            "Copy from main window (Plot appearance)",
+            "Copy from main window (Plot style)",
         )
         self.show_annotations_check.setChecked(self.annotations is not None)
         self.annotations_label.setText(
@@ -169,7 +169,7 @@ class OverlaysTabMixin:
     def _create_appearance_group(self, layout):
         """Plot appearance (main window's Plot Customization) and copying
         the look of the main window."""
-        group, form = form_group("Plot appearance", layout)
+        group, form = form_group("Plot style", layout)
 
         self.appearance_label = QLabel()
         customize = QPushButton("Customize…")
@@ -188,7 +188,7 @@ class OverlaysTabMixin:
             copy_btn,
             self._main_window is not None,
             "Take the solar disk, beam, grids and scale bar (on/off and style), the\n"
-            "annotations and the plot appearance of the main window's current tab",
+            "annotations and the plot style of the main window's current tab",
             "There is no main window to copy from",
         )
         copy_btn.clicked.connect(
@@ -198,7 +198,7 @@ class OverlaysTabMixin:
 
         note = QLabel(
             "Opened from the main window, this window starts with the main window's "
-            "overlays and plot appearance. Change them here, or set "
+            "overlays and plot style. Change them here, or set "
             "them up in the main window and press Copy from main window. "
             "“auto” colours are those of the light theme."
         )
@@ -545,5 +545,5 @@ class OverlaysTabMixin:
         self._set_annotations(annotations_from_viewer(tab))
         if notify:
             self.show_status_message(
-                "Copied the overlays and the plot appearance from the main window"
+                "Copied the overlays and the plot style from the main window"
             )

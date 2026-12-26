@@ -345,7 +345,7 @@ class PreferencesDialog(QDialog):
             CHECK_AT_STARTUP,
             "Check for updates when SolarViewer starts",
             "One short question to PyPI (or, for a copy from git, to its remote) at each start. "
-            "Off: nothing is asked; Help > Check for updates still looks.",
+            "Off: nothing is asked; Help > Check for updates… still looks.",
         )
         itself = looks_by_itself()
         self.look_for_casa_data = self._switch(

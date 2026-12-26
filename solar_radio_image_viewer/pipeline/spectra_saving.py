@@ -328,7 +328,7 @@ class SpectraSavingMixin:
                 header.append(card)
         for text in uneven:
             header.add_comment(text)
-        header.add_history("Cleaned with the SolarViewer Dynamic Spectrum Viewer:")
+        header.add_history("Cleaned with the dynamic spectrum viewer of SolarViewer:")
         if self._image_name():
             header.add_history(f"  image: {self._image_name()}")
         if self._masks or self._global_masked_freq_indices:

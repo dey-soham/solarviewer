@@ -1005,13 +1005,13 @@ def validate_params(p, summary=None):
             err("data", f"On the server, give the full path starting with / ({path}).")
             break
         if "\0" in path or "\n" in path:
-            err("data", "The path has characters that can't be used.")
+            err("data", "The path has characters that cannot be used.")
             break
     output = (p.get("output") or "").strip()
     if not output:
         err("output", "Choose where to save the FITS file.")
     elif "\0" in output or "\n" in output:
-        err("output", "The output path has characters that can't be used.")
+        err("output", "The output path has characters that cannot be used.")
     elif remote and not output.startswith("/"):
         err("output", "On the server, give the full path starting with /.")
     elif p.get("saveplot") and plot_path_for(output, remote) == output:
@@ -1025,7 +1025,7 @@ def validate_params(p, summary=None):
     if p.get("autocorr"):
         pass  # no baselines to cut by their length
     elif uvmin < 0 or uvmax < 0:
-        err("uvmin", "The UV range can't be negative.")
+        err("uvmin", "The UV range cannot be negative.")
     elif uvmax > 0 and uvmax <= uvmin:  # 0 means no limit on that side
         err("uvmax", "The upper UV limit must be above the lower one (or No limit).")
 

@@ -766,7 +766,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
         line.addWidget(self.cancel_btn)
         self.load_btn = QPushButton("Load")
         self.load_btn.setObjectName("PrimaryButton")
-        self.load_btn.setToolTip("Find the images and download them (Ctrl+L, or Return outside a control)")
+        self.load_btn.setToolTip("Find the images and download them (Ctrl+L, or Enter outside a control)")
         self.load_btn.clicked.connect(self.load)
         line.addWidget(self.load_btn)
         column.addLayout(line)
@@ -830,7 +830,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
 
         self.filter_edit = QLineEdit()
         self.filter_edit.setPlaceholderText("Filter instruments (Ctrl+F)")
-        self.filter_edit.setToolTip("Words of the name, the observatory or what it shows: 171, stereo, corona (Return loads the first one listed)")
+        self.filter_edit.setToolTip("Words of the name, the observatory or what it shows: 171, stereo, corona (Enter loads the first one listed)")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.textChanged.connect(self._filter_typed)
         self.filter_edit.returnPressed.connect(self._filter_entered)
@@ -2570,7 +2570,7 @@ class HelioviewerBrowser(HelioviewerExportMixin, QMainWindow):
             lines.append(self.frame_notes.get(frame.index, ""))
             return "\n".join(line for line in lines if line)
         lines.append(f"Image id {frame.image_id if frame.image_id is not None else 'not looked up yet'} · source {frame.source_id}")
-        lines.append(f"{frame.image_scale:.4g}″/px · scale correction {frame.scale_correction:.4f} · {frame.width}×{frame.height} px at ({frame.x0:g}, {frame.y0:g})″")
+        lines.append(f"{frame.image_scale:.4g}″/px · scale correction {frame.scale_correction:.4f} · {frame.width:,} × {frame.height:,} px at ({frame.x0:g}, {frame.y0:g})″")
         lines.append(frame.url)
         return "\n".join(lines)
 

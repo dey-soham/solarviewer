@@ -472,7 +472,7 @@ class MenusMixin:
     def _create_apps_menu(self, menubar):
         """Apps: the other windows SolarViewer ships."""
         menu = menubar.addMenu("&Apps")
-        self._action(menu, "Solar activity viewer", self.show_noaa_events_viewer,
+        self._action(menu, "Solar activity", self.show_noaa_events_viewer,
                      "Flares, active regions and other solar activity of a day")
         self._action(menu, "Helioviewer browser", self.open_helioviewer_browser,
                      "Solar images of SDO, SOHO, STEREO and more over a time range, from Helioviewer")

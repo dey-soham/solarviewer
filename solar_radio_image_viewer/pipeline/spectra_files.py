@@ -1067,7 +1067,7 @@ class SpectraFilesMixin:
             reply = QMessageBox.question(
                 self,
                 "Download file",
-                f"{posixpath.basename(path)} can't be read in parts ({e}).\n\n"
+                f"{posixpath.basename(path)} cannot be read in parts ({e}).\n\n"
                 f"Download all of it ({_size_text(size)})?",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.Yes,

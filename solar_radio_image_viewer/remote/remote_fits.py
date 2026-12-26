@@ -478,7 +478,7 @@ class RemoteArray:
         while len(axes) > 2 and axes[0] == 1:
             axes.pop(0)  # e.g. a Stokes axis of length 1
         if len(axes) != 2:
-            raise NotSliceable("its image isn't 2-D")
+            raise NotSliceable("its image is not 2-D")
         bitpix = header["BITPIX"]
         if bitpix not in _DTYPES:
             raise NotSliceable(f"BITPIX {bitpix}")
@@ -559,13 +559,13 @@ class RemoteArray:
             channel.close()
         if status != 0:
             raise NotSliceable(
-                "the server can't compute it: " + (messages[-1] if messages else f"exit {status}")
+                "the server cannot compute it: " + (messages[-1] if messages else f"exit {status}")
             )
         head, _, body = bytes(out).partition(b"\n")
         try:
             nb, nf, size = (int(v) for v in head.split())
         except ValueError:  # (a login script printing to stdout)
-            raise NotSliceable("the server's answer wasn't understood")
+            raise NotSliceable("the server's answer was not understood")
         values = np.frombuffer(zlib.decompress(body[:size]), np.float32)
         mean, peak = values[: nb * nf].reshape(nb, nf), values[nb * nf :].reshape(nb, nf)
         return mean.copy(), peak.copy()

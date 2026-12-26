@@ -123,7 +123,7 @@ def regions_sheet(pane):
     head = [
         f"SolarViewer {__version__}: regions",
         f"Image: {_image_words(pane)}",
-        when and f"Time: {when} UT",
+        when and f"Time: {when} UTC",
         frequency and f"Frequency: {frequency:.6g} MHz",
         "Units: " + ", ".join(f"{one.name} {unit}" for one, unit in columns if unit),
         about,

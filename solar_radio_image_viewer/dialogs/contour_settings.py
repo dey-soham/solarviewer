@@ -453,7 +453,7 @@ class ContourSettingsDialog(QDialog):
         self.downsample_checkbox = QCheckBox("Downsample")
         self.downsample_checkbox.setChecked(self.options["downsample"])
         self.downsample_checkbox.setToolTip(
-            "Draw the contours of very large images faster: they are traced\non at most 2048 × 2048 of the pixels"
+            "Draw the contours of very large images faster: they are traced\non at most 2,048 × 2,048 of the pixels"
         )
         drawing = (field_label("Drawing"), self.show_full_extent_checkbox, self.downsample_checkbox)
         self._row(layout, *drawing)
@@ -539,7 +539,7 @@ class ContourSettingsDialog(QDialog):
         if not default:
             hint = "σ is measured in this box. Keep it clear of sources."
             if size:
-                hint += f" The contour image has {size[0]} × {size[1]} pixels."
+                hint += f" The contour image has {size[0]:,} × {size[1]:,} pixels."
         elif of_the_image:
             hint = "σ is measured where the image's Box RMS is"
             if box:

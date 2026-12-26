@@ -121,7 +121,7 @@ _MAIN_WINDOW_LEGEND = (
     (
         "Inspector header",
         "**Jy/beam** | **K** and **RA/Dec** | **Solar XY** ([[coordinates]]), and two buttons that open "
-        "the [[activity|Solar activity viewer]] and the [[helioviewer|Helioviewer browser]] at the "
+        "[[activity|Solar activity]] and the [[helioviewer|Helioviewer browser]] at the "
         "image's time.",
     ),
     (
@@ -198,14 +198,14 @@ _MENU_KEYS = (
 )
 
 # The gestures are written as the shortcuts window has them; a modifier
-# before a hyphen ("Shift-drag") is drawn as a key
+# before a plus ("Shift+Drag") is drawn as a key
 _MOUSE = (
     (("Scroll", "Pinch"), "Zoom about the pointer ({View → Scroll to zoom} turns this off)"),
     ("Middle-drag", "Move the image; with the **Pan** tool, a left drag too"),
     ("Right-drag", "Zoom to the box drawn"),
     ("Double-click", "Zoom in, with the **Pan** tool (with `Shift`: out); change an annotation, with "
                      "**Annotate**"),
-    ("Shift-drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
+    ("Shift+Drag", "A square or a circle (**Rectangle**, **Ellipse**); 15° steps when turning"),
     ("Right-click", "What can be done at that spot, or with the region or (**Annotate**) the annotation there"),
 )
 
@@ -1199,7 +1199,7 @@ SECTIONS = (
             "range, contours, overlays.",
             Item("Open {Tools → Create video…}: the window starts with the images of that image's "
                  "folder, shown as it is: Stokes, colormap, stretch, coordinates, unit, solar disk, "
-                 "beam, grids, scale bar, annotations and plot appearance, and a range found in each "
+                 "beam, grids, scale bar, annotations and plot style, and a range found in each "
                  "frame where a preset finds it in each image. Press **Use current view** (in **Input**) to take "
                  "its contours, its Min and Max (as a **Fixed range**) and its zoomed area as the "
                  "video's region too; **Copy from main window**, in the **Contours** tab, takes the "
@@ -1368,15 +1368,15 @@ SECTIONS = (
             "password, type it again in their **Connect to remote server** window.",
         )),
     )),
-    Section("activity", "Other windows", "Solar activity viewer", (
+    Section("activity", "Other windows", "Solar activity", (
         Para("What the Sun did on a day: flares, radio bursts, CMEs, active regions and indices, "
              "context images and radio spectra, from NOAA's and other archives. It needs the "
              "network; a day fetched once opens again from the disk, offline too."),
         Bullets((
-            Item("{Apps → Solar activity viewer}, or the activity button in the inspector header, "
+            Item("{Apps → Solar activity}, or the activity button in the inspector header, "
                  "opens it at the date and time of the image shown (without one, on yesterday). A day "
                  "not fetched before is fetched at once, but the **Radio spectra** tab waits for a "
-                 "press of **Fetch**.", "Apps → Solar activity viewer"),
+                 "press of **Fetch**.", "Apps → Solar activity"),
             "At the top, the arrows (`Alt+Left`, `Alt+Right`) and the date change the day, **Fetch** "
             "downloads it, and **From image** goes to the date and time of the image open in the "
             "main window.",
@@ -1448,8 +1448,8 @@ SECTIONS = (
             "station, product, receiver or spacecraft.",
             "Choose **Whole day** or **Time range**, and the folder. A click on a burst in the list "
             "of the day's bursts sets a time range round it.",
-            "Press **Download**: the spectra are written as FITS files. With **Opens in the Dynamic "
-            "Spectrum Viewer when done** on (as it is at first), the first one opens in the "
+            "Press **Download**: the spectra are written as FITS files. With **Opens in the dynamic "
+            "spectrum viewer when done** on (as it is at first), the first one opens in the "
             "[[spectrum-viewer|Dynamic spectrum viewer]]; **Open spectrum** opens it again, and "
             "**Show folder** shows the folder with all of them.",
         )),
@@ -1643,11 +1643,11 @@ def keys_html(keys, palette):
     return " or ".join(key_html(k, palette) for k in keys)
 
 
-_MODIFIER_GESTURE = re.compile(r"^(Shift|Ctrl|Alt)-(.+)$")
+_MODIFIER_GESTURE = re.compile(r"^(Shift|Ctrl|Alt)\+(.+)$")
 
 
 def gesture_html(gestures, palette):
-    """Mouse gestures ("Scroll", "Shift-drag"), or a tuple of alternatives,
+    """Mouse gestures ("Scroll", "Shift+Drag"), or a tuple of alternatives,
     as bold words, a modifier before them drawn as a key."""
     if isinstance(gestures, str):
         gestures = (gestures,)
@@ -1655,7 +1655,7 @@ def gesture_html(gestures, palette):
     for gesture in gestures:
         modifier = _MODIFIER_GESTURE.match(gesture)
         if modifier:
-            shown.append(key_html(modifier.group(1), palette) + f"<b>{unbroken('-' + modifier.group(2))}</b>")
+            shown.append(key_html(modifier.group(1), palette) + f"<b>{unbroken('+' + modifier.group(2))}</b>")
         else:
             shown.append(f"<b>{unbroken(html.escape(gesture, quote=False))}</b>")
     return " or ".join(shown)

@@ -116,7 +116,7 @@ class ExternalToolsMixin:
             try:
                 self._tool_link = ToolLink(self)
             except OSError as e:
-                logger.warning(f"Tools can't message this window: {e}")
+                logger.warning(f"The tools cannot send messages to this window: {e}")
                 self._tool_link = None
         return self._tool_link
 

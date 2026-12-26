@@ -73,7 +73,7 @@ def describe(event, what="", megabytes=0.0):
     if event == CHECK:
         return "Checking for newer CASA data…", "", HINT
     if event == DOWNLOAD:
-        return f"Downloading CASA’s {what or 'data'}…", f"{megabytes:.0f} MB" if megabytes >= 1 else "", HINT
+        return f"Downloading CASA's {what or 'data'}…", f"{megabytes:,.0f} MB" if megabytes >= 1 else "", HINT
     return "", "", ""
 
 
@@ -91,7 +91,7 @@ def start_note(least=5.0):
     if downloads:
         what = " and ".join(dict.fromkeys(name for name, _megabytes, _seconds in downloads))
         megabytes = sum(m for _name, m, _seconds in downloads)
-        size = f"{megabytes:.0f} MB in " if megabytes >= 1 else ""
+        size = f"{megabytes:,.0f} MB in " if megabytes >= 1 else ""
         took = duration(sum(s for _name, _megabytes, s in downloads) + sum(checks))
         did = f"CASA downloaded new {what} as it started ({size}{took})"
     elif sum(checks) >= least:

@@ -111,7 +111,7 @@ def spectrum_figure(times, freqs, data, title):
     axes.set_ylim(freqs[0], freqs[-1])
     axes.xaxis_date()
     time_labels(axes, seconds[-1])
-    axes.set_xlabel("Time (UT)")
+    axes.set_xlabel("Time (UTC)")
     axes.set_ylabel("Frequency (MHz)")
     axes.set_title(title)
     figure.tight_layout()
@@ -206,7 +206,7 @@ class CallistoSpectrumWorker(StoppableThread):
         freqs = parts[0][1]
         title = f"{self.station} · {self.day} · digits over each channel's median"
         text = (
-            f"{self.station}, focus code {focus}: {str(times[0])[11:19]}–{str(times[-1])[11:19]} UT, "
+            f"{self.station}, focus code {focus}: {str(times[0])[11:19]}–{str(times[-1])[11:19]} UTC, "
             f"{freqs[0]:.0f}–{freqs[-1]:.0f} MHz, uncalibrated"
         )
         return spectrum_figure(times, freqs, data, title), text

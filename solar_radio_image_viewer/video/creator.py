@@ -1499,7 +1499,7 @@ def region_bounds(options, shape, shift=(0, 0), beyond=False):
     if beyond:
         return x_min, x_max, y_min, y_max
     if x_min >= cols or y_min >= rows or x_max < 0 or y_max < 0:
-        raise FrameError(f"has nothing in the region shown (it is {cols}×{rows} pixels)")
+        raise FrameError(f"has nothing in the region shown (it is {cols:,} × {rows:,} pixels)")
 
     x_min, x_max = (max(0, min(v, cols - 1)) for v in (x_min, x_max))
     y_min, y_max = (max(0, min(v, rows - 1)) for v in (y_min, y_max))
@@ -2083,7 +2083,7 @@ def main(argv=None):
         prog="python -m solar_radio_image_viewer.video.creator",
         description="Make a video from FITS images.",
     )
-    parser.add_argument("--preset", help="settings saved from the Create Video window")
+    parser.add_argument("--preset", help="settings saved in the Create video window")
     parser.add_argument("output", help="video file (.mp4, .webm, .gif, .avi or .png frames)")
     parser.add_argument("files", nargs="*", help="FITS images, one per frame")
     args = parser.parse_args(argv)
@@ -2093,13 +2093,13 @@ def main(argv=None):
             with open(args.preset) as f:
                 video = json.load(f).get("video")
         except (OSError, ValueError, AttributeError) as e:
-            parser.error(f"can't read the preset: {e}")
+            parser.error(f"cannot read the preset: {e}")
         if not video:
             parser.error("the preset has no frames (its settings had a problem when saved)")
         if video.get("server"):
             parser.error(
                 f"the preset's images are on {video['server']}: make this video in the "
-                "Create Video window (it fetches them)"
+                "Create video window (it fetches them)"
             )
         files, options = video["files"], video["options"]
         if args.files:

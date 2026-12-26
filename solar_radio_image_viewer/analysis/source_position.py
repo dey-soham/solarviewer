@@ -619,7 +619,7 @@ class SourcePositionPage(CurvesPage):
             places, frames = sorted({place for place in files if place >= 0}), model.series.frames
             first = (
                 Column("file", "File", [model.name_of(place) if place >= 0 else "" for place in files]),
-                Column("time_ut", "Time (UT)", [frame_time(frames[place]) if place >= 0 else "" for place in files]),
+                Column("time_utc", "Time (UTC)", [frame_time(frames[place]) if place >= 0 else "" for place in files]),
                 Column("frequency_mhz", "Frequency (MHz)", self.axis.frequencies),
             )
         columns, units = [], {}
@@ -671,7 +671,7 @@ class SourcePositionPage(CurvesPage):
                 "Sizes: at half height, as seen: the images have no beam to take out"
             )
         if self.unit == RSUN and not all_quantities:
-            said.append("A solar radius is as large as the Sun looked to the telescope: 695700 km at its centre")
+            said.append("A solar radius is as large as the Sun looked to the telescope: 695,700 km at its centre")
         return [*said, "Errors: one standard deviation, that of the noise alone"]
 
     def _said_of_speeds(self):
@@ -718,8 +718,8 @@ class SourcePositionPage(CurvesPage):
         columns = [
             Column("region", "Region", [region.name if region else "Whole image" for region in regions]),
             Column("frequency_mhz", "Frequency (MHz)", np.array([(track.frequency or np.nan) / 1e6 for track in tracks])),
-            Column("start_ut", "Start (UT)", [iso_time(first) for first, _last in times]),
-            Column("end_ut", "End (UT)", [iso_time(last) for _first, last in times]),
+            Column("start_utc", "Start (UTC)", [iso_time(first) for first, _last in times]),
+            Column("end_utc", "End (UTC)", [iso_time(last) for _first, last in times]),
             Column("images", "Images", np.array([float(line.count) for line in outwards])),
         ]
         speeds = np.array([(line.slope, line.error, move.speed, move.speed_error) for line, move in zip(outwards, moves)])

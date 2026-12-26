@@ -670,7 +670,7 @@ class Page(QWidget):
         found = [(frames or {}).get(place, times[place]) for place in places]
         return (
             Column("file", "File", [model.name_of(place) for place in places]),
-            Column("time_ut", "Time (UT)", list(map(frame_time, found))),
+            Column("time_utc", "Time (UTC)", list(map(frame_time, found))),
             Column("frequency_mhz", "Frequency (MHz)", np.array([(frame.frequency or np.nan) / 1e6 for frame in found])),
         )
 

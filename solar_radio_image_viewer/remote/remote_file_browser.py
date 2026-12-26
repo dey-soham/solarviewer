@@ -1152,7 +1152,7 @@ class RemoteFileBrowser(QDialog):
             stack.pop()
         self._navigate(previous, remember=False)
         self.path_bar.start_editing(text)
-        self.path_bar.show_note(f"Couldn’t open {failed}: {message}")
+        self.path_bar.show_note(f"Could not open {failed}: {message}")
 
     def _update_nav(self):
         folder = self._folder()
@@ -1387,7 +1387,7 @@ class RemoteFileBrowser(QDialog):
         self._reselect(None)
         self.count_label.setText("")
         self.count_label.setToolTip("")
-        self.view.set_empty_text(f"Couldn’t open this folder: {message}")
+        self.view.set_empty_text(f"Could not open this folder: {message}")
         self._update_connection()  # (says it otherwise if there is none)
 
     def _cached_paths(self, entries):
@@ -1741,7 +1741,7 @@ class RemoteFileBrowser(QDialog):
                 reason, server, self.can_switch_server, sign_in=refused and self.can_switch_server
             )
             if not refused:
-                away = "Not connected. Reconnect (on the left) to see the server’s files."
+                away = "Not connected. Reconnect (on the left) to see the server's files."
             elif self.can_switch_server:
                 away = f"Not signed in to {host}. Sign in again (on the left) to see its files."
             else:
@@ -1870,7 +1870,7 @@ class RemoteFileBrowser(QDialog):
         self._refresh_details()
         self._update_open_button()
         if error:
-            show_warning(self, "Couldn’t clear the cache", error)
+            show_warning(self, "Could not clear the cache", error)
 
     # ----------------------------------------------------------- opening ----
 
@@ -1978,7 +1978,7 @@ class RemoteFileBrowser(QDialog):
         self._download_thread = None
         self._set_downloading(False)
         self._update_connection()
-        show_warning(self, f"Couldn’t fetch {self._download_entry.name}", error_msg)
+        show_warning(self, f"Could not fetch {self._download_entry.name}", error_msg)
 
     def _stop_download(self):
         """Stop fetching (what was fetched so far is deleted)."""

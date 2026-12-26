@@ -255,7 +255,7 @@ def _image(header, axes):
     others = [axis for axis in axes if axis not in sky]
     rows = {}
     if sky:
-        size = " × ".join(str(axis.size) for axis in sky) + " pixels"
+        size = " × ".join(f"{axis.size:,}" for axis in sky) + " pixels"
         planes = [f"{axis.size} {_steps_called(axis)}" for axis in others if axis.size > 1]
         rows["Dimensions"] = " · ".join([size, *planes])
     for axis in others:

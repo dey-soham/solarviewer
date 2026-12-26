@@ -69,7 +69,7 @@ class SolarEventsMixin:
                     self,
                     "Date not found",
                     "This image has no date in its header or in its file name.\n\n"
-                    "Open Apps > Solar activity viewer and choose the date there.",
+                    "Open Apps > Solar activity and choose the date there.",
                 )
                 return
 

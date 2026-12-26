@@ -163,7 +163,7 @@ class PreviewMixin:
             self._show_extent(geometry["whole"])
             self._show_range_of_frame(geometry["range"])
         height, width = frame.shape[:2]
-        text = f"{file_name(self.reference_image)} · frame size {width}×{height}"
+        text = f"{file_name(self.reference_image)} · frame size {width:,} × {height:,}"
         notice, since = self._notice
         self._notice = "", 0
         panel.show_idle(notice if notice and time.monotonic() - since < NOTICE_S else text)
@@ -225,7 +225,7 @@ class PreviewMixin:
         self.region_enabled.setChecked(True)
         x_min, x_max, y_min, y_max = bounds
         self.show_status_message(
-            f"Region {x_max - x_min + 1}×{y_max - y_min + 1} px "
+            f"Region {x_max - x_min + 1:,} × {y_max - y_min + 1:,} px "
             f"(x {x_min}–{x_max}, y {y_min}–{y_max})"
         )
 
@@ -266,7 +266,7 @@ class PreviewMixin:
             return
         scale = geometry.get("pixel_scale_deg")
         if not scale:
-            self.show_status_message("1°×1° needs images with sky coordinates")
+            self.show_status_message("1° × 1° needs images with sky coordinates")
             return
         size = (1.0 / scale[0], 1.0 / scale[1])
         self._set_region(zoom_region(self._current_region(), geometry["whole"], size=size))
