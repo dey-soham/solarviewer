@@ -27,7 +27,7 @@ from .image_meta import (
 from .line_cut import Line, values_at
 from .maps import beam_shape, flux_density, kelvin_by, kelvin_in_beam, unit_kind
 from .planes import image_planes
-from .regions import HAIR, region_pixels, statistics
+from .regions import region_pixels, statistics, with_its_pixels
 from .rms import noise_box
 from .series import QUANTITIES, SOURCE_QUANTITIES, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
@@ -171,22 +171,18 @@ class _Move:
         if np.abs(self.matrix - np.identity(2)).max() * reach < 0.25:
             dx, dy = (int(v) for v in np.rint(moved - middle))
             return region._replace(corners=(x1 + dx, y1 + dy, x2 + dx, y2 + dy))
-        if region.shape == "rect" and region.angle % 180 == 0:
-            # Upright it holds whole rows and columns of pixels, to those its
-            # edges run through: turned, it has to go round them
-            (x1, x2), (y1, y2) = (
-                (math.ceil(min(ends) - HAIR) - 0.5, math.floor(max(ends) + HAIR) + 0.5) for ends in ((x1, x2), (y1, y2))
-            )
-            moved = self.points(((x1 + x2) / 2, (y1 + y2) / 2))
         angle = math.radians(region.angle)
         along = self.matrix @ (math.cos(angle), math.sin(angle))
         across = self.matrix @ (-math.sin(angle), math.cos(angle))
-        half_w, half_h = abs(x2 - x1) / 2 * math.hypot(*along), abs(y2 - y1) / 2 * math.hypot(*across)
-        x, y = (float(v) for v in moved)
-        return region._replace(
-            corners=(x - half_w, y - half_h, x + half_w, y + half_h),
-            angle=math.degrees(math.atan2(along[1], along[0])),
+        width, height = abs(x2 - x1), abs(y2 - y1)
+        box = (
+            *(float(v) for v in moved), width * math.hypot(*along), height * math.hypot(*across),
+            math.degrees(math.atan2(along[1], along[0])),
         )
+        if region.shape == "rect":
+            box = with_its_pixels((*middle, width, height, region.angle), box)
+        x, y, width, height, angle = box
+        return region._replace(corners=(x - width / 2, y - height / 2, x + width / 2, y + height / 2), angle=angle)
 
 
 # ---------------------------------------------------------------------------

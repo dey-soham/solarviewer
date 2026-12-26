@@ -28,6 +28,7 @@ from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure
 from ..processing.radial_filter import range_through
 from ..processing.ranges import compute_range, display_range
+from ..processing.regions import with_its_pixels
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
     PASSING,
@@ -953,9 +954,9 @@ class RenderingMixin:
             for region in regions
             for x1, y1, x2, y2 in [region.corners]
         ]
-        for region, box in zip(regions, moved_boxes(move, boxes)):
+        for region, before, box in zip(regions, boxes, moved_boxes(move, boxes)):
             if box is not None:
-                cx, cy, width, height, angle = box
+                cx, cy, width, height, angle = with_its_pixels(before, box) if region.shape == "rect" else box
                 region.corners = tuple(
                     snap(value)
                     for value in (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
