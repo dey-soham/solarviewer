@@ -837,14 +837,16 @@ def unfollowed(pane, page):
 
 
 def stays_behind(pane, page):
-    """What to say of a linked ``pane`` that has nothing to step to, or keeps
-    its own range while the active pane's is shared, for it is of something
-    else; else ""."""
+    """What to say of a linked ``pane`` that has nothing to step to, or does
+    not play along, or keeps its own range while the active pane's is shared,
+    for it is of something else; else ""."""
     said = ""
     if pane.current_image_data is None:
         return said
     if page.sync.on["frames"] and not has_steps(pane):
         said += "\nIt does not step along: its file list has no other image"
+    elif page.sync.on["frames"] and pane._is_remote_mode and not pane.timeline.along_planes:
+        said += "\nIt steps along, but does not play along: its images are on a server"
     shared = page.sync.in_range()
     if shared and pane not in shared:
         here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
