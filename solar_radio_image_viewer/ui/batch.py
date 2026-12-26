@@ -58,7 +58,7 @@ from .activity import Spinner
 from .background import Cancelled, run_in_background, run_in_thread, wait_for
 from .errors import show_error
 from .styles import SPACE_L, SPACE_M, theme_manager, themed
-from .widgets import PathEdit, ScrollPage, as_typed
+from .widgets import PathEdit, ScrollPage, as_typed, foot_buttons
 
 
 def _run_task(job):
@@ -1000,6 +1000,7 @@ class BatchWindow(QDialog):
         self.ok_button.setDefault(True)
         self.ok_button.clicked.connect(self.run)
         layout.addWidget(self.ok_button)
+        foot_buttons(self.folder_button, self.open_button, self.cancel_button, self.ok_button)
         return footer
 
     # ------------------------------------------------------------ summary

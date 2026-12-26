@@ -49,7 +49,7 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen
 from ..ui.styles import RADIUS, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_tone, themed
-from ..ui.widgets import PathEdit, discard, empty_note, kicker, rule, segmented
+from ..ui.widgets import PathEdit, discard, empty_note, foot_buttons, kicker, rule, segmented
 from .browser_parts import ElidedLabel, PlaceRow, SmallLink, WrappedLabel, waited
 from .connection_parts import (
     AskDialog,
@@ -674,6 +674,7 @@ class ConnectionDialog(SnugDialog):
         self.connect_btn.setToolTip("Sign in and keep the connection, to open files on the server (Enter)")
         self.connect_btn.clicked.connect(self._connect)
         layout.addWidget(self.connect_btn)
+        foot_buttons(self.test_btn, self.cancel_btn, self.connect_btn)
         return footer
 
     def _apply_style(self, p):

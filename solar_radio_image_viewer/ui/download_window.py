@@ -55,7 +55,7 @@ from .download_parts import (
 from .geometry import available_size
 from .icons import launcher_icon
 from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, theme_manager, themed
-from .widgets import ScrollPage, elided_path, kicker, kicker_row, link_button, rule
+from .widgets import ScrollPage, elided_path, foot_buttons, kicker, kicker_row, link_button, rule
 
 logger = logging.getLogger(__name__)
 
@@ -773,6 +773,7 @@ class DownloadWindow(QDialog):
             made.setAutoDefault(False)
             made.setToolTip(tip)
             made.clicked.connect(slot)
+            foot_buttons(made)
             layout.addWidget(made)
             return made
 

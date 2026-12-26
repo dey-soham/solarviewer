@@ -92,12 +92,12 @@ def _least_width(layout):
 
 
 class _CanvasBar(QFrame):
-    """The bar under the image. Too narrow for all it holds (a small
-    window, a compare page's controls beside the rest), it gives way in
-    steps rather than squeeze its buttons to slivers: first the grouped
-    buttons stand closer (the ``tight`` look), then the ``optional``
+    """The bar under the image, and the one above it. Too narrow for all it
+    holds (a small window, a compare page's controls beside the rest), it
+    gives way in steps rather than squeeze its buttons to slivers: first the
+    grouped buttons stand closer (the ``tight`` look), then the ``optional``
     widgets go, a group at a time: those with a key, or a neighbour, that
-    does the same. Wider again, they come back."""
+    does or says the same. Wider again, they come back."""
 
     def __init__(self, parent=None):
         super().__init__(parent)

@@ -41,9 +41,8 @@ def themed_icon(icon_name):
 
 def launcher_icon(icon_name, size=16):
     """A QIcon of the theme's ``icon_name`` that also greys when its
-    button is disabled (Qt draws a vector icon the same either way): an
-    SVG icon is redrawn in the palette's disabled colour, like disabled
-    text, and any other icon fades."""
+    button is disabled (Qt draws a vector icon the same either way): it is
+    redrawn in the palette's disabled colour, like disabled text."""
     return _drawn_icon(themed_icon(icon_name), size, _disabled_colour())
 
 
@@ -68,7 +67,7 @@ def _drawn_icon(path, size, disabled):
         if not icon.isNull():
             return icon
     icon = QIcon(path)
-    icon.addPixmap(_faded(icon.pixmap(size * 2, size * 2)), QIcon.Disabled)
+    icon.addPixmap(_greyed(icon.pixmap(size * 2, size * 2), disabled), QIcon.Disabled)
     return icon
 
 
@@ -79,24 +78,28 @@ def painted_icon(pixmap):
     from PyQt5.QtGui import QIcon
 
     icon = QIcon(pixmap)
-    icon.addPixmap(_faded(pixmap), QIcon.Disabled)
+    icon.addPixmap(_greyed(pixmap), QIcon.Disabled)
     return icon
 
 
-def _faded(pixmap):
+def _greyed(pixmap, colour=None):
+    """``pixmap`` all in one ``colour``, or without one in its own, fainter."""
     from PyQt5.QtCore import Qt
-    from PyQt5.QtGui import QPainter, QPixmap
+    from PyQt5.QtGui import QColor, QPainter, QPixmap
 
-    faded = QPixmap(pixmap.size())
+    greyed = QPixmap(pixmap.size())
     # (on a scaled screen the picture has more pixels than its size says: a
     # copy that did not know would have it small, in its corner)
-    faded.setDevicePixelRatio(pixmap.devicePixelRatio())
-    faded.fill(Qt.transparent)
-    painter = QPainter(faded)
-    painter.setOpacity(0.4)
+    greyed.setDevicePixelRatio(pixmap.devicePixelRatio())
+    greyed.fill(Qt.transparent)
+    painter = QPainter(greyed)
+    painter.setOpacity(1 if colour else 0.4)
     painter.drawPixmap(0, 0, pixmap)
+    if colour:
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(greyed.rect(), QColor(colour))
     painter.end()
-    return faded
+    return greyed
 
 
 def _disabled_colour():

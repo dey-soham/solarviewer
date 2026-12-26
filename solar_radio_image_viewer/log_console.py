@@ -22,7 +22,7 @@ from PyQt5.QtWidgets import (
 from . import app_logging
 from .ui.geometry import fit_to_screen
 from .ui.styles import SPACE_S, set_hand_cursor, theme_manager
-from .ui.widgets import ElidedLabel, dialog_layout, link_button
+from .ui.widgets import ElidedLabel, dialog_layout, foot_buttons, link_button
 
 # The time in front of a line, or the room it takes where it is the time of
 # the line above
@@ -157,6 +157,7 @@ class LogConsole(QDialog):
         row.setSpacing(SPACE_S)
         for button in (self.btn_clear, self.btn_copy, self.btn_close, self.folder_button):
             button.setAutoDefault(False)  # (Enter emptied the window)
+        foot_buttons(self.btn_clear, self.btn_copy, self.btn_close)
         row.addWidget(self.btn_clear)
         row.addWidget(self.btn_copy)
         row.addSpacing(SPACE_S)

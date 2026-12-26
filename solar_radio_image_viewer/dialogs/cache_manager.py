@@ -20,7 +20,7 @@ from PyQt5.QtWidgets import (
 
 from ..ui.geometry import available_size, needed_height
 from ..ui.styles import SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_tone
-from ..ui.widgets import button_bar, dialog_layout, empty_note
+from ..ui.widgets import button_bar, dialog_layout, empty_note, foot_buttons
 
 
 class CacheDialog(QDialog):
@@ -81,6 +81,7 @@ class CacheDialog(QDialog):
         self.clear_button.clicked.connect(lambda: self.clearRequested.emit(self.selected()))
         for button in (self.all_button, cancel, self.clear_button):
             button.setAutoDefault(False)  # (Enter clears nothing)
+            foot_buttons(button)
         row.addWidget(self.all_button)
         row.addSpacing(SPACE_XS)
         row.addWidget(self.chosen)

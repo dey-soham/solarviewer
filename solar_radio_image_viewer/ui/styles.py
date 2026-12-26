@@ -127,6 +127,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #                   tool's strip): on the surface colour, outlined
 #   Inspector       the main window's right column (a line on its left)
 #   InspectorHeader the row at its top, on the surface (a line below)
+#   InspectorTabs   the QTabWidget under it, whose tabs start where its blocks do
 #   Pinned          a QFrame pinned at the inspector's foot, on the surface
 #   Sidebar         a QFrame navigation column
 #   NavList         a QListWidget of sections in a Sidebar
@@ -167,6 +168,9 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #                   folders that complete it in a list, or a note
 #   PlaceRow        a flat row button of a places column (current="true": the folder shown)
 #   FocusRing       the QFrame round the control that Tab came to (ui/focus_ring.py)
+#   Notice          a QFrame over the foot of the image that says for a while what was done
+#                   (ui/notice.py), with a NoticeText in it
+#   NoticeText      its QLabel
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
 #                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
@@ -219,6 +223,7 @@ ROLES = (
     "CanvasTools",
     "Inspector",
     "InspectorHeader",
+    "InspectorTabs",
     "Pinned",
     "Sidebar",
     "NavList",
@@ -255,6 +260,8 @@ ROLES = (
     "PathSuggestions",
     "PlaceRow",
     "FocusRing",
+    "Notice",
+    "NoticeText",
     "CommandPalette",
     "PanelSplitter",
     "FileList",
@@ -1473,7 +1480,7 @@ def get_stylesheet(palette, is_dark=True):
         button-layout: 3;
         dialogbuttonbox-buttons-have-icons: 0;
     }}
-    QDialogButtonBox QPushButton {{
+    QDialogButtonBox QPushButton, QPushButton[foot="true"] {{
         min-width: 56px;
     }}
     QDialogButtonBox QPushButton:default {{
@@ -1728,12 +1735,6 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QCheckBox#Switch:disabled {{
         color: {p['disabled']};
-    }}
-    QLabel#SwitchLabel {{
-        color: {p['text_dim']};
-    }}
-    QLabel#SwitchLabel[on="true"] {{
-        color: {p['text']};
     }}
     QFrame#Surface[on="true"] {{
         border: 1px solid {p['border_light']};
