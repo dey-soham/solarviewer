@@ -154,7 +154,7 @@ class TimeSeriesWindow(QDialog):
         self.frequency_box.activated.connect(lambda _index: self._frequency_chosen())
         self.whole_button = link_button("Whole range", lambda: self.model.choose_part(None))
         self.whole_button.setAutoDefault(False)
-        self.whole_button.setToolTip("Measure and show the images of all times again (a double click on the plot does it, too)")
+        self.whole_button.setToolTip("Measure and show the images of all times again (a double-click on the plot does it, too)")
         policy = self.whole_button.sizePolicy()
         policy.setRetainSizeWhenHidden(True)
         self.whole_button.setSizePolicy(policy)
@@ -276,7 +276,7 @@ class TimeSeriesWindow(QDialog):
                 edit.setToolTip(
                     f"Where the time range {'ends' if edit is self.to_edit else 'begins'}: type a time, or drag over the plot"
                 )
-            self.unit_label.setText("UT ·")
+            self.unit_label.setText("UTC ·")
         else:
             self.count_label.setText(f"{count} · from number")
             for edit, end in ((self.from_edit, np.ceil(low)), (self.to_edit, np.floor(high))):

@@ -537,7 +537,7 @@ class Model(QObject):
                 else f"{len(apart)} regions are not measured in images of another size"
             )
             said += [
-                f"{name} was drawn on an image of {nx} × {ny} pixels: in {images(count)} of another size "
+                f"{name} was drawn on an image of {nx:,} × {ny:,} pixels: in {images(count)} of another size "
                 "the same pixels are another place" for name, (nx, ny), count in apart
             ]
             if not self.follow:

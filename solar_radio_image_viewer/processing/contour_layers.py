@@ -41,7 +41,7 @@ CONTOUR_COLOR_NAMES = {
     "#E69F00": "Orange",
     "#56B4E9": "Sky blue",
     "#F0E442": "Yellow",
-    "#D55E00": "Vermillion",
+    "#D55E00": "Vermilion",
     "#009E73": "Bluish green",
     "#CC79A7": "Reddish purple",
     "#0072B2": "Blue",

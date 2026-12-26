@@ -370,7 +370,7 @@ class PresetsMixin:
         name = os.path.basename(path)
         self.show_status_message(
             f"Settings saved as {name}"
-            + (f", without the frames ({problem[1].rstrip('.')}): the command line can't use it" if problem else "")
+            + (f", without the frames ({problem[1].rstrip('.')}): the command line cannot use it" if problem else "")
         )
 
     def load_settings(self):
@@ -390,7 +390,7 @@ class PresetsMixin:
             QMessageBox.warning(self, "Could not load settings", str(e))
             return
         if not isinstance(state, dict) or not isinstance(state.get("widgets"), dict):
-            QMessageBox.warning(self, "Could not load settings", "This isn’t a file of video settings.")
+            QMessageBox.warning(self, "Could not load settings", "This is not a file of video settings.")
             return
         before = self._settings_state()
         try:

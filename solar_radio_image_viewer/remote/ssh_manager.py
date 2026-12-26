@@ -1198,7 +1198,7 @@ class SSHConnection:
         if base_path is None:
             base_path = remote_path
         if phase is not None:
-            phase("Listing the folder’s files…")
+            phase("Listing the folder's files…")
 
         files = []
         for attr in self._waiting_on(self._shared_sftp()).listdir_attr(remote_path):

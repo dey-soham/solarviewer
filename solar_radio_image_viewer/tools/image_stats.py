@@ -66,7 +66,7 @@ class ImageStatsMixin:
 
         width, height = data.shape
         shown = box or self.current_rms_box
-        size = f"{width}×{height} px"
+        size = f"{width:,} × {height:,} px"
         x1, x2, y1, y2 = shown
         part = f"{100 * (x2 - x1) * (y2 - y1) / data.size:.1f}%"
         share = f"RMS box {part}"

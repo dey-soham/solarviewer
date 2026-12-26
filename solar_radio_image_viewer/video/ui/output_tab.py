@@ -221,7 +221,7 @@ class OutputTabMixin:
         if ext != ".png":
             fps = min(fps, 50) if ext == ".gif" else fps  # (see creator's GIF writer)
             text += f", {_format_duration(frames / fps)} at {fps} fps"
-        text += f", {width}×{height} px"
+        text += f", {width:,} × {height:,} px"
         settings = self._estimate_settings()
         if self._estimate is not None and self._estimate[0] == settings and self._estimate[2]:
             size = self._estimate_size(self._estimate[2], frames)

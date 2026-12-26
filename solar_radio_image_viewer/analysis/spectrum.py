@@ -73,7 +73,7 @@ class SpectrumPage(Page):
             edit.setAccessibleName(f"{name} (MHz)")
             edit.setToolTip(
                 "The power law goes through the points from one frequency to the other, both included:\n"
-                "type them, or drag over the plot. A double click there takes all points again"
+                "type them, or drag over the plot. A double-click there takes all points again"
             )
             edit.setFixedWidth(BAND_WIDTH)
             edit.editingFinished.connect(self._type_band)

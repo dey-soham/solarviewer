@@ -117,7 +117,7 @@ def _check_like(header, shift):
     and the axes of the reference image, in which ``shift`` was measured."""
     grid, reference = _pixel_grid(header), shift["grid"]
     if grid[:2] != reference[:2]:
-        sizes = [f"{nx} × {ny}" for nx, ny, *_ in (grid, reference)]
+        sizes = [f"{nx:,} × {ny:,}" for nx, ny, *_ in (grid, reference)]
         raise ValueError(f"It has {sizes[0]} pixels, and the reference image {sizes[1]}")
     own, other = header_frame(header), "solar" if shift["is_hpc"] else "radec"
     if own is None:

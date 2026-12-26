@@ -1734,12 +1734,12 @@ class ConnectionDialog(SnugDialog):
         if self._asking is not None:
             self._asking.reject()
         if isinstance(error, UnknownHostKey):
-            self._set_result("idle", "Check the server’s key to go on")  # (the wait is now on the user)
+            self._set_result("idle", "Check the server's key to go on")  # (the wait is now on the user)
             if self._trust(error):
                 try:
                     trust_host_key(error.hostname, error.key)
                 except OSError as e:
-                    self._set_result("failed", "Couldn’t save the server’s key", str(e))
+                    self._set_result("failed", "Could not save the server's key", str(e))
                     return
                 self._start(thread.test, thread.params)
                 return
@@ -1751,7 +1751,7 @@ class ConnectionDialog(SnugDialog):
     def _show_failure(self, error, params, timeout):
         self._set_result("failed", _short_reason(error, params, timeout), str(error))
         if isinstance(error, HostKeyChanged):
-            show_warning(self, "The server’s key has changed", str(error))
+            show_warning(self, "The server's key has changed", str(error))
         elif "Password rejected" in self.result_label.text():
             self.password_edit.selectAll()
             self.password_edit.setFocus()

@@ -477,7 +477,7 @@ class PreviewPanel(QWidget):
             ("in", "zoom_in.png", "Zoom in", "show the middle half of the region"),
             ("out", "zoom_out.png", "Zoom out", "show twice the region"),
             ("reset", "reset.png", "Whole image", "show all of it, no region"),
-            ("degree", "zoom_60arcmin.png", "1°×1°", "show 1°×1° around the middle of the region"),
+            ("degree", "zoom_60arcmin.png", "1° × 1°", "show 1° × 1° around the middle of the region"),
         ):
             button = QToolButton()
             button.setAutoRaise(True)
@@ -601,12 +601,12 @@ class PreviewPanel(QWidget):
         )
 
     def set_zoomable(self, shown, on_sky=False):
-        """Enable the zoom buttons for a frame that is ``shown``, the 1°×1°
+        """Enable the zoom buttons for a frame that is ``shown``, the 1° × 1°
         one if its image is ``on_sky``; else their tooltips say why not."""
         for name, button in self.zoom_buttons.items():
             reason = "" if shown else "There is no frame to zoom yet"
             if shown and name == "degree" and not on_sky:
-                reason = "1°×1° needs images with sky coordinates"
+                reason = "1° × 1° needs images with sky coordinates"
             button.setEnabled(not reason)
             button.setToolTip(reason or self._zoom_tips[name])
 

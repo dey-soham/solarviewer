@@ -562,7 +562,7 @@ class TimeDistancePage(Page):
             f"Distances: along the line from its first point, in {'solar radii' if self.length_unit == RSUN else self.length_unit}",
         ]
         if self._radius is not None:
-            said.append(f"The Sun's radius there: {self._radius:.2f} arcsec, 695700 km")
+            said.append(f"The Sun's radius there: {self._radius:.2f} arcsec, 695,700 km")
         return said
 
     def _map_sheet(self):
@@ -614,8 +614,8 @@ class TimeDistancePage(Page):
         ]
         return Sheet(tuple(head), (
             Column("frequency_mhz", "Frequency (MHz)", np.array([(shown[speed.frequency] or np.nan) / 1e6 for speed in speeds])),
-            Column("start_ut", "Start (UT)", [iso_time(speed.start[0]) for speed in speeds]),
-            Column("end_ut", "End (UT)", [iso_time(speed.end[0]) for speed in speeds]),
+            Column("start_utc", "Start (UTC)", [iso_time(speed.start[0]) for speed in speeds]),
+            Column("end_utc", "End (UTC)", [iso_time(speed.end[0]) for speed in speeds]),
             *(Column(name, title, np.array(values)) for name, title, values in numbers),
         ))
 

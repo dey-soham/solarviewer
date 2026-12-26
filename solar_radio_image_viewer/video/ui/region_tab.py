@@ -57,7 +57,7 @@ class RegionTabMixin:
 
         drag_hint = QLabel(
             "Or drag a box on the preview; the zoom buttons above it zoom in and out, "
-            "show the whole image or 1°×1°, as in the main window."
+            "show the whole image or 1° × 1°, as in the main window."
         )
         drag_hint.setWordWrap(True)
         drag_hint.setObjectName("SecondaryText")

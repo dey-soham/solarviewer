@@ -2029,7 +2029,7 @@ class DetailsPanel(QFrame):
         self.read_button.setText("Try again" if state == "failed" else "Read header")
         self.note.setVisible(state in ("unread", "reading"))
         self.header_error.setVisible(state == "failed")
-        self.header_error.setText(f"Couldn’t read the header: {error}" if error else "")
+        self.header_error.setText(f"Could not read the header: {error}" if error else "")
         while self.header_grid.count():
             widget = self.header_grid.takeAt(0).widget()
             if widget is not None:
