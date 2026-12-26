@@ -108,7 +108,7 @@ class LevelsHistogram(QWidget):
         self._values = None
         self._nothing = nothing
         if data is not None:
-            everything = np.asarray(data).ravel()
+            everything = np.asarray(data).ravel(order="K")  # (as it lies in memory: in rows, a large one would be copied)
             values = everything[:: max(1, everything.size // SAMPLE)]
             values = values[np.isfinite(values)]
             if values.size == 0 or values.min() == values.max():
