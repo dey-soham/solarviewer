@@ -25,7 +25,7 @@ from ..processing.differences import Words, in_words
 from ..processing.colormaps import ensure_solar_colormaps
 from ..processing.contour_layers import colour_legend, contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
-from ..processing.plot_style import beam_ellipse, clear_figure
+from ..processing.plot_style import beam_ellipse, clear_figure, title_height
 from ..processing.radial_filter import range_through
 from ..processing.ranges import display_range
 from ..processing.regions import with_its_pixels
@@ -1724,12 +1724,11 @@ class RenderingMixin:
             }
         tick = ps.get("axis_tick_fontsize", 10)
         label = ps.get("axis_label_fontsize", 12)
-        title = ps.get("title_fontsize", 12)
         cb_tick = ps.get("colorbar_tick_fontsize", 10)
         cb_label = ps.get("colorbar_label_fontsize", 10)
         axes = self.figure.axes[0] if self.figure.axes else None
         title_lines = axes.get_title().count("\n") + 1 if axes is not None else 1
-        top_px = title * 1.5 * title_lines * px + 10 * edge
+        top_px = title_height(ps, title_lines) * px + 10 * edge
         bottom_px = (tick * 1.4 + label * 1.6) * px + 12 * edge
         left_px = (tick * 0.65 * 8 + label * 2.0) * px + 12 * edge
         right_px = (CB_GAP_PT + CB_WIDTH_PT + cb_tick * 0.62 * 6 + cb_label * 1.8 + 6) * px + 8 * edge

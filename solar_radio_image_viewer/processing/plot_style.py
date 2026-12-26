@@ -189,6 +189,20 @@ def default_style(defaults):
     return copy.deepcopy(defaults)
 
 
+def title_pad(ps):
+    """How far above the image its title stands, in points, with the plot
+    settings ``ps``: clear of ticks that stand out, also with the letters that
+    reach below the line, by a quarter of their size."""
+    out = {"out": 1.0, "inout": 0.5}.get(ps.get("tick_direction", "in"), 0.0) * ps.get("tick_length", 4)
+    return max(6.0, out + 0.25 * ps.get("title_fontsize", 12) + 1.0)
+
+
+def title_height(ps, lines=1):
+    """The room that a title of so many ``lines`` takes above the image, in
+    points: with the ticks under it."""
+    return 1.5 * ps.get("title_fontsize", 12) * lines + max(0.0, title_pad(ps) - 8.0)
+
+
 def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=None):
     """Apply plot customization settings ``ps`` (see DEFAULT_PLOT_SETTINGS)
     to ``ax`` and its colorbar ``cb`` (or None) in ``figure``.
@@ -215,7 +229,7 @@ def apply_plot_settings(ax, cb, ps, figure, dark=False, bunit=None, on_error=Non
 
     # Build label kwargs with color if specified
     label_kwargs = {"fontsize": ps.get("axis_label_fontsize", 12)}
-    title_kwargs = {"fontsize": ps.get("title_fontsize", 12)}
+    title_kwargs = {"fontsize": ps.get("title_fontsize", 12), "pad": title_pad(ps)}
     if text_color:
         label_kwargs["color"] = text_color
         title_kwargs["color"] = text_color

@@ -23,6 +23,7 @@ import os
 import shutil
 import threading
 import time
+import warnings
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -46,9 +47,12 @@ def use_local_tables():
     try:
         from astropy.time import Time
         from astropy.utils import iers
-        from astropy.utils.data import is_url_in_cache
+        from astropy.utils.data import CacheMissingWarning, is_url_in_cache
     except ImportError:
         return
+    # (that a new installation has no cache yet, astropy since 8.0 says on the
+    # terminal at each question to it: no user has to do anything about that)
+    warnings.filterwarnings("ignore", category=CacheMissingWarning)
     try:
         _import_staged(iers)
         # The Earth-rotation table fetched into astropy's cache, if there is

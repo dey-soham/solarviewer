@@ -42,6 +42,7 @@ from ..processing.plot_style import (
     plain_numbers,
     reset_settings,
     strip_beside,
+    title_height,
 )
 from ..processing.ranges import about_no_change, compute_range, display_range
 from ..processing.sky_view import label_sky_axes
@@ -758,7 +759,7 @@ class _FrameFigure:
         letter = settings["title_fontsize"] * px
         said = 0
         if self.key is not None:
-            tall = height * (1 - self.plot_height / 100) - margins["bottom"] - 1.5 * letter - free
+            tall = height * (1 - self.plot_height / 100) - margins["bottom"] - title_height(settings) * px - free
             said, margins["right"] = self._room_for_key(margins, bar, tall)
         middle = (margins["left"] + width - margins["right"]) / 2
         title = self.ax.get_title()
@@ -768,7 +769,7 @@ class _FrameFigure:
             self.ax.title.set_text(title)
         lines = title.count("\n") + 1 if title else 0
         margins["top"] = (
-            (1 - custom["top"]) * height if "top" in custom else letter * 1.5 * lines + free
+            (1 - custom["top"]) * height if "top" in custom else title_height(settings, lines) * px + free
         )
 
         floor = 0.0
