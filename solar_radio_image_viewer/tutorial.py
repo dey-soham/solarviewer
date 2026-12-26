@@ -405,6 +405,7 @@ SECTIONS = (
             "[[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
+            "To see all images at once instead of one after another, open the [[overview|overview]].",
         )),
         Heading("Several frequencies"),
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
@@ -416,6 +417,28 @@ SECTIONS = (
              "written, and shows each new one while the last is on screen."),
         Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
+    )),
+    Section("overview", "Images", "The overview", (
+        Para("{View → Overview} shows all images of the folder at a glance in the place of the image: "
+             "small, each as the image itself would be shown, with its time. A double-click, or "
+             "`Enter`, goes to an image; `Esc` goes back to the one there was."),
+        Bullets((
+            "With images at several frequencies there is a row for each and a column for each time, so "
+            "that a burst that drifts down in frequency is a diagonal. **Times** has them one after "
+            "another, by time, or the brightest first, or those that changed most.",
+            "With **One range** all images of a frequency are shown in one range of values, so that "
+            "their brightness can be compared. Without it each has its own.",
+        )),
+        Heading("Go on with several"),
+        Para("Drag over the pictures to select some, click with `Ctrl` or `Shift`, or click a time or a "
+             "frequency at the edge for all of it. In the bar that comes up:"),
+        Bullets((
+            "**Compare** shows up to six side by side in the panes of a new tab ([[comparing]]).",
+            "**Composite** puts the frequencies of one time, or three times, in one picture "
+            "([[composites]]).",
+            "**Figure…** makes a figure of up to 24 for a paper or a slide ([[exporting]]), and "
+            "**Create video…** a video of them ([[videos]]).",
+        )),
     )),
     Section("sessions", "Images", "Sessions", (
         Para("A session is all that is open, as you arranged it: the tabs with their names, the images "
