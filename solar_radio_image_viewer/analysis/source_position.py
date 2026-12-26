@@ -365,7 +365,8 @@ class SourcePositionPage(CurvesPage):
 
     def _jumps(self, track, region):
         """How often, in the time shown, the source is further from where it
-        was found last than it is wide, less how it moves most of the time."""
+        was found last than it is wide, less how it moves most of the time. (The
+        smaller of the two widths: the quiet Sun is as wide as a burst is away.)"""
         names = ("solar_x", "solar_y", "major") if self._on_sun else ("x", "y", "major_px")
         x, y = (self._pick(track, region, f"{self.method}_{name}") for name in names[:2])
         wide = self._pick(track, region, names[2])
@@ -376,7 +377,8 @@ class SourcePositionPage(CurvesPage):
         timed = later > 0  # (a folder may have an image twice)
         for steps in (np.diff(x[known]), np.diff(y[known])):
             off.append(steps - later * (np.median(steps[timed] / later[timed]) if timed.any() else 0.0))
-        return int(np.count_nonzero(np.hypot(*off) > np.nanmedian(wide)))
+        wide = np.where(np.isfinite(wide), wide, np.nanmedian(wide))[known]
+        return int(np.count_nonzero(np.hypot(*off) > np.minimum(wide[1:], wide[:-1])))
 
     def _cut_in(self, track, region):
         """In how many of the images shown the source goes on beyond its
