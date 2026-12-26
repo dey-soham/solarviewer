@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 COORDINATES = ("native", "hpc", "radec")
 COORDINATE_NAMES = {
     "native": "As in the images",
-    "hpc": "Helioprojective (Solar X/Y)",
+    "hpc": "Helioprojective (Solar XY)",
     "radec": "RA/Dec",
 }
 

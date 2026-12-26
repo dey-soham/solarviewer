@@ -287,7 +287,7 @@ class DisplayTabMixin:
             box.setKeyboardTracking(False)
             box.setToolTip(
                 "In pixels, made even. Auto follows the image's shape: with both on\n"
-                "Auto the longer side is 1000 px; set one and the other follows. (The\n"
+                "Auto the longer side is 1,000 px; set one and the other follows. (The\n"
                 "key of a composite comes to that beside it.)"
             )
             box.valueChanged.connect(self._follow_size)

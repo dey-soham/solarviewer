@@ -534,7 +534,7 @@ class FramePlanner(QObject):
                 of = zip(planes.axes, planes.place(plane))
                 others = [axis.text(at) for axis, at in of if planes.in_time and axis.epoch is None]
                 kind = "time" if planes.in_time else planes.kind.lower()
-                words = f"{' at '.join([f'its {len(each)} {kind}s', *filter(None, others)])} are the frames"
+                words = f"{' at '.join([f'its {len(each):,} {kind}s', *filter(None, others)])} are the frames"
             else:
                 words = f"{planes[plane].label} of each".replace(planes.kind, planes.kind.lower())
             for number in each:

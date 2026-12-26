@@ -154,7 +154,7 @@ def compare(path, data, header, other, options, report=None):
             of, at = other_plane(cube, plane, Against(Difference(kind, base=of, plane=at), of))
         own, reference = read_frame(cube), read_frame(of)
         if None not in (own.shape, reference.shape) and own.shape != reference.shape:
-            raise FrameError("is {} × {} pixels, not {} × {}".format(*reference.shape, *own.shape))
+            raise FrameError("is {:,} × {:,} pixels, not {:,} × {:,}".format(*reference.shape, *own.shape))
         sides = _timed(side_of(cube, plane)), _timed(side_of(of, at))
         name = name_of(sides[1])
         with laid_on(of, at, (frame_file(path, options), 0), cube, sun_moved(*sides)) as (file, _, laid):

@@ -154,7 +154,7 @@ class Planes(Sequence):
         frequency = next((float(axis.frequencies[at]) for axis, at in found if axis.frequencies is not None), None)
         return Plane(
             index,
-            f"{self.kind} {index + 1} / {len(self)}" if found else "",
+            f"{self.kind} {index + 1:,} / {len(self):,}" if found else "",
             " · ".join(filter(None, (axis.text(at) for axis, at in found))),
             frequency,
             next((axis.time(at) for axis, at in found if axis.epoch is not None), None),

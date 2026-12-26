@@ -32,7 +32,7 @@ OUTPUT_FORMATS = [
 OWN_TIP = Qt.UserRole + 1  # an item's tooltip while it is offered (set_item_enabled)
 
 SIZE_PRESETS = [
-    ("Auto (1000 px)", 0),
+    ("Auto (1,000 px)", 0),
     ("720 px tall", 720),
     ("1080 px tall", 1080),
     ("1440 px tall", 1440),

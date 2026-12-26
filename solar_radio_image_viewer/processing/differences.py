@@ -179,7 +179,7 @@ def history(compared):
 SAVED = "of two images, saved with SolarViewer"
 # (a name can have commas of its own: what ``history`` puts behind it, read from the end)
 _SAVED_SIDE = re.compile(
-    r"(?:Image|Minus|Divided by): (?P<path>.*?)(?:,\s*(?P<plane_title>\w+ \d+ / \d+))?"
+    r"(?:Image|Minus|Divided by): (?P<path>.*?)(?:,\s*(?P<plane_title>\w+ [\d,]+ / [\d,]+))?"
     r"(?:,\s*(?P<frequency>[\d.]+ [^\s,]+))?(?:,\s*(?P<time>\d{4}-\d\d-\d\dT[\d:.]+))?$"
 )
 

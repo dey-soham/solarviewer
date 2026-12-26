@@ -528,7 +528,7 @@ class DifferenceMenuMixin:
             ("running", "Running", "Show each image minus the one before it in time, at the same frequency"),
             (OVER, "Running over…", "Show each image minus the one so many images, or seconds, before it"),
             ("base", "Base", "Show each image minus the base: {}"),
-            ("ratio", "Ratio to base", "Show each image divided by the base: {} (blank where that is but noise)"),
+            ("ratio", "Ratio to base", "Show each image divided by the base: {} (blank where the base is only noise)"),
         ):
             action = QAction(text, self, checkable=True)
             action.setStatusTip(tip)

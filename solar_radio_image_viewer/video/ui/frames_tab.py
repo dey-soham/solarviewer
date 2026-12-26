@@ -63,7 +63,7 @@ def layers_text(composite, files, gaps):
         if path:
             there.append(gap or 0)
         lines.append(name + (file_name(path) + away(gap) if path else "no image at this time"))
-    return f"{len(there)} of {len(lines)}{away(max(there, key=abs, default=0))}", "\n".join(lines)
+    return f"{len(there):,} of {len(lines):,}{away(max(there, key=abs, default=0))}", "\n".join(lines)
 
 
 class _NameDelegate(QStyledItemDelegate):
@@ -299,7 +299,7 @@ class FramesTabMixin:
         rows = list(zip(plan["driver_files"], plan["image_files"], plan["times"]))
         shown = rows, repr((plan["gaps"], plan.get("composite_files"), plan.get("composite_gaps")))
         if self._shown_frame_rows != shown:
-            with busy(f"Listing {len(rows)} frames…", self) if len(rows) > 1000 else nullcontext():
+            with busy(f"Listing {len(rows):,} frames…", self) if len(rows) > 1000 else nullcontext():
                 self._fill_frames_table(plan, rows)
             self._shown_frame_rows = shown
             self._name_ends(plan["times"])
@@ -386,10 +386,10 @@ class FramesTabMixin:
             for column, delegate in self._name_delegates.items():
                 delegate.tell_apart(table.item(row, column).text() for row in range(table.rowCount()))
         self._rows_in = [row for row in used if row not in apart]
-        text = f"{len(self._rows_in)} of {len(ticks)} frames in the video"
+        text = f"{len(self._rows_in):,} of {len(ticks):,} frames in the video"
         what = Counter(apart[row] for row in used if row in apart)
         if what:
-            text += f" ({', '.join(f'{count} {APART[words][count > 1]}' for words, count in what.items())})"
+            text += f" ({', '.join(f'{count:,} {APART[words][count > 1]}' for words, count in what.items())})"
         self.frames_summary_label.setText(text)
         self._offer_include_all()
 
