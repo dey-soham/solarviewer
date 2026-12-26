@@ -48,6 +48,15 @@ from ..ui.styles import theme_manager
 logger = logging.getLogger(__name__)
 
 
+def _place_along(norm, value, low, high):
+    """Where ``value`` is along a colorbar of ``norm`` that goes from ``low``
+    to ``high``: 0 to 1."""
+    try:
+        return float(norm(value))
+    except Exception:
+        return (value - low) / (high - low)
+
+
 def _spread_ticks(norm, vmin, vmax, most):
     """Round values between ``vmin`` and ``vmax``, no two closer along a
     colorbar of ``norm`` than a ``most``-th part of it."""
@@ -70,10 +79,7 @@ def _spread_ticks(norm, vmin, vmax, most):
     candidates = [t for t in candidates if low <= t <= high]
     kept, last = [], None
     for tick in candidates:
-        try:
-            place = float(norm(tick))
-        except Exception:
-            place = (tick - low) / (high - low)
+        place = _place_along(norm, tick, low, high)
         if last is None or place - last >= 1.0 / most - 1e-6:  # (0.6 less 0.4 is a little under 0.2)
             kept.append(tick)
             last = place
@@ -1349,15 +1355,12 @@ class RenderingMixin:
         cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _pos: _plain_number(value)))
         cb.ax.tick_params(labelsize=size_pt, length=2, pad=2)
         cb.ax.minorticks_off()
-        # A value at an end of the strip kept within it
-        labels = cb.ax.get_xticklabels()
-        if ticks and labels:
-            low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
-            span = max(high - low, 1e-30)
-            if (ticks[0] - low) / span < 0.05:
-                labels[0].set_horizontalalignment("left")
-            if (high - ticks[-1]) / span < 0.05:
-                labels[-1].set_horizontalalignment("right")
+        # A value at an end of the strip kept within it (a label may have been
+        # at one with the range or the size before)
+        low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
+        for tick, label in zip(ticks, cb.ax.get_xticklabels()):
+            place = _place_along(cb.norm, tick, low, high) if high > low else 0.0
+            label.set_horizontalalignment("left" if place < 0.05 else "right" if place > 0.95 else "center")
 
     def _ticks_that_fit(self, ax, cb, vmin_val, vmax_val, size_pt):
         """As many of the strip's values as their labels have room for
@@ -1715,8 +1718,9 @@ class RenderingMixin:
         }
 
     def relayout_for_size(self):
-        """Margins again for a canvas of a new size (the resize hook), and the
-        title on as many lines as it needs there."""
+        """Margins again for a canvas of a new size (the resize hook), the
+        title on as many lines as it needs there, and as many values over a
+        compact plot as there is room for."""
         if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
             self._plot_after_room = False
             self.schedule_plot(getattr(self, "_plot_done", None))
@@ -1725,3 +1729,7 @@ class RenderingMixin:
             if not self.plot_style()["title"]:  # (one that was typed is as it was typed)
                 title.set_text(self._fit_title(title.get_text().replace("\n", " · ", 1)))
             self._apply_layout_settings()
+            bar = getattr(self, "colorbar", None)
+            if bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
+                vmin, vmax, stretch, _gamma = self._last_norm_params
+                self._style_compact_colorbar(bar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))
