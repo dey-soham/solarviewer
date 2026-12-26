@@ -902,7 +902,7 @@ class Overview(QWidget):
     def _take_colours(self, look):
         """The colours are those of the ``look`` of the pane. The range is its
         own where the user set that, or keeps it for the next images; else it
-        is found as its own was, but from the 0.1 to the 99.9 % where that is
+        is found as its own was, but from the 0.1 to the 99.9% where that is
         from the lowest to the highest value and is to hold for all."""
         pane, one, rule = self._pane, self._one_range.isChecked(), self._pane.range_rule
         given = pane.range_locked or pane.range_by_hand

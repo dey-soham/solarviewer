@@ -1006,7 +1006,7 @@ class DownloadWindow(QDialog):
                 self.progress_left.setText(self._waiting_for)
             else:
                 self.progress_left.setText(f"≈ {_duration_text(left)} left" if left > 5 else "almost done")
-            if self._stopping or not (self._fetched or self._processed):  # at 0 % it would look stuck
+            if self._stopping or not (self._fetched or self._processed):  # at 0% it would look stuck
                 self.progress_bar.setRange(0, 0)  # busy
             else:
                 self.progress_bar.setRange(0, 100)

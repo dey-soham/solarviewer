@@ -397,7 +397,7 @@ def _plan_by_closest(plan: Plan, slots: List[datetime], check, problem: Optional
 def _fill_geometry(plan: Plan, check):
     """One ``closest()`` on the first frame: its id and the load's scale
     correction. When it does not answer, the Earth's distance from the Sun
-    gives the correction for an observer near the Earth (to 1 %); for one far
+    gives the correction for an observer near the Earth (to 1%); for one far
     from it nothing does, and the plan says so."""
     if not plan.frames:
         return

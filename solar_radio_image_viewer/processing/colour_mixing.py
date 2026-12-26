@@ -244,7 +244,7 @@ class Changed(Strongest):
 
 class Signed:
     """Stokes I and V of one image: the light is that of I, the colour the
-    part of it that is V and its sign, full at ``full`` (0.2 is 20 %), and none
+    part of it that is V and its sign, full at ``full`` (0.2 is 20%), and none
     where V does not stand out of its noise. ``table`` is that of I;
     ``noise`` that of I and of V."""
 

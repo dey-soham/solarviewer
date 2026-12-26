@@ -5,7 +5,7 @@ coordinate frame drawn over it.
 Helioviewer rescales every image so that the solar radius is 959.63 arcsec,
 the value seen from 1 AU: its ``imageScale``, ``x0``/``y0`` and the frame's
 field of view are in those *normalised* arcsec. The observer's true Solar X/Y
-are the normalised values times ``scaleCorrection`` (1.7 % for SDO, 36 % for
+are the normalised values times ``scaleCorrection`` (1.7% for SDO, 36% for
 Solar Orbiter). The rule here: the limb, the R☉ rings and the radio map's box
 are drawn in normalised units (the limb is always 959.63″ from disk centre);
 the tick ruler, the scale bar and the readout speak true arcsec.
@@ -421,7 +421,7 @@ class Scene:
     def pixel_from_earth(self, x: float, y: float) -> Tuple[float, float]:
         """The pixel of a position in true arcsec as seen from the Earth,
         what the events and the radio field are in, whoever took the frame
-        (SOHO, nearer the Sun, sees it 1 % larger)."""
+        (SOHO, nearer the Sun, sees it 1% larger)."""
         return self.geometry.pixel_of_normalised(x / self.earth_scale, y / self.earth_scale)
 
     @property
@@ -683,7 +683,7 @@ def grey_array(image: QImage, longest: int = 1024) -> np.ndarray:
 
 def measure_limb(grey: np.ndarray, cx: float, cy: float, expected: float) -> Optional[float]:
     """The radius, in pixels, of the steepest fall in brightness around
-    (``cx``, ``cy``) within 30 % of ``expected``: the limb, on a disk
+    (``cx``, ``cy``) within 30% of ``expected``: the limb, on a disk
     image. None when there is nothing to measure."""
     h, w = grey.shape
     room = min(cx, cy, w - cx, h - cy)  # beyond the image there is nothing to average

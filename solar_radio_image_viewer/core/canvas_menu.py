@@ -65,7 +65,7 @@ class CanvasMenuMixin:
             return
         if not (self.annotating and self._annot_at(event)):
             # The place that the readout is of: event.x and event.y are cut to
-            # whole pixels, which a screen of 125 % has more of than the mouse
+            # whole pixels, which a screen of 125% has more of than the mouse
             place = self.canvas.mouseEventCoords(event.guiEvent)
             # (once all that follows the mouse knows that the button is up)
             QTimer.singleShot(0, lambda: self._open_canvas_menu(*place))
