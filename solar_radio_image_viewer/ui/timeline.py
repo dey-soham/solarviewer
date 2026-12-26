@@ -833,6 +833,7 @@ class TimelineStrip(QFrame):
         QImage) of it, over its place on the track; see Bubble.show_at."""
         if self._bubble is None or self._bubble.parentWidget() is not self.window():
             self._bubble = Bubble(self.window())
+            self.destroyed.connect(self._bubble.deleteLater)  # (it is the window's, which goes on)
         x = round(self.track.x_of(index))
         top = self.mapTo(self.window(), QPoint(0, 0)).y()
         place = self.track.mapTo(self.window(), QPoint(x, 0))
