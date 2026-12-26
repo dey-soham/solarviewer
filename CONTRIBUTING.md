@@ -106,7 +106,8 @@ being called from each place that changes something. Events are processed while
 an image opens: a timer or a queued signal that has a pane go to another image
 waits while `ui/busy.is_busy()` or `player.going_over`. And a window can be
 closed while it waits for work: ask `sip.isdeleted(self)` before you touch it
-again.
+again. A pane or a page of panes is there for a while after it was closed,
+without its images: for these ask `closed`, too.
 
 **CASA tasks** (exportfits, importfits, ...) run in a separate process
 through `processing/casa_tasks.run_casa_task`, with their arguments passed
@@ -161,11 +162,16 @@ way has `work_to_stop()`, which says what closing it stops, and
 `""` or empty when the archive has nothing for that day, and `None` when it
 could not be had. The two are told apart as far as the screen: "no flares" and
 "the list could not be fetched" are different news. The downloaders raise
-`ArchiveError` or `ArchiveUnreachable` for the second.
+`ArchiveError` or `ArchiveUnreachable` for the second. Why a request failed is
+said by `utils/network.plain_reason()`, and `folder_links()` tells an archive's
+empty folder from a page that came in its place, such as a network's sign-in.
 
-**Files the user keeps** are written through
-`utils/whole_files.whole_file(path)`, which gives them their name once they are
-complete, and what a server sent is looked at with `check_whole()` before.
+**Files the user keeps** get their name from `ui/saving.ask_save_path()`, which
+adds the extension that was left out and asks before a file is replaced. They
+are written through `utils/whole_files.whole_file(path)`, which gives them that
+name once they are complete, and what a server sent is looked at with
+`check_whole()` before. What was saved, and where, is said by a notice over the
+image (`ui/notice.Notice`), which nobody has to close.
 
 **Commands in a terminal** take their options from
 `utils/command_line.command()`: one help, `--theme` and `--version` for all.
