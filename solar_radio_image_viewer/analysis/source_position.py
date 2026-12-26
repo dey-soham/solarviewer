@@ -35,7 +35,17 @@ from .page import (
 )
 from .places import PlacesLayer, Trail
 from .plot import Curve, SeriesPlot
-from .speeds import IN_THE_SKY, RSUN, angle_text, fit_line, in_radii, in_unit, measured, motion, speed_text
+from .speeds import (
+    IN_THE_SKY,
+    RSUN,
+    angle_text,
+    fit_line,
+    in_unit,
+    measured,
+    motion,
+    speed_text,
+    told_otherwise,
+)
 from .time_distance import colours_of
 
 CENTROID, GAUSSIAN = "centroid", "fit"  # as SOURCE_QUANTITIES has their names
@@ -402,7 +412,7 @@ class SourcePositionPage(CurvesPage):
                     texts.append(self._motion_text(moves, region))
                     tips.append("In the plane of the sky: how fast, and in which direction from solar north through east")
                     if radius is not None:
-                        tips[-1] += f",\n{in_radii(moves.speed, moves.speed_error, radius)}"
+                        tips[-1] += f",\n{told_otherwise(moves.speed, moves.speed_error, radius)}"
             if self.quantity in SIZES and (curve.values == 0).any():
                 texts.append("0: no wider than the beam")
             notes.append(("\n".join(texts), "\n".join(tips)))

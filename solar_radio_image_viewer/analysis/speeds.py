@@ -17,6 +17,8 @@ IN_THE_SKY = "In the plane of the sky: what moves towards us or away is faster"
 # How a length is given: {unit: how many there are to a solar radius}; besides
 # those in arcsec, which come from the images
 PER_RADIUS = {RSUN: 1.0, "Mm": R_SUN_KM / 1000}
+LIGHT_KM_S = 299792.458
+FAST = 0.01  # of the speed of light: from there on a speed is told as a part of it
 
 
 class Speed(NamedTuple):
@@ -132,6 +134,10 @@ def speed_text(value, error, radius):
     return f"{measured(value * scale, error * scale)} km/s"
 
 
-def in_radii(value, error, radius):
-    """The same as "0.0640 ± 0.0027 R☉/min"."""
+def told_otherwise(value, error, radius):
+    """The same as "0.0640 ± 0.0027 R☉/min"; what is as fast as the electrons
+    of a type III burst as a part of the speed of light, "0.200 ± 0.004 c"."""
+    of_light = R_SUN_KM / radius / LIGHT_KM_S
+    if abs(value) * of_light >= FAST:
+        return f"{measured(value * of_light, error * of_light)} c"
     return f"{measured(value / radius * 60, error / radius * 60)} {RSUN}/min"

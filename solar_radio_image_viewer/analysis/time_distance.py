@@ -25,7 +25,7 @@ from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
 from .page import Missing, Page, choice, iso_time, length_choice, show_length_unit
-from .speeds import IN_THE_SKY, RSUN, Speed, in_radii, in_unit, speed_text
+from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
@@ -488,7 +488,7 @@ class TimeDistancePage(Page):
         for number, speed in enumerate(speeds, 1):
             said, name = self._speed_said(speed), str(number) if len(speeds) > 1 else ""
             streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), name, said))
-            rows.append((name, said, in_radii(speed.value, speed.error, radius) if radius else ""))
+            rows.append((name, said, told_otherwise(speed.value, speed.error, radius) if radius else ""))
         self.plot.show_streaks(streaks, speeds.index(self._selected) if self._selected in speeds else None)
         self.speed_list.show_speeds(rows)
         self._say_of_speeds()
