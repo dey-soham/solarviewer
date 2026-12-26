@@ -165,7 +165,8 @@ def reason(error, image=None):
             return CUT_SHORT
     if isinstance(getattr(error, "reason", None), str):
         return error.reason  # (a CasaTaskError's: that of the error in its process)
-    said = str(error).split("\n... thrown by ")[0]  # (CASA adds the place in its source)
+    # (CASA begins with the kind of the error, and adds the place in its source)
+    said = str(error).split("\n... thrown by ")[0].removeprefix("Exception: ")
     if is_damaged(said):
         return DAMAGED
     if isinstance(error, OSError) and error.strerror:
