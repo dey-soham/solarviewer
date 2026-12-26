@@ -42,6 +42,7 @@ from ..ui.styles import (
     theme_manager,
     themed,
 )
+from ..ui.tab_order import ReadingOrder
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
 from .light_curves import LightCurvesPage
 from .measuring import images
@@ -99,7 +100,7 @@ class RangeEdit(QLineEdit):
         return when + MJD_1970 + (0.499 if self._last else -0.499) * 10.0**-digits
 
 
-class TimeSeriesWindow(QDialog):
+class TimeSeriesWindow(ReadingOrder, QDialog):
     """The one window of the main window ``viewer``."""
 
     def __init__(self, viewer):
