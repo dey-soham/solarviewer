@@ -160,6 +160,7 @@ class PaneTimeline(QObject):
         self._on_track = []  # the steps the strip was given
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
+        self._elsewhere = {}  # image of one of those -> when it was taken, in seconds
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self.written = 0  # how often its files were written anew
@@ -238,21 +239,32 @@ class PaneTimeline(QObject):
 
     def places_of(self, part):
         """The places here of the images ``part`` (first, last) of a series,
-        the lower one first. For images at another frequency of the folder:
-        those nearest to them in time, for a part marked on one frequency is
-        the same time at any. None if it is nowhere here."""
+        the lower one first. For images at another frequency, of the folder or
+        of one beside it: those nearest to them in time, for a part marked on
+        one frequency is the same time at any. None if it is nowhere here."""
         if part is None:
             return None
         places = sorted(self.place(step) for step in part)
         if places[0] >= 0:
             return tuple(places)
-        times = [self._in_folder(step)[0] for step in part]
+        times = [self._when(step) for step in part]
         if self._line is None or self._line.times is None or None in times:
             return None
         first, last = sorted(self._line.places[self._line.nearest(when)] for when in times)
         if first == last:  # (the images here are further apart than that)
             first, last = max(0, first - 1), min(len(self.steps) - 1, last + 1)
         return first, last
+
+    def _when(self, step):
+        """When the image ``step`` was taken, in seconds: one of the folder, or
+        of that of another frequency. None if that is not known."""
+        when = self._in_folder(step)[0]
+        if when is None and isinstance(step, str) and os.path.dirname(step) in (folder for _mhz, folder in self._folders):
+            if step not in self._elsewhere:
+                time = HERE.frames([step])[0].time
+                self._elsewhere[step] = time and (time - EPOCH).total_seconds()
+            when = self._elsewhere[step]
+        return when
 
     def _in_folder(self, step):
         """(when an image of the folder was taken, in seconds, its frequency
@@ -997,6 +1009,7 @@ class PaneTimeline(QObject):
             return
         self._folders = found
         self._show_frequencies()
+        self._show_player()  # (a part of a session can be of images in one of them)
         if self._player is not None:
             self._pane.page.series_changed()  # (the menu has them now)
 
