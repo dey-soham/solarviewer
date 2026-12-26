@@ -4,7 +4,8 @@ Optional heavy dependencies (CASA, astropy) and their availability flags.
 Import ``IA``, ``CASA_AVAILABLE``, ``u`` and ``ASTROPY_AVAILABLE`` from here
 rather than importing casatools directly, so CASA logging is configured once.
 ``CASA_ERROR`` is why there is no CASA, if there is none: calling ``IA`` then
-raises CasaMissing (casa_tasks), which says so.
+raises CasaMissing (casa_tasks), which says so. ``NO_CASA`` is that in words
+to go after "CASA" or "CASA, which": "is not installed" or "does not load".
 """
 
 import logging
@@ -44,10 +45,12 @@ try:
         pass
 
     CASA_AVAILABLE = True
-    CASA_ERROR = ""
+    CASA_ERROR = NO_CASA = ""
 except ImportError as e:
     CASA_AVAILABLE = False
     CASA_ERROR = str(e)
+    # (installed, it may lack a library of the system's: OpenSSL on Ubuntu 24.04)
+    NO_CASA = "is not installed" if getattr(e, "name", None) == "casatools" else "does not load"
 
     def IA():
         from .casa_tasks import CasaMissing
@@ -62,7 +65,8 @@ except ImportError as e:
 
 # Why the image shown has no place on the sky, within a sentence
 NO_COORDINATES = (
-    "the image has no sky coordinates" if CASA_AVAILABLE else "coordinates are read with CASA, which is not installed"
+    "the image has no sky coordinates" if CASA_AVAILABLE else f"coordinates are read with CASA, which {NO_CASA}"
+
 )
 
 try:

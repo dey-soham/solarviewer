@@ -5,7 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "solarviewer"
 dynamic = ["version"]
-description = "SolarViewer - A comprehensive tool for visualizing and analyzing solar radio images"
+description = "SolarViewer - A comprehensive tool for visualizing and analysing solar radio images"
+
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"
 license = { text = "MIT" }

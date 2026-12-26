@@ -117,7 +117,8 @@
 *   **Greyed Commands Say Why**: The tooltip, and the status bar when a command's key is pressed, say what it needs, also when that is CASA, which is not installed. A tool that cannot start or crashes tells the reason.
 *   **Preferences**: New are the theme, the colormap, stretch and gamma of images without a preset, and a switch that keeps CASA from looking for newer data while SolarViewer starts.
 *   **Mouse Wheel and Enter**: The wheel scrolls the inspector or a window's settings without changing the values it passes over. Enter presses a window's main button; in Plot style it made every font a point smaller.
-*   **Small Screens**: The main window fits a 1080p laptop at 150% (1280 x 720), where the bar under the image was below the edge, and at 200% (960 x 540).
+*   **Small Screens**: The main window fits a 1080p laptop at 150% (1280 × 720), where the bar under the image was below the edge, and at 200% (960 × 540).
+
 *   **Numbers**: A comma works as the decimal sign, too, and is written as a point. On a computer set to a language that writes 12,5, typing 12.5 gave 125.
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
@@ -158,7 +159,7 @@
 *   **Events and Regions**: No event loses its time or its place on the band. Regions have their full NOAA number (AR13245), and Kp 3 and 4 read "Unsettled" and "Active" instead of "Quiet".
 
 ### Solar and Radio Data Downloaders
-*   **Whole Files Only**: A download gets its name once it is complete. Halves that earlier versions left in the folder, which the next download took for complete, are recognised and fetched again.
+*   **Whole Files Only**: A download gets its name once it is complete. Halves that earlier versions left in the folder, which the next download took for complete, are recognized and fetched again.
 *   **Files in the Folder Stay**: Preparing a download no longer deletes originals that were there before it, and the same image processed in another way gets a name of its own.
 *   **What There Is, Before the Download**: Both windows say which files of the time range are in the folder already. Where there is nothing they say why, and lead to a time that has data.
 *   **What Failed, and Why**: An archive that cannot be reached is no longer said to have no data, and can be asked again with a click. That goes for the archives behind the VSO, too, and for a sign-in page or a notice that comes in place of an answer.

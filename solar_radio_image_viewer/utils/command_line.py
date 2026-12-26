@@ -17,8 +17,11 @@ def command(does, examples=""):
         description=does,
         epilog=f"Examples:\n{examples}" if examples else None,
         formatter_class=argparse.RawDescriptionHelpFormatter,
+        add_help=False,  # (its line is not written like the others)
     )
-    parser.add_argument("--theme", choices=("dark", "light"), help="The theme (otherwise the one last used)")
+    parser.add_argument("-h", "--help", action="help", help="Show this help and exit")
+    parser.add_argument("--theme"
+, choices=("dark", "light"), help="The theme (otherwise the one last used)")
     parser.add_argument(
         "-v", "--version", action="version", version=f"SolarViewer {__version__}", help="Show the version and exit"
     )

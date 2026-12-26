@@ -1046,7 +1046,8 @@ class AnnotationCommandsMixin:
             self._action(
                 radii, f"{multiplier:g} R☉",
                 lambda _on=False, m=multiplier: self.annotation_command("add_radius_circle", m),
-                f"Draw a circle at {multiplier:g} solar radii round the Sun's centre",
+                f"Draw a circle of {multiplier:g} R☉ round the Sun's centre",
+
                 needs=IMAGE_NEEDED,
             )
         menu.addSeparator()

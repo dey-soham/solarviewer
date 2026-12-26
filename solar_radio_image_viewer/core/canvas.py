@@ -364,11 +364,12 @@ class CanvasMixin:
             self.share_tool()
             # Status feedback (after the other panes' own)
             if mode_id == RegionMode.PAN:
-                self.show_status_message("Mode: Pan")
+                self.show_status_message("Pan: drag to move the image, scroll to zoom")
             else:
                 shape, even = ("rectangle", "square") if mode_id == RegionMode.RECTANGLE else ("ellipse", "circle")
                 self.show_status_message(
-                    f"Mode: {shape.capitalize()}: drag to draw one (Shift: a {even}); "
+                    f"{shape.capitalize()}: drag to draw a region (Shift: a {even}); "
+
                     "click a region to select it, then drag it or its handles"
                 )
 

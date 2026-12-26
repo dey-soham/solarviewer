@@ -1,7 +1,7 @@
 <h1 align="center">🌞 SolarViewer</h1>
 
 <p align="center">
-  <strong>A comprehensive Python toolkit for visualizing and analyzing solar radio images</strong>
+  <strong>A comprehensive Python toolkit for visualizing and analysing solar radio images</strong>
 </p>
 
 <p align="center">
@@ -36,22 +36,22 @@
 - **Stokes products** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
 - **Solar X/Y and brightness temperature** — One click each, as views of the open file; also for whole folders
 - **Contours** — Up to ten layers from other images, placed on the sky whatever their coordinates and observer
-- **Overlays** — Solar disk, heliographic grid, scale bar and compass, plasma levels, beam
-- **Colormaps and stretches** — Linear, log, square root, power, asinh, histogram equalisation and ZScale, presets for AIA, HMI, LASCO, SUVI and STEREO, radial filter for coronagraph images
+- **Overlays** — Solar disk, Sun grid, scale bar and compass, plasma levels, beam, coordinate grid
+- **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale, presets for AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO, radial filter for coronagraph images
 
 ### 📏 Measuring
 
 - **Regions** — Statistics, histogram and flux density of rectangles and ellipses, turned ones too, each with its name and all of them in a table; region files of CASA and DS9 in and out
 - **Time series** — Light curves, spectra, time–distance maps and the position of a source through all images of a folder
 - **Source fitting** — 2D Gaussian fit with the size deconvolved from the beam
-- **Ruler and profiles** — Distances and cuts, saved as CSV with pixel and sky positions
+- **Ruler and profiles** — Distances, and cuts saved as CSV with pixel and sky positions
 - **Solar radio calculator** — Plasma frequency, density, height and speed of a drift
 
 ### 🖼️ Figures and Videos
 
 - **Export figure** — With a preview, at the width of a column, a page or a slide, as PDF, PNG, SVG or TIFF; copy the picture, or copy it as a Python script
 - **Annotations** — Text, arrows, shapes and solar-radius circles, put on the image with the mouse
-- **Create video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays, a light curve and a second panel; what the preview shows is what is written
+- **Create video** — MP4, WebM, AVI, GIF or PNG frames from a folder here or on a server, of composites too, with contours, overlays and light curves; what the preview shows is what is written
 
 ### 🌐 Data
 
@@ -65,14 +65,15 @@
 
 - **Dynamic spectrum viewer** — RFI flagging, masks, background, profiles, drift rates, figures; linear or logarithmic frequency axis; a line shows where the image on screen is in time and frequency: drag it to go through the images
 - **Create dynamic spectra** — A dynamic spectrum FITS (and PNG) from Measurement Sets (one per subband, or a single one with many channels), on this computer or on an SSH server, directly or as a Slurm job. The window says beforehand what the spectrum will hold and about how long the run takes; a job on a server goes on when the window is closed. Only the computer that runs it needs python-casacore (and paramiko is needed for servers)
-- **Calibration table visualizer and log viewer** — For LOFAR/SIMPL pipelines
+- **Calibration table visualizer** — The gains of CASA's bandpass and self-calibration tables, and crossphase files
+- **Log viewer** — Read, search and follow the logs of the SIMPL pipeline, CASA and SolarViewer
 - **Phase centre shift, coordinate and unit conversion, format conversion** — For one image or a whole folder
 
 ### 🧭 The Application
 
 - **Sessions** — Save and reopen the whole workspace; after a crash, SolarViewer offers it back
 - **Command palette** (Ctrl+K) — Find any command, colormap, tab or recent file by its name
-- **Dark and light theme**, keyboard shortcuts for everything (F1), and commands that say why they cannot act
+- **Dark and light theme**, a list of all keys (F1), and commands that say why they cannot act
 
 ---
 
@@ -85,7 +86,7 @@
 
 - Python 3.10 or higher
 - pip package manager
-- **CASA data directory**: The `~/.casa/data` folder must exist for CASA to work properly. Create it with:
+- **CASA data folder**: The folder `~/.casa/data` must exist, or SolarViewer does not start. Create it with:
   ```bash
   mkdir -p ~/.casa/data
   ```
@@ -145,7 +146,7 @@ uv venv ~/.sv -p 3.12 && source ~/.sv/bin/activate
 uv pip install solarviewer
 ```
 
-`python-casacore` is not installed on macOS (it would have to be compiled there). Only reading calibration tables and Create Dynamic Spectra with *Run on = This computer* need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
+`python-casacore` is not installed on macOS (it would have to be compiled there). Only reading calibration tables and Create dynamic spectra with *Run on = This computer* need it; to use them, take it from conda-forge. See [INSTALLATION.md](INSTALLATION.md#macos-apple-silicon).
 
 ### Install from Source
 
@@ -163,7 +164,8 @@ pip install -e ".[dev]"
 
 ### Ubuntu 24.04: Use casatools 6.7.5.18
 
-`casatools` 6.7.6.14 needs OpenSSL 3.2 or newer, but Ubuntu 24.04 ships OpenSSL 3.0, so it fails to import and SolarViewer reports `CASA tools not found`. After installing, switch to the previous release:
+`casatools` 6.7.6.14 needs OpenSSL 3.2 or newer, but Ubuntu 24.04 ships OpenSSL 3.0, so it does not load: SolarViewer then shows FITS images without coordinates, and CASA images not at all. After installing, switch to the previous release:
+
 
 ```bash
 pip install "casatools==6.7.5.18" "casatasks==6.7.5.18"
@@ -284,8 +286,8 @@ The solar data downloader works in a terminal, too: `python -m solar_radio_image
 ```bash
 solarviewer [OPTIONS] [PATH ...]
 
-A path is an image (FITS or CASA), a dynamic spectrum, or a folder of images,
-which opens at its first one. Several paths open a tab each.
+A path is an image (FITS or CASA), a dynamic spectrum, a saved session, or a
+folder of images, which opens at its first one. Several images open a tab each.
 
 Options:
   -f, --fast        Start with Fast load on: large images open at a lower resolution, sooner
@@ -308,9 +310,9 @@ Options:
 #### Files
 - **Open image…** (Ctrl+O) — A FITS file (`.fits.gz` and `.fz` too), or a CASA image by opening its folder
 - **Drag and drop** — FITS files, CASA images and folders, several at once; region files on the image; Measurement Sets on Create dynamic spectra
-- **Open recent** — The last thirty images
+- **Open recent** — The images, spectra and sessions opened last, up to thirty
 - **Export figure…** (Ctrl+S), **Export image as**, **Export region as** — In the File menu; **Copy picture** (Ctrl+C) and **Copy as Python** in the Image menu
-- **Save session…** (Ctrl+Shift+S) — All tabs as they are now; opened again like an image
+- **Save session…** — All tabs as they are now; opened again like an image
 
 #### Going Through Images
 - **[ and ]** — Previous / next image of the folder ({ and } for the first / last); images written meanwhile are found
@@ -319,7 +321,7 @@ Options:
 - **, and .** — Previous / next plane of a cube
 - **O** — Overview: the folder as small pictures; a double-click goes to an image
 - **C** — Composite image: choose what to put into one picture; then C shows the one image, and the composite again
-- **Image → Difference** — Running, base and ratio difference images
+- **Image > Difference** — Running, base and ratio difference images
 
 #### Navigating the Image
 - **Scroll or pinch** — Zoom about the pointer
@@ -327,7 +329,7 @@ Options:
 - **Right-drag** — Zoom to the box drawn
 - **Double-click** — Zoom in with the Pan tool (Shift+double-click zooms out)
 - **Right-click** — What can be done at that spot, or with the region there
-- **R / 1 / + / -** — Reset the view, 1°×1° view, zoom in, zoom out
+- **R / 1 / + / -** — Reset the view, zoom to 1° × 1°, zoom in, zoom out
 - **Arrow keys** — Pan
 - **Command palette** (Ctrl+K) and **Keyboard shortcuts** (F1) — Every command and every key
 
@@ -340,7 +342,7 @@ Options:
 
 #### Measuring
 - **Rectangle and ellipse** — Select a region: its statistics, histogram and Gaussian fit are in the Statistics tab
-- **Image → Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
+- **Image > Regions** — Region files of CASA and DS9 opened and saved, a region's place typed in, the names on the image; all regions stand in a table in the Statistics tab
 - **Time series…** (Ctrl+Shift+T) — Light curves, spectra, speeds along a line and the places of a source, from all images of the folder or all planes of a cube of times
 - **Ruler and Profile** — A distance, a cut through the image; Esc gives up
 - **Ctrl+Z / Ctrl+Shift+Z** — Undo and redo, for regions and annotations
@@ -390,7 +392,7 @@ solarviewer/
 │   ├── crash_handler.py        # Crash reports
 │   ├── app_logging.py          # Log file (~/.solarviewer/logs/solarviewer.log)
 │   ├── splash.py               # Splash screen
-│   ├── log_console.py          # Internal log viewer
+│   ├── log_console.py          # Log console
 │   ├── version.py              # Version information
 │   └── assets/                 # Icons and resources
 ├── resources/                  # Desktop integration resources
@@ -406,7 +408,8 @@ solarviewer/
 
 ## 🤝 Contributing
 
-Contributions are welcome! Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organised and the conventions it follows.
+Contributions are welcome! Whether you're fixing bugs, adding features, or improving documentation, we appreciate your help. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is organized and the conventions it follows
+.
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/amazing-feature`)

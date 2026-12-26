@@ -1,6 +1,6 @@
 # Contributing to SolarViewer
 
-Thank you for helping. This guide covers how the code is organised and the
+Thank you for helping. This guide covers how the code is organized and the
 conventions it follows; the README describes what the application does.
 
 ## Setting up
@@ -139,7 +139,8 @@ not until its own signal that the work is done: Qt aborts the application when
 the object is deleted while the thread still runs.
 Batch work over many files runs in worker processes with
 `ui/batch.BatchRunner`, in a window that derives from `BatchWindow` there, so
-the window stays responsive and Abort works at once.
+the window stays responsive and Stop works at once.
+
 
 **Messages.** Log with `logging.getLogger(__name__)` rather than `print`;
 records reach the log window and `~/.solarviewer/logs/solarviewer.log`.
