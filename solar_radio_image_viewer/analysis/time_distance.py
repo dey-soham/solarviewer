@@ -122,6 +122,7 @@ class TimeDistancePage(MapPage):
     def __init__(self, model):
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
+        self._mapped = None  # the Track of the images on it
         self._selected = None  # the Speed whose line was clicked last
         self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
@@ -256,17 +257,21 @@ class TimeDistancePage(MapPage):
         """The TimeMap of the images at the frequency shown, and what its
         lengths and its values are in."""
         model, cut, track = self.model, self.model.cut, self._track
-        self.map, self.length_unit, self.unit = None, "arcsec", ""
+        self.map, self.length_unit, self.unit, self._doubles = None, "arcsec", "", 0
         if self._missing or cut is None or cut.scale is None or track is None:
             return
         distance, unit, radius = cut.scale
+        in_kelvin = model.in_kelvin(cut.unit)
+        known = np.isfinite(cut.kelvin) if in_kelvin else cut.units == cut.unit
+        known = known[track.places] & np.isfinite(cut.along[track.places]).any(axis=1)
+        (track,) = (self._mapped,) = self.one_a_time([track], [known])
         values, noise, self.unit = cut.along[track.places], cut.noise[track.places], cut.unit
-        if len(cut.common) > 1:
-            others = cut.units[track.places] != self.unit
-            values[others] = noise[others] = np.nan
-        if model.in_kelvin(self.unit):
+        if in_kelvin:
             kelvin = cut.kelvin[track.places]
             values, noise, self.unit = values * kelvin[:, np.newaxis].astype(np.float32), noise * kelvin, "K"
+        elif len(cut.common) > 1:
+            others = cut.units[track.places] != self.unit
+            values[others] = noise[others] = np.nan
         shown = model.places_in(track)
         values = shown_as(self.quantity, values, noise, track.gaps, slice(shown.start, shown.stop))
         if self.quantity == RATIO:
@@ -327,7 +332,7 @@ class TimeDistancePage(MapPage):
         if image is None:
             return None
         value = self.value_text(self.map.values[image, at])
-        return MapReading(x, y, self.axis.text_at(self._track.x[image]), (
+        return MapReading(x, y, self.axis.text_at(self._mapped.x[image]), (
             ("Distance", self._length(y)), ("Value", f"{value} {self.unit}".rstrip()),
         ))
 
@@ -478,7 +483,7 @@ class TimeDistancePage(MapPage):
 
     def _map_sheet(self):
         """A row for each image shown, in time, and a column for each distance."""
-        track, shown = self._track, self.model.places_in(self._track)
+        track, shown = self._mapped, self.model.places_in(self._mapped)
         places = track.places[shown.start : shown.stop].tolist()
         values = self.map.values[shown.start : shown.stop]
         head = [*self.said_first(()), *self._said_of_line(), f"Map: {self.quantities[self.quantity][0].lower()}"]
@@ -486,6 +491,7 @@ class TimeDistancePage(MapPage):
             head.append("Each image less the one before it, and nothing where images are missing between them")
         if self.quantity == RATIO:
             head.append("Each value over the median of the images here at that distance, where that is above 3 times their noise")
+        head += filter(None, [self.left_out()])
         head.append(f"Units: {self.unit or 1}. The name of a column is its distance")
         head += [f"Speed {line}" for line in self._speeds_said()]
         columns = [Column(f"{place:.7g}", f"{place:.7g}", column) for place, column in zip(self.map.places, values.T)]

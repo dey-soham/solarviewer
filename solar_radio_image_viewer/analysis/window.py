@@ -288,7 +288,9 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             self.unit_label.setText("·")
         names = [(track.name, track.frequency) for track in tracks]
         if len(tracks) > 1:
-            names = [(f"All {len(tracks)} frequencies", None), *(name for name in names if name[1] is not None)]
+            known = [name for name in names if name[1] is not None]
+            every = f"All {len(known)} frequencies" if len(known) == len(names) else "All images"
+            names = [(every, None), *known]
         if model.beside is not None and not model.with_beside:
             names.append((f"All {len(model.beside.folders)}, in the folders beside", BESIDE))
         box = self.frequency_box
@@ -341,7 +343,8 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             names = " and ".join(model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"
         elif not text:
-            text, tip = model.unmeasured()
+            text, tip = model.unmeasured(self.page.found_as())
+            text = " · ".join(filter(None, (text, self.page.left_out())))
             if not text and model.subject.differs:
                 text = "The images themselves are measured, not the differences shown"
         self.said.setFullText(text)

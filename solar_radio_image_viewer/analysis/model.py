@@ -53,6 +53,17 @@ class Track(NamedTuple):
         missing[list(self.gaps)] = True
         return missing
 
+    def one_a_time(self, known):
+        """The same with one image of each time, for a map, whose cells go from
+        one time to the next: of an image and its map in K saved beside it,
+        say, the first that is ``known`` (a bool for each), if any is."""
+        of_time = np.cumsum(np.diff(self.x, prepend=-np.inf) >= 1e-3) - 1  # (as the series counts them)
+        if of_time[-1] + 1 == len(of_time):
+            return self
+        order = np.lexsort((~known, of_time))
+        first = order[np.flatnonzero(np.diff(of_time[order], prepend=-1))]
+        return self._replace(places=self.places[first], x=self.x[first], gaps=tuple(of_time[list(self.gaps)].tolist()))
+
 
 def _pixels(grid):
     """"192 × 192 pixels of 99.4″", of a Frame.grid."""
@@ -283,11 +294,12 @@ class Model(QObject):
 
     def facts_of(self, tracks):
         """The same of the images on ``tracks``."""
-        names, plane, rest = [track.name for track in tracks], self.subject.plane, self.subject.settings.stokes
+        known, plane, rest = [track.name for track in tracks if track.frequency is not None], self.subject.plane, self.subject.settings.stokes
         rest = " · ".join(filter(None, [plane and plane.label, f"Stokes {rest}"]))
-        if len(names) > 1:
-            return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
-        return "" if self.subject.channels else names[0], rest
+        if len(tracks) > 1:
+            said = f"{len(known)} frequencies, {known[0]} to {known[-1]}" if len(known) > 1 else known[0]
+            return said + ", and images without one" * (len(known) < len(tracks)), rest
+        return "" if self.subject.channels else tracks[0].name, rest
 
     def images_of(self, track):
         """Which images are on ``track``: (their folder, or the cube they are
@@ -427,17 +439,25 @@ class Model(QObject):
 
     def values(self, region, quantity, plane=None):
         """(``quantity`` of ``region`` in each image, its unit): in the unit
-        most images have, without the others."""
+        that most images have it in, without the others, or in K as the pane."""
         table = self.table(region, plane)
         if table is None:
             return np.full(len(self.measurer.paths), np.nan), ""
-        values, unit = table.values[quantity], table.unit
-        if len(table.common) > 1:
-            values = np.where(table.units == unit, values, np.nan)
-        measure = UNITS[quantity]
-        if self.in_kelvin(unit) and measure(unit) == unit:
-            values, unit = values * table.kelvin, "K"
-        return values, measure(unit)
+        values, unit = table.values[quantity], UNITS[quantity](table.unit)
+        if unit == table.unit and self.in_kelvin(unit):
+            return values * table.kelvin, "K"
+        for other in self._other_units(table, quantity):
+            values = np.where(table.units == other, np.nan, values)
+        return values, unit
+
+    def _other_units(self, table, quantity):
+        """The units of images of ``table`` whose ``quantity`` cannot be shown
+        with that of most: such as that of maps in K beside images in Jy/beam."""
+        measure = UNITS.get(quantity, lambda unit: unit)  # (the values along a line are in the image's own)
+        unit = measure(table.unit)
+        if unit == table.unit and self.in_kelvin(unit):
+            return []
+        return [other for other in list(table.common) if measure(other) != unit]
 
     def in_kelvin(self, unit):
         """Whether what is in ``unit`` is shown in K, as the pane shows it."""
@@ -525,9 +545,10 @@ class Model(QObject):
         wanted = np.flatnonzero(self.wanted)
         return bool(table.done[wanted].all()) and all(OFF in table.notes.get(place, ()) for place in wanted.tolist())
 
-    def unmeasured(self):
-        """What to say of the images chosen that were not measured, and which
-        they are and why; two empty texts if there is none."""
+    def unmeasured(self, quantity=None):
+        """What to say of the images chosen that were not measured, or whose
+        ``quantity`` is not shown, and which they are and why; two empty texts
+        if there is none."""
         if self.series is None:
             return "", ""
         lost = [f"{name[0].upper()}{name[1:]}" for name in self._named(False)]
@@ -555,7 +576,26 @@ class Model(QObject):
             ]
             if not self.follow:
                 said.append("What follows the Sun is measured there, too")
-        return " · ".join(texts), "\n".join(said)
+        text, tip = self._in_other_units(tables[0][1], quantity, why) if tables else ("", "")
+        return " · ".join(filter(None, [*texts, text])), "\n".join(filter(None, [*said, tip]))
+
+    def _in_other_units(self, table, quantity, but):
+        """The same of the images whose ``quantity`` is in another unit than
+        that of most, ``but`` some."""
+        others = self._other_units(table, quantity)
+        if not others:
+            return "", ""
+        wanted = self.wanted
+        wanted[list(but)] = False
+        count = sum(np.count_nonzero(wanted & (table.units == unit)) for unit in others)
+        if not count:
+            return "", ""
+        own = "in other units" if len(others) > 1 else f"in {others[0]}" if others[0] else "without a unit"
+        in_k = "k" in map(flux_scale, others) and flux_scale(table.unit) == "jy"
+        return (
+            f"{images(count)} {own} {'is' if count == 1 else 'are'} not shown with those in {table.unit or 'no unit'}",
+            "Show the image in K, and all of them are shown in K" if in_k else "",
+        )
 
     def _apart(self, table):
         """In how many of the images chosen what ``table`` is of was left out

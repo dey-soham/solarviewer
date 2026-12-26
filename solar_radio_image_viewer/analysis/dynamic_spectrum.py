@@ -41,7 +41,7 @@ SPECTRUM = "spectrum"  # the one kind of map there is
 class Images(NamedTuple):
     """The images at one frequency."""
 
-    track: Track
+    track: Track  # one image of each time
     plane: Optional[int]  # of these cubes; None: the images are at that frequency
     frequency: float  # Hz
     name: str  # "46.28 MHz"
@@ -170,12 +170,18 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         """The SpectrumMap of what is known by now, its unit and the range of
         its colours."""
         model = self.model
-        self.map, self.images, self.unit = None, (), ""
+        self.map, self.images, self.unit, self._doubles = None, (), "", 0
         if self._missing or model.series is None:
             return
-        self.images = self._find_images()
-        region, tracks = self._region, [images.track for images in self.images]
-        found = {plane: model.values(region, self.quantity, plane) for plane in {images.plane for images in self.images}}
+        region, there = self._region, self._find_images()
+        found = {plane: model.values(region, self.quantity, plane) for plane in {images.plane for images in there}}
+        tracks = [images.track for images in there]
+        known = [np.isfinite(found[images.plane][0][images.track.places]) for images in there]
+        if self.channels_there:  # (all of the same cubes)
+            tracks = self.one_a_time(tracks[:1], [np.any(known, axis=0)]) * len(there)
+        else:
+            tracks = self.one_a_time(tracks, known)
+        self.images = tuple(images._replace(track=track) for images, track in zip(there, tracks))
         shown = [model.places_in(track) for track in tracks]
         rows = [found[images.plane][0][images.track.places] for images in self.images]
         if self.divided:
@@ -183,9 +189,11 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         else:
             units = (unit for values, unit in (found[images.plane] for images in self.images) if np.isfinite(values).any())
             self.unit = next(units, "")
-        step = self._step(tracks)
         self.map = SpectrumMap(
-            tuple(Row(*spans(track.x, track.gaps, step if len(track.x) < 2 else None), values) for track, values in zip(tracks, rows)),
+            tuple(
+                Row(*spans(track.x, track.gaps, step), values)
+                for track, step, values in zip(tracks, self._steps(tracks), rows)
+            ),
             np.log10(self._mhz) if self._logarithmic_axis else self._mhz, missing_between(self._mhz),
         )
         seen = np.concatenate([values[part.start : part.stop] for values, part in zip(rows, shown)])
@@ -195,10 +203,12 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         self.levels = (1.0, 10.0) if self.logarithmic and typed[0] <= 0 else typed  # (nothing is above zero)
 
     @staticmethod
-    def _step(tracks):
-        """From an image to the next, as a rule."""
-        steps = [usual_step(track.x, track.gaps) for track in tracks if len(track.x) > 1]
-        return float(np.median(steps)) if steps else 1.0
+    def _steps(tracks):
+        """From an image to the next, as a rule, on each of ``tracks``: on one
+        with a single image, as on the others."""
+        steps = [usual_step(track.x, track.gaps) if len(track.x) > 1 else np.nan for track in tracks]
+        known = [step for step in steps if step == step]
+        return np.where(np.isnan(steps), np.median(known) if known else 1.0, steps).tolist()
 
     @property
     def _mhz(self):
@@ -270,9 +280,10 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
     def _table(self):
         """(the time of each row, in seconds or as the images' numbers; the
         values [time, frequency]) of the time shown."""
-        parts = [self.model.places_in(images.track) for images in self.images]
-        times = [images.track.x[part.start : part.stop] for images, part in zip(self.images, parts)]
-        when, which = one_time(times, self._step([images.track for images in self.images]) / 2)
+        tracks = [images.track for images in self.images]
+        parts, steps = [self.model.places_in(track) for track in tracks], self._steps(tracks)
+        times = [track.x[part.start : part.stop] for track, part in zip(tracks, parts)]
+        when, which = one_time(times, np.median(steps) / 2, steps)
         values = np.full(which.shape, np.nan)
         for column, (row, part) in enumerate(zip(self.map.rows, parts)):
             there = which[:, column] >= 0
@@ -293,6 +304,8 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
         said.append(f"Unit: {self.unit or 1}")
         if self.model.timed:
             said.append("Times: images less than half a step apart stand together, at the mean of their times")
+            said.append("Where a frequency has none of that time, it has its nearest, if that is about half a step away or less")
+        said += filter(None, [self.left_out()])
         places = set()
         for images in self.images:
             part = self.model.places_in(images.track)

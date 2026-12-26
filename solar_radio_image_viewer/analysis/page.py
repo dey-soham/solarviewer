@@ -576,6 +576,10 @@ class Page(QWidget):
         """The name of the quantity chosen among those that are measured."""
         return self.quantity
 
+    def left_out(self):
+        """What to say of images that are measured, but not shown; "" of none."""
+        return ""
+
     def _unknown(self):
         """What to say where no image has the quantity chosen, or None."""
         if self.model.series is None or self.quantity not in self.needs or not self.model.lacks(self.found_as()):

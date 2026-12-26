@@ -86,8 +86,9 @@ class SpectrumMap(NamedTuple):
 
 def usual_step(x, gaps=()):
     """From one of ``x`` to the next, as a rule; ``gaps`` are the numbers of
-    the steps that are longer."""
+    the steps that are longer. (Images can be of one time.)"""
     steps = np.delete(np.diff(x), list(gaps))
+    steps = steps[steps > 0]
     return float(np.median(steps)) if len(steps) else 1.0
 
 
@@ -167,11 +168,13 @@ def missing_between(places):
     return tuple(np.flatnonzero(steps > 2.5 * np.median(steps)).tolist()) if len(places) >= 8 else ()
 
 
-def one_time(times, apart):
+def one_time(times, apart, steps):
     """What images of several frequencies are of one time: those less than
     ``apart`` after the first of them. ``times`` has, for each frequency, those
-    of its images. Returns (the times, each the mean of its images';
-    [time, frequency]: which of the images there it is, -1 where there is none)."""
+    of its images, and ``steps`` from one to the next, as a rule. Returns (the
+    times, each the mean of its images'; [time, frequency]: which of the images
+    there it is). A frequency that has none of that time, as where they take
+    turns, has there the nearest it has: -1 if that is more than half a step away."""
     seconds = np.concatenate(times)
     row = np.repeat(np.arange(len(times)), list(map(len, times)))
     number = np.concatenate([np.arange(len(some)) for some in times])
@@ -181,10 +184,21 @@ def one_time(times, apart):
             first = seconds[at]
             groups.append({})
         groups[-1][row[at]] = number[at], seconds[at]
-    images = np.full((len(groups), len(times)), -1)
+    when = np.array([np.mean([time for _one, time in group.values()]) for group in groups])
+    # (a little more than half: a step can be longer than they are as a rule)
+    images = np.array([_nearest(some, when, 0.55 * step) for some, step in zip(times, steps)]).T
     for line, group in zip(images, groups):
         line[list(group)] = [one for one, _time in group.values()]
-    return np.array([np.mean([time for _one, time in group.values()]) for group in groups]), images
+    return when, images
+
+
+def _nearest(x, wanted, within):
+    """Which of ``x``, ascending, is nearest to each of ``wanted``: -1 where
+    none is ``within`` that of it."""
+    if not len(x):
+        return np.full(len(wanted), -1)
+    at = np.searchsorted((x[1:] + x[:-1]) / 2, wanted, "right")
+    return np.where(np.abs(x[at] - wanted) <= within, at, -1)
 
 
 def usual_range(kind, values):
