@@ -36,6 +36,7 @@ from PyQt5.QtCore import Qt, QSize, QTimer
 from PyQt5.QtGui import QIcon
 from ..dialogs import whats_new
 from ..dialogs.form import readable_number
+from ..processing.dependencies import CASA_AVAILABLE
 from ..processing.stokes import SUN_RADIUS_ARCMIN, uses_rms
 from ..tools.image_stats import IMAGE_STATISTICS, IMAGE_STATISTICS_TIPS
 from ..ui.conversion_control import ConversionControl
@@ -402,7 +403,8 @@ class PanelsMixin:
             {"HPC": 0, "RA/DEC": 1},
             "Reproject the image between equatorial (RA/Dec) and helioprojective "
             "(Solar X/Y) coordinates.",
-            "Reprojection needs an image with world coordinates.",
+            "Reprojection needs an image with world coordinates." if CASA_AVAILABLE
+            else "Reprojection needs CASA, which is not installed.",
         )
         self.hpc_btn.setEnabled(False)  # enabled with an image (loading)
         self.hpc_btn.clicked.connect(self.launch_helioprojective_viewer)
