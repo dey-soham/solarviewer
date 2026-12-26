@@ -2078,8 +2078,10 @@ class DynamicSpectraDialog(QDialog):
             "ncpu": self.ncpu_spin, "download_dir": self.download_edit,
         }
         order = [  # as drawn: each page down its left column, then its right one
+            # (the tabs and the button bar stand before what they pass the focus on
+            # to: left out they come last, and Tab never gets past them)
             self.local_btn, self.server_btn, self.connect_btn, self.resume_btn, self.forget_btn,
-            self.tabs.tabBar(),
+            self.tabs, self.tabs.tabBar(),
             self.data_edit, self.browse_btn,
             self.output_edit, self.output_browse_btn, self.plot_check, self.overwrite_check,
             self.download_check, self.download_edit, self.download_browse_btn,
@@ -2090,7 +2092,7 @@ class DynamicSpectraDialog(QDialog):
             self.now_btn, self.slurm_btn, self.ncpu_spin, self.chunk_spin,
             self.container_edit, self.partition_combo, self.mem_spin, self.time_edit,
             self.log_view, self.stop_btn, self.forget_job_btn, self.keep_btn, self.open_btn,
-            self.folder_btn, self.retry_btn, self.log_toggle, self.close_btn, self.run_btn,
+            self.folder_btn, self.retry_btn, self.log_toggle, box, self.close_btn, self.run_btn,
         ]
         for a, b in zip(order, order[1:]):
             self.setTabOrder(a, b)
