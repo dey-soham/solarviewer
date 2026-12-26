@@ -39,6 +39,7 @@ from .image_meta import (
 )
 from .maps import unit_factor
 from .planes import image_planes
+from .rms import calm_noise
 from .series import Series, difference, read_frame, read_frames
 from .series_frames import CUT_SHORT, cut_short, why
 from .stokes import missing_planes, unit_name, uses_rms
@@ -491,7 +492,9 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
     reference, laid = _read_like(path, plane, (imagename, read.plane), source, moved, stokes, *inputs)
     if reference.shape != read.pix.shape:
         raise NotAlike(f"{name} is read in other pixels than this image")
-    pix = difference(read.pix, reference, kind)
+    # (an image of light reaches to its edges: no box there has but noise)
+    floor = 3 * calm_noise(reference) if kind == "ratio" and own.frequency is None else None
+    pix = difference(read.pix, reference, kind, floor)
     if stokes == "PANG":  # (angles of directions without a sense: 89 and -89 degrees are 2 apart)
         pix = (pix + 90) % 180 - 90
     return read._replace(pix=pix, compared=Compared(kind, *sides, laid))

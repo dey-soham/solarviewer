@@ -13,6 +13,9 @@ from .image_meta import axis_degrees, casa_obs_time, header_frame, pixel_steps, 
 from .stokes import casa_stokes_labels, plane_index, rms_in_box
 
 MIN_BOX_PIXELS = 25  # a noise box with fewer measured pixels than this is not used
+# Of calm_noise: along a side as many parts, of at least so many pixels; of
+# them this percentile
+PARTS, MIN_SIDE, CALMEST = 24, 5, 5
 
 
 def estimate_rms_near_Sun(imagename, stokes="I", box=(0, 200, 0, 130)):
@@ -92,6 +95,20 @@ def edge_noise(data):
         return 0.0
     # (nor does one count that is nearly blank, as an image turned north up leaves it)
     return float(min(np.sqrt(np.mean(np.square(band, dtype=float))) for band in bands if band.size > most / 2))
+
+
+def calm_noise(data):
+    """The noise of an image of light [x, y] (EUV, white light), whose values
+    reach to its edges and are hardly ever below zero: how much they differ
+    from one another in the calmest of its small parts. 0 if in none they do."""
+    step = max(1, int(np.sqrt(data.size / 1e6)))  # (some of a large image's pixels say it as well)
+    data = data[::step, ::step]
+    size = max(MIN_SIDE, min(data.shape) // PARTS)
+    nx, ny = (n // size for n in data.shape)
+    parts = data[: nx * size, : ny * size].reshape(nx, size, ny, size).swapaxes(1, 2).reshape(nx * ny, size * size)
+    apart = parts[np.isfinite(parts).all(axis=1)].std(axis=1, dtype=float)
+    apart = apart[apart > 0]  # (one value fills what a disk hides, or the corners)
+    return float(np.percentile(apart, CALMEST)) if apart.size else 0.0
 
 
 def sun_pixel(csys, shape, header=None):
