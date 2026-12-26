@@ -13,6 +13,7 @@ import uuid
 import numpy as np
 
 from .image_meta import casa_info, fits_header
+from .planes import image_planes
 from .regions import statistics
 from .rms import noise_box
 
@@ -56,6 +57,7 @@ _LAYER_RUNTIME_KEYS = ("contour_data", "contour_wcs", "loaded_path", "why_not")
 _LAYER_LOAD_KEYS = (
     "source",
     "external_image",
+    "plane",
     "stokes",
     "threshold",
     "use_default_rms_region",
@@ -77,6 +79,7 @@ def new_contour_layer(index=0, **settings):
         "label": "",  # empty: named after its source and Stokes
         "source": "same",
         "external_image": "",
+        "plane": 0,  # of an external image that is a cube: the number of the one drawn
         "stokes": "I",
         "threshold": 5.0,
         "pos_levels": [0.1, 0.3, 0.5, 0.7, 0.9],
@@ -124,7 +127,7 @@ def contour_layer_name(layer, image_name="Current image"):
         return layer["label"]
     if layer.get("source") == "external":
         path = layer.get("external_image")
-        source = _short_source_name(path) if path else "No image chosen"
+        source = _short_source_name(path) + _of_plane(path, layer.get("plane", 0)) if path else "No image chosen"
     elif layer.get("source") == "series":
         series = layer.get("series_files") or []
         if series:
@@ -156,6 +159,16 @@ def _short_source_name(path):
             name = name[: -len(suffix)]
             break
     return name if len(name) <= 24 else name[:23] + "…"
+
+
+def _of_plane(path, plane):
+    """" · 109.20 MHz", which ``plane`` of a cube, or its number where the
+    file says no more; "" of an image that is none."""
+    try:
+        shown = image_planes(path)[plane]
+    except Exception:  # (why it is not drawn is said when it is read)
+        return ""
+    return f" · {shown.value or shown.name}" if shown.name else ""
 
 
 def contour_layer_settings(layer):

@@ -36,6 +36,7 @@ from ..processing.contour_layers import (
 from ..processing.image_data import default_rms_box, downsample_factor, read_image
 from ..processing.image_meta import casa_info, coordsys_from_record, fits_header, sky_shape
 from ..processing.layer_geometry import place_of
+from ..processing.planes import casa_planes, header_of, header_planes, info_of
 from ..processing.stokes import get_available_stokes, missing_planes
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
@@ -218,7 +219,7 @@ class ContoursMixin:
                 *plane,
                 self._layer_rms_box(layer, path),
                 self._load_target_size(),
-                self._plane_read[1] if layer["source"] == "same" else 0,
+                self._plane_read[1] if layer["source"] == "same" else layer.get("plane", 0),
             )
             layer.update(contour_data=data, contour_wcs=csys, loaded_path=path)
         except Cancelled:
@@ -475,11 +476,13 @@ class ContoursMixin:
 
     def _contour_place(self, layer):
         """The Place of the image ``layer`` was read from, in the pixels read."""
-        path, shape = layer["loaded_path"], layer["contour_data"].shape
+        path, shape, plane = layer["loaded_path"], layer["contour_data"].shape, layer.get("plane", 0)
         if is_fits(path):
-            place = place_of(fits_header(path), path=path)
+            header = fits_header(path)
+            place = place_of(header_of(header, header_planes(header), plane), path=path)
             return place.every(downsample_factor(place.shape, max(shape)))
         info = casa_info(path)
+        info = info_of(info, casa_planes(info), plane)
         wcs = self._build_display_wcs(layer["contour_wcs"], False, None, info.coordsys(), info.summary)
         if wcs is None:
             raise ValueError("the coordinates of its image could not be read")

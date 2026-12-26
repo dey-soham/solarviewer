@@ -132,6 +132,8 @@ class FrameContours:
             asked.update(coordinates=options.get("coordinates"), unit=options.get("unit"))
             shape = image_data.shape
         else:
+            if layer.get("source") == "external":
+                asked["plane"] = layer.get("plane", 0)
             try:
                 own = image_header(path)
             except Exception:
