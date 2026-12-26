@@ -503,6 +503,8 @@ class PaneTimeline(QObject):
             self._measure_soon.start()
         else:
             self._show_caption()  # (a difference is shown now, or none)
+            if self._hovered >= 0:
+                self._show_bubble()  # (in the look of the images now)
             if not (self._curve.measuring or self._curve.of(what, self.steps).done.all()):
                 self._measure_soon.start()  # (some were left)
 
