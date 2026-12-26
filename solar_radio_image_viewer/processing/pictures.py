@@ -40,7 +40,7 @@ from .image_parts import write_plane
 from .maps import beam_arcsec, convert_unit
 from .norms import difference_norm, stretch_norm
 from .planes import Planes, header_of, plane_to_show
-from .plot_style import USUAL_DIAMETER
+from .plot_style import USUAL_DIAMETER, clear_figure
 from .ranges import about_no_change, display_range, range_found
 from .series_frames import why
 from .sky_view import nearby_size
@@ -195,7 +195,9 @@ def _picture(path, shown, factor, reading, look, place):
     image, shown_range = put_image(ax, read, facts, shown, factor, reading, look)
     show_view(ax, facts)
     pixels = drawn_apart(ax.figure, (ax.figure.patch, ax.patch, image))
-    return facts._replace(pixels=pixels[box_of(place)].copy(), range=shown_range, norm=image.norm)
+    made = facts._replace(pixels=pixels[box_of(place)].copy(), range=shown_range, norm=image.norm)
+    clear_figure(ax.figure)  # (or the images before would stay in this process for a while: half a GB of large ones)
+    return made
 
 
 def image_at(place, path, shown, reading, look):
