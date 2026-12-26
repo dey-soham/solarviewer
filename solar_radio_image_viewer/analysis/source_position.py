@@ -245,7 +245,7 @@ class SourcePositionPage(CurvesPage):
             return None
         if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):
             return Missing(
-                "Where a source is on the Sun takes sky coordinates and the time of the image: these images lack them.",
+                "Where a source is on the Sun is not known: these images have no coordinates or no time, or show another sky.",
                 "Show X on the image", lambda: self.choose_quantity("x"),
             )
         if self._method == CENTROID:

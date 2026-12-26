@@ -643,14 +643,14 @@ def _source(image, move, region):
 
     (left, low), (x, y) = held.corner, held.peak_at
     if x is None or not held.maximum > 0:
-        image.notes.append("There is no source in the region")
+        image.notes.append("There is no source")
     else:
         peak = float(held.maximum)
         found["peak"], found["sun_radius"] = sign * peak, image.sun_radius
         place("peak", x, y)
         pixels = held.block, held.known, (x - left, y - low), image.beam_spread, image.noise
         if not stands_out(held.values, image.noise):
-            image.notes.append(f"There is no source in the region: its peak is less than {LEAST_PEAK:g} times the noise")
+            image.notes.append(f"There is no source: the peak is less than {LEAST_PEAK:g} times the noise")
         else:
             if region is not None and goes_beyond(image.pix, held.corner, held.known, (x - left, y - low), sign):
                 image.notes.append(BEYOND)
