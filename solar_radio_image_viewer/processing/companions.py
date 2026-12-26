@@ -164,6 +164,60 @@ def _changed(folder):
         return None
 
 
+# ------------------------------------------ the image of a time in another folder
+
+
+def folders_beside(path, files=HERE):
+    """[(MHz, folder)] of the folders of the frequencies there are beside that
+    of the image ``path``, its own among them, the lowest first; [] if that is
+    not named for its frequency, or alone. Only names are read, and of a server
+    only those of the folders."""
+    own = files.path.dirname(files.path.abspath(path))
+    if name_frequency(own) is None:
+        return []
+    found = {name_frequency(own): own}
+    for mhz, folder in frequency_folders(files.path.dirname(own), files.listdir):
+        if mhz not in found and (not files.thorough or images_in(folder, files.listdir)):
+            found[mhz] = folder
+    return sorted(found.items()) if len(found) > 1 else []
+
+
+def of_that_time(path, folder, files=HERE, cancelled=None):
+    """The image in ``folder``, another one of :func:`folders_beside`, that was
+    taken when the image ``path`` was, or the nearest to it in time; where the
+    times are not known, the one that has its place by the names. None if there
+    is none, or once ``cancelled()``."""
+    path = files.path.abspath(path)
+    own = files.path.dirname(path)
+    groups = _groups(path, [(name_frequency(own), own), (name_frequency(folder), folder)], files)
+    its = next(group for group in groups if path in group.paths)
+    there = max((group for group in groups if group is not its), key=lambda group: len(group.paths), default=None)
+    if there is None:
+        return None
+    place, count = its.paths.index(path), len(there.paths)
+    nearest = _about(there, its, place, 1)[0]
+    # (as a rule it is among the first few: all are read where none of those is of that time)
+    for some in (8, 64, count):
+        frames = files.frames([path, *_about(there, its, place, min(some, count))], cancelled)
+        if cancelled is not None and cancelled():
+            return None
+        when, times = frames[0].time, {frame.path: frame.time for frame in frames[1:] if frame.time and not frame.error}
+        if when is None or not times:
+            continue
+        nearest = min(times, key=lambda one: abs(times[one] - when))
+        apart = _usual_step(times.values())
+        if apart is not None and abs((times[nearest] - when).total_seconds()) <= apart / 2:
+            break
+    return nearest
+
+
+def _usual_step(times):
+    """The median of the seconds between ``times``, None for one time alone."""
+    times = sorted(times)
+    steps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]) if b > a)
+    return steps[len(steps) // 2] if steps else None
+
+
 # ------------------------------------------------------------- around an image
 
 
@@ -539,9 +593,7 @@ class Around:
 
     def _cadence(self, there):
         """The usual time between two of the images ``there``, in seconds."""
-        times = [self.series.frames[i].time for i in there if self.series.frames[i].time]
-        steps = sorted((b - a).total_seconds() for a, b in zip(times, times[1:]) if b > a)
-        return steps[len(steps) // 2] if steps else None
+        return _usual_step(self.series.frames[i].time for i in there if self.series.frames[i].time)
 
     def near(self, when, frequency):
         """The image at ``frequency`` for the composite of an image of another

@@ -10,6 +10,7 @@ in turn for the order of the images and when they were taken.
 
 import logging
 import os
+import posixpath
 import threading
 import time
 from textwrap import wrap
@@ -21,11 +22,13 @@ from PyQt5.QtGui import QImage
 from PyQt5.QtWidgets import QActionGroup, QMenu
 
 from ..dialogs.form import readable_number
+from ..processing.companions import HERE, folders_beside, of_that_time
 from ..processing.fits_io import still_being_written
 from ..processing.series import QUANTITIES, RegionSpec, Settings
 from ..processing.series_frames import Series, read_frames, signatures
 from ..processing.series_pool import WORKERS
 from ..processing.stokes import uses_rms
+from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
 from .composite_following import CompositeFollowing
@@ -130,6 +133,7 @@ class PaneTimeline(QObject):
     # of each, how many seconds it took)
     _read = pyqtSignal(object, object, object, object)
     _looked = pyqtSignal(object, object, float)
+    _folders_found = pyqtSignal(object, object)  # (what they were asked for as, companions.folders_beside)
 
     def __init__(self, pane):
         super().__init__(pane)
@@ -155,11 +159,13 @@ class PaneTimeline(QObject):
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._on_track = []  # the steps the strip was given
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
+        self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self.written = 0  # how often its files were written anew
         self._read.connect(self._take_series, Qt.QueuedConnection)
         self._looked.connect(self._take_look, Qt.QueuedConnection)
+        self._folders_found.connect(self._take_folders, Qt.QueuedConnection)
         settings = QSettings("SolarViewer", "SolarViewer")
         name = settings.value(*CURVE)
         self._quantity = name if name in CURVES else CURVE[1]
@@ -313,7 +319,7 @@ class PaneTimeline(QObject):
 
     def close(self):
         """The pane is closed."""
-        self._files, self._reading = [], None
+        self._files, self._reading, self._folders_asked = [], None, None
         for timer in (self._measure_soon, self._growing_soon, self._newest_soon, self._look_soon):
             timer.stop()
         self._watch.stop()
@@ -416,6 +422,7 @@ class PaneTimeline(QObject):
         if self._series is None or set(before).isdisjoint(self._files):
             self._series, self._lines, others = None, {}, True
             self._signed, self._found, self._anew = {}, set(), set()
+        self._look_for_folders()
         if others:
             self._arrange()
         if len(self._files) > 1 and not pane._is_remote_mode:
@@ -536,7 +543,7 @@ class PaneTimeline(QObject):
         series, step = self._series, self._on_screen()
         before = self._frequency
         self._frequency = self._origin = None
-        frequencies, self._with_composite = (), self._pane.composite_is_on()
+        self._with_composite = self._pane.composite_is_on()
         if self.along_planes:
             self._line = Line(*self._pane.planes().series_of(step))
         elif series is None:
@@ -545,14 +552,12 @@ class PaneTimeline(QObject):
             index = None if step is None else series.index_of(step)
             if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
                 index = next(iter(series.times(before) or series.times()), None)
-            self._frequency, frequencies = None if index is None else series.frequency_of(index), series.frequencies
+            self._frequency = None if index is None else series.frequency_of(index)
             if index is not None and self._frequency is None and self._with_composite:
                 self._origin = series.frames[index].origin or None
             self._line = self._line_at(self._frequency, self._origin)
         self._show_track()
-        self.strip.set_frequencies(
-            frequency_names(frequencies), -1 if self._frequency is None else frequencies.index(self._frequency)
-        )
+        self._show_frequencies()
 
     def _line_at(self, frequency, origin=None):
         of, series = (frequency, origin), self._series
@@ -929,6 +934,72 @@ class PaneTimeline(QObject):
             say = f"Play goes through images {part[0] + 1:,} to {part[1] + 1:,} only (double-click the timeline for all)"
         self._pane.show_status_message(say)
 
+    # --------------------------------------------------- the other frequencies
+    @property
+    def frequencies(self):
+        """The frequencies (Hz) there are images at in the folder, the lowest
+        first; none until their headers are read."""
+        return self._series.frequencies if self._series is not None and not self.along_planes else ()
+
+    @property
+    def several_frequencies(self):
+        """Whether there are images at others than that of the one on screen,
+        in its folder or in those beside it."""
+        return len(self.frequencies) > 1 or bool(self._folders)
+
+    def _show_frequencies(self):
+        """Those to choose from are in the strip: of the folder or, where that
+        has one alone, of those beside it."""
+        frequencies = self.frequencies
+        if len(frequencies) > 1 or not self._folders:
+            names, at = frequency_names(frequencies), -1
+            if self._frequency in frequencies:
+                at = frequencies.index(self._frequency)
+        else:
+            names, at = self._folder_names(), self._own_folder()
+        self.strip.set_frequencies(names, at)
+
+    def _folder_names(self):
+        return frequency_names([mhz * 1e6 for mhz, _folder in self._folders])
+
+    def _own_folder(self):
+        """Which of the folders the images are in, -1 for none."""
+        if not self._files:
+            return -1
+        paths = posixpath if self._pane._is_remote_mode else os.path
+        own = paths.dirname(paths.abspath(self._files[0]))
+        return next((at for at, (_mhz, folder) in enumerate(self._folders) if folder == own), -1)
+
+    def _look_for_folders(self):
+        """The pane goes through the images of another folder, or others came to
+        it: which frequencies have a folder beside it is found out on a thread."""
+        if self._own_folder() < 0:
+            self._folders, self._folders_asked = [], None
+        if not self._files:
+            return
+        files = self._pane.composite_files()[0] if self._pane._is_remote_mode else HERE
+        asked, path = object(), self._files[0]
+        self._folders_asked = asked
+
+        def look():
+            try:
+                found = folders_beside(path, files)
+            except Exception as e:  # (as when a server is gone)
+                logger.info(f"The folders of other frequencies could not be looked for: {e}")
+                found = []
+            if not sip.isdeleted(self):
+                self._folders_found.emit(asked, found)
+
+        threading.Thread(target=look, name="look-for-folders", daemon=True).start()
+
+    def _take_folders(self, asked, found):
+        if asked is not self._folders_asked or found == self._folders:
+            return
+        self._folders = found
+        self._show_frequencies()
+        if self._player is not None:
+            self._pane.page.series_changed()  # (the menu has them now)
+
     def at_frequency(self, which):
         """The image at the time of the one on screen, or the nearest to it
         there is, at one of the frequencies (counted from the lowest)."""
@@ -945,26 +1016,59 @@ class PaneTimeline(QObject):
         which = self._series.frequencies.index(self._frequency) + way
         return self.at_frequency(which) if 0 <= which < len(self._series.frequencies) else None
 
-    @property
-    def frequencies(self):
-        """The frequencies (Hz) there are images at in the folder, the lowest
-        first; none until their headers are read."""
-        return self._series.frequencies if self._series is not None and not self.along_planes else ()
-
     def step_frequency(self, way):
-        """Go to that image. Images that play go on there."""
-        step = self.at_next_frequency(way)
+        """Go to that image, or to the one in the next of the folders beside.
+        Images that play go on there."""
+        step, most = self.at_next_frequency(way), "highest" if way > 0 else "lowest"
         if step is not None:
             self._player.go_to(self._pane, step, on=True)
+        elif len(self.frequencies) < 2 and self._folders:
+            which = self._own_folder()
+            if 0 <= which + way < len(self._folders):
+                self._pane.step_when_ready(lambda: self._go_to_folder(which + way))
+            else:
+                self._pane.show_status_message(f"{self._folder_names()[which]} is the {most} frequency there is")
         elif self._frequency is not None:
-            self._pane.show_status_message(
-                f"{_mhz(self._frequency)} is the {'highest' if way > 0 else 'lowest'} frequency in its folder"
-            )
+            self._pane.show_status_message(f"{_mhz(self._frequency)} is the {most} frequency in its folder")
 
     def _go_to_frequency(self, which):
+        if len(self.frequencies) < 2 and self._folders:
+            if which != self._own_folder():
+                self._go_to_folder(which)
+            return
         step = self.at_frequency(which)
         if step is not None:
             self._player.go_to(self._pane, step, on=True)
+
+    def _go_to_folder(self, which):
+        """The pane goes to the image of the same time in another of the folders
+        beside, and through that from then on."""
+        pane, name, folder = self._pane, self._folder_names()[which], self._folders[which][1]
+        plays, follows = self._plays(), self.following
+        self._player.stop()  # (on the image on screen)
+        files, path = pane.composite_files()
+        try:
+            found = run_in_thread(pane, f"Looking for the image at {name}…", of_that_time, path, folder, files)
+        except Cancelled:
+            return
+        except (OSError, ValueError) as e:  # (the second: what a server says)
+            pane.show_status_message(f"The folder of {name} could not be read: {getattr(e, 'strerror', None) or e}")
+            return
+        if pane.closed:
+            return
+        if found is None:
+            pane.show_status_message(f"The folder of {name} has no image any more")
+            self._look_for_folders()
+            return
+        self._to_follow = follows
+        went = pane.go_to_file(found)
+        self._to_follow = False
+        if pane.closed:
+            return
+        if follows and not self.following:  # (it is where it was)
+            self._follow_it(True)
+        if went and plays:
+            self._player.play()
 
     def _build_menu(self):
         menu = QMenu(self.strip)

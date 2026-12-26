@@ -1271,15 +1271,24 @@ class FileNavigationMixin:
     def step_by_key(self, kind, through="file"):
         """One of the keys [ ] { }: a step ("prev", "next", "first" or
         "last"), or of , and . ``through`` the planes of a cube ("plane"),
-        unless it came in behind the last one. The repeats of a held
-        key wait out a slow image, and would go on stepping long after it is
-        let go."""
-        if self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S:
+        unless it came in behind the last one."""
+        if self._came_behind():
             return False
-        if self._step_at_once(kind, through):
-            return True
+        return self._step_at_once(kind, through) or self.step_when_ready(getattr(self, f"_on_{kind}_{through}"))
+
+    def _came_behind(self):
+        """Whether a key's step came in behind the last one: the repeats of a
+        held key wait out a slow image, and would go on stepping long after it
+        is let go."""
+        return self._step_settling or time.monotonic() - self._last_step_end < STEP_BEHIND_S
+
+    def step_when_ready(self, step):
+        """Take the ``step``, a function that waits for its image, unless its key
+        came in behind the last one. Returns what it does, or False."""
+        if self._came_behind():
+            return False
         try:
-            return getattr(self, f"_on_{kind}_{through}")()
+            return step()
         finally:
             # (a timer of 0 ms fires once the input waiting has been handled)
             self._step_settling = True

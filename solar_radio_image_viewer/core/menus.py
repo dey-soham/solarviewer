@@ -61,7 +61,7 @@ NEEDS = {
     REGIONS_NEEDED: lambda pane: bool(pane.regions),
     SELECTION_NEEDED: lambda pane: pane.selected_region is not None,
     SERIES_NEEDED: lambda pane: not pane.page.player.why_not(pane),
-    FREQUENCIES_NEEDED: lambda pane: len(pane.timeline.frequencies) > 1,
+    FREQUENCIES_NEEDED: lambda pane: pane.timeline.several_frequencies,
     ANNOTATION_NEEDED: lambda pane: pane.annotating and pane.selected_annotation is not None,
     ANNOTATIONS_NEEDED: lambda pane: pane.annotation_count() > 0,
     COMPOSITE_NEEDED: lambda pane: pane.composite is not None,
@@ -395,7 +395,8 @@ class MenusMixin:
             self._action(
                 menu, f"Same time, {name} frequency",
                 lambda _on=False, way=way: self.tab_widget.currentWidget().timeline.step_frequency(way),
-                f"Go to the image taken at the time of this one at the next {name} frequency",
+                f"Go to the image taken at the time of this one at the next {name} frequency, in its folder "
+                "or in those beside it",
                 key, FREQUENCIES_NEEDED, settles=False)  # (what plays goes on, from the image on screen)
 
         menu.addSeparator()

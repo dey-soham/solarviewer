@@ -418,6 +418,8 @@ SECTIONS = (
              "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
              "the same time there. Images that play go on at that frequency, and a part that is marked "
              "is the same time there."),
+        Para("Where each frequency has a folder of its own, named for it (FREQ_110.74MHz), the menu and "
+             "the keys go from one folder to the next in the same way."),
         Heading("While images are written"),
         Para("**Follow the folder**, in the **…** menu, adds images to the timeline as they are "
              "written, and shows each new one while the last is on screen. One that is written again "

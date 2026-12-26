@@ -499,7 +499,7 @@ class Player(QObject):
             why = SERIES_NEEDED
             if pane.plane_count > 1:
                 return f"{why}: , and . step through the {pane.planes().kind.lower()}s of the cube"
-            if len(pane.timeline.frequencies) > 1:
+            if pane.timeline.several_frequencies:
                 return f"{why} at this frequency: Alt+Up and Alt+Down go to the others"
             return why
         return ""

@@ -61,6 +61,7 @@ DENSE_PX = 7  # px per image: with less room only the curve is drawn
 HANDLE = 5  # px, the radius of the handle that is dragged
 DRAG_PX = 4  # a press that moves this far is a drag
 NARROW = 800  # px of the whole strip: under this it leaves out the date, for a longer track
+NARROWER = 680  # and under this, where it has frequencies to choose from, what the curve is of
 FEW = 5  # of the files that are left out, so many are named
 
 
@@ -752,7 +753,7 @@ class TimelineStrip(QFrame):
         label = self.curve_label
         label.setText("\n".join(lines))
         label.setToolTip(tip)
-        label.setVisible(bool(lines))
+        self._make_room()
         metrics = label.fontMetrics()
         label.setMinimumWidth(max((metrics.size(0, line).width() for line in (*lines, *widest)), default=0))
 
@@ -809,11 +810,19 @@ class TimelineStrip(QFrame):
         for index, action in enumerate(self.frequency_menu.actions()):
             action.setChecked(index == current)
         self.frequency_button.setText(names[current] if 0 <= current < len(names) else "Frequency")
+        self._make_room()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
         if (event.size().width() < NARROW) != (event.oldSize().width() < NARROW):
             self.set_place_width()
+        self._make_room()
+
+    def _make_room(self):
+        """What the curve is of is said where that leaves the track long enough
+        to go to one image of many."""
+        cramped = self.width() < NARROWER and len(self.frequency_menu.actions()) > 1
+        self.curve_label.setVisible(bool(self.curve_label.text()) and not cramped)
 
     def set_place_width(self):
         """What says which image is on screen has the room it takes at its
