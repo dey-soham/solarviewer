@@ -518,7 +518,7 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
         raise NotAlike("an angle has no ratio")
     own, other, name = read_frame(source), read_frame(path), _name(path)
     if None not in (own.shape, other.shape) and own.shape != other.shape:
-        raise NotAlike("{} has {}×{} pixels, this image {}×{}".format(name, *other.shape, *own.shape))
+        raise NotAlike("{} has {:,} × {:,} pixels, this image {:,} × {:,}".format(name, *other.shape, *own.shape))
     lacks = missing_planes(stokes, other.planes)
     if lacks:
         raise NotAlike(f"{name} has no Stokes {' and '.join(lacks)}")
