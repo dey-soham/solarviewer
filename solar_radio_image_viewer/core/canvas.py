@@ -963,9 +963,10 @@ class CanvasMixin:
             return
         value = _format_value(self.current_image_data[pixel], self.value_unit())
         # With a radial filter drawn, or the background taken away, the
-        # image's own value comes first and the drawn one after it
+        # image's own value comes first and the drawn one after it (a
+        # composite is of the images as they are)
         drawn = self.display_data()
-        if drawn is not self.current_image_data:
+        if drawn is not self.current_image_data and self.painted_composite() is None:
             mark = {"off": "less background", "ratio": "× median"}.get(self.radial_filter, "σ")
             value = f"{value}  ({_format_value(drawn[pixel], '')} {mark})"
         self.cursor_readout.show_cursor(f"{pixel[0]}, {pixel[1]}", world, value, state=self.own_label())
