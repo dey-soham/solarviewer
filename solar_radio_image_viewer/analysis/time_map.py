@@ -12,6 +12,7 @@ import numpy as np
 from ..processing.ranges import compute_range
 
 AS_MEASURED, DIFFERENCE, RATIO = "as measured", "difference", "ratio"
+FLOOR = 3  # times the noise of an image: what a median is above to be divided by, as another image is (processing/series.difference)
 
 
 class TimeMap(NamedTuple):
@@ -83,11 +84,11 @@ def _on_grid(starts, ends, values, view, count):
     return found
 
 
-def shown_as(kind, values, gaps=(), part=slice(None)):
+def shown_as(kind, values, noise, gaps=(), part=slice(None)):
     """``values`` [image, place] as a map of that ``kind`` has them. There is
     no difference over the steps ``gaps``, nor of the first image; the median
-    is that of the images ``part``, and nothing is divided by one that is not
-    above zero."""
+    is that of the images ``part``, and nothing is divided by one that is lost
+    in the ``noise`` they have (NaN where it is not known), or not above zero."""
     if kind == DIFFERENCE:
         found = np.full_like(values, np.nan)
         found[1:] = values[1:] - values[:-1]
@@ -96,9 +97,9 @@ def shown_as(kind, values, gaps=(), part=slice(None)):
     if kind == RATIO:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", RuntimeWarning)  # (a place that is blank in all images)
-            median = np.nanmedian(values[part], axis=0)
+            median, lost = np.nanmedian(values[part], axis=0), FLOOR * np.nanmedian(noise[part])
         with np.errstate(invalid="ignore"):
-            return values / np.where(median > 0, median, np.nan)
+            return values / np.where(median > (lost if lost > 0 else 0), median, np.nan)
     return values
 
 

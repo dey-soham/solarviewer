@@ -1,7 +1,8 @@
 """
 What a session keeps of a pane (``core/session.py``): how its image is read and
-shown, its overlays, contours, plot style, zoom, regions, annotations and file
-filter. And ``open_as_kept``, which shows an image with all of that.
+shown, its overlays, contours, plot style, zoom, regions, annotations, the line
+of its time-distance map and file filter. And ``open_as_kept``, which shows an
+image with all of that.
 
 An entry goes on the pane while it is empty, quietly (no handler of a control
 runs): the image is then read once and drawn once, with its last settings. What
@@ -514,6 +515,35 @@ def _restore_annotations(pane, saved, _files):
 
 
 pane_entry("annotations", _save_annotations, _restore_annotations)
+
+
+def _save_distance_line(pane, files):
+    """The line of a time-distance map, and the speeds measured along it."""
+    line = pane.distance_line
+    if line is None:
+        return None
+    speeds = [
+        # (of the images in a folder, or of the planes of a cube)
+        {**speed._asdict(), "images": {**files.name(speed.images[0]), "plane": speed.images[1]}} for speed in line.speeds
+    ]
+    return {"points": line.points, "width": line.width, "speeds": speeds}
+
+
+def _restore_distance_line(pane, saved, files):
+    from ..analysis.speeds import Speed
+    from ..tools.distance_line import DistanceLine
+
+    line = DistanceLine([(float(x), float(y)) for x, y in saved["points"]], max(int(saved["width"]), 1))
+    if len(line.points) < 2:
+        raise ValueError("a line has two points at least")
+    for kept in saved["speeds"]:
+        start, end, steps = (tuple(map(float, kept[name])) for name in ("start", "end", "steps"))
+        images = files.find(kept["images"]), kept["images"]["plane"]
+        line.speeds.append(Speed(kept["frequency"], start, end, steps, images))
+    pane.distance_line = line
+
+
+pane_entry("distance_line", _save_distance_line, _restore_distance_line)
 
 
 # --------------------------------------------------------------------- the rest

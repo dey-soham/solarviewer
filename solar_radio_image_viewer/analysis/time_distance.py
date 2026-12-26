@@ -3,8 +3,6 @@ The page of time-distance maps: what the images have along a line drawn on
 them, against time, and the speed of what moves along it.
 """
 
-import os
-
 import matplotlib
 import numpy as np
 from PyQt5 import sip
@@ -14,18 +12,20 @@ from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QSpinBox, QToolBut
 
 from ..core.exports import FileKind
 from ..processing.colormaps import DIVERGING, ensure_solar_colormaps
+from ..processing.stokes import product_title
 from ..tools.distance_line import LineLayer
 from ..ui.icons import themed_icon
 from ..ui.looks import DIFFERENCE_COLORMAPS, RADIO_COLORMAPS
 from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS, themed
-from ..ui.widgets import NumberEdit, kicker_row, link_button
+from ..ui.widgets import NumberEdit, kicker, kicker_row, link_button
+from ..utils.saved_settings import saved
 from .along import TimeAxis
 from .map_plot import MapPlot, MapReading, Streak
 from .measuring import LINE
 from .output import Column, MapDrawing, Sheet
 from .page import Missing, Page, choice, iso_time, length_choice, show_length_unit
-from .speeds import RSUN, Speed, in_radii, in_unit, speed_text
+from .speeds import IN_THE_SKY, RSUN, Speed, in_unit, speed_text, told_otherwise
 from .time_map import AS_MEASURED, DIFFERENCE, RATIO, TimeMap, shown_as, spans, usual_range, usual_step
 
 MAP_CSV = FileKind("CSV files, the map shown", (".csv",))
@@ -40,13 +40,16 @@ WIDEST = 199  # px across the line
 DRAW = "Draw a line on the image"
 
 
-def colours_of(name):
-    """The colormap ``name`` as RGBA bytes [256, 4]."""
+def there_is(name):
+    """The colormap ``name``, or "viridis" where there is none of that name."""
     if name not in matplotlib.colormaps:  # (one of sunpy's, if anything)
         ensure_solar_colormaps()
-    if name not in matplotlib.colormaps:
-        name = "viridis"
-    return matplotlib.colormaps[name](np.linspace(0, 1, 256), bytes=True)
+    return name if name in matplotlib.colormaps else "viridis"
+
+
+def colours_of(name):
+    """The colormap ``name`` as RGBA bytes [256, 4]."""
+    return matplotlib.colormaps[there_is(name)](np.linspace(0, 1, 256), bytes=True)
 
 
 class ColourStrip(QWidget):
@@ -143,7 +146,7 @@ class TimeDistancePage(Page):
         RATIO: (
             "Divided by the median",
             "The values over their median along time, for each place along the line:\n"
-            "what stays the same fades. Blank where the median is not above zero",
+            "what stays the same fades. Blank where the median is not above 3 times the noise of an image",
         ),
     }
     quantity_title = "Map"
@@ -157,14 +160,12 @@ class TimeDistancePage(Page):
     layer_class = LineLayer
 
     def __init__(self, model):
-        self.colormaps = {
-            kind: QSettings("SolarViewer", "SolarViewer").value(*setting) for kind, setting in COLORMAPS.items()
-        }
+        self.colormaps = {kind: saved(*setting) for kind, setting in COLORMAPS.items()}
         self.ranges = {}  # (kind of map, unit) -> (low, high) that was typed
         self.map = None  # the one shown (a TimeMap): its places in ``length_unit``
         self.length_unit, self.unit = "arcsec", ""  # and its values
         self.levels = (0.0, 1.0)
-        self._selected = None  # the speed whose line was clicked last, a number
+        self._selected = None  # the Speed whose line was clicked last
         self._drags_speed = True  # what the user has a drag over the map do: a speed, else a part of the time
         super().__init__(model, MapPlot())
         plot = self.plot
@@ -227,7 +228,6 @@ class TimeDistancePage(Page):
         column.addWidget(units)
 
     def build_list(self, column):
-        head, self.speeds_label = kicker_row("Speeds")
         does, self.drag_buttons = choice(
             (
                 (True, "Drag: speed", "Drag along a streak on the map: its slope is the speed"),
@@ -239,7 +239,7 @@ class TimeDistancePage(Page):
         self.speeds_note = QLabel()
         self.speeds_note.setObjectName("Meta")
         self.speeds_note.setWordWrap(True)
-        for widget in (head, does, self.speed_list, self.speeds_note):
+        for widget in (kicker("Speeds"), does, self.speed_list, self.speeds_note):
             column.addWidget(widget)
 
     # ------------------------------------------------------- what is chosen
@@ -317,6 +317,21 @@ class TimeDistancePage(Page):
     def has_numbers(self):
         return self.map is not None and bool(np.isfinite(self.map.values).any())
 
+    def _unknown(self):
+        """What to say where a map has not a value, or None."""
+        track = self._track
+        if self.map is None or self.has_numbers() or not self.model.cut.done[track.places].all():
+            return None
+        if self.model.cut.apart[track.places].all():
+            return self.another_size("line", self._draw_line)
+        if self.quantity == AS_MEASURED or not np.isfinite(self.model.cut.along[track.places]).any():
+            return Missing("The images have no values along this line: it is off them, or they are blank there.", DRAW, self._draw_line)
+        why = {
+            DIFFERENCE: "No two images that follow one another have a value at the same place along this line.",
+            RATIO: "Along this line the median is nowhere above the noise of an image: there is nothing to divide by.",
+        }
+        return Missing(why[self.quantity], "Show it as measured", lambda: self.choose_quantity(AS_MEASURED))
+
     def _find_map(self):
         """The TimeMap of the images at the frequency shown, and what its
         lengths and its values are in."""
@@ -325,13 +340,15 @@ class TimeDistancePage(Page):
         if self._missing or cut is None or cut.scale is None or track is None:
             return
         distance, unit, radius = cut.scale
-        values, self.unit = cut.along[track.places], cut.unit
+        values, noise, self.unit = cut.along[track.places], cut.noise[track.places], cut.unit
         if len(cut.common) > 1:
-            values[cut.units[track.places] != self.unit] = np.nan
+            others = cut.units[track.places] != self.unit
+            values[others] = noise[others] = np.nan
         if model.in_kelvin(self.unit):
-            values, self.unit = values * cut.kelvin[track.places, np.newaxis].astype(np.float32), "K"
+            kelvin = cut.kelvin[track.places]
+            values, noise, self.unit = values * kelvin[:, np.newaxis].astype(np.float32), noise * kelvin, "K"
         shown = model.places_in(track)
-        values = shown_as(self.quantity, values, track.gaps, slice(shown.start, shown.stop))
+        values = shown_as(self.quantity, values, noise, track.gaps, slice(shown.start, shown.stop))
         if self.quantity == RATIO:
             self.unit = ""
         self.length_unit = show_length_unit(self.unit_buttons, unit == "arcsec" and radius is not None)
@@ -407,10 +424,17 @@ class TimeDistancePage(Page):
     @property
     def _speeds(self):
         """The speeds on the map shown."""
-        line, track = self._line, self._track
-        if line is None or track is None or not self.model.timed:
+        track = self._track
+        return self._speeds_on([track]) if track is not None else []
+
+    def _speeds_on(self, tracks):
+        """Those on the maps of the images on ``tracks``. (The line stays for
+        the next folder; what was read of the images of one is not theirs.)"""
+        model, line = self.model, self._line
+        if line is None or not model.timed:
             return []
-        return [speed for speed in line.speeds if speed.frequency == track.frequency]
+        maps = {(track.frequency, model.images_of(track)) for track in tracks}
+        return [speed for speed in line.speeds if (speed.frequency, speed.images) in maps]
 
     def _speed_of(self, ends):
         """The Speed of a line with those ends on the map, or None: no time
@@ -424,7 +448,8 @@ class TimeDistancePage(Page):
             max(plot.step, (view[1] - view[0]) / max(box.width(), 1)),
             max(usual_step(self.map.places), (reach[1] - reach[0]) / max(box.height(), 1)) * scale,
         )
-        return Speed(self._track.frequency, (x1, y1 * scale), (x2, y2 * scale), steps)
+        track = self._track
+        return Speed(track.frequency, (x1, y1 * scale), (x2, y2 * scale), steps, self.model.images_of(track))
 
     def _speed_said(self, speed):
         """"742 ± 31 km/s"."""
@@ -440,24 +465,22 @@ class TimeDistancePage(Page):
         if speed is not None:
             if which is None:
                 speeds.append(speed)
-                which = len(self._speeds) - 1
             else:
                 speeds[speeds.index(self._speeds[which])] = speed
-            self._selected = which
+            self._selected = speed
         self.show_anew()
 
     def _select(self, which):
-        self._selected = which
+        self._selected = self._speeds[which]
         self._show_speeds()
 
     def _remove_speed(self, which):
         self._line.speeds.remove(self._speeds[which])
-        self._selected = None
         self.show_anew()
 
     def take_key(self, key):
-        if key in (Qt.Key_Delete, Qt.Key_Backspace) and self._selected is not None and self._selected < len(self._speeds):
-            self._remove_speed(self._selected)
+        if key in (Qt.Key_Delete, Qt.Key_Backspace) and self._selected in self._speeds:
+            self._remove_speed(self._speeds.index(self._selected))
             return True
         return False
 
@@ -466,10 +489,10 @@ class TimeDistancePage(Page):
         speeds, scale, radius = self._speeds if self.map is not None else [], self._per_length, self._radius
         streaks, rows = [], []
         for number, speed in enumerate(speeds, 1):
-            said = self._speed_said(speed)
-            streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), str(number), said))
-            rows.append((str(number), said, in_radii(speed.value, speed.error, radius) if radius else ""))
-        self.plot.show_streaks(streaks, self._selected)
+            said, name = self._speed_said(speed), str(number) if len(speeds) > 1 else ""
+            streaks.append(Streak(tuple((x, y * scale) for x, y in (speed.start, speed.end)), name, said))
+            rows.append((name, said, told_otherwise(speed.value, speed.error, radius) if radius else ""))
+        self.plot.show_streaks(streaks, speeds.index(self._selected) if self._selected in speeds else None)
         self.speed_list.show_speeds(rows)
         self._say_of_speeds()
 
@@ -483,7 +506,7 @@ class TimeDistancePage(Page):
         if not timed:
             text = "The images have no times: there is no speed to measure"
         elif self._speeds:
-            text = "In the plane of the sky: what moves towards us or away is faster"
+            text = IN_THE_SKY
         else:
             text = "Drag along a streak on the map: its slope is the speed"
         self.speeds_note.setText(text)
@@ -501,7 +524,7 @@ class TimeDistancePage(Page):
     @property
     def _all_speeds(self):
         """The speeds along this line, on the maps of all frequencies."""
-        return self._line.speeds if self._line is not None and self.model.timed else []
+        return self._speeds_on(self.model.tracks)
 
     @property
     def copies(self):
@@ -533,8 +556,9 @@ class TimeDistancePage(Page):
         points = [f"({x:.7g}, {y:.7g})" for x, y in job.line]
         follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
         across = f"the mean over {job.width} pixels across it" if job.width > 1 else "one pixel wide"
+        on = model.drawn_on(model.subject.line.drawn)
         said = [
-            f"Line: from pixel {points[0]} to {' to '.join(points[1:])} of {os.path.basename(job.reference)}, {across}, {follows}",
+            f"Line: from pixel {points[0]} to {' to '.join(points[1:])} of {on}, {across}, {follows}",
             f"Distances: along the line from its first point, in {'solar radii' if self.length_unit == RSUN else self.length_unit}",
         ]
         if self._radius is not None:
@@ -549,11 +573,13 @@ class TimeDistancePage(Page):
         head = [*self.said_first(()), *self._said_of_line(), f"Map: {self.quantities[self.quantity][0].lower()}"]
         if self.quantity == DIFFERENCE:
             head.append("Each image less the one before it, and nothing where images are missing between them")
+        if self.quantity == RATIO:
+            head.append("Each value over the median of the images here at that distance, where that is above 3 times their noise")
         head.append(f"Units: {self.unit or 1}. The name of a column is its distance")
         head += [f"Speed {line}" for line in self._speeds_said()]
         columns = [Column(f"{place:.7g}", f"{place:.7g}", column) for place, column in zip(self.map.places, values.T)]
         said = self.said_of_tables([("The line", self.model.cut)], places)
-        return Sheet((*head, *said), (*self.image_columns(places), *columns))
+        return Sheet((*head, *said), (*self.image_columns(places, self.model.cut.frames), *columns))
 
     def _speeds_said(self):
         """Each of the speeds on the map, for the head of a file."""
@@ -562,7 +588,12 @@ class TimeDistancePage(Page):
             yield f"{number}: {self._speed_said(speed)} in the plane of the sky, {when} UT"
 
     def _speeds_sheet(self):
-        speeds, scale, radius = self._all_speeds, self._per_length, self._radius
+        speeds, scale, radius, frames = self._all_speeds, self._per_length, self._radius, self.model.cut.frames
+        # (of cubes of channels that of the plane shown, which the first of them has not)
+        shown = {
+            track.frequency: next((frames[place].frequency for place in track.places.tolist() if place in frames), track.frequency)
+            for track in self.model.tracks
+        }
         per_second, unit = (695700 / radius, "km/s") if radius else (1.0, f"{self.model.cut.scale[1]}/s")
         name, length = unit.replace("/", "_"), "rsun" if self.length_unit == RSUN else self.length_unit.lower()
         numbers = [
@@ -582,20 +613,20 @@ class TimeDistancePage(Page):
             "Errors: of placing the two ends of a speed's line to a pixel of the map",
         ]
         return Sheet(tuple(head), (
-            Column("frequency_mhz", "Frequency (MHz)", np.array([(speed.frequency or np.nan) / 1e6 for speed in speeds])),
+            Column("frequency_mhz", "Frequency (MHz)", np.array([(shown[speed.frequency] or np.nan) / 1e6 for speed in speeds])),
             Column("start_ut", "Start (UT)", [iso_time(speed.start[0]) for speed in speeds]),
             Column("end_ut", "End (UT)", [iso_time(speed.end[0]) for speed in speeds]),
             *(Column(name, title, np.array(values)) for name, title, values in numbers),
         ))
 
     def drawing(self):
-        plot = self.plot
+        plot, product = self.plot, product_title(self.model.subject.settings.stokes)
         name = {
-            AS_MEASURED: "Brightness temperature" if self.unit == "K" else "Brightness",
+            AS_MEASURED: product or ("Brightness temperature" if self.unit == "K" else "Brightness"),
             DIFFERENCE: "Change since the image before",
             RATIO: "Value / median",
         }[self.quantity]
         return MapDrawing(
             self.map, plot.in_sight, self.axis.name(), plot.values_label, f"{name} ({self.unit})" if self.unit else name,
-            self.levels, self.colormaps[self.quantity], plot.streaks, timed=self.model.timed,
+            self.levels, there_is(self.colormaps[self.quantity]), plot.streaks, timed=self.model.timed,
         )

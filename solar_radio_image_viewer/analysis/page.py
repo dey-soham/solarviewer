@@ -4,7 +4,6 @@ narrow column of controls with the list of the curves, and in the plot's place,
 while there is nothing to show, what to do about it.
 """
 
-import os
 import re
 from collections import Counter
 from itertools import zip_longest
@@ -22,7 +21,11 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
+    QStyle,
+    QStyleOptionButton,
+    QStylePainter,
     QVBoxLayout,
     QWidget,
 )
@@ -31,20 +34,22 @@ from ..core.exports import FileKind
 from ..dialogs.form import readable_number
 from ..pipeline.spectra_common import clock, digits_apart, utc
 from ..processing.colour_mixing import palette as colours_in_order
+from ..processing.fits_io import image_stem
 from ..processing.series import QUANTITIES
 from ..processing.stokes import uses_rms
 from ..tools.series_layer import RegionWanted
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, theme_manager
 from ..ui.widgets import ScrollPage, empty_note, empty_page, kicker, kicker_row, link_button, segmented
+from ..utils.saved_settings import saved
 from ..version import __version__
-from .measuring import NUMBERS
+from .measuring import NUMBERS, images
 from .output import Column
 from .speeds import RSUN
 
 SHOWN_CSV = FileKind("CSV files, the quantity shown", (".csv",))
 ALL_CSV = FileKind("CSV files, every quantity", (".csv",))
 LENGTH_UNIT = "timeSeries/lengthUnit", "arcsec"
-SIDE = 280  # px, the column of controls
+SIDE = 304  # px, the column of controls: "110.74 MHz" and "1.72941 ± 0.00045" go beside each other
 WHOLE = "whole"  # the key of the whole image's curve
 
 # What of a region a page can show, by its name in QUANTITIES, and what a menu
@@ -99,14 +104,19 @@ def iso_time(seconds):
     return utc(seconds).isoformat(sep=" ", timespec="milliseconds")
 
 
-def images(count):
-    """"59 images"."""
-    return f"{count:,} image{'' if count == 1 else 's'}"
+def frame_time(frame):
+    """The same of a Frame, "" of one without a time."""
+    return "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds")
 
 
 def column_name(name):
     """The name of a file's column: "region_1_flux_density"."""
     return name.lower().replace(" ", "_")
+
+
+def within(name):
+    """The ``name`` of a curve within a sentence: a region's is as it is."""
+    return "the whole image" if name == "Whole image" else name
 
 
 def _dark_enough(colour):
@@ -160,7 +170,7 @@ def length_choice(chosen):
 def show_length_unit(buttons, known):
     """The ``buttons`` of length_choice show the unit there is: only where the
     Sun's radius is ``known`` any but arcsec. Returns it."""
-    chosen = QSettings("SolarViewer", "SolarViewer").value(*LENGTH_UNIT)
+    chosen = saved(*LENGTH_UNIT)
     unit = chosen if known and chosen in buttons else "arcsec"
     for one, button in buttons.items():
         button.setChecked(one == unit)
@@ -184,6 +194,21 @@ def _line_icon(curve):
     painter.drawLine(2, 7, 16, 7)
     painter.end()
     return QIcon(pixmap)
+
+
+class _CurveBox(QCheckBox):
+    """Shows or hides a curve: its name, cut where the value beside it leaves
+    no room for all of it."""
+
+    def minimumSizeHint(self):
+        return QSize(80, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event):
+        painter, option = QStylePainter(self), QStyleOptionButton()
+        self.initStyleOption(option)
+        room = self.style().subElementRect(QStyle.SE_CheckBoxContents, option, self).width() - self.iconSize().width() - 4
+        option.text = self.fontMetrics().elidedText(self.text(), Qt.ElideRight, room, Qt.TextShowMnemonic)
+        painter.drawControl(QStyle.CE_CheckBox, option)
 
 
 class CurveList(QWidget):
@@ -214,9 +239,9 @@ class CurveList(QWidget):
                 continue
             key, curve, on = entries[at]
             box.key = key
-            box.setText(curve.name)
+            box.setText(curve.name.replace("&", "&&"))
             box.setIcon(_line_icon(curve))
-            box.setToolTip(f"Show or hide the curve of {curve.name[0].lower()}{curve.name[1:]}")
+            box.setToolTip(f"Show or hide the curve of {within(curve.name)}")
             box.blockSignals(True)
             box.setChecked(on)
             box.blockSignals(False)
@@ -237,7 +262,8 @@ class CurveList(QWidget):
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(SPACE_XS)
-        box = QCheckBox()
+        box = _CurveBox()
+        box.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         box.setIconSize(QSize(18, 14))
         box.toggled.connect(lambda _on: self._toggled(box.key))
         value, note = QLabel(), QLabel()
@@ -334,11 +360,21 @@ class Page(QWidget):
         side.setFixedWidth(SIDE)
         box = QVBoxLayout(side)
         box.setContentsMargins(0, 0, 0, 0)
-        box.addWidget(ScrollPage(self.controls))
+        inside = QWidget()
+        parts = QVBoxLayout(inside)
+        parts.setContentsMargins(0, 0, 0, 0)
+        parts.setSpacing(0)
+        self.build_top(parts)
+        parts.addWidget(self.controls, 1)
+        box.addWidget(ScrollPage(inside))
         layout.addWidget(side)
         self.quantity_box.setToolTip(self.quantities[self.quantity][1])
 
     # ------------------------------------------------ for each page to say
+    def build_top(self, column):
+        """Add what can be chosen even while there is nothing to show, over
+        the rest of the controls, to the ``column``."""
+
     def build_controls(self, column):
         """Add this page's own controls to the ``column``."""
 
@@ -495,6 +531,10 @@ class Page(QWidget):
         """What the quantity shown is called."""
         return self.quantities[self.quantity][0]
 
+    def choose_quantity(self, quantity):
+        self.quantity_box.setCurrentIndex(self.quantity_box.findData(quantity))
+        self._quantity_chosen()
+
     def _quantity_chosen(self):
         self.quantity_box.setToolTip(self.quantities[self.quantity][1])
         self.show_anew()
@@ -532,6 +572,14 @@ class Page(QWidget):
         if self.model.series is None or self.quantity not in self.needs or not self.model.lacks(self.found_as()):
             return None
         return Missing(f"These images have no {self.label.lower()}: it takes {self.needs[self.quantity]}.")
+
+    def another_size(self, what, draw):
+        """What to say where all images are of another size than the one that
+        ``what`` ("region") was drawn on; ``draw`` has it drawn again."""
+        note = f"These images are of another size than the one the {what} is drawn on: the same pixels are another place there."
+        if self.model.follow:  # (they cannot: _show_follow says why)
+            return Missing(note, f"Draw another {what}", draw)
+        return Missing(note, "Follow the Sun", lambda: self.model.choose_follow(True))
 
     def draw(self):
         """The curves, as far as they are known."""
@@ -587,8 +635,9 @@ class Page(QWidget):
 
     def stem(self):
         """What a file of it is called, without its extension."""
-        folder = os.path.basename(self.model.folder) or "images"
-        return "_".join([folder, *f"{self.name} {self.label}".lower().replace("–", "-").split()])
+        title = self.model.title
+        images = image_stem(title) if self.model.measurer.of_cube else title or "images"
+        return "_".join([images, *f"{self.name} {self.label}".lower().replace("–", "-").split()])
 
     def image_columns(self, places, frames=None):
         """The first columns of a table with a row for each of the images at
@@ -598,9 +647,7 @@ class Page(QWidget):
         found = [(frames or {}).get(place, times[place]) for place in places]
         return (
             Column("file", "File", [model.name_of(place) for place in places]),
-            Column("time_ut", "Time (UT)", [
-                "" if frame.time is None else frame.time.isoformat(sep=" ", timespec="milliseconds") for frame in found
-            ]),
+            Column("time_ut", "Time (UT)", list(map(frame_time, found))),
             Column("frequency_mhz", "Frequency (MHz)", np.array([(frame.frequency or np.nan) / 1e6 for frame in found])),
         )
 
@@ -637,7 +684,7 @@ class Page(QWidget):
         follows = "moved with the Sun" if model.follow and not model.why_not_follow() else "at the same pixels in every image"
         return (
             f"{region.name}: {shape} from pixel ({x1}, {y1}) to ({x2}, {y2}){turned} of "
-            f"{os.path.basename(region.drawn.image)}, {follows}"
+            f"{model.drawn_on(region.drawn)}, {follows}"
         )
 
     def measured(self, regions, quantities, values):

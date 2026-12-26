@@ -13,17 +13,20 @@ from PyQt5.QtWidgets import QCheckBox, QHBoxLayout, QLabel
 
 from ..ui.styles import SPACE_XS
 from ..ui.widgets import NumberEdit
+from ..utils.saved_settings import saved
 from .along import FrequencyAxis
 from .curves import whole_image_grey
 from .output import Column, Drawing, Sheet
-from .page import Missing, Page, choice, key_of
+from .page import Missing, Page, choice, key_of, within
 from .plot import Curve, SeriesPlot
 from .power_law import fit_power_law
 
 POWER_LAW = "timeSeries/powerLaw", True
-BAND_WIDTH = 60  # px, of a field for a frequency
+BAND_WIDTH = 76  # px, of a field for a frequency: "110.736"
 WITHOUT_LAW = ("x_peak", "y_peak")  # where something is does not go by a power law
 LAW = "value = a × frequency ^ index, by least squares of the logarithms. The error\nis from the scatter of the points round the line"
+ABOVE_ZERO = ".\nOnly values above zero have a logarithm: the others are left out"
+NO_LAW = "no index: fewer than 2 points above zero"
 
 
 class SpectrumPage(Page):
@@ -59,7 +62,7 @@ class SpectrumPage(Page):
         self.build_region_block(column)
         self.law_switch = QCheckBox("Power law")
         self.law_switch.setObjectName("Switch")
-        self.law_switch.setChecked(QSettings("SolarViewer", "SolarViewer").value(*POWER_LAW, type=bool))
+        self.law_switch.setChecked(saved(*POWER_LAW))
         self.law_switch.toggled.connect(self._law_switched)
         column.addWidget(self.law_switch)
         row = QHBoxLayout()
@@ -167,14 +170,18 @@ class SpectrumPage(Page):
             )))
         return entries
 
+    @property
+    def _in_band(self):
+        """Whether each frequency is one of those the power law is to go through."""
+        frequencies, (low, high) = self.axis.frequencies, self.band or (0, math.inf)
+        return (frequencies >= low * (1 - 1e-9)) & (frequencies <= high * (1 + 1e-9))
+
     def _laws(self, entries):
         """{key: the PowerLaw through the points of the band} of the curves
         that have one."""
         if not self._law:
             return {}
-        frequencies = self.axis.frequencies
-        low, high = self.band or (0, math.inf)
-        inside = (frequencies >= low * (1 - 1e-9)) & (frequencies <= high * (1 + 1e-9))
+        frequencies, inside = self.axis.frequencies, self._in_band
         laws = {key: fit_power_law(frequencies[inside], curve.values[inside]) for key, _region, curve in entries}
         return {key: law for key, law in laws.items() if law is not None}
 
@@ -213,7 +220,7 @@ class SpectrumPage(Page):
         room = 0.03 * (x[-1] - x[0])
         self.plot.getAxis("bottom").set_scale(self.logarithmic, 1.0)
         self.plot.name_values(self.label, self._unit, self.logarithmic)
-        self.plot.name_axis(self.axis.name())
+        self.plot.name_axis(self.axis.name() if self.mean else self.axis.name_on_screen())
         self._show_band()
         self.plot.show_curves(self._shown(entries, laws), (x[0] - room, x[-1] + room))
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, curve in entries])
@@ -234,23 +241,29 @@ class SpectrumPage(Page):
             self.axis.mark_on_screen()
 
     def notes(self):
-        """The index of each curve's power law."""
-        texts = []
-        for key, _region, _curve in self._entries:
-            law = self._laws_shown.get(key) if self._law else None
-            texts.append(("", "") if law is None else (f"index {index_text(law)}", LAW))
+        """The index of each curve's power law and what it leaves out, or why
+        there is none."""
+        if not self._law:
+            return [("", "")] * len(self._entries)
+        texts, count = [], int(np.count_nonzero(self._in_band)) if self._entries else 0
+        for key, *_rest in self._entries:
+            law = self._laws_shown.get(key)
+            if law is None:
+                texts.append((NO_LAW, LAW + ABOVE_ZERO))
+                continue
+            some = f", from {law.count} of {count} points" if law.count < count else ""
+            texts.append((f"index {index_text(law)}{some}", LAW + (ABOVE_ZERO if some else "")))
         return texts
 
     # ------------------------------------------------- what of it is written down
     def _when(self):
         """Of which time the spectrum is, and of which channels."""
-        model, of = self.model, ""
+        of = ""
         if self.axis.channels:
             of = f", {len(self.axis.channels)} channels of {'each cube' if self.mean else 'the cube'}"
         if self.mean:
             return f"mean over the time range{of}"
-        frame = model.series.frames[model.on_screen]
-        return ("images without times" if frame.time is None else f"{frame.time:%Y-%m-%d %H:%M:%S} UT") + of
+        return self.axis.said_when() + of
 
     def drawing(self):
         entries, plot = self._find_entries(on_white=True), self.plot
@@ -260,7 +273,7 @@ class SpectrumPage(Page):
                 curve.name += f", index {index_text(laws[key])}"
         return Drawing(
             self._shown(entries, laws), plot.view, self.axis.name(), plot.values_label, plot.power,
-            self.logarithmic, frequencies=self.logarithmic,
+            self.logarithmic, frequencies=self.logarithmic, of="" if self.mean else self.axis.when(dated=True),
         )
 
     def sheet(self, all_quantities=False):
@@ -275,7 +288,7 @@ class SpectrumPage(Page):
             if law is not None:
                 low, high = self.band or self.axis.frequencies[[0, -1]]
                 head.append(
-                    f"Power law, {self.label.lower()} of {curve.name[0].lower()}{curve.name[1:]}: index "
+                    f"Power law, {self.label.lower()} of {within(curve.name)}: index "
                     f"{index_text(law)}, {law.value:.6g} {self._unit} at {law.frequency:.6g} MHz, through {law.count} points "
                     f"from {low:.6g} to {high:.6g} MHz"
                 )

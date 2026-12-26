@@ -5,6 +5,7 @@ figure for a paper.
 """
 
 import csv
+import math
 from typing import NamedTuple
 
 import matplotlib.patheffects as effects
@@ -29,7 +30,8 @@ AT_ONCE = 500  # rows of a table that are made texts of at a time
 # Seconds from one time that is written at an axis to the next
 STEPS = (1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 900, 1200, 1800, 3600, 7200, 10800, 21600, 43200, 86400)
 TIMES = 7  # of them at most
-ABOVE = 5, 84  # curves that are named above it, side by side, at most, and letters in all their names; others beside it
+ABOVE = 5, 84  # curves that are named above it, at most, and letters in all the names of a row
+BESIDE = 24  # more of them are named beside it, if no name has more letters than that
 
 
 class Column(NamedTuple):
@@ -85,7 +87,7 @@ class Drawing(NamedTuple):
     logarithmic: bool
     timed: bool = False  # the axis has MJD seconds
     frequencies: bool = False  # it has the log10 of MHz
-    of: str = ""  # what all the curves are of, if they are named otherwise
+    of: str = ""  # what all the curves are of, if they are named otherwise: a region, a time
 
 
 class MapDrawing(NamedTuple):
@@ -187,7 +189,7 @@ def _draw_curves(ax, d):
     def place(x):
         return _place(d, x)
 
-    low, high = d.view
+    (low, high), handles = d.view, {}
     for depth, curve in enumerate(reversed(d.curves)):
         x, y = line_in_view(curve, d.view, COLUMNS) if curve.joined else (curve.positions, curve.values)
         dots = curve.dotted and (not curve.joined or len(curve.between(low, high)) <= FEW)
@@ -198,6 +200,7 @@ def _draw_curves(ax, d):
             zorder=2 if curve.behind else 3 + depth / 1000,
         )
         line.set_label(curve.name)
+        handles[id(curve)] = line
         if curve.errors is not None:
             x, y = curve.error_bars(low, high)
             ax.add_collection(LineCollection(
@@ -221,14 +224,16 @@ def _draw_curves(ax, d):
     ax.set_axisbelow(True)
     plain([ax])
     named = [curve for curve in d.curves if curve.name]
-    if len(named) > 1 or named and named[0].name != "Whole image":
-        handles = {line.get_label(): line for line in ax.lines}
-        handles = [handles[curve.name] for curve in named]
-        beside = len(named) > ABOVE[0]
-        across = max(1, ABOVE[1] // (6 + max(len(curve.name) for curve in named)))  # (6: the line, and room)
+    if len(named) > 1 or named and (d.of or named[0].name != "Whole image"):
+        longest = max(len(curve.name) for curve in named)
+        beside = len(named) > ABOVE[0] and longest <= BESIDE
+        across = min(len(named), max(1, ABOVE[1] // (6 + longest)))  # (6: the line, and room)
+        rows = math.ceil(len(named) / across)
+        if not beside and rows > 2:  # (they do not take their room from the plot)
+            ax.figure.set_figheight(SIZE[1] + (rows - 2) * 1.7 * (TEXT - 1) / 72)
         ax.legend(
-            handles=handles, title=d.of or None, title_fontproperties={"size": TEXT - 1}, frameon=False,
-            fontsize=TEXT - 1, labelcolor="black", alignment="left",
+            [handles[id(curve)] for curve in named], [curve.name for curve in named], title=d.of or None,
+            title_fontproperties={"size": TEXT - 1}, frameon=False, fontsize=TEXT - 1, labelcolor="black", alignment="left",
             loc="upper left" if beside else "lower left", bbox_to_anchor=(1.01, 1) if beside else (0, 1.0),
-            ncols=1 + len(named) // 25 if beside else min(across, len(named)), borderaxespad=0.3,
+            ncols=1 + len(named) // 25 if beside else across, borderaxespad=0.3,
         )

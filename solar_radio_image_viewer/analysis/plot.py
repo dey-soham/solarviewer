@@ -165,8 +165,8 @@ class Marks(QWidget):
     curves need not be drawn again for each step of the mouse."""
 
     KNOB = 5  # px, the radius of the mark's, as on the timeline
-    ROW = 17  # px, of the readout
-    STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide one is at most
+    ROW, NAME = 17, 200  # px, of the readout: a row, and how long a name may be there
+    STRIP, KEY = 5, 24  # px, of the colours along the edge: how high, and how wide that of a frequency is at most
 
     def __init__(self, plot):
         super().__init__(plot.viewport())
@@ -232,9 +232,10 @@ class Marks(QWidget):
         low, high = self._plot.in_sight
         left, wide = screen(low).x(), (screen(high).x() - screen(low).x()) / (high - low)
         starts, ends = (left + wide * (edge - low) for edge in spans(x))
-        middles = left + wide * (np.asarray(x) - low)
-        starts = np.maximum(starts, middles - self.KEY / 2)
-        ends = np.maximum(np.minimum(ends, middles + self.KEY / 2), starts + 1)
+        if not self._plot.along_time:  # (the times run on, and their colours with them)
+            middles = left + wide * (np.asarray(x) - low)
+            starts, ends = np.maximum(starts, middles - self.KEY / 2), np.minimum(ends, middles + self.KEY / 2)
+        ends = np.maximum(ends, starts + 1)
         columns = np.arange(math.ceil(ground.left()), math.floor(ground.right())) + 0.5
         at = np.maximum(np.searchsorted(starts, columns, "right") - 1, 0)
         there = (columns >= starts[at]) & (columns < ends[at])
@@ -306,7 +307,9 @@ class Marks(QWidget):
         line that is a key to it, or None; a name; a text)."""
         names, numbers = QFont(self.font()), mono_font(FONT_SMALL)
         names.setPointSize(FONT_SMALL)
-        name_width = max((QFontMetricsF(names).horizontalAdvance(name) for _pen, name, _text in rows), default=0)
+        metrics = QFontMetricsF(names)
+        rows = [(pen, metrics.elidedText(name, Qt.ElideRight, self.NAME), text) for pen, name, text in rows]
+        name_width = max((metrics.horizontalAdvance(name) for _pen, name, _text in rows), default=0)
         text_width = max((QFontMetricsF(numbers).horizontalAdvance(text) for _pen, _name, text in rows), default=0)
         key = 14 if any(pen is not None for pen, _name, _text in rows) else -SPACE_S
         inner = key + SPACE_S + name_width + 2 * SPACE_S + text_width
@@ -484,9 +487,9 @@ class SeriesPlot(pg.PlotWidget):
             values = values[known]
             if len(values):
                 over = 0
-                if curve.errors is not None:  # (one that is longer than the curve is high would leave it flat)
+                if curve.errors is not None:  # (a few far longer than the others would leave the curve flat)
                     over = np.nan_to_num(curve.errors[curve.inside(*self.view)][known])
-                    over = np.minimum(over, np.ptp(values) or np.inf)
+                    over = np.minimum(over, max(np.ptp(values), 2 * np.median(over)))
                 bottom, top = (values - over).min(), (values + over).max()
                 low = bottom if low is None else min(low, bottom)
                 high = top if high is None else max(high, top)

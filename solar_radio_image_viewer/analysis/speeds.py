@@ -13,9 +13,12 @@ from ..processing.plasma import R_SUN_KM
 from ..tools.fitting import with_error
 
 RSUN = "R☉"
+IN_THE_SKY = "In the plane of the sky: what moves towards us or away is faster"
 # How a length is given: {unit: how many there are to a solar radius}; besides
 # those in arcsec, which come from the images
 PER_RADIUS = {RSUN: 1.0, "Mm": R_SUN_KM / 1000}
+LIGHT_KM_S = 299792.458
+FAST = 0.01  # of the speed of light: from there on a speed is told as a part of it
 
 
 class Speed(NamedTuple):
@@ -26,6 +29,7 @@ class Speed(NamedTuple):
     start: tuple
     end: tuple
     steps: tuple  # how finely the two could be placed: seconds, and arcsec or pixels
+    images: tuple = ()  # which the map is of: (their folder, the plane of each)
 
     @property
     def value(self):
@@ -57,18 +61,25 @@ class StraightLine(NamedTuple):
 def fit_line(x, y):
     """The StraightLine through the values ``y`` at ``x``, by least squares,
     each point as good as another: the error is from how they scatter round the
-    line. Points without a value are left out. None from fewer than two."""
+    line, each counted where it is, as those at the ends turn the line most (and
+    are the worst of a burst). Points without a value are left out. None from
+    fewer than two."""
     used = np.isfinite(y)
     x, y = np.asarray(x, float)[used], np.asarray(y, float)[used]
     if len(np.unique(x)) < 2:
         return None
     middle, height = x.mean(), y.mean()
-    spread = float(((x - middle) ** 2).sum())
-    slope = float(((x - middle) * (y - height)).sum()) / spread
+    away = x - middle
+    spread = float((away**2).sum())
+    slope = float((away * (y - height)).sum()) / spread
     error = math.nan
     if len(x) > 2:
-        left = y - height - slope * (x - middle)
-        error = math.sqrt(float((left**2).sum()) / (len(x) - 2) / spread)
+        left = y - height - slope * away
+        # (what is left at a point is less than its error, by how much it holds the line)
+        free = 1 - 1 / len(x) - away**2 / spread
+        errors = np.full(len(x), (left**2).sum() / (len(x) - 2))
+        errors[free > 1e-9] = left[free > 1e-9] ** 2 / free[free > 1e-9]
+        error = math.sqrt(float((away**2 * errors).sum())) / spread
     return StraightLine(slope, error, float(height), float(middle), len(x))
 
 
@@ -123,6 +134,10 @@ def speed_text(value, error, radius):
     return f"{measured(value * scale, error * scale)} km/s"
 
 
-def in_radii(value, error, radius):
-    """The same as "0.0640 ± 0.0027 R☉/min"."""
+def told_otherwise(value, error, radius):
+    """The same as "0.0640 ± 0.0027 R☉/min"; what is as fast as the electrons
+    of a type III burst as a part of the speed of light, "0.200 ± 0.004 c"."""
+    of_light = R_SUN_KM / radius / LIGHT_KM_S
+    if abs(value) * of_light >= FAST:
+        return f"{measured(value * of_light, error * of_light)} c"
     return f"{measured(value / radius * 60, error / radius * 60)} {RSUN}/min"

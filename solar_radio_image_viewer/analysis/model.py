@@ -16,19 +16,19 @@ from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from ..core.light_curve import spread
 from ..core.timeline import Line, frequency_names
 from ..processing.image_meta import file_signature, flux_scale
-from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series
+from ..processing.series import QUANTITIES, SOURCE_QUANTITIES, cut_series, measure_series, read_frame
 from ..tools.roi_stats import RegionMark
 from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
+from ..utils.saved_settings import saved
 from .beside import look_beside
-from .measuring import LINE, NUMBERS, SOURCE, Job, Measurer
+from .measuring import LINE, NOT_MOVED, NUMBERS, SOURCE, Job, Measurer, images, tell
 from .subject import Subject, Subjects
 
 logger = logging.getLogger(__name__)
 
 LOOK_MS = 60  # from a change in the pane to looking at it: several often come at once
 AGAIN_MS = 300  # and from images that pass by to measuring again
-NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
 MJD_1970 = 40587 * 86400.0  # seconds: the plots' times are MJD seconds
 NAMED = 12  # images named in a tooltip, at most
 FOLLOW_SUN = "timeSeries/followSun", True
@@ -88,15 +88,16 @@ class Model(QObject):
         self.on_screen = None  # the image on the pane's screen
         self.stopped = False  # the user has stopped the measuring
         self._unread = False  # and that while the headers of the images were read
-        self.follow = QSettings("SolarViewer", "SolarViewer").value(*FOLLOW_SUN, type=bool)
+        self.follow = saved(*FOLLOW_SUN)
         self.finds = NUMBERS  # what the page on screen shows, of measuring.NUMBERS, SOURCE and LINE
         self._channels_wanted = None  # (want)
-        self._asked = ()  # the images whose headers were asked for last
+        self._asked = (), 0  # the images whose headers were asked for last (_wanted_files)
         self._beside_of = ""  # the folder that was looked beside
         self._subjects = Subjects()
         # Drawn on a copy in other coordinates -> its RegionSpec (or points) in
         # the image itself; None: not found yet, False: there is none
         self._specs = {}
+        self._sizes = {}  # an image of another folder that something was drawn on -> its size, None if it is not known
         self._going = None  # the image to go to once the window is free
         self.measurer = Measurer(self)
         self.measurer.read.connect(self._take_series)
@@ -126,12 +127,12 @@ class Model(QObject):
         if self.subject != before or joined:
             # (images written since are for the user to go on with, too)
             self.stopped = self.stopped and set(before.files) < set(self.subject.files)
-            if self.subject.files != before.files or self.subject.written != before.written:
+            files = self.subject.files, self.subject.planes
+            if files != (before.files, before.planes) or self.subject.written != before.written:
                 self._look_beside()
-                files = self._files
-                if not set(files) & set(self.measurer.paths):
+                if not set(self._files) & set(self.measurer.paths) or self.measurer.of_cube != bool(self.subject.planes):
                     self.tracks, self.part, self.on_screen = (), None, None
-                if files != self._asked or self.subject.written != before.written:
+                if self._wanted_files != self._asked or self.subject.written != before.written:
                     self._read()
             else:
                 self.measure()
@@ -160,23 +161,28 @@ class Model(QObject):
 
     @property
     def _files(self):
-        """The images there are to measure."""
+        """The images there are to measure, or the cube whose planes are."""
         if not self.with_beside:
             return self.subject.files
         return tuple(sorted({*self.subject.files, *self.beside.files}))
 
+    @property
+    def _wanted_files(self):
+        """What stands for the images: (their files, how many planes)."""
+        return self._files, self.subject.planes
+
     def _read(self):
         """Read the headers of the images: ``_take_series`` when they are."""
         self.measurer.close()
-        self._asked, self._unread = self._files, False
-        if self._asked:
-            self.measurer.look_at(self._asked)
+        self._asked, self._unread = self._wanted_files, False
+        if self._files:
+            self.measurer.look_at(self._files, self.pane.planes() if self.subject.planes else None)
 
     # ------------------------------------------ the folders of other frequencies
     def _look_beside(self):
         """Find out whether there are such folders beside that of the images,
         and what is in them."""
-        files = self.subject.files
+        files = self.subject.files if not self.subject.planes else ()  # (what times a cube there has is not known)
         folder = self._beside_of = os.path.dirname(os.path.abspath(files[0])) if files else ""
         if self.beside is not None and folder not in self.beside.folders:
             self.beside, self.with_beside = None, False
@@ -187,15 +193,13 @@ class Model(QObject):
 
     def _list_beside(self, folder, pattern):
         """On a thread."""
-        found = look_beside(folder, pattern)
-        if not sip.isdeleted(self):
-            self._looked_beside.emit(folder, found)
+        tell(self, "_looked_beside", folder, look_beside(folder, pattern))
 
     def _take_beside(self, folder, found):
         if folder != self._beside_of or found == self.beside:
             return
         self.beside, self.with_beside = found, self.with_beside and found is not None
-        if self._files != self._asked:
+        if self._wanted_files != self._asked:
             self._read()
         self.renewed.emit()
 
@@ -227,6 +231,7 @@ class Model(QObject):
             self.frequency = None
         if self.part is not None and not any(len(self.places_in(track)) for track in self.tracks):
             self.part = None
+        self._sizes = {}
         self.folder = os.path.commonpath([os.path.abspath(one) for one in set(map(os.path.dirname, self.measurer.paths))])
         self.on_screen = self._place_on_screen()
         self.measure()
@@ -267,10 +272,21 @@ class Model(QObject):
     def facts_of(self, tracks):
         """The same of the images on ``tracks``."""
         names, plane, rest = [track.name for track in tracks], self.subject.plane, self.subject.settings.stokes
-        rest = " · ".join(filter(None, [plane.label, f"Stokes {rest}"]))
+        rest = " · ".join(filter(None, [plane and plane.label, f"Stokes {rest}"]))
         if len(names) > 1:
             return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
-        return "" if plane.name and plane.frequency else names[0], rest
+        return "" if plane and plane.name and plane.frequency else names[0], rest
+
+    def images_of(self, track):
+        """Which images are on ``track``: (their folder, or the cube they are
+        in; the plane of each)."""
+        path = self.series.frames[track.places[0]].path
+        return path if self.measurer.of_cube else os.path.dirname(path), self.subject.settings.plane
+
+    @property
+    def title(self):
+        """What the images are called together: their folder, or their cube."""
+        return os.path.basename(self.measurer.paths[0].rstrip("/") if self.measurer.of_cube else self.folder)
 
     def choose_frequency(self, frequency):
         """Only the images at ``frequency`` (Hz); None: all."""
@@ -336,12 +352,27 @@ class Model(QObject):
             settings = settings._replace(plane=plane)
         if region is None:
             return Job(settings, finds=finds)
-        spec = self._spec_of(region.drawn)
-        return Job(settings, spec, region.drawn.image if self.follow else None, finds) if spec else None
+        drawn = region.drawn
+        spec = self._spec_of(drawn)
+        if not spec:
+            return None
+        size = self._size_of(drawn.image)
+        if not self.follow:
+            return Job(settings, spec, finds=finds, size=size)
+        return Job(settings, spec, drawn.image, finds, follows=True, reference_plane=drawn.plane, size=size)
 
     def _spec_of(self, drawn):
         """Where in the image itself it was drawn; None while that is not known."""
         return drawn.spec if drawn.copy is None else self._specs.get(drawn)
+
+    def _size_of(self, path):
+        """(nx, ny) of the image ``path``, or None if that is not known."""
+        place = self.series.index_of(path)
+        if place is not None:
+            return self.series.frames[place].shape
+        if path not in self._sizes:
+            self._sizes[path] = read_frame(path).shape
+        return self._sizes[path]
 
     def table(self, region, plane=None):
         """The Table of ``region`` in the images of ``series``, or None."""
@@ -354,7 +385,10 @@ class Model(QObject):
         points = self._spec_of(line.drawn) if line is not None else None
         if not points:
             return None
-        return Job(self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow)
+        return Job(
+            self.subject.settings, None, line.drawn.image, LINE, points, line.width, self.follow, line.drawn.plane,
+            self._size_of(line.drawn.image),
+        )
 
     @property
     def cut(self):
@@ -428,9 +462,19 @@ class Model(QObject):
         self.measurer.measure(*parts, begin=not self.stopped)
         self.grown.emit()
 
-    def name_of(self, place):
-        """The file of the image at ``place``, from the folder of all of them."""
-        return os.path.relpath(self.series.frames[place].path, self.folder)
+    def name_of(self, place, short=False):
+        """The file of the image at ``place``, from the folder of all of them
+        (``short``: its name alone), and of a cube which plane it is."""
+        path = self.series.frames[place].path
+        name = os.path.basename(path.rstrip("/")) if short else os.path.relpath(path, self.folder)
+        return f"{name}, plane {place + 1}" if self.measurer.of_cube else name
+
+    def drawn_on(self, drawn):
+        """The image that something was ``drawn`` on (a Drawn), for a file's
+        head: from the folder of the images measured, if it is in there."""
+        name = os.path.relpath(drawn.image, self.folder)
+        name = drawn.image if name.startswith("..") else name
+        return name if drawn.plane is None else f"{name}, plane {drawn.plane + 1}"
 
     def _drawn(self):
         """All that was drawn on an image, to be measured (each a Drawn)."""
@@ -460,8 +504,8 @@ class Model(QObject):
         )
 
     def unmeasured(self):
-        """What to say of the images chosen that could not be measured, and
-        which they are and why; two empty texts if there is none."""
+        """What to say of the images chosen that were not measured, and which
+        they are and why; two empty texts if there is none."""
         if self.series is None:
             return "", ""
         lost = [f"{name[0].upper()}{name[1:]}" for name in self._named(False)]
@@ -470,12 +514,38 @@ class Model(QObject):
         chosen = self.wanted if errors else ()
         why = {place: text for place, text in list(errors.items()) if chosen[place]}
         why.update((place, frame.error) for place, frame in enumerate(frames) if frame.error)
-        said = [f"{os.path.basename(frames[place].path)}: {text}" for place, text in sorted(why.items())]
-        texts = [f"{len(said):,} image{'' if len(said) == 1 else 's'} could not be measured"] if said else []
+        said = [f"{self.name_of(place, short=True)}: {text}" for place, text in sorted(why.items())]
+        texts = [f"{images(len(said))} could not be measured"] if said else []
         texts += [f"{name} cannot be placed in the images' own pixels" for name in lost]
         if len(said) > NAMED:
             said[NAMED:] = [f"and {len(said) - NAMED:,} more"]
+        apart = [(f"{name[0].upper()}{name[1:]}", table.job.size, self._apart(table)) for name, table in tables]
+        apart = [(name, size, count) for name, size, count in apart if count]
+        if apart:
+            name, _size, count = apart[0]
+            texts.append(
+                f"{name} is not measured in {images(count)} of another size" if len(apart) == 1
+                else f"{len(apart)} regions are not measured in images of another size"
+            )
+            said += [
+                f"{name} was drawn on an image of {nx} × {ny} pixels: in {images(count)} of another size "
+                "the same pixels are another place" for name, (nx, ny), count in apart
+            ]
+            if not self.follow:
+                said.append("What follows the Sun is measured there, too")
         return " · ".join(texts), "\n".join(said)
+
+    def _apart(self, table):
+        """In how many of the images chosen what ``table`` is of was left out
+        for their size."""
+        return int(np.count_nonzero(table.apart & self.wanted)) if table.apart.any() else 0
+
+    @property
+    def all_apart(self):
+        """Whether all of the images chosen are of another size than those
+        that what is measured in them was drawn on."""
+        tables, count = self.tables(), self.count
+        return bool(tables) and count > 0 and all(self._apart(table) == count for _name, table in tables)
 
     @property
     def wanted(self):
@@ -519,6 +589,8 @@ class Model(QObject):
         in other coordinates is in the image itself."""
         path, signature = drawn.copy
         spec, is_line = None, not hasattr(drawn.spec, "shape")
+        if drawn.plane is not None:
+            settings = settings._replace(plane=drawn.plane)
         try:
             how = dict(reference=path, follow_sun=True)
             if is_line:
@@ -529,8 +601,7 @@ class Model(QObject):
                 spec = row.placed if is_line else row.placed[0]
         except Exception:
             logger.exception("What was drawn could not be placed in the image")
-        if not sip.isdeleted(self):
-            self._placed.emit(drawn, spec)
+        tell(self, "_placed", drawn, spec)
 
     def _take_placed(self, drawn, spec):
         self._specs[drawn] = spec or False
@@ -600,9 +671,14 @@ class Model(QObject):
 
     def _place_on_screen(self):
         """Which of the images measured is on screen, or None."""
-        if self.pane is None or self.series is None or self.pane.current_image_data is None:
+        pane = self.pane
+        if pane is None or self.series is None or pane.current_image_data is None:
             return None
-        return self.series.index_of(self.pane.image_on_screen()[0])
+        if not self.measurer.of_cube:
+            return self.series.index_of(pane.image_on_screen()[0])
+        if pane.source_path() != self.measurer.paths[0]:
+            return None
+        return pane.plane if pane.passing is None else pane.passing.step
 
     def _mark(self):
         """Another image may be on screen."""
@@ -649,11 +725,16 @@ class Model(QObject):
         self._going = None
         path = self.series.frames[place].path
         if pane.place_in_list(path) >= 0 or not self.with_beside:
-            self._player.let_go(pane, path)  # (the mark, if it is dragged)
+            self._player.let_go(pane, self._step_of(place))  # (the mark, if it is dragged)
             return
         folder = os.path.dirname(path)
         images = [image for image in self.beside.files if os.path.dirname(image) == folder]
         pane.open_in_folder(folder, images, images.index(path))
+
+    def _step_of(self, place):
+        """The image at ``place`` as the player has it: its file, or the
+        number of the plane."""
+        return place if self.measurer.of_cube else self.series.frames[place].path
 
     def go_to_plane(self, plane):
         """Have the pane show that plane of its cube."""
@@ -664,7 +745,7 @@ class Model(QObject):
         """The mark is dragged to the image at ``place``: it is on screen as
         soon as there is a picture of it."""
         self._going = None
-        self._player.scrub(self.pane, self.series.frames[place].path)
+        self._player.scrub(self.pane, self._step_of(place))
 
     def step(self, way):
         """The next image in time (1), or the one before (-1)."""
@@ -687,7 +768,7 @@ class Model(QObject):
             at = self.subject.channel + way
             if 0 <= at < len(self.subject.channels):
                 self.go_to_plane(self.subject.channels[at][0])
-        elif not self.with_beside:
+        elif not self.with_beside and not self.measurer.of_cube:
             self.pane.timeline.step_frequency(way)
         elif self.on_screen is not None:
             order = self.series.spectrum(self.on_screen)

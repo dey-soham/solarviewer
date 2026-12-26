@@ -134,7 +134,7 @@ SOURCE_QUANTITIES = {
     "peak_y": Quantity("Y of the peak", None, _in("px")),
     "peak_solar_x": Quantity("Solar X of the peak", None, _in("arcsec")),
     "peak_solar_y": Quantity("Solar Y of the peak", None, _in("arcsec")),
-    # Of the pixels round the peak of at least half of it, weighted by their values
+    # Of the pixels round the peak of at least half of it, each weighted by what it has above that half
     "centroid_x": Quantity("X of the centroid", None, _in("px")),
     "centroid_x_error": Quantity("Error of the centroid's X", None, _in("px")),
     "centroid_y": Quantity("Y of the centroid", None, _in("px")),
@@ -191,6 +191,14 @@ SOURCE_QUANTITIES = {
 }
 
 
+# A Row's note of a source whose half-peak pixels are not all in its region
+BEYOND = "The source goes on beyond the region: its centroid is that of the part inside"
+# Of a place on the Sun in an image in RA/Dec. (Its horizontal parallax is 8.8 arcsec)
+UNPLACED = (
+    "The image does not say where its telescope was: the Sun is taken as seen from the Earth's centre, up to 9 arcsec off"
+)
+
+
 class Row(NamedTuple):
     """What was measured of one image of a series."""
 
@@ -204,6 +212,7 @@ class Row(NamedTuple):
     kelvin: Optional[float] = None  # the brightness temperature (K) of 1 of its ``unit``, where that is known
     note: str = ""  # what to know about the values: "Not moved with the Sun: ..."
     error: str = ""  # why the image was not measured; no value is known then
+    noise: Optional[float] = None  # of a line: the RMS in the image's RMS box, where that is known
 
 
 # Where the Sun was is worked out for this many images at a time, by one
@@ -215,7 +224,7 @@ _lock = threading.Lock()
 
 
 def measure_series(
-    paths, settings, regions, quantities, *, reference=None, follow_sun=False,
+    paths, settings, regions, quantities, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_result=None, cancelled=None,
 ):
     """Measure ``quantities`` (names in QUANTITIES) of ``regions`` in every
@@ -225,8 +234,9 @@ def measure_series(
 
     With ``follow_sun`` a region keeps its place on the Sun: it was drawn on
     the image ``reference`` (a path, one of ``paths`` or not; None: the first
-    of them) and moves with the Sun's centre from there, by whole pixels, so
-    that it holds as many of them in each image. Where the pixels are of
+    of them), of a cube on the plane ``reference_plane`` (None: that of the
+    ``settings``), and moves with the Sun's centre from there, by whole pixels,
+    so that it holds as many of them in each image. Where the pixels are of
     another size or the other way round, its outline is scaled and turned with
     them. In an image without coordinates or a time it stays at the same
     pixels, and the row's ``note`` says so. The Sun's own rotation is not
@@ -256,7 +266,7 @@ def measure_series(
     unknown = [name for name in quantities if name not in QUANTITIES]
     if unknown:
         raise ValueError(f"Unknown quantities: {', '.join(map(str, unknown))}")
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled)
     rows = run.rows(
         "regions", (regions, quantities), lambda: tuple(dict.fromkeys(quantities) for _ in regions), on_result
     )
@@ -264,7 +274,7 @@ def measure_series(
 
 
 def cut_series(
-    paths, settings, line, width=1, *, reference=None, follow_sun=False,
+    paths, settings, line, width=1, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_scale=None, on_result=None, cancelled=None,
 ):
     """The values along ``line`` in every image of ``paths``: a time-distance
@@ -287,7 +297,8 @@ def cut_series(
       arcsec, or None where it is not known. ``on_scale(distance, unit,
       radius)`` is told these three before the first image is measured;
     - ``rows``: a :class:`Row` for each of ``paths``, whose ``values`` is its
-      row of the array; ``frames``, the :class:`Frame` of each;
+      row of the array, with the ``noise`` of the image; ``frames``, the
+      :class:`Frame` of each;
     - ``line`` and ``width``, as asked for, and ``cancelled``.
 
     A line of no length raises ValueError.
@@ -308,7 +319,7 @@ def cut_series(
         if on_result is not None:
             on_result(index, row._replace(values=table[index]))
 
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled, place=True)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled, place=True)
     scale = (along.along, "px") if run.scales is None else (along.distance(*run.scales), "arcsec")
     if on_scale is not None:
         on_scale(*scale, run.sun_radius)
@@ -321,17 +332,20 @@ def cut_series(
 
 
 def track_series(
-    paths, settings, region, *, reference=None, follow_sun=False,
+    paths, settings, region, *, reference=None, reference_plane=None, follow_sun=False,
     workers=None, on_result=None, cancelled=None,
 ):
     """Follow the source in ``region`` (a :class:`RegionSpec`, None for the
     whole image) through the images of ``paths``: its peak, its centroid and a
     Gaussian fitted to it, as SOURCE_QUANTITIES lists them.
 
+    Where the image does not say where its telescope was, the ``note`` is
+    UNPLACED: its Solar X/Y are less well known than their errors have it.
     A source stands out from the noise (source_fit.stands_out): where none does
     only the peak is known, and the row's ``note`` says so.
-    The centroid is that of the pixels round the peak of at least half of it;
-    its errors allow for the noise, and for how it changes which pixels these are.
+    The centroid is that of the pixels round the peak of at least half of it,
+    each weighted by what it has above that half. If those go on beyond the
+    region the ``note`` is BEYOND.
     The Gaussian is fitted to the pixels round the peak, on a ground that may
     slope as the disk under a source does; where the brightest pixel is but the
     flank of the disk, to the source that stands out from it
@@ -347,7 +361,7 @@ def track_series(
     """
     regions = (region and RegionSpec(*region),)
     quantities = tuple(SOURCE_QUANTITIES)
-    run = _Run(paths, settings, reference, follow_sun, workers, cancelled, suns=True)
+    run = _Run(paths, settings, (reference, reference_plane), follow_sun, workers, cancelled, suns=True)
     rows = run.rows("source", regions, lambda: (dict.fromkeys(quantities),), on_result)
     return _result(rows, regions=regions, quantities=quantities)
 
@@ -371,7 +385,8 @@ def _result(rows, **asked):
 
 class _Run:
     """One run over the images ``paths``: what its workers need to know.
-    ``place``: the reference is looked at even if the Sun is not followed;
+    ``reference``: (its path, which plane of it), either None as the functions
+    have it. ``place``: it is looked at even if the Sun is not followed;
     ``suns``: the Sun is looked for in each image even then."""
 
     def __init__(self, paths, settings, reference, follow_sun, workers, cancelled, place=False, suns=False):
@@ -386,11 +401,13 @@ class _Run:
         self.sun_radius = None  # arcsec, in the reference
         if not self.paths:
             return
+        reference, plane = reference
         reference = self.paths[0] if reference is None else os.fspath(reference)
+        shown = self.settings if plane is None else self.settings._replace(plane=plane)
         if self.suns:
             self._find_suns([reference, *self.paths] if follow_sun else self.paths)
         if follow_sun or place:
-            for _at, found in self._run("look_at", [(reference, self._sun(reference))], self.settings):
+            for _at, found in self._run("look_at", [(reference, self._sun(reference))], shown):
                 if found is not None:
                     start, self.scales, self.sun_radius = found
                     if follow_sun:

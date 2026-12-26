@@ -3,7 +3,6 @@ The Time series window: what the images of the folder measure, beside the
 viewer, whose active pane it follows.
 """
 
-import os
 import re
 from datetime import datetime
 
@@ -32,12 +31,22 @@ from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import busy
 from ..ui.errors import show_error
 from ..ui.geometry import fit_to_screen
-from ..ui.styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, set_hand_cursor, set_mono, set_tone, themed
+from ..ui.styles import (
+    SPACE_L,
+    SPACE_M,
+    SPACE_S,
+    SPACE_XS,
+    set_hand_cursor,
+    set_mono,
+    set_tone,
+    theme_manager,
+    themed,
+)
 from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, link_button, segmented
 from .light_curves import LightCurvesPage
+from .measuring import images
 from .model import MJD_1970, Model
 from .output import as_text, write_csv, write_figure
-from .page import images
 from .source_position import SourcePositionPage
 from .spectrum import SpectrumPage
 from .time_distance import TimeDistancePage
@@ -241,8 +250,8 @@ class TimeSeriesWindow(QDialog):
     def _show_line(self):
         """The line that says what is measured."""
         model = self.model
-        folder = os.path.basename(model.folder) if model.series is not None else ""
-        self.setWindowTitle(f"{folder} — Time series" if folder else "Time series")
+        title = model.title if model.series is not None else ""
+        self.setWindowTitle(f"{title} — Time series" if title else "Time series")
         self._line.setVisible(model.series is not None)
         if model.series is None:
             return
@@ -405,8 +414,11 @@ class TimeSeriesWindow(QDialog):
 
     # ------------------------------------------------------- the keys
     def keyPressEvent(self, event):
-        """The keys of the timeline: along time, along frequency, and play."""
+        """The keys of the timeline: along time, along frequency, and play;
+        and those that undo a change to the regions or to the line, which are
+        drawn on the image, but this window comes to the front after."""
         model, key = self.model, event.key()
+        undoes = {Qt.ControlModifier: "undo_annotation", Qt.ControlModifier | Qt.ShiftModifier: "redo_annotation"}
         does = {
             Qt.Key_Left: lambda: model.step(-1),
             Qt.Key_Right: lambda: model.step(1),
@@ -418,6 +430,9 @@ class TimeSeriesWindow(QDialog):
         }.get(key)
         if event.matches(QKeySequence.Copy):
             self.copy()
+        elif key == Qt.Key_Z and event.modifiers() in undoes:
+            if model.pane is not None:
+                getattr(model.pane, undoes[event.modifiers()])()
         elif self.page.take_key(key):
             self.page.changed.emit()
         elif does is None or event.modifiers() & ~Qt.KeypadModifier:
@@ -429,6 +444,7 @@ class TimeSeriesWindow(QDialog):
         """It closes, by its button or by Esc."""
         self.page.leave()
         self.model.close()
+        theme_manager.forget_with(self)
         super().done(result)
 
     def closeEvent(self, event):

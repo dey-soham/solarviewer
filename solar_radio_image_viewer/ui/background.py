@@ -27,6 +27,7 @@ from concurrent.futures import Future, wait
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import contextmanager
 
+from PyQt5 import sip
 from PyQt5.QtCore import QEventLoop, Qt, QTimer
 from PyQt5.QtWidgets import (
     QApplication,
@@ -204,6 +205,7 @@ def _wait_with_dialog(parent, label, future, on_cancel):
     Not with QEventLoop.exec_(): once the application has been told to quit
     (its last window closing, say) that returns at once and handles nothing,
     so Cancel would not work and the window would not draw."""
+    before = QApplication.activeWindow()
     loop = QEventLoop()
     poll = QTimer()  # wakes the waiting below to look at the future
     poll.start(10)
@@ -218,8 +220,13 @@ def _wait_with_dialog(parent, label, future, on_cancel):
                 loop.processEvents(QEventLoop.AllEvents | QEventLoop.WaitForMoreEvents)
     finally:
         poll.stop()
+        in_use = dialog.isActiveWindow()
         dialog.hide()
         dialog.deleteLater()
+        # The window the user is in goes on having the keys: it need not be the
+        # one the dialog belongs to, which a window manager gives them to
+        if in_use and before is not None and not sip.isdeleted(before) and before.isVisible():
+            before.activateWindow()
     if not future.done():
         if on_cancel is not None:
             on_cancel()
