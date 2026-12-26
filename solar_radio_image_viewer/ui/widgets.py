@@ -255,6 +255,13 @@ def empty_page(note, button):
     return page
 
 
+def with_widest_digits(metrics, text):
+    """``text`` with the widest digit for each of its digits: what to measure
+    for the room of a text with a time in it. With the width of its own digits
+    its neighbours would move to and fro as images are played."""
+    return re.sub(r"[0-9]", max("0123456789", key=metrics.horizontalAdvance), text)
+
+
 def elided_path(metrics, path, width):
     """``path`` as it fits in ``width``: the name at its end whole, and of
     the folders before it as many of the last as fit, whole, with the first
