@@ -1251,24 +1251,20 @@ class ImagePage(QWidget):
         self.sync.on[key] = bool(on)
         self.refresh_sync()
         if key == "view" and on and self._active is not None:
-            self.sync.view_settled(self._active)
+            self.sync.share_view(self._active)
 
     def set_linked(self, pane, on):
-        """``pane`` follows the others (taking the active pane's view, and
-        sharing regions with them), or goes its own way."""
+        """``pane`` follows the others (taking their view, and sharing regions
+        with them), or goes its own way."""
         pane.linked = bool(on)
         self.refresh_sync()
         if on:
-            if self._active is not None and self._active is not pane:
-                self.sync.view_settled(self._active)
             self.sync.linked(pane)
 
     def sync_all(self):
         for pane in self.panes:
             pane.linked = True
         self.refresh_sync()
-        if self._active is not None:
-            self.sync.view_settled(self._active)
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
