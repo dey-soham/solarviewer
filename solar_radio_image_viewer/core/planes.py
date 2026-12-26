@@ -378,7 +378,7 @@ class PlanesMixin:
 
 # ------------------------------------------------------------- in a session
 def _save_plane(pane, _files):
-    return {"number": pane.plane, "of": pane.plane_count} if pane.plane_count > 1 else None
+    return {"number": pane.plane_on_screen(), "of": pane.plane_count} if pane.plane_count > 1 else None
 
 
 def _restore_plane(pane, saved, _files):
