@@ -29,6 +29,7 @@ from ..ui.errors import (
     say_image_needed,
     show_error,
 )
+from ..ui.widgets import as_typed
 from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..version import __version__
@@ -311,8 +312,10 @@ class RegionCommandsMixin:
                 self,
                 QMessageBox.Information,
                 f"Imported {regions(count)}" if count else "No region imported",
-                f"Not taken from {name}: {_left_out_words(found.left_out)}.\n\n"
-                "The regions of SolarViewer are rectangles and ellipses, turned ones too.",
+                as_typed(
+                    f"Not taken from {name}: {_left_out_words(found.left_out)}.\n\n"
+                    "The regions of SolarViewer are rectangles and ellipses, turned ones too."
+                ),
             ).exec_()
         return bool(count)
 

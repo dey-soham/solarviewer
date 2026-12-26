@@ -20,6 +20,7 @@ from PyQt5.QtWidgets import QAction, QActionGroup
 from ..processing.differences import IS_BASE, WORDS, Against, Beside, Difference, NotAlike, in_words
 from ..processing.image_meta import file_signature
 from ..processing.image_parts import write_shown
+from ..processing.radial_filter import range_through
 from ..processing.ranges import about_no_change
 from ..processing.temp_files import session_folder
 from ..ui.background import Cancelled, run_in_background, run_in_thread
@@ -41,6 +42,8 @@ DIFFERENCE, RATIO = "difference", "ratio"
 # What "Running over…" is among the entries of the menu, beside the kinds of
 # Difference
 OVER = "running over"
+# The base where none is chosen
+FIRST = "the first image in time"
 
 
 class Look(NamedTuple):
@@ -53,6 +56,7 @@ class Look(NamedTuple):
     rule: Optional[str]  # how its range was found (range_rule), and
     display: Optional[tuple]  # the range (_shown_display)
     opened: tuple  # what Reset goes back to: _opened_display, _opened_product
+    by_hand: bool = False  # the user set the range (range_by_hand)
 
 
 class DifferenceMixin:
@@ -67,22 +71,23 @@ class DifferenceMixin:
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
-    ``_loaded_threshold``, ``_looks``,
+    ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
-    ``_opened_display``, ``_opened_product``, ``place_in_list``,
-    ``_place_of``, ``plane``,
+    ``_opened_display``, ``_opened_product``, ``own_preset``, ``place_in_list``,
+    ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
-    ``radial_filter``, ``range_key``, ``range_locked``, ``range_rule``,
+    ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
     ``set_background_subtraction``, ``_set_look``, ``set_radial_filter``,
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_in_file_list``, ``_show_new_image``, ``_shown_display``,
     ``shown_name``, ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``stretch_combo``, ``sun_limit``
+    ``stretch_combo``
     """
 
     difference = None  # the processing.differences.Difference asked for; None: the image itself
     compared = None  # what the pixels shown are of (a Compared); None: the image itself
+    saved_as = None  # ... and where that is itself a difference that was saved, of what
     not_compared = ""  # why they are, while a difference is asked for
     _compared_by = None  # what it was read against (an Against)
     base = "", 0  # the image chosen as the base, and of a cube its plane
@@ -136,6 +141,15 @@ class DifferenceMixin:
         """The base the user chose for the images stepped through now, and of
         a cube its plane: ("", 0), the first of them in time, if none."""
         return self.base if self._base_folder == self._folder_stepped_through() else ("", 0)
+
+    def base_in_words(self):
+        """Which image that is, for a sentence of it."""
+        base, plane = self.base_chosen()
+        own = not base or base == self.source_path()
+        name = self.planes()[plane].name if own and plane < self.plane_count > 1 else ""
+        if base:
+            return ", ".join(filter(None, [os.path.basename(base.rstrip("/")), name]))
+        return name if name and len(self._file_list) < 2 else FIRST
 
     def _folder_stepped_through(self):
         folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
@@ -299,12 +313,20 @@ class DifferenceMixin:
         what the pane shows from now on."""
         self.difference = against.difference if against is not None else None
         self._compared_by = against
-        self.compared, self.not_compared = read.compared, read.refused
+        made = against is not None and not read.refused
+        self.compared, self.saved_as = (read.compared, None) if made else (None, read.compared)
+        self.not_compared = read.refused
 
     def forget_difference(self):
         """There is no image any more, nor what it was compared with."""
-        self.difference = self.compared = self._compared_by = None
+        self.difference = self.compared = self.saved_as = self._compared_by = None
         self.not_compared = ""
+
+    def difference_of(self):
+        """What the pixels shown are the difference of (a Compared): of the
+        images compared here, or of those a file was saved as the difference
+        of. None of any other image."""
+        return self.compared or self.saved_as
 
     # ----------------------------------------------------- what is said of it
     def difference_title(self):
@@ -346,7 +368,7 @@ class DifferenceMixin:
             self.stokes_combo.currentText(),
             self._loaded_threshold,
             self.roi_at_full_resolution(self.current_rms_box),
-            self.sun_limit(),
+            self._loaded_sun_limit,
             self._plane_read[1],
             Against(self.difference, self.compared.other.path, source=self._source_of(self.imagename, self.plane)),
         )
@@ -366,17 +388,21 @@ class DifferenceMixin:
     # ------------------------------------------------------------- its look
     def is_ratio(self):
         """Whether what is shown is one image divided by another."""
-        return self.compared is not None and self.compared.kind == "ratio"
+        return self._kind_shown() == RATIO
 
     def _kind_shown(self):
         """Whose look what is shown has: DIFFERENCE, RATIO, or None of the
         image itself."""
-        return None if self.compared is None else RATIO if self.is_ratio() else DIFFERENCE
+        of = self.difference_of()
+        return None if of is None else RATIO if of.kind == "ratio" else DIFFERENCE
 
     def look_to_come(self):
         """The (stretch, colormap, gamma) of the next image, where its look
         is another than that of the one shown: this one is shown itself, as
-        there is nothing to compare it with. None where it is the same."""
+        there is nothing to compare it with. None where it is the same (as
+        it is taken to be beside a difference that was saved)."""
+        if self.difference is None and self.saved_as is not None:
+            return None
         kind = None if self.difference is None else RATIO if self.difference.kind == "ratio" else DIFFERENCE
         if kind == self._look_kind:
             return None
@@ -390,9 +416,15 @@ class DifferenceMixin:
         return look.controls if look is not None else None
 
     def usual_range(self):
-        """The rule for the range of an image that opens with nothing kept
-        and no preset."""
-        return "minmax" if self.compared is None else DIFFERENCE_RANGE
+        """The rule for the range of what is drawn, where nothing is kept:
+        numbers where the filter on has its own, or the preset of the
+        image's instrument."""
+        if self.radial_filter != "off" or self.background_subtracted:
+            return range_through(self.radial_filter)
+        if self.difference_of() is not None:
+            return DIFFERENCE_RANGE
+        own = self.own_preset()
+        return "minmax" if own is None else own.range
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
@@ -426,6 +458,7 @@ class DifferenceMixin:
             self.range_rule,
             self._shown_display(),
             (getattr(self, "_opened_display", None), getattr(self, "_opened_product", None)),
+            self.range_by_hand,
         )
         self._look_kind = kind
         look = self._looks.get(kind)
@@ -450,7 +483,7 @@ class DifferenceMixin:
             self.apply_auto_range(look.rule)
         elif kept is not None:
             self.show_range(*kept[1:])
-            self.show_range_preset(None)
+            self.show_range_preset(None, by_hand=same and look.by_hand)
             self.plot_from_controls()
         else:
             self._show_new_image(
@@ -469,7 +502,7 @@ class DifferenceMixin:
     def about_the_middle(self, low, high):
         """The range ``low`` to ``high``, of a difference made to reach as
         far to both sides of no change."""
-        if self.compared is None:
+        if self.difference_of() is None:
             return low, high
         return about_no_change(low, high, self.is_ratio(), self.stretch_combo.currentText())
 
@@ -495,7 +528,7 @@ class DifferenceMenuMixin:
             ("running", "Running", "Show each image minus the one before it in time, at the same frequency"),
             (OVER, "Running over…", "Show each image minus the one so many images, or seconds, before it"),
             ("base", "Base", "Show each image minus the base: {}"),
-            ("ratio", "Ratio to base", "Show each image divided by the base: {}"),
+            ("ratio", "Ratio to base", "Show each image divided by the base: {} (blank where that is but noise)"),
         ):
             action = QAction(text, self, checkable=True)
             action.setStatusTip(tip)
@@ -538,8 +571,6 @@ class DifferenceMenuMixin:
         if kind == "running" and difference != Difference("running"):
             kind = OVER
         self.difference_actions[kind].setChecked(True)
-        base = pane.base_chosen()[0] if pane is not None else ""
+        base = pane.base_in_words() if pane is not None else FIRST
         for kind, tip in self._base_tips.items():
-            self.difference_actions[kind].setStatusTip(
-                tip.format(os.path.basename(base.rstrip("/")) if base else "the first image in time")
-            )
+            self.difference_actions[kind].setStatusTip(tip.format(base))

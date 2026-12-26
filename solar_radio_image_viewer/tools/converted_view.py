@@ -11,8 +11,8 @@ it is shown, for all that reads the pixels.
 
 import logging
 import os
-import tempfile
 import traceback
+from contextlib import suppress
 from dataclasses import replace
 from typing import NamedTuple, Optional
 
@@ -21,6 +21,7 @@ from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
+from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -85,12 +86,11 @@ class ConvertedViewMixin:
     ``_arriving``, ``batch_refused``, ``contour_layers``, ``copy_is_here``,
     ``current_image_data``, ``current_rms_box``, ``_go_over_to``,
     ``imagename``, ``invalidate_contours``, ``is_ratio``, ``_is_remote_mode``,
-    ``_note_planes``,
-    ``on_visualization_changed``, ``_opened_display``, ``plane``,
-    ``plane_count``, ``plane_shown``, ``planes``, ``_plane_to_read``,
-    ``range_unit``, ``shown_name``, ``show_status_message``, ``_shown_display``,
-    ``_temp_file_id``,
-    ``value_unit``, ``_view_kind``
+    ``_note_planes``, ``on_visualization_changed``, ``_opened_display``,
+    ``_opened_product``, ``page``, ``plane``, ``plane_count``,
+    ``plane_shown``, ``planes``, ``_plane_to_read``, ``range_unit``,
+    ``shown_name``, ``show_status_message``, ``_shown_display``,
+    ``_temp_file_id``, ``value_unit``, ``_view_kind``
     """
 
     def source_path(self, path=None):
@@ -119,8 +119,10 @@ class ConvertedViewMixin:
         )
 
     def launch_helioprojective_viewer(self):
-        """The image in the other sky frame, as the RA/Dec | Solar XY control asks."""
-        self.show_view(frame="radec" if self._view_kind()[0] == "solar" else "solar")
+        """The image in the other sky frame, as the RA/Dec | Solar XY control
+        asks. The linked panes that are in that one it follows from then on."""
+        if self.show_view(frame="radec" if self._view_kind()[0] == "solar" else "solar") and self.page is not None:
+            self.page.sync.linked(self)
 
     def _toggle_tb_mode(self):
         """The image in the other unit, as the Jy/beam | K control asks."""
@@ -249,6 +251,9 @@ class ConvertedViewMixin:
         # The numbers that are in the unit of the image go with it
         opened = getattr(self, "_opened_display", None)
         numbers = opened is not None and not isinstance(opened.range, str)
+        # (those of a filter, or of a ratio of Stokes parameters, are in none)
+        if numbers and (opened.radial != "off" or uses_rms(self._opened_product)):
+            numbers = False
         if factor != 1 and numbers and not self.is_ratio():
             self._opened_display = replace(opened, range=tuple(v * factor for v in opened.range))
         for layer in self.contour_layers:
@@ -305,7 +310,7 @@ class ConvertedViewMixin:
         if plane is not None:
             names.append(f"plane{plane + 1}")
         name = "_".join([f"solarviewer_{names[0]}_temp_{self._temp_file_id}", *names[1:]])
-        copy = os.path.join(tempfile.gettempdir(), f"{name}.fits")
+        copy = os.path.join(private_folder(name), f"{name}.fits")
         partial = copy + ".part"
         try:
             if to in ("k", "jy"):
@@ -326,6 +331,8 @@ class ConvertedViewMixin:
         finally:
             for left in (partial, partial + TEMP_EXPORT_SUFFIX):
                 _remove(left)
+            if not os.path.exists(copy):
+                _remove_copy(copy)
         self._converted[view] = copy
         return copy
 
@@ -335,7 +342,7 @@ class ConvertedViewMixin:
         from."""
         keep = (view, (view[0], self.native_view[1])) if view and self.native_view else ()
         for key in [key for key in self._converted if key[:2] not in keep or key[2:] not in ((), (self.plane,))]:
-            _remove(self._converted.pop(key))
+            _remove_copy(self._converted.pop(key))
 
     def _conversion_failed(self, text, error, quiet):
         """Say that a conversion failed (``text``), and why."""
@@ -372,6 +379,13 @@ def _as_it_is(path):
     """What is to be known of the file ``path`` before it is converted: the
     frame and the unit it is in, and its planes."""
     return own_view(path), image_planes(path)
+
+
+def _remove_copy(copy):
+    """Delete the converted ``copy``, and the folder it has for itself."""
+    _remove(copy)
+    with suppress(OSError):
+        os.rmdir(os.path.dirname(copy))
 
 
 def _remove(path):

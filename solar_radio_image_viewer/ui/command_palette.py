@@ -38,7 +38,7 @@ LITTLE_WORDS = ("a", "an", "of", "the")
 
 
 # --------------------------------------------------------------------- matching
-def as_typed(text):
+def _low(text):
     """``text`` in small letters, and with the hyphen of a keyboard for a dash
     ("1-99%", "time-distance")."""
     return text.lower().replace("–", "-")
@@ -63,7 +63,7 @@ class Entry:
     begins: tuple = field(init=False, repr=False)  # where its words start
 
     def __post_init__(self):
-        self.low = as_typed(self.text)
+        self.low = _low(self.text)
         self.begins = _begins(self.low)
 
     @property
@@ -166,7 +166,7 @@ def found(query, entries, used=(), files=None):
     front. ``files``, if given, is a ``FolderFiles`` to look in too. Where
     nothing is called that, those that say it of what they do ("theme") come
     before those that merely have its letters."""
-    words = as_typed(query).split()
+    words = _low(query).split()
     lately = {key: rank for rank, key in enumerate(used)}
     if not words:
         return _once_each(sorted(entries, key=lambda entry: lately.get(entry.key, len(lately))))
@@ -174,19 +174,21 @@ def found(query, entries, used=(), files=None):
     in_folder = list(files.found(words)) if files is not None else []
     if not in_folder and not any(typed for _points, typed in fits):
         fits = [
-            (max(points, 42 * all(_starts_a_word(word, as_typed(entry.tip)) for word in words)), False)
+            (max(points, 42 * all(_starts_a_word(word, _low(entry.tip)) for word in words)), False)
             for entry, (points, _typed) in zip(entries, fits)
         ]
     ranked = []
     for index, (entry, (points, _typed)) in enumerate(zip(entries, fits)):
         if not points:
             continue
+        # One of the many colormaps comes after a command, and if it only
+        # begins so ("goes-rsuvi94") after those that others call that, too
+        if entry.colormap:
+            points = points - 15 if entry.low in words else 0.6 * points
         # Of two that fit as well: the one used lately, the one that can act
-        # and is not in use already, a command before one of the many
-        # colormaps, and one with a shortcut
+        # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
         points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN)
-        points -= 15 * bool(entry.colormap)
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
@@ -292,11 +294,12 @@ class _Row(QStyledItemDelegate):
             painter.setBrush(QColor(palette["button_hover" if dead else "highlight_soft"]))
             painter.drawRoundedRect(QRectF(option.rect), RADIUS, RADIUS)
         rect = option.rect.adjusted(self.PAD, 0, -self.PAD, 0)
-        quiet = QColor(palette["text_dim" if chosen else "text_secondary"])
+        lit = chosen and not dead
+        quiet = QColor(palette["text_strong" if lit else "text_dim" if chosen else "text_secondary"])
 
         # From the right: the keys, the state, the colormap
         painter.setFont(small_font)
-        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["link"]))):
+        for text, colour in ((entry.keys, quiet), (entry.state, QColor(palette["highlight_on_soft" if lit else "link"]))):
             if text:
                 painter.setPen(quiet if dead or text == "off" else colour)
                 painter.drawText(rect, Qt.AlignRight | Qt.AlignVCenter, text)
@@ -312,7 +315,8 @@ class _Row(QStyledItemDelegate):
         text = names.elidedText(entry.text, Qt.ElideMiddle, room)
         painter.setFont(name_font)
         colour = QColor(palette["disabled" if dead else "text"])
-        after = self._paint_name(painter, rect, names, text, entry, index.model().words, colour)
+        accent = QColor(palette["highlight_on_soft" if lit else "highlight_hover"])
+        after = self._paint_name(painter, rect, names, text, entry, index.model().words, colour, accent)
         rect.setLeft(after + SPACE_M)
         painter.setFont(small_font)
         painter.setPen(quiet)
@@ -322,14 +326,13 @@ class _Row(QStyledItemDelegate):
         painter.restore()
 
     @staticmethod
-    def _paint_name(painter, rect, metrics, text, entry, words, colour):
-        """Paint ``text``, the letters of ``words`` in the accent. Returns
+    def _paint_name(painter, rect, metrics, text, entry, words, colour, accent):
+        """Paint ``text``, the letters of ``words`` in the ``accent``. Returns
         where it ends."""
         marked = set()
         if text == entry.text and not entry.why_not:  # (an elided one has other places)
             for word in words:
                 marked.update(places_of(word, entry)[1])
-        accent = QColor(theme_manager.palette["highlight_hover"])
         x, start = rect.left(), 0
         for end in range(1, len(text) + 1):
             if end < len(text) and (end in marked) == (start in marked):
@@ -480,7 +483,7 @@ class CommandPalette(QWidget):
     # ----------------------------------------------------------- what it finds
     def _find(self, query):
         entries = found(query, self._entries, self._used, self._files)
-        self.model.show(entries, as_typed(query).split())
+        self.model.show(entries, _low(query).split())
         if entries:
             self.list.setCurrentIndex(self.model.index(0))
             self.list.scrollToTop()

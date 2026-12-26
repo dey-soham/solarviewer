@@ -42,6 +42,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from ..processing.differences import saved_difference
 from ..processing.fits_io import IMAGE
 from ..processing.pictures import Look, Picture, Reading, image_picture, pixel_box
 from ..processing.series_frames import why
@@ -58,6 +59,7 @@ logger = logging.getLogger(__name__)
 
 SPEEDS = (2, 5, 10, 15, 25)  # images a second
 GOES = ("loop", "back", "once")  # at the end: from the start again, back and forth, or it stops
+PLANES = "plane"  # what a step goes through that is none through the files (Player.step)
 SPEED, GOING = ("timeline/fps", 10), ("timeline/goes", "loop")  # the settings, and their first values
 
 # The pictures kept, in bytes: while images play, and once they have rested
@@ -780,17 +782,22 @@ class Player(QObject):
     # ---------------------------------------------------- to other images
     def step(self, pane, kind, through="file"):
         """The step ``kind`` ("prev" or "next") of ``pane`` through its file
-        list, and of the panes that step with it, by pictures that are there
-        already; the panes go over to the images when the steps rest. Whether
-        that could be: if not, an ordinary step is to be taken, as it is
-        ``through`` the planes of a cube that are not along its timeline, and
-        from such a cube to another file."""
+        list, and of the panes that step with it, or ``through`` the planes of
+        its cube, by pictures that are there already; the panes go over to the
+        images when the steps rest. Whether that could be: if not, an ordinary
+        step is to be taken, as it is through the planes while other panes
+        come along, and to another file from a cube with its own planes along
+        its timeline."""
         way = {"prev": -1, "next": 1}.get(kind)
-        planes = through == "plane"
-        panes = [pane, *self._followers(pane)]
-        if planes and len(panes) > 1 or any(one.timeline.along_planes != planes for one in panes):
+        planes, passing = through == PLANES, pane.passing
+        if self.playing:
+            self.stop()
+        elif passing is not None and isinstance(passing.step, int) != planes and not is_busy():
+            self.settle()  # (it goes on from the file, or the plane, on its screen)
+        followers = self._followers(pane)
+        if followers if planes else any(one.timeline.along_planes for one in (pane, *followers)):
             return False
-        return self._step(pane, way, along=planes)
+        return self._step(pane, way, along=PLANES if planes else False)
 
     def step_along(self, pane, way):
         """A step of ``pane`` along its timeline, on (1) or back (-1)."""
@@ -847,10 +854,14 @@ class Player(QObject):
 
     def _ahead(self, pane, way, along):
         """The images that come after the one on the screen of ``pane``, or
-        before it (``way`` -1): along its timeline, or by its file list."""
+        before it (``way`` -1): ``along`` its timeline, by its file list, or
+        the PLANES of its cube."""
         if not along and not pane.timeline.along_planes:
             return (pane._file_list[place] for place in pane._places_ahead("next" if way > 0 else "prev"))
-        steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
+        if along == PLANES:
+            steps, place = range(pane.plane_count), pane.plane_on_screen()
+        else:
+            steps, place = pane.timeline.steps, pane.timeline.place_on_screen()
         if place < 0:
             return iter(())
         return (steps[at] for at in (range(place + 1, len(steps)) if way > 0 else range(place - 1, -1, -1)))
@@ -901,8 +912,9 @@ class Player(QObject):
         if not self._resting(pane):
             return
         self._want_steps((pane, *self._followers(pane)), READY)
-        # (and those Alt+Up and Alt+Down go to)
+        # (and those Alt+Up and Alt+Down go to, and . and , in a cube)
         others = [step for step in (pane.timeline.at_next_frequency(way) for way in (1, -1)) if step]
+        others += [plane for plane in (pane.plane + 1, pane.plane - 1) if 0 <= plane < pane.plane_count]
         self.expect(pane, others)
         self._preparing.start()
 
@@ -1350,16 +1362,16 @@ class PlaybackMixin:
 
     Host attributes/methods used:
 
-    ``background_subtracted``, ``canvas``, ``compared``, ``composite_to_come``, ``converted_to``,
+    ``background_subtracted``, ``canvas``, ``composite_to_come``, ``converted_to``,
     ``current_image_data``, ``current_rms_box``,
-    ``curtain``, ``difference``, ``dir_entry``, ``figure``, ``_file_list``,
+    ``curtain``, ``difference``, ``difference_of``, ``dir_entry``, ``figure``, ``_file_list``,
     ``_file_list_index``, ``_file_pos_label``, ``image_info_label``,
     ``image_plot``, ``image_stats_table``, ``image_summary_values``,
     ``_last_norm_params``, ``layer_numbers``, ``levels``, ``_levels_data_ref``,
     ``_load_target_size``, ``look_to_come``, ``name_layers``, ``observation_time``, ``page``, ``painted_composite``,
     ``plane``, ``plane_count``, ``planes``, ``plane_stepper``, ``plot_title``,
     ``_presets_automatic``, ``radial_filter``, ``_refresh_cursor``,
-    ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
+    ``saved_as``, ``shown_composite``, ``show_solar_disk_checkbox``, ``show_sun_grid_checkbox``,
     ``solar_disk_auto_compute``, ``solar_disk_center``, ``source_path``,
     ``stats_table``, ``stokes_combo``, ``sun_grid_style``, ``sun_limit``,
     ``_sync_levels``, ``threshold``, ``timeline``
@@ -1409,7 +1421,8 @@ class PlaybackMixin:
         if held is None and plane and another is None:
             shown = self.range_rule or self._shown_display()[1:]
         elif held is None:
-            radial, subtract, shown = "off", False, "minmax" if self.difference is None else DIFFERENCE_RANGE
+            radial, subtract = "off", False
+            shown = "minmax" if self.difference is None and self.saved_as is None else DIFFERENCE_RANGE
             match = self.preset_for()
             if match is not None:
                 preset = get_preset(*match)
@@ -1434,7 +1447,7 @@ class PlaybackMixin:
             return None
         if path is None:
             header, path = getattr(self, "current_header", None), self.source_path()
-        return detect_instrument(header or {}, path)
+        return None if saved_difference(header) else detect_instrument(header or {}, path)
 
     # -------------------------------------------- the image that is on screen
     def show_passing(self, passing, brief=False):
@@ -1497,7 +1510,7 @@ class PlaybackMixin:
     def compared_on_screen(self):
         """What the difference that is on screen is of (a
         differences.Compared), None of an image itself."""
-        return self.compared if self.passing is None else self.passing.picture.compared
+        return self.difference_of() if self.passing is None else self.passing.picture.compared
 
     def _name_on_screen(self):
         """The path field, the position in the list, the plane of a cube, the

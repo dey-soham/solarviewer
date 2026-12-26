@@ -719,6 +719,7 @@ class ExportsMixin:
                         rms_box=rms_box,
                         sun_radius_arcmin=sun_radius,
                         plane=tab.plane if cube else None,
+                        original=tab.shown_name(),
                     )
             others = [
                 *(["planes of the cube"] if tab.plane_count > 1 else []),

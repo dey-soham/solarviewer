@@ -157,7 +157,7 @@ class CompositeMixin:
     ``begin_range_preview``, ``_blit_preview``, ``_cached_csys``,
     ``_cached_csys_record``, ``_cached_fits_flag``, ``_cached_fits_header``,
     ``_cached_summary``, ``close_overview``, ``compact_plot``, ``compared``, ``_copy_in``,
-    ``current_image_data``, ``_end_fetching``,
+    ``current_image_data``, ``difference_of``, ``_end_fetching``,
     ``_end_look``, ``end_range_preview``, ``figure``, ``_full_title``,
     ``_get_wcs_object``, ``image_plot``, ``_is_remote_mode``, ``limb_is_drawn``,
     ``_marks_carried``, ``_nav_axes``, ``offer_composites``,
@@ -476,6 +476,7 @@ class CompositeMixin:
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._view_carried = False
         self._composite_turned, self._composite_seen = False, (None, None)
+        self._composite_room = None, (), None
         _panes.discard(self)
         if not _panes:
             from ..processing.composite_images import forget
@@ -568,7 +569,7 @@ class CompositeMixin:
                 return
             around = None  # (that other image is of another series)
         if self.compared is not None:
-            self._composite_note = "a difference has no composite"
+            self._composite_note = "a difference has no composite: Image > Difference > Off brings it back"
         if not self.composite_on or self.composite_waits or self._composite_note:
             return  # (it is made when it is to be seen)
         gone = any(not layer.path and not layer.source for layer in self.composite.layers)
@@ -661,7 +662,7 @@ class CompositeMixin:
         self._refresh_metadata_cache()
         title, time = self._title_and_time(
             self._cached_fits_flag, self._cached_fits_header or {}, self._cached_csys_record or {},
-            self.shown_name(), self.planes(), self.plane, self.compared,
+            self.shown_name(), self.planes(), self.plane, self.difference_of(),
         )
         return title.removeprefix(self._title_time(time)).removeprefix(" · ") if time else title
 
@@ -743,15 +744,21 @@ class CompositeMixin:
         """Whether the view is the one that the composite began with."""
         return self._composite_view is not None and self._limits() == self._composite_view[1]
 
+    def _note_view(self):
+        """The view is still that one, in the pixels there are now."""
+        self._composite_view = self._composite_view[0], self._limits()
+
     def _begin_view(self):
         """A composite is seen whole at first, and again when images come to it
-        unless the user has moved the view since."""
-        field = self.composite_field()
-        if field is None or not self._alone_on_page():
+        unless the user has moved the view since. (Contours alone begin with
+        the view of the image, which is noted for what may come after them.)"""
+        if not self._alone_on_page():
             return
         ax, before = self._nav_axes(), self._composite_view[0] if self._composite_view else self._sky_view()
-        ax.set_xlim(field[0])
-        ax.set_ylim(field[1])
+        field = self.composite_field()
+        if field is not None:
+            ax.set_xlim(field[0])
+            ax.set_ylim(field[1])
         self._composite_view = before, self._limits()
 
     def whole_extent(self):
@@ -864,7 +871,7 @@ class CompositeMixin:
             artist.remove()
         self._composite_seen, key = view_of(axes), self._composite_key
         if self._view_carried and self._composite_view is not None:
-            self._composite_view = self._composite_view[0], self._limits()
+            self._note_view()
         self._view_carried = False
         if self.plot_colorbar and not key.columns:
             key.settle()

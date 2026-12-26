@@ -447,7 +447,7 @@ class CompositeCommandsMixin:
             self._action(
                 menu, f"{TITLES[kind]}…" if kind in ASK else TITLES[kind],
                 lambda _on=False, kind=kind: self.tab_widget.currentWidget().make_composite(kind),
-                COMMANDS[kind], needs=NOT_OF_THIS.get(kind, ITSELF_NEEDED))
+                COMMANDS[kind], needs=(ITSELF_NEEDED, NOT_OF_THIS.get(kind, ITSELF_NEEDED)))
         menu.addSeparator()
         self._action(
             menu, "Composite or one image", lambda: self.tab_widget.currentWidget().composite_or_image(),

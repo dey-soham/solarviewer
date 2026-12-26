@@ -20,26 +20,57 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from .solar_axes import standard_axes, use_standard_axes
+from .temp_files import session_id
 
 logger = logging.getLogger(__name__)
 
 FITS_SUFFIXES = (".fits", ".fts", ".fit", ".fits.fz", ".fz", ".fits.gz", ".fts.gz", ".fit.gz")
 
-CACHE_DIR = os.path.join(tempfile.gettempdir(), "solarviewer_fits_cache")
-if os.path.isdir(CACHE_DIR) and not os.access(CACHE_DIR, os.W_OK | os.X_OK):
-    # (/tmp is everybody's: that one is of another user of this computer)
-    CACHE_DIR += f"_{getattr(os, 'getuid', os.getpid)()}"
+
+def _own_cache():
+    """The folder for the copies made of images, in /tmp. That is everybody's:
+    another user of this computer can have made a folder, or a link, of that
+    name, and what is in it is neither read nor cleaned up."""
+    folder = os.path.join(tempfile.gettempdir(), "solarviewer_fits_cache")
+    if not hasattr(os, "getuid"):
+        return folder  # (Windows has a folder for the temporary files of each user)
+    for name in (folder, f"{folder}_{os.getuid()}"):
+        try:
+            found = os.lstat(name)
+        except OSError:
+            return name  # (it is not there yet)
+        if stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid() and os.access(name, os.W_OK | os.X_OK):
+            return name
+    return os.path.join(tempfile.gettempdir(), f"solarviewer_unpacked_temp_{session_id()}")
+
+
+CACHE_DIR = _own_cache()
 _CACHE = CACHE_DIR  # (temp_files.copies_for_now has them go elsewhere for a while)
 _unpacked = 0  # the bytes put into it since it was last kept to its size
 
 # (abspath, mtime_ns, size, gunzip) -> path returned for it, so an unchanged
 # file is not reopened on every call
 _resolved = {}
+
+
+def _in_cache(key, name):
+    """The path in the cache of ``name``, the copy of the image ``key`` stands for."""
+    return os.path.join(CACHE_DIR, hashlib.sha1(key.encode()).hexdigest()[:16], name)
+
+
+def _make_room(cached):
+    """Make the folder ``cached`` is to be written in. Only this user can look
+    into the cache: what is private on a server, or in a folder, stays so."""
+    os.makedirs(CACHE_DIR, mode=0o700, exist_ok=True)
+    with suppress(OSError):
+        os.chmod(CACHE_DIR, 0o700)  # (versions before 1.4 made it open to all)
+    os.makedirs(os.path.dirname(cached), exist_ok=True)
 
 
 def _image_hdu_index(hdul):
@@ -167,15 +198,12 @@ def _resolve(path, stat, gunzip=True):
                     name = name[: -len(suffix)]
             if not name.lower().endswith((".fits", ".fts", ".fit")):
                 name += ".fits"
-            cache_dir = os.path.join(
-                CACHE_DIR, hashlib.sha1(key.encode()).hexdigest()[:16]
-            )
-            cached = os.path.join(cache_dir, name)
+            cached = _in_cache(key, name)
             if os.path.exists(cached):
                 _touch(cached)
                 return cached
 
-            os.makedirs(cache_dir, exist_ok=True)
+            _make_room(cached)
             # Per process, so a background read of the same file cannot clash
             tmp = f"{cached}.{os.getpid()}.part"
             if index is not None:
@@ -496,10 +524,9 @@ def fits_image_path(path):
 
     key = repr(signature)
     name = os.path.basename(os.path.normpath(path)) + ".fits"
-    cache_dir = os.path.join(CACHE_DIR, hashlib.sha1(key.encode()).hexdigest()[:16])
-    cached = os.path.join(cache_dir, name)
+    cached = _in_cache(key, name)
     if not os.path.exists(cached):
-        os.makedirs(cache_dir, exist_ok=True)
+        _make_room(cached)
         # Per process, so a background export of the same image cannot clash
         tmp = f"{cached}.{os.getpid()}.part.fits"
         if plane is None:
@@ -605,6 +632,22 @@ def export_casa_image(path, fits_path, stokeslast=True, box=None):
 def history_line(text):
     """``text`` as a line of a FITS header's HISTORY, which takes ASCII only."""
     return "".join(c if " " <= c <= "~" else "?" for c in text.replace(" · ", ", "))
+
+
+CARD = 72  # characters of a line of HISTORY
+
+
+def history_lines(header):
+    """The HISTORY of ``header`` as the lines written: one longer than a card
+    goes on in the next, after a ">" if CASA wrote it."""
+    text = ""
+    for card in header.get("HISTORY", ()):
+        card = str(card)
+        if text and not text.endswith("\n") and card.startswith(">"):
+            card = card[1:]
+        # (a card that is full but for a blank ended in one)
+        text += card.ljust(CARD) if len(card) >= CARD - 1 else f"{card}\n"
+    return text.strip().split("\n") if text else []
 
 
 @contextmanager

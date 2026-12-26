@@ -6,6 +6,7 @@ the bar under the image, which is there for cubes only.
 import os
 import re
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 from PyQt5.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QHBoxLayout, QLineEdit, QSizePolicy, QStackedWidget, QToolButton, QWidget
@@ -24,13 +25,12 @@ from .session import pane_entry
 
 def _ever_shorter(label):
     """What may stand for the ``label`` of a plane where there is less and
-    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64"."""
+    less room: "3 / 64 · 102.30 MHz", then "Channel 3 / 64", then "3 / 64"."""
     facts = label.split(" · ")
     for count in range(len(facts), 0, -1):
         text = " · ".join(facts[:count])
         yield text
-        if count > 1:
-            yield text.partition(" ")[2]  # (without the word before the number)
+        yield text.partition(" ")[2]  # (without the word before the number)
 
 
 class _PlaneText(QToolButton):
@@ -42,13 +42,20 @@ class _PlaneText(QToolButton):
         self.setAutoRaise(True)
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._texts = [""]  # the whole, then ever less of it
-        self._ends = [("", "")]  # the least and the whole of it, of the first plane and the last ones
+        self._ends = [("", "")]  # the name and the whole of it, of the first plane and the last ones
+        self._named = True
 
     def show_plane(self, planes, plane):
         self._texts = list(_ever_shorter(planes[plane].label))
         self._ends = [(planes[at].name, planes[at].label) for at in (0, len(planes) // 2, -1)]
         self.updateGeometry()
         self._fit()
+
+    def set_named(self, named):
+        """Whether it asks for room for "Channel 3 / 64" at least, or in the
+        narrowest bar only for "3 / 64"."""
+        self._named = named
+        self.updateGeometry()
 
     def _width_of(self, text):
         return self.fontMetrics().horizontalAdvance(text) + 12
@@ -67,7 +74,8 @@ class _PlaneText(QToolButton):
         return QSize(self._room_for(whole for _least, whole in self._ends), super().sizeHint().height())
 
     def minimumSizeHint(self):
-        return QSize(self._room_for(least for least, _whole in self._ends), super().sizeHint().height())
+        least = (name if self._named else name.partition(" ")[2] for name, _whole in self._ends)
+        return QSize(self._room_for(least), super().sizeHint().height())
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -126,6 +134,8 @@ class PlaneStepper(QWidget):
         layout.setSpacing(SPACE_S)
         layout.addWidget(vrule(16))
         layout.addLayout(buttons)
+        # The word before the number, for the bar to put away as its buttons
+        self.word = SimpleNamespace(setVisible=self._text.set_named)
         self.hide()
 
     def show_planes(self, planes, plane):
@@ -148,7 +158,7 @@ class PlaneStepper(QWidget):
 
     def ask(self):
         """The field, in the place of the plane shown."""
-        self._field.setText(str(self._pane.plane + 1))
+        self._field.setText(str(self._pane.plane_on_screen() + 1))
         set_tone(self._field, None)
         self._pages.setCurrentWidget(self._field)
         self._field.selectAll()
@@ -157,7 +167,7 @@ class PlaneStepper(QWidget):
     def _go(self, text):
         pane = self._pane
         try:
-            plane = pane.planes().find(text, pane.plane)
+            plane = pane.planes().find(text, pane.plane_on_screen())
         except ValueError as e:
             set_tone(self._field, "error")
             pane.show_status_message(str(e))
@@ -187,8 +197,8 @@ class PlanesMixin:
     ``converted_to``, ``_copy_in``, ``current_image_data``,
     ``difference_suffix``, ``difference_words``, ``_drop_copies``,
     ``end_passing``, ``image_file``, ``imagename``,
-    ``on_visualization_changed``, ``page``, ``_prefetch_neighbour_files``,
-    ``range_locked``, ``range_rule``, ``show_range``, ``show_range_preset``,
+    ``on_visualization_changed``, ``page``, ``passing``, ``_prefetch_neighbour_files``,
+    ``range_locked``, ``range_rule``, ``show_own``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``_shown_display``, ``shown_name``,
     ``source_path``, ``step_by_key``, ``_taken_range``, ``_view_kind``
     """
@@ -216,6 +226,11 @@ class PlanesMixin:
     def plane_shown(self):
         """The Plane shown."""
         return self._planes[self.plane]
+
+    def plane_on_screen(self):
+        """The number of the plane on screen: that of a picture that passes
+        before the pane's own image, while steps or a movie go on."""
+        return self.plane if self.passing is None else self.passing.picture.plane
 
     def shown_title(self):
         """What the pane shows, for the heading of a window of it:
@@ -326,25 +341,28 @@ class PlanesMixin:
     def go_to_plane(self, index):
         """The user goes to a plane of the image on screen: the panes that
         step with this one move as far through theirs."""
-        if self.page is not None:
+        passing = self.passing
+        if self.page is not None and (self.page.player.playing or passing and passing.path != self.source_path()):
             self.page.player.hold()
         by = index - self.plane
         shown = self.show_plane(index)
+        if shown and self.passing is not None:
+            self.show_own()  # (it was the pane's own, behind the picture of another)
         if shown is not None and by and self.page is not None:
             self.page.sync.plane_stepped(self, by)
         return shown
 
     def step_plane(self, by):
         """Go ``by`` planes on (back if negative), as the keys , and . do."""
-        planes = self.planes()
-        if not 0 <= self.plane + by < len(planes):
+        planes, plane = self.planes(), self.plane_on_screen() + by
+        if not 0 <= plane < len(planes):
             kind = planes.kind.lower()
             self.show_status_message(
                 f"This is the {'last' if by > 0 else 'first'} {kind}" if len(planes) > 1
                 else "This image is no cube: it has one plane"
             )
             return False
-        return self.go_to_plane(self.plane + by)
+        return self.go_to_plane(plane)
 
     def step_plane_by_key(self, by):
         """As the keys , and . step: not on and on after a held one is let

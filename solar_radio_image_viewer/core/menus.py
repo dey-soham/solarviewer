@@ -39,6 +39,7 @@ from ..ui.recent_files import (
     told_apart,
 )
 from ..ui.styles import theme_manager
+from ..ui.widgets import as_typed
 from .composite_controls import NOT_OF_THIS, needs_of
 from .file_navigation import what_to_open
 from .region_commands import REGIONS, is_region_file
@@ -182,9 +183,11 @@ class MenusMixin:
         if count > 1:
             self.tab_widget.setCurrentIndex((self.tab_widget.currentIndex() + step) % count)
 
-    def _action(self, menu, text, slot, tip, shortcut=None, needs=None):
+    def _action(self, menu, text, slot, tip, shortcut=None, needs=None, settles=True):
         """Add an action to ``menu``; ``shortcut`` is a key or a list of
-        them; ``needs``, one of NEEDS, what it does not work without."""
+        them; ``needs``, one of NEEDS, what it does not work without. The pane
+        goes over to the image on its screen first (settle_player), unless the
+        command ``settles`` that itself, as a step does."""
         act = QAction(text, self)
         if shortcut:
             if isinstance(shortcut, (list, tuple)):
@@ -192,7 +195,7 @@ class MenusMixin:
             else:
                 act.setShortcut(shortcut)
         act.setStatusTip(tip)
-        if needs != FREQUENCIES_NEEDED:  # (that goes on from the image on screen, with what plays)
+        if settles:
             act.triggered.connect(lambda: self.settle_player(ends=bool(needs)))
         act.triggered.connect(slot)
         menu.addAction(act)
@@ -222,8 +225,8 @@ class MenusMixin:
 
     def needs(self, action, what):
         """``action`` is greyed, and says so, while the active pane lacks
-        ``what`` (one of NEEDS)."""
-        self._commands[action] = (what, action.statusTip())
+        ``what`` (one of NEEDS, or several: the first of those is said)."""
+        self._commands[action] = ((what,) if isinstance(what, str) else what, action.statusTip())
         # (a menu passes over its greyed entries, so the status bar does not
         # say their tip: a tooltip does. The other entries have none.)
         for menu in action.associatedWidgets():
@@ -242,10 +245,11 @@ class MenusMixin:
             if missing[REGION_NEEDED] and pane.selected_region is not None:
                 missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
             missing[SERIES_NEEDED] = pane.page.player.why_not(pane)  # (as its button under the image says)
-        for action, (what, tip) in self._commands.items():
-            action.setEnabled(not missing[what])
-            action.setStatusTip(missing[what] or tip)
-            action.setToolTip(missing[what])
+        for action, (needs, tip) in self._commands.items():
+            why = next(filter(None, (missing[what] for what in needs)), "")
+            action.setEnabled(not why)
+            action.setStatusTip(why or tip)
+            action.setToolTip(why)
         self.offer_sessions()
 
     def explain_shortcut(self, event):
@@ -392,7 +396,7 @@ class MenusMixin:
                 menu, f"Same time, {name} frequency",
                 lambda _on=False, way=way: self.tab_widget.currentWidget().timeline.step_frequency(way),
                 f"Go to the image taken at the time of this one at the next {name} frequency",
-                key, FREQUENCIES_NEEDED)
+                key, FREQUENCIES_NEEDED, settles=False)  # (what plays goes on, from the image on screen)
 
         menu.addSeparator()
         # Presets: entries come from core/presets.py
@@ -432,7 +436,7 @@ class MenusMixin:
         ):
             self._action(
                 menu, text, lambda _=False, by=by: self.tab_widget.currentWidget().step_plane_by_key(by), tip, key,
-                CUBE_NEEDED,
+                CUBE_NEEDED, settles=False,
             )
         self._action(menu, "Go to plane…", lambda: self.tab_widget.currentWidget().plane_stepper.ask(),
                      "Type the number, the frequency or the time of the plane to show", needs=CUBE_NEEDED)
@@ -530,7 +534,7 @@ class MenusMixin:
             name = menu.fontMetrics().elidedText(name, Qt.ElideMiddle, width)
             text = f"{name} — {folder}" if folder else name
             action = menu.addAction(text.replace("&", "&&"))
-            action.setToolTip(path)
+            action.setToolTip(as_typed(path))
             action.setStatusTip(path)
             action.triggered.connect(lambda _=False, p=path: self.open_recent_image(p))
         if not paths:

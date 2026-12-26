@@ -179,7 +179,8 @@ class Curtain:
             return False
         if len(picture.planes) != pane.plane_count:
             return False
-        if (picture.compared and picture.compared.kind) != (pane.compared and pane.compared.kind):
+        of = pane.difference_of()
+        if (picture.compared and picture.compared.kind) != (of and of.kind):
             return False
         wcs = getattr(pane._nav_axes(), "wcs", None)
         if wcs is None:

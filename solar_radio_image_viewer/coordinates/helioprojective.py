@@ -18,7 +18,6 @@ import logging
 import os
 import re
 import sys
-import tempfile
 from contextlib import contextmanager
 
 import astropy.units as u
@@ -45,6 +44,7 @@ from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import to_j2000
 from ..processing.plot_style import reset_settings
+from ..processing.temp_files import session_folder
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -81,24 +81,22 @@ def _need_sunpy():
 
 
 @contextmanager
-def _as_fits(image, name, plane=None):
+def _as_fits(image, name, plane=None, original=None):
     """The FITS file to read for ``image``: itself, or for a CASA image an
-    export of it (named ``name`` and the process's id), gone afterwards. Or an
-    export of the one ``plane`` of a cube with that number (processing/planes)."""
+    export of it (named ``name``), gone afterwards. Or an export of the one
+    ``plane`` of a cube with that number (processing/planes), which says that
+    it is of the file ``original``, where ``image`` is a copy."""
     image = readable_image_path(image)
     if is_fits(image) and plane is None:
         yield image
         return
-    exported = os.path.join(tempfile.gettempdir(), f"{name}_{os.getpid()}.fits")
-    try:
+    with session_folder("export") as folder:
+        exported = os.path.join(folder, f"{name}.fits")
         if plane is None:
             yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
         else:
-            write_plane(image, exported, plane)
+            write_plane(image, exported, plane, original)
             yield exported
-    finally:
-        if os.path.exists(exported):
-            os.remove(exported)
 
 
 def _is_solar(wcs):
@@ -278,7 +276,7 @@ def _solar_header(header, grid, shape, obstime, observer, telescope, psf, north_
         # does not know: "mhz" is none, and this is MHz to it)
         solar_header["WAVEUNIT"] = "megahertz"
     else:
-        for key in ("WAVELNTH", "WAVEUNIT"):  # (an EUV image's)
+        for key in ("WAVELNTH", "TWAVE1", "WAVEUNIT"):  # (an EUV image's, and one of IRIS)
             if key in header:
                 solar_header[key] = header[key]
     solar_header["WCSNAME"] = "Helioprojective"
@@ -333,6 +331,7 @@ def convert_and_save_hpc(
     sun_radius_arcmin=60,
     rms_box=(0, 200, 0, 130),
     plane=None,
+    original=None,
 ):
     """
     Convert one Stokes product of an image to helioprojective coordinates and
@@ -370,8 +369,11 @@ def convert_and_save_hpc(
     plane : int, optional
         Which plane of a cube, by its number from 0 (see
         processing/planes.py). Default is the first.
+    original : str, optional
+        The name of the file the HISTORY says the plane is of, where the
+        input is a converted copy of that. Default is the input's.
     """
-    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane) as image:
+    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane, original) as image:
         solar, _, _ = convert_to_hpc(
             image,
             Stokes=Stokes,
@@ -435,7 +437,7 @@ def convert_and_save_hpc_all_stokes(
 # What a helioprojective image's header says that holds for its RA/Dec copy
 _KEPT_KEYS = (
     "BUNIT", "TELESCOP", "INSTRUME", "FREQ", "FREQUNIT", "OBJECT", "ORIGIN",
-    "STOKES", "RESTFRQ", "WAVELNTH", "WAVEUNIT", *OBSERVER_KEYS,
+    "STOKES", "RESTFRQ", "WAVELNTH", "TWAVE1", "WAVEUNIT", *OBSERVER_KEYS,
 )  # fmt: skip
 
 

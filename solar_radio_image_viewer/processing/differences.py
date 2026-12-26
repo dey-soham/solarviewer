@@ -19,6 +19,7 @@ those of the image first (coordinates/same_place.py).
 import logging
 import math
 import os
+import re
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
@@ -27,7 +28,7 @@ from typing import NamedTuple, Optional
 
 import numpy as np
 
-from .fits_io import history_line, is_fits
+from .fits_io import history_line, history_lines, is_fits
 from .image_data import read_image
 from .image_meta import (
     brightness_unit,
@@ -164,14 +165,43 @@ def in_words(compared):
 
 def history(compared):
     """What the header of a file of a difference says of it, line by line."""
-    ratio = compared.kind == "ratio"
-    lines = [f"{'Ratio' if ratio else 'Difference'} of two images, saved with SolarViewer"]
-    for word, side in (("Image", compared.own), ("Divided by" if ratio else "Minus", compared.other)):
+    ratio, own, other = compared.kind == "ratio", compared.own, compared.other
+    lines = [f"{'Ratio' if ratio else 'Difference'} {SAVED}"]
+    for word, side in (("Image", own), ("Divided by" if ratio else "Minus", other)):
         when = side.time and side.time.isoformat(timespec="milliseconds")
-        lines.append(f"{word}: {', '.join(filter(None, [_name(side.path), side.plane_title, when]))}")
+        frequency = side.frequency if own.frequency != other.frequency else ""
+        lines.append(f"{word}: {', '.join(filter(None, [_name(side.path), side.plane_title, frequency, when]))}")
     if compared.laid:
         lines.append(f"The second laid on the pixels of the first by {compared.laid}")
     return [history_line(line) for line in lines]
+
+
+SAVED = "of two images, saved with SolarViewer"
+# (a name can have commas of its own: what ``history`` puts behind it, read from the end)
+_SAVED_SIDE = re.compile(
+    r"(?:Image|Minus|Divided by): (?P<path>.*?)(?:,\s*(?P<plane_title>\w+ \d+ / \d+))?"
+    r"(?:,\s*(?P<frequency>[\d.]+ [^\s,]+))?(?:,\s*(?P<time>\d{4}-\d\d-\d\dT[\d:.]+))?$"
+)
+
+
+def saved_difference(header):
+    """What the image of the FITS ``header`` is the difference of (a Compared,
+    without the folders of the two), where it was saved as one: its HISTORY
+    has the words of ``history``. None of any other."""
+    if header is None or not any(SAVED in str(card) for card in header.get("HISTORY", ())):
+        return None
+    lines = history_lines(header)
+    first = max(at for at, line in enumerate(lines) if line.endswith(SAVED))  # (that of a difference of differences)
+    found = [_SAVED_SIDE.match(line) for line in lines[first + 1 : first + 3]]
+    if len(found) < 2 or not all(found):
+        return None
+    sides = []
+    for side in found:
+        said = {name: text for name, text in side.groupdict().items() if text}
+        if "time" in said:
+            said["time"] = datetime.fromisoformat(said["time"])
+        sides.append(Side(**said))
+    return Compared("ratio" if lines[first].startswith("Ratio") else "base", *sides)
 
 
 def _name(path):
@@ -488,7 +518,7 @@ def _compared(read, kind, imagename, shown, compared_with, inputs):
         raise NotAlike("an angle has no ratio")
     own, other, name = read_frame(source), read_frame(path), _name(path)
     if None not in (own.shape, other.shape) and own.shape != other.shape:
-        raise NotAlike("{} has {}×{} pixels, this image {}×{}".format(name, *other.shape, *own.shape))
+        raise NotAlike("{} has {:,} × {:,} pixels, this image {:,} × {:,}".format(name, *other.shape, *own.shape))
     lacks = missing_planes(stokes, other.planes)
     if lacks:
         raise NotAlike(f"{name} has no Stokes {' and '.join(lacks)}")

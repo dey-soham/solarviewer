@@ -5,7 +5,6 @@ by what one reference image shows).
 """
 
 import os
-import tempfile
 import traceback
 
 from PyQt5.QtCore import Qt
@@ -23,6 +22,7 @@ from PyQt5.QtWidgets import (
 from ..processing.fits_io import as_fits, is_fits
 from ..processing.image_meta import sky_frame
 from ..processing.outputs import complete, output_name
+from ..processing.temp_files import session_folder
 from ..processing.workers import reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.batch import BatchWindow, _base, _escape, beside, how_many
@@ -309,21 +309,19 @@ class PhaseShiftDialog(BatchWindow):
         reference = self._reference(images)
         plane = self._plane_of(reference)
         name = _base(reference) + (f" ({plane.name})" if plane is not None else "")
-        # Named so that a leftover goes with the session's other temporary files
-        export = os.path.join(tempfile.gettempdir(), f"temp_hpc_phase_{os.getpid()}.fits")
         try:
-            shift = run_in_background(
-                self,
-                f"Measuring the Sun in {name}…",
-                measure_reference,
-                reference,
-                self.use_gaussian(),
-                self.sigma_spinbox.value(),
-                export,
-                None if plane is None else plane.index,
-            )
+            with session_folder("export") as folder:
+                shift = run_in_background(
+                    self,
+                    f"Measuring the Sun in {name}…",
+                    measure_reference,
+                    reference,
+                    self.use_gaussian(),
+                    self.sigma_spinbox.value(),
+                    os.path.join(folder, "reference.fits"),
+                    None if plane is None else plane.index,
+                )
         except Cancelled:
-            _remove(export)
             self.say("Cancelled")
             return
         except Exception as e:
@@ -424,9 +422,8 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None):
     """The shift the image ``reference`` shows (of a cube its first plane, or
     the ``plane`` with that number), as cal_solar_phaseshift gives it, for
     the worker process. A CASA image, or a plane, is read as the FITS file
-    ``export``: Cancel kills this process, and the caller knows that name and
-    can remove the file, unlike the one cal_solar_phaseshift would write next
-    to the image."""
+    ``export``: Cancel kills this process, and the caller can remove that file,
+    unlike the one cal_solar_phaseshift would write next to the image."""
     from ..coordinates.move_phasecenter import NO_SKY, SolarPhaseCenter
 
     try:
@@ -438,13 +435,6 @@ def measure_reference(reference, use_gaussian, sigma, export, plane=None):
             )
     except Exception as e:
         raise ValueError(reason(e, reference)) from e
-
-
-def _remove(path):
-    try:
-        os.remove(path)
-    except OSError:
-        pass
 
 
 def shift_image(task):

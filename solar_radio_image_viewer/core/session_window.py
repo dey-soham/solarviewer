@@ -17,6 +17,7 @@ from pathlib import Path
 from PyQt5.QtCore import QObject, QSettings, QTimer, pyqtSignal
 from PyQt5.QtWidgets import QFileDialog, QMessageBox
 
+from ..processing.planes import plane_to_show
 from ..tools.roi_stats import Region
 from ..ui.background import Cancelled, one_wait, run_in_thread
 from ..ui.busy import busy, is_busy
@@ -303,10 +304,13 @@ class SessionsMixin:
         state, states = self._pane_state(pane, files), []
         state.pop("composite", None)
         for path, span in images:
-            display = state["display"]
+            own = {"file": files.name(path)}
             if span is not None:
-                display = {**display, "range": list(span), "range_rule": rule}
-            states.append({**state, "file": files.name(path), "display": display})
+                own["display"] = {**state["display"], "range": list(span), "range_rule": rule}
+            if "plane" in state:  # (of a cube with other planes it is the first)
+                planes, number = plane_to_show(path, state["plane"]["number"], state["plane"]["of"])
+                own["plane"] = {"number": number, "of": len(planes)}
+            states.append({**state, **own})
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())
         try:

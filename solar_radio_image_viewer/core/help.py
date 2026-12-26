@@ -145,9 +145,12 @@ class HelpMixin:
         ("Double-click", "Zoom in (with the Pan tool); Shift: zoom out. Change an annotation (Annotate tool)"),
         ("Shift+Drag", "A square or circle (Rectangle, Ellipse); 15° steps when turning a region, a shape or an arrow"),
         ("Right-click", "What can be done at that spot, or with the region or (Annotate tool) the annotation there"),
-        ("Click  or  Drag on the timeline", "Go to that image; the images pass while it is dragged"),
-        ("Scroll on the timeline", "Step from image to image"),
-        ("Shift+Drag on the timeline", "Mark a part to play alone; a double-click takes the marking away"),
+    ]
+
+    TIMELINE_GESTURES = [
+        ("Click  or  Drag", "Go to that image; the images pass while it is dragged"),
+        ("Scroll", "Step from image to image"),
+        ("Shift+Drag", "Mark a part to play alone; a double-click takes the marking away"),
     ]
 
     def _shortcut_columns(self):
@@ -160,6 +163,7 @@ class HelpMixin:
                 ("Files and tabs", self.FILE_KEYS),
                 ("In the overview", self.OVERVIEW_KEYS),
                 ("With the mouse", self.MOUSE_GESTURES),
+                ("With the mouse on the timeline", self.TIMELINE_GESTURES),
             ],
             self._menu_shortcuts(),
         ]

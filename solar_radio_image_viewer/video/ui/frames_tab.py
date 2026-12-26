@@ -24,6 +24,7 @@ from PyQt5.QtWidgets import (
 from ...processing.composite_rules import frequency_text
 from ...ui.background import wait_for
 from ...ui.busy import busy
+from ...ui.widgets import as_typed
 from ..titles import file_name, has_tenths, time_text
 from .helpers import _format_duration, enable_with_reason, form_group, hint, tab_page
 from .planner import PlanSpec
@@ -338,7 +339,7 @@ class FramesTabMixin:
                 table.setItem(row, TICK, tick)
                 table.setItem(row, TIME, QTableWidgetItem(time_text(when, tenths) if when else "not known"))
                 name = QTableWidgetItem(file_name(image))
-                name.setToolTip(image)
+                name.setToolTip(as_typed(image))
                 table.setItem(row, IMAGE, name)
                 pairs = []
                 for layer in series:

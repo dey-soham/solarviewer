@@ -82,7 +82,7 @@ For an image `DN` with header values `OFFSET`, `EXPTIME`, `FILTER`,
    undistorted grid with NRL's coefficients: C2 (0.0051344125,
    −0.00012233862, 1.0978595e-7), C3 (−0.0151657, 0.000165455, 0). The
    shift is up to a few pixels at the edge of the field. NRL evaluates this
-   on a 33×33 grid and warps between the points; the port evaluates it at
+   on a 33 × 33 grid and warps between the points; the port evaluates it at
    every pixel.
 
 8. **North up.** The image is rotated by the header's `CROTA` with the

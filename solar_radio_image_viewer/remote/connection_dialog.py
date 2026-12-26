@@ -696,7 +696,7 @@ class ConnectionDialog(SnugDialog):
                 background-color: {p['window']};
                 border-left-color: {p['highlight']};
             }}
-            QFrame#ProfileRow[focused="true"], QPushButton#PlaceRow:focus {{
+            QFrame#ProfileRow[focused="true"] {{
                 border: 1px solid {p['highlight']};
                 border-left-width: 2px;
             }}

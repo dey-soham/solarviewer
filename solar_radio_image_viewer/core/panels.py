@@ -830,9 +830,10 @@ class PanelsMixin:
 
     def show_range_preset(self, mode, by_hand=False):
         """The range shown came from the rule ``mode`` (a compute_range mode;
-        None: it was given, ``by_hand`` by the user): its button is marked,
-        and the range is worked out by it again when the image is read again."""
-        self.range_rule, self.range_by_hand = mode, by_hand
+        None or numbers: it was given, ``by_hand`` by the user): its button is
+        marked, and the range is worked out by it again when the image is read
+        again."""
+        self.range_rule, self.range_by_hand = mode if isinstance(mode, str) else None, by_hand
         self._preset_group.setExclusive(False)
         for preset_mode, button in zip(RANGE_PRESETS, self._preset_group.buttons()):
             button.setChecked(preset_mode == mode)

@@ -706,6 +706,13 @@ def _channels_of_header(channels, header):
     return None, None
 
 
+def _with_its_unit(text):
+    """A frequency written with its unit ("17GHz", as the Nobeyama
+    Radioheliograph has it), as (value, unit)."""
+    found = re.fullmatch(r"\s*([\d.]+)\s*([kMG]?Hz)\s*", str(text or ""))
+    return found.groups() if found else (None, None)
+
+
 def _left_of_an_axis(header):
     """The value of an axis that was dropped and lost its name, in Hz."""
     for axis in (3, 4):
@@ -720,7 +727,7 @@ def channel_frequencies(channels, header=None, csys_record=None):
     coordinate system (``csys_record``, a coordsys record), its FITS
     ``header``'s axes, or else, one for all of them, what an image without
     such an axis (one converted to Solar X/Y, for instance) has left of it:
-    FREQ, RESTFRQ, OBSFREQ, or the value of an axis without a name."""
+    FREQ, RESTFRQ, OBSFREQ, OBS-FREQ, or the value of an axis without a name."""
     header = header if header is not None else {}
     channels = np.asarray(channels, dtype=float)
     for of_channels in (
@@ -729,6 +736,7 @@ def channel_frequencies(channels, header=None, csys_record=None):
         lambda: (header.get("FREQ"), header.get("FREQUNIT")),
         lambda: (header.get("RESTFRQ", header.get("RESTFREQ")), "Hz"),
         lambda: (header.get("OBSFREQ"), None),
+        lambda: _with_its_unit(header.get("OBS-FREQ")),
         lambda: _left_of_an_axis(header),
     ):
         try:

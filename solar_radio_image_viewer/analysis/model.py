@@ -234,8 +234,8 @@ class Model(QObject):
         self._sizes = {}
         self.folder = os.path.commonpath([os.path.abspath(one) for one in set(map(os.path.dirname, self.measurer.paths))])
         self.on_screen = self._place_on_screen()
+        self.renewed.emit()  # (first: a page may have nothing to show of these images)
         self.measure()
-        self.renewed.emit()
 
     @property
     def series(self):

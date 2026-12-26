@@ -61,6 +61,14 @@ def session_folder(kind):
     )
 
 
+def private_folder(name):
+    """The folder ``name`` for temporary files, made if it is not there. Only
+    this user can look into it: /tmp is everybody's, and an image need not be."""
+    folder = os.path.join(tempfile.gettempdir(), name)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    return folder
+
+
 def _hidden(name):
     """How the names begin of the folders the file ``name`` is written in."""
     stem = os.path.splitext(name)[0].encode("utf-8", "ignore")[:80]

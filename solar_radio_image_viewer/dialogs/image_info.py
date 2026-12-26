@@ -19,7 +19,7 @@ from ..processing.metadata import SECTIONS, format_metadata_text
 from ..ui.geometry import fit_to_screen
 from ..ui.header_table import HeaderTable, ValuesTable
 from ..ui.styles import SPACE_S, set_hand_cursor
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note
+from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
 
 class ImageInfoDialog(QDialog):
@@ -39,7 +39,7 @@ class ImageInfoDialog(QDialog):
 
         layout = dialog_layout(self)
         title = ElidedLabel(name, "DetailName")
-        title.setToolTip(imagename)
+        title.setToolTip(as_typed(imagename))
         layout.addWidget(title)
         if note:
             layout.addWidget(ElidedLabel(note, "Meta"))

@@ -15,6 +15,7 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import QColorDialog, QMenu
 
 from ..dialogs.form import swatch_icon
+from ..processing.stokes import product_title
 from ..tools.geometry import pixel_at
 from ..ui.errors import ONE_IMAGE_NEEDED
 from ..ui.layer_list import LayersBlock, Line
@@ -158,6 +159,8 @@ class CompositeLayersMixin:
             tip = f"{name}\n{drawn.error}" if name else drawn.error
         elif number == own:
             tip = f"{name}\nThe image of this tab: the cursor, the statistics and the regions are of it"
+            if self.own_product():
+                tip += f", in {self.own_product()}"
         else:
             tip = f"{name}\nClick to have it as the image of this tab"
         colours, given = self._colours_given(number)
@@ -200,6 +203,14 @@ class CompositeLayersMixin:
         there = (n for n, (path, *of) in enumerate(images) if path and (os.path.abspath(path), *of) == own)
         return next(there, None)
 
+    def own_product(self):
+        """The Stokes product the pane shows of its image where the composite
+        has that image in another: "Stokes V" beside colours that are of Stokes
+        I; "" where it is the same."""
+        number, layers, product = self.own_number(), self.composite.layers, self.stokes_combo.currentText()
+        there = layers[number].stokes if number is not None and number < len(layers) else "I"
+        return "" if product == there else product_title(product) or "Stokes I"
+
     def _in_kelvin(self):
         return self._view_kind()[1] == "k"
 
@@ -216,7 +227,7 @@ class CompositeLayersMixin:
 
         facts, kelvin, values = drawing.facts, self._in_kelvin(), drawing.values_at(x, y)
         own, pixel = self.own_number(), pixel_at(x, y, self.current_image_data.shape)
-        if own is not None and pixel is not None and values[own] is not None:
+        if own is not None and pixel is not None and values[own] is not None and not self.own_product():
             # (what the readout says of it, too: turned to solar north or loaded
             # fast, the pane's image has other pixels than its file)
             value, factor = float(self.current_image_data[pixel]), (*facts.layers, *facts.pictures)[own].kelvin
@@ -245,24 +256,30 @@ class CompositeLayersMixin:
             if row.line.number < len(facts.layers):
                 row.name.setText(layer_row(facts, row.line.number).name)
 
-    def own_label(self):
+    def own_label(self, product=True):
         """What the pane's image, whose numbers all are, is called among those
         of the composite on screen: "110.7 MHz", "13:26:01.2", "Stokes V"; ""
-        while it is shown by itself."""
+        while it is shown by itself. With the Stokes ``product`` it is shown in,
+        where the composite has another: "110.7 MHz · Stokes V"."""
         from ..processing.composite_words import layer_row, picture_row
 
         drawing = self.shown_composite()
         if drawing is None:
             return ""
         number, count = self.own_number(), len(drawing.facts.layers)
-        if number is None:  # (it is shown another way than the composite has it: another Stokes)
-            return self.own_name()
-        return (layer_row(drawing.facts, number) if number < count else picture_row(drawing.facts, number - count)).name
+        if number is None:  # (it is shown another way than the composite has it: Stokes Q beside I and V)
+            name = self.own_name()
+        else:
+            row = layer_row(drawing.facts, number) if number < count else picture_row(drawing.facts, number - count)
+            name = row.name
+        return " · ".join(filter(None, [name, self.own_product() if product else ""]))
 
     def name_own_image(self):
         """Beside a composite the inspector says of which image the numbers are."""
         name, size = self.own_label(), self._image_size
-        self.image_summary_meta.setText(f"{name} · {size}" if name and size else size)
+        # (which image it is, the list over it marks: there is no room for both)
+        short = (self.own_product() or name) if name else ""
+        self.image_summary_meta.setText(f"{short} · {size}" if short and size else size)
         self.numbers_of_label.setText(f"Of {name} alone, not of the composite" if name else "")
         self.numbers_of_label.setVisible(bool(name))
 

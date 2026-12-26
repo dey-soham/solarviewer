@@ -27,7 +27,7 @@ from ..processing.contour_layers import contour_layer_settings
 from ..processing.display_resolution import draw_at_screen_resolution
 from ..processing.plot_style import beam_ellipse, clear_figure
 from ..processing.radial_filter import range_through
-from ..processing.ranges import compute_range, display_range
+from ..processing.ranges import display_range
 from .canvas import READOUT_HINT
 from ..processing.sky_view import (
     PASSING,
@@ -48,9 +48,18 @@ from ..ui.styles import theme_manager
 logger = logging.getLogger(__name__)
 
 
+def _place_along(norm, value, low, high):
+    """Where ``value`` is along a colorbar of ``norm`` that goes from ``low``
+    to ``high``: 0 to 1."""
+    try:
+        return float(norm(value))
+    except Exception:
+        return (value - low) / (high - low)
+
+
 def _spread_ticks(norm, vmin, vmax, most):
-    """Up to ``most`` round values between ``vmin`` and ``vmax``, no two
-    closer along a colorbar of ``norm`` than a fair share of it."""
+    """Round values between ``vmin`` and ``vmax``, no two closer along a
+    colorbar of ``norm`` than a ``most``-th part of it."""
     from matplotlib.ticker import LogLocator, MaxNLocator
 
     low, high = min(vmin, vmax), max(vmin, vmax)
@@ -70,11 +79,8 @@ def _spread_ticks(norm, vmin, vmax, most):
     candidates = [t for t in candidates if low <= t <= high]
     kept, last = [], None
     for tick in candidates:
-        try:
-            place = float(norm(tick))
-        except Exception:
-            place = (tick - low) / (high - low)
-        if last is None or place - last >= 1.0 / most:
+        place = _place_along(norm, tick, low, high)
+        if last is None or place - last >= 1.0 / most - 1e-6:  # (0.6 less 0.4 is a little under 0.2)
             kept.append(tick)
             last = place
     return kept or [low, high]
@@ -159,9 +165,9 @@ class RenderingMixin:
 
     Host attributes/methods used:
 
-    ``about_the_middle``, ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
+    ``arrow_annotations``, ``beam_style``, ``canvas``, ``compared``,
     ``composite_field``, ``composite_title``, ``contour_layers``,
-    ``current_image_data``, ``current_wcs``, ``difference_title``,
+    ``current_image_data``, ``current_wcs``, ``difference_of``, ``difference_title``,
     ``draw_composite_over``, ``draw_contours``,
     ``_draw_solar_disk``, ``_draw_sun_overlays``, ``figure``,
     ``grid_style``, ``_image_filters``, ``imagename``,
@@ -172,7 +178,7 @@ class RenderingMixin:
     ``show_beam_checkbox``, ``show_solar_disk_checkbox``,
     ``show_status_message``, ``shown_composite``, ``solar_disk_auto_compute``,
     ``solar_disk_center``, ``solar_disk_style``, ``source_path``,
-    ``sun_on_image``, ``text_annotations``, ``usual_range``, ``_view_target``
+    ``sun_on_image``, ``take_range``, ``text_annotations``, ``usual_range``, ``_view_target``
     """
 
     # What stands round the image of a plot that is not compact (a figure that
@@ -456,12 +462,7 @@ class RenderingMixin:
         if not redraw or not changed or self.current_image_data is None:
             return
         with busy(self._draw_label(), self):
-            vmin, vmax = compute_range(self.display_data(), range_through(self.radial_filter))
-            vmin, vmax = self.about_the_middle(vmin, vmax)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            if hasattr(self, "show_range_preset"):
-                self.show_range_preset(None)
+            vmin, vmax, _note = self.take_range(range_through(self.radial_filter))
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
@@ -506,13 +507,7 @@ class RenderingMixin:
             return
         with busy(self._draw_label(), self):
             # (a coronagraph image shown as it is needs its tails cut)
-            plain = mode == "off" and not self.is_coronagraph()
-            vmin, vmax = compute_range(self.display_data(), self.usual_range() if plain else range_through(mode))
-            vmin, vmax = self.about_the_middle(vmin, vmax)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            if hasattr(self, "show_range_preset"):
-                self.show_range_preset(None)
+            vmin, vmax, _note = self.take_range(range_through(mode) if self.is_coronagraph() else self.usual_range())
             stretch = self.stretch_combo.currentText() if hasattr(self, "stretch_combo") else "linear"
             cmap = self.cmap_combo.currentText() if hasattr(self, "cmap_combo") else "viridis"
             self.plot_image(vmin, vmax, stretch, cmap, self._current_gamma())
@@ -760,7 +755,7 @@ class RenderingMixin:
 
     def _norm_for(self, *args):
         """The norm what is shown is drawn with (_make_norm's arguments)."""
-        return self._make_norm(*args) if self.compared is None else difference_norm(*args, self.is_ratio())
+        return self._make_norm(*args) if self.difference_of() is None else difference_norm(*args, self.is_ratio())
 
     @staticmethod
     def _make_norm(stretch, vmin, vmax, gamma, data=None):
@@ -1240,7 +1235,7 @@ class RenderingMixin:
         if self.current_image_data is None:
             return
         title, image_time = self._title_and_time(
-            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.compared
+            fits_flag, header, csys_record, self.shown_name(), self.planes(), self.plane, self.difference_of()
         )
         full = self._full_title(title, self.stokes_combo.currentText())
         if self.shown_composite() is not None:
@@ -1356,15 +1351,12 @@ class RenderingMixin:
         cb.ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _pos: _plain_number(value)))
         cb.ax.tick_params(labelsize=size_pt, length=2, pad=2)
         cb.ax.minorticks_off()
-        # A value at an end of the strip kept within it
-        labels = cb.ax.get_xticklabels()
-        if ticks and labels:
-            low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
-            span = max(high - low, 1e-30)
-            if (ticks[0] - low) / span < 0.05:
-                labels[0].set_horizontalalignment("left")
-            if (high - ticks[-1]) / span < 0.05:
-                labels[-1].set_horizontalalignment("right")
+        # A value at an end of the strip kept within it (a label may have been
+        # at one with the range or the size before)
+        low, high = min(vmin_val, vmax_val), max(vmin_val, vmax_val)
+        for tick, label in zip(ticks, cb.ax.get_xticklabels()):
+            place = _place_along(cb.norm, tick, low, high) if high > low else 0.0
+            label.set_horizontalalignment("left" if place < 0.05 else "right" if place > 0.95 else "center")
 
     def _ticks_that_fit(self, ax, cb, vmin_val, vmax_val, size_pt):
         """As many of the strip's values as their labels have room for
@@ -1722,8 +1714,9 @@ class RenderingMixin:
         }
 
     def relayout_for_size(self):
-        """Margins again for a canvas of a new size (the resize hook), and the
-        title on as many lines as it needs there."""
+        """Margins again for a canvas of a new size (the resize hook), the
+        title on as many lines as it needs there, and as many values over a
+        compact plot as there is room for."""
         if getattr(self, "_plot_after_room", False) and self.canvas.width() and self.canvas.height():
             self._plot_after_room = False
             self.schedule_plot(getattr(self, "_plot_done", None))
@@ -1732,3 +1725,7 @@ class RenderingMixin:
             if not self.plot_style()["title"]:  # (one that was typed is as it was typed)
                 title.set_text(self._fit_title(title.get_text().replace("\n", " · ", 1)))
             self._apply_layout_settings()
+            bar = getattr(self, "colorbar", None)
+            if bar is not None and bar.orientation == "horizontal":  # (the strip over a compact plot)
+                vmin, vmax, stretch, _gamma = self._last_norm_params
+                self._style_compact_colorbar(bar, *_drawn_range(self.image_plot.norm, stretch, vmin, vmax))

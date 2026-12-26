@@ -20,9 +20,9 @@ from PyQt5.QtWidgets import (
     QStackedWidget,
 )
 
-from ..ui.geometry import fit_to_screen
+from ..ui.geometry import fit_to_screen, needed_height
 from ..ui.styles import SPACE_M, SPACE_S, set_hand_cursor
-from ..ui.widgets import ElidedLabel, button_bar, dialog_layout, empty_note
+from ..ui.widgets import ElidedLabel, as_typed, button_bar, dialog_layout, empty_note
 
 
 def _files(count):
@@ -133,7 +133,7 @@ class FileListWindow(QDialog):
                     continue
                 item = QListWidgetItem(os.path.basename(path.rstrip("/")))
                 item.setData(Qt.UserRole, path)
-                item.setToolTip(path)
+                item.setToolTip(as_typed(path))
                 self.list.insertItem(row, item)
         finally:
             self.list.setUpdatesEnabled(True)
@@ -162,7 +162,7 @@ class FileListWindow(QDialog):
             if path in (base, self._base):
                 item, name = self.list.item(row), os.path.basename(path.rstrip("/"))
                 item.setText(f"{name} · base" if path == base else name)
-                item.setToolTip(f"{path}\nThe others are compared with this one" if path == base else path)
+                item.setToolTip(as_typed(f"{path}\nThe others are compared with this one" if path == base else path))
         self._base = base
 
     def _scroll_to_current(self):
@@ -297,9 +297,10 @@ class FileFilterDialog(QDialog):
     def _count(self):
         if self._names is None:
             self.count.setText(f"Listing {self._folder}…")
-            return
-        found = sum(fnmatch.fnmatch(name, self.pattern()) for name in self._names)
-        self.count.setText(
-            f"{f'{found:,}' if found else 'None'} of {_files(len(self._names))} in {self._folder} "
-            f"match{'es' if found == 1 else ''} {self.pattern()}"
-        )
+        else:
+            found = sum(fnmatch.fnmatch(name, self.pattern()) for name in self._names)
+            self.count.setText(
+                f"{f'{found:,}' if found else 'None'} of {_files(len(self._names))} in {self._folder} "
+                f"match{'es' if found == 1 else ''} {self.pattern()}"
+            )
+        self.setMinimumHeight(needed_height(self, self.minimumWidth()))

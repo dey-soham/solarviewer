@@ -64,10 +64,17 @@ from ..ui.busy import busy, is_busy
 from ..ui.icons import launcher_icon, themed_icon
 from ..ui.indicator import paint_ring, spin_now
 from ..ui.styles import _qt_deleted, set_hand_cursor, set_tone, theme_manager
-from ..ui.widgets import ScrollPage, kicker_row, link_button, segmented, toggle_row
+from ..ui.widgets import (
+    ScrollPage,
+    as_typed,
+    kicker_row,
+    link_button,
+    segmented,
+    toggle_row,
+    with_widest_digits,
+)
 from .compare_sync import (
     FRAME_NAMES,
-    SYNC_WAYS,
     CursorValues,
     PaneSync,
     SyncPopover,
@@ -285,6 +292,7 @@ def _tool_button(action):
 # The overlays that go from pane to pane with the display: their switches and
 # their styles. (Contours do not: they are of images of their own.)
 SHARED_OVERLAYS = ("beam", "grid", "solar_disk", "sun_grid", "scale_bar")
+OWN_COLOURS = "Differences and composites have colours of their own, which stay"
 
 
 def overlay_box(pane, name):
@@ -370,13 +378,14 @@ class _Name(QLabel):
 
     def __init__(self, role="PaneName", parent=None):
         super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
         self.setObjectName(role)
         self._full = ""
         self.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
 
     def setFullText(self, text, tip=""):
         self._full = text
-        self.setToolTip(tip or text)
+        self.setToolTip(as_typed(tip or text))
         self.updateGeometry()
         self._elide()
 
@@ -408,6 +417,10 @@ class _Caption(_Name):
 
     def __init__(self, parent=None):
         super().__init__("Meta", parent)
+
+    def sizeHint(self):
+        metrics = self.fontMetrics()
+        return QSize(metrics.horizontalAdvance(with_widest_digits(metrics, self._full)) + 4, metrics.height())
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -540,7 +553,7 @@ class ComparePanel(QWidget):
         self.apply_button = link_button("Apply to all panes", page.apply_display_to_all)
         self.apply_button.setToolTip(
             "Give every pane the active pane's colormap, stretch, gamma and "
-            "overlays, and its range where the Stokes product and unit match"
+            f"overlays, and its range where the Stokes product and unit match.\n{OWN_COLOURS}"
         )
         apply_row.addWidget(self.apply_button)
         block_layout.addLayout(apply_row)
@@ -779,7 +792,9 @@ class PaneFrame(QFrame):
         if reason:
             self.link_button.setToolTip(reason)
         elif on:
-            self.link_button.setToolTip("Follows the other panes (click to let it go its own way)")
+            self.link_button.setToolTip(
+                "Follows the other panes (click to let it go its own way)" + own_range(pane, page)
+            )
         else:
             self.link_button.setToolTip("Goes its own way (click to follow the other panes)")
 
@@ -817,6 +832,17 @@ def unfollowed(pane, page):
             "No overlap",
         )
     return None, None
+
+
+def own_range(pane, page):
+    """What to say of a linked ``pane`` that keeps its own range while the
+    active pane's is shared, for it is of something else; else ""."""
+    shared = page.sync.in_range()
+    if not shared or pane in shared or pane.current_image_data is None:
+        return ""
+    here = "a composite" if pane.painted_composite() is not None else " · ".join(filter(None, pane.range_key()))
+    there = " · ".join(filter(None, page.active_pane.range_key()))
+    return f"\nIts intensity range is its own: {here} here, {there} in pane {page.letter(page.active_pane)}"
 
 
 class EmptySlot(QFrame):
@@ -1017,7 +1043,7 @@ class ImagePage(QWidget):
         self._editing_apply.setEnabled(bool(name))
         self._editing_apply.setToolTip(
             "Give every pane this pane's colormap, stretch, gamma and overlays, "
-            "and its range where the Stokes product and unit match" + ("" if name else "\nOpen an image first")
+            "and its range where the Stokes product and unit match.\n" + (OWN_COLOURS if name else "Open an image first")
         )
 
     # ----------------------------------------------------------- panes
@@ -1247,47 +1273,44 @@ class ImagePage(QWidget):
 
     # ------------------------------------------------------------ sync
     def set_sync(self, key, on):
-        """Turn one way of following each other on or off."""
+        """Turn one way of following each other on, in which the others then
+        have what the active pane has, or off."""
         self.sync.on[key] = bool(on)
-        self.refresh_sync()
         self.player.followers_changed()
-        if key == "view" and on and self._active is not None:
-            self.sync.view_settled(self._active)
+        if on and self._active is not None:
+            if key == "view":
+                self.sync.share_view(self._active)
+            elif key == "range":
+                self.sync.share_range(self._active)
+        self.refresh_sync()  # (last: a pane drawn anew says so in the status bar)
 
     def set_linked(self, pane, on):
-        """``pane`` follows the others (taking the active pane's view, and
-        sharing regions with them), or goes its own way."""
+        """``pane`` follows the others (taking their view, and sharing regions
+        with them), or goes its own way."""
         pane.linked = bool(on)
-        self.refresh_sync()
         self.player.followers_changed()
         if on:
-            if self._active is not None and self._active is not pane:
-                self.sync.view_settled(self._active)
             self.sync.linked(pane)
+        self.refresh_sync()
 
     def sync_all(self):
         for pane in self.panes:
             pane.linked = True
-        self.refresh_sync()
         self.player.followers_changed()
-        if self._active is not None:
-            self.sync.view_settled(self._active)
         for pane in self.panes:
             if pane is not self._active:
                 self.sync.linked(pane)
+        self.refresh_sync()
 
     def refresh_sync(self):
         """The Synced button, the popover, the headers' link toggles and
         the status bar say which panes are in sync."""
-        in_sync = self.sync.in_sync()
-        letters = " ".join(self.letter(pane) for pane in in_sync)
-        ways = [words for key, words, _default in SYNC_WAYS if self.sync.on[key]]
-        synced = bool(ways) and len(in_sync) >= 2
-        self._sync_button.setText(letters if synced else "")
-        self._sync_button.setIcon(QIcon(themed_icon("link.svg" if synced else "link_off.svg")))
+        shared = [(what, " ".join(map(self.letter, panes))) for what, panes in self.sync.shared()]
+        self._sync_button.setText(shared[0][1] if shared else "")
+        self._sync_button.setIcon(QIcon(themed_icon("link.svg" if shared else "link_off.svg")))
+        said = [f"Panes {letters} follow each other on {what}" for what, letters in shared]
         self._sync_button.setToolTip(
-            (f"Panes {letters} follow each other on {', '.join(ways).lower()}" if synced
-             else "The panes go their own way") + "\nClick for how the panes follow each other"
+            "\n".join([*(said or ["The panes go their own way"]), "Click for how the panes follow each other"])
         )
         for frame in self.frames.values():
             frame.refresh_link()
@@ -1297,8 +1320,7 @@ class ImagePage(QWidget):
         if self.layout_size > 1:
             count = len([pane for pane in self.panes if pane.current_image_data is not None])
             said = f"{count} image{'s' if count != 1 else ''}"
-            if len(in_sync) >= 2 and ways:
-                said += f" · {', '.join(ways).lower()} synced on {letters}"
+            said += "".join(f" · {what} synced on {letters}" for what, letters in shared)
             stray = self.unfollowed_note()
             if stray:
                 said += f" · {stray}"
@@ -1384,39 +1406,46 @@ class ImagePage(QWidget):
     def apply_display_to_all(self):
         """Give every pane the active pane's colormap, stretch, gamma and
         overlays (SHARED_OVERLAYS), and its range where the Stokes product
-        and unit match."""
+        and unit match. The colours are for what is of its kind: a difference
+        has its own, about no change, and those of a composite are its layers'."""
         source = self._active
         if source is None:
             return
-        cmap = source.cmap_combo.currentText()
-        stretch = source.stretch_combo.currentText()
-        gamma = source.gamma_entry.text()
-        unit = source.range_key()  # (what the range is of)
-        try:
-            vmin, vmax = float(source.vmin_entry.text()), float(source.vmax_entry.text())
-        except ValueError:
-            vmin = vmax = None
+        composite = source.painted_composite() is not None  # (its image's display is not on screen)
+        colours = None if composite else (
+            source.cmap_combo.currentText(), source.stretch_combo.currentText(), source.gamma_entry.text()
+        )
+        display = None if composite else source._shown_display()  # (what the range is of, and the range)
         overlays = {
             name: (overlay_box(source, name).isChecked(), overlay_style(source, name))
             for name in SHARED_OVERLAYS
         }
         others = [pane for pane in self.panes if pane is not source]
+        apart = [pane for pane in others if pane.current_image_data is not None and pane._look_kind != source._look_kind]
         with busy("Applying the display to the panes…", self) as task:
             for index, pane in enumerate(others):
                 if len(others) > 1:
                     task.update(done=index, total=len(others))
                     pane.batch_position = (index + 1, len(others))
                 try:
-                    self._take_display(pane, cmap, stretch, gamma, unit, vmin, vmax, overlays)
+                    self._take_display(pane, None if pane in apart else colours, display, overlays)
                 finally:
                     pane.batch_position = None
         self._compare_panel.refresh_overlays()
-        self.window().statusBar().showMessage(
-            f"Pane {self.letter(source)}'s display applied to every pane"
-        )
+        letter, kept = self.letter(source), " ".join(self.letter(pane) for pane in apart)
+        if composite:
+            said = f"Pane {letter}'s overlays applied to every pane: its colours are those of a composite"
+        elif apart:
+            keep = "keeps its colours" if len(apart) == 1 else "keep their colours"
+            said = f"Pane {letter}'s display applied to every pane; {kept} {keep}: a difference has its own"
+        else:
+            said = f"Pane {letter}'s display applied to every pane"
+        self.window().statusBar().showMessage(said)
 
-    def _take_display(self, pane, cmap, stretch, gamma, unit, vmin, vmax, overlays):
-        """``pane`` shows the display given, and draws again."""
+    def _take_display(self, pane, colours, display, overlays):
+        """``pane`` shows the display given, and draws again: ``colours``
+        (colormap, stretch, gamma) or None, the range of ``display`` (a
+        _shown_display, or None) where it is of what the pane shows."""
         controls = (
             pane.cmap_combo,
             pane.stretch_combo,
@@ -1429,15 +1458,17 @@ class ImagePage(QWidget):
         for control in controls:
             control.blockSignals(True)
         try:
-            pane.cmap_combo.setCurrentText(cmap)
-            pane.stretch_combo.setCurrentText(stretch)
-            pane.gamma_entry.setText(gamma)
-            try:
-                pane.gamma_slider.setValue(int(float(gamma) * 20))
-            except ValueError:
-                pass
-            if vmin is not None and pane.range_key() == unit:
-                pane.show_range(vmin, vmax)
+            if colours is not None:
+                cmap, stretch, gamma = colours
+                pane.cmap_combo.setCurrentText(cmap)
+                pane.stretch_combo.setCurrentText(stretch)
+                pane.gamma_entry.setText(gamma)
+                try:
+                    pane.gamma_slider.setValue(int(float(gamma) * 20))
+                except ValueError:
+                    pass
+            if display is not None and pane.range_key() == display[0]:
+                pane.show_range(*display[1:])
                 pane.show_range_preset(None)
             for name, (on, style) in overlays.items():
                 overlay_box(pane, name).setChecked(on)

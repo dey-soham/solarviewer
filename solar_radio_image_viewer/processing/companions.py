@@ -493,9 +493,17 @@ class Around:
         instrument that took the image itself."""
         series = self.series
         if frequency is not None:
-            return series.times(frequency)
+            return series.times(frequency) or self._cubes_with(frequency)
         own = self.own.origin
         return [i for i in series.times() if series.frequency_of(i) is None and series.frames[i].origin == own]
+
+    def _cubes_with(self, frequency):
+        """The cubes that have a channel at ``frequency``, in time order: the
+        series has them at that of their first."""
+        for index, frame in enumerate(self.series.frames):
+            if frame.channels and frame.channels[0] <= frequency <= frame.channels[1]:
+                return self.series.times(self.series.frequency_of(index))
+        return []
 
     def _found(self, index):
         frame, own = self.series.frames[index], self.own.time

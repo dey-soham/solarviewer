@@ -25,7 +25,7 @@ import math
 from contextlib import contextmanager
 
 import numpy as np
-from PyQt5.QtCore import QPoint, Qt
+from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPen
 from PyQt5.QtWidgets import (
     QCheckBox,
@@ -33,7 +33,7 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -43,7 +43,8 @@ from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
 from ..ui.busy import busy
-from ..ui.widgets import kicker, kicker_row, link_button, rule, toggle_row
+from ..ui.styles import SPACE_L, SPACE_M
+from ..ui.widgets import Popover, kicker, kicker_row, link_button, rule, toggle_row
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -293,6 +294,35 @@ class PaneSync:
             return []
         return [pane for pane in self.page.panes if pane is active or self.can_follow(pane, active)]
 
+    def in_range(self):
+        """The panes in one range with the active pane, that among them: those
+        whose image has its product and unit, in whichever sky frame."""
+        active = self.page.active_pane
+        key = active.range_key() if active is not None and active.linked else None
+        if not self.on["range"] or key is None or not self._takes_range(active, key):
+            return []
+        return [pane for pane in self.page.panes if pane.linked and self._takes_range(pane, key)]
+
+    def shared(self):
+        """[(what panes share, in words; those panes)], the active one among
+        them. One sky frame is needed for the zoom and the crosshair alone, and
+        the range is for what it is of."""
+        active, by_place = self.page.active_pane, self.in_sync()
+        stepping = [active, *self.stepping_with(active)] if active is not None else []
+        who = {
+            "view": by_place, "cursor": by_place, "frames": [pane for pane in self.page.panes if pane in stepping],
+            "range": self.in_range(),
+        }
+        found = []
+        for key, words, _default in SYNC_WAYS:
+            if self.on[key] and len(who[key]) > 1:
+                alike = next((ways for ways, panes in found if panes == who[key]), None)
+                if alike is None:
+                    found.append(([words.lower()], who[key]))
+                else:
+                    alike.append(words.lower())
+        return [(", ".join(ways), panes) for ways, panes in found]
+
     # ----------------------------------------------------------- view
     def view_settled(self, leader):
         """``leader``'s view is still: the panes following it show the same
@@ -305,6 +335,11 @@ class PaneSync:
         synced = getattr(leader, "_synced_view", None)
         if synced is not None and np.allclose(synced, (ax.get_xlim(), ax.get_ylim()), rtol=0, atol=1e-6):
             return  # the view this pane was given: an echo, not a move
+        self.share_view(leader)
+
+    def share_view(self, leader):
+        """The panes following ``leader`` show the sky area it shows."""
+        leader._synced_view = None  # (its own from now on: back at one it was given, it leads the others there)
         self._give_view(leader, self.followers(leader))
 
     def _give_view(self, leader, panes):
@@ -363,11 +398,7 @@ class PaneSync:
         """``pane`` has a new image: it is reprojected to the sky frame of
         the panes it follows if it is in the other one, then shows what
         they show (the active one first). Returns what there is to say of it."""
-        others = [p for p in self.page.panes if p is not pane]
-        active = self.page.active_pane
-        if active in others:
-            others.remove(active)
-            others.insert(0, active)
+        others = self._others(pane)
         self._take_frame(pane, others)
         viewer = next((p for p in others if self.can_follow(pane, p)), None)
         note = ""
@@ -379,17 +410,13 @@ class PaneSync:
                 shown = f"{across:.0f} pixels" if across >= 1.5 else "one pixel"
                 note = f"{self.page.letter(pane)} is shown whole: what {self.page.letter(viewer)} shows is {shown} of it"
             self.give_regions(viewer, pane)
-        key = pane.range_key()
-        ranger = next(
-            (p for p in others if p.linked and p.current_image_data is not None
-             and getattr(p, "_last_norm_params", None) is not None
-             and p.range_key() == key),
-            None,
-        )
-        if ranger is not None:
-            vmin, vmax = ranger._last_norm_params[:2]
-            self._give_range(vmin, vmax, key, [pane])
+        self._take_range(pane)
         return note
+
+    def _others(self, pane):
+        """The panes but for ``pane``, the active one first."""
+        others = [other for other in self.page.panes if other is not pane]
+        return sorted(others, key=lambda other: other is not self.page.active_pane)
 
     @staticmethod
     def _pixels_in_view(leader, pane):
@@ -505,8 +532,8 @@ class PaneSync:
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
-        that show a cube go as far in theirs."""
-        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: pane.plane_count > 1)
+        that show a cube go as far in theirs, if that has so many."""
+        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane + by < pane.plane_count)
 
     def _step_too(self, leader, step, *can):
         """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
@@ -547,6 +574,22 @@ class PaneSync:
         panes = [pane for pane in self.page.panes if pane is not leader and pane.linked]
         self._give_range(vmin, vmax, leader.range_key(), panes)
 
+    def share_range(self, leader):
+        """The linked panes that the range of ``leader`` is for have it."""
+        shown = getattr(leader, "_last_norm_params", None)
+        if shown is not None and leader.current_image_data is not None:
+            self.range_changed(leader, *shown[:2])
+
+    def _take_range(self, pane):
+        """``pane`` has the range of the linked panes, the active one's first,
+        that is for what it shows."""
+        key = pane.range_key()
+        for other in self._others(pane):
+            shown = getattr(other, "_last_norm_params", None)
+            if other.linked and shown is not None and self._takes_range(other, key):
+                self._give_range(*shown[:2], key, [pane])
+                return
+
     def _give_range(self, vmin, vmax, key, panes):
         """``panes`` whose images the range is of (``key``, a pane's
         range_key) are shown from vmin to vmax."""
@@ -568,11 +611,17 @@ class PaneSync:
             self._busy = False
 
     @staticmethod
-    def _needs_range(pane, vmin, vmax, key):
-        if pane.current_image_data is None or pane.range_key() != key or pane.painted_composite() is not None:
+    def _takes_range(pane, key):
+        """Whether a range that is of ``key`` (a pane's range_key) is one for
+        what ``pane`` shows."""
+        return pane.current_image_data is not None and pane.range_key() == key and pane.painted_composite() is None
+
+    def _needs_range(self, pane, vmin, vmax, key):
+        if not self._takes_range(pane, key):
             return False
         shown = getattr(pane, "_last_norm_params", None)
-        return shown is None or not np.allclose(shown[:2], (vmin, vmax), rtol=1e-9, atol=0)
+        # (one that was given to another pane is as its Min and Max say it: no other range)
+        return shown is None or [f"{end:.6g}" for end in shown[:2]] != [f"{end:.6g}" for end in (vmin, vmax)]
 
     # -------------------------------------------------------- regions
     def region_added(self, leader, region, select=True):
@@ -637,16 +686,15 @@ class PaneSync:
             self._busy = False
 
     def linked(self, pane):
-        """``pane`` was linked: it and the panes it follows show the same
-        regions. It takes theirs (the active pane's, or if it is the active
-        one the first pane's it follows), and they take those only it has."""
-        active = self.page.active_pane
-        if active is not None and active is not pane and self.can_follow(pane, active):
-            source = active
-        else:
-            source = next((p for p in self.page.panes if self.can_follow(pane, p)), None)
+        """``pane`` was linked: it and the panes it follows show the same sky
+        area and the same regions, in one range where that is shared. It takes
+        theirs (the active pane's, or if it is the active one the first pane's
+        it follows), and they take the regions only it has."""
+        self._take_range(pane)
+        source = next((other for other in self._others(pane) if self.can_follow(pane, other)), None)
         if source is None:
             return
+        self._give_view(source, [pane])
         self.give_regions(source, pane)
         theirs = {region.key for region in source.regions}
         for region in pane.regions:
@@ -706,16 +754,15 @@ class PaneSync:
 
 
 # ------------------------------------------------------------- the widgets
-class SyncPopover(QFrame):
+class SyncPopover(Popover):
     """The Synced button's popover: the ways panes follow each other,
     which panes are in sync, Sync all."""
 
     def __init__(self, page, parent=None):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint)
-        self.setObjectName("Card")
+        super().__init__(parent)
         self._page = page
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
+        layout.setContentsMargins(SPACE_L, SPACE_M, SPACE_L, SPACE_M)
         layout.setSpacing(8)
         layout.addWidget(kicker("Panes follow each other on"))
         self.switches = {}
@@ -769,7 +816,7 @@ class SyncPopover(QFrame):
     def show_above(self, button):
         self.refresh()
         self.adjustSize()
-        self.move(button.mapToGlobal(QPoint(0, -self.sizeHint().height() - 6)))
+        self.place_over(button, self.sizeHint().height())
         self.show()
 
 
@@ -867,11 +914,11 @@ class CursorValues(QFrame):
 
 
 def sync_button(page):
-    """The canvas bar's Synced button, opening the popover."""
-    button = QPushButton()
-    button.setObjectName("NavButton")
+    """The canvas bar's Synced button, opening the popover. (A tool button is
+    never squeezed in a crowded bar, as a NavButton is.)"""
+    button = QToolButton()
+    button.setAutoRaise(True)
+    button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
     button.setToolTip("How the panes follow each other, and which do")
-    # Never squeezed to a sliver in a crowded bar: room for the icon and A B C D E F
-    button.setMinimumWidth(button.fontMetrics().horizontalAdvance("A B C D E F") + 40)
     button.clicked.connect(lambda: page.sync_popover.show_above(button))
     return button

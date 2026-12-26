@@ -79,6 +79,7 @@ FONT_HEADLINE = 21  # the empty canvas's one line
 SPACE_XS, SPACE_S, SPACE_M, SPACE_L = 4, 8, 12, 16
 CONTROL_HEIGHT = 28  # of a button or input, border included, in pixels
 STATUS_DOT = 7  # the diameter of a status bar button's dot, in pixels
+TAB_APART = 18  # between a tab's word and the next one's, in pixels
 RADIUS = 6  # of every rounded corner (controls)
 RADIUS_LG = 8  # of containers: segmented groups, cards, menus
 FONT_FAMILY = "'Inter', 'Noto Emoji', 'Segoe UI', -apple-system, Arial, sans-serif"
@@ -131,7 +132,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   NavList         a QListWidget of sections in a Sidebar
 #   Console         a QPlainTextEdit of log text, monospace
 #   QuietLog        a QTextEdit of small log lines, no frame or fill
-#   PickerPopup     the date picker's popup (ui/date_picker.py paints its ground)
+#   Popover         ui.widgets.Popover, a small window over the page (it paints its ground)
 #   PickerTitle     its month / year title, a flat button
 #   PickerArrow     its earlier / later buttons
 #   PickerRule      the line above its time row
@@ -165,6 +166,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   PathSuggestions the QFrame that drops down under it while a path is typed: the
 #                   folders that complete it in a list, or a note
 #   PlaceRow        a flat row button of a places column (current="true": the folder shown)
+#   FocusRing       the QFrame round the control that Tab came to (ui/focus_ring.py)
 #   CommandPalette  the QFrame of the command palette: a field with no frame of its own
 #                   over a list whose rows its delegate paints
 #   PanelSplitter   a QSplitter between a window's columns, one of them dragged wider or
@@ -222,7 +224,7 @@ ROLES = (
     "NavList",
     "Console",
     "QuietLog",
-    "PickerPopup",
+    "Popover",
     "PickerTitle",
     "PickerArrow",
     "PickerRule",
@@ -252,6 +254,7 @@ ROLES = (
     "PathEdit",
     "PathSuggestions",
     "PlaceRow",
+    "FocusRing",
     "CommandPalette",
     "PanelSplitter",
     "FileList",
@@ -264,19 +267,19 @@ ROLES = (
 # The panes of a compare page, A to F: (background, letter) of each badge.
 # Six hues at six brightnesses, from the lightest to the darkest, so the
 # panes tell apart by brightness as well as hue, with the letter always
-# there.
+# there, which is read on every one of them (4.5:1).
 PANE_COLORS_DARK = (
     ("#e8c547", "#161826"),
     ("#c9a0dc", "#161826"),
     ("#7aa2ff", "#161826"),
-    ("#d9603b", "#f5f4ff"),
-    ("#3d8a5c", "#f5f4ff"),
+    ("#d9603b", "#161826"),
+    ("#377c53", "#f5f4ff"),
     ("#5a4a9c", "#f5f4ff"),
 )
 PANE_COLORS_LIGHT = (
     ("#d4a712", "#1d1f2b"),
-    ("#9a6bc2", "#ffffff"),
-    ("#4d7be0", "#ffffff"),
+    ("#915ebd", "#ffffff"),
+    ("#3d6fdd", "#ffffff"),
     ("#bf4a28", "#ffffff"),
     ("#2b6d45", "#ffffff"),
     ("#443683", "#ffffff"),
@@ -323,6 +326,7 @@ DARK_PALETTE = {
     "highlight": "#9b8fdc",  # the accent (a little above Nocturne's #9184d9, for AA on raised grounds)
     "highlight_hover": "#b5abfc",  # accent-400
     "highlight_soft": "#423a6a",  # accent-800: fills behind the accent, histogram bars within the range
+    "highlight_on_soft": "#b5abfc",  # accent-400: the accent as text on that (what is quiet there is text_strong)
     "highlight_deep": "#5d5294",  # accent-700: a switch's track when on
     "highlight_knob": "#e7e5fe",  # accent-200: a switch's knob when on
     "slider_handle": "#e7e5fe",  # the gamma slider's knob, the histogram's range lines
@@ -403,7 +407,8 @@ LIGHT_PALETTE = {
     "disabled": "#b2b6ca",
     "highlight": "#6a5fb8",  # the accent: outlines, kickers, the tab underline
     "highlight_hover": "#5d5294",
-    "highlight_soft": "#c9c3f0",  # histogram bars within the range
+    "highlight_soft": "#c9c3f0",  # a chosen row, histogram bars within the range
+    "highlight_on_soft": "#4a4180",  # the accent as text on that (what is quiet there is text_strong)
     "highlight_deep": "#9184d9",  # a switch's track when on
     "highlight_knob": "#4a4180",  # a switch's knob when on (assets/switch_on_light.svg)
     "slider_handle": "#4a4180",  # the gamma slider's knob, the histogram's range lines
@@ -610,7 +615,7 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QLabel#StepNumber {{
         background-color: {p['highlight_soft']};
-        color: {p['highlight_hover']};
+        color: {p['highlight_on_soft']};
         font-weight: 600;
         border-radius: 14px;
         min-width: 28px;
@@ -816,7 +821,7 @@ def get_stylesheet(palette, is_dark=True):
         border: none;
         border-radius: {RADIUS_LG}px;
     }}
-    QFrame#StartRow:hover, QFrame#StartRow:focus, QFrame#RecentRow:hover, QFrame#RecentRow:focus {{
+    QFrame#StartRow:hover, QFrame#RecentRow:hover {{
         background-color: {p['hover']};
     }}
     QFrame#ChoiceRow {{
@@ -827,7 +832,7 @@ def get_stylesheet(palette, is_dark=True):
     QFrame#ChoiceRow[live="true"]:hover {{
         background-color: {p['hover']};
     }}
-    QFrame#ChoiceRow:focus {{
+    QFrame#ChoiceRow[chosen="true"] {{
         background-color: {p['highlight_soft']};
         border-color: {p['highlight']};
     }}
@@ -844,6 +849,9 @@ def get_stylesheet(palette, is_dark=True):
     }}
     QFrame#LayerRow:focus {{
         border-color: {p['highlight']};
+    }}
+    QFrame#ChoiceRow[chosen="true"] QLabel#Meta, QFrame#LayerRow[own="true"] QLabel#Meta {{
+        color: {p['text_strong']};
     }}
     QFrame#LayerRow[own="true"] QLabel:disabled {{
         color: {p['text_secondary']};
@@ -1122,7 +1130,7 @@ def get_stylesheet(palette, is_dark=True):
         font-family: {MONO_FAMILY};
         font-size: {FONT_SMALL}pt;
     }}
-    QFrame#PickerPopup {{
+    QFrame#Popover {{
         background-color: transparent;
         border: none;
     }}
@@ -1509,6 +1517,13 @@ def get_stylesheet(palette, is_dark=True):
         margin: {SPACE_XS}px {SPACE_XS}px;
     }}
 
+    /* ===== Where the keys are ===== (ui/focus_ring.py; the inputs below say it by their edge) */
+    QFrame#FocusRing {{
+        background-color: transparent;
+        border: 2px solid {p['highlight']};
+        border-radius: {RADIUS + 3}px;
+    }}
+
     /* ===== Inputs ===== */
     QLineEdit, QSpinBox, QDoubleSpinBox, QComboBox,
     QDateEdit, QTimeEdit, QDateTimeEdit {{
@@ -1793,7 +1808,7 @@ def get_stylesheet(palette, is_dark=True):
         background: transparent;
         color: {p['text_secondary']};
         padding: {SPACE_S}px 0px;
-        margin-right: {SPACE_L + 2}px;
+        margin-right: {TAB_APART}px;
         font-size: {FONT_SMALL}pt;
         font-weight: 500;
         border: none;

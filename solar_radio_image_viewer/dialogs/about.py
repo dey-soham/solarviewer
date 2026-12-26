@@ -11,6 +11,7 @@ from PyQt5.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
 from .. import __version__
 from ..crash_handler import get_library_versions
+from ..ui.geometry import needed_height
 from ..ui.icons import get_resource_path
 from ..ui.styles import SPACE_L, SPACE_M, SPACE_XS, themed
 from ..ui.widgets import button_bar, dialog_layout
@@ -115,4 +116,5 @@ class AboutDialog(QDialog):
         box, buttons = button_bar(secondary=("Close", self.accept))
         body.addWidget(box)
         layout.addWidget(content, 1)
+        self.setMinimumHeight(needed_height(self, self.minimumWidth()))
         buttons["Close"].setFocus()  # (not the first text that can be copied)

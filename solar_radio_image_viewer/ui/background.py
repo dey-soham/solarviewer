@@ -185,6 +185,7 @@ class _WaitDialog(QDialog):
         spinner.show()
         row.addWidget(spinner, 0, Qt.AlignTop)
         self.text = QLabel(label)
+        self.text.setTextFormat(Qt.PlainText)  # (it names files)
         self.text.setWordWrap(True)
         row.addWidget(self.text, 1)
         layout.addLayout(row)

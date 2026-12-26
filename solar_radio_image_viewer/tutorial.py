@@ -1051,7 +1051,8 @@ SECTIONS = (
             "**Coordinate grid**, **Sun grid** and **Scale bar** on or off in every pane. **Apply to "
             "all panes** (there, and in the **Editing** row over the inspector's tabs) gives every "
             "pane the active pane's colormap, stretch, gamma and overlays with their settings (not "
-            "its contours), and its range where the Stokes product and unit match.",
+            "its contours), and its range where the Stokes product and unit match. A difference and "
+            "a composite have colours of their own, which stay.",
         )),
         Heading("The values side by side"),
         Para("**Values at cursor**, under the cursor readout, gives the value under the pointer in "

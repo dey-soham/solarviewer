@@ -194,6 +194,7 @@ class ServerList(QWidget):
     and Down choose, F2 renames, Delete deletes and the menu key opens the
     menu (Enter connects, as anywhere in the dialog)."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
     keyPressed = pyqtSignal(int)
     menuRequested = pyqtSignal()
     focusChanged = pyqtSignal()

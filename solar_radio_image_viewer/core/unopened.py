@@ -133,7 +133,7 @@ class Unopened(Stead):
     def facts(self):
         """What the title of the image says, each for itself."""
         header, record = self._cached_fits_header or {}, self._cached_csys_record or {}
-        asked = self.shown_name(), self.planes(), self.plane, self.compared
+        asked = self.shown_name(), self.planes(), self.plane, self.difference_of()
         title, _time = self._title_and_time(self._cached_fits_flag, header, record, *asked)
         return self._full_title(title, self.stokes_combo.currentText()).split(" · ")
 
@@ -146,7 +146,9 @@ class Unopened(Stead):
         self.native_view = opened.native
         self._planes, self.plane = opened.planes, opened.plane
         self._plane_read = read.planes, read.plane
-        self.compared, self.not_compared = read.compared, read.refused
+        made = self.difference is not None
+        self.compared, self.saved_as = (read.compared, None) if made else (None, read.compared)
+        self.not_compared = read.refused
         self.stokes_combo = _Chosen(read.stokes)
 
         self.current_image_data = read.pix

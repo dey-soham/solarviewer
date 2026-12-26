@@ -107,6 +107,8 @@ def facts_of(composite, images, place, time=None):
     ``time`` is the one for its title, None that of the last layer: the
     highest frequency."""
     count = len(composite.layers)
+    # (what is read may be another channel of a cube than the layer was made of)
+    frequencies = [getattr(image, "frequency", None) or layer.frequency for layer, image in zip(composite.layers, images)]
     problems = [_problem(image, place, composite.kind == "polarization" and i == 1) for i, image in enumerate(images)]
     images = [None if problem else image for image, problem in zip(images, problems)]
     held = composite.held if composite.held and len(composite.held) == len(images) else [None] * len(images)
@@ -126,12 +128,11 @@ def facts_of(composite, images, place, time=None):
             finer = max(finer, outer)
     over = any(picture.shown and not drawn.error for picture, drawn in zip(composite.pictures, pictures))
 
-    frequencies = [layer.frequency or (image and image.frequency) for layer, image in zip(composite.layers, images)]
     ranges, one_scale = _ranges(composite, images[:count], frequencies, over)
     layers = []
     for i, (layer, image) in enumerate(zip(composite.layers, images)):
         if image is None:
-            layers.append(Drawn(error=problems[i], frequency=layer.frequency))
+            layers.append(Drawn(error=problems[i], frequency=frequencies[i]))
             continue
         of_v = composite.kind == "polarization" and i == 1
         shown = _typed(layer, held[i] or ranges[i])
@@ -159,7 +160,7 @@ def why_not_one_scale(composite, images):
     if composite.kind != "frequencies":
         return "" if composite.kind == "times" else "Only images at several frequencies or times go on one scale"
     read = [
-        (image, layer.frequency or image.frequency)
+        (image, image.frequency or layer.frequency)
         for layer, image in zip(composite.layers, images)
         if layer.shown and isinstance(image, LayerImage)
     ]

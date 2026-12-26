@@ -30,7 +30,7 @@ from ...remote.browser_parts import ElidedLabel, icon
 from ...ui.activity import ActivityLabel
 from ...ui.icons import launcher_icon
 from ...ui.styles import SPACE_L, SPACE_M, SPACE_S, set_tone, theme_manager
-from ...ui.widgets import segmented
+from ...ui.widgets import as_typed, segmented
 
 logger = logging.getLogger(__name__)
 
@@ -443,7 +443,7 @@ class _Line(ElidedLabel):
 
     def setText(self, text):
         super().setText(text)
-        self.setToolTip(text)
+        self.setToolTip(as_typed(text))
 
 
 class PreviewPanel(QWidget):

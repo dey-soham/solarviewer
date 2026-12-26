@@ -107,6 +107,7 @@ from .processing.series_pool import series_pool
 from .processing.image_meta import disk_asked_once, flux_scale
 from .processing.stokes import SUN_RADIUS_ARCMIN, sun_limit, uses_rms
 from .ui.errors import ask, say_image_needed, show_error
+from .ui.tab_order import ReadingOrder
 from .processing.plot_style import (
     DEFAULT_BEAM_STYLE,
     DEFAULT_GRID_STYLE,
@@ -845,7 +846,7 @@ class SolarRadioImageTab(
         handed it for its step, if any. A difference has a look of its own,
         which no preset is for."""
         mw = self.window()
-        difference = self.compared is not None
+        difference = self.difference_of() is not None
         auto_presets = (
             hasattr(mw, "auto_preset_act") and mw.auto_preset_act.isChecked() and not difference
         )
@@ -909,7 +910,7 @@ class SolarRadioImageTab(
             self.show_range(low, high)
             return
 
-        if self.compared is None:  # (a difference's reaches as far to both sides)
+        if self.difference_of() is None:  # (a difference's reaches as far to both sides)
             vmin_val, vmax_val = max(vmin_val, dmin), min(vmax_val, dmax)
         if vmax_val <= vmin_val:
             vmax_val = vmin_val + 1e-6
@@ -1240,6 +1241,7 @@ class SolarRadioImageViewerApp(
     PresetMenuMixin,
     DifferenceMenuMixin,
     RemoteModeMixin,
+    ReadingOrder,
     QMainWindow,
 ):
     pane_changed = pyqtSignal()  # another pane is the active one, or it has another image

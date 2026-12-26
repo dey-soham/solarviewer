@@ -128,7 +128,7 @@ class SourcePositionPage(CurvesPage):
             self._choose_axis,
         )
         top = QVBoxLayout()
-        top.setContentsMargins(SPACE_L, SPACE_L, SPACE_M, 0)
+        top.setContentsMargins(SPACE_L, SPACE_L, 0, 0)
         top.setSpacing(SPACE_M)
         for widget in (kicker("Plot against"), against):
             top.addWidget(widget)

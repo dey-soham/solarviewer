@@ -62,7 +62,8 @@ AUTO_RANGES = {
 @dataclass(frozen=True)
 class Preset:
     label: str
-    range: Union[str, Tuple[float, float]]  # compute_range mode or fixed range
+    # compute_range mode or fixed range; None: the usual one of what its filters leave
+    range: Union[str, Tuple[float, float], None]
     stretch: str
     cmap: str  # preferred colormap
     fallback_cmap: Optional[str]  # used if cmap is missing; None keeps current
@@ -193,6 +194,10 @@ INSTRUMENTS = {
 }
 
 
+# What only the presets have is drawn as it is given, be it wider than the data
+_AS_GIVEN = {preset.range for one in INSTRUMENTS.values() for preset in one.presets.values()} - set(AUTO_RANGES)
+
+
 def _normalize_variant(variant):
     if isinstance(variant, str):
         return int(variant) if variant.isdigit() else variant.upper()
@@ -235,8 +240,9 @@ class PresetsMixin:
     Host attributes/methods used:
 
     ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
-    ``compared``, ``current_header``, ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
-    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
+    ``current_header``, ``current_image_data``, ``current_rms_box``, ``difference_of``, ``display_data``,
+    ``display_unit``, ``gamma_entry``,
+    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
@@ -286,6 +292,20 @@ class PresetsMixin:
             note = "the whole range, as nearly every pixel has the same value"
         return vmin, vmax, note
 
+    def take_range(self, mode):
+        """Put the range by a compute_range mode into its boxes, and mark
+        that. Returns (vmin, vmax) as it is to be drawn, and what else is to
+        be said of it."""
+        vmin, vmax, note = self.range_by(mode)
+        in_data = self.set_range(vmin, vmax)
+        if in_data and mode in _AS_GIVEN:
+            self.show_range(vmin, vmax)
+        else:
+            # (the plot takes what the boxes show: the range clamped to the data)
+            vmin, vmax = in_data or (vmin, vmax)
+        self.show_range_preset(mode)
+        return vmin, vmax, note
+
     def range_words(self, vmin, vmax):
         """A display range as the status bar says it."""
         unit = self.display_unit()
@@ -299,10 +319,7 @@ class PresetsMixin:
 
         # (also part of a load, so nothing here may stop short of the plot)
         with busy("Setting the display range…", self):
-            vmin, vmax, note = self.range_by(mode)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            self.show_range_preset(mode)
+            vmin, vmax, note = self.take_range(mode)
             self.plot_image(
                 vmin, vmax, self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()
             )
@@ -325,13 +342,16 @@ class PresetsMixin:
     def _apply_preset(self, preset, vrange=None):
         self.set_background_subtraction(preset.background, redraw=False)
         self.set_radial_filter(preset.radial, redraw=False)
+        rule = None
         if vrange is None:
-            vmin, vmax, _note = self.range_by(preset.range)
-            self.set_range(vmin, vmax)
+            rule = preset.range or self.usual_range()
+            vmin, vmax, _note = self.range_by(rule)
+            in_data = self.set_range(vmin, vmax)
+            if preset.range is None:  # (as every range that is found; one of a preset is drawn as it is given)
+                vmin, vmax = in_data or (vmin, vmax)
         else:
             vmin, vmax = vrange
-        own = vrange is None and isinstance(preset.range, str)
-        self.show_range_preset(preset.range if own else None)
+        self.show_range_preset(rule)
 
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
         cmap = resolve_cmap(preset, self.cmap_combo.currentText())
@@ -372,6 +392,15 @@ class PresetsMixin:
         window = self.window()
         return hasattr(window, "auto_preset_act") and window.auto_preset_act.isChecked()
 
+    def own_preset(self):
+        """The preset the image opens with, that of its instrument, or None:
+        there is none, it is a difference, or presets are not applied on
+        opening."""
+        if self.difference_of() is not None or not self._presets_automatic():
+            return None
+        match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
+        return None if match is None else get_preset(*match)
+
     def note_opened_display(self, held=None):
         """Remember how the image just loaded was opened, for Reset: with
         its instrument's preset (when presets are applied on opening),
@@ -388,13 +417,10 @@ class PresetsMixin:
                 self.radial_filter, self.background_subtracted,
             )
             return
-        match = None
-        if self._presets_automatic() and self.compared is None:
-            match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
-        if match is None:
+        preset = self.own_preset()
+        if preset is None:
             self._opened_display = Preset("", self.usual_range(), stretch, cmap, None, self._current_gamma())
             return
-        preset = get_preset(*match)
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
         self._opened_display = Preset(
             preset.label, preset.range, preset.stretch, resolve_cmap(preset, cmap), None, gamma,
@@ -410,7 +436,7 @@ class PresetsMixin:
             return
         if not isinstance(opened.range, str) and getattr(self, "_range_stokes", None) != self._opened_product:
             # Numbers are of the Stokes product they were given for
-            opened = replace(opened, range=self.usual_range())
+            opened = replace(opened, range=None)
         with busy("Resetting the display…", self):
             self._apply_preset(opened)
         if self.window():
@@ -438,7 +464,7 @@ class PresetMenuMixin:
     def _add_preset_actions(self, preset_menu):
         from PyQt5.QtWidgets import QAction, QMenu
 
-        def add_action(menu, label, status_tip, shortcut, method_name, *args):
+        def add_action(menu, label, status_tip, shortcut, needs, method_name, *args):
             action = QAction(label, self)
             if shortcut:
                 action.setShortcut(shortcut)
@@ -447,10 +473,10 @@ class PresetMenuMixin:
                 lambda checked=False: self._apply_to_current_tab(method_name, *args)
             )
             menu.addAction(action)
-            self.needs(action, ONE_IMAGE_NEEDED)
+            self.needs(action, needs)
 
         for mode, auto in AUTO_RANGES.items():
-            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, "apply_auto_range", mode)
+            add_action(preset_menu, auto.name, auto.tip, auto.shortcut, ONE_IMAGE_NEEDED, "apply_auto_range", mode)
         preset_menu.addSeparator()
 
         for name, inst in INSTRUMENTS.items():
@@ -463,6 +489,7 @@ class PresetMenuMixin:
                     inst.variant_names.get(variant) or inst.variant_label.format(variant),
                     f"Set display range and colormap for {preset.label}",
                     inst.shortcuts.get(variant),
+                    (ITSELF_NEEDED, ONE_IMAGE_NEEDED),  # (a difference has a look of its own)
                     "apply_instrument_preset",
                     name,
                     variant,

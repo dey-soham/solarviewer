@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
 
 from .icons import launcher_icon, themed_icon
 from .styles import SPACE_S, SPACE_XS, set_tone, theme_manager, themed
-from .widgets import PercentEdit, kicker, link_button, segmented
+from .widgets import PercentEdit, as_typed, kicker, link_button, segmented
 
 ROW_HEIGHT = 22
 SWATCH = 14
@@ -287,6 +287,8 @@ class LayerRow(QFrame):
     """An image of the composite: the eye that hides it, its colour, its name
     and its value. A click makes it the image of the pane."""
 
+    marks_focus = True  # (ui.focus_ring lays no ring round it)
+
     def __init__(self, block):
         super().__init__(block)
         self.setObjectName("LayerRow")
@@ -340,7 +342,7 @@ class LayerRow(QFrame):
         self.value.setObjectName("Mono" if line.drawn else "Meta")
         set_tone(self.value, "warning" if line.value and not line.drawn and not line.busy else None)
         self.stop_button.setVisible(line.busy)
-        self.setToolTip(line.tip)
+        self.setToolTip(as_typed(line.tip))
         self.value.setToolTip(line.value_tip)
         self.setAccessibleName(" ".join(filter(None, (line.name, line.offset, line.value))))
         self.setProperty("own", line.own)

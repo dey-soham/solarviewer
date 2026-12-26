@@ -63,6 +63,7 @@ from .browser_parts import (
     header_rows,
     icon,
     left_out_text,
+    no_key,
     pixmap,
     size_text,
     waited,
@@ -74,7 +75,7 @@ from .transfer import TransferLine
 from ..ui.errors import ask, show_warning
 from ..ui.geometry import fit_to_screen, move_alone
 from ..ui.styles import set_hand_cursor, theme_manager
-from ..ui.widgets import segmented
+from ..ui.widgets import as_typed, segmented
 
 logger = logging.getLogger(__name__)
 
@@ -1492,7 +1493,7 @@ class RemoteFileBrowser(QDialog):
 
         def named(text, name):
             # (the button stays a button's width; the whole name is in Selected)
-            return text.format(elide_name(name, metrics, 220))
+            return text.format(no_key(elide_name(name, metrics, 220)))
 
         if self.pick == "folder":
             if entry is not None and kind in FOLDERS:
@@ -1520,7 +1521,7 @@ class RemoteFileBrowser(QDialog):
             tip = "This folder could not be opened"
         else:
             tip = "Select an image first" if entry is None else hint
-        self.open_button.setToolTip(tip)
+        self.open_button.setToolTip(as_typed(tip))
         self.hint_label.setText(hint)
 
     # ----------------------------------------------------------- details ----

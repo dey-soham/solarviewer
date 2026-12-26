@@ -29,7 +29,6 @@ from ..processing.image_meta import (
 from ..processing.maps import beam_arcsec
 from ..processing.planes import header_of, info_of
 from ..processing.prefetch import image_prefetcher
-from ..processing.ranges import compute_range
 from ..processing.image_data import (
     ImageNotShown,
     ImageUnreadable,
@@ -88,15 +87,15 @@ class LoadingMixin:
 
     Host attributes/methods used:
 
-    ``about_the_middle``, ``_against``, ``_cached_imagename``,
+    ``_against``, ``_cached_imagename``,
     ``go_over_to_look``, ``_is_already_hpc``, ``contour_layers``,
     ``current_roi``, ``downsample_toggle``, ``give_up_measuring``,
     ``helioviewer_btn``, ``hpc_btn``, ``imagename``, ``measured_points``,
     ``noaa_events_btn``, ``_plane_to_read``,
-    ``schedule_plot``, ``set_range``,
+    ``schedule_plot``,
     ``show_beam_checkbox``, ``show_image_stats``, ``show_status_message``,
     ``source_path``, ``stokes_combo``, ``stokes_picker``,
-    ``_take_comparison``, ``_take_plane``, ``tb_btn``, ``threshold``,
+    ``_take_comparison``, ``_take_plane``, ``take_range``, ``tb_btn``, ``threshold``,
     ``usual_range``
     """
 
@@ -427,16 +426,10 @@ class LoadingMixin:
                 self.stokes_combo.blockSignals(False)
             return
 
-        data = self.current_image_data
-        if data is not None:
+        if self.current_image_data is not None:
             self.go_over_to_look(None)  # (the other image may lack the product)
             dropped = self.keep_display_filters()
-            rule = self.usual_range()
-            dmin, dmax = self.about_the_middle(*compute_range(data, rule))
-            self.set_range(dmin, dmax)
-            # (the range of what is drawn, unless a filter changes that)
-            plain = self.radial_filter == "off" and not self.background_subtracted
-            self.show_range_preset(rule if plain else None)
+            dmin, dmax, _note = self.take_range(self.usual_range())
             self.plot_from_controls()
 
             self.show_status_message(

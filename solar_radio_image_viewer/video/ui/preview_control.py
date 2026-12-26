@@ -12,7 +12,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from ...ui.widgets import DecimalSpinBox, NumberEdit
+from ...ui.widgets import DecimalSpinBox, NumberEdit, as_typed
 from ..titles import file_name
 from .preview import frame_point_to_region, zoom_region
 
@@ -117,7 +117,7 @@ class PreviewMixin:
         # The frame shown is the reference for presets and region selection
         self.reference_image = files[index]
         panel.frame_label.setText(f"{index + 1:,} / {len(files):,}")
-        panel.frame_label.setToolTip(files[index])
+        panel.frame_label.setToolTip(as_typed(files[index]))
 
         if panel.image_label.pixmap() is None:
             panel.show_message("")  # (that there was nothing to show: there is now, and it is on its way)

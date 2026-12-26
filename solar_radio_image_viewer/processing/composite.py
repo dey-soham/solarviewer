@@ -82,7 +82,7 @@ class Layer(NamedTuple):
     # Which plane of a cube, by its number from 0: counted along the first of
     # its axes that are neither the sky's nor Stokes, then along the next
     plane: int = 0
-    frequency: Optional[float] = None  # Hz; None: what the file says of it
+    frequency: Optional[float] = None  # Hz, to find its images by; what is said of one is what its file says
     offset: float = 0  # how long after the composite's time an image is wanted, in seconds (of "times")
     colour: str = ""  # "#rrggbb", given by new_composite
     shown: bool = True

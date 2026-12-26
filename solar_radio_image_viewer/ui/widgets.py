@@ -14,6 +14,8 @@ Pieces every window is built from, so they all read the same way.
 - ``vrule``: a short vertical line between groups in a bar
 - ``empty_note``: what an area without content says, in the middle of it
 - ``ElidedLabel``: a label that shortens its text with "…" to fit, never cut
+- ``as_typed``: a file's name, or other words that are not ours, for a tooltip
+  or a message
 - ``PathEdit``: a line edit for a path, which shows a long one whole at both
   ends ("/home/…/image.fits") while it is not being typed in
 - ``NumberEdit``: a line edit for a number of any size, kept in full
@@ -22,14 +24,15 @@ Pieces every window is built from, so they all read the same way.
 - ``StatusDotButton``: a status bar button led by a green or red dot
 - ``ScrollPage``: a page of controls that scrolls where there is no room for
   all of it
+- ``Popover``: a small window over the page, for what a button is about
 - ``key_caps``: a keyboard shortcut drawn as keys
 """
 
 import math
 import re
 
-from PyQt5.QtCore import QEvent, QObject, QPointF, QRegExp, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QRegExpValidator, QValidator
+from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, QRegExp, QSize, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QPainter, QPalette, QPen, QRegExpValidator, QValidator
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -53,7 +56,7 @@ from PyQt5.QtWidgets import (
 )
 
 from .geometry import fit_width_to_text
-from .styles import SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
+from .styles import RADIUS_LG, SPACE_L, SPACE_M, SPACE_S, SPACE_XS, STATUS_DOT, set_tone, theme_manager
 
 
 def dialog_layout(dialog):
@@ -66,10 +69,11 @@ def dialog_layout(dialog):
 
 def button_bar(primary=None, secondary=None, extras=(), parent=None):
     """A dialog's buttons: ``primary`` ("Apply", slot) is the main action,
-    outlined in the accent and what Enter presses; ``secondary`` ("Cancel", slot)
-    closes or cancels; ``extras`` [("Reset", slot), ...] are other actions,
-    kept to the left, with ``secondary`` then ``primary`` at the right (the
-    stylesheet's button-layout, the same on every platform).
+    outlined in the accent and what Enter presses (but for a button that Tab
+    came to: ui.focus_ring); ``secondary`` ("Cancel", slot) closes or
+    cancels; ``extras`` [("Reset", slot), ...] are other actions, kept to the
+    left, with ``secondary`` then ``primary`` at the right (the stylesheet's
+    button-layout, the same on every platform).
 
     Returns (box, buttons) with ``buttons`` the created QPushButtons by
     their text, for enabling, hiding or renaming later.
@@ -254,6 +258,13 @@ def empty_page(note, button):
     return page
 
 
+def with_widest_digits(metrics, text):
+    """``text`` with the widest digit for each of its digits: what to measure
+    for the room of a text with a time in it. With the width of its own digits
+    its neighbours would move to and fro as images are played."""
+    return re.sub(r"[0-9]", max("0123456789", key=metrics.horizontalAdvance), text)
+
+
 def elided_path(metrics, path, width):
     """``path`` as it fits in ``width``: the name at its end whole, and of
     the folders before it as many of the last as fit, whole, with the first
@@ -277,6 +288,14 @@ def elided_path(metrics, path, width):
     return "…" + slash + name
 
 
+def as_typed(text):
+    """``text``, which holds words that are not ours (the name of a file or a
+    folder, say), for a tooltip or a message: Qt takes a "<b>" in one for
+    formatting, unless its signs are written out. A label is told so once and
+    for all: ``setTextFormat(Qt.PlainText)``."""
+    return Qt.convertFromPlainText(text) if Qt.mightBeRichText(text) else text
+
+
 class ElidedLabel(QLabel):
     """A label of one line that gives way to its neighbours: text too long
     for it is shortened with "…" (in the ``mode``'s place: the middle keeps
@@ -286,6 +305,7 @@ class ElidedLabel(QLabel):
 
     def __init__(self, text="", role=None, mode=Qt.ElideMiddle, least=4, parent=None):
         super().__init__(parent)
+        self.setTextFormat(Qt.PlainText)
         if role:
             self.setObjectName(role)
         self._full = ""
@@ -341,7 +361,7 @@ class ElidedLabel(QLabel):
         shown = self.elided(self._mode, self.width())
         self.setText(shown)
         if self._own_tip:  # (the whole text, only while some of it is hidden)
-            super().setToolTip(self._full if shown != self._full else "")
+            super().setToolTip(as_typed(self._full) if shown != self._full else "")
 
 
 class PathEdit(QLineEdit):
@@ -693,7 +713,9 @@ class StatusDotButton(QPushButton):
 class ScrollPage(QScrollArea):
     """``body``, scrolling up and down where there is no room for all of it.
     While there is something to scroll the wheel scrolls, whatever it is
-    over: the values of the controls that come under the pointer keep."""
+    over: the values of the controls that come under the pointer keep. The
+    scroll bar stands in the right margin of the body, SPACE_M or more, so that
+    what is in it does not move as the bar comes and goes."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
 
@@ -703,6 +725,8 @@ class ScrollPage(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
+        self._taken = 0  # of the body's right margin, by the bar
+        self.verticalScrollBar().rangeChanged.connect(self._make_room)
         self.setWidget(body)
         self._guard()
 
@@ -712,6 +736,15 @@ class ScrollPage(QScrollArea):
                 control.installEventFilter(self)  # (once, however often)
                 if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
                     control.setFocusPolicy(Qt.StrongFocus)
+
+    def _make_room(self, *_):
+        body = self.widget()
+        if body is None or body.layout() is None or self.scrolls() == bool(self._taken):
+            return
+        left, top, right, bottom = body.layout().getContentsMargins()
+        right += self._taken
+        self._taken = max(min(self.verticalScrollBar().sizeHint().width(), right - 2), 0) if self.scrolls() else 0
+        body.layout().setContentsMargins(left, top, right - self._taken, bottom)
 
     def scrolls(self):
         """Whether there is something to scroll."""
@@ -739,6 +772,33 @@ class Ground(QWidget):
 
     def focusInEvent(self, event):
         self.heir.setFocus(event.reason())
+
+
+class Popover(QFrame):
+    """A small window over the page with what a button is about. It goes with a
+    click beside it and with Esc. It is clear and paints its own ground, that
+    of the menus: Qt fills a window out to its corners, and round ones would
+    lie on a square."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        self.setObjectName("Popover")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+
+    def paintEvent(self, _event):
+        palette = theme_manager.palette
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setBrush(QColor(palette["surface_elevated"]))
+        painter.setPen(QPen(QColor(palette["border_light"]), 1))
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), RADIUS_LG, RADIUS_LG)
+        painter.end()
+
+    def place_over(self, button, height, right=False):
+        """Stand over the ``button``, ``height`` high, with their left edges in
+        line, or the ``right`` ones."""
+        corner = button.mapToGlobal(QPoint(button.width() if right else 0, 0))
+        self.move(corner.x() - (self.width() if right else 0), corner.y() - height - SPACE_S)
 
 
 def key_parts(key):

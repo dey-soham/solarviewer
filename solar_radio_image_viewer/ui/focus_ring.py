@@ -1,0 +1,201 @@
+"""
+The ring round the control that has the keys, and what Enter does there.
+
+Tab and Shift+Tab go from control to control, and where they come to has to
+be seen. Fields and drop-down lists say it with the accent on their own edge
+(ui/styles.py), some of our widgets in a way of their own (``marks_focus =
+True``), and everything else, from a button to a plot, with this ring round
+it. It comes with the keyboard and goes with a click: with the mouse, nobody
+needs it. It stands in for the mark of Qt's style, a shade behind the words
+of a button that is hardly to be seen, and that tool buttons, sliders and
+lists do not have.
+
+A button with the ring is the one Enter presses, as Space does. Qt gives
+Enter to the main button of the window instead, whatever button has the keys:
+Tab to Cancel and Enter had the settings applied, or the download begun.
+"""
+
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QObject, QRect, Qt, pyqtSignal
+from PyQt5.QtWidgets import (
+    QAbstractScrollArea,
+    QAbstractSpinBox,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QFrame,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QRadioButton,
+    QTabBar,
+    QToolButton,
+)
+
+from .qt_exit import before_qt_exit
+from .styles import TAB_APART
+
+REACH = 3  # pixels from a control's edge to the ring's outer one: its line, and one free between them
+
+
+def marks_itself(widget):
+    """Whether ``widget`` shows that it has the keys without the ring."""
+    return isinstance(widget, (QLineEdit, QAbstractSpinBox, QComboBox)) or getattr(widget, "marks_focus", False)
+
+
+def part_with_keys(widget):
+    """The part of ``widget`` the keys go to: a tab, or as much as is drawn
+    of a control wider than its words."""
+    if isinstance(widget, QTabBar) and widget.count():
+        return widget.tabRect(widget.currentIndex()).adjusted(0, 0, -TAB_APART, 0)
+    if isinstance(widget, (QCheckBox, QRadioButton, QLabel)):
+        drawn = widget.sizeHint().boundedTo(widget.size())
+        return QRect(0, (widget.height() - drawn.height()) // 2, drawn.width(), drawn.height())
+    return widget.rect()
+
+
+def in_sight(widget, part):
+    """``part`` of ``widget`` in its window's coordinates, as far as the
+    window shows it: a page that scrolls cuts it off."""
+    while not widget.isWindow():
+        part = part.translated(widget.pos()) & widget.parentWidget().rect()
+        widget = widget.parentWidget()
+    return part
+
+
+def main_button(window):
+    """The button of ``window`` that Enter presses from anywhere in it, or None."""
+    return next((button for button in window.findChildren(QPushButton) if button.isDefault()), None)
+
+
+class FocusRing(QFrame):
+    """The ring itself, over the contents of the window its control is in."""
+
+    clicked = pyqtSignal()  # its control was, with the mouse
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.setObjectName("FocusRing")
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setFocusPolicy(Qt.NoFocus)
+        self._control, self._watched = None, []
+        self.hide()
+
+    def go_round(self, control):
+        """Lie round ``control`` from now on, wherever it is moved or scrolled to."""
+        self.leave()
+        if self.parentWidget() is not control.window():
+            self.setParent(control.window())
+        self._control = control
+        while control is not None:  # (up to the window)
+            self._watched.append(control)
+            control = None if control.isWindow() else control.parentWidget()
+        if isinstance(self._control, QAbstractScrollArea):
+            self._watched.append(self._control.viewport())  # (which is what a click comes to)
+        for widget in self._watched:
+            widget.installEventFilter(self)
+        if isinstance(self._control, QTabBar):
+            self._control.currentChanged.connect(self.settle)
+        self.settle()
+
+    def leave(self):
+        """Lie round nothing."""
+        for widget in self._watched:
+            if not sip.isdeleted(widget):
+                widget.removeEventFilter(self)
+        if isinstance(self._control, QTabBar) and not sip.isdeleted(self._control):
+            self._control.currentChanged.disconnect(self.settle)
+        self._control, self._watched = None, []
+        self.hide()
+
+    def settle(self, *_):
+        """Take its place as things are now."""
+        control = self._control
+        if control is None or sip.isdeleted(control):
+            return
+        place = in_sight(control, part_with_keys(control)) if control.isVisible() else QRect()
+        if place.isEmpty():
+            self.hide()
+            return
+        self.setGeometry(place.adjusted(-REACH, -REACH, REACH, REACH) & self.parentWidget().rect())
+        self.raise_()
+        self.show()
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind == QEvent.MouseButtonPress:
+            if watched is self._control or watched is self._watched[-1]:
+                self.leave()
+                self.clicked.emit()
+        elif kind in (QEvent.Move, QEvent.Resize, QEvent.Show, QEvent.Hide):
+            self.settle()
+        return False
+
+
+class _Keys(QObject):
+    """Follows the keys through the windows of the application."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.setObjectName("FocusRingKeys")
+        self._ring = self._button = None
+        self._keyed = False  # it is the keyboard that is used, not the mouse
+        app.focusChanged.connect(self._moved)
+        before_qt_exit(self._stop)
+
+    def _stop(self):
+        QApplication.instance().focusChanged.disconnect(self._moved)
+        self._leave()
+
+    def _leave(self):
+        if self._ring is not None and not sip.isdeleted(self._ring):
+            self._ring.leave()
+        if self._button is not None and not sip.isdeleted(self._button):
+            self._button.removeEventFilter(self)
+        self._button = None
+
+    def _clicked(self):
+        self._keyed = False
+
+    def _moved(self, _old, now):
+        self._leave()
+        if now is None:  # (another application's turn)
+            return
+        window = now.window()
+        if window.testAttribute(Qt.WA_KeyboardFocusChange):
+            # Tab, or a label's key. Qt leaves it set, whatever moves the keys
+            # next, and the style draws its own mark by it
+            self._keyed = True
+            window.setAttribute(Qt.WA_KeyboardFocusChange, False)
+        elif QApplication.mouseButtons() != Qt.NoButton:
+            self._keyed = False
+        if self._keyed and not marks_itself(now):
+            if self._ring is None or sip.isdeleted(self._ring):  # (it went with its window)
+                self._ring = FocusRing(window)
+                self._ring.clicked.connect(self._clicked)
+            self._ring.go_round(now)
+        if isinstance(now, (QPushButton, QToolButton)):
+            self._button = now
+            now.installEventFilter(self)
+
+    def eventFilter(self, button, event):
+        """Enter presses the button with the keys. If a click gave them to
+        it, Enter stays the main button's, or the window's own if it is no
+        dialog; one that only shows something has no main button."""
+        if event.type() != QEvent.KeyPress or event.key() not in (Qt.Key_Return, Qt.Key_Enter):
+            return False
+        if event.modifiers() & ~Qt.KeypadModifier:
+            return False
+        window = button.window()
+        if not self._keyed and (not isinstance(window, QDialog) or main_button(window) is not None):
+            return False
+        if not event.isAutoRepeat():
+            button.click()
+        return True
+
+
+def start_focus_ring(app):
+    """Have the ring in every window of ``app``."""
+    if app.findChild(QObject, "FocusRingKeys", Qt.FindDirectChildrenOnly) is None:
+        _Keys(app)
