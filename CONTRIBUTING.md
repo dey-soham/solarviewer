@@ -149,7 +149,9 @@ Tell the user about failures with `ui/errors.show_error()`: what went wrong
 and what to try in the message, the exception and traceback as details.
 A question whose buttons say what they do is `ui/errors.ask()`. When a
 fallback changes a result (a guessed position, a skipped step), say so in the
-status bar instead of failing silently.
+status bar instead of failing silently. A name that is not ours (of a file, a
+server, a column) may hold `<b>` or `&`: it goes into a tooltip through
+`ui/widgets.as_typed()`, and a label that shows one is set to plain text.
 
 **Commands.** A menu command that needs an image, a region or an annotation
 says so in `core/menus.py` (`needs`), and is then greyed without one, with the
@@ -209,7 +211,8 @@ and a typed comma becomes one.
 **Words.** Oxford English: colour, centre, metre and catalogue, but normalize
 and polarization; Matplotlib's own *colormap* and *colorbar*. Commands and
 labels in sentence case, tools by common nouns ("the dynamic spectrum
-viewer"), "folder" rather than "directory". One name for one thing.
+viewer"), "folder" rather than "directory". One name for one thing: times are
+in UTC, the view beside RA/Dec is Solar XY.
 
 **Settings and files.** Read a setting with
 `utils/saved_settings.saved(key, default)`: a value that another version, or a
