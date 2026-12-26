@@ -637,8 +637,13 @@ def to_ten_microseconds(when):
     return when + timedelta(microseconds=round(when.microsecond, -1) - when.microsecond)
 
 
+# What is above it (Hz; below a wavelength of 6 micrometres) is light: it goes by
+# its wavelength, and nothing that is done with radio images can be done with it
+LIGHT = 5e13
+
+
 def _in_hertz(values, unit):
-    """Frequencies in Hz (an array, or one), or None for what cannot be
+    """Radio frequencies in Hz (an array, or one), or None for what cannot be
     any. Without a unit they are Hz, as FITS has it: numbers too small for
     that are not guessed at."""
     from astropy import units as u
@@ -650,7 +655,8 @@ def _in_hertz(values, unit):
         frequencies = np.asarray(values, dtype=float) * scale
     except (TypeError, ValueError):
         return None
-    return frequencies if np.all(frequencies > (0 if unit else 1e6)) else None  # (not so of NaN)
+    radio = (frequencies > (0 if unit else 1e6)) & (frequencies < LIGHT)
+    return frequencies if np.all(radio) else None  # (not so of NaN)
 
 
 # The other spectral axes FITS has: velocities and wavelengths (VELO-LSR and

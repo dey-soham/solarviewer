@@ -261,7 +261,7 @@ class Model(QObject):
     def facts(self):
         """What the images chosen are, besides when they were taken: (at which
         frequency, the rest), "110.74 MHz" and "Stokes I". Of cubes the plane
-        is among the rest, and of planes with a frequency each the first is ""."""
+        is among the rest, and of one with channels the first is ""."""
         return self.facts_of(self.chosen)
 
     def facts_of(self, tracks):
@@ -270,7 +270,7 @@ class Model(QObject):
         rest = " · ".join(filter(None, [plane.label, f"Stokes {rest}"]))
         if len(names) > 1:
             return f"{len(names)} frequencies, {names[0]} to {names[-1]}", rest
-        return "" if plane.name and plane.frequency else names[0], rest
+        return "" if self.subject.channels else names[0], rest
 
     def choose_frequency(self, frequency):
         """Only the images at ``frequency`` (Hz); None: all."""
@@ -421,10 +421,10 @@ class Model(QObject):
         if self._channels_wanted is not None:
             if self._channels_wanted == "on screen":
                 order = np.array([] if self.on_screen is None else [self.on_screen], int)
-            parts += [
-                ([self.job(region, plane) for region in regions], order)
-                for plane, _hz in self.subject.channels if plane != shown
-            ]
+            # (every eighth first: what the spectrum looks like is seen soon)
+            planes = [plane for plane, _value in self.subject.channels]
+            for some in (planes[::8], [plane for at, plane in enumerate(planes) if at % 8]):
+                parts += [([self.job(region, plane) for region in regions], order) for plane in some if plane != shown]
         self.measurer.measure(*parts, begin=not self.stopped)
         self.grown.emit()
 
