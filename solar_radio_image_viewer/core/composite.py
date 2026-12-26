@@ -29,7 +29,7 @@ import numpy as np
 from PyQt5.QtCore import QTimer
 from PyQt5.QtGui import QImage
 
-from ..processing.companions import HERE, Away
+from ..processing.companions import HERE, Away, name_frequency
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.errors import ITSELF_NEEDED, show_error
 from .session import pane_entry
@@ -536,7 +536,15 @@ class CompositeMixin:
         in the composite on screen, of this pane or of one that steps with it."""
         timeline, together = self.timeline, self.page.sync.stepping_with(self) if self.page is not None else ()
         on = any(pane.composite_is_on() for pane in (self, *together))
+        if self._is_remote_mode:  # (of the files of a server the timeline does not know the frequencies)
+            return on and self._server_image is not None and name_frequency(self._server_image.path) is not None
         return on and timeline.of_one_kind and timeline.place_on_screen() >= 0
+
+    def is_in_time(self, path):
+        """Whether such a step may go to the file ``path`` of the pane's list."""
+        if self._is_remote_mode:
+            return name_frequency(path) == name_frequency(self._server_image.path)
+        return self.timeline.place(path) >= 0
 
     def follow_composite(self):
         """The pane has another image, or its own in another way (converted, in
