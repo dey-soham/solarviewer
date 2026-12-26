@@ -11,8 +11,8 @@ it is shown, for all that reads the pixels.
 
 import logging
 import os
-import tempfile
 import traceback
+from contextlib import suppress
 from dataclasses import replace
 from typing import NamedTuple, Optional
 
@@ -21,6 +21,7 @@ from ..processing.maps import TEMP_EXPORT_SUFFIX, convert_unit
 from ..processing.planes import image_planes
 from ..processing.sky_view import keeps_view
 from ..processing.stokes import product_unit, uses_rms
+from ..processing.temp_files import private_folder
 from ..processing.workers import call_function, reason
 from ..ui.background import Cancelled, run_in_background
 from ..ui.busy import busy
@@ -305,7 +306,7 @@ class ConvertedViewMixin:
         if plane is not None:
             names.append(f"plane{plane + 1}")
         name = "_".join([f"solarviewer_{names[0]}_temp_{self._temp_file_id}", *names[1:]])
-        copy = os.path.join(tempfile.gettempdir(), f"{name}.fits")
+        copy = os.path.join(private_folder(name), f"{name}.fits")
         partial = copy + ".part"
         try:
             if to in ("k", "jy"):
@@ -326,6 +327,8 @@ class ConvertedViewMixin:
         finally:
             for left in (partial, partial + TEMP_EXPORT_SUFFIX):
                 _remove(left)
+            if not os.path.exists(copy):
+                _remove_copy(copy)
         self._converted[view] = copy
         return copy
 
@@ -335,7 +338,7 @@ class ConvertedViewMixin:
         from."""
         keep = (view, (view[0], self.native_view[1])) if view and self.native_view else ()
         for key in [key for key in self._converted if key[:2] not in keep or key[2:] not in ((), (self.plane,))]:
-            _remove(self._converted.pop(key))
+            _remove_copy(self._converted.pop(key))
 
     def _conversion_failed(self, text, error, quiet):
         """Say that a conversion failed (``text``), and why."""
@@ -372,6 +375,13 @@ def _as_it_is(path):
     """What is to be known of the file ``path`` before it is converted: the
     frame and the unit it is in, and its planes."""
     return own_view(path), image_planes(path)
+
+
+def _remove_copy(copy):
+    """Delete the converted ``copy``, and the folder it has for itself."""
+    _remove(copy)
+    with suppress(OSError):
+        os.rmdir(os.path.dirname(copy))
 
 
 def _remove(path):

@@ -17,7 +17,6 @@ Runs from the command line too:
 import logging
 import os
 import sys
-import tempfile
 from contextlib import contextmanager
 
 import astropy.units as u
@@ -44,6 +43,7 @@ from ..processing.image_meta import casa_info, header_time, plane_frequency
 from ..processing.image_parts import take_stokes, with_stokes_axis, write_plane
 from ..processing.layer_geometry import to_j2000
 from ..processing.plot_style import reset_settings
+from ..processing.temp_files import session_folder
 from ..processing.stokes import (
     fits_stokes_axis,
     fits_stokes_labels,
@@ -82,22 +82,19 @@ def _need_sunpy():
 @contextmanager
 def _as_fits(image, name, plane=None):
     """The FITS file to read for ``image``: itself, or for a CASA image an
-    export of it (named ``name`` and the process's id), gone afterwards. Or an
-    export of the one ``plane`` of a cube with that number (processing/planes)."""
+    export of it (named ``name``), gone afterwards. Or an export of the one
+    ``plane`` of a cube with that number (processing/planes)."""
     image = readable_image_path(image)
     if is_fits(image) and plane is None:
         yield image
         return
-    exported = os.path.join(tempfile.gettempdir(), f"{name}_{os.getpid()}.fits")
-    try:
+    with session_folder("export") as folder:
+        exported = os.path.join(folder, f"{name}.fits")
         if plane is None:
             yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
         else:
             write_plane(image, exported, plane)
             yield exported
-    finally:
-        if os.path.exists(exported):
-            os.remove(exported)
 
 
 def _is_solar(wcs):
