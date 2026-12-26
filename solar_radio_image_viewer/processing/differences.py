@@ -59,7 +59,7 @@ SAME_PLACE = 0.01
 # they are: that leaves a hundredth of a source as wide as the beam, at its sides
 SUN_SPEED = 1.02 / 86400
 SUN_NEAR = 0.05
-FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
+FRAMES = {"solar": "Solar XY", "radec": "RA/Dec"}
 
 
 # What a NotAlike says of the base itself
