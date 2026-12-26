@@ -128,7 +128,11 @@ class Region:
             self._carried = None
             return
         drawn = self._carried[0] if self._carried and self._carried[2] == self.box else self.box
-        x, y, width, height, angle = with_its_pixels(drawn, exact) if self.shape == "rect" else exact
+        if np.allclose(exact[2:], drawn[2:], rtol=0, atol=1e-6):  # (as series_measure moves it, by whole pixels)
+            x, y = (then + round(now - then) for now, then in zip(exact, drawn[:2]))
+            width, height, angle = drawn[2:]
+        else:
+            x, y, width, height, angle = with_its_pixels(drawn, exact) if self.shape == "rect" else exact
         self.corners = tuple(snap(v) for v in (x - width / 2, y - height / 2, x + width / 2, y + height / 2))
         self.angle = angle
         self._carried = drawn, exact, self.box

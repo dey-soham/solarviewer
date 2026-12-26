@@ -38,8 +38,9 @@ class Of(NamedTuple):
     settings: Settings  # as the viewer shows them
     region: Optional[RegionSpec]  # None: the whole image
     frequency: object  # of the images, or their origin (series_frames.Frame), None for neither
-    # The region is drawn on an image turned to other coordinates: it stays at
-    # its place on the Sun, and its corners are from the middle of that image
+    # The region is drawn on an image in Solar XY, or turned to other coordinates:
+    # it stays at its place on the Sun, and its corners are from the middle of
+    # that (in RA/Dec of the image)
     turned: bool = False
     cube: str = ""  # the file they are planes of, if they are
     grid: Optional[tuple] = None  # Frame.grid of the file it is drawn on, if it is on one
@@ -107,8 +108,8 @@ class LightCurve(QObject):
 
     def measure(self, what, steps, turned=None, file=None):
         """Find what is not known yet of a curve, and nothing else any more.
-        For a region that is ``turned``: (the image it is drawn on, the middle
-        of that, in pixels); for another the ``file`` it is drawn on. The same
+        For a region that is ``turned``: (the image it is drawn on, the region
+        in the pixels of that); for another the ``file`` it is drawn on. The same
         pixels of an image of another size, such as one saved in Solar X/Y
         beside the others, are another place: it is found there by the Sun."""
         curve = self.of(what, steps)
@@ -143,9 +144,7 @@ class LightCurve(QObject):
         """On a thread: measure the images of ``curve`` at the places ``order``."""
         told, region, drawn_on, lost, others = time.monotonic(), what.region, None, [], []
         if turned is not None:
-            drawn_on, (x, y) = turned
-            x1, y1, x2, y2 = region.corners
-            region = region._replace(corners=(x1 + x, y1 + y, x2 + x, y2 + y))
+            drawn_on, region = turned
         drawn = drawn_on and file_signature(drawn_on)
 
         def took(index, row):
@@ -191,7 +190,7 @@ class LightCurve(QObject):
         except Exception:
             logger.exception("The light curve of the timeline could not be measured")
         if others and self._run is run:
-            return self._measure(run, what, curve, others, (file, (0, 0)))
+            return self._measure(run, what, curve, others, (file, region))
         if lost and file_signature(drawn_on) != drawn:
             curve.done[lost] = False  # (another image was turned in the place of that one meanwhile)
         if not sip.isdeleted(self):

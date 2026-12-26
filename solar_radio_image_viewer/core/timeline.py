@@ -31,6 +31,7 @@ from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
@@ -719,10 +720,15 @@ class PaneTimeline(QObject):
         )
         region, turned, grid = pane.selected_region if self._by_region else None, False, None
         if region is not None:
-            turned = pane.converted_to()[0] is not None
-            (x, y), (x1, y1, x2, y2) = self._middle() if turned else (0, 0), region.corners
-            region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
-            grid = None if turned else self._grid_on_screen()
+            corners, angle, middle = region.corners, region.angle, self._middle()
+            if middle is None:
+                grid = self._grid_on_screen()
+            else:  # (where it really is: put on the pixels of each image it is a part of one beside that)
+                turned, (x, y, width, height, angle) = True, region.exact_box
+                x, y = x - middle[0], y - middle[1]
+                corners = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+                corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
+            region = RegionSpec(region.shape, corners, angle)
         cube = pane.source_path() if self.along_planes else ""
         return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
 
@@ -732,10 +738,15 @@ class PaneTimeline(QObject):
         return next((frame.grid for frame in frames if frame.path == step), None)
 
     def _middle(self):
-        """The middle of the pane's image: each image turned to other
-        coordinates has a size of its own, and its marks are moved with it."""
-        nx, ny = self._pane.current_image_data.shape
-        return nx / 2, ny / 2
+        """What the marks on the pane's image are moved with from one image to
+        the next (sky_view.marks_map), in its pixels: the Sun's middle in Solar
+        XY, else that of the image, if it is turned to other coordinates. None:
+        they stay at their pixels."""
+        pane, converted = self._pane, self._pane.converted_to()[0] is not None
+        if frame_kind(pane) == "solar" and (converted or not self.along_planes):
+            return to_pixel(pane, 0, 0)
+        nx, ny = pane.current_image_data.shape
+        return (nx / 2, ny / 2) if converted else None
 
     def files_written_anew(self):
         """The files may hold others than they did, and the pane reads its own
@@ -780,7 +791,9 @@ class PaneTimeline(QObject):
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
         else:
-            turned = (self._pane.imagename, self._middle()) if self._of.turned else None
+            region, turned = self._pane.selected_region, None
+            if self._of.turned and region is not None:
+                turned = self._pane.imagename, RegionSpec(region.shape, region.corners, region.angle)
             self._curve.measure(self._of, self.steps, turned, self._on_screen())
 
     def _show_curve(self, grown=None):

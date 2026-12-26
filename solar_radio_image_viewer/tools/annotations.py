@@ -25,6 +25,7 @@ import math
 import time
 from typing import NamedTuple
 
+import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from PyQt5.QtCore import QSettings, Qt
 from PyQt5.QtGui import QCursor
@@ -296,6 +297,21 @@ class AnnotationsMixin:
     def annotation_checkpoint(self):
         """Remember the annotations as they are, before a change to them."""
         self.remember_change("Annotation", snapshot(self.annotation_lists()))
+
+    _history_off = 0.0  # how far the annotations and regions were moved at most since it began, in pixels
+
+    def carry_annotation_history(self, move):
+        """They go where ``move`` (sky_view's marks_map) puts them. The history
+        stays as long as that is the same place: images pointed at the Sun are
+        some thousandths of a pixel from one another in Solar XY."""
+        if not (self._annot_undo or self._annot_redo):
+            self._history_off = 0.0
+            return
+        nx, ny = self.current_image_data.shape[:2]
+        ends = np.array([(0, 0, nx, nx), (0, ny, 0, ny)], dtype=float)
+        self._history_off += float(np.hypot(*(np.array(move(*ends)) - ends)).max())
+        if not self._history_off < 0.5:
+            self.forget_annotation_history()
 
     def forget_annotation_history(self):
         """The annotations and regions were placed afresh (another image,

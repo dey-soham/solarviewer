@@ -964,7 +964,7 @@ class RenderingMixin:
         under them are.
         One that cannot be placed stays as it is."""
         self.marks_moved += 1
-        self.forget_annotation_history()
+        self.carry_annotation_history(move)
         regions = list(getattr(self, "regions", []))
         for region, box in zip(regions, moved_boxes(move, [region.exact_box for region in regions])):
             region.carry(box)

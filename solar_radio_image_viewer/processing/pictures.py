@@ -213,7 +213,8 @@ def image_at(place, path, shown, reading, look):
 
 def _shift(shape, place):
     """How many pixels the view of ``place`` moves on an image of ``shape``
-    (as sky_view's limits_for has it), or None if it is no view of it."""
+    (as sky_view's limits_for has it, but for the Sun's way through images in
+    Solar XY: see Curtain.fits), or None if it is no view of it."""
     if place.shape is None or tuple(shape) == tuple(place.shape):
         return 0, 0
     if place.turned and nearby_size(place, shape):
