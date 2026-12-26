@@ -238,6 +238,8 @@ class MenusMixin:
             missing = dict.fromkeys(NEEDS, IMAGE_NEEDED)
         else:
             missing = {what: "" if has(pane) else what for what, has in NEEDS.items()}
+            if missing[REGION_NEEDED] and pane.selected_region is not None:
+                missing[REGION_NEEDED] = pane.info_label.text()  # (there is one: off the image, or between its pixels)
         for action, (what, tip) in self._commands.items():
             action.setEnabled(not missing[what])
             action.setStatusTip(missing[what] or tip)

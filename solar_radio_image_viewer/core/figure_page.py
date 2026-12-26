@@ -23,7 +23,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure, SubplotParams
 
-from ..processing.figure_files import pixels, pixels_in_steps, size_in_pixels, write_figure
+from ..processing.figure_files import MOST_PIXELS, pixels, pixels_in_steps, size_in_pixels, write_figure
 from ..processing.plot_style import clear_figure, strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
@@ -79,6 +79,10 @@ class Page:
 
     def size_in_pixels(self, dpi):
         return size_in_pixels(self.width, self.height, dpi)
+
+    def most_dpi(self):
+        """The resolution at which it has as many pixels as are drawn at most."""
+        return math.sqrt(MOST_PIXELS / (self.width * self.height))
 
     def pixels(self, dpi, transparent=False):
         """The page at ``dpi``, as (rows, columns, RGBA) bytes."""
@@ -318,6 +322,23 @@ class _Panel:
         out = np.array([image.x0 - left, right - image.x1, high - image.y1, image.y0 - low]) / self.part.dpi
         return np.maximum([*out, self.size_of_title(renderer)[0]], 0)
 
+    def room_beside_title(self, renderer):
+        """How far its title may stand out over its image, in inches: up to a
+        name beside that which is longer than the image is tall, the one of the
+        axis at the left or that of the colorbar."""
+        image, names = self.axes.bbox, []
+        if hasattr(self.axes, "coords"):
+            named = [c for c in self.axes.coords if c.get_axislabel() and "l" in c.get_axislabel_position()]
+            # (older versions of astropy have it without the underscore)
+            names += [getattr(c, "_axislabels", None) or c.axislabels for c in named]
+        elif self.axes.get_ylabel():
+            names.append(self.axes.yaxis.label)
+        if self.colorbar is not None and self.colorbar.ax.get_ylabel():
+            names.append(self.colorbar.ax.yaxis.label)
+        boxes = [name.get_window_extent(renderer) for name in names]
+        gaps = [max(image.x0 - box.x1, box.x0 - image.x1) for box in boxes if box.y1 > image.y1]
+        return min(gaps, default=math.inf) / self.part.dpi
+
     def fit_title(self, width, renderer):
         """Write the title on as many lines as it takes to be no wider than
         ``width`` inches. Returns its (width, height)."""
@@ -400,17 +421,6 @@ class _TallBar:
         box, strip = self.axes.get_tightbbox(renderer), self.axes.bbox
         out = np.array([0, box.x1 - strip.x0, box.y1 - strip.y1, strip.y0 - box.y0, 0])
         return np.maximum(out, 0) / self.axes.figure.dpi
-
-
-def _fit_numbers(part, renderer):
-    """Choose the numbers at the colorbar of ``part``, a _Panel or a _TallBar,
-    for the height it has. (Some stretches have theirs chosen as it is made.)"""
-    drawing, colorbar = part.drawing, part.colorbar
-    if colorbar is None or drawing.compact_plot:
-        return
-    colorbar.ax.apply_aspect(colorbar.ax.get_axes_locator()(colorbar.ax, renderer))
-    vmin, vmax, stretch, _gamma = drawing._last_norm_params
-    drawing.scale_colorbar(colorbar, drawing.image_plot, stretch, vmin, vmax)
 
 
 def _share_colorbars(panels):
@@ -501,15 +511,40 @@ class _Layout:
         return self.figure.text(0, 0, text, fontsize=size, color=color, ha=ha, va=va, **how)
 
     def settle(self):
-        """Measure and place them, until what stands round the images (which
-        depends a little on their size) has the room it takes. A generator: it
-        does a bit of it each time."""
+        """Place them, with all that stands round them and on them. A generator:
+        it does a bit of it each time."""
         out = np.array([USUAL] * (len(self.panels) + len(self.bars)))
         self._fit_keys(out)
+        out = yield from self._settle_images(out)
+        self._mark_composites()
+        # A composite whose image came out too small for any key on it has the
+        # names of its colours beside it, if that leaves room for the images
+        untold = [panel for panel in self.panels if panel.key and panel.key.drawing.paints and not panel.key.artists]
+        for columns in (1, 0) if untold else ():
+            for panel in untold:
+                panel.key.stand(columns)
+            try:
+                yield from self._settle_images(out)
+            except NoRoom:
+                continue
+            self._mark_composites()
+            break
+        self._fit_corners()
+        renderer = self.figure.canvas.get_renderer()
+        for panel in self.panels:
+            corner = [panel.corner.get_window_extent(renderer).extents] if panel.corner is not None else []
+            write_region_names(panel.drawing, corner)
+
+    def _mark_composites(self):
+        """Their names and beams, and a key on the image, stand where its size
+        puts them."""
+        for panel in self.panels:
+            panel.drawing.mark_composite()
+
+    def _settle_images(self, out):
+        """Measure and place the images, until what stands round them (which
+        depends a little on their size) has the room it takes. Returns that."""
         image = self._place(out)
-        for part in (*self.panels, *self.bars) if len(self.panels) > 1 else ():
-            _fit_numbers(part, self.figure.canvas.get_renderer())
-        yield
         for again in range(5):
             before = image
             out = yield from self._measure()
@@ -520,11 +555,7 @@ class _Layout:
                 break
         if (self.wide or self.tall) and image < SMALLEST_IMAGE * min(1, 1 / self.shapes.max()):
             raise NoRoom()
-        self._fit_corners()
-        for panel in self.panels:
-            # (names and beams of a composite, and names of regions, stand where the size puts them)
-            panel.drawing.mark_composite()
-            write_region_names(panel.drawing)
+        return out
 
     def _fit_corners(self):
         """What is in the corners of the images stays on one line, if need be a
@@ -610,8 +641,9 @@ class _Layout:
         lefts, rights, *_ = self._round(bare, image)
         page = self._page(bare, image)
         blank = max(self.wide - page, 0) if self.wide else 0
-        room = image + 2 * min(*lefts, *rights) + blank / self.columns
         renderer = self.figure.canvas.get_renderer()
+        beside = min(panel.room_beside_title(renderer) for panel in self.panels)
+        room = image + min(2 * min(*lefts, *rights) + blank / self.columns, 2 * beside)
         changed = False
         for panel, takes in zip(self.panels, out):
             _wide, before = panel.size_of_title(renderer)

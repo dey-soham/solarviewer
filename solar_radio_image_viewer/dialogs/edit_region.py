@@ -42,6 +42,8 @@ def _sky_angle(text, hours):
     49.6" (``hours``, else degrees), or a number of degrees."""
     from astropy.coordinates import Angle
 
+    if "." not in text:  # (a comma is the decimal sign: nothing here goes into the thousands)
+        text = text.replace(",", ".")
     if _NUMBER.fullmatch(text):
         return float(text)
     return float(Angle(text, unit="hourangle" if hours else "deg").deg)
@@ -218,7 +220,7 @@ class EditRegionDialog(QDialog):
             if not (math.isfinite(lon) and math.isfinite(lat)):
                 raise ValueError("The image does not reach there")
         along, across = self._scales(angle)
-        return lon, lat, width / along, height / across, -((-angle + 180) % 360 - 180)
+        return lon, lat, width / along, height / across, 180 - (180 - angle) % 360
 
     def _corners(self):
         if self._place == self._was:

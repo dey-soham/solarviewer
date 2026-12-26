@@ -97,6 +97,12 @@ def write_figure(figure, path, kind, scale, dpi, transparent=False):
     """``figure`` as the file ``path`` of ``kind``. In one that is not of
     pixels ``dpi`` is of what cannot be kept as it is."""
     if kind in OF_PIXELS:
+        columns, rows = size_in_pixels(*(figure.get_size_inches() * scale), dpi)
+        if columns * rows > MOST_PIXELS:  # (of a name typed: the window had another kind chosen)
+            raise ValueError(
+                f"{columns:,} × {rows:,} pixels are too many for a file. Choose a lower resolution (there is one "
+                "with PNG and TIFF), or save it as PDF or SVG, which needs none."
+            )
         transparent = transparent and kind != "JPEG"  # (which has no such thing)
         image = Image.fromarray(pixels(figure, scale, dpi, transparent))
         image = image if transparent else image.convert("RGB")

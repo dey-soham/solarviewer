@@ -791,8 +791,9 @@ SECTIONS = (
         )),
         Para("With more than one region, a table at the top of the **Statistics** tab has them all, with "
              "their peak, mean and flux density: a click selects one, a double-click on its name changes "
-             "that, and **Copy table** and **Save table…** take the numbers along, with the units. The names "
-             "stand on the image, too: {Image → Regions → Names on the image} takes them off."),
+             "that, and **Copy table** and **Save table…** take the numbers along, with the units (`Ctrl+C` in "
+             "the table: those of the selected region). The names stand on the image, too: {Image → "
+             "Regions → Names on the image} takes them off."),
         Para("Under the region's numbers:"),
         Bullets((
             "**Histogram**: the region's pixel values in a window of their own, with the number of "
@@ -801,9 +802,9 @@ SECTIONS = (
             "**Export**: the region as a sub-image, or as a region file for CASA or DS9 ([[exporting]]).",
         )),
         Para("Regions stay when you step to the next file (`[`, `]`) and are measured again on it, so "
-             "one box follows a source through a series; annotations stay too. A region that falls "
-             "off the new image is removed. The [[time-series|Time series window]] measures all the "
-             "images at once."),
+             "one box follows a source through a series; annotations stay too. A region that is off "
+             "the new image has no numbers there, and has them again on the next that reaches it. The "
+             "[[time-series|Time series window]] measures all the images at once."),
         Heading("The whole image"),
         Para("Under **Image**, the **Statistics** tab gives the same of the whole image, then the RMS "
              "and the mean in the RMS box (**Box RMS**, **Box mean**) and the positive and negative "
@@ -1067,9 +1068,9 @@ SECTIONS = (
             "**Look**: **Paper** is black on white and **Screen** light on dark, whatever the theme "
             "of the window. **Transparent background** is for a slide of another colour.",
             "**Shown**: what is over and round the image can be left out, and the **Regions** put in, "
-            "which are off at first. **Overlays** are the grids, the solar disk, the contours, the "
-            "annotations, and the ruler's and the profile's lines while their tool is chosen "
-            "([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
+            "which are off at first. **Overlays** are the grids, the solar disk, the scale bar, the "
+            "contours, the annotations, and the ruler's and the profile's lines while their tool is "
+            "chosen ([[measuring]]). A composite ([[composites]]) has its key beside it: all of it, or in a "
             "narrow column what leaves room for the picture.",
             "**File**: PDF for a paper and SVG for a drawing program, where text stays text and the "
             "image keeps its own pixels; PNG or TIFF with a **Resolution**. A name ending in .eps, "
@@ -1087,10 +1088,10 @@ SECTIONS = (
                  "Image → Copy picture"),
             "{Image → Copy as Python} copies a short script that draws the same figure from the file, "
             "with astropy and Matplotlib: the Stokes product, the range, stretch and colormap, the "
-            "part in view, the beam, the contours and the annotations. It is there to be changed. "
-            "Of a CASA image it needs casatools too. Where a script cannot draw what is shown, such "
-            "as a difference, a composite, a converted view or the Sun grid, the command is greyed and "
-            "says so.",
+            "part in view, the beam, the contours, the regions and the annotations. It is there to be "
+            "changed. Of a CASA image it needs casatools too. Where a script cannot draw what is shown, "
+            "such as a difference, a composite, a converted view or the Sun grid, the command is greyed "
+            "and says so.",
         )),
         Heading("The image's data"),
         Para("{File → Export image as} writes the image as a new file, beside the one it was opened "
@@ -1121,9 +1122,9 @@ SECTIONS = (
             "These are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
             "{Image → Regions → Export all…} saves all the regions in one file, for CASA or DS9, in "
-            "RA/Dec, Solar X/Y or pixels, and {Image → Regions → Import…} puts the rectangles and "
-            "ellipses of such a file on the image, whatever coordinates they are in: so does dropping "
-            "the file on it. What it has besides is counted and said.",
+            "RA/Dec or pixels, for DS9 in Solar X/Y too, and {Image → Regions → Import…} puts the "
+            "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
+            "does dropping the file on it. What it has besides is counted and said.",
         )),
     )),
     Section("tools-menu", "Save and convert", "The Tools menu", (

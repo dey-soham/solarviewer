@@ -25,6 +25,7 @@ from .region_histogram import RegionHistogram
 logger = logging.getLogger(__name__)
 
 NO_REGION_HINT = "No selection. Draw a rectangle or ellipse on the image."
+REGION_DELETED = "Region deleted (Ctrl+Z brings it back)"
 # A drag shorter than this (screen pixels) either way is a click
 CLICK_PX = 3
 # The selected region's handles: their size, and how near the mouse must be
@@ -142,22 +143,26 @@ def free_name(wanted, taken):
     return next(name for name in names if name not in taken)
 
 
+def go_by_name(regions):
+    """Whether the ``regions`` are called by their names: to tell several
+    apart, or because the user gave one."""
+    return len(regions) > 1 or any(not NUMBERED.fullmatch(region.name) for region in regions)
+
+
 def names_shown(pane):
     """Whether the names of the regions of ``pane`` are written on its image:
-    to tell several apart, or because the user gave one, unless Image >
-    Regions > Names on the image is off."""
+    if they go by them, unless Image > Regions > Names on the image is off."""
     switch = getattr(pane.window(), "region_names_action", None)
-    return (switch is None or switch.isChecked()) and (
-        len(pane.regions) > 1 or any(not NUMBERED.fullmatch(region.name) for region in pane.regions)
-    )
+    return (switch is None or switch.isChecked()) and go_by_name(pane.regions)
 
 
-def name_place(outline, view, size, gap, clear=()):
+def name_place(outline, view, size, gap, clear=(), taken=()):
     """Where the name of a region stands: (left, bottom) of a text of ``size``
     (width, height), ``gap`` over the left end of its ``outline`` (points), or
     under it where there is no room in ``view`` or one of the points ``clear``
-    is in the way, or else in it. None if it is out of view. ``view`` is
-    (left, bottom, right, top), with up counting up."""
+    is in the way, or else in it, as high as can be; off the ``taken`` places of
+    other names, each (left, bottom, right, top) as ``view`` is, with up counting
+    up. None if it is out of view, or there is no place left for it."""
     (xs, ys), (x1, y1, x2, y2), (width, height) = np.transpose(outline), view, size
     if xs.min() > x2 or xs.max() < x1 or ys.min() > y2 or ys.max() < y1:
         return None
@@ -171,12 +176,24 @@ def name_place(outline, view, size, gap, clear=()):
             crossed = (along >= 0) & (along <= 1)
             beside.append((ys + along * (np.roll(ys, -1) - ys))[crossed])
     beside = np.concatenate(beside)
-    if beside.size:
-        for y in (beside.max() + gap, beside.min() - gap - height):
-            in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
-            if y1 <= y <= y2 - height and not in_the_way:
-                return x, y
-    return x, min(ys.max(), y2) - gap - height
+    others = np.reshape(taken, (-1, 4))
+    others = others[(others[:, 0] < x + width + gap) & (others[:, 2] > x - gap)]
+
+    def lowest_there(y):
+        """Where what is in the way of a name at ``y`` begins, None if nothing is."""
+        there = others[(others[:, 1] < y + height) & (others[:, 3] > y)]
+        return there[:, 1].min() if len(there) else None
+
+    for y in (beside.max() + gap, beside.min() - gap - height) if beside.size else ():
+        in_the_way = any(-gap < cx - x < width + gap and -gap < cy - y < height + gap for cx, cy in clear)
+        if y1 <= y <= y2 - height and not in_the_way and lowest_there(y) is None:
+            return x, y
+    y, lowest = min(ys.max(), y2) - gap - height, max(ys.min(), y1)
+    while (under := lowest_there(y)) is not None:
+        y = under - gap - height
+        if y < lowest:
+            return None
+    return x, y
 
 
 def region_outline(shape, corners, angle=0.0, scale=None):
@@ -441,13 +458,15 @@ class RegionLayer(CanvasOverlay):
             knob, foot = self.turn_handle(corners, angle)
             stalk = knob, (knob + foot) / 2, foot
         named, words, self._words = names_shown(tab), self._words, {}
+        written = []  # where names are already
         for region, points in outlines.items():
             mark = marks.get(region.key) or (RegionMark(line.name(), region.name) if named else None)
             if mark is None:
                 continue
             if mark.placed is not None:  # (its curve is of the pixels there)
                 points = self._outline(painter, region_outline(region.shape, *mark.placed), QColor(mark.colour), halo)
-            self._draw_name(painter, mark, points, halo, stalk if region is selected else (), words)
+            clear = stalk if region is selected else ()
+            self._draw_name(painter, mark, points, halo, clear, words, written, needed=region is chosen)
         if self.preview is not None:
             self._outline(painter, region_outline(*self.preview), line, halo, strong=True, filled=True)
         if self.rms_box is not None:
@@ -467,18 +486,25 @@ class RegionLayer(CanvasOverlay):
             painter.drawRect(box)
         self._write(painter, "RMS box", box.left() + 6, box.top() + 6 + painter.fontMetrics().ascent(), line, halo)
 
-    def _draw_name(self, painter, mark, points, halo, clear, words):
+    def _draw_name(self, painter, mark, points, halo, clear, words, written, needed):
         """The name of a region beside its outline ``points``, off the points
-        ``clear``; from the pictures ``words`` if it is among them."""
+        ``clear`` and the names ``written``, of which it is one then; from the
+        pictures ``words`` if it is among them. Where they leave it no room it
+        is left out, or over them if it is ``needed``."""
         letters, view = painter.fontMetrics(), painter.clipBoundingRect()
         width = letters.horizontalAdvance(mark.name)
-        place = name_place(
+        around = (
             [(point.x(), -point.y()) for point in points],
             (view.left(), -view.bottom(), view.right(), -view.top()),
             (width, letters.ascent()), 5, [(point.x(), -point.y()) for point in clear],
         )
+        place = name_place(*around, written)
+        if place is None and needed:
+            place = name_place(*around)
         if place is None:
             return
+        x, y, tail = *place, letters.descent()
+        written.append((x, y - tail, x + width, y + letters.ascent() + tail))
         room, ratio = 2, self.devicePixelRatioF()  # (round the letters, for the halo)
         key = mark.name, mark.colour, halo.name(), self.font().key(), ratio
         picture = words.get(key)
@@ -523,22 +549,23 @@ class RoiStatsMixin:
 
     Host attributes/methods used:
 
-    ``canvas``, ``content_changed``, ``current_image_data``, ``current_wcs``,
-    ``_downsample``, ``info_label``, ``_in_measurement_mode``,
-    ``_is_already_hpc``, ``_nav_axes``, ``own_label``, ``parent``, ``_profile_quantity``,
-    ``region_mode``, ``_region_layer``,
-    ``refresh_region_list``, ``remember_change``, ``settings_windows``,
-    ``_region_uses``, ``regions``, ``selected_region``, ``shown_title``,
-    ``show_status_message``, ``source_path``, ``stats_table``, ``_step_view``,
-    ``stokes_combo``
+    ``canvas``, ``close_overview``, ``content_changed``,
+    ``current_image_data``, ``current_wcs``, ``_downsample``,
+    ``export_region_btn``, ``fit_gaussian_btn``, ``flux_of``,
+    ``histogram_btn``, ``info_label``, ``_in_measurement_mode``,
+    ``_is_already_hpc``, ``_nav_axes``, ``own_label``, ``_profile_quantity``,
+    ``refresh_region_list``, ``_region_layer``, ``region_mode``,
+    ``_region_uses``, ``regions``, ``remember_change``,
+    ``selected_region``, ``settings_windows``, ``show_flux``,
+    ``shown_title``, ``show_status_message``, ``stats_table``,
+    ``stokes_combo``, ``timeline``, ``window``
     """
 
     region_marks = None  # {key of a region: RegionMark} while the Time series window is open
-    _measured_file = None  # the regions were last measured in
 
-    def show_roi_stats(self, roi, place=""):
+    def show_roi_stats(self, roi, place="", name="Region"):
         """Show the statistics of a region's pixels ``roi``, under what
-        says where it is (``place``)."""
+        says where it is (``place``), and in short as those of ``name``."""
         self._roi_values = roi  # (for the histogram: an ellipse's pixels, not its box's)
         found, measured = statistics(roi)
         count = pixel_count(np.size(roi), measured) + pixels_left_out(self)
@@ -554,8 +581,8 @@ class RoiStatsMixin:
             button.show()
 
         if self.window():
-            name = self.own_label()  # (beside a composite)
-            says = f"Region of {name}: {count}" if name else f"Region: {count}"
+            own = self.own_label()  # (beside a composite)
+            says = f"{name} of {own}: {count}" if own else f"{name}: {count}"
             if measured:
                 says += "".join(
                     f" · {name} {readable_number(found[key])}"
@@ -650,8 +677,8 @@ class RoiStatsMixin:
         self.select_region(made[0])
 
     def rename_region(self, region, name):
-        """Call ``region`` ``name``, or as it was called at first (""): what
-        it is called then, as :func:`free_name` has it."""
+        """Call ``region`` ``name``, or "Region" with a number (""). Returns
+        what it is called then, as :func:`free_name` has it."""
         others = [other.name for other in self.regions if other is not region]
         name = free_name(name, others)
         if name != region.name:
@@ -676,7 +703,7 @@ class RoiStatsMixin:
         self._take_region_off(region)
         if follow:
             self._tell_followers("region_deleted", region.key)
-            self.show_status_message("Region deleted (Ctrl+Z brings it back)")
+            self.show_status_message(REGION_DELETED)
 
     def clear_regions(self):
         """Delete every region."""
@@ -688,7 +715,7 @@ class RoiStatsMixin:
             self._take_region_off(region)
             self._tell_followers("region_deleted", region.key)
         self.show_status_message(
-            "Region deleted (Ctrl+Z brings it back)" if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
+            REGION_DELETED if len(keys) == 1 else "Regions deleted (Ctrl+Z brings them back)"
         )
 
     def confirm_clear_regions(self):
@@ -759,7 +786,7 @@ class RoiStatsMixin:
 
     def _measure_selected(self):
         """The selected region's statistics, from the image as it is now."""
-        self._measured_data, self._measured_file = self.current_image_data, self.source_path()
+        self._measured_data = self.current_image_data
         region = self.selected_region
         if region is None or self.current_image_data is None:
             self.current_roi = None
@@ -808,20 +835,14 @@ class RoiStatsMixin:
 
     def init_region_editor(self, ax):
         """After a plot or a change of tool: the regions painted again, and
-        measured again if the image changed under them. Those that are not on
-        a file just opened go; a step through a folder leaves them, too: the
-        next image may be as large again as the one they were drawn on."""
+        measured again if the image changed under them. (One that is off this
+        image stays: the next may reach there, as the last one did.)"""
         if getattr(self, "_passing_image", False):
             # A file loaded as it is on the way to its conversion, unseen
             # (a step through converted images): the regions are placed
             # on, and measured in, the image it becomes
             return
-        data = self.current_image_data
-        if self.regions and self._measured_data is not data:
-            stay = getattr(self, "_step_view", None) is not None or self.source_path() == self._measured_file
-            for region in list(self.regions):
-                if data is None or not (stay or region.on_image(data.shape)):
-                    self.delete_region(region, follow=False)
+        if self.regions and self._measured_data is not self.current_image_data:
             self._measure_selected()
         self.region_tool_changed()
 
@@ -951,8 +972,10 @@ class RoiStatsMixin:
         return min(abs(px2 - px1), abs(py2 - py1)) > CLICK_PX * self.canvas.device_pixel_ratio
 
     def _region_release(self, event):
+        if event.button != 1:
+            return  # (another button, in the middle of a drag)
         press, self._region_press_at = self._region_press_at, None
-        if press is None or event.button != 1:
+        if press is None:
             return
         layer = self._region_layer
         preview, layer.preview = layer.preview, None
@@ -1005,7 +1028,8 @@ class RoiStatsMixin:
         (x1, x2, y1, y2), held = found
         # The box its pixels are in, for the fit and the exports
         self.current_roi = (x1, x2, y1, y2)
-        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region))
+        name = region.name if go_by_name(self.regions) else "Region"
+        self.show_roi_stats(data[x1:x2, y1:y2][held], self._region_place(region), name)
 
     def _region_place(self, region):
         """What the Statistics tab says of where ``region`` is: the middle

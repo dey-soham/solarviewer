@@ -73,6 +73,8 @@ CHANGED = (
     "Positions in images with a roll of their own (HMI, SOHO, STEREO) after a conversion between RA/Dec and Solar X/Y",
     "Contours of a STEREO or Solar Orbiter image over one taken from Earth",
     "Brightness temperatures of images in mJy/beam",
+    "Colorbars with the Square root or Arcsinh stretch, or with a gamma: each colour stood beside the number of "
+    "another value",
     "The brightness of EUVI and EIT images downloaded with 1.3: download them again",
     "Times that the image gives in TAI or GPS: those of HMI were 37 s late",
     "The channels at the ends of dynamic spectra made from a part of the frequencies",

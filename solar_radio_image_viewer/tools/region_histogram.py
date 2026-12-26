@@ -6,6 +6,7 @@ compared with it.
 import numpy as np
 from matplotlib.backends.backend_qt5agg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
+from PyQt5 import sip
 from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QSpinBox
 
@@ -128,6 +129,8 @@ class RegionHistogram(QDialog):
 
     def draw(self):
         with busy("Drawing the histogram…", self):
+            if sip.isdeleted(self):  # (busy handles what waited: the pane was closed, and this with it)
+                return
             palette = theme_manager.palette
             self.figure.clear()
             ax = self.figure.add_subplot(111)

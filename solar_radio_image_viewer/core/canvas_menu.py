@@ -9,11 +9,12 @@ annotation has a menu of its own (tools/annotations.py).
 import logging
 import math
 
-from PyQt5.QtCore import QTimer
+from PyQt5.QtCore import Qt, QTimer
 from PyQt5.QtGui import QCursor
 from PyQt5.QtWidgets import QApplication, QMenu
 
 from ..processing.composite_words import layer_row, picture_row
+from ..processing.image_meta import pixel_scales_deg
 from ..processing.layer_geometry import radec_system
 from ..processing.sky_view import plain_position
 from ..tools.geometry import pixel_at
@@ -33,13 +34,13 @@ class CanvasMenuMixin:
 
     ``_annot_at``, ``annotating``, ``_cached_csys_record``,
     ``_cached_fits_header``, ``canvas``, ``centre_view``,
-    ``current_image_data``, ``delete_region``, ``_in_kelvin``,
-    ``inspector_tabs``, ``_nav_axes``, ``_observation_datetime``,
-    ``open_helioviewer_with_time``, ``page``, ``painted_composite``,
-    ``region_at``, ``_region_tool``, ``reset_view``, ``select_region``,
-    ``set_annotation_tool``, ``show_noaa_events_for_current_image``,
-    ``show_status_message``, ``_type_text``, ``value_unit``, ``window``,
-    ``zoom_60arcmin``
+    ``current_image_data``, ``current_wcs``, ``delete_region``,
+    ``_in_kelvin``, ``inspector_tabs``, ``_nav_axes``,
+    ``_observation_datetime``, ``open_helioviewer_with_time``, ``page``,
+    ``painted_composite``, ``region_at``, ``_region_tool``, ``reset_view``,
+    ``select_region``, ``set_annotation_tool``,
+    ``show_noaa_events_for_current_image``, ``show_status_message``,
+    ``_type_text``, ``value_unit``, ``window``, ``zoom_60arcmin``
     """
 
     def init_canvas_menu(self):
@@ -48,22 +49,26 @@ class CanvasMenuMixin:
         self.canvas.mpl_connect("button_release_event", self._menu_released)
 
     def _menu_pressed(self, event):
-        # (event.inaxes goes by the view drawn last: there may be a new one)
+        # (event.inaxes goes by the view drawn last: there may be a new one;
+        # and with another button held something is being dragged)
         ax = self._nav_axes()
-        on_image = event.button == 3 and ax is not None and ax.bbox.contains(event.x, event.y)
-        self._menu_press = (event.x, event.y) if on_image else None
+        alone = event.button == 3 and event.guiEvent.buttons() == Qt.RightButton
+        self._menu_press = (event.x, event.y) if alone and ax is not None and ax.bbox.contains(event.x, event.y) else None
 
     def _menu_released(self, event):
         """A right click, not a drag, on nothing that has a menu itself."""
         pressed, self._menu_press = self._menu_press, None
-        if pressed is None or event.button != 3 or event.x is None:
+        if pressed is None or event.button != 3 or event.x is None or event.guiEvent.buttons() != Qt.NoButton:
             return
         away = max(abs(event.x - pressed[0]), abs(event.y - pressed[1]))
         if away > CLICK_PX * self.canvas.device_pixel_ratio:
             return
         if not (self.annotating and self._annot_at(event)):
+            # The place that the readout is of: event.x and event.y are cut to
+            # whole pixels, which a screen of 125 % has more of than the mouse
+            place = self.canvas.mouseEventCoords(event.guiEvent)
             # (once all that follows the mouse knows that the button is up)
-            QTimer.singleShot(0, lambda: self._open_canvas_menu(event.x, event.y))
+            QTimer.singleShot(0, lambda: self._open_canvas_menu(*place))
 
     def _open_canvas_menu(self, at_x, at_y):
         """The menu, at the mouse, of the place ``at_x``, ``at_y`` on the canvas."""
@@ -98,7 +103,7 @@ class CanvasMenuMixin:
             entry("Copy values" if "\n" in values else "Copy value", lambda: self._copy(values))
         menu.addSeparator()
         entry("Centre here", lambda: self.centre_view(x, y))
-        if self.current_wcs is not None:
+        if self._wider_than_a_degree():
             entry("Zoom to 1° here", lambda: self.zoom_60arcmin((x, y)))
         entry("Reset view", lambda: self.reset_view(animate=True), "R")
         menu.addSeparator()
@@ -110,6 +115,13 @@ class CanvasMenuMixin:
             entry("Show this time in Helioviewer", self.open_helioviewer_with_time)
             entry("Show this time in Solar activity", self.show_noaa_events_for_current_image)
         return menu
+
+    def _wider_than_a_degree(self):
+        """Whether 1° is a part of the image, not the image in the middle of nothing."""
+        if self.current_wcs is None:
+            return False
+        sides = zip(self.current_image_data.shape, pixel_scales_deg(self.current_wcs))
+        return max(count * scale for count, scale in sides) > 1
 
     def _copy(self, text):
         QApplication.clipboard().setText(text)

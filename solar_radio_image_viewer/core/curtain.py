@@ -388,7 +388,9 @@ class Curtain:
         axes = figure.add_axes(place)
         line = axes.xaxis if bar.orientation == "horizontal" else axes.yaxis
         for which in ("major", "minor"):
-            line.set_tick_params(which, **own.get_tick_params(which))
+            style = own.get_tick_params(which)
+            line.set_tick_params(which, **style)
+            _axis_along(numbers).set_tick_params(which, **style)  # (as many as there is room for at that size)
         line.set_label_position(own.get_label_position())
         line.label.update_from(own.label)
         bare = np.array(pane.canvas.buffer_rgba())

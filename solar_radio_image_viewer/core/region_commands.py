@@ -29,6 +29,7 @@ from ..ui.errors import (
     say_image_needed,
     show_error,
 )
+from ..utils.saved_settings import saved
 from ..utils.whole_files import whole_file
 from ..version import __version__
 from .exports import FileKind
@@ -101,14 +102,14 @@ def regions_sheet(pane):
     turn = np.radians([region.angle for region in pane.regions])
     width = (x2 - x1) * np.hypot(*(steps @ [np.cos(turn), np.sin(turn)]))
     height = (y2 - y1) * np.hypot(*(steps @ [-np.sin(turn), np.cos(turn)]))
-    titles = {"ra": "RA", "dec": "Dec", "solar_x": "Solar X", "solar_y": "Solar Y"}
+    titles = {"ra": "RA", "dec": "Dec", "solar_x": "Solar X", "solar_y": "Solar Y", "rms": "RMS"}
 
-    def column(name, values, unit="", title=""):
-        title = title or name.replace("_", " ").capitalize()
+    def column(name, values, unit=""):
+        title = titles.get(name) or name.replace("_", " ").capitalize()
         return Column(name, f"{title} ({unit})" if unit else title, np.asarray(values, dtype=float)), unit
 
     columns = [
-        *(column(name, v, "deg" if name in ("ra", "dec") else size, titles.get(name, "")) for name, v in zip(names, (x, y))),
+        *(column(name, v, "deg" if name in ("ra", "dec") else size) for name, v in zip(names, (x, y))),
         column("width", width, size), column("height", height, size), column("angle", np.degrees(turn), "deg"),
         column("pixels", [one.pixels for one in found]),
         *(
@@ -231,7 +232,7 @@ class RegionCommandsMixin:
         pane = self._pane_with_regions()
         if pane is None:
             return
-        last = QSettings("SolarViewer", "SolarViewer").value(LAST_KIND, "", type=str)
+        last = saved(LAST_KIND, "")
         kinds = sorted(KINDS, key=lambda kind: " ".join(kind) != last)
         chosen = self._export_regions(pane, pane.regions, kinds, "Export all regions", "regions")
         if chosen is not None:
@@ -369,6 +370,7 @@ class RegionCommandsMixin:
             return
         from ..dialogs.edit_region import EditRegionDialog
 
+        pane.page.player.stop()  # (it is about the image on screen)
         dialog = EditRegionDialog(self, pane, region_image(pane))
         dialog.exec_()
         dialog.deleteLater()

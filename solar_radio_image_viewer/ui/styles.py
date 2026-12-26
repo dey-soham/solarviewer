@@ -143,7 +143,7 @@ MONO_FAMILY = "monospace"  # the generic family: Qt picks the system's fixed fon
 #   HeaderSegmented the same on a filled track with no border (the header)
 #   LauncherButton  a 28px bordered icon button opening a window
 #   SectionHeader   a QPushButton heading a collapsible section
-#   KeyValue        a QTableWidget of label/value rows, no frame or header
+#   KeyValue        a QTableWidget of label/value rows, no frame, mostly no header
 #   DocumentTabs    the QTabBar of the main window's image tabs
 #   StartRow        a clickable QFrame row of the welcome page: something to start with
 #   RecentRow       one of its recent files, or a session to reopen
@@ -1910,6 +1910,10 @@ def get_stylesheet(palette, is_dark=True):
     QTableWidget#KeyValue::item {{
         padding: 2px {SPACE_XS}px;
         border-bottom: 1px solid {p['row_rule']};
+    }}
+    QTableWidget#KeyValue QHeaderView::section:horizontal {{
+        padding-left: {SPACE_XS + 3}px;
+        padding-right: {SPACE_XS + 3}px;
     }}
 
     /* ===== Menus ===== */

@@ -206,9 +206,10 @@ def _draw_regions(drawing):
         draw(region, line if mark is None else mark.colour)._region = region  # (write_region_names)
 
 
-def write_region_names(drawing):
+def write_region_names(drawing, taken=()):
     """The names of the regions drawn, where they have them on the screen:
-    written once the figure has its size, which says what there is room for."""
+    written once the figure has its size, which says what there is room for.
+    ``taken``: where something else is, as tools.roi_stats.name_place has it."""
     axes = drawing.image_plot.axes
     outlines = [patch for patch in axes.patches if getattr(patch, "_region", None)]
     if not outlines or not (drawing.region_marks or names_shown(drawing)):
@@ -216,6 +217,7 @@ def write_region_names(drawing):
     _line, shadow = contrast_colors(drawing)
     axes.apply_aspect()
     gap = 2.5 / 72 * axes.figure.dpi
+    written = list(taken)
     for outline in outlines:
         region = outline._region
         name = axes.text(
@@ -223,14 +225,16 @@ def write_region_names(drawing):
             fontsize=drawing.plot_settings["axis_tick_fontsize"], path_effects=halo(shadow, 1.4), zorder=12,
         )
         name._region = region
-        written = name.get_window_extent()
+        size = name.get_window_extent()
+        width, height = size.width, size.height
         place = name_place(
-            axes.transData.transform(region.outline()), axes.bbox.extents, (written.width, written.height), gap
+            axes.transData.transform(region.outline()), axes.bbox.extents, (width, height), gap, taken=written
         )
         if place is None:
             name.remove()
         else:
             name.set_position(axes.transData.inverted().transform(place))
+            written.append((*place, place[0] + width, place[1] + height))
 
 
 def _leave_out_of_view(axes):

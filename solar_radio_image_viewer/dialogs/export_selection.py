@@ -97,6 +97,9 @@ class ExportSelectionDialog(ExportFigureDialog):
         own_colorbars = self.choices.shown["colorbar"] and len({image.scale() for image in self.images}) > 1
         return columns_for(len(self.images), self.images[0].shape(), wide, tall, scale, own_colorbars)
 
+    def _more_room(self):
+        return super()._more_room() if self.by_frequency else "Choose a larger size, smaller text or fewer columns."
+
     def panes(self):
         if self.by_frequency:
             return dict(zip(self.images, self.cells))

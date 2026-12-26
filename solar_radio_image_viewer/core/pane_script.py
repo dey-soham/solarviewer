@@ -101,8 +101,13 @@ def python_script(pane, found):
 
     _look_at(pane)
     drawing = draw_pane(pane, Figure(), theme_manager.is_dark, Shown(regions=True))
+    script = _Script(drawing, found)
+    # Which numbers and names have room, and where, is for the size of its figure
+    size, place, _title = script.figure_size()
+    drawing.figure.set_size_inches(size)
+    script.axes.set_position(place)
     write_region_names(drawing)
-    return _Script(drawing, found).text()
+    return script.text()
 
 
 def _look_at(pane):
@@ -207,6 +212,7 @@ class _Script:
         self.axes = drawing.image_plot.axes
         self.lines = []
         self._from = defaultdict(set)  # what is imported from a module
+        self._halos = {}  # what they look like -> what the script calls them
 
     def add(self, *lines):
         self.lines += lines
@@ -427,15 +433,21 @@ class _Script:
         there = np.isfinite(sky).all(axis=0)
         return bool(there.any() and np.all(np.abs(off[:, there]) < 0.01))
 
-    def _start_figure(self, projection, colours):
-        axes, name = self.axes, next(iter(self.names.values()))
-        (x0, x1), (y0, y1) = axes.get_xlim(), axes.get_ylim()
+    def figure_size(self):
+        """The size of the figure in inches, the place of the image on it, and
+        the title in the lines there is room for."""
+        (x0, x1), (y0, y1) = self.axes.get_xlim(), self.axes.get_ylim()
         shape = abs((y1 - y0) / (x1 - x0))
         image = np.array([1, shape]) * min(WIDEST, TALLEST / shape)
         width = LEFT + image[0] + RIGHT
-        title = _in_lines(axes.get_title().strip(), width / LETTER)
+        title = _in_lines(self.axes.get_title().strip(), width / LETTER)
         size = np.array([width, UNDER + image[1] + TITLE_LINE * (2 + title.count("\n"))])
-        place = [*(np.array([LEFT, UNDER]) / size), *(image / size)]
+        return size, [*(np.array([LEFT, UNDER]) / size), *(image / size)], title
+
+    def _start_figure(self, projection, colours):
+        axes, name = self.axes, next(iter(self.names.values()))
+        (x0, x1), (y0, y1) = axes.get_xlim(), axes.get_ylim()
+        size, place, title = self.figure_size()
         self.add(
             "",
             f"fig = plt.figure(figsize=({', '.join(f'{side:.3g}' for side in size)}))",
@@ -451,7 +463,7 @@ class _Script:
         else:
             self.add(f"ax.set_xlabel({_words(axes.get_xlabel())})", f"ax.set_ylabel({_words(axes.get_ylabel())})")
         if self.drawing.colorbar is not None:
-            self._write_colorbar(self.drawing.colorbar, image[0])
+            self._write_colorbar(self.drawing.colorbar, place[2] * size[0])
 
     def _write_sky_axes(self):
         """What the axes are called and how their numbers are written, by the
@@ -610,8 +622,21 @@ class _Script:
         size = ", ".join(_n(side) for side in size)
         turned = _given(angle=artist.angle) + ", " if kind != "Circle" and artist.angle else ""
         filled = _given(facecolor=_colour_of(artist, artist.get_facecolor())) if artist.get_fill() else "fill=False"
-        stroke = self._stroke(artist, artist.get_edgecolor(), "edgecolor")
-        return f"ax.add_patch({kind}(({_n(x)}, {_n(y)}), {size}, {turned}{filled}, {stroke}))"
+        stroke, (defined, halo) = self._stroke(artist, artist.get_edgecolor(), "edgecolor"), self._halo_of(artist)
+        return f"{defined}ax.add_patch({kind}(({_n(x)}, {_n(y)}), {size}, {turned}{filled}, {stroke}{halo}))"
+
+    def _halo_of(self, artist):
+        """The dark or light line under ``artist`` (tools.preview.halo): the
+        line that defines it, before it is used first, and what is said of it."""
+        effects = artist.get_path_effects()
+        if not effects:
+            return "", ""
+        look, defined = f"[withStroke({_given(**effects[0]._gc)})]", ""
+        if look not in self._halos:
+            self.use("matplotlib.patheffects", "withStroke")
+            self._halos[look] = "halo" if not self._halos else f"halo{len(self._halos) + 1}"
+            defined = f"{self._halos[look]} = {look}\n"
+        return defined, f", path_effects={self._halos[look]}"
 
     @staticmethod
     def _stroke(artist, colour, called):
@@ -631,8 +656,7 @@ class _Script:
         look = ", ".join(filter(None, [f"arrowprops=dict({_given(**artist.arrowprops)})", _given(alpha=_opaque(artist))]))
         return f'ax.annotate("", ({_n(x2)}, {_n(y2)}), ({_n(x1)}, {_n(y1)}), {look})'
 
-    @staticmethod
-    def _line_of_text(artist):
+    def _line_of_text(self, artist):
         x, y = artist.get_position()
         usual = {"va": "baseline", "ha": "left", "fontweight": "normal", "fontstyle": "normal"}
         look = {
@@ -652,7 +676,8 @@ class _Script:
         if ground is not None:
             face = _given(facecolor=_colour_of(ground, ground.get_facecolor()), alpha=ground.get_alpha())
             told += f', bbox=dict(boxstyle="round,pad=0.3", {face})'
-        return f"ax.text({_n(x)}, {_n(y)}, {_words(artist.get_text())}, {told})"
+        defined, halo = self._halo_of(artist)
+        return f"{defined}ax.text({_n(x)}, {_n(y)}, {_words(artist.get_text())}, {told}{halo})"
 
     def _write_contours(self):
         """The contours of the image itself, and their legend."""

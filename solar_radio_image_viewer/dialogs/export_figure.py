@@ -306,8 +306,9 @@ class ExportFigureDialog(QDialog):
     def _choose_size(self, size):
         if size == OTHER and self.choices.size != OTHER:
             # It starts as the one before, with a width to change
-            width, self.choices.height = self._sides()
-            self.choices.width = width or (round(self.page.width * INCH) if self.page else 0)
+            width, height = self._sides()
+            width = width or (round(self.page.width * INCH) if self.page else 0)
+            self.choices.width, self.choices.height = float(width), float(height)  # (as Choices.last takes them)
             self.choices.text[OTHER] = self._text()
         self._choose("size", size)
         self._show_size()
@@ -364,9 +365,10 @@ class ExportFigureDialog(QDialog):
         """The fields show the size chosen."""
         self.size_combo.setCurrentIndex(self.size_combo.findData(self.choices.size))
         for spin, value in zip((self.width_spin, self.height_spin, self.text_spin), (*self._sides(), self._text())):
-            spin.blockSignals(True)
-            spin.setValue(value)
-            spin.blockSignals(False)
+            if spin.value() != value:  # (not one that is being typed in: it would lose the point just typed)
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
 
     def _offer_letters(self):
         several = self.choices.whole_page
@@ -396,7 +398,8 @@ class ExportFigureDialog(QDialog):
         problem = "The text leaves no room for the image" if self._no_room else ""
         said = ""
         if self.page:
-            said = f"{self.page.width * INCH:.0f} × {self.page.height * INCH:.0f} mm"
+            sides = (f"{side * INCH:.1f}".removesuffix(".0") for side in (self.page.width, self.page.height))
+            said = f"{' × '.join(sides)} mm"
             if of_pixels:
                 wide, tall = self.page.size_in_pixels(self.choices.dpi)
                 said += f" · {wide:,} × {tall:,} px"
@@ -451,9 +454,12 @@ class ExportFigureDialog(QDialog):
         self._out_of_date = False
         self._follow_kind()
         if self._no_room:
-            self.preview.show_text("The text leaves no room for the image.\nChoose a larger size, or smaller text.")
+            self.preview.show_text(f"The text leaves no room for the image.\n{self._more_room()}")
         else:
             yield from self._pixels()
+
+    def _more_room(self):
+        return "Choose a larger size, or smaller text."
 
     def _pixels(self):
         self._pixels_timer.stop()
@@ -525,7 +531,8 @@ class ExportFigureDialog(QDialog):
         kind, dpi, transparent = self.choices.kind, self.choices.dpi, self.choices.transparent
         data = QMimeData()
         with busy("Copying the figure…", self):
-            data.setImageData(as_image(self.page.pixels(dpi, transparent), dpi))
+            of_picture = dpi if kind in OF_PIXELS else min(dpi, self.page.most_dpi())
+            data.setImageData(as_image(self.page.pixels(of_picture, transparent), of_picture))
             if kind not in OF_PIXELS:
                 with TemporaryDirectory() as folder:
                     path = os.path.join(folder, "figure")
