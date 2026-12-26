@@ -1127,9 +1127,12 @@ class Overview(QWidget):
             when, frequency = self._time_and_frequency(pane.source_path())
 
             def away(path):
+                known = self._known.get(self._numbers[path])
+                why_none = known.left_out if known is not None else self.why_none(self._numbers[path])
                 its_time, its_frequency = self._time_and_frequency(path)
                 apart = abs(its_time - when) if None not in (when, its_time) else math.inf
-                return its_frequency != frequency, apart
+                # (one that cannot be shown is the last to go to)
+                return bool(why_none), its_frequency != frequency, apart
 
             pane.close_overview(min(paths, key=away))
             pane.page.player.settle()
