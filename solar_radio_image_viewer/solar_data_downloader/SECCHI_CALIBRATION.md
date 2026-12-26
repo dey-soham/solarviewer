@@ -17,7 +17,7 @@ COR2 about 2060 of a typical 2270 DN), the on-board processor has divided
 the summed pixels, the polarizer transmits half the light, and the
 vignetting darkens the field by a factor of several towards the edge.
 Before this module the downloader only divided by the exposure time and
-summed the triplet, so about 90 percent of its "total brightness" was
+summed the triplet, so about 90% of its "total brightness" was
 bias. The SECCHI team defines what a calibrated image is in
 `secchi_prep.pro` and its helpers; this module follows them step by step
 and names each step in the HISTORY of the output.
@@ -43,10 +43,10 @@ All the routines named here are in
 3. **Exposure.** Divided by EXPTIME, which already covers the exposures
    summed on board (N_IMAGES).
 4. **COR: calibration factor** (`get_calfac.pro`), mean solar brightness
-   per count per second. COR2: 2.7e-12 x 0.5 (A) or 2.8e-12 x 0.5 (B);
+   per count per second. COR2: 2.7e-12 × 0.5 (A) or 2.8e-12 × 0.5 (B);
    the 0.5 is the polarizer's transmission. COR1: 6.578e-11 (A) or
-   7.080e-11 (B) divided by `1 - rate x years` since the reference date
-   (A: 0.648 percent a year from 2007-12-01, B: 0.258 percent from
+   7.080e-11 (B) divided by `1 - rate × years` since the reference date
+   (A: 0.648% a year from 2007-12-01, B: 0.258% from
    2008-01-17). Divided by the pixels summed on board. A total-brightness
    file made from polarizer images (POLAR 1001, SEB_PROG not DOUBLE) gets
    twice the factor, as in SolarSoft; raw files never do.
@@ -61,7 +61,7 @@ All the routines named here are in
    0.24; 304: 0.29, 0.22) and multiplied by `20060823_wav{λ}_fCeu[AB].fts`
    (all ones today). Divided by the pixels summed on board, so that images
    of 1024 and 2048 pixels are on one scale. The unit stays DN/s;
-   `--photons` multiplies by SolarSoft's `15 x 3.65 λ / (13.6 x 911)`
+   `--photons` multiplies by SolarSoft's `15 × 3.65 λ / (13.6 × 911)`
    detected photons per count instead (BUNIT `photon/s`).
 7. **COR: the triplet** (`cor_polariz.pro`, `cor_mueller.pro`). Each
    polarizer image at angle a sees `I/2 + Q cos(2a)/2 + U sin(2a)/2`. The
@@ -123,10 +123,10 @@ the three are combined through the same inverse Mueller matrix, then
 warped and masked like the image. A double-exposure image takes the
 `dbTB` series, a lone polarizer image its own.
 
-On a normal day the COR2 image sits 2 to 17 percent above this
+On a normal day the COR2 image sits 2 to 17% above this
 background (the 16th to 84th percentile of the ratio, 2022-05-10) with
-one to seven percent of pixels below it, as a minimum should. COR1's
-stray light is so strong that image and background agree to a percent.
+1 to 7% of pixels below it, as a minimum should. COR1's
+stray light is so strong that image and background agree to 1%.
 During a calibration roll (the spacecraft turned by more than 10 degrees
 from its usual attitude, found by comparing CROTA with that of the
 `dbTB` file of the same date) COR2 gets no background: the files are
@@ -136,9 +136,9 @@ degrees; SolarSoft's ROLL option does that turn).
 
 The background goes into an ImageHDU named `BACKGROUND`, with the image
 header's cards and BUNIT `MSB`; the primary header's `BKGEXT` names it.
-The viewer's Display tab shows a "Background" switch for such files, and
-the Presets menu a "Subtract Background" entry; the file keeps the total
-brightness.
+The viewer's Display tab shows a "Background" switch for such files, which
+is Image > Radial filter > Subtract background in the menu; the file keeps
+the total brightness.
 
 ## Files
 
@@ -149,7 +149,7 @@ brightness.
 | `20060823_wav{171,195,284,304}_fCeu{A,B}.fts` | same | EUVI flat field (ones) |
 | `cor2A_mask.fts`, `cor2B_mask.fts`, `cor1_mask.fts` | same | 1 where the image is good |
 | `mc[12][AB]_p{000,120,240}_YYMMDD.fts`, `_dbTB_` | stereo-ssc `backgrounds/{a,b}/monthly_min/YYYYMM/` | monthly minimum, DN/s |
-| `backgrounds/index_{a,b}_YYYYMM.txt` | made here | cached directory listings |
+| `backgrounds/index_{a,b}_YYYYMM.txt` | made here | cached listings of the folders |
 
 Everything is cached in `~/.cache/solarviewer/secchi_calib` (or
 `$SOLARVIEWER_SECCHI_CALIB`, or `--calib-dir`), each file only when it came
@@ -161,7 +161,7 @@ and the `HISTORY` says why.
 ## Command line
 
 ```
-python -m solar_radio_image_viewer.solar_data_downloader.secchi_calibration FILES... [-o DIR] [--pb] [--no-background] [--no-warp] [--no-mask] [--keep-roll] [--photons]
+python -m solar_radio_image_viewer.solar_data_downloader.secchi_calibration FILES... [-o DIR] [--suffix TEXT] [--calib-dir DIR] [--pb] [--no-background] [--no-warp] [--no-mask] [--keep-roll] [--photons]
 ```
 
 Polarizer triplets among FILES are found by time and angle (three images

@@ -535,8 +535,8 @@ SECTIONS = (
             "coronagraph images: **Divide by radial median**, **Sigma from radial median** "
             "or **Sigma from Fourier background (FNRGF)**. For such images a **Radial filter** row "
             "appears under **Gamma** too. It is centred on the Sun, where the **Solar disk** has it.",
-            "In the same submenu, **Subtract background** takes away the background a prepared LASCO "
-            "image carries: the F corona and stray light. For such images the **Background** row "
+            "In the same submenu, **Subtract background** takes away the background a prepared image "
+            "of LASCO, COR1 or COR2 carries: the F corona and stray light. For such images the **Background** row "
             "(**Subtract the F corona and stray light**) does the same.",
         )),
         Heading("Overlays"),
