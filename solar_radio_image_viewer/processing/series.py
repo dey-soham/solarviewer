@@ -208,6 +208,7 @@ class Row(NamedTuple):
     kelvin: Optional[float] = None  # the brightness temperature (K) of 1 of its ``unit``, where that is known
     note: str = ""  # what to know about the values: "Not moved with the Sun: ..."
     error: str = ""  # why the image was not measured; no value is known then
+    noise: Optional[float] = None  # of a line: the RMS in the image's RMS box, where that is known
 
 
 # Where the Sun was is worked out for this many images at a time, by one
@@ -292,7 +293,8 @@ def cut_series(
       arcsec, or None where it is not known. ``on_scale(distance, unit,
       radius)`` is told these three before the first image is measured;
     - ``rows``: a :class:`Row` for each of ``paths``, whose ``values`` is its
-      row of the array; ``frames``, the :class:`Frame` of each;
+      row of the array, with the ``noise`` of the image; ``frames``, the
+      :class:`Frame` of each;
     - ``line`` and ``width``, as asked for, and ``cancelled``.
 
     A line of no length raises ValueError.

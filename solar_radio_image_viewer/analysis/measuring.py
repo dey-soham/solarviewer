@@ -141,13 +141,14 @@ class Table:
 class Cut(Table):
     """What is known of the values along a line through ``points`` points."""
 
-    arrays = (*Table.arrays, "along")
+    arrays = (*Table.arrays, "along", "noise")
 
     def __init__(self, paths, later=False, points=2):
         super().__init__(paths, later, ())
         self.placed = np.full((len(paths), points, 2), np.nan)  # the points in each image
         self.along = None  # the values [image, how far along the line], once it is known how many those are
         self.scale = None  # (how far along each is, in which unit, the Sun's radius in arcsec or None)
+        self.noise = np.full(len(paths), np.nan)  # of each image, in its unit
 
     def take_scale(self, *scale):
         """The engine knows how long the line is."""
@@ -159,6 +160,7 @@ class Cut(Table):
     def _take_values(self, place, row, _which):
         self.along[place] = row.values
         self.placed[place] = row.placed
+        self.noise[place] = np.nan if row.noise is None else row.noise
 
     def empty(self, paths):
         table = Cut(paths, self.later, self.placed.shape[1])

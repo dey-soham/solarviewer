@@ -146,7 +146,7 @@ class TimeDistancePage(Page):
         RATIO: (
             "Divided by the median",
             "The values over their median along time, for each place along the line:\n"
-            "what stays the same fades. Blank where the median is not above zero",
+            "what stays the same fades. Blank where the median is not above 3 times the noise of an image",
         ),
     }
     quantity_title = "Map"
@@ -327,7 +327,7 @@ class TimeDistancePage(Page):
             return Missing("The images have no values along this line: it is off them, or they are blank there.", DRAW, self._draw_line)
         why = {
             DIFFERENCE: "No two images that follow one another have a value at the same place along this line.",
-            RATIO: "Along this line the median is above zero nowhere: there is nothing to divide by.",
+            RATIO: "Along this line the median is nowhere above the noise of an image: there is nothing to divide by.",
         }
         return Missing(why[self.quantity], "Show it as measured", lambda: self.choose_quantity(AS_MEASURED))
 
@@ -339,13 +339,15 @@ class TimeDistancePage(Page):
         if self._missing or cut is None or cut.scale is None or track is None:
             return
         distance, unit, radius = cut.scale
-        values, self.unit = cut.along[track.places], cut.unit
+        values, noise, self.unit = cut.along[track.places], cut.noise[track.places], cut.unit
         if len(cut.common) > 1:
-            values[cut.units[track.places] != self.unit] = np.nan
+            others = cut.units[track.places] != self.unit
+            values[others] = noise[others] = np.nan
         if model.in_kelvin(self.unit):
-            values, self.unit = values * cut.kelvin[track.places, np.newaxis].astype(np.float32), "K"
+            kelvin = cut.kelvin[track.places]
+            values, noise, self.unit = values * kelvin[:, np.newaxis].astype(np.float32), noise * kelvin, "K"
         shown = model.places_in(track)
-        values = shown_as(self.quantity, values, track.gaps, slice(shown.start, shown.stop))
+        values = shown_as(self.quantity, values, noise, track.gaps, slice(shown.start, shown.stop))
         if self.quantity == RATIO:
             self.unit = ""
         self.length_unit = show_length_unit(self.unit_buttons, unit == "arcsec" and radius is not None)
@@ -570,6 +572,8 @@ class TimeDistancePage(Page):
         head = [*self.said_first(()), *self._said_of_line(), f"Map: {self.quantities[self.quantity][0].lower()}"]
         if self.quantity == DIFFERENCE:
             head.append("Each image less the one before it, and nothing where images are missing between them")
+        if self.quantity == RATIO:
+            head.append("Each value over the median of the images here at that distance, where that is above 3 times their noise")
         head.append(f"Units: {self.unit or 1}. The name of a column is its distance")
         head += [f"Speed {line}" for line in self._speeds_said()]
         columns = [Column(f"{place:.7g}", f"{place:.7g}", column) for place, column in zip(self.map.places, values.T)]

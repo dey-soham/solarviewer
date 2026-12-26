@@ -563,7 +563,9 @@ def _row(head, settings, start, suns, measure, arguments):
                 sun = image.sun[:2]
             except _NoPlace:
                 pass
-        return Row(image.frame, values, image.unit, placed, sun, image.kelvin, " · ".join(image.notes))
+        notes = " · ".join(image.notes)  # (before the noise of a cut: where that is from is nothing to say of its values)
+        noise = _number(image.noise) if measure is _cut else None
+        return Row(image.frame, values, image.unit, placed, sun, image.kelvin, notes, noise=noise)
     except Exception as e:
         logger.info("%s was not measured: %s", head.path, e)
         return Row(head.frame, None, error=CUT_SHORT if cut_short(head.path) else why(e))
