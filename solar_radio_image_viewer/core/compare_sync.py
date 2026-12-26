@@ -306,6 +306,11 @@ class PaneSync:
         synced = getattr(leader, "_synced_view", None)
         if synced is not None and np.allclose(synced, (ax.get_xlim(), ax.get_ylim()), rtol=0, atol=1e-6):
             return  # the view this pane was given: an echo, not a move
+        self.share_view(leader)
+
+    def share_view(self, leader):
+        """The panes following ``leader`` show the sky area it shows."""
+        leader._synced_view = None  # (its own from now on: back at one it was given, it leads the others there)
         self._give_view(leader, self.followers(leader))
 
     def _give_view(self, leader, panes):
@@ -506,8 +511,8 @@ class PaneSync:
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
-        that show a cube go as far in theirs."""
-        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: pane.plane_count > 1)
+        that show a cube go as far in theirs, if that has so many."""
+        self._step_too(leader, lambda pane: pane.step_plane(by), lambda pane: 0 <= pane.plane + by < pane.plane_count)
 
     def _step_too(self, leader, step, *can):
         """The panes ``stepping_with`` the ``leader`` do ``step`` after it,
@@ -638,9 +643,10 @@ class PaneSync:
             self._busy = False
 
     def linked(self, pane):
-        """``pane`` was linked: it and the panes it follows show the same
-        regions. It takes theirs (the active pane's, or if it is the active
-        one the first pane's it follows), and they take those only it has."""
+        """``pane`` was linked: it and the panes it follows show the same sky
+        area and the same regions. It takes theirs (the active pane's, or if it
+        is the active one the first pane's it follows), and they take the
+        regions only it has."""
         active = self.page.active_pane
         if active is not None and active is not pane and self.can_follow(pane, active):
             source = active
@@ -648,6 +654,7 @@ class PaneSync:
             source = next((p for p in self.page.panes if self.can_follow(pane, p)), None)
         if source is None:
             return
+        self._give_view(source, [pane])
         self.give_regions(source, pane)
         theirs = {region.key for region in source.regions}
         for region in pane.regions:
