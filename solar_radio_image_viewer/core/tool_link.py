@@ -8,11 +8,11 @@ starts, keeping its socket open for what follows; {"show_time": "<UTC ISO
 time>", "freq_mhz": f} shows, in the current tab, the image nearest that
 time (of those, the one nearest frequency ``f``, if given): of the cube it
 shows, if that has times about then, of its folder, or of the frequency folder
-beside it nearest ``f`` (pipelines writing final_images/FREQ_*MHz/), and
-brings this window to the front; not so with "passing": true, one of many as a
-time is dragged along, or false, where it is let go. {"open_image": path}
-opens an image here, and {"open_spectrum": path} a dynamic spectrum in the
-dynamic spectrum viewer. To a tool that said hello:
+beside it nearest ``f`` (pipelines writing final_images/FREQ_*MHz/), a cube
+at its channel nearest that, and brings this window to the front; not so with
+"passing": true, one of many as a time is dragged along, or false, where it is
+let go. {"open_image": path} opens an image here, and {"open_spectrum": path}
+a dynamic spectrum in the dynamic spectrum viewer. To a tool that said hello:
 {"open": path, "raise": true} (the dynamic spectrum viewer), {"raise": true},
 {"theme": "light"}, {"close": true} (all of them), and to the dynamic spectrum
 viewer {"images": [{"time": "<UTC ISO time>", "freq_mhz": f, "bandwidth_mhz":
@@ -497,7 +497,8 @@ class ToolLink(QObject):
     # ---------- Back here ----------
 
     def _show_nearest(self, request, tab, files, target, freq_mhz, passing, result):
-        """Show the image nearest ``target`` of those found (``result``)."""
+        """Show the image nearest ``target`` of those found (``result``), a
+        cube at its channel nearest ``freq_mhz``."""
         if request != self._request or sip.isdeleted(self):
             return  # a later click came in, or the window is closed
         if self._showing or is_busy():
@@ -523,15 +524,21 @@ class ToolLink(QObject):
             with_freq = [i for i in together if freqs[i] is not None]
             if with_freq:
                 index = min(with_freq, key=lambda i: abs(freqs[i] - freq_mhz))
+        freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
         self._showing = True
         try:
             if images is not files:
                 tab.open_in_folder(folder, images, index)
             elif not self._drag(tab, images[index], passing) and index != tab._file_list_index:
                 tab._load_file_index(index, stepping=passing is not None)
+            if passing is None and tab._file_list_index == index and tab.plane_count > 1:
+                with suppress(ValueError):  # (it has no channels, or none near that)
+                    channel = tab.planes().find(f"{freq_mhz} MHz", tab.plane)
+                    if channel != tab.plane:
+                        tab.go_to_plane(channel)
+                    freq = f", {tab.planes()[channel].label}"
         finally:
             self._showing = False
-        freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
         self._say_shown(os.path.basename(images[index]), gap, target, passing, freq)
 
     def _say_shown(self, name, gap, target, passing, freq=""):

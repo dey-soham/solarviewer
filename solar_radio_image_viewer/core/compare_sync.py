@@ -48,6 +48,7 @@ from ..ui.activity import begin_activity
 from ..ui.busy import busy
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import Popover, kicker, kicker_row, link_button, rule, toggle_row
+from ..processing.regions import with_its_pixels
 from ..processing.sky_view import snap as _snap
 from ..processing.sky_view import unit_scales as _unit_scales
 from ..processing.sky_view import wcs_kind
@@ -260,12 +261,17 @@ def region_in(leader, region, pane):
         if pixel is None:
             return None
         pixels.append(pixel)
+    middle = cx, cy
     (cx, cy), (ax, ay), (bx, by) = pixels
-    half_w, half_h = math.hypot(ax - cx, ay - cy), math.hypot(bx - cx, by - cy)
+    width, height = 2 * math.hypot(ax - cx, ay - cy), 2 * math.hypot(bx - cx, by - cy)
+    placed = cx, cy, width, height, math.degrees(math.atan2(ay - cy, ax - cx))
+    if region.shape == "rect":
+        placed = with_its_pixels((*middle, 2 * a, 2 * b, region.angle), placed)
+    cx, cy, width, height, angle = placed
     # The sky round trip lands a hair off a pixel (and a whole degree): land
     # on it, for the copy to be the same box
-    corners = tuple(map(_snap, (cx - half_w, cy - half_h, cx + half_w, cy + half_h)))
-    return corners, _snap(math.degrees(math.atan2(ay - cy, ax - cx)))
+    corners = tuple(map(_snap, (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)))
+    return corners, _snap(angle)
 
 
 # ---------------------------------------------------------------- the sync
