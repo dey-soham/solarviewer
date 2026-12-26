@@ -23,6 +23,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import canvas_ground, field_label, form_block, readable_number, stat_row
+from ..processing.fits_io import image_stem
 from ..processing.line_cut import Line, values_at
 from ..processing.stokes import product_unit
 from ..shape_annotations import pixel_scales_deg
@@ -479,6 +480,12 @@ class ProfileMixin:
         sky coordinate that changes most along it on top."""
         quantity, unit = self._profile_quantity()
         name = f"{quantity} ({unit})" if unit else quantity
+        # What the table is called, and its columns, as of now: the window
+        # stays open while the image goes on to another, or to another view
+        proposed = os.path.join(
+            self.source_folder(), f"{image_stem(self.source_path())}{self.shown_suffix()}_profile.csv"
+        )
+        sky_axes = self._sky_axes()
         dialog = QDialog(self)
         dialog.setWindowTitle("Profile")
         set_hand_cursor(dialog)
@@ -565,10 +572,7 @@ class ProfileMixin:
         )
 
         def save_csv():
-            stem = os.path.splitext(self.shown_name())[0] + self.shown_suffix()
-            filepath, _ = ask_save_path(
-                dialog, "Save the profile", f"{stem}_profile.csv", "CSV files (*.csv)", ".csv"
-            )
+            filepath, _ = ask_save_path(dialog, "Save the profile", proposed, "CSV files (*.csv)", ".csv")
             if not filepath:
                 return
             columns = [distances, profile, np.linspace(x1, x2, len(profile)), np.linspace(y1, y2, len(profile))]
@@ -579,7 +583,7 @@ class ProfileMixin:
                 "Y_pixel",
             ]
             if wcs_available:
-                first, second, sky_unit = self._sky_axes()
+                first, second, sky_unit = sky_axes
                 head += [f"{first.replace(' ', '')}_{sky_unit}", f"{second.replace(' ', '')}_{sky_unit}"]
                 columns += [world_coords[:, 0], world_coords[:, 1]]
             try:
