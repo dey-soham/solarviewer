@@ -592,7 +592,12 @@ class PictureGrid(QAbstractScrollArea):
     def contextMenuEvent(self, event):
         """The menu is of what is selected: of the picture under the mouse (or
         where the keys are, for the menu key) alone, if that is not among them."""
-        number = self.cursor_at if event.reason() == event.Keyboard else self._picture_at(event.pos())
+        if event.reason() != event.Keyboard:
+            number = self._picture_at(event.pos())
+        elif self.selected:
+            number = self.cursor_at if self._keyed else -1  # (a drag leaves the cursor where it was)
+        else:
+            number = self._start() if len(self.cells.numbers) else -1
         if number >= 0 and number not in self.selected:
             self._pick(number, Qt.NoModifier)
         if self.selected:
@@ -718,8 +723,9 @@ class PictureGrid(QAbstractScrollArea):
             self.select_all()
         elif event.matches(QKeySequence.Copy):
             self.copy_asked.emit()
-        elif key == Qt.Key_Space and held == Qt.ControlModifier and self.cells.holds(self.cursor_at):
-            self._pick(self.cursor_at, Qt.ControlModifier)
+        elif key == Qt.Key_Space and held == Qt.ControlModifier and len(self.cells.numbers):
+            self.touched = self._keyed = True
+            self._pick(self._start(), Qt.ControlModifier)
         elif key in (Qt.Key_Return, Qt.Key_Enter) and not held and len(self.cells.numbers):
             self.opened.emit(self._start())
         elif held & ~(Qt.ShiftModifier | Qt.ControlModifier) or not self.go(key, held):

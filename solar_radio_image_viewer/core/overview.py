@@ -497,6 +497,9 @@ class Overview(QWidget):
         self._both.setToolTip(
             self._why_no_table or "A row for each frequency, a column for each time: what drifts is a diagonal"
         )
+        for button in (self._times, self._both):
+            # (Tab stops at one button of a group: for Qt at the one that had the keys last)
+            button.setFocusPolicy(Qt.TabFocus if button.isChecked() else Qt.NoFocus)
         table = self._both.isChecked()
         self._order_button.setEnabled(not table)
         tip = next(tip for name, _text, tip in ORDERS if name == self._order)
