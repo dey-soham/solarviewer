@@ -476,6 +476,7 @@ class CompositeMixin:
         self.composite_on, self._composite_view, self._composite_note = True, None, ""
         self._view_carried = False
         self._composite_turned, self._composite_seen = False, (None, None)
+        self._composite_room = None, (), None
         _panes.discard(self)
         if not _panes:
             from ..processing.composite_images import forget
@@ -745,13 +746,15 @@ class CompositeMixin:
 
     def _begin_view(self):
         """A composite is seen whole at first, and again when images come to it
-        unless the user has moved the view since."""
-        field = self.composite_field()
-        if field is None or not self._alone_on_page():
+        unless the user has moved the view since. (Contours alone begin with
+        the view of the image, which is noted for what may come after them.)"""
+        if not self._alone_on_page():
             return
         ax, before = self._nav_axes(), self._composite_view[0] if self._composite_view else self._sky_view()
-        ax.set_xlim(field[0])
-        ax.set_ylim(field[1])
+        field = self.composite_field()
+        if field is not None:
+            ax.set_xlim(field[0])
+            ax.set_ylim(field[1])
         self._composite_view = before, self._limits()
 
     def whole_extent(self):
