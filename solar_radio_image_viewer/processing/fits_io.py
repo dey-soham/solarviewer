@@ -13,6 +13,7 @@ unconditionally.
 """
 
 import gzip
+import itertools
 import logging
 import hashlib
 import math
@@ -244,6 +245,31 @@ def write_with_beams(hdul, path, data, header, polarization=None):
             beams.header["NPOL"] = 1
         hdus.append(beams)
     fits.HDUList(hdus).writeto(path, overwrite=True)
+
+
+def write_scaled(hdul, path, header, factor):
+    """Write the image of the open FITS file ``hdul`` with its values times
+    ``factor``, and this ``header``, as write_with_beams does: a plane at a
+    time, for a cube can be larger than the memory."""
+    from astropy.io import fits
+
+    if os.path.exists(path):
+        os.remove(path)  # (it would be added to)
+    stream = None
+    try:
+        for place in itertools.product(*map(range, hdul[0].shape[:-2])):
+            pixels = hdul[0].section[place] * factor
+            if stream is None:
+                header = header.copy()
+                header["BITPIX"] = -8 * pixels.itemsize
+                stream = fits.StreamingHDU(path, header)
+            stream.write(pixels)
+    finally:
+        if stream is not None:
+            stream.close()
+    if "BEAMS" in hdul:
+        with fits.open(path, mode="append") as written:
+            written.append(hdul["BEAMS"].copy())
 
 
 def _write_renamed(path, copy):

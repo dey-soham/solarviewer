@@ -12,7 +12,7 @@ from functools import lru_cache
 import numpy as np
 
 from .dependencies import IA
-from .fits_io import as_fits, is_fits, write_with_beams
+from .fits_io import as_fits, is_fits, write_scaled
 from .image_meta import casa_info, fits_header, known_signature, plane_frequency
 from .planes import header_planes
 
@@ -218,7 +218,7 @@ def convert_unit(imagename, outfile, unit, cube=None):
     from astropy.io import fits
 
     with as_fits(imagename, outfile + TEMP_EXPORT_SUFFIX) as path, fits.open(path) as hdul:
-        header, data = hdul[0].header.copy(), np.array(hdul[0].data)
+        header = hdul[0].header.copy()
         was = str(header.get("BUNIT", "")).strip()
         factor = unit_factor(path, header, unit, cube)
         # (how the old values were stored, and their extremes)
@@ -232,7 +232,7 @@ def convert_unit(imagename, outfile, unit, cube=None):
         first = plane_frequency(of) if cube is not None or len(header_planes(header)) > 1 else None
         for line in _history(was, unit, factor, first):
             header.add_history(line)
-        write_with_beams(hdul, outfile, data * factor, header)
+        write_scaled(hdul, outfile, header, factor)
     return factor
 
 
