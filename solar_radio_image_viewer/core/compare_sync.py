@@ -65,6 +65,13 @@ SYNC_WAYS = (
 FEWEST_PIXELS = 12
 
 
+def has_steps(pane):
+    """Whether ``pane`` has another image in its file list to go to, or another
+    plane."""
+    before, after = pane._neighbours()
+    return before >= 0 or after < len(pane._file_list) or pane.plane_count > 1
+
+
 # ------------------------------------------------------------ sky positions
 def _axes_wcs(pane):
     """(the image's axes, its 2D WCS or None), or (None, None) without an image."""
@@ -308,7 +315,8 @@ class PaneSync:
         them. One sky frame is needed for the zoom and the crosshair alone, and
         the range is for what it is of."""
         active, by_place = self.page.active_pane, self.in_sync()
-        stepping = [active, *self.stepping_with(active)] if active is not None else []
+        leads = active is not None and has_steps(active)
+        stepping = [active, *self.stepping_with(active, has_steps)] if leads else []
         who = {
             "view": by_place, "cursor": by_place, "frames": [pane for pane in self.page.panes if pane in stepping],
             "range": self.in_range(),
