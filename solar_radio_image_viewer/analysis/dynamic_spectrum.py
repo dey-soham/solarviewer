@@ -152,7 +152,7 @@ class DynamicSpectrumPage(MapPage, CurvesPage):
             return missing
         if any((row.values > 0).any() for row in self.map.rows):
             return None
-        return Missing("No value here is above zero: there are no logarithms.", "Show it linear", self._show_linear)
+        return Missing("No value here is above zero: there are no logarithms.", "Show it on a linear scale", self._show_linear)
 
     def _show_linear(self):
         self.scale_buttons[False].setChecked(True)
