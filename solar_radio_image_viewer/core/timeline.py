@@ -716,6 +716,11 @@ class PaneTimeline(QObject):
             of += f" · {curve.done.mean():.0%}" if many else ""
         elif curve and not np.isfinite(strip.track.values).any():
             of, tip = "cannot be told", f"{tip}: these images do not give it"
+        if pane.converted_to()[0] is not None:
+            tip += (
+                "\nIt is measured in the files' own pixels: turned to this view, as the "
+                "Statistics tab measures this image, the values differ a little"
+            )
         lines = [*wrap(QUANTITIES[self._quantity].label, CAPTION_WIDTH), of]
         if pane.compared is not None:
             lines.append(f"not the {pane.difference_name()}")
@@ -828,9 +833,9 @@ class PaneTimeline(QObject):
             return
         self._player.set_part(part and tuple(self.steps[place] for place in part))
         if part is None:
-            say = "All the images are played"
+            say = "Play goes through all the images"
         else:
-            say = f"Images {part[0] + 1:,} to {part[1] + 1:,} are played (double-click the timeline for all)"
+            say = f"Play goes through images {part[0] + 1:,} to {part[1] + 1:,} only (double-click the timeline for all)"
         self._pane.show_status_message(say)
 
     def at_frequency(self, which):
