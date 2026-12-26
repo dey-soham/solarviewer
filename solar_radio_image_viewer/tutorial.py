@@ -1037,9 +1037,10 @@ SECTIONS = (
         Bullets((
             "The link button in the bar under the image names the panes that follow each other. "
             "Click it to choose what they share: **Zoom & pan** and **Cursor crosshair** at first. "
-            "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to step every linked pane "
-            "through its own folder (and to play them together, see [[timeline]]), and **Intensity range** for a range set in one pane to go to the "
-            "panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
+            "Turn on **Frame stepping** for `[` `]` `{` `}` in one pane to take every linked pane "
+            "along, each to its own image nearest in time (images of another hour go one by one), "
+            "and to play them together ([[timeline]]). **Intensity range** gives a range set in one "
+            "pane to the panes showing the same Stokes product in the same unit. **Sync all** brings every pane "
             "back in.",
             "The link button in a pane's header lets that pane go its own way.",
             "Panes follow each other only within one frame: a pane in the other frame shows **Other "

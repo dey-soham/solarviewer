@@ -329,13 +329,14 @@ class FolderPictures:
             return self._pane.planes()[step].name
         return os.path.basename(step.rstrip("/"))
 
-    def time(self, step):
-        """When the image of ``step`` was taken, in seconds, or None."""
-        return self._pane.timeline.time_of(step)
-
-    def nearest(self, when):
-        """The step nearest in time to ``when``, None where no times are known."""
-        return self._pane.timeline.nearest(when)
+    def beside(self, leader, step, turn, left):
+        """The step that goes with ``step`` of the source ``leader``, a pane
+        that was at the frequency ``left`` before: its image nearest in time,
+        or ``turn``, the next one here (PaneTimeline.beside)."""
+        shows = [
+            (pane.stokes_combo.currentText(), pane.difference, pane.composite_is_on()) for pane in (self._pane, leader._pane)
+        ]
+        return self._pane.timeline.beside(leader._pane.timeline, step, turn, left, twice=shows[0] == shows[1])
 
     # --- what is kept from one image to the next
     def kept(self, going):
@@ -694,14 +695,11 @@ class Player(QObject):
 
     def _beside(self, pane, place):
         """The step of ``pane`` that goes with the leading pane's at
-        ``place``: the nearest in time, or without times as many on."""
-        leader = next(iter(self._held))
-        when = self.source(leader).time(self._steps[place])
-        step = self.source(pane).nearest(when) if when is not None else None
-        if step is None:
-            steps = self.source(pane).steps()
-            step = steps[min(max(self._start[pane] + place - self._start[leader], 0), len(steps) - 1)]
-        return step
+        ``place``: the nearest in time, or, where that does not tell, the one
+        as many on."""
+        leader, steps = next(iter(self._held)), self.source(pane).steps()
+        turn = steps[min(max(self._start[pane] + place - self._start[leader], 0), len(steps) - 1)]
+        return self.source(pane).beside(self.source(leader), self._steps[place], turn, leader.timeline.frequency)
 
     def _show(self, frame):
         for pane, (step, picture) in frame.items():
@@ -821,7 +819,7 @@ class Player(QObject):
             held = self._kept(one)
             if self._opens_first(one, followers):
                 return False
-            found = self._found(one, held)
+            found = self._found(one, held) if one is pane else self._found_beside(one, held, pane, frame[pane][0])
             if found is None:
                 if one is pane:
                     return False
@@ -876,6 +874,19 @@ class Player(QObject):
                 return step, picture
         return None
 
+    def _found_beside(self, pane, held, leader, to):
+        """(step, its picture or None) that ``pane`` comes to as ``leader``
+        goes to its step ``to``; None where it stays, being there already, or
+        before one that cannot be shown."""
+        found, source = self._found(pane, held), self.source(pane)
+        there = pane.passing.step if pane.passing is not None else source.here()
+        turn = there if found is None else found[0]
+        step = source.beside(self.source(leader), to, turn, leader.timeline.frequency)
+        if step == turn:
+            return found
+        picture = pictures.get(source.job(step, held))
+        return None if step == there or (picture is not None and picture.error) else (step, picture)
+
     def _opens_first(self, pane, followers):
         """Whether ``pane`` has to open the next image before the others can
         show theirs: they take the range it opens in. (Not that of an image
@@ -895,15 +906,25 @@ class Player(QObject):
         if rested:
             self._ready.start()
 
+    def _to_come(self, pane, leader, way, along, count):
+        """The steps ``pane`` comes to with the next ``count`` of ``leader``."""
+        own, theirs = (list(islice(self._ahead(one, way, along), count)) for one in (pane, leader))
+        if pane is leader:
+            return own
+        source, of, left = self.source(pane), self.source(leader), leader.timeline.frequency
+        own += [own[-1] if own else source.here()] * len(theirs)
+        beside = [source.beside(of, step, turn, left) for step, turn in zip(theirs, own)]
+        return [step for step in beside if step is not None]
+
     def _want_steps(self, panes, count):
-        """Have the next ``count`` images of ``panes`` made ready, and one the
-        other way."""
+        """Have the images of the next ``count`` steps of ``panes``, the first
+        of which leads, made ready, and those of one the other way."""
         way, along = self._way
         lists = []
         for pane in panes:
             source, held = self.source(pane), self._kept(pane)
-            for steps, many in ((self._ahead(pane, way, along), count), (self._ahead(pane, -way, along), 1)):
-                lists.append([source.job(step, held) for step in islice(steps, many)])
+            for towards, many in ((way, count), (-way, 1)):
+                lists.append([source.job(step, held) for step in self._to_come(pane, panes[0], towards, along, many)])
         pictures.want(self, [job for job in chain.from_iterable(zip_longest(*lists)) if job])
 
     def _make_ready(self):
@@ -925,11 +946,12 @@ class Player(QObject):
         pane = self._page.active_pane
         if not self._resting(pane) or not hands_off():
             return
-        panes = pane, *self._followers(pane)
-        found = {one: self._found(one, self._kept(one)) or (None, None) for one in panes}
-        step, picture = found[pane]
+        step, picture = self._found(pane, self._kept(pane)) or (None, None)
         if picture is None or not self.source(pane).stands(step, picture, self._kept(pane)):
             return
+        found = {pane: (step, picture)}
+        for one in self._followers(pane):
+            found[one] = self._found_beside(one, self._kept(one), pane, step) or (None, None)
         if any(one.curtain.prepare(picture) for one, (_step, picture) in found.items()):
             self._preparing.start()
 

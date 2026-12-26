@@ -12,8 +12,10 @@ other frame keeps its own view):
 - the cursor crosshair: the mouse in one pane draws a crosshair at the
   same sky position in every linked pane, and the inspector lists the
   value under it in each;
-- frame stepping: next, previous, first or last in one pane steps every
-  linked pane through its own folder (whatever its frame);
+- frame stepping: with next, previous, first or last in one pane every
+  linked pane (whatever its frame) goes to its own image nearest in time,
+  or, where that does not tell (PaneTimeline.beside), the same way through
+  its own folder;
 - the intensity range: a range given to one pane goes to the linked
   panes showing the same Stokes product in the same unit;
 - a region drawn in one pane is drawn at the same sky position in the
@@ -39,6 +41,7 @@ from PyQt5.QtWidgets import (
 )
 
 from ..dialogs.form import readable_number
+from ..processing.fits_io import IMAGE
 from ..tools.geometry import pixel_at
 from ..tools.preview import contrast_colors, halo_pen, measure_preview
 from ..ui.activity import begin_activity
@@ -277,6 +280,7 @@ class PaneSync:
         self._joining = None
         self.note = ""  # what the last pane to open had to say of its view
         self._stepping = None  # the pane stepping, whose followers step next
+        self._left = None  # the frequency the last to step was at before
 
     # ------------------------------------------------------------ who
     def can_follow(self, pane, leader):
@@ -535,6 +539,7 @@ class PaneSync:
         """``leader`` steps to another file. With the panes about to step
         too (frame_stepped), its new range is not given to the images they
         are leaving: they take it with their own step."""
+        self._left = leader.timeline.frequency
         hold = self.on["frames"] and self.on["range"] and not self._busy and leader.linked
         if hold:
             self._stepping = leader
@@ -545,9 +550,24 @@ class PaneSync:
                 self._stepping = None
 
     def frame_stepped(self, leader, kind):
-        """``leader`` stepped to another file: the linked panes step the
-        same way through their own folders."""
-        self._step_too(leader, lambda pane: getattr(pane, f"_on_{kind}_file")())
+        """``leader`` stepped to another file: the linked panes go to the
+        image that goes with its, or the same way through their own folders."""
+        player, left = self.page.player, self._left
+        source = player.source(leader)
+        here = source.here()
+
+        def step(pane):
+            its = player.source(pane)
+            turn = next((pane._file_list[place] for place in pane._places_ahead(kind)), its.here())
+            to = its.beside(source, here, turn, left)
+            if to == its.here():
+                return False  # (it is beside that already)
+            if isinstance(to, int):
+                return pane.show_plane(to)
+            place = -1 if to == turn else pane.place_in_list(to)
+            return getattr(pane, f"_on_{kind}_file")() if place < 0 else pane._load_file_index(place, kind=IMAGE)
+
+        self._step_too(leader, step)
 
     def plane_stepped(self, leader, by):
         """``leader`` went ``by`` planes on in its cube: the linked panes
