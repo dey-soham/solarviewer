@@ -277,7 +277,8 @@ def image_before(series, index, asked):
     so many images before it in time, or so many seconds, among those of its
     frequency (or instrument), size and unit. Of several of one time (exports
     beside the images they were made from) it is the one named most like it.
-    Raises NotAlike if there is none."""
+    Where there are none but of another size or unit it is one of these: the
+    comparison says what is the matter with it. Raises NotAlike if there is none."""
     own = series.frames[index]
     order, alike = _its_kind(series, index)
     earlier = _by_time(series, (i for i in reversed(order[: order.index(index)]) if alike(i)))
@@ -301,6 +302,9 @@ def image_before(series, index, asked):
         if found == asked.steps:
             return _named_like(series, index, together)
     if not found:
+        same = (i for i in reversed(order[: order.index(index)]) if series.frames[i].origin == own.origin)
+        for together in _by_time(series, (i for i in same if not _one_time(series.frames[i], own))):
+            return _named_like(series, index, together)
         raise NotAlike(f"there is no image before this one{at}")
     raise NotAlike(f"there {_are(found, 'image')} before this one{at}, not {asked.steps}")
 
