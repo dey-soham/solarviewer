@@ -305,7 +305,8 @@ class SessionsMixin:
         for path, span in images:
             display = state["display"]
             if span is not None:
-                display = {**display, "range": list(span), "range_rule": rule}
+                by_hand = display["by_hand"] and list(span) == display["range"]
+                display = {**display, "range": list(span), "range_rule": rule, "by_hand": by_hand}
             states.append({**state, "file": files.name(path), "display": display})
         session = {"tabs": [{"layout": len(states), "active_pane": 0, "panes": states}]}
         self._restoring, self._before = True, self.session_state(Files())
