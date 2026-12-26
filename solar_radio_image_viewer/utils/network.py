@@ -5,6 +5,7 @@ import asyncio
 import re
 import socket
 from html import unescape
+from http.client import responses
 from urllib.error import HTTPError, URLError
 from urllib.parse import unquote
 
@@ -39,13 +40,27 @@ def plain_reason(error) -> str:
         error = getattr(error, "exception", None) or getattr(error, "response", None)
     if isinstance(error, URLError) and not isinstance(error, HTTPError):
         error = error.reason  # (often another exception)
+    if type(error).__module__.partition(".")[0] == "requests":
+        while error.__cause__ or error.__context__:  # (urllib3's, round the connection's own)
+            error = error.__cause__ or error.__context__
+        error = error if getattr(error, "response", None) is None else error.response
     if isinstance(getattr(error, "os_error", None), OSError):  # (aiohttp's, round the real one)
         error = error.os_error
     if isinstance(error, (TimeoutError, asyncio.TimeoutError)):
         return "no answer in time"
     if isinstance(error, socket.gaierror):
         return "its address was not found (offline?)"
-    if hasattr(error, "status") and hasattr(error, "reason"):
-        return f"HTTP {error.status} {error.reason or ''}".strip()
+    # (zeep, that asks the VSO, says status_code, and keeps the answer it could
+    # not read as content, a JSON error as doc)
+    code = getattr(error, "status", None) or getattr(error, "status_code", None)
+    answer = getattr(error, "doc", getattr(error, "content", None))
+    if isinstance(answer, (str, bytes)) and code in (None, 200):
+        page = re.search("<html|<!doctype html", answer if isinstance(answer, str) else answer.decode("utf-8", "replace"), re.IGNORECASE)
+        return "a web page came in place of its answer" if page else "its answer could not be read"
+    if code:
+        said = str(getattr(error, "reason", None) or "")
+        if not said or "://" in said:  # (drms puts the whole address it asked there)
+            said = responses.get(code, "")
+        return f"HTTP {code} {said}".strip()
     text = re.sub(r"\[Errno -?\d+\] ", "", " ".join(str(error).split()))
     return text[:300] or type(error).__name__
