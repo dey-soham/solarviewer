@@ -80,10 +80,11 @@ def _need_sunpy():
 
 
 @contextmanager
-def _as_fits(image, name, plane=None):
+def _as_fits(image, name, plane=None, original=None):
     """The FITS file to read for ``image``: itself, or for a CASA image an
     export of it (named ``name`` and the process's id), gone afterwards. Or an
-    export of the one ``plane`` of a cube with that number (processing/planes)."""
+    export of the one ``plane`` of a cube with that number (processing/planes),
+    which says that it is of the file ``original``, where ``image`` is a copy."""
     image = readable_image_path(image)
     if is_fits(image) and plane is None:
         yield image
@@ -93,7 +94,7 @@ def _as_fits(image, name, plane=None):
         if plane is None:
             yield convert_casaimage_to_fits(imagename=image, fitsname=exported)
         else:
-            write_plane(image, exported, plane)
+            write_plane(image, exported, plane, original)
             yield exported
     finally:
         if os.path.exists(exported):
@@ -332,6 +333,7 @@ def convert_and_save_hpc(
     sun_radius_arcmin=60,
     rms_box=(0, 200, 0, 130),
     plane=None,
+    original=None,
 ):
     """
     Convert one Stokes product of an image to helioprojective coordinates and
@@ -369,8 +371,11 @@ def convert_and_save_hpc(
     plane : int, optional
         Which plane of a cube, by its number from 0 (see
         processing/planes.py). Default is the first.
+    original : str, optional
+        The name of the file the HISTORY says the plane is of, where the
+        input is a converted copy of that. Default is the input's.
     """
-    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane) as image:
+    with _as_fits(input_fits_file, f"temp_hpc{temp_suffix}", plane, original) as image:
         solar, _, _ = convert_to_hpc(
             image,
             Stokes=Stokes,

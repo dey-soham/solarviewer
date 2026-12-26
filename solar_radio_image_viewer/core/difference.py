@@ -41,6 +41,8 @@ DIFFERENCE, RATIO = "difference", "ratio"
 # What "Running over…" is among the entries of the menu, beside the kinds of
 # Difference
 OVER = "running over"
+# The base where none is chosen
+FIRST = "the first image in time"
 
 
 class Look(NamedTuple):
@@ -67,10 +69,10 @@ class DifferenceMixin:
     ``current_image_data``, ``current_rms_box``, ``_file_base_dir``,
     ``_file_filter_pattern``, ``_file_list``,
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
-    ``_loaded_threshold``, ``_looks``,
+    ``_loaded_sun_limit``, ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
     ``_opened_display``, ``_opened_product``, ``place_in_list``,
-    ``_place_of``, ``plane``,
+    ``_place_of``, ``plane``, ``plane_count``, ``planes``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_key``, ``range_locked``, ``range_rule``,
     ``_remote_base_dir``, ``roi_at_full_resolution``, ``_server_connection``, ``_server_image``,
@@ -78,7 +80,7 @@ class DifferenceMixin:
     ``show_range``, ``show_range_preset``, ``show_status_message``,
     ``_show_in_file_list``, ``_show_new_image``, ``_shown_display``,
     ``shown_name``, ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``stretch_combo``, ``sun_limit``
+    ``stretch_combo``
     """
 
     difference = None  # the processing.differences.Difference asked for; None: the image itself
@@ -137,6 +139,15 @@ class DifferenceMixin:
         """The base the user chose for the images stepped through now, and of
         a cube its plane: ("", 0), the first of them in time, if none."""
         return self.base if self._base_folder == self._folder_stepped_through() else ("", 0)
+
+    def base_in_words(self):
+        """Which image that is, for a sentence of it."""
+        base, plane = self.base_chosen()
+        own = not base or base == self.source_path()
+        name = self.planes()[plane].name if own and plane < self.plane_count > 1 else ""
+        if base:
+            return ", ".join(filter(None, [os.path.basename(base.rstrip("/")), name]))
+        return name if name and len(self._file_list) < 2 else FIRST
 
     def _folder_stepped_through(self):
         folder = self._remote_base_dir if self._is_remote_mode else os.path.abspath(self._file_base_dir or ".")
@@ -355,7 +366,7 @@ class DifferenceMixin:
             self.stokes_combo.currentText(),
             self._loaded_threshold,
             self.roi_at_full_resolution(self.current_rms_box),
-            self.sun_limit(),
+            self._loaded_sun_limit,
             self._plane_read[1],
             Against(self.difference, self.compared.other.path, source=self._source_of(self.imagename, self.plane)),
         )
@@ -508,7 +519,7 @@ class DifferenceMenuMixin:
             ("running", "Running", "Show each image minus the one before it in time, at the same frequency"),
             (OVER, "Running over…", "Show each image minus the one so many images, or seconds, before it"),
             ("base", "Base", "Show each image minus the base: {}"),
-            ("ratio", "Ratio to base", "Show each image divided by the base: {}"),
+            ("ratio", "Ratio to base", "Show each image divided by the base: {} (blank where that is but noise)"),
         ):
             action = QAction(text, self, checkable=True)
             action.setStatusTip(tip)
@@ -551,8 +562,6 @@ class DifferenceMenuMixin:
         if kind == "running" and difference != Difference("running"):
             kind = OVER
         self.difference_actions[kind].setChecked(True)
-        base = pane.base_chosen()[0] if pane is not None else ""
+        base = pane.base_in_words() if pane is not None else FIRST
         for kind, tip in self._base_tips.items():
-            self.difference_actions[kind].setStatusTip(
-                tip.format(os.path.basename(base.rstrip("/")) if base else "the first image in time")
-            )
+            self.difference_actions[kind].setStatusTip(tip.format(base))
