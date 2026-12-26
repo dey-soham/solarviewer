@@ -11,7 +11,7 @@ from PyQt5.QtWidgets import QCheckBox, QLabel, QVBoxLayout
 
 from ..core.exports import FileKind
 from ..processing.plasma import R_SUN_KM
-from ..processing.series import BEYOND, SOURCE_QUANTITIES
+from ..processing.series import BEYOND, SOURCE_QUANTITIES, UNPLACED
 from ..ui.styles import SPACE_L, SPACE_M
 from ..ui.widgets import kicker
 from ..utils.saved_settings import saved
@@ -70,6 +70,10 @@ JUMPS = (
 CUT = (
     "The source goes on beyond the edge of the region there: its centroid is that of the part inside, and a Gaussian\n"
     "has only that to go by. Make the region larger: drag its handles on the image"
+)
+# Of images that do not say it (UNPLACED)
+FROM_THE_EARTH = (
+    "The images do not say where their telescope was: the Sun is taken as seen from the Earth's centre, up to 9 arcsec off"
 )
 # What a file says of the centroid
 CENTROID_OF = "the centroid of the pixels round the peak of at least half of it, each weighted by what it has above that half"
@@ -152,10 +156,11 @@ class SourcePositionPage(CurvesPage):
 
     def build_list(self, column):
         super().build_list(column)
-        self.sky_note = QLabel(IN_THE_SKY)
-        self.sky_note.setObjectName("Meta")
-        self.sky_note.setWordWrap(True)
-        column.addWidget(self.sky_note)
+        self.sky_note, self.telescope_note = QLabel(IN_THE_SKY), QLabel(FROM_THE_EARTH)
+        for note in (self.sky_note, self.telescope_note):
+            note.setObjectName("Meta")
+            note.setWordWrap(True)
+            column.addWidget(note)
 
     # ------------------------------------------------------- what is chosen
     def _choose(self, name, value):
@@ -431,11 +436,11 @@ class SourcePositionPage(CurvesPage):
         self._offer_regions(self._by_frequency and self.against_time)
         self._axes[False].logarithmic = True
         self._show_choices()
-        self.sky_note.hide()
         if self._missing or model.series is None:
             self._entries, self._lines = (), {}
             plot.show_curves((), (0.0, 1.0))
             self.list.show_curves(())
+            self._show_notes()
             self._show_places()
             return
         self.unit = self._find(self.regions[0], self.quantity)[2]
@@ -447,16 +452,23 @@ class SourcePositionPage(CurvesPage):
             plot.getAxis("bottom").numbered = not model.timed
             self._lines = self._find_lines(entries)
             plot.show_curves(self._shown(entries, self._lines), model.whole, model.part)
-            self.sky_note.setVisible(bool(self._lines) and self.unit not in ("°", "px") and self.quantity not in SIZES)
         else:
             self._lines, x = {}, self.axis.places(self.axis.frequencies)
             room = 0.03 * (x[-1] - x[0])
             plot.getAxis("bottom").set_scale(True, 1.0)
             plot.show_curves(self._shown(entries), (x[0] - room, x[-1] + room))
         self.list.show_curves([(key, curve, key not in self.hidden) for key, _region, _track, curve in entries])
+        self._show_notes()
         self.axis.time_drawn = self.axis.time_shown() if not self.against_time else None
         self.axis.mark_on_screen()
         self._show_places()
+
+    def _show_notes(self):
+        """What to know of the speeds, and of all the places shown."""
+        on_sun = self.quantity in ON_THE_SUN
+        self.sky_note.setVisible(bool(self._lines) and on_sun and self.quantity != "position_angle")
+        tables = [self.model.table(region) for region in self.regions] if on_sun and self._entries else ()
+        self.telescope_note.setVisible(any(table is not None and table.said[UNPLACED] > 0 for table in tables))
 
     def _show_choices(self):
         """What there is to choose, for the quantity shown."""

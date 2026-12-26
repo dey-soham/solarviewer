@@ -29,7 +29,7 @@ from .maps import beam_shape, flux_density, kelvin_in_beam, unit_kind
 from .planes import image_planes
 from .regions import region_pixels, statistics
 from .rms import noise_box
-from .series import BEYOND, QUANTITIES, SOURCE_QUANTITIES, Row
+from .series import BEYOND, QUANTITIES, SOURCE_QUANTITIES, UNPLACED, Row
 from .series_frames import CUT_SHORT, Frame, cut_short, read_frame, why
 from .source_fit import (
     LEAST_PEAK,
@@ -673,6 +673,9 @@ def _source(image, move, region):
                     take(("major", "minor", "angle"), *size)
                     if image.beam is not None:
                         take(("own_major", "own_minor", "own_angle"), *deconvolved(*size, image.beam))
+            sun = image.head.sun  # (None in Solar X/Y, where it is at 0, 0)
+            if sun is not None and not sun.placed and found["centroid_solar_x"] is not None:
+                image.notes.append(UNPLACED)
     return ({name: _number(value) for name, value in found.items()},), (region,)
 
 

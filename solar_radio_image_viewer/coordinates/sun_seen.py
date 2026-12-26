@@ -51,6 +51,7 @@ class SunSeen(NamedTuple):
     dec: float
     north: float  # the position angle of its north pole, from north through east
     radius: float  # its apparent one
+    placed: bool = True  # whether it is known where the telescope was; else the centre is as seen from the Earth's
 
 
 def suns_seen(images):
@@ -98,8 +99,8 @@ def sun_seen(path, header, record, when):
     if first is None or last is None:
         return None
     part = into.total_seconds() / _STRIDE_S
-    ra, dec, north, radius = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first, last))
-    return SunSeen(ra % 360, dec, north, radius)
+    ra, dec, north, radius = (a + part * ((b - a + 180) % 360 - 180) for a, b in zip(first[:4], last[:4]))
+    return SunSeen(ra % 360, dec, north, radius, first.placed)
 
 
 def site_known(header):
@@ -160,7 +161,7 @@ def _group_seen(images):
     seen = suns_from(in_space(None, times), times)
     sun = get_sun(times)  # (the centre as sun_radec has it then)
     return [
-        SunSeen(float(ra), float(dec), one.north, one.radius)
+        SunSeen(float(ra), float(dec), one.north, one.radius, placed=False)
         for ra, dec, one in zip(sun.ra.deg, sun.dec.deg, seen)
     ]
 

@@ -193,6 +193,10 @@ SOURCE_QUANTITIES = {
 
 # A Row's note of a source whose half-peak pixels are not all in its region
 BEYOND = "The source goes on beyond the region: its centroid is that of the part inside"
+# Of a place on the Sun in an image in RA/Dec. (Its horizontal parallax is 8.8 arcsec)
+UNPLACED = (
+    "The image does not say where its telescope was: the Sun is taken as seen from the Earth's centre, up to 9 arcsec off"
+)
 
 
 class Row(NamedTuple):
@@ -335,6 +339,8 @@ def track_series(
     whole image) through the images of ``paths``: its peak, its centroid and a
     Gaussian fitted to it, as SOURCE_QUANTITIES lists them.
 
+    Where the image does not say where its telescope was, the ``note`` is
+    UNPLACED: its Solar X/Y are less well known than their errors have it.
     A source stands out from the noise (source_fit.stands_out): where none does
     only the peak is known, and the row's ``note`` says so.
     The centroid is that of the pixels round the peak of at least half of it,
