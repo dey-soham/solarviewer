@@ -6,6 +6,7 @@ statistics, and times.
 
 import contextlib
 import logging
+import math
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -112,15 +113,27 @@ def write_replacing(path, write, cancelled):
         raise
 
 
-def value_texts(values):
+def value_texts(values, apart=math.inf, largest=0.0):
     """``values`` as a colorbar writes them, all in one way: "5,000", and from
-    a million on "4.97 × 10⁷". They have three digits, or as many more as tell
-    them apart (limits close together do not all read 100,000)."""
-    largest, texts = max((abs(v) for v in values if np.isfinite(v)), default=0), []
+    a million on "4.97 × 10⁷". They have three digits, or as many more as they
+    need to stand where they are between the next ones: 102.5 is not "102"
+    before 105. Of an axis that is written in parts, ``apart`` is from one of
+    its values to the next and ``largest`` the largest of all."""
+    known = {float(v) for v in values if np.isfinite(v)}
+    largest = max([largest, *map(abs, known)])
     powers = largest > 0 and not 1e-3 <= largest < 1e6
-    for digits in range(3, 9):
-        texts = [readable_number(v, digits, powers) for v in values]
-        if len(set(texts)) == len(set(values)):
+    room = {v: 0.02 * min([apart, *(abs(v - other) for other in known if other != v)]) for v in known}
+    digits = next((n for n in range(3, 15) if all(abs(float(f"{v:.{n}g}") - v) <= room[v] for v in known)), 15)
+    return [readable_number(v, digits, powers) for v in values]
+
+
+def limit_texts(low, high):
+    """Two limits as their fields have them, to be typed over: four digits,
+    or as many more as it takes to say where they are (1234567 to 1234577,
+    not twice 1.235e+06)."""
+    for digits in (4, 7, 10, 13):
+        texts = [f"{v:.{digits}g}" for v in (low, high)]
+        if not high > low or all(abs(float(text) - v) <= 0.01 * (high - low) for text, v in zip(texts, (low, high))):
             break
     return texts
 

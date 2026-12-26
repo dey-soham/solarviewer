@@ -263,6 +263,34 @@ def pixel_scales_deg(csys):
     return [float(v) for v in np.hypot(*pixel_steps(csys))]
 
 
+_ARCSEC = {"deg": 3600.0, "degree": 3600.0, "degrees": 3600.0, "arcmin": 60.0, "arcsec": 1.0, "arcsecs": 1.0, "arcseconds": 1.0}
+
+
+def pixel_size(header):
+    """The size on the sky of the pixels of the image with this FITS
+    ``header``, in arcsec along x and along y, however they are turned; () if
+    it does not say (as coordinates/sky_grid.sky_wcs has it, for thousands of
+    headers)."""
+    frame = header_frame(header)
+    usual = "arcsec" if frame == "solar" else "deg"
+    units = [_ARCSEC.get(str(header.get(f"CUNIT{axis}") or usual).strip().lower()) for axis in (1, 2)]
+    if frame is None or None in units:
+        return ()
+    matrix = "CD1_1" in header or "CD1_2" in header
+
+    def step(row, column):
+        """How far a pixel along ``column`` goes along the axis ``row`` of the sky."""
+        if matrix:
+            return units[row - 1] * float(header.get(f"CD{row}_{column}", 0.0))
+        turn = float(header.get(f"PC{row}_{column}", row == column))
+        return units[row - 1] * float(header.get(f"CDELT{row}", 1.0)) * turn
+
+    try:
+        return tuple(round(math.hypot(step(1, column), step(2, column)), 6) for column in (1, 2))
+    except (TypeError, ValueError):  # (words, where a number should be)
+        return ()
+
+
 def beam_in_pixels(major, minor, angle, steps, solar=False):
     """How a beam lies on the pixels of an image: its major and minor axis in
     pixels, and the angle in degrees from the x axis towards the y axis at

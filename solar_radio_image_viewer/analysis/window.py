@@ -99,7 +99,9 @@ class RangeEdit(QLineEdit):
         when = (day - datetime(1970, 1, 1)).total_seconds() + 3600 * int(hours) + 60 * int(minutes)
         when += int(seconds or 0) + float(part or 0)
         digits = max(len(end.partition(".")[2]) for end in (text, self._shown))
-        return when + MJD_1970 + (0.499 if self._last else -0.499) * 10.0**-digits
+        # (rounded to these, but without any the second as a clock shows it: spectra_common.clock)
+        rounded = (-0.499, 0.499) if digits else (-0.0004, 0.9994)
+        return when + MJD_1970 + rounded[self._last] * 10.0**-digits
 
 
 class TimeSeriesWindow(ReadingOrder, QDialog):
@@ -288,7 +290,9 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             self.unit_label.setText("·")
         names = [(track.name, track.frequency) for track in tracks]
         if len(tracks) > 1:
-            names = [(f"All {len(tracks)} frequencies", None), *(name for name in names if name[1] is not None)]
+            known = [name for name in names if name[1] is not None]
+            every = f"All {len(known)} frequencies" if len(known) == len(names) else "All images"
+            names = [(every, None), *known]
         if model.beside is not None and not model.with_beside:
             names.append((f"All {len(model.beside.folders)}, in the folders beside", BESIDE))
         box = self.frequency_box
@@ -341,7 +345,8 @@ class TimeSeriesWindow(ReadingOrder, QDialog):
             names = " and ".join(model.placing)
             text = f"Finding where {names} {'is' if len(model.placing) == 1 else 'are'} in the images"
         elif not text:
-            text, tip = model.unmeasured()
+            text, tip = model.unmeasured(self.page.found_as())
+            text = " · ".join(filter(None, (text, self.page.left_out())))
             if not text and model.subject.differs:
                 text = "The images themselves are measured, not the differences shown"
         self.said.setFullText(text)

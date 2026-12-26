@@ -34,6 +34,8 @@ def even_texts(values, spacing):
     """``values`` that are ``spacing`` apart, with just as many digits as tell
     them apart."""
     digits = max(0, math.ceil(-math.log10(spacing) - 1e-9)) if spacing > 0 else 0
+    if abs(round(spacing, digits) - spacing) > 0.01 * spacing:
+        digits += 1  # (2.5, 5.0 and 7.5, as Matplotlib has them in a figure)
     return [f"{value:,.{digits}f}" for value in values]
 
 

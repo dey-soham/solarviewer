@@ -88,6 +88,7 @@ from .spectra_common import (
     clock,
     digits_apart,
     folder_apart,
+    limit_texts,
     listed,
     rebin,
     set_tip,
@@ -2393,8 +2394,8 @@ class MainWindow(
         """A histogram marker dragged: the Min and Max fields follow at
         once, the spectrum shortly after."""
         self._levels_range = (vmin, vmax)
-        self.vminEntry.setText(f"{vmin:.4g}")
-        self.vmaxEntry.setText(f"{vmax:.4g}")
+        for entry, text in zip((self.vminEntry, self.vmaxEntry), limit_texts(vmin, vmax)):
+            entry.setText(text)
         if not self._levels_timer.isActive():
             self._levels_timer.start()
 
@@ -2418,12 +2419,14 @@ class MainWindow(
         """The Min and Max typed; what are no limits go back to those in use."""
         if self._original_data is None:
             return
-        shown = (f"{self.canvas._vmin:.4g}", f"{self.canvas._vmax:.4g}")
-        typed = (self.vminEntry.text().strip(), self.vmaxEntry.text().strip())
+        in_use = self.canvas._vmin, self.canvas._vmax
+        shown = limit_texts(*in_use)
+        typed = [self.vminEntry.text().strip(), self.vmaxEntry.text().strip()]
         if typed == shown:
             return
         try:
-            vmin, vmax = (float(text) for text in typed)
+            # (one that was left is what it stands for, not the few digits of it that are shown)
+            vmin, vmax = (limit if text == as_shown else float(text) for text, as_shown, limit in zip(typed, shown, in_use))
         except ValueError:
             vmin = vmax = np.nan
         if vmin < vmax and np.isfinite([vmin, vmax]).all():

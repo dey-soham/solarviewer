@@ -24,19 +24,20 @@ second. What an end does not know of a message it leaves alone.
 import functools
 import itertools
 import json
+import math
 import os
 import posixpath
 import time
 from contextlib import suppress
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import NamedTuple
 
 from PyQt5 import sip
 from PyQt5.QtCore import QObject, QThread, QTimer, pyqtSignal
 from PyQt5.QtNetwork import QLocalServer, QLocalSocket
 
-from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency
-from ..processing.image_meta import observation_time, plane_frequency
+from ..processing.companions import frequency_folders, images_in, list_folder, name_frequency, usual_step
+from ..processing.image_meta import exposure_time, observation_time, plane_frequency
 from ..ui.activity import track_thread
 from ..ui.busy import is_busy
 from .external_tools import SPECTRUM_VIEWER
@@ -49,6 +50,7 @@ TELL_S = 0.1  # the spectrum viewer is told of the images on screen that often a
 
 # Images this close in time (s) count as taken together (e.g. one per frequency)
 SAME_TIME = 1.0
+ROUNDED = 0.1  # s, as a header's time can be (WSClean writes tenths)
 REST_MS = 1000  # a time dragged along in a tool that has not moved for this long: its image is opened
 SERVER_LISTING_S = 60  # how long the listing of a server's folder serves (each takes a round trip or more)
 
@@ -77,6 +79,39 @@ class _Times(QThread):
             self.done.emit(self._work(self.progress.emit))
         except Exception as e:
             self.done.emit(e)
+
+
+def _nearest(target, times, freqs, exposure, freq_mhz):
+    """(seconds from its time to ``target``, index) of the image that was being
+    taken then, or of the nearest to it: they begin at the ``times`` (None: not
+    known) and last ``exposure`` seconds. Of the frequencies ``freqs`` (MHz)
+    with an image about then it is of the one nearest ``freq_mhz``, if that is
+    given. None if no time is known."""
+    series = {}  # frequency (to 1 kHz) -> [(time, index)]
+    for index, (when, freq) in enumerate(zip(times, freqs)):
+        if when is not None:
+            series.setdefault(round(freq, 3) if freq_mhz and freq else None, []).append((when, index))
+    if not series:
+        return None
+
+    def away(image):
+        since = (target - image[0]).total_seconds()
+        off = max(-since, since - exposure)
+        return off if off > ROUNDED else 0.0, abs(since)
+
+    best = {freq: min(images, key=away) for freq, images in series.items()}
+    least = min(map(away, best.values()))[0]
+
+    def about_then(freq):
+        # (frequencies that take turns: within half a step, each has one of any time)
+        step = usual_step(when for when, _ in series[freq]) or 0.0
+        return away(best[freq])[0] <= max(least + SAME_TIME, step / 2)
+
+    def order(freq):
+        return (math.inf if freq is None else abs(freq - freq_mhz)) if freq_mhz else 0.0, away(best[freq])
+
+    image = best[min(filter(about_then, best), key=order)]
+    return away(image)[1], image[1]
 
 
 def _header_frequency(header):
@@ -398,8 +433,8 @@ class ToolLink(QObject):
     # (These run in the background: listing and headers may be on a server.)
 
     def _candidates(self, remote, files, reference, freq_mhz, progress, superseded):
-        """(folder, images, times, frequencies) to choose from: the tab's
-        folder, or the frequency folder beside it nearest ``freq_mhz``.
+        """(folder, images, times, frequencies, exposure) to choose from: the
+        tab's folder, or the frequency folder beside it nearest ``freq_mhz``.
         Reading stops early once ``superseded()``: a later click came in."""
         path = posixpath if remote else os.path
         folder = path.dirname(reference)
@@ -413,20 +448,20 @@ class ToolLink(QObject):
                     images = self._images_in(remote, folder)
                     reference = images[len(images) // 2] if images else None
         if not images:
-            return folder, [], [], []
+            return folder, [], [], [], 0.0
         key = (remote, tuple(images))
         known = self._times.get(key)
         if known is None:
             known = self._read_times(remote, images, reference, progress, superseded)
             if superseded():
-                return folder, [], [], []  # (some times unread: not to keep)
+                return folder, [], [], [], 0.0  # (some times unread: not to keep)
             # (a folder that is being written to is another with every image)
             self._times = {**dict(list(self._times.items())[-7:]), key: known}
-        times, freqs = known
+        times, freqs, exposure = known
         # Images without a frequency of their own have their folder's
         folder_freq = name_frequency(path.basename(folder))
         freqs = [folder_freq if f is None else f for f in freqs]
-        return folder, images, times, freqs
+        return folder, images, times, freqs, exposure
 
     def _frequency_folders(self, remote, parent):
         """[(MHz, folder)] of the folders in ``parent`` named for a frequency."""
@@ -448,21 +483,24 @@ class ToolLink(QObject):
         return found
 
     def _read_times(self, remote, files, reference, progress, superseded):
-        """(times, frequencies) of ``files``: from their names when every
-        name has a time that agrees with ``reference``'s header (reading
-        thousands of headers over SSH takes minutes), else their headers."""
+        """(times, frequencies, exposure in s) of ``files``: from their names
+        when every name has a time that agrees with ``reference``'s header
+        (reading thousands of headers over SSH takes minutes), else their
+        headers."""
         names = [observation_time(None, p) for p in files]
         freqs = [name_frequency(p) for p in files]
         if all(names):
             header = self._headers(remote, [reference]).get(reference)
             real = observation_time(header, None) if header is not None else None
-            named = names[files.index(reference)]
-            if real is None or abs((real - named).total_seconds()) <= 60:
-                return names, freqs
+            late = 0.0 if real is None else (names[files.index(reference)] - real).total_seconds()
+            if abs(late) <= 60:
+                # (where the names say a later time than the headers, it is the middle of the exposure)
+                exposure = exposure_time(header) or max(2 * late, 0.0)
+                return [when - timedelta(seconds=late) for when in names], freqs, exposure
         headers = self._headers(remote, files, progress, superseded)
         times = [observation_time(headers.get(p), p) for p in files]
         freqs = [f if f is not None else _header_frequency(headers.get(p)) for p, f in zip(files, freqs)]
-        return times, freqs
+        return times, freqs, exposure_time(headers.get(reference)) or 0.0
 
     def _headers(self, remote, files, progress=None, cancelled=None):
         """{path: FITS header or None} of local or server ``files``; those
@@ -511,19 +549,12 @@ class ToolLink(QObject):
             return
         if sip.isdeleted(tab) or tab.closed or getattr(tab, "_file_list", None) != files:
             return  # the tab moved on meanwhile, or was closed (a session opened in its place)
-        folder, images, times, freqs = result
-        known = [(abs((t - target).total_seconds()), i) for i, t in enumerate(times) if t]
-        if not known:
+        folder, images, times, freqs, exposure = result
+        found = _nearest(target, times, freqs, exposure, freq_mhz)
+        if found is None:
             self._status(f"The images in {folder} have no observation times")
             return
-        gap, index = min(known)
-        # Several images at that time (e.g. one per frequency): the one
-        # nearest the frequency asked for
-        together = [i for g, i in known if g - gap <= SAME_TIME]
-        if freq_mhz is not None and len(together) > 1:
-            with_freq = [i for i in together if freqs[i] is not None]
-            if with_freq:
-                index = min(with_freq, key=lambda i: abs(freqs[i] - freq_mhz))
+        gap, index = found
         freq = f", {freqs[index]:.2f} MHz" if freqs[index] is not None else ""
         self._showing = True
         try:

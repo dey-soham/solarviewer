@@ -98,6 +98,12 @@ class Facts(NamedTuple):
         return [i for i in self.shown if not self.layers[i].levels]
 
     @property
+    def unseen(self):
+        """The numbers of the layers of which nothing is on the image: of
+        contours alone those that have none."""
+        return [i for i in self.lineless if i not in self.coloured]
+
+    @property
     def under(self):
         """The numbers of the pictures to be seen, the finest first."""
         return [i for i, drawn in enumerate(self.pictures) if self.composite.pictures[i].shown and not drawn.error]

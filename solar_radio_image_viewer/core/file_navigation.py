@@ -1055,20 +1055,21 @@ class FileNavigationMixin:
         if place >= 0:
             return self._load_file_index(place, view=view)
         base, pattern, listed = self._file_base_dir, self._file_filter_pattern, self._file_list
+        goes_along = self._filter_for(path)
         if self._is_remote_mode:
             files = [path]
         else:
             folder = os.path.dirname(path)
             try:
                 files = run_in_thread(
-                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, _own_pattern(path)
+                    self, f"Listing {os.path.basename(folder)}…", _images_in_folder, folder, goes_along
                 )
             except (Cancelled, OSError) as e:
                 why = "cancelled" if isinstance(e, Cancelled) else f"could not be listed: {e.strerror or e}"
                 self.show_status_message(f"{os.path.basename(folder)} {why}")
                 return None
             self._file_base_dir = folder
-        self._file_filter_pattern = _own_pattern(path)
+        self._file_filter_pattern = goes_along
         self._take_file_list(files)
         shown = self._load_file_index(files.index(path), view=view) if path in files else False
         if not shown:
@@ -1079,6 +1080,15 @@ class FileNavigationMixin:
             self._filter_server_images()
             self._populate_remote_file_list()
         return shown
+
+    def _filter_for(self, path):
+        """The file filter in the folder of the image ``path``: the one there
+        is, or where it does not let that image through (by a frequency in the
+        names, say), that of the files named like it."""
+        import fnmatch
+
+        kept = self._file_filter_pattern
+        return kept if fnmatch.fnmatch(os.path.basename(path), kept) else _own_pattern(path)
 
     def _open_from(self, path, server_image=None, keep_plane=False):
         """Show the image at ``path``, the copy of ``server_image`` if it is
@@ -1396,6 +1406,7 @@ class FileNavigationMixin:
         """Go over to ``images[index]``, and step through its ``folder`` from
         then on: the display is kept as from one image to the next."""
         self._file_list, self._file_list_index = list(images), -1  # (till one of them shows)
+        self._file_filter_pattern = self._filter_for(images[index])
         if self._is_remote_mode:
             self._load_file_index(index)
             # The pane's own listing (for its filter and playlist) of the folder

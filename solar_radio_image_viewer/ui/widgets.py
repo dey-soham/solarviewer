@@ -463,16 +463,21 @@ class PathEdit(QLineEdit):
 
 # 1,656 and 1,234.5, not 12,5 or 0,125
 _THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}(?:,\d{3})+(?![\d,])")
+# 4.97 × 10⁷, and 4.97x10^7
+_POWER = re.compile(r"\s*[×x]\s*10(?:([⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\^(-?\d+))")
+_ON_THE_LINE = str.maketrans("⁻⁰¹²³⁴⁵⁶⁷⁸⁹", "-0123456789")
 
 
 def with_point(text, cursor):
     """The ``text`` of a field for a number, and where its ``cursor`` is: a
     comma just typed, the decimal sign of many a keyboard, is a point, as is
     the one of a number put in as a whole; between the thousands of one (as
-    numbers are shown here, and copied) there are none."""
+    numbers are shown here, and copied) there are none, and its power of ten
+    is written e7."""
     if text[max(cursor - 1, 0):cursor] == ",":
         return f"{text[:cursor - 1]}.{text[cursor:]}", cursor
-    plain = _THOUSANDS.sub(lambda number: number[0].replace(",", ""), text)
+    plain = _THOUSANDS.sub(lambda number: number[0].replace(",", ""), text.replace("−", "-"))
+    plain = _POWER.sub(lambda power: "e" + (power[1] or power[2]).translate(_ON_THE_LINE), plain)
     if plain.count(",") == 1 and "." not in plain:
         plain = plain.replace(",", ".")
     return plain, max(cursor - len(text) + len(plain), 0)

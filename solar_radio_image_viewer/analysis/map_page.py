@@ -15,6 +15,7 @@ from ..ui.searchable_combobox import ColormapSelector
 from ..ui.styles import SPACE_S, SPACE_XS
 from ..ui.widgets import NumberEdit, link_button
 from ..utils.saved_settings import saved
+from .measuring import images
 from .page import Page
 
 
@@ -68,6 +69,7 @@ class MapPage(Page):
         self.colormaps = {kind: saved(*setting) for kind, setting in self.COLORMAPS.items()}
         self.ranges = {}  # map_key -> (low, high) that was typed
         self.levels = (0.0, 1.0)
+        self._doubles = 0  # images chosen that have a value, of the time of another that is shown
         super().__init__(*args)
 
     # ------------------------------------------------ for each page to say
@@ -80,6 +82,27 @@ class MapPage(Page):
         """What maps have in common that one typed range is for."""
 
     lowest = -np.inf  # what a value has to be above, to be the first of the colours
+
+    # --------------------------------------------------- one image of each time
+    def one_a_time(self, tracks, known):
+        """``tracks`` as a map shows them (Track.one_a_time): ``known`` has for
+        each which of its images have a value."""
+        shown = [track.one_a_time(some) for track, some in zip(tracks, known)]
+        self._doubles = sum(
+            np.count_nonzero(some & ~np.isin(track.places, one.places) & self._chosen(track))
+            for track, some, one in zip(tracks, known, shown) if one is not track
+        )
+        return shown
+
+    def _chosen(self, track):
+        part, chosen = self.model.places_in(track), np.zeros(len(track.x), bool)
+        chosen[part.start : part.stop] = True
+        return chosen
+
+    def left_out(self):
+        count = self._doubles
+        same = "of the time and frequency of another" if self.model.several_frequencies else "of the time of another"
+        return f"{images(count)} {same} {'is' if count == 1 else 'are'} not shown" if count else ""
 
     # -------------------------------------------------------- the colours
     def build_colours(self, column):

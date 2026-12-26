@@ -25,9 +25,12 @@ from .image_meta import (
     file_signature,
     header_time,
     image_header,
+    pixel_scales_deg,
+    pixel_size,
     plane_frequency,
     record_time,
     sky_axes,
+    sky_frame,
     utc_time,
 )
 from .planes import casa_planes, header_planes
@@ -72,6 +75,25 @@ class Frame(NamedTuple):
     error: str = ""  # why the header could not be read; the rest is empty then
     origin: tuple = ()  # of an image without a frequency: what tells it from those of other instruments
     channels: tuple = ()  # of a cube with several: the lowest and the highest of their frequencies
+    cell: tuple = ()  # the size of its pixels on the sky, in arcsec along x and along y; () if it does not say
+
+    @property
+    def grid(self):
+        """What pixels it has: how many along x and along y, and their size if
+        that is known. None if there is no image."""
+        return self.shape and (*self.shape, *self.cell)
+
+
+def same_places(grid, other):
+    """Whether the same pixels of two images, the Frame.grid of each, are the
+    same places on the sky, one frame and one pointing given: there are as many
+    of them, and none is further than half a pixel from where it is in the
+    other. (One that is not known is taken to have them.)"""
+    if None in (grid, other):
+        return True
+    return grid[:2] == other[:2] and all(
+        abs(one - another) * max(grid[:2]) <= another for one, another in zip(grid[2:], other[2:])
+    )
 
 
 def why(error):
@@ -119,10 +141,11 @@ def read_frame(path):
             when = record_time(info.csys_record)
             frequency, unit = plane_frequency(None, info.csys_record), info.brightness_unit
             planes = get_available_stokes(path)
+            cell = tuple(round(3600 * step, 6) for step in pixel_scales_deg(info.coordsys())) if sky_frame(path) else ()
         else:
             return header_frame(path, image_header(path))
         channels = _channels(casa_planes(info))
-        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes), channels=channels)
+        return Frame(path, when, frequency, shape, unit_name(unit), tuple(planes), channels=channels, cell=cell)
     except Exception as e:
         return Frame(path, error=why(e))
 
@@ -147,6 +170,7 @@ def header_frame(path, header):
             tuple(offered_planes(fits_stokes_labels(header)) or ["I"]),
             origin=_origin(header) if frequency is None else (),
             channels=_channels(header_planes(header)),
+            cell=pixel_size(header),
         )
     except Exception as e:
         return Frame(path, error=why(e))

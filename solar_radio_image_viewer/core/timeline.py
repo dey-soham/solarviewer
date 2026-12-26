@@ -31,6 +31,7 @@ from ..processing.stokes import uses_rms
 from ..ui.background import Cancelled, run_in_thread
 from ..ui.busy import is_busy
 from ..ui.timeline import EPOCH, Bubble, TimelineStrip
+from .compare_sync import frame_kind, to_pixel
 from .composite_following import CompositeFollowing
 from .file_navigation import more_beside
 from .folder_watch import FolderWatch
@@ -160,6 +161,7 @@ class PaneTimeline(QObject):
         self._on_track = []  # the steps the strip was given
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._folders, self._folders_asked = [], None  # [(MHz, folder)] of other frequencies, beside the images' own
+        self._elsewhere = {}  # image of one of those -> when it was taken, in seconds
         self._player = None
         self._hovered, self._seen = -1, False  # the place under the mouse, and whether its picture is shown
         self.written = 0  # how often its files were written anew
@@ -238,21 +240,32 @@ class PaneTimeline(QObject):
 
     def places_of(self, part):
         """The places here of the images ``part`` (first, last) of a series,
-        the lower one first. For images at another frequency of the folder:
-        those nearest to them in time, for a part marked on one frequency is
-        the same time at any. None if it is nowhere here."""
+        the lower one first. For images at another frequency, of the folder or
+        of one beside it: those nearest to them in time, for a part marked on
+        one frequency is the same time at any. None if it is nowhere here."""
         if part is None:
             return None
         places = sorted(self.place(step) for step in part)
         if places[0] >= 0:
             return tuple(places)
-        times = [self._in_folder(step)[0] for step in part]
+        times = [self._when(step) for step in part]
         if self._line is None or self._line.times is None or None in times:
             return None
         first, last = sorted(self._line.places[self._line.nearest(when)] for when in times)
         if first == last:  # (the images here are further apart than that)
             first, last = max(0, first - 1), min(len(self.steps) - 1, last + 1)
         return first, last
+
+    def _when(self, step):
+        """When the image ``step`` was taken, in seconds: one of the folder, or
+        of that of another frequency. None if that is not known."""
+        when = self._in_folder(step)[0]
+        if when is None and isinstance(step, str) and os.path.dirname(step) in (folder for _mhz, folder in self._folders):
+            if step not in self._elsewhere:
+                time = HERE.frames([step])[0].time
+                self._elsewhere[step] = time and (time - EPOCH).total_seconds()
+            when = self._elsewhere[step]
+        return when
 
     def _in_folder(self, step):
         """(when an image of the folder was taken, in seconds, its frequency
@@ -705,25 +718,35 @@ class PaneTimeline(QObject):
             plane=self.steps[0] if self.along_planes else reading.plane,  # (of a cube each in its turn)
             of_planes=reading.of_planes,
         )
-        region, turned, size = pane.selected_region if self._by_region else None, False, None
+        region, turned, grid = pane.selected_region if self._by_region else None, False, None
         if region is not None:
-            turned = pane.converted_to()[0] is not None
-            (x, y), (x1, y1, x2, y2) = self._middle() if turned else (0, 0), region.corners
-            region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
-            size = None if turned else self._size_on_screen()
+            corners, angle, middle = region.corners, region.angle, self._middle()
+            if middle is None:
+                grid = self._grid_on_screen()
+            else:  # (where it really is: put on the pixels of each image it is a part of one beside that)
+                turned, (x, y, width, height, angle) = True, region.exact_box
+                x, y = x - middle[0], y - middle[1]
+                corners = (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+                corners, angle = tuple(round(value, 4) for value in corners), round(angle, 4)
+            region = RegionSpec(region.shape, corners, angle)
         cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency or self._origin, turned, cube, size)
+        return Of(settings, region, self._frequency or self._origin, turned, cube, grid)
 
-    def _size_on_screen(self):
-        """(nx, ny) of the file on screen, None if it is not known."""
+    def _grid_on_screen(self):
+        """What pixels the file on screen has (Frame.grid), None if it is not known."""
         step, frames = self._on_screen(), () if self._series is None else self._series.frames
-        return next((frame.shape for frame in frames if frame.path == step), None)
+        return next((frame.grid for frame in frames if frame.path == step), None)
 
     def _middle(self):
-        """The middle of the pane's image: each image turned to other
-        coordinates has a size of its own, and its marks are moved with it."""
-        nx, ny = self._pane.current_image_data.shape
-        return nx / 2, ny / 2
+        """What the marks on the pane's image are moved with from one image to
+        the next (sky_view.marks_map), in its pixels: the Sun's middle in Solar
+        XY, else that of the image, if it is turned to other coordinates. None:
+        they stay at their pixels."""
+        pane, converted = self._pane, self._pane.converted_to()[0] is not None
+        if frame_kind(pane) == "solar" and (converted or not self.along_planes):
+            return to_pixel(pane, 0, 0)
+        nx, ny = pane.current_image_data.shape
+        return (nx / 2, ny / 2) if converted else None
 
     def files_written_anew(self):
         """The files may hold others than they did, and the pane reads its own
@@ -768,7 +791,9 @@ class PaneTimeline(QObject):
         if is_busy() or self._player.playing or self._pane.passing is not None:
             self._measure_soon.start()
         else:
-            turned = (self._pane.imagename, self._middle()) if self._of.turned else None
+            region, turned = self._pane.selected_region, None
+            if self._of.turned and region is not None:
+                turned = self._pane.imagename, RegionSpec(region.shape, region.corners, region.angle)
             self._curve.measure(self._of, self.steps, turned, self._on_screen())
 
     def _show_curve(self, grown=None):
@@ -997,6 +1022,7 @@ class PaneTimeline(QObject):
             return
         self._folders = found
         self._show_frequencies()
+        self._show_player()  # (a part of a session can be of images in one of them)
         if self._player is not None:
             self._pane.page.series_changed()  # (the menu has them now)
 

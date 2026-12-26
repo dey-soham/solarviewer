@@ -156,7 +156,7 @@ def _draw_beams(axes, drawing, size):
     from matplotlib.patheffects import Normal, Stroke
 
     layers, facts = drawing.composite.layers, drawing.facts
-    beams = [i for i in facts.shown if facts.layers[i].beam]
+    beams = [i for i in facts.shown if facts.layers[i].beam and i not in facts.unseen]
     beams.sort(key=lambda i: -facts.layers[i].beam[0] * facts.layers[i].beam[1])
     one = facts.composite.kind != "frequencies"
     if one:
@@ -557,8 +557,8 @@ class Key:
             return _NO_IMAGE_RAMP
         if facts.composite.kind == "polarization":
             return UNPOLARIZED if i == 0 else (MINUS, PLUS)
-        if i in facts.lineless and i not in facts.coloured:
-            return ""  # (nothing of it is to be seen)
+        if i in facts.unseen:
+            return ""
         colour = facts.composite.layers[i].colour or UNPOLARIZED
         return at_its_brightest(colour) if i in facts.coloured else _Line(colour)
 

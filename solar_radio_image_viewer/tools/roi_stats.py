@@ -15,7 +15,8 @@ from PyQt5.QtWidgets import QMessageBox, QWidget
 
 from ..shape_annotations import pixel_scales_deg, world_degrees
 from ..dialogs.form import name_in_title, readable_number
-from ..processing.regions import region_pixels, statistics
+from ..processing.regions import region_pixels, statistics, with_its_pixels
+from ..processing.sky_view import snap
 from ..ui.errors import say_region_needed
 from .geometry import HANDLES, TURN_STEP, handle_points
 from .geometry import turned as _turned
@@ -96,7 +97,7 @@ class Region:
     turned ``angle`` degrees anticlockwise about the box's centre. Its
     copies in linked panes share its ``key`` and its ``name``."""
 
-    __slots__ = ("shape", "corners", "key", "angle", "name")
+    __slots__ = ("shape", "corners", "key", "angle", "name", "_carried")
 
     def __init__(self, shape, corners, key=None, angle=0.0, name=""):
         self.shape = shape
@@ -104,6 +105,37 @@ class Region:
         self.key = key if key is not None else next(_keys)
         self.angle = float(angle)
         self.name = name
+        self._carried = None  # (the box it was drawn with, where that is now, the box it has for that)
+
+    @property
+    def box(self):
+        """Its middle x and y, its width, height and angle."""
+        x1, y1, x2, y2 = self.corners
+        return *_centre(self.corners), x2 - x1, y2 - y1, self.angle
+
+    @property
+    def exact_box(self):
+        """The same where it really is: a rectangle that lies on pixels was put
+        on the nearest ones of the image it was carried to."""
+        return self._carried[1] if self._carried and self._carried[2] == self.box else self.box
+
+    def carry(self, exact):
+        """To where its ``exact_box`` is in another image; None: it keeps its
+        place in the pixels. What it holds is found from the box it was drawn
+        with: put on pixels by those of each image on the way, it would end up
+        some of them away from there."""
+        if exact is None:
+            self._carried = None
+            return
+        drawn = self._carried[0] if self._carried and self._carried[2] == self.box else self.box
+        if np.allclose(exact[2:], drawn[2:], rtol=0, atol=1e-6):  # (as series_measure moves it, by whole pixels)
+            x, y = (then + round(now - then) for now, then in zip(exact, drawn[:2]))
+            width, height, angle = drawn[2:]
+        else:
+            x, y, width, height, angle = with_its_pixels(drawn, exact) if self.shape == "rect" else exact
+        self.corners = tuple(snap(v) for v in (x - width / 2, y - height / 2, x + width / 2, y + height / 2))
+        self.angle = angle
+        self._carried = drawn, exact, self.box
 
     def outline(self):
         """The outline as points (pixels of the image), not closed."""
