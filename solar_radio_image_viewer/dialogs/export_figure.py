@@ -306,8 +306,9 @@ class ExportFigureDialog(QDialog):
     def _choose_size(self, size):
         if size == OTHER and self.choices.size != OTHER:
             # It starts as the one before, with a width to change
-            width, self.choices.height = self._sides()
-            self.choices.width = width or (round(self.page.width * INCH) if self.page else 0)
+            width, height = self._sides()
+            width = width or (round(self.page.width * INCH) if self.page else 0)
+            self.choices.width, self.choices.height = float(width), float(height)  # (as Choices.last takes them)
             self.choices.text[OTHER] = self._text()
         self._choose("size", size)
         self._show_size()
@@ -364,9 +365,10 @@ class ExportFigureDialog(QDialog):
         """The fields show the size chosen."""
         self.size_combo.setCurrentIndex(self.size_combo.findData(self.choices.size))
         for spin, value in zip((self.width_spin, self.height_spin, self.text_spin), (*self._sides(), self._text())):
-            spin.blockSignals(True)
-            spin.setValue(value)
-            spin.blockSignals(False)
+            if spin.value() != value:  # (not one that is being typed in: it would lose the point just typed)
+                spin.blockSignals(True)
+                spin.setValue(value)
+                spin.blockSignals(False)
 
     def _offer_letters(self):
         several = self.choices.whole_page
@@ -525,7 +527,8 @@ class ExportFigureDialog(QDialog):
         kind, dpi, transparent = self.choices.kind, self.choices.dpi, self.choices.transparent
         data = QMimeData()
         with busy("Copying the figure…", self):
-            data.setImageData(as_image(self.page.pixels(dpi, transparent), dpi))
+            of_picture = dpi if kind in OF_PIXELS else min(dpi, self.page.most_dpi())
+            data.setImageData(as_image(self.page.pixels(of_picture, transparent), of_picture))
             if kind not in OF_PIXELS:
                 with TemporaryDirectory() as folder:
                     path = os.path.join(folder, "figure")

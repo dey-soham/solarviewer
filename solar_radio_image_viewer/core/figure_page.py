@@ -23,7 +23,7 @@ import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure, SubplotParams
 
-from ..processing.figure_files import pixels, pixels_in_steps, size_in_pixels, write_figure
+from ..processing.figure_files import MOST_PIXELS, pixels, pixels_in_steps, size_in_pixels, write_figure
 from ..processing.plot_style import clear_figure, strip_beside
 from ..tools.preview import contrast_colors, halo
 from ..ui.busy import busy
@@ -79,6 +79,10 @@ class Page:
 
     def size_in_pixels(self, dpi):
         return size_in_pixels(self.width, self.height, dpi)
+
+    def most_dpi(self):
+        """The resolution at which it has as many pixels as are drawn at most."""
+        return math.sqrt(MOST_PIXELS / (self.width * self.height))
 
     def pixels(self, dpi, transparent=False):
         """The page at ``dpi``, as (rows, columns, RGBA) bytes."""
