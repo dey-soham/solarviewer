@@ -101,6 +101,7 @@ HMI_PHYSOBS = {"M": "LOS_magnetic_field", "Ic": "intensity", "V": "LOS_velocity"
 # 1 min magnetograms and 12 min continuum where they were taken.
 MDI_SERIES = {"M_96m": "mdi.fd_M_96m_lev182", "Ic_6h": "mdi.fd_ic_06h"}
 JSOC_REGISTER = "http://jsoc.stanford.edu/ajax/register_email.html"  # where an address is registered for exports
+EMAIL = re.compile(r"[^@\s,;<>]+@([^@\s.,;<>]+\.)+[^@\s.,;<>]+")
 
 
 def _quiet():
@@ -1802,7 +1803,7 @@ def main():
     jsoc = args.use_jsoc or (name == "HMI" and "720" in args.series) or (name == "MDI" and args.physobs in MDI_SERIES)
     if jsoc and name == "MDI" and args.physobs not in MDI_SERIES:
         parser.error(f"JSOC exports MDI as --physobs {' or '.join(MDI_SERIES)}")
-    if jsoc and not args.email:
+    if jsoc and not EMAIL.fullmatch(args.email or ""):
         parser.error(f"a JSOC export needs --email, an address registered at {JSOC_REGISTER}")
 
     common = dict(
