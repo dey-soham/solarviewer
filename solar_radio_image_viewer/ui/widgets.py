@@ -694,7 +694,9 @@ class StatusDotButton(QPushButton):
 class ScrollPage(QScrollArea):
     """``body``, scrolling up and down where there is no room for all of it.
     While there is something to scroll the wheel scrolls, whatever it is
-    over: the values of the controls that come under the pointer keep."""
+    over: the values of the controls that come under the pointer keep. The
+    scroll bar stands in the right margin of the body, SPACE_M or more, so that
+    what is in it does not move as the bar comes and goes."""
 
     TURNED = (QComboBox, QAbstractSpinBox, QSlider, PercentEdit)  # what the wheel gives another value
 
@@ -704,6 +706,8 @@ class ScrollPage(QScrollArea):
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFocusPolicy(Qt.NoFocus)  # (Tab goes to the controls in it)
+        self._taken = 0  # of the body's right margin, by the bar
+        self.verticalScrollBar().rangeChanged.connect(self._make_room)
         self.setWidget(body)
         self._guard()
 
@@ -713,6 +717,15 @@ class ScrollPage(QScrollArea):
                 control.installEventFilter(self)  # (once, however often)
                 if control.focusPolicy() == Qt.WheelFocus:  # (nor does the wheel put the keys into it)
                     control.setFocusPolicy(Qt.StrongFocus)
+
+    def _make_room(self, *_):
+        body = self.widget()
+        if body is None or body.layout() is None or self.scrolls() == bool(self._taken):
+            return
+        left, top, right, bottom = body.layout().getContentsMargins()
+        right += self._taken
+        self._taken = max(min(self.verticalScrollBar().sizeHint().width(), right - 2), 0) if self.scrolls() else 0
+        body.layout().setContentsMargins(left, top, right - self._taken, bottom)
 
     def scrolls(self):
         """Whether there is something to scroll."""

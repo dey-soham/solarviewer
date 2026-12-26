@@ -105,7 +105,7 @@ class WhatsNewDialog(TryIt, QDialog):
 
         body = QWidget()
         rows = QVBoxLayout(body)
-        rows.setContentsMargins(0, 0, SPACE_M, 0)
+        rows.setContentsMargins(0, 0, SPACE_L + SPACE_XS, 0)
         rows.setSpacing(SPACE_M)
         for heading, things in NEW:
             here = [thing for thing in things if find_target(parent, thing.command) is not None or parent is None]
