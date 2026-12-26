@@ -920,6 +920,9 @@ SECTIONS = (
             "A size is **without the beam**, where the images say theirs; 0 is a source no wider than "
             "the beam.",
             "Where nothing is 5 times as bright as the noise in the RMS box there is no point.",
+            "The errors are those of the noise alone. The ionosphere, which can displace the Sun by far "
+            "more in a low-frequency image, is not in them: {Tools → Solar phase centre shift…|Ctrl+P} "
+            "puts it back ([[tools-menu]]).",
             "**more than one source?** under a curve's name: the brightest one is now here, now there; "
             "draw a region round one of them. **cut by the region**: the source goes on beyond it; make "
             "it larger.",
