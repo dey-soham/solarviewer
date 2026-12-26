@@ -28,6 +28,7 @@ from ..processing.image_meta import file_signature
 from ..processing.plot_style import clear_figure
 from ..ui.activity import begin_activity
 from ..ui.background import Cancelled, run_in_thread
+from ..ui.busy import waiting
 from ..ui.errors import show_error
 from ..ui.open_image import choose_image
 from ..ui.previews import drawer
@@ -283,7 +284,9 @@ class FileNavigationMixin:
         # follows (once its folder is scanned: a conversion renames it)
         page = getattr(self, "page", None)
         self.timeline.look_beside(path)
-        with page.sync.joining(self) if page is not None else nullcontext():
+        # (one piece of work till its folder is listed: what waits for the end
+        # of that would take the image for one of the folder before)
+        with page.sync.joining(self) if page is not None else nullcontext(), waiting():
             loaded = self._open_from(path)
             if loaded:
                 self.close_overview()  # (what was picked is to be seen)
@@ -414,7 +417,7 @@ class FileNavigationMixin:
         # In a page, the image opens to the frame and view of the panes it
         # follows
         page = getattr(self, "page", None)
-        with page.sync.joining(self) if page is not None else nullcontext():
+        with page.sync.joining(self) if page is not None else nullcontext(), waiting():  # (as for a local one)
             loaded = self._open_from(local_path, image)
             if loaded:
                 self.canvas.setFocus()
