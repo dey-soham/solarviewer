@@ -194,6 +194,10 @@ INSTRUMENTS = {
 }
 
 
+# What only the presets have is drawn as it is given, be it wider than the data
+_AS_GIVEN = {preset.range for one in INSTRUMENTS.values() for preset in one.presets.values()} - set(AUTO_RANGES)
+
+
 def _normalize_variant(variant):
     if isinstance(variant, str):
         return int(variant) if variant.isdigit() else variant.upper()
@@ -237,7 +241,7 @@ class PresetsMixin:
 
     ``about_the_middle``, ``blank_product_note``, ``cmap_combo``,
     ``compared``, ``current_header``, ``current_image_data``, ``current_rms_box``, ``display_data``, ``display_unit``, ``gamma_entry``,
-    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range_preset``,
+    ``gamma_slider``, ``imagename``, ``plot_image``, ``set_range``, ``show_range``, ``show_range_preset``,
     ``show_status_message``, ``stretch_combo``, ``update_gamma_slider_state``,
     ``usual_range``, ``vmax_entry``, ``vmin_entry``
     """
@@ -287,6 +291,20 @@ class PresetsMixin:
             note = "the whole range, as nearly every pixel has the same value"
         return vmin, vmax, note
 
+    def take_range(self, mode):
+        """Put the range by a compute_range mode into its boxes, and mark
+        that. Returns (vmin, vmax) as it is to be drawn, and what else is to
+        be said of it."""
+        vmin, vmax, note = self.range_by(mode)
+        in_data = self.set_range(vmin, vmax)
+        if in_data and mode in _AS_GIVEN:
+            self.show_range(vmin, vmax)
+        else:
+            # (the plot takes what the boxes show: the range clamped to the data)
+            vmin, vmax = in_data or (vmin, vmax)
+        self.show_range_preset(mode)
+        return vmin, vmax, note
+
     def range_words(self, vmin, vmax):
         """A display range as the status bar says it."""
         unit = self.display_unit()
@@ -300,10 +318,7 @@ class PresetsMixin:
 
         # (also part of a load, so nothing here may stop short of the plot)
         with busy("Setting the display range…", self):
-            vmin, vmax, note = self.range_by(mode)
-            # (the plot takes what the boxes show: the range clamped to the data)
-            vmin, vmax = self.set_range(vmin, vmax) or (vmin, vmax)
-            self.show_range_preset(mode)
+            vmin, vmax, note = self.take_range(mode)
             self.plot_image(
                 vmin, vmax, self.stretch_combo.currentText(), self.cmap_combo.currentText(), self._current_gamma()
             )
@@ -376,6 +391,15 @@ class PresetsMixin:
         window = self.window()
         return hasattr(window, "auto_preset_act") and window.auto_preset_act.isChecked()
 
+    def own_preset(self):
+        """The preset the image opens with, that of its instrument, or None:
+        there is none, it is a difference, or presets are not applied on
+        opening."""
+        if self.compared is not None or not self._presets_automatic():
+            return None
+        match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
+        return None if match is None else get_preset(*match)
+
     def note_opened_display(self, held=None):
         """Remember how the image just loaded was opened, for Reset: with
         its instrument's preset (when presets are applied on opening),
@@ -392,13 +416,10 @@ class PresetsMixin:
                 self.radial_filter, self.background_subtracted,
             )
             return
-        match = None
-        if self._presets_automatic() and self.compared is None:
-            match = detect_instrument(getattr(self, "current_header", {}) or {}, self.source_path())
-        if match is None:
+        preset = self.own_preset()
+        if preset is None:
             self._opened_display = Preset("", self.usual_range(), stretch, cmap, None, self._current_gamma())
             return
-        preset = get_preset(*match)
         gamma = self._current_gamma() if preset.gamma is None else preset.gamma
         self._opened_display = Preset(
             preset.label, preset.range, preset.stretch, resolve_cmap(preset, cmap), None, gamma,

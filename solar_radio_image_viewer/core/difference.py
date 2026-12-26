@@ -71,7 +71,7 @@ class DifferenceMixin:
     ``imagename``, ``_is_remote_mode``, ``_load_remote_file``,
     ``_loaded_threshold``, ``_looks``,
     ``note_opened_display``, ``on_visualization_changed``,
-    ``_opened_display``, ``_opened_product``, ``place_in_list``,
+    ``_opened_display``, ``_opened_product``, ``own_preset``, ``place_in_list``,
     ``_place_of``, ``plane``,
     ``_plane_read``, ``plot_from_controls``, ``_prefetch_neighbour_files``,
     ``radial_filter``, ``range_by_hand``, ``range_key``, ``range_locked``, ``range_rule``,
@@ -379,11 +379,15 @@ class DifferenceMixin:
         return look.controls if look is not None else difference_look(kind == RATIO)
 
     def usual_range(self):
-        """The rule for the range of what is drawn, where nothing is kept
-        and no preset says it: numbers where the filter on has its own."""
+        """The rule for the range of what is drawn, where nothing is kept:
+        numbers where the filter on has its own, or the preset of the
+        image's instrument."""
         if self.radial_filter != "off" or self.background_subtracted:
             return range_through(self.radial_filter)
-        return "minmax" if self.compared is None else DIFFERENCE_RANGE
+        if self.compared is not None:
+            return DIFFERENCE_RANGE
+        own = self.own_preset()
+        return "minmax" if own is None else own.range
 
     def range_unit(self, unit):
         """``unit`` as a range is kept by it: that of an image is of no
