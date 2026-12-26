@@ -22,6 +22,7 @@ import threading
 import time
 from bisect import bisect_left, bisect_right
 from contextlib import nullcontext
+from heapq import nlargest
 from queue import Empty, Queue
 
 from PyQt5.QtCore import (
@@ -885,8 +886,12 @@ class LogTableModel:
         widths = []
         for key, font, widest in zip(LogRows.KEYS, self.rows.fonts, self._widths):
             texts = {entry[key] for entry in entries} if key in ("level", "source") else ()
-            if not texts and entries:  # (all characters are as wide)
-                texts = (max((entry[key].expandtabs() for entry in entries), key=len),)
+            if not texts and entries:
+                # All characters are as wide, but for some of other alphabets:
+                # of the lines with any, those that may be the widest are measured
+                texts = [entry[key].expandtabs() for entry in entries]
+                others = (text for text in texts if not text.isascii())
+                texts = [max(texts, key=len), *nlargest(20, others, key=lambda t: len(t.encode("utf-8", "replace")))]
             bold = QFont(font)
             bold.setBold(key == "level")
             widths.append(max(widest, cell_width(texts, bold)))
