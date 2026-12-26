@@ -356,12 +356,12 @@ class FigureToolbarMixin:
         )
         self.reset_view_action = self._tool_action(
             get_resource_path("assets/reset.png"),
-            "Show the whole image (R)",
+            "Reset view: the whole image (R)",
             lambda: self.reset_view(show_status_message=True, animate=True),
         )
         self.zoom_60arcmin_action = self._tool_action(
             get_resource_path("assets/zoom_60arcmin.png"),
-            "Show 1° × 1° of the sky, about the middle of the view (1)",
+            "Zoom to 1° × 1°: about the middle of the view (1)",
             self.zoom_60arcmin,
         )
         self._zoom_tips = {

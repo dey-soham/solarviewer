@@ -61,8 +61,8 @@ ALSO = {
     "Keyboard shortcuts": "keys",
     "What's new": "whats changes release notes news",
     "About SolarViewer": "version bug report",
-    "Show the whole image": "reset zoom view fit home",
-    "Show 1° × 1° of the sky, about the middle of the view": "zoom 1 degree",
+    "Reset view": "zoom out fit home whole image",
+    "Zoom to 1° × 1°": "1 degree sky",
     "First file in the folder": "image start",
     "Last file in the folder": "image end",
     "Next file in the folder": "image",
@@ -78,7 +78,7 @@ ALSO = {
     "Solar phase centre shift…": "center",
     "Transform coordinates…": "convert",
     "Convert image format…": "fits casa",
-    "Time series…": "light curves spectra spectrum flux plot",
+    "Time series…": "light curves spectra spectrum flux plot slit velocity centroid position",
     "Solar radio calculator…": "ephemeris",
     "Solar activity": "goes x-ray",
     "Rectangle": "box region",
@@ -94,8 +94,8 @@ ALSO = {
     "Switch to dark mode": "light theme",
     "K · brightness temperature": "kelvin tb",
     "Solar XY · helioprojective": "x/y arcsec",
-    "Lfrac · The part linearly polarized": "l/i fraction",
-    "Vfrac · The part circularly polarized": "v/i fraction",
+    "Lfrac · the part linearly polarized": "l/i fraction",
+    "Vfrac · the part circularly polarized": "v/i fraction",
     "Min": "minimum lowest",
     "Max": "maximum highest",
 }
@@ -304,8 +304,12 @@ def _of_choices(pane):
     for index in range(combo.count()):
         item, name = combo.model().item(index), combo.itemText(index)
         meaning = MEANINGS.get(name, "")  # ("Stokes V: circular polarization")
-        text = meaning.replace(": ", " · ", 1) if meaning.startswith("Stokes") and len(name) == 1 else (
-            " · ".join(filter(None, (name, meaning.split(":")[0]))))
+        if meaning.startswith("Stokes") and len(name) == 1:
+            text = meaning.replace(": ", " · ", 1)
+        else:  # ("Vfrac · the part circularly polarized", "Q/I · Stokes Q as a part of I")
+            what = meaning.split(":")[0]
+            what = what if what.startswith("Stokes") else what[:1].lower() + what[1:]
+            text = " · ".join(filter(None, (name, what)))
         entries.append(Entry(
             text, "Stokes", lambda name=name: combo.setCurrentText(name), item.toolTip(),
             why_not=needed or ("" if item.isEnabled() else item.toolTip()),
