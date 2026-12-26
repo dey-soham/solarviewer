@@ -142,7 +142,7 @@ def draw_marks(axes, drawing, beams=True, names=True, size=SIZE):
     MOST_NAMES names beside their contours. Returns the artists, to be removed
     before they are drawn for another view."""
     made = _draw_beams(axes, drawing, size) if beams else []
-    return _of_a_composite(made + (_draw_names(axes, drawing, size) if names else []))
+    return _of_a_composite(made + (_draw_names(axes, drawing, size, made) if names else []))
 
 
 def _draw_beams(axes, drawing, size):
@@ -185,10 +185,12 @@ def _draw_beams(axes, drawing, size):
     return made
 
 
-def _draw_names(axes, drawing, size):
+def _draw_names(axes, drawing, size, beams):
     """The frequency of each layer beside its contour, of all those in the view
-    or of none: a name missing among the others would look like a mistake."""
+    or of none: a name missing among the others would look like a mistake. Off
+    the ``beams``, the artists of _draw_beams."""
     from matplotlib.patheffects import Stroke
+    from matplotlib.transforms import Bbox
 
     names = names_beside(drawing.facts)
     if not 1 < len(names) <= MOST_NAMES:
@@ -204,7 +206,9 @@ def _draw_names(axes, drawing, size):
                     outlines.setdefault(line.layer, []).append(part)
     point = axes.figure.dpi / 72
     sizes = {i: np.array([_width(name, size, "medium"), size]) * point for i, name in names.items()}
-    places = _places_beside(axes, drawing, outlines, sizes, point)
+    taken = [Bbox.union([beam.get_window_extent() for beam in beams])] if beams else []
+    taken = [((box.p0 + box.p1) / 2, box.size / 2) for box in taken]
+    places = _places_beside(axes, drawing, outlines, sizes, point, taken)
     made = []
     for i, place in places.items():
         x, y = axes.transData.inverted().transform(place)
@@ -217,10 +221,11 @@ def _draw_names(axes, drawing, size):
     return made
 
 
-def _places_beside(axes, drawing, outlines, sizes, point):
+def _places_beside(axes, drawing, outlines, sizes, point, taken=()):
     """{number: where its name of ``sizes`` has its middle}, on the screen, of
-    the layers whose ``outlines`` are in the view; empty if there is not for
-    each a place where its own is the nearest."""
+    the layers whose ``outlines`` are in the view, off what is ``taken``
+    [(middle, half its size)]; empty if there is not for each a place where its
+    own is the nearest."""
     from matplotlib.path import Path
 
     frame, light = axes.get_window_extent(), _light(axes, drawing)
@@ -238,7 +243,7 @@ def _places_beside(axes, drawing, outlines, sizes, point):
         for i, paths in outlines.items()
         if any(map(in_view, points[i]))
     }
-    placed, found = [], {}
+    placed, found = list(taken), {}
     # How far a name is from the other contours and from its own, and whether it
     # is outside its source: less and less is asked, always that its own is the nearest
     for others, mine, outside in ((6, 2, True), (3, 2, False), (2, 0, False)):
