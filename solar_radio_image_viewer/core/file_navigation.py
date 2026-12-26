@@ -220,12 +220,12 @@ class FileNavigationMixin:
     ``content_changed``, ``contour_layers``, ``converted_to``,
     ``current_image_data``, ``dir_entry``, ``figure``, ``_file_pos_label``,
     ``_first_file_btn``, ``imagename``, ``_known_beside``, ``_last_file_btn``, ``_next_file_btn``, ``load_label``,
-    ``on_visualization_changed``, ``_open_dialogs``, ``page``, ``place_in_list``, ``plane``,
+    ``on_visualization_changed``, ``_open_dialogs``, ``own_name``, ``page``, ``place_in_list``, ``plane``,
     ``_plane_asked``, ``plane_count``, ``_plane_read``, ``_refresh_overview_button``,
     ``_prev_file_btn``, ``_load_target_size``, ``_reset_hpc_state``,
     ``_server_image``, ``settle_composite``, ``show_status_message``, ``show_view``,
-    ``source_folder``, ``source_path``, ``stokes_combo``,
-    ``threshold_entry``, ``update_tab_name_from_path``, ``_view_shown``, ``window``,
+    ``source_folder``, ``source_path``, ``steps_in_time``, ``stokes_combo``,
+    ``threshold_entry``, ``timeline``, ``update_tab_name_from_path``, ``_view_shown``, ``window``,
     ``with_range_note``
     """
 
@@ -1149,6 +1149,12 @@ class FileNavigationMixin:
             )
         elif forward and self._steps_look_again():
             why = f"No newer file in {folder}"
+        elif self.steps_in_time():
+            from ..processing.composite_rules import frequency_text
+
+            frequency = self.timeline.frequency
+            of = f"at {frequency_text(frequency)}" if frequency else f"of {self.own_name()}"
+            why = f"This is the {'last' if forward else 'first'} image {of} in {folder}"
         elif self._file_list:
             why = f"This is the {'last' if forward else 'first'} file in {folder}"
         else:
@@ -1170,6 +1176,8 @@ class FileNavigationMixin:
         }[kind]
         if shown in places:
             places = places[: places.index(shown)]
+        if self.steps_in_time():
+            places = [place for place in places if self.timeline.place(self._file_list[place]) >= 0]
         return places
 
     def _first_image(self, kind):

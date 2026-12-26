@@ -167,7 +167,7 @@ class CompositeMixin:
     ``_refresh_metadata_cache``, ``_server_connection``,
     ``_server_image``, ``show_beam_checkbox``,
     ``show_status_message``, ``show_view``, ``shown_name``, ``shown_place``,
-    ``source_path``, ``_step_view``,
+    ``source_path``, ``_step_view``, ``timeline``,
     ``_title_and_time``, ``_title_time``, ``_update_beam_position``,
     ``_view_kind``, ``_view_shown``
     """
@@ -205,10 +205,15 @@ class CompositeMixin:
         (contours alone); None where the image is shown by itself."""
         return self._composite_drawing if self.composite_on else None
 
+    def composite_is_on(self):
+        """Whether the image is to be seen with its composite, which it may lack
+        for once, and not alone."""
+        return self.composite is not None and self.composite_on
+
     def composite_to_come(self):
         """Whether the image is drawn as the file is, and has its composite once
         it is converted (to Solar X/Y, or to K)."""
-        return self.composite is not None and self.composite_on and self.composite_waits
+        return self.composite_is_on() and self.composite_waits
 
     def painted_composite(self):
         """The same, but None for contours alone: the image is drawn under
@@ -303,6 +308,7 @@ class CompositeMixin:
             logger.info("The image stays in RA/Dec under its composite: %s", e)
             return None
         before, had, on = self._sky_view(), self.composite, self.composite_on
+        its = self.composite_around, self.composite_folder, self._composite_at
         whole = (had is None or self._untouched()) and self._alone_on_page()
         self._end_turning()
         self.composite, self.composite_on, self._composite_drawing = composite, True, None
@@ -323,6 +329,7 @@ class CompositeMixin:
             self._close_composite()
         else:
             self.composite, self.composite_on, self._composite_note = had, on, ""
+            self.composite_around, self.composite_folder, self._composite_at = its
             self._composite_turned = False
             self._show_turned("radec", whole=False)
         self.show_status_message(note[:1].upper() + note[1:])
@@ -523,6 +530,14 @@ class CompositeMixin:
             self.show_composite(self.shown_composite() is None)
 
     # ------------------------------------------------- following the image
+    def steps_in_time(self):
+        """Whether a step from file to file goes to another time, along the
+        timeline: those of the same time at other frequencies, or wavelengths, are
+        in the composite on screen, of this pane or of one that steps with it."""
+        timeline, together = self.timeline, self.page.sync.stepping_with(self) if self.page is not None else ()
+        on = any(pane.composite_is_on() for pane in (self, *together))
+        return on and timeline.of_one_kind and timeline.place_on_screen() >= 0
+
     def follow_composite(self):
         """The pane has another image, or its own in another way (converted, in
         larger pixels, another Stokes product), to be drawn next: the composite

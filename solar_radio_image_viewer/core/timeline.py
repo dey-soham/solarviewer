@@ -112,9 +112,11 @@ class Line:
 class PaneTimeline(QObject):
     """The timeline of ``pane``: its ``strip``, and the ``steps`` along it,
     the images at the frequency of the one on screen by the time they were
-    taken (as the file list has them, until their headers are read). While
-    the pane shows a cube of times, or any cube with no image beside it, they
-    are the numbers of its planes."""
+    taken (as the file list has them, until their headers are read). Of
+    images without a frequency they are all, but beside a composite those of
+    the instrument, or the wavelength, of that one: the others of each time are
+    in it. While the pane shows a cube of times, or any cube with no image
+    beside it, they are the numbers of its planes."""
 
     changed = pyqtSignal()  # another image is on screen, or there are others along it
     measured = pyqtSignal()  # more of the curve is known
@@ -129,9 +131,10 @@ class PaneTimeline(QObject):
         self._growing = set()  # those not all there yet
         self._growing_soon = QTimer(self, singleShot=True, interval=GROWING_MS)
         self._growing_soon.timeout.connect(self._read_series)
-        self._lines = {}  # frequency -> Line
+        self._lines = {}  # (frequency, origin) -> Line
         self._line = None  # the one on the track
-        self._frequency = None  # and what it is of
+        self._frequency = self._origin = None  # and what it is of
+        self._with_composite = False  # whether the pane had a composite on screen then
         self._cube = None  # the cube whose planes are on the track: (its file, how many it has)
         self._beside = self._looking = None  # what is being found out for make_room, and the thread at it
         self._player = None
@@ -211,6 +214,11 @@ class PaneTimeline(QObject):
     def frequency(self):
         """What the images along it were taken at, in Hz, or None."""
         return self._frequency
+
+    @property
+    def of_one_kind(self):
+        """Whether they are the images at one frequency, or of one instrument."""
+        return self._frequency is not None or self._origin is not None
 
     @property
     def left_out(self):
@@ -378,7 +386,8 @@ class PaneTimeline(QObject):
         track, or the planes of the cube."""
         series, step = self._series, self._on_screen()
         before = self._frequency
-        self._frequency, frequencies = None, ()
+        self._frequency = self._origin = None
+        frequencies, self._with_composite = (), self._pane.composite_is_on()
         if self.along_planes:
             self._line = Line(*self._pane.planes().series_of(step))
         elif series is None:
@@ -388,16 +397,21 @@ class PaneTimeline(QObject):
             if index is None:  # (the filter leaves that out: those at its frequency, if there are any)
                 index = next(iter(series.times(before) or series.times()), None)
             self._frequency, frequencies = None if index is None else series.frequency_of(index), series.frequencies
-            self._line = self._line_at(self._frequency)
+            if index is not None and self._frequency is None and self._with_composite:
+                self._origin = series.frames[index].origin or None
+            self._line = self._line_at(self._frequency, self._origin)
         self._show_track()
         self.strip.set_frequencies(
             frequency_names(frequencies), -1 if self._frequency is None else frequencies.index(self._frequency)
         )
 
-    def _line_at(self, frequency):
-        if frequency not in self._lines:
-            self._lines[frequency] = Line.of_series(self._series, frequency, self._growing)
-        return self._lines[frequency]
+    def _line_at(self, frequency, origin=None):
+        of, series = (frequency, origin), self._series
+        if of not in self._lines:
+            if origin is not None:
+                series = Series([frame for frame in series.frames if frame.origin == origin])
+            self._lines[of] = Line.of_series(series, frequency, self._growing)
+        return self._lines[of]
 
     def _show_track(self):
         """The track is of other images."""
@@ -486,6 +500,8 @@ class PaneTimeline(QObject):
     # ------------------------------------------------------ the light curve
     def redrawn(self):
         """The pane was drawn anew."""
+        if self._frequency is None and self._with_composite != self._pane.composite_is_on():
+            self._arrange()
         self.renew_curve()
         self._composite.renew()
 
@@ -521,7 +537,7 @@ class PaneTimeline(QObject):
             region = RegionSpec(region.shape, (x1 - x, y1 - y, x2 - x, y2 - y), region.angle)
             size = None if turned else self._size_on_screen()
         cube = pane.source_path() if self.along_planes else ""
-        return Of(settings, region, self._frequency, turned, cube, size)
+        return Of(settings, region, self._frequency or self._origin, turned, cube, size)
 
     def _size_on_screen(self):
         """(nx, ny) of the file on screen, None if it is not known."""
