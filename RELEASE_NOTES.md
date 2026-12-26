@@ -23,7 +23,7 @@
 *   **Each in Its Place on the Sun**: Images of different sizes, coordinates and spacecraft are put together by what their headers say, to a fraction of a pixel. An image that is missing, or was taken at another time, is named, with how far off it is.
 *   **A Key With the Numbers**: Beside the picture stands every image with its colour, its peak and, where it was taken at another time, how far off that is. It also says what the colours and the contours begin at.
 *   **Layers**: The inspector lists the images with their values under the pointer. Hide one or show it alone, give it another colour, take it out; set from what part of the peak on there is colour and where the contours lie; compare all of them on one scale in brightness temperature.
-*   **It Goes Along**: `[` and `]` take every image to its next time, Space plays the composite, and **Create video…** films it. In a folder that is followed, an image that comes late joins it. C shows the one image, as it was, and the composite again.
+*   **It Goes Along**: `[` and `]` take every image to its next time, Space plays the composite, and **Create video…** films it. In a folder that is followed, an image that comes late joins it. C shows the one image in its own colours, in the same view, and the composite again.
 
 ### Timeline
 *   **The Images in Time**: A strip under the image has the images of its folder, each at the time it was taken, with their light curve. Click to go to an image, or drag along and they pass as you go; rest the pointer there for a small picture with its time and value.
@@ -43,9 +43,9 @@
 *   **Planes of a Cube**: An image with several channels or times has a control under it, "Channel 3 / 64 · 102.30 MHz". Its arrows, or `,` and `.`, step through the planes with the view, the regions and the display as they are; press the name to go to a number, a frequency, a wavelength or a time. Only the first plane could be seen before.
 *   **Difference Images**: **Image > Difference** shows the image minus the one before it (**Running**, or **Running over…** so many images or seconds), minus a base, or divided by it. The title names both times, and `[` and `]` go on from difference to difference. In RA/Dec the two are laid on each other by the Sun, which moves 2.5′ an hour there.
 *   **Played Like Images** (Space): The times of a cube, the channels of one that is alone in its folder, and the differences of a folder. **Create video…** films the planes of a cube, too.
-*   **One Plane Alone**: **File > Export image as > Plane of the cube…** saves the plane shown, with its own frequency or time, as FITS or as a CASA image.
+*   **One Plane Alone**: **File > Export image as > Plane of the cube…** saves the plane shown, with its own frequency or time, as FITS or as a CASA image. A difference saved as FITS opens as one again.
 *   **Everything Measures What Is Seen**: The value under the cursor, statistics, regions, profiles, fits and exports are those of the plane and of the difference on screen.
-*   **No Wrong Differences**: Images of another size, unit, pointing or frequency are not compared: the image itself is shown, and the status bar says why.
+*   **No Wrong Differences**: Images of another size, unit or pointing, or without the Stokes product on screen, are not compared: the image itself is shown, and the status bar says why. A running difference keeps to one frequency; a base at another is subtracted, and the title names both.
 
 ### Time Series
 *   **Time Series Window** (**Tools > Time series…**, Ctrl+Shift+T): Measures all images of the open folder, or all planes of a cube of times, in the background, beside the main window. It follows the image you work with: another folder, Stokes product or region shows there by itself.
@@ -81,6 +81,7 @@
 ### The Image in the Dynamic Spectrum
 *   **Where the Image Is**: A dynamic spectrum opened from SolarViewer (Apps menu) shows the time and the frequency of the image on screen, and of every image of a compare page. The marks move along as you step or play.
 *   **Drag the Line**: SolarViewer's images pass as you drag, and it stays at the one where you let go. With **View > Follow the image** the part of the spectrum shown moves along by itself.
+*   **Image at Cursor**: Goes to the channel of a cube at the frequency clicked, too.
 
 ### The Image and Its Display
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UT · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
@@ -90,6 +91,7 @@
 *   **Beam**: Drawn as a point source looks in the image, also where north is not up, and that of the channel shown in a cube with a beam for each.
 *   **Contours**: Why contours are not drawn is said beside the switch, not in a box at every redraw. σ levels use the RMS box, which is drawn on the image while you choose it and can take the region you drew. Contours of another image, such as radio on EUV, are there at once; its file was converted first, which took seconds. Of a cube you choose the channel.
 *   **Inspector**: Everything on the Display tab shows without scrolling on a 900 pixel high window. **Plot style…** is beside Overlays; **Fast load**, **RMS box…** and **Reload** are in the Image block. A click on a switch's name switches it, everywhere.
+*   **Linked Panes**: Linking a pane again, **Sync all**, and switching on **Zoom & pan** or **Intensity range** bring the panes to one part of the sky and one range at once. A pane that keeps its own range, or has nothing to step to, says why at its link button.
 *   **Tabs**: Images of a series can be told apart: a tab shows the time and frequency when the file name is too long for it. Tabs can be dragged into another order and closed with a middle click, a right-click renames one, and an arrow beside the **+** lists them all when they do not fit.
 
 ### Regions and Measuring
@@ -122,7 +124,7 @@
 *   **Scaled Displays**: The name of the axis under the image is no longer cut off where the display is scaled to 150% or more.
 *   **Your Own Matplotlib Settings** (a matplotlibrc file) no longer change SolarViewer's plots. With LaTeX switched on there, no image appeared at all.
 *   **Closing**: SolarViewer asks once before it stops a download or a video.
-*   **Crashes**: SolarViewer no longer ends without a word when an image is drawn in a pane that has no height yet, when **Show details…** of an error is pressed, or when several times are asked for in quick succession in the dynamic spectrum.
+*   **Crashes**: SolarViewer no longer ends without a word when an image is drawn in a pane that has no height yet, when **Show details…** of an error is pressed, when several times are asked for in quick succession in the dynamic spectrum, or, rarely, when a tab, a dialog or a tool opens while something is read in the background.
 *   **Keyboard Shortcuts** (F1): The field finds a key ("Ctrl+S"), several words in any order, and what a command's tip says of it.
 *   **Commands**: `heliobrowser 2023-03-10T13:25` and `viewsolaractivity 2023-03-10` open on that time, `--theme light` or `dark` starts any of them in that theme, and `--help` reads alike for every command.
 
@@ -192,6 +194,7 @@
 *   **Crossphase Files**: Only the numbers in one are read. A prepared file could run a program as it was opened.
 
 ### Installation
+*   **First Start**: Without CASA's data folder, `~/.casa/data`, SolarViewer did not start and told you to check the dependencies. It offers to make the folder now, and says how far CASA's download is.
 *   **Requirements**: Matplotlib 3.10 or later, which pip installs with the update. seaborn is no longer needed.
 
 ## Version 1.3.0
