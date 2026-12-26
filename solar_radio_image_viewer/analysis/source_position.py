@@ -245,8 +245,9 @@ class SourcePositionPage(CurvesPage):
 
     def _unknown(self):
         model = self.model
-        if model.series is None or not model.lacks(self.found_as()):
-            return None
+        off = self._off_the_images() if self.against_time else None
+        if off is not None or model.series is None or not model.lacks(self.found_as()):
+            return off
         if model.all_apart:
             return self.another_size("region", self._draw_region)
         if self.quantity in ON_THE_SUN and not model.lacks(f"{self.method}_x"):

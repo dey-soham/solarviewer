@@ -613,7 +613,11 @@ class PaneTimeline(QObject):
         if curve and not curve.done.all():
             of += f" · {curve.done.mean():.0%}" if many else ""
         elif curve and not np.isfinite(strip.track.values).any():
-            of, tip = "cannot be told", f"{tip}: these images do not give it"
+            region, image = pane.selected_region if self._of.region is not None else None, pane.current_image_data
+            if region is not None and image is not None and not region.on_image(image.shape):
+                of, tip = "region is off", f"{tip}: the selected region is off these images"
+            else:
+                of, tip = "cannot be told", f"{tip}: these images do not give it"
         lines = [*wrap(QUANTITIES[self._quantity].label, CAPTION_WIDTH), of]
         if pane.compared is not None:
             lines.append(f"not the {pane.difference_name()}")

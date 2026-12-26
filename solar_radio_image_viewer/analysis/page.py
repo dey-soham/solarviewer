@@ -591,7 +591,11 @@ class Page(QWidget):
         """Say what each curve has at a place on the axis, which is called
         ``where``: ``at(curve)`` is the number of its point there, or None."""
         texts = [self.text_at(curve, at(curve) if at else None) for *_key, curve in self._entries]
-        self.list.show_values(where, texts, self.notes())
+        notes = list(self.notes()) or [("", "")] * len(self._entries)
+        for number, (_key, region, *_rest) in enumerate(self._entries):
+            if self.model.is_off(region):
+                notes[number] = "off these images", "It is drawn where none of these images reaches"
+        self.list.show_values(where, texts, notes)
 
     def text_at(self, curve, at):
         """The value of point ``at`` of ``curve`` (None: "—")."""

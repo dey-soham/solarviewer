@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 MEASURED = ("max", "mean", "flux", "tb", "rms", "min", "noise", "snr", "x_peak", "y_peak")
 NUMBERS, SOURCE, LINE = "numbers", "source", "line"  # what a job finds
 NOT_MOVED = "Not moved with the Sun: "  # the engine's note, before its reason
+OFF = "Off the image"  # and the one of a region that has no pixel there
 OTHER_SIZE = "The image is of another size than the one it was drawn on: the same pixels are another place"
 FOUND = {NUMBERS: MEASURED, SOURCE: tuple(SOURCE_QUANTITIES), LINE: ()}  # and which of them have one value an image
 TELL_S = 0.2  # how often it is said that more is known

@@ -6,7 +6,7 @@ or, with images of several frequencies, one for each frequency of one region.
 from PyQt5.QtWidgets import QComboBox
 
 from ..ui.styles import theme_manager
-from .page import Page, frequency_colours, key_of
+from .page import Missing, Page, frequency_colours, key_of
 
 GREY = "#676a7c"  # on white, of what stands back
 
@@ -51,6 +51,17 @@ class CurvesPage(Page):
     def _region(self):
         """That region."""
         return next((region for region in self.regions if key_of(region) == self.region_box.currentData()), self.regions[-1])
+
+    def _unknown(self):
+        return self._off_the_images() or super()._unknown()
+
+    def _off_the_images(self):
+        """What to say where the one region there are curves of is on none of
+        the images (Missing), or None."""
+        if not self._by_frequency or not self.model.is_off(self._region):
+            return None
+        note = f"{self._region.name} is off these images. Choose another at the right, or draw one."
+        return Missing(note, "Draw a region", self._draw_region)
 
     def _find_entries(self, on_white=None):
         """The entries, in the colours of the theme or ``on_white``."""

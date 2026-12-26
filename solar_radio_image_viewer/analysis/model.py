@@ -22,7 +22,7 @@ from ..ui.busy import is_busy
 from ..ui.styles import CURVE_COLORS_LIGHT, theme_manager
 from ..utils.saved_settings import saved
 from .beside import look_beside
-from .measuring import LINE, NOT_MOVED, NUMBERS, SOURCE, Job, Measurer, images, tell
+from .measuring import LINE, NOT_MOVED, NUMBERS, OFF, SOURCE, Job, Measurer, images, tell
 from .subject import Subject, Subjects
 
 logger = logging.getLogger(__name__)
@@ -502,6 +502,15 @@ class Model(QObject):
         return bool(tables) and tables[0].done[wanted].all() and not any(
             np.isfinite(table.values[quantity][wanted]).any() for table in tables
         )
+
+    def is_off(self, region):
+        """Whether ``region`` has no pixel in any of the images chosen, which
+        are all measured."""
+        table = self.table(region) if region is not None else None
+        if table is None or not table.said[OFF]:
+            return False
+        wanted = np.flatnonzero(self.wanted)
+        return bool(table.done[wanted].all()) and all(OFF in table.notes.get(place, ()) for place in wanted.tolist())
 
     def unmeasured(self):
         """What to say of the images chosen that were not measured, and which
