@@ -108,7 +108,7 @@ def _in_2000(header, ra, dec, back=False):
     return float(ra % 360), float(dec)
 
 
-FRAMES = {"solar": "Solar X/Y", "radec": "RA/Dec"}
+FRAMES = {"solar": "Solar XY", "radec": "RA/Dec"}
 NO_SKY = "The image has no sky coordinates"  # (neither of these)
 
 

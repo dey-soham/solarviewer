@@ -306,7 +306,7 @@ class MenusMixin:
         export = menu.addMenu("Export image as")
         self.needs(export.menuAction(), IMAGE_NEEDED)
         self._action(export, "FITS…", self.export_as_fits,
-                     "Save the image as it is shown (in K, in Solar X/Y…), with all its Stokes planes",
+                     "Save the image as it is shown (in K, in Solar XY…), with all its Stokes planes",
                      "Ctrl+Shift+F", IMAGE_NEEDED)
         self._action(export, "CASA image…", self.export_as_casa_image,
                      "Save the image as a CASA image, with all its Stokes planes, in RA/Dec",
@@ -315,7 +315,7 @@ class MenusMixin:
                      "Save the plane shown, alone, as FITS or a CASA image, with all its Stokes planes",
                      needs=CUBE_NEEDED)
         self._action(export, "Helioprojective FITS…", self.export_as_hpc_fits,
-                     "Save the Stokes product shown in helioprojective coordinates (Solar X/Y)",
+                     "Save the Stokes product shown in helioprojective coordinates (Solar XY)",
                      "Ctrl+H", IN_SOLAR_XY)
         self._action(export, "Brightness temperature FITS…", self.save_tb_map_as_fits,
                      "Save the image in brightness temperature (K), with all its Stokes planes",

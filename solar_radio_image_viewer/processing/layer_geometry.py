@@ -224,7 +224,7 @@ def place_of(header, shape=None, wcs=None, path="", record=None):
         _complete(wcs, record)
     axis = str(wcs.wcs.ctype[wcs.wcs.lng]).upper()
     if not axis.startswith(("RA", "HPLN")):
-        raise ValueError("The axes of the image are neither RA/Dec nor Solar X/Y")
+        raise ValueError("The axes of the image are neither RA/Dec nor Solar XY")
     shape = shape or (header["NAXIS1"], header["NAXIS2"])
     when = utc_time(header_time(header)) if header else casa_obs_time(record)
     if not header and when is not None:
@@ -548,9 +548,9 @@ def _on_the_sky(base, layer):
     if base.shows_the_sun and layer.shows_the_sun:
         return False
     if layer.kind == "solar":
-        raise ValueError(f"The image shown {base.why}, so nothing in Solar X/Y can be placed on it")
+        raise ValueError(f"The image shown {base.why}, so nothing in Solar XY can be placed on it")
     if base.kind == "solar":
-        raise ValueError(f"The image {layer.why}, so it cannot be placed on one in Solar X/Y")
+        raise ValueError(f"The image {layer.why}, so it cannot be placed on one in Solar XY")
     return True
 
 

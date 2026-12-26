@@ -109,7 +109,7 @@ def angle_pair(major, minor, errors=(None, None)):
 
 ROW_TIPS = {
     "Size (FWHM)": "The full width at half maximum along the major and the minor axis",
-    "Position angle": "Of the major axis, from the north through the east; in Solar X/Y from solar north",
+    "Position angle": "Of the major axis, from the north through the east; in Solar XY from solar north",
     "Flux": "Of the whole Gaussian, without the background",
     "Peak": "The height of the Gaussian over the background",
     "Background": "The level fitted under the Gaussian",

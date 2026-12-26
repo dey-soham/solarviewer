@@ -26,7 +26,7 @@ lists every folder. In short:
 | --- | --- |
 | `viewer.py` | The main window and the image tab, which combines the mixins below |
 | `core/` | The tab's building blocks: rendering, canvas (pan and zoom), contours, file navigation, exports, remote mode |
-| `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar X/Y and K views, solar disk |
+| `tools/` | Interactive tools: regions and their statistics, ruler, profiles, fitting, Solar XY and K views, solar disk |
 | `analysis/` | The Time series window: a page is a module of its own; the numbers come from `processing/series.py` |
 | `processing/` | Qt-free image work: reading pixels, metadata, Stokes products, RMS, measuring a series of images, CASA tasks |
 | `dialogs/`, `ui/` | Dialogs, one module each; shared widgets, themes and helpers |
@@ -66,7 +66,7 @@ image was taken by `processing/image_meta.header_time()`, its frequency by
 `flux_scale()` (how many Jy/beam a unit is: `processing/maps.jansky_per_beam()`).
 No list of keywords or units of your own.
 
-**The file and its views.** Solar X/Y and K are views of the file the user
+**The file and its views.** Solar XY and K are views of the file the user
 opened (`tools/converted_view.py`). Name, save beside, or hand on
 `pane.source_path()`, never `pane.imagename`: that may be a converted copy in
 the temporary folder, or one fetched from a server

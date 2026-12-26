@@ -47,7 +47,7 @@ LOADING = {
     "jy": "Loading the flux density map…",
 }
 SHOWING = {
-    "solar": "Showing helioprojective coordinates (Solar X/Y)",
+    "solar": "Showing helioprojective coordinates (Solar XY)",
     "radec": "Showing equatorial coordinates (RA/Dec)",
     "k": "Showing brightness temperature (K)",
     "jy": "Showing flux density (Jy/beam)",

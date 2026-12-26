@@ -34,7 +34,7 @@
 - **Cubes and differences** — Every channel or time plane of a cube; running, base and ratio difference images
 - **Compare** — Up to six images side by side, linked in zoom, cursor, frame, range and regions
 - **Stokes products** — I, Q, U, V, L, Lfrac, Vfrac, Q/I, U/I, U/V and the polarization angle, from the planes' labels
-- **Solar X/Y and brightness temperature** — One click each, as views of the open file; also for whole folders
+- **Solar XY and brightness temperature** — One click each, as views of the open file; also for whole folders
 - **Contours** — Up to ten layers from other images, placed on the sky whatever their coordinates and observer
 - **Overlays** — Solar disk, Sun grid, scale bar and compass, plasma levels, beam, coordinate grid
 - **Colormaps and stretches** — Linear, square root, log, arcsinh, power, histogram equalization and ZScale, presets for AIA, HMI, EIT, LASCO, IRIS, SUVI and STEREO, radial filter for coronagraph images
@@ -363,7 +363,7 @@ solarviewer/
 │   │                           #   pages, timeline and playing, planes, differences,
 │   │                           #   composites, sessions, presets, exports, menus, help
 │   ├── tools/                  # On the image: regions and their statistics, ruler, profiles,
-│   │                           #   fitting, annotations, Solar X/Y and K views, solar disk,
+│   │                           #   fitting, annotations, Solar XY and K views, solar disk,
 │   │                           #   Sun grid and scale bar, solar events
 │   ├── dialogs/                # One module per dialog
 │   ├── ui/                     # Shared UI: themes/styles, icons, widgets, activity and errors,
@@ -371,7 +371,7 @@ solarviewer/
 │   ├── processing/             # Qt-free image processing: pixel I/O, metadata, Stokes, RMS,
 │   │                           #   norms, planes, differences, series of images, composites,
 │   │                           #   TB/flux maps, CASA task runner
-│   ├── coordinates/            # Solar X/Y conversion, where the Sun and the observer are,
+│   ├── coordinates/            # Solar XY conversion, where the Sun and the observer are,
 │   │                           #   phase centre shift
 │   ├── analysis/               # The Time series window
 │   ├── video/                  # Video creation (creator, frames, overlays; its window in ui/)

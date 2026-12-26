@@ -171,7 +171,7 @@ def convert_to_hpc_planes(
         header, data = hdul[0].header, hdul[0].data
         source = sky_wcs(header)
         if _is_solar(source):
-            raise ValueError("The image is in Solar X/Y already")
+            raise ValueError("The image is in Solar XY already")
         labels, stokes_axis = fits_stokes_labels(header), fits_stokes_axis(header)
 
         def read_plane(plane_index):
@@ -473,7 +473,7 @@ def convert_hpc_to_radec(
     source = sky_wcs(header)
     if not _is_solar(source):
         raise ValueError(
-            "The image is not in Solar X/Y "
+            "The image is not in Solar XY "
             f"(its axes are {header.get('CTYPE1')} and {header.get('CTYPE2')})"
         )
     obstime = image_time(header)

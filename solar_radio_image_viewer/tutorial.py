@@ -785,7 +785,7 @@ SECTIONS = (
             "is; the status bar repeats the main ones.",
             "With either tool, click a region to select it: drag it to move it, drag its handles to "
             "resize it and the round handle to turn it (`Shift`: in 15° steps).",
-            "To type where it is, its size and its angle, in RA/Dec, Solar X/Y or pixels, choose "
+            "To type where it is, its size and its angle, in RA/Dec, Solar XY or pixels, choose "
             "{Image → Regions → Edit…}, or **Edit…** beside its name in the **Statistics** tab.",
             "With **Rectangle** or **Ellipse** chosen, `Delete` or `Backspace` removes the selected "
             "region and `Esc` deselects it; **Delete**, beside its name, does the same, and "
@@ -834,7 +834,7 @@ SECTIONS = (
         Para("The fit is CASA's imfit, run on the file's own pixels in the plane shown; a derived "
              "product is fitted as Stokes I. It takes every pixel of an upright box: that around the "
              "region, if this is an ellipse or turned."),
-        Para("The position angle goes from the north through the east, in Solar X/Y from solar north. "
+        Para("The position angle goes from the north through the east, in Solar XY from solar north. "
              "The flux is in Jy for an image in K too, if it says its frequency; it is left out where "
              "the image does not say its beam or is in another unit."),
         Heading("Measure a distance"),
@@ -1106,7 +1106,7 @@ SECTIONS = (
             "on, the converted image is saved; of a difference, the difference shown; of a composite, "
             "the tab's own image.",
             "{File → Export image as → CASA image…}: the same as a CASA image (a folder ending in "
-            ".image), always in RA/Dec: CASA images have no Solar X/Y. This needs CASA.",
+            ".image), always in RA/Dec: CASA images have no Solar XY. This needs CASA.",
             "{File → Export image as → Helioprojective FITS…|Ctrl+H}: a FITS file in Solar X and "
             "Solar Y, solar north up, of the Stokes product shown alone. The image must say on which "
             "day and at what time it was observed (DATE-OBS), and where the telescope was, or name "
@@ -1126,7 +1126,7 @@ SECTIONS = (
             "These are under **Export** in the **Statistics** tab too. Draw the region first "
             "([[regions]]).",
             "{Image → Regions → Export all…} saves all the regions in one file, for CASA or DS9, in "
-            "RA/Dec or pixels, for DS9 in Solar X/Y too, and {Image → Regions → Import…} puts the "
+            "RA/Dec or pixels, for DS9 in Solar XY too, and {Image → Regions → Import…} puts the "
             "rectangles and ellipses of such a file on the image, whatever coordinates they are in: so "
             "does dropping the file on it. What it has besides is counted and said.",
         )),
@@ -1156,7 +1156,7 @@ SECTIONS = (
             "{Tools → Convert units…} converts them to brightness temperature (K) or to flux density "
             "(Jy/beam).",
             "{Tools → Convert image format…} converts between FITS files and CASA images. The CASA "
-            "image of a helioprojective (Solar X/Y) FITS file is in RA/Dec.",
+            "image of a helioprojective (Solar XY) FITS file is in RA/Dec.",
             "{Tools → Create video…} makes a video of a series of images: see [[videos]].",
         )),
         Heading("Solar radio calculator"),

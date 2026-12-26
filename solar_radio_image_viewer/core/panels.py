@@ -405,7 +405,7 @@ class PanelsMixin:
             ("RA/Dec", "Solar XY"),
             {"HPC": 0, "RA/DEC": 1},
             "Reproject the image between equatorial (RA/Dec) and helioprojective "
-            "(Solar X/Y) coordinates.",
+            "(Solar XY) coordinates.",
             "Reprojection needs an image with world coordinates." if CASA_AVAILABLE
             else f"Reprojection needs CASA, which {NO_CASA}.",
 

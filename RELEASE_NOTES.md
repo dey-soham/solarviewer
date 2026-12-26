@@ -67,7 +67,7 @@
 *   **Export Figure…** (Ctrl+S): Shows the file as it will be, and asks what it is for: one or two columns of a paper, a slide, or as on the screen, light or dark, with text of the size you set. All panes of a compare page become one figure, with letters, one name for each axis and one colorbar where the ranges agree. PDF, PNG, SVG or TIFF; a PDF or SVG keeps text as text.
 *   **Copy Picture** (Ctrl+C): **Image > Copy picture** puts the image as it is shown on the clipboard, at twice the resolution of the screen.
 *   **Copy as Python**: A short script with astropy and Matplotlib that draws the same picture from the file.
-*   **Region Files**: **Image > Regions** opens the region files of DS9 and CASA, and saves all regions in RA/Dec or pixels, for DS9 in Solar X/Y, too. **File > Export region as** saves one alone.
+*   **Region Files**: **Image > Regions** opens the region files of DS9 and CASA, and saves all regions in RA/Dec or pixels, for DS9 in Solar XY, too. **File > Export region as** saves one alone.
 *   **Table of Regions**: With more than one region the Statistics tab lists them all with their numbers, to copy or to save.
 *   **Right-Click Menu**: On the image, what one wants at that spot: copy its coordinates or its value, centre there, a region's numbers.
 
@@ -86,7 +86,7 @@
 *   **Titles, Axes and Colorbar**: "2023-03-10 13:25:00.3 UT · 110.74 MHz", with the Stokes product when it is not I, and the instrument for other images: SDO/AIA 171 Å, STEREO-A EUVI 195 Å, SOHO LASCO C2. Axis labels are as precise as the zoom needs, large values are counted in a power of ten ("10⁶ K"), and the colorbar is as tall as the image.
 *   **Log Stretch**: Noise and negative values are drawn in the lowest colour instead of as holes, and the scale starts at a thousandth of the Max when the Min is zero or below.
 *   **HMI and MDI**: Continuum and Doppler images open in a range and colours of their own; both were drawn in the magnetogram's range, the Sun a white disk.
-*   **Images of Other Observatories**: Those of the Nancay Radioheliograph, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar X/Y, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
+*   **Images of Other Observatories**: Those of the Nancay Radioheliograph, EIT, Hinode, TRACE, Yohkoh, GONG, SOLIS and ASO-S are in Solar XY, with the solar disk, the Sun grid and the conversion to RA/Dec. Maps of the Sun's surface have Carrington longitude and latitude.
 *   **Beam**: Drawn as a point source looks in the image, also where north is not up, and that of the channel shown in a cube with a beam for each.
 *   **Contours**: Why contours are not drawn is said beside the switch, not in a box at every redraw. σ levels use the RMS box, which is drawn on the image while you choose it and can take the region you drew. Contours of another image, such as radio on EUV, are there at once; its file was converted first, which took seconds. Of a cube you choose the channel.
 *   **Inspector**: Everything on the Display tab shows without scrolling on a 900 pixel high window. **Plot style…** is beside Overlays; **Fast load**, **RMS box…** and **Reload** are in the Image block. A click on a switch's name switches it, everywhere.
@@ -97,9 +97,9 @@
 *   **Regions Stay**: A region that an image does not reach is there again on the next that does; it was deleted for good.
 *   **Statistics**: Every table has the same values in the same order, with the number of pixels and of blank ones, and says when Fast load has read only a part of them.
 *   **Ruler and Profile**: Zoom and pan while you measure; the lines stay on the image and on the sky when you step on. The profile's CSV file has the pixel and the sky position of each value.
-*   **Gaussian Fit**: Gives the size as FWHM, the position in Solar X/Y too, and says in plain words why a fit failed.
+*   **Gaussian Fit**: Gives the size as FWHM, the position in Solar XY too, and says in plain words why a fit failed.
 
-### Solar X/Y, K and Exports
+### Solar XY, K and Exports
 *   **Views, Not Copies**: Solar XY and K are views of the file you opened. Going back shows the file itself, and Compare, Create video and the metadata take the file, where they took a temporary copy. The range, the RMS box and the contour levels go along into the new unit.
 *   **Exports**: Start in the image's folder, under a name made from its (`sun_hpc.fits`, `sun_TB.fits`, `sun_region.fits`). Regions of an ellipse or a turned box are blank outside it.
 *   **Nothing to Close After an Export**: What was saved, and where, is said over the image for a few seconds, with a link to its folder, instead of in a box.
@@ -128,7 +128,7 @@
 *   **Commands**: `heliobrowser 2023-03-10T13:25` and `viewsolaractivity 2023-03-10` open on that time, `--theme light` or `dark` starts any of them in that theme, and `--help` reads alike for every command.
 
 ### Create Video
-*   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar X/Y, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
+*   **Frames as the Main Window Draws Them**: Every Stokes product with its threshold, in K or Jy/beam, in RA/Dec or Solar XY, with the background taken away, the radial filters, and the same stretches, title, axes and colorbar.
 *   **Starts From the View**: The window opens with the images of the open image's folder and its display, and **Use current view** takes them again at any time, with the contours and the part of the image in view.
 *   **Difference Movies**: Running over so many frames or seconds, minus a base you choose, or divided by it, among images of one frequency and laid on each other by the Sun. A running one took the frame before in the list, whatever its frequency.
 *   **Earlier Videos Are Safe**: A video that is cancelled or fails leaves the earlier one of that name as it was; it used to be deleted.
