@@ -175,12 +175,14 @@ def found(query, entries, used=(), files=None):
     for index, (entry, (points, _typed)) in enumerate(zip(entries, fits)):
         if not points:
             continue
+        # One of the many colormaps comes after a command, and if it only
+        # begins so ("goes-rsuvi94") after those that others call that, too
+        if entry.colormap:
+            points = points - 15 if entry.low in words else 0.6 * points
         # Of two that fit as well: the one used lately, the one that can act
-        # and is not in use already, a command before one of the many
-        # colormaps, and one with a shortcut
+        # and is not in use already, and one with a shortcut
         points += 12 / (1 + lately[entry.key]) + 4 if entry.key in lately else 0
         points += bool(entry.keys) - 10 * bool(entry.why_not) - 5 * (entry.state in CHOSEN)
-        points -= 15 * bool(entry.colormap)
         ranked.append((-points, index, entry))
     ranked += [(-points, len(entries) + n, entry) for n, (points, entry) in enumerate(in_folder)]
     ranked.sort(key=lambda item: item[:2])
