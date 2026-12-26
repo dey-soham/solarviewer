@@ -824,9 +824,10 @@ SECTIONS = (
             "until you choose another tool (`H` for **Pan** clears them)."),
     )),
     Section("time-series", "Measure and annotate", "Light curves and spectra", (
-        Para("The **Time series** window measures all the images of the folder: a curve for each region "
-             "and one for the whole image. It stays open beside the main window, and the two follow "
-             "each other."),
+        Para("The **Time series** window measures all the images of the folder, or all the planes of a "
+             "cube of times: a curve for each region and one for the whole image. It stays open beside "
+             "the main window, and the two follow each other. Two more of its pages, **Time–distance** "
+             "and **Source position**, are for what moves ([[speeds]])."),
         Steps((
             "Open an image of the folder, and draw a region round each source ([[regions]]).",
             Item("{Tools → Time series…|Ctrl+Shift+T} opens the window. It measures while you go on "
@@ -873,6 +874,57 @@ SECTIONS = (
         )),
         Tip("The images are measured as the main window reads them: with **Fast load** on, at its "
             "reduced resolution. Of a difference, the images themselves are measured."),
+    ), "other"),
+    Section("speeds", "Measure and annotate", "Speeds and places of a source", (
+        Para("Two pages of the **Time series** window ([[time-series]]) follow what moves through the "
+             "images: **Time–distance** along a line that you draw, **Source position** by finding the "
+             "source in each image. Their speeds are those in the plane of the sky: what moves towards "
+             "us or away is faster."),
+        Heading("Along a line: Time–distance"),
+        Steps((
+            "Press **Draw a line on the image** and click the points of a line along the way of what "
+            "moves; a double-click or `Enter` ends it. A straight one can be dragged in one go, and "
+            "the line of the **Profile** tool counts as well ([[measuring]]).",
+            "The map has the time across and the distance along the line up, so that what moves is a "
+            "slanted streak. Drag along a streak: its slope is the speed, in km/s with its error.",
+            "Drag an end of a speed's line to put it right. The cross beside a speed takes it off the "
+            "map, as `Delete` does the one clicked last.",
+        )),
+        Bullets((
+            "**Map**: **Running difference**, each image less the one before, brings out what moves; "
+            "**Divided by the median** makes what stays the same fade.",
+            "**Width** averages that many pixels across the line, for less noise. The distance is in "
+            "**arcsec**, **R☉** or **Mm**.",
+            "The place under the pointer on the map is marked on the line on the image, and the other "
+            "way round.",
+            "Drag a point of the line on the image, or all of it, for another map. The speeds along "
+            "the line before go with it; `Ctrl+Z` brings both back.",
+            "With **Drag: time** a drag over the map chooses a part of the time, not a speed.",
+        )),
+        Heading("Image by image: Source position"),
+        Steps((
+            "Draw a region that holds all the places the source goes to ([[regions]]). Without one it "
+            "is the brightest source of the whole image that is followed.",
+            "Choose under **Quantity** what to plot: the **Distance from the Sun's centre**, the "
+            "**Position angle**, **Solar X** or **Solar Y**, a size, or the **Peak**.",
+            "Choose **Centroid**, that of what is brighter than half the peak, or **Gaussian**, one that "
+            "is fitted to the source.",
+            "With **Straight line** on, the slope of each curve stands under its name, and how fast and "
+            "in which direction the source moves. **Show on the image** draws its places on the image, "
+            "coloured by their time.",
+        )),
+        Bullets((
+            "**Frequency**, under **Plot against**, has the places at each frequency, at the time on "
+            "screen: how far out a burst is at each.",
+            "A size is **without the beam**, where the images say theirs; 0 is a source no wider than "
+            "the beam.",
+            "Where nothing is 5 times as bright as the noise in the RMS box there is no point.",
+            "**more than one source?** under a curve's name: the brightest one is now here, now there; "
+            "draw a region round one of them. **cut by the region**: the source goes on beyond it; make "
+            "it larger.",
+        )),
+        Tip("**Save data…** also saves the speeds alone, with their errors and what they were measured "
+            "on."),
     ), "other"),
     Section("contours", "Measure and annotate", "Contours", (
         Steps((
