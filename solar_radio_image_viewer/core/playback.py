@@ -18,6 +18,7 @@ core/composite_playback.py for a pane that shows a composite.
 
 import ctypes
 import logging
+import math
 import os
 import sys
 import time
@@ -71,6 +72,9 @@ STEPS_AHEAD = 12  # and of the images a held key comes to
 # which takes it a second or two, and a movie begins at once
 READY = max(3, WORKERS - 1)
 REST_MS = 250  # after the last quick step the pane goes over to the image
+# So long after the last of the images gone to (s), or the pointer on the
+# timeline, the next one is still made ready: who works on one image pays nothing
+GOING_S = 120
 BRIEF_S = 0.5  # steps that go on for longer: the numbers of the pane's own image are put away
 CALM_MS = 300  # after the last change of the look, or of the view, a movie goes on
 PAUSE_MS = 20  # between the parts of what is prepared while a pane rests
@@ -107,6 +111,7 @@ class PictureStore(QObject):
         self._bytes = 0
         self._wanted = {}  # who -> jobs, the most urgent first
         self._making = set()
+        self._outdated = set()  # those of _making whose file was written again meanwhile
         self._no_room = set()  # jobs wanted whose pictures had to go for more urgent ones
         self._lost = set()  # jobs that were in the processes when one of them ended
         self._rested = QTimer(self, singleShot=True, interval=RESTED_MS)
@@ -142,9 +147,19 @@ class PictureStore(QObject):
             self._bytes -= _size(picture)
 
     def clear(self):
-        """Forget them all (a file was written again under its name)."""
+        """Forget them all: any file may hold another image under its name."""
         self._pictures.clear()
         self._bytes = 0
+        self._outdated.update(self._making)
+        self.cleared.emit()
+
+    def forget_files(self, paths):
+        """The files ``paths`` (a set) were written again under their names:
+        what was made of them, by itself or with others, is made again."""
+        for job in [job for job in self._pictures if _is_of(job, paths)]:
+            self.forget(job)
+        self._outdated.update(job for job in self._making if _is_of(job, paths))
+        self._send()
         self.cleared.emit()
 
     def _send(self):
@@ -170,6 +185,10 @@ class PictureStore(QObject):
 
     def _take(self, job, future):
         self._making.discard(job)
+        if job in self._outdated:
+            self._outdated.discard(job)
+            self._send()
+            return
         try:
             picture = future.result()
         except CancelledError:
@@ -214,6 +233,13 @@ class PictureStore(QObject):
             self.forget(job)
             if job in wanted:
                 self._no_room.add(job)  # (or it would be made to be dropped, again and again)
+
+
+def _is_of(job, paths):
+    """Whether one of the files ``paths`` is anywhere in a ``job``."""
+    return any(
+        _is_of(part, paths) if isinstance(part, tuple) else isinstance(part, str) and part in paths for part in job
+    )
 
 
 def _size(picture):
@@ -326,8 +352,12 @@ class FolderPictures:
         """Nothing moves any more, and the pane has the image on its screen."""
 
     def shows(self, step, held):
-        """Whether the pane has the image of ``step`` itself, in ``held``."""
-        return held is not None and step == self.here() and held == self._pane._shown_display()
+        """Whether the pane has the image of ``step`` itself, in ``held``, as
+        its file is now."""
+        return (
+            held is not None and step == self.here() and held == self._pane._shown_display()
+            and not self._pane.timeline.outdated
+        )
 
     def kept_after(self, held):
         """What is kept from there on, the pane having gone over to an image
@@ -426,6 +456,8 @@ class Player(QObject):
         self._waiting = None  # the activity that says so
         self._holding = False  # the movie stands still for a moment
         self._scrub_to = None  # the place the timeline's mark is dragged to
+        self._asked = {}  # job -> the place its picture was asked for in this drag
+        self._went = -math.inf  # when the user last went to another image
         self._passed_over = set()  # files said not to open
         self._to_say = ""  # of one that steps went past, once they rest
         self._settling = False
@@ -528,13 +560,16 @@ class Player(QObject):
     def set_goes(self, goes):
         """Where it goes at the end: one of GOES."""
         self.goes, self._onward = goes, 1
+        self._ahead_is_other()
         QSettings("SolarViewer", "SolarViewer").setValue(GOING[0], goes)
         self.changed.emit()
 
     def set_part(self, part):
-        """Play between the steps ``part`` (first, last), all with None."""
+        """Play between the steps ``part`` (first, last), all with None: a
+        movie goes on there."""
         self.part = part
         self._find_part()
+        self._ahead_is_other()
         self.changed.emit()
 
     def _begin(self, panes):
@@ -559,18 +594,20 @@ class Player(QObject):
 
     def _find_part(self):
         """Between which of the steps it plays."""
-        self._low, self._high = 0, len(self._steps) - 1
-        if self.part is not None and all(step in self._places for step in self.part):
-            self._low, self._high = sorted(self._places[step] for step in self.part)
+        leader = next(iter(self._held), None)
+        part = None if leader is None else leader.timeline.places_of(self.part)
+        self._low, self._high = part or (0, len(self._steps) - 1)
 
     def _after(self, place, onward):
         """(the place that comes after ``place``, which way it goes on from
-        there), None where the movie ends."""
+        there), None where the movie ends. (From outside the part that is
+        played, one marked meanwhile, it goes to its first image.)"""
         low, high = self._low, self._high
+        outside = not low <= place <= high
         place += onward
         if low <= place <= high:
             return place, onward
-        if self.goes == "loop" or low == high:
+        if self.goes == "loop" or low == high or outside:
             return low, 1
         if self.goes == "back":
             return (high - 1, -1) if onward > 0 else (low + 1, 1)
@@ -587,8 +624,8 @@ class Player(QObject):
             return
         if self._holding:
             self._holding = False
-            at = self._at
-            self._begin(self.panes())
+            at, leader = self._at, self.panes()[0]
+            self._begin((leader, *self._followers(leader)))
             self._at = at if at < 0 else self._at
             self._read_ahead()
         after = self._after(self._at, self._onward)
@@ -690,7 +727,8 @@ class Player(QObject):
         leader = next(iter(self._held))
         known, name = step in self._passed_over, self.source(leader).name(step)
         self._passed_over.add(step)
-        if len(self._passed_over) > self._high - self._low:
+        played = self._steps[self._low:self._high + 1]
+        if self._passed_over.issuperset(played):
             self.stop(f"None of the images can be shown: {name}: {picture.left_out}")
             return
         if not known:
@@ -717,12 +755,19 @@ class Player(QObject):
                 jobs.append(self.source(pane).job(step, held))
         pictures.want(self, jobs)
 
-    def _made(self, _job):
+    def _ahead_is_other(self):
+        """Other images come next in a movie than were read ahead."""
+        if self.playing and not self._holding:
+            self._read_ahead()
+            if self._late:
+                self._timer.start(0)  # (the picture may be there already, and nothing more tells of it)
+
+    def _made(self, job):
         """A picture is there: the one that is waited for, perhaps."""
         if self._late:
             self._advance()
         elif self._scrub_to is not None:
-            self._show_nearest()
+            self._show_nearest(self._asked.get(job))
         else:
             self._preparing.start()
 
@@ -825,6 +870,13 @@ class Player(QObject):
         by itself."""
         return self.source(pane).kept(False)
 
+    def about_to_go(self):
+        """The user is at what goes to other images."""
+        rested = time.monotonic() - self._went > GOING_S
+        self._went = time.monotonic()
+        if rested:
+            self._ready.start()
+
     def _want_steps(self, panes, count):
         """Have the next ``count`` images of ``panes`` made ready, and one the
         other way."""
@@ -864,8 +916,11 @@ class Player(QObject):
 
     def _resting(self, pane):
         """Whether ``pane`` is on screen, with its own image and nothing going
-        on: the time to get ready for the next step."""
+        on, and other images were gone to not long ago: the time to get ready
+        for the next step."""
         if self._closed or self.playing or self._scrub_to is not None or not self._page.isVisible():
+            return False
+        if time.monotonic() - self._went > GOING_S:
             return False
         if is_busy():
             self._ready.start()  # (once that is done)
@@ -891,10 +946,11 @@ class Player(QObject):
             and (not pane._is_remote_mode or pane.timeline.along_planes)
         )
 
-    def go_to(self, pane, step):
+    def go_to(self, pane, step, on=False):
         """``pane`` goes to the image of ``step``, those that step with it to
-        the images beside it: by pictures, if they are there."""
-        self._cease()
+        the images beside it: by pictures, if they are there. A movie ends, or
+        plays ``on`` from there."""
+        on = self._cease() and on
         self._begin((pane, *self._followers(pane)))
         self.changed.emit()
         frame = {}
@@ -908,6 +964,8 @@ class Player(QObject):
             self._go_over({one: (where, held) for one, (where, _picture, held) in frame.items()})
             self.moved.emit(pane)
             self._rest.start()  # (for a pane that showed another, and did not come along)
+        if on:
+            self.play()
 
     def scrub(self, pane, step):
         """The timeline's mark is dragged to ``step``: the image nearest to it
@@ -918,6 +976,7 @@ class Player(QObject):
             if self._cease():
                 self.changed.emit()
             self._begin((pane, *self._followers(pane)))
+            self._asked = {}
         if step in self._places:
             self._scrub_to = self._places[step]
             self._want_around_mark()
@@ -945,11 +1004,14 @@ class Player(QObject):
             for one, held in self._held.items():
                 beside = self._steps[place] if one is pane else self._beside(one, place)
                 jobs.append(self.source(one).job(beside, held))
+                self._asked[jobs[-1]] = place
         pictures.want(self, jobs)
 
-    def _show_nearest(self):
+    def _show_nearest(self, came=None):
         """Show the image nearest to the one the mark is at, if it is nearer
-        than the one on screen, or that one's picture is of another view."""
+        than the one on screen, or that one's picture is of another view.
+        Dragged quickly the mark is far on by now from the place ``came``,
+        whose picture just did: the images follow it."""
         to = self._scrub_to
         if to is None:
             return  # (let go meanwhile)
@@ -959,24 +1021,36 @@ class Player(QObject):
             self._nearer.start()
             return
         old = any(pane.passing is not None and pane.passing.picture.place != pane.curtain.place for pane in self._held)
-        for off in range(min(abs(to - self._at) + old, 30)):
-            for place in {to - off, to + off}:
-                if not 0 <= place < len(self._steps):
-                    continue
-                frame = self._frame(place)
-                if all(picture is not None and not picture.left_out for _step, picture in frame.values()):
-                    self._at = place
-                    self._show(frame)
-                    return
+        far = abs(to - self._at) + old
+        places = [place for off in range(min(far, 30)) for place in {to - off, to + off}]
+        if came is not None and 30 <= abs(to - came) < far:
+            places.append(came)
+        for place in places:
+            if not 0 <= place < len(self._steps):
+                continue
+            frame = self._frame(place)
+            if any(picture is None or picture.left_out for _step, picture in frame.values()):
+                continue
+            # (one that has to be opened to be on screen would hold up the mark)
+            if place != came or all(
+                self.source(pane).stands(*found, self._held[pane]) for pane, found in frame.items()
+            ):
+                self._at = place
+                self._show(frame)
+                return
 
     def let_go(self, pane, step):
-        """The timeline's mark is let go at ``step``."""
+        """The timeline's mark is let go at ``step``. Dragged past one that
+        cannot be read, or let go there, the image on screen stays."""
         if self._scrub_to is None:
             self.go_to(pane, step)
             return
         self._scrub_to = None
-        if step not in self._places:
+        picture = self._frame(self._places[step])[pane][1] if step in self._places else None
+        if step not in self._places or (picture is not None and picture.error):
             self.settle()
+            if picture is not None:
+                pane.show_status_message(_passed_over(self.source(pane).name(step), picture), flush=False)
             return
         frame = self._frame_at(step)
         self._go_over({pane: (where, self.source(pane).at_rest(self._held[pane])) for pane, where in frame.items()})
@@ -1029,6 +1103,7 @@ class Player(QObject):
         """The panes go over to other images: ``wanted`` is pane -> (step,
         what is kept, or None). One that cannot shows its own again."""
         settling, self._settling = self._settling, True
+        self._went = time.monotonic()
         try:
             with self._page.sync.at_once(wanted):
                 for pane, (step, held) in wanted.items():
@@ -1044,6 +1119,7 @@ class Player(QObject):
         """``pane`` has another image from now on. If that is not the
         player's doing, a movie ends there, the other panes going over to the
         images on their screens in a moment."""
+        self._went = time.monotonic()
         if self._settling:
             return
         if self._cease():
@@ -1073,7 +1149,7 @@ class Player(QObject):
         elif not self.playing:
             self._ready.start()
         elif pane in self._held and not self._settling:
-            self._read_ahead()
+            self._ahead_is_other()
 
     def steps_changed(self, pane):
         """The images along the timeline of ``pane`` are others now, or in
@@ -1089,7 +1165,7 @@ class Player(QObject):
                 step = before[place] if 0 <= place <= last else None
                 return self._places.get(step, min(place, len(self._steps) - 1))
 
-            self._at = now(self._at)
+            self._at, self._asked = now(self._at), {}
             if self._scrub_to is not None:
                 self._scrub_to = now(self._scrub_to)
             if self.playing and len(self._steps) < 2:
@@ -1111,6 +1187,14 @@ class Player(QObject):
         """``pane`` is the active one from now on: a movie of others ends."""
         if self.playing and pane not in self._held:
             self.stop()
+
+    def followers_changed(self):
+        """The panes that step together may be others now: a movie goes on
+        with those that do."""
+        if self.playing:
+            leader, *others = self.panes()
+            if set(self._followers(leader)) != set(others):
+                self.hold()
 
     def forget(self, pane):
         """``pane`` is closed."""

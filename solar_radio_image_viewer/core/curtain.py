@@ -14,7 +14,6 @@ left out while it is there.
 """
 
 import numpy as np
-from matplotlib.backends.backend_agg import RendererAgg
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
@@ -24,7 +23,16 @@ from matplotlib.transforms import Bbox
 
 from ..coordinates.sun_globe import pixels_of
 from ..processing.image_meta import coordsys_from_record, plane_frequency
-from ..processing.pictures import Place, box_of, drawn_apart, over_image, pixel_box, pixels_in, whole_pixels
+from ..processing.pictures import (
+    Place,
+    box_of,
+    drawn_apart,
+    over_image,
+    pixel_box,
+    pixels_in,
+    renderer_apart,
+    whole_pixels,
+)
 
 FITTED_STRETCHES = ("zscale", "histeq")  # they find their scale in each image
 
@@ -251,8 +259,8 @@ class Curtain:
         """The ``disk`` (its centre and radius) with the plasma levels of an
         image at ``frequency``, and its Sun ``grid``, or either; their names
         beside the ``beam``."""
-        pane, renderer = self._pane, self._renderer_apart()
-        above = self._renderer_apart() if pane.shown_composite() is not None else renderer
+        pane, renderer = self._pane, renderer_apart(self._pane.figure)
+        above = renderer_apart(pane.figure) if pane.shown_composite() is not None else renderer
         named = [grid]
         if disk is not None:
             for artist in pane.disk_artists(*disk):
@@ -411,11 +419,6 @@ class Curtain:
         if more and box is not None and np.isfinite(box.extents).all():
             box = Bbox.union([box, *more])
         return pixels_in(box, np.asarray(canvas.buffer_rgba()).shape)
-
-    def _renderer_apart(self):
-        """To draw on a canvas like the pane's with nothing on it."""
-        figure = self._pane.figure
-        return RendererAgg(*whole_pixels(figure), figure.dpi)
 
     def _on_paper(self, drawn):
         """Pixels ``drawn`` apart on the figure's colour (that of the

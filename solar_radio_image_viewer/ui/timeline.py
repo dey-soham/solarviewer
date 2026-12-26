@@ -60,7 +60,7 @@ MARK = 5  # px, an image's dot (as in the Helioviewer browser's band)
 DENSE_PX = 7  # px per image: with less room only the curve is drawn
 HANDLE = 5  # px, the radius of the handle that is dragged
 DRAG_PX = 4  # a press that moves this far is a drag
-NARROW = 640  # px of the whole strip: under this it leaves out the date
+NARROW = 800  # px of the whole strip: under this it leaves out the date, for a longer track
 FEW = 5  # of the files that are left out, so many are named
 
 
@@ -90,6 +90,7 @@ class Scale:
         self.width = max(1.0, float(width))
         self.times = None if times is None or count < 2 or times[-1] <= times[0] else np.asarray(times, float)
         self.cuts = []  # the places after which the track is cut
+        self.in_days = False  # the labels are days, or months
         self._ticks = None
         if self.times is None:
             step = self.width / max(1, count - 1)
@@ -143,6 +144,7 @@ class Scale:
         months = step >= 24 * (50 if over_years else 300)
         if months:
             step = tick_step(1, hour, STEPS[len(steps):], SECONDS_ROOM)
+        self.in_days = step >= 24
         ticks, day = [], None
         for first, last in self.pieces():
             start, end = self.times[first] / 3600, self.times[last] / 3600
@@ -150,7 +152,7 @@ class Scale:
             while tick * step <= end + 1e-9:
                 when = moment(tick * step * 3600)
                 # (the date where it changes: at midnight, and past a cut)
-                dated = step >= 24 or (day is not None and when.date() != day)
+                dated = self.in_days or (day is not None and when.date() != day)
                 text = f"{when.day} {when:%b}" if dated else clock(tick * step)
                 if months:
                     text = f"{when:%b %Y}"
@@ -206,8 +208,9 @@ class Track(QWidget):
         self._press = None  # where the mouse was pressed
         self._dragging = False  # and it was moved from there
         self._drag = -1  # the image the mark is dragged to
-        self._marking = None  # the image a part is marked from
+        self.marking = None  # the image a part is marked from
         self._under = -1  # the image under the mouse
+        self._over = None  # where the mouse is, while it is over the track
         self._turned = 0  # of the wheel, in eighths of a degree
         themed(self, lambda _palette: self.update())
 
@@ -218,7 +221,7 @@ class Track(QWidget):
         self.times = None if times is None else np.asarray(times, float)
         self.decimals = _decimals(self.times)
         self.values = None
-        self.part, self._marking = None, None
+        self.part, self.marking = None, None
         self.current = self._drag = -1
         self._look_at(-1)
         self._renew()
@@ -411,8 +414,8 @@ class Track(QWidget):
 
     def _paint_part(self, painter, palette):
         part = self.part
-        if self._marking is not None and self._under >= 0:
-            part = tuple(sorted((self._marking, self._under)))
+        if self.marking is not None and self._under >= 0:
+            part = tuple(sorted((self.marking, self._under)))
         if part is None:
             return
         ground = QColor(palette["highlight"])
@@ -421,10 +424,20 @@ class Track(QWidget):
         painter.fillRect(QRectF(left, 0, right - left, self._base()), ground)
 
     def text_of(self, index):
-        """What the mark says of an image: its time, or its number."""
-        if self.times is None:
+        """What the mark says of an image, among the ruler's labels: its
+        time, its day where these are days, or its number."""
+        if self.scale.times is None:
             return f"{index + 1:,}"
+        if self.scale.ticks() and self.scale.in_days:
+            return f"{moment(self.times[index]):%Y-%m-%d}"
         return time_text(self.times[index], self.decimals)
+
+    def alike(self, index):
+        """Whether the time of an image is that of another, too."""
+        times = self.times
+        return times is not None and any(
+            0 <= beside < self.count and times[beside] == times[index] for beside in (index - 1, index + 1)
+        )
 
     # --------------------------------------------------------------- mouse
     def mousePressEvent(self, event):
@@ -432,7 +445,7 @@ class Track(QWidget):
             super().mousePressEvent(event)
             return
         if event.modifiers() & Qt.ShiftModifier:
-            self._marking = self.index_at(event.x())
+            self.marking = self.index_at(event.x())
         else:
             self._press = event.x()
         self.update()
@@ -449,6 +462,7 @@ class Track(QWidget):
                 self.dragged.emit(index)
                 self.update()
         else:
+            self._over = event.x()
             self._look_at(index)
 
     def _look_at(self, index):
@@ -460,7 +474,14 @@ class Track(QWidget):
 
     def look_away(self):
         """Nothing is under the mouse, until it moves."""
+        self._over = None
         self._look_at(-1)
+
+    def look_again(self):
+        """There are other images, and the mouse did not move: it is over one
+        of these now."""
+        if self._over is not None and self.count and not self._dragging:
+            self._look_at(self.index_at(self._over))
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.LeftButton:
@@ -468,7 +489,7 @@ class Track(QWidget):
             return
         press, self._press = self._press, None
         dragging, self._dragging = self._dragging, False
-        marking, self._marking = self._marking, None
+        marking, self.marking = self.marking, None
         self._drag = -1
         self.update()
         if marking is not None:
@@ -483,6 +504,8 @@ class Track(QWidget):
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton and self.part is not None:
             self.part_marked.emit(None)
+        else:
+            self.mousePressEvent(event)  # (a click, and at once a press there: to drag the mark)
 
     def wheelEvent(self, event):
         event.accept()
@@ -649,7 +672,11 @@ class TimelineStrip(QFrame):
         now.addStretch()
         layout.addLayout(now)
 
-        self.frequency_button = self._menu_button("Frequency", "")
+        self.frequency_button = self._menu_button(
+            "Frequency",
+            "The images at this frequency are on the timeline. Choose another one for the image "
+            "of the same time there (Alt+Up, Alt+Down)",
+        )
         self.frequency_menu = QMenu(self.frequency_button)
         self.frequency_button.setMenu(self.frequency_menu)
         self.frequency_button.hide()
@@ -742,7 +769,14 @@ class TimelineStrip(QFrame):
 
     def _time_of(self, index):
         """The time of an image, or without times its number."""
-        return self.track.text_of(index) if self.track.times is not None else self.number_text(index)
+        track = self.track
+        return time_text(track.times[index], track.decimals) if track.times is not None else self.number_text(index)
+
+    def when_text(self, index):
+        """The time of an image, with its date where they go over days."""
+        times = self.track.times
+        dated = times[-1] - times[0] >= 86400
+        return f"{moment(times[index]):%Y-%m-%d} {self._time_of(index)}" if dated else self._time_of(index)
 
     def number_text(self, index):
         """``14 of 59``"""
@@ -789,12 +823,17 @@ class TimelineStrip(QFrame):
             label.setMinimumWidth(label.fontMetrics().horizontalAdvance(text) + SPACE_XS if last >= 0 else 0)
         self._say_place()
 
+    def contextMenuEvent(self, event):
+        """A right click anywhere on it opens its menu."""
+        self.more_button.menu().popup(event.globalPos())
+
     # ---------------------------------------------------------- the bubble
     def show_bubble(self, index, lines, image=None, pictured=True):
         """Say ``lines`` of the image ``index``, and show ``image`` (a
         QImage) of it, over its place on the track; see Bubble.show_at."""
         if self._bubble is None or self._bubble.parentWidget() is not self.window():
             self._bubble = Bubble(self.window())
+            self.destroyed.connect(self._bubble.deleteLater)  # (it is the window's, which goes on)
         x = round(self.track.x_of(index))
         top = self.mapTo(self.window(), QPoint(0, 0)).y()
         place = self.track.mapTo(self.window(), QPoint(x, 0))

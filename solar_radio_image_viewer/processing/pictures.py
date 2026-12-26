@@ -461,12 +461,23 @@ def show_view(ax, facts):
         ax.set_ylim([limit + shift[1] for limit in place.ylim])
 
 
-def drawn_apart(figure, artists):
-    """The pixels of a canvas like that of the ``figure`` with the ``artists``
-    alone, on nothing."""
+def renderer_apart(figure):
+    """To draw on a canvas like that of the ``figure`` with nothing on it. The
+    labels with raised letters (hours, minutes) that were worked out for its
+    own canvas are not worked out again: that takes as long as all the rest."""
     from matplotlib.backends.backend_agg import RendererAgg
 
     renderer = RendererAgg(*whole_pixels(figure), figure.dpi)
+    own = getattr(figure.canvas, "renderer", None)
+    if own is not None:
+        renderer.mathtext_parser = own.mathtext_parser
+    return renderer
+
+
+def drawn_apart(figure, artists):
+    """The pixels of a canvas like that of the ``figure`` with the ``artists``
+    alone, on nothing."""
+    renderer = renderer_apart(figure)
     for artist in artists:
         artist.draw(renderer)
     return np.asarray(renderer.buffer_rgba())

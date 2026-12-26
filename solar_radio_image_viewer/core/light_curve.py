@@ -49,13 +49,13 @@ class Curve:
     """What is known of the images ``steps`` (paths, or the numbers of a
     cube's planes), in their order."""
 
-    def __init__(self, steps, before=None):
+    def __init__(self, steps, before=None, but=()):
         self.steps = steps
         self.values = {name: np.full(len(steps), np.nan) for name in CURVES}
         self.done = np.zeros(len(steps), bool)  # (an image that cannot be measured is done, too)
         self.units = [None] * len(steps)  # of the values of each image, None until they are known
-        if before is not None:  # the curve of the same, before there were other images
-            places = {step: place for place, step in enumerate(before.steps)}
+        if before is not None:  # the curve of the same, before there were other images (``but`` some)
+            places = {step: place for place, step in enumerate(before.steps) if step not in but}
             for place, step in enumerate(steps):
                 if step in places:
                     self.done[place] = before.done[places[step]]
@@ -124,10 +124,15 @@ class LightCurve(QObject):
         """Measure nothing for now."""
         self._run = None
 
-    def forget(self):
-        """The images are others under their names: nothing is known of them."""
+    def forget(self, steps=None):
+        """The images ``steps`` (None: all of them) are others under their
+        names: nothing is known of them."""
         self.rest()
-        self._curves.clear()
+        if steps is None:
+            self._curves.clear()
+        for what, curve in list(self._curves.items()):
+            # (another Curve: a thread that read them before still writes into this one)
+            self._curves[what] = Curve(curve.steps, curve, but=curve.steps if what.cube in steps else steps)
 
     def _finish(self, run, curve):
         if self._run is run:

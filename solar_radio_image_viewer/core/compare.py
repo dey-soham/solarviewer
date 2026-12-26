@@ -1250,6 +1250,7 @@ class ImagePage(QWidget):
         """Turn one way of following each other on or off."""
         self.sync.on[key] = bool(on)
         self.refresh_sync()
+        self.player.followers_changed()
         if key == "view" and on and self._active is not None:
             self.sync.view_settled(self._active)
 
@@ -1258,6 +1259,7 @@ class ImagePage(QWidget):
         sharing regions with them), or goes its own way."""
         pane.linked = bool(on)
         self.refresh_sync()
+        self.player.followers_changed()
         if on:
             if self._active is not None and self._active is not pane:
                 self.sync.view_settled(self._active)
@@ -1267,6 +1269,7 @@ class ImagePage(QWidget):
         for pane in self.panes:
             pane.linked = True
         self.refresh_sync()
+        self.player.followers_changed()
         if self._active is not None:
             self.sync.view_settled(self._active)
         for pane in self.panes:

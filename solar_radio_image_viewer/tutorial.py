@@ -378,7 +378,8 @@ SECTIONS = (
             "Rest the pointer on the timeline: a small picture of the image there comes up, with its "
             "time and its value.",
             "Click to go to that image, or drag along: the images pass as you go. The wheel steps "
-            "from one to the next, as `[` and `]` do.",
+            "from one to the next in time; `[` and `]` go by the names of the files, through all "
+            "frequencies.",
             "A stretch without images is a gap in the curve; one too long to be shown at its length "
             "is cut, with two strokes across the line.",
         )),
@@ -389,7 +390,8 @@ SECTIONS = (
             "The intensity range of the image you start from is kept for all of them, so that "
             "brightness can be compared; **Reset** gives the image you stop on its own.",
             "Zoom, move the view, or change the colormap or the Stokes product while they play: they "
-            "go on that way. A tool, a menu command or `Esc` stops them at the image on screen.",
+            "go on that way. A tool, `Esc`, or a menu command that works with the image stops them at "
+            "the one on screen.",
             "`Shift`+drag on the timeline marks a part to play alone; a double-click takes the marking "
             "away.",
             "The **…** menu sets what comes after the last image: **Loop**, **Back and forth** or "
@@ -401,8 +403,9 @@ SECTIONS = (
             "**Peak**, **Mean**, **Flux density**, **Peak brightness temperature** or **RMS**, as the "
             "**Statistics** tab gives them for each image.",
             "Select a region ([[regions]]) and the curve is that of the region; the words beside it "
-            "say what it shows. For the curves of several regions, and their numbers, see "
-            "[[time-series]].",
+            "say what it shows. In **Solar XY** the region stays at its place on the Sun, in **RA/Dec** "
+            "it has the same pixels in every image. For the curves of several regions, and their "
+            "numbers, see [[time-series]].",
             "Files that cannot be read are left out: rest the pointer on the position at the right "
             "(\"14 of 59\") to see which.",
             "To see all images at once instead of one after another, open the [[overview|overview]].",
@@ -411,10 +414,13 @@ SECTIONS = (
         Para("In a folder with images at several frequencies the timeline has those at the frequency "
              "on screen. The menu at its right end chooses another; {Image → Same time, higher "
              "frequency|Alt+Up} and {Image → Same time, lower frequency|Alt+Down} go to the image of "
-             "the same time there."),
+             "the same time there. Images that play go on at that frequency, and a part that is marked "
+             "is the same time there."),
         Heading("While images are written"),
         Para("**Follow the folder**, in the **…** menu, adds images to the timeline as they are "
-             "written, and shows each new one while the last is on screen."),
+             "written, and shows each new one while the last is on screen. One that is written again "
+             "under its name is read again, and a composite ([[composites]]) takes in its images of "
+             "other frequencies as they come."),
         Tip("{View → Timeline} hides the timeline, or brings it back. With **Frame stepping** on, the "
             "panes of a tab play together, each showing its image nearest in time ([[comparing]])."),
     )),
